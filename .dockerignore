@@ -1,0 +1,11 @@
+.git
+.gitignore
+.dockerignore
+bin/
+obj/
+node_modules/
+dist/
+build/
+.vs/
+.vscode/
+*.log

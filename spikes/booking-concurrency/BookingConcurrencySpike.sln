@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{A20DE43F-0BA2-4696-8E97-FD86993F90B0}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BookingConcurrencySpike", "src\BookingConcurrencySpike\BookingConcurrencySpike.csproj", "{7C8E0E0F-E8FE-49D4-BEC6-884BC4B94088}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{368064C5-46F2-4EB3-91BF-715EA11E8969}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BookingConcurrencySpike.Tests", "tests\BookingConcurrencySpike.Tests\BookingConcurrencySpike.Tests.csproj", "{7403BEC3-0A18-4707-BF15-493FCD8B84B1}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{7C8E0E0F-E8FE-49D4-BEC6-884BC4B94088}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7C8E0E0F-E8FE-49D4-BEC6-884BC4B94088}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7C8E0E0F-E8FE-49D4-BEC6-884BC4B94088}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7C8E0E0F-E8FE-49D4-BEC6-884BC4B94088}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7403BEC3-0A18-4707-BF15-493FCD8B84B1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7403BEC3-0A18-4707-BF15-493FCD8B84B1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7403BEC3-0A18-4707-BF15-493FCD8B84B1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7403BEC3-0A18-4707-BF15-493FCD8B84B1}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{7C8E0E0F-E8FE-49D4-BEC6-884BC4B94088} = {A20DE43F-0BA2-4696-8E97-FD86993F90B0}
+		{7403BEC3-0A18-4707-BF15-493FCD8B84B1} = {368064C5-46F2-4EB3-91BF-715EA11E8969}
+	EndGlobalSection
+EndGlobal

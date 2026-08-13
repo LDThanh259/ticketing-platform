@@ -1,0 +1,36 @@
+# [.gitignore for Ticketing Platform]
+
+# Build and IDE outputs
+bin/
+obj/
+out/
+.vs/
+.vscode/
+.idea/
+*.user
+*.useros
+*.suo
+
+# Node / Frontend
+node_modules/
+dist/
+build/
+.cache/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS specific
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Environment and sensitive keys
+.env
+.env.local
+.env.*.local
+*.pem
+*.pfx
+
+# Temporary logs
+*.log

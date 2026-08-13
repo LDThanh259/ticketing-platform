@@ -1,0 +1,424 @@
+openapi: 3.1.0
+info:
+  title: Event Ticketing Platform API
+  version: 1.0.0-draft
+  description: MVP contract baseline. Protected APIs require a JWT bearer access token issued by Keycloak; a same-origin BFF may hold and forward tokens for the browser.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Session
+  - name: Catalog
+  - name: Booking
+  - name: Tickets
+  - name: Admission
+paths:
+  /session:
+    get:
+      tags: [Session]
+      operationId: getSession
+      responses:
+        '200':
+          description: Current authenticated session
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /events:
+    get:
+      tags: [Catalog]
+      operationId: listEvents
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - name: query
+          in: query
+          schema: { type: string, maxLength: 200 }
+        - name: city
+          in: query
+          schema: { type: string, maxLength: 100 }
+      responses:
+        '200':
+          description: Published events
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventPage' }
+  /events/{eventId}:
+    get:
+      tags: [Catalog]
+      operationId: getEvent
+      security: []
+      parameters: [{ $ref: '#/components/parameters/EventId' }]
+      responses:
+        '200':
+          description: Published event detail
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /shows/{showId}/map:
+    get:
+      tags: [Catalog]
+      operationId: getShowMap
+      security: []
+      parameters: [{ $ref: '#/components/parameters/ShowId' }]
+      responses:
+        '200':
+          description: Immutable published map revision
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapSnapshot' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /shows/{showId}/availability:
+    get:
+      tags: [Catalog]
+      operationId: getAvailability
+      security: []
+      parameters: [{ $ref: '#/components/parameters/ShowId' }]
+      responses:
+        '200':
+          description: Availability snapshot; advisory until a hold is created
+          headers:
+            Cache-Control:
+              schema: { type: string, example: 'private, no-store' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AvailabilitySnapshot' }
+  /holds:
+    post:
+      tags: [Booking]
+      operationId: createHold
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateHoldRequest' }
+      responses:
+        '201':
+          description: Inventory held atomically
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hold' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /holds/{holdId}:
+    get:
+      tags: [Booking]
+      operationId: getHold
+      parameters: [{ $ref: '#/components/parameters/HoldId' }]
+      responses:
+        '200':
+          description: Hold owned by current actor/session
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hold' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Booking]
+      operationId: releaseHold
+      parameters:
+        - { $ref: '#/components/parameters/HoldId' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        '204': { description: Released or already terminal }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /orders:
+    post:
+      tags: [Booking]
+      operationId: createOrder
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateOrderRequest' }
+      responses:
+        '201':
+          description: Pending-payment order with server price snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /orders/{orderId}:
+    get:
+      tags: [Booking]
+      operationId: getOrder
+      parameters: [{ $ref: '#/components/parameters/OrderId' }]
+      responses:
+        '200':
+          description: Order visible to owner or authorized operator
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /orders/{orderId}/payment-attempts:
+    post:
+      tags: [Booking]
+      operationId: createPaymentAttempt
+      parameters:
+        - { $ref: '#/components/parameters/OrderId' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        '201':
+          description: Provider handoff information
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentHandoff' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /me/tickets:
+    get:
+      tags: [Tickets]
+      operationId: listMyTickets
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Tickets owned by current customer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, hasMore]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Ticket' } }
+                  nextCursor: { type: [string, 'null'] }
+                  hasMore: { type: boolean }
+  /check-ins:
+    post:
+      tags: [Admission]
+      operationId: checkInTicket
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, eventId, deviceId]
+              properties:
+                token: { type: string, minLength: 16, maxLength: 2048 }
+                eventId: { type: string }
+                gateId: { type: [string, 'null'] }
+                deviceId: { type: string }
+      responses:
+        '200':
+          description: Deterministic admission decision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInResult' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT access token issued by Keycloak and validated by ASP.NET Core.
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-ticket_session
+      description: Optional browser-to-BFF session; protected APIs still use JWT bearer tokens.
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+    EventId: { name: eventId, in: path, required: true, schema: { type: string } }
+    ShowId: { name: showId, in: path, required: true, schema: { type: string } }
+    HoldId: { name: holdId, in: path, required: true, schema: { type: string } }
+    OrderId: { name: orderId, in: path, required: true, schema: { type: string } }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 16, maxLength: 128 }
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema: { type: string, minLength: 16 }
+  responses:
+    Unauthorized: { description: Authentication required, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    Forbidden: { description: Insufficient permission or scope, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    NotFound: { description: Resource not found or hidden by scope, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    Conflict: { description: State, availability, concurrency, or idempotency conflict, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    ValidationError: { description: Request validation or semantic rule failed, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    RateLimited: { description: Rate limit exceeded, headers: { Retry-After: { schema: { type: integer } } }, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  schemas:
+    Problem:
+      type: object
+      required: [title, status, code, correlationId]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        correlationId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [code]
+            properties:
+              field: { type: string }
+              code: { type: string }
+    Money:
+      type: object
+      required: [amountMinor, currency]
+      properties:
+        amountMinor: { type: integer, format: int64 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+    Session:
+      type: object
+      required: [userId, displayName, authStrength, memberships, csrfToken]
+      properties:
+        userId: { type: string }
+        displayName: { type: string }
+        authStrength: { type: string, enum: [password, mfa, federated] }
+        csrfToken: { type: string }
+        memberships: { type: array, items: { type: object, additionalProperties: true } }
+    EventSummary:
+      type: object
+      required: [eventId, name, slug, status]
+      properties:
+        eventId: { type: string }
+        name: { type: string }
+        slug: { type: string }
+        status: { type: string, enum: [published, salesPaused, cancelled, completed] }
+    EventDetail:
+      allOf:
+        - { $ref: '#/components/schemas/EventSummary' }
+        - type: object
+          properties:
+            description: { type: string }
+            timezone: { type: string }
+            shows: { type: array, items: { type: object, additionalProperties: true } }
+    EventPage:
+      type: object
+      required: [items, hasMore]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/EventSummary' } }
+        nextCursor: { type: [string, 'null'] }
+        hasMore: { type: boolean }
+    MapSnapshot:
+      type: object
+      required: [mapVersionId, schemaVersion, canvas, zones]
+      properties:
+        mapVersionId: { type: string }
+        schemaVersion: { type: integer }
+        canvas: { type: object, additionalProperties: true }
+        zones: { type: array, items: { type: object, additionalProperties: true } }
+    AvailabilitySnapshot:
+      type: object
+      required: [showId, resourceVersion, generatedAt, units]
+      properties:
+        showId: { type: string }
+        resourceVersion: { type: integer, format: int64 }
+        generatedAt: { type: string, format: date-time }
+        units: { type: array, items: { type: object, additionalProperties: true } }
+    CreateHoldRequest:
+      type: object
+      required: [showId, selection]
+      properties:
+        showId: { type: string }
+        selection:
+          oneOf:
+            - type: object
+              required: [mode, inventoryUnitIds]
+              properties:
+                mode: { const: reservedSeating }
+                inventoryUnitIds: { type: array, minItems: 1, maxItems: 10, uniqueItems: true, items: { type: string } }
+            - type: object
+              required: [mode, items]
+              properties:
+                mode: { const: generalAdmission }
+                items:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [ticketTypeId, quantity]
+                    properties:
+                      ticketTypeId: { type: string }
+                      quantity: { type: integer, minimum: 1, maximum: 10 }
+    Hold:
+      type: object
+      required: [holdId, showId, status, expiresAt, items]
+      properties:
+        holdId: { type: string }
+        showId: { type: string }
+        status: { type: string, enum: [active, converted, released, expired, cancelled] }
+        expiresAt: { type: string, format: date-time }
+        items: { type: array, items: { type: object, additionalProperties: true } }
+    CreateOrderRequest:
+      type: object
+      required: [holdId, buyer, termsVersion]
+      properties:
+        holdId: { type: string }
+        buyer:
+          type: object
+          required: [fullName, email, phone]
+          properties:
+            fullName: { type: string, minLength: 1, maxLength: 200 }
+            email: { type: string, format: email, maxLength: 320 }
+            phone: { type: string, minLength: 8, maxLength: 32 }
+        termsVersion: { type: string, maxLength: 50 }
+    Order:
+      type: object
+      required: [orderId, orderCode, status, total, items]
+      properties:
+        orderId: { type: string }
+        orderCode: { type: string }
+        status: { type: string, enum: [pendingPayment, paid, paymentFailed, expired, cancelled, refunded] }
+        total: { $ref: '#/components/schemas/Money' }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        items: { type: array, items: { type: object, additionalProperties: true } }
+    PaymentHandoff:
+      type: object
+      required: [paymentAttemptId, method, expiresAt]
+      properties:
+        paymentAttemptId: { type: string }
+        method: { type: string, enum: [redirect, qr, embedded] }
+        redirectUrl: { type: [string, 'null'], format: uri }
+        expiresAt: { type: string, format: date-time }
+    Ticket:
+      type: object
+      required: [ticketId, ticketCode, eventId, showId, status]
+      properties:
+        ticketId: { type: string }
+        ticketCode: { type: string }
+        eventId: { type: string }
+        showId: { type: string }
+        status: { type: string, enum: [active, checkedIn, revoked, refunded] }
+    CheckInResult:
+      type: object
+      required: [decision, reasonCode, occurredAt]
+      properties:
+        decision: { type: string, enum: [accepted, rejected] }
+        reasonCode: { type: string, enum: [valid, alreadyUsed, wrongEvent, notActive, invalidToken] }
+        ticketId: { type: [string, 'null'] }
+        occurredAt: { type: string, format: date-time }

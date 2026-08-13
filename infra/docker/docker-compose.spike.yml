@@ -1,0 +1,30 @@
+# Docker Compose — Booking Concurrency Spike
+# PostgreSQL dev environment for Sprint 0 concurrency spike.
+# Runs on port 5433 to avoid conflicts with any existing local PostgreSQL.
+# DO NOT use for production. PoC is untouched.
+
+services:
+  spike-postgres:
+    image: postgres:16.3-alpine
+    container_name: ticketing-spike-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ticketing_spike
+      POSTGRES_USER: spike_user
+      POSTGRES_PASSWORD: spike_password_dev_only
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5433:5432"
+    volumes:
+      - spike-pgdata:/var/lib/postgresql/data
+      - ./../../spikes/booking-concurrency/schema:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spike_user -d ticketing_spike"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+volumes:
+  spike-pgdata:
+    driver: local

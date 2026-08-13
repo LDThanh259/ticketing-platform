@@ -1,0 +1,6 @@
+@BookingConcurrencySpike_HostAddress = http://localhost:5258
+
+GET {{BookingConcurrencySpike_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
