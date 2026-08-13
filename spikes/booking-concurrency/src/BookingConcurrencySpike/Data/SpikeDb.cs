@@ -157,6 +157,57 @@ public class SpikeDb(NpgsqlDataSource dataSource)
         return await conn.ExecuteAsync(sql, new { BucketId = bucketId, Quantity = quantity }, tx);
     }
 
+    public static async Task<int> ExpireHeldInventoryBatchAsync(
+        IDbConnection conn,
+        IDbTransaction tx,
+        int batchSize)
+    {
+        const string sql = """
+            WITH expired AS (
+                SELECT id
+                FROM inventory_units
+                WHERE status = 'HELD'
+                  AND hold_expires_at <= NOW()
+                ORDER BY hold_expires_at, id
+                LIMIT @BatchSize
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE inventory_units iu
+            SET status = 'AVAILABLE',
+                active_hold_id = NULL,
+                hold_expires_at = NULL,
+                version = version + 1
+            FROM expired
+            WHERE iu.id = expired.id
+            """;
+
+        return await conn.ExecuteAsync(sql, new { BatchSize = batchSize }, tx);
+    }
+
+    public static async Task<int> ExpireHoldsBatchAsync(
+        IDbConnection conn,
+        IDbTransaction tx,
+        int batchSize)
+    {
+        const string sql = """
+            WITH expired AS (
+                SELECT id
+                FROM holds
+                WHERE status = 'ACTIVE'
+                  AND expires_at <= NOW()
+                ORDER BY expires_at, id
+                LIMIT @BatchSize
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE holds h
+            SET status = 'EXPIRED'
+            FROM expired
+            WHERE h.id = expired.id
+            """;
+
+        return await conn.ExecuteAsync(sql, new { BatchSize = batchSize }, tx);
+    }
+
     public static async Task<IdempotencyRecord?> GetIdempotencyRecordAsync(
         IDbConnection conn,
         IDbTransaction tx,

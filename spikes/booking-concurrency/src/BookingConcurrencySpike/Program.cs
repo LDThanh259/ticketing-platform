@@ -14,6 +14,7 @@ builder.Services.AddSingleton(new NpgsqlDataSourceBuilder(connString).Build());
 builder.Services.AddSingleton<SpikeDb>();
 builder.Services.AddScoped<HoldService>();
 builder.Services.AddScoped<PaymentRaceService>();
+builder.Services.AddHostedService<HoldExpiryWorker>();
 
 builder.Services.AddHealthChecks();
 builder.Services.AddProblemDetails();

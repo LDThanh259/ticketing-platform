@@ -14,8 +14,10 @@ public class VnpayService
 
     public VnpayService(IConfiguration config)
     {
-        _tmnCode = config["VnPay:TmnCode"] ?? "DEMO_TMNCODE";
-        _hashSecret = config["VnPay:HashSecret"] ?? "DEMO_HASHSECRET_8080808080808080";
+        _tmnCode = config["VnPay:TmnCode"]
+            ?? throw new InvalidOperationException("VnPay:TmnCode is required.");
+        _hashSecret = config["VnPay:HashSecret"]
+            ?? throw new InvalidOperationException("VnPay:HashSecret is required.");
         _vnpUrl = config["VnPay:VnpUrl"] ?? "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html";
         _returnUrl = config["VnPay:ReturnUrl"] ?? "http://localhost:5000/api/vnpay/return";
     }
@@ -55,6 +57,136 @@ public class VnpayService
         var vnpSecureHash = query["vnp_SecureHash"].ToString();
 
         return vnpay.ValidateSignature(vnpSecureHash, _hashSecret);
+    }
+
+    public VnpayIpnResult ProcessIpn(IQueryCollection query, PaymentStateStore orders)
+    {
+        var isValid = ValidateSignature(query, out var txnRef, out var responseCode);
+        if (!isValid)
+        {
+            return new VnpayIpnResult("97", "Invalid Signature", PaymentDecision.InvalidSignature);
+        }
+
+        var providerEventId = query["vnp_TransactionNo"].ToString();
+        if (string.IsNullOrWhiteSpace(providerEventId))
+        {
+            providerEventId = $"{txnRef}:{query["vnp_PayDate"]}";
+        }
+
+        if (!orders.TryRegisterProviderEvent(providerEventId))
+        {
+            return new VnpayIpnResult("00", "Duplicate event ignored", PaymentDecision.DuplicateEvent);
+        }
+
+        var order = orders.Find(txnRef);
+        if (order is null)
+        {
+            return new VnpayIpnResult("01", "Order not found", PaymentDecision.UnknownOrder);
+        }
+
+        if (!long.TryParse(query["vnp_Amount"].ToString(), out var vnpAmount))
+        {
+            return new VnpayIpnResult("04", "Invalid amount", PaymentDecision.AmountMismatch);
+        }
+
+        if (vnpAmount != order.AmountVnd * 100)
+        {
+            return new VnpayIpnResult("04", "Amount mismatch", PaymentDecision.AmountMismatch);
+        }
+
+        var currency = query["vnp_CurrCode"].ToString();
+        if (!string.Equals(currency, "VND", StringComparison.OrdinalIgnoreCase))
+        {
+            return new VnpayIpnResult("05", "Currency mismatch", PaymentDecision.CurrencyMismatch);
+        }
+
+        if (responseCode != "00")
+        {
+            orders.MarkFailed(txnRef);
+            return new VnpayIpnResult("00", "Order failed", PaymentDecision.Failed);
+        }
+
+        if (order.ExpiresAt <= DateTimeOffset.UtcNow)
+        {
+            orders.MarkLateSuccessRefundPending(txnRef);
+            return new VnpayIpnResult("00", "Late success refund pending", PaymentDecision.LateSuccessRefundPending);
+        }
+
+        orders.MarkPaid(txnRef);
+        return new VnpayIpnResult("00", "Confirm Success", PaymentDecision.Paid);
+    }
+}
+
+public enum PaymentDecision
+{
+    Paid,
+    Failed,
+    LateSuccessRefundPending,
+    DuplicateEvent,
+    InvalidSignature,
+    UnknownOrder,
+    AmountMismatch,
+    CurrencyMismatch
+}
+
+public record VnpayIpnResult(string RspCode, string Message, PaymentDecision Decision);
+
+public sealed record PaymentOrder(
+    string OrderId,
+    long AmountVnd,
+    string Currency,
+    DateTimeOffset ExpiresAt,
+    string Status);
+
+public sealed class PaymentStateStore
+{
+    private readonly object _gate = new();
+    private readonly Dictionary<string, PaymentOrder> _orders = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _providerEvents = new(StringComparer.Ordinal);
+
+    public PaymentOrder Create(string orderId, long amountVnd, TimeSpan ttl)
+    {
+        var order = new PaymentOrder(orderId, amountVnd, "VND", DateTimeOffset.UtcNow.Add(ttl), "PENDING_PAYMENT");
+        lock (_gate)
+        {
+            _orders[orderId] = order;
+        }
+
+        return order;
+    }
+
+    public PaymentOrder? Find(string orderId)
+    {
+        lock (_gate)
+        {
+            return _orders.TryGetValue(orderId, out var order) ? order : null;
+        }
+    }
+
+    public bool TryRegisterProviderEvent(string providerEventId)
+    {
+        lock (_gate)
+        {
+            return _providerEvents.Add(providerEventId);
+        }
+    }
+
+    public void MarkPaid(string orderId) => UpdateStatus(orderId, "PAID");
+
+    public void MarkFailed(string orderId) => UpdateStatus(orderId, "FAILED");
+
+    public void MarkLateSuccessRefundPending(string orderId) =>
+        UpdateStatus(orderId, "LATE_SUCCESS_REFUND_PENDING");
+
+    private void UpdateStatus(string orderId, string status)
+    {
+        lock (_gate)
+        {
+            if (_orders.TryGetValue(orderId, out var order))
+            {
+                _orders[orderId] = order with { Status = status };
+            }
+        }
     }
 }
 

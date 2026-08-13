@@ -3,33 +3,22 @@ using VnpaySpike;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSingleton<VnpayService>();
+builder.Services.AddSingleton<PaymentStateStore>();
 
 var app = builder.Build();
 
-app.MapPost("/api/vnpay/create-payment", (CreatePaymentReq req, VnpayService vnpay, HttpContext context) =>
+app.MapPost("/api/vnpay/create-payment", (CreatePaymentReq req, VnpayService vnpay, PaymentStateStore orders, HttpContext context) =>
 {
     var ip = context.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+    orders.Create(req.OrderId, req.AmountVnd, TimeSpan.FromMinutes(15));
     var paymentUrl = vnpay.CreatePaymentUrl(req.OrderId, req.AmountVnd, ip);
     return Results.Ok(new { paymentUrl });
 });
 
-app.MapGet("/api/vnpay/ipn", (VnpayService vnpay, HttpContext context) =>
+app.MapGet("/api/vnpay/ipn", (VnpayService vnpay, PaymentStateStore orders, HttpContext context) =>
 {
-    var isValid = vnpay.ValidateSignature(context.Request.Query, out var txnRef, out var responseCode);
-
-    if (!isValid)
-    {
-        return Results.Ok(new { RspCode = "97", Message = "Invalid Signature" });
-    }
-
-    // ResponseCode 00 = Success
-    if (responseCode == "00")
-    {
-        // Check order status, update to PAID or LATE_SUCCESS_REFUND_PENDING
-        return Results.Ok(new { RspCode = "00", Message = "Confirm Success" });
-    }
-
-    return Results.Ok(new { RspCode = "01", Message = "Order Failed" });
+    var result = vnpay.ProcessIpn(context.Request.Query, orders);
+    return Results.Ok(new { result.RspCode, result.Message, decision = result.Decision.ToString() });
 });
 
 app.MapGet("/api/vnpay/return", (VnpayService vnpay, HttpContext context) =>
@@ -41,3 +30,5 @@ app.MapGet("/api/vnpay/return", (VnpayService vnpay, HttpContext context) =>
 app.Run();
 
 public record CreatePaymentReq(string OrderId, long AmountVnd);
+
+public partial class Program { }

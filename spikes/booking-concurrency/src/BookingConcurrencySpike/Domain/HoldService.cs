@@ -18,6 +18,7 @@ public class HoldService(SpikeDb db, ILogger<HoldService> logger)
 {
     private static readonly TimeSpan HoldTtl = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan IdempotencyRetention = TimeSpan.FromHours(24);
+    private const int MaxRetryAttempts = 3;
 
     // -------------------------------------------------------------------------
     // Reserved seat hold
@@ -26,6 +27,17 @@ public class HoldService(SpikeDb db, ILogger<HoldService> logger)
     public async Task<HoldResult> CreateReservedHoldAsync(
         CreateReservedHoldRequest request,
         CancellationToken ct = default)
+    {
+        return await ExecuteWithBoundedRetryAsync(
+            () => CreateReservedHoldOnceAsync(request, ct),
+            "reserved",
+            request.ActorId,
+            ct);
+    }
+
+    private async Task<HoldResult> CreateReservedHoldOnceAsync(
+        CreateReservedHoldRequest request,
+        CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
 
@@ -128,6 +140,17 @@ public class HoldService(SpikeDb db, ILogger<HoldService> logger)
         CreateGaHoldRequest request,
         CancellationToken ct = default)
     {
+        return await ExecuteWithBoundedRetryAsync(
+            () => CreateGaHoldOnceAsync(request, ct),
+            "ga",
+            request.ActorId,
+            ct);
+    }
+
+    private async Task<HoldResult> CreateGaHoldOnceAsync(
+        CreateGaHoldRequest request,
+        CancellationToken ct)
+    {
         var sw = Stopwatch.StartNew();
         if (request.Quantity <= 0)
             return Fail(HoldResultStatus.Error, "Quantity must be positive", sw);
@@ -224,5 +247,43 @@ public class HoldService(SpikeDb db, ILogger<HoldService> logger)
     {
         sw.Stop();
         return new HoldResult(status, ErrorMessage: message, LatencyMs: sw.ElapsedMilliseconds);
+    }
+
+    private async Task<HoldResult> ExecuteWithBoundedRetryAsync(
+        Func<Task<HoldResult>> operation,
+        string operationName,
+        string actorId,
+        CancellationToken ct)
+    {
+        HoldResult? lastResult = null;
+
+        for (var attempt = 1; attempt <= MaxRetryAttempts; attempt++)
+        {
+            lastResult = await operation();
+            if (lastResult.Status != HoldResultStatus.Deadlock)
+            {
+                return lastResult;
+            }
+
+            if (attempt == MaxRetryAttempts)
+            {
+                break;
+            }
+
+            var delayMs = 25 * attempt + Random.Shared.Next(0, 25);
+            logger.LogWarning(
+                "Retrying {OperationName} hold after retryable database conflict. Actor={ActorId} Attempt={Attempt}/{MaxAttempts} DelayMs={DelayMs}",
+                operationName,
+                actorId,
+                attempt,
+                MaxRetryAttempts,
+                delayMs);
+
+            await Task.Delay(delayMs, ct);
+        }
+
+        return lastResult ?? new HoldResult(
+            HoldResultStatus.Error,
+            ErrorMessage: $"No result returned after {MaxRetryAttempts} attempts");
     }
 }
