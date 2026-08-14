@@ -1,7 +1,12 @@
 namespace Ticketing.Api.Services;
 
-// Simple skeleton for organization membership authorization checks.
-public sealed class OrgAuthorizationService
+// Interface + simple skeleton for organization membership authorization checks.
+public interface IOrgAuthorizationService
+{
+    Task<bool> IsMemberAsync(string userId, string organizationId);
+}
+
+public class OrgAuthorizationService : IOrgAuthorizationService
 {
     public Task<bool> IsMemberAsync(string userId, string organizationId)
     {

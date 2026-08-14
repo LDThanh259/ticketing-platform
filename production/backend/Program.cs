@@ -43,6 +43,8 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("Customer", policy => policy.RequireRole("customer"));
     options.AddPolicy("Organizer", policy => policy.RequireRole("organizer"));
     options.AddPolicy("Admin", policy => policy.RequireRole("admin"));
+    // Organization membership policy — checks route "orgId" against OrgAuthorizationService
+    options.AddPolicy("OrgMember", policy => policy.Requirements.Add(new Ticketing.Api.Services.OrgMemberRequirement()));
 });
 
 builder.Services.AddCors(options =>
@@ -78,7 +80,9 @@ builder.Services.AddSingleton<Ticketing.Api.Inbox.InboxRepository>();
 
 // Auth & security scaffolds
 builder.Services.AddSingleton<JwtOptions>(jwt);
-builder.Services.AddSingleton<Ticketing.Api.Services.OrgAuthorizationService>();
+builder.Services.AddSingleton<Ticketing.Api.Services.IOrgAuthorizationService, Ticketing.Api.Services.OrgAuthorizationService>();
+// Register org member authorization handler
+builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, Ticketing.Api.Services.OrgMemberHandler>();
 
 // Session service and HTTP client for OIDC endpoints
 builder.Services.AddHttpClient("oidc", client =>
@@ -112,7 +116,13 @@ app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<SessionAuthenticationMiddleware>();
 app.UseMiddleware<CsrfMiddleware>();
 
-app.UseStatusCodePages();
+// Use a simple text-based status code page to avoid System.Text.Json issues with TestServer's PipeWriter
+app.UseStatusCodePages(async context =>
+{
+    var response = context.HttpContext.Response;
+    response.ContentType = "text/plain";
+    await response.WriteAsync($"HTTP {response.StatusCode}");
+});
 app.UseCors("Frontend");
 app.UseAuthentication();
 app.UseAuthorization();
