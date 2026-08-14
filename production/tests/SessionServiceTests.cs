@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using Ticketing.Api.Services;
+using Ticketing.Api;
 using System.Text.Json;
 
 public class FakeHandler : HttpMessageHandler
@@ -30,7 +31,9 @@ public class SessionServiceTests
         });
 
         var services = new ServiceCollection();
-        services.AddHttpClient("oidc").ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(tokenResponse));
+        services.AddHttpClient("oidc")
+            .ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(tokenResponse))
+            .ConfigureHttpClient(c => c.BaseAddress = new Uri("http://localhost/"));
         services.AddSingleton(new JwtOptions { Authority = "http://localhost/realms/test", Audience = "ticketing-api", RequireHttpsMetadata = false });
         services.AddSingleton<SessionService>();
         var sp = services.BuildServiceProvider();
