@@ -20,6 +20,9 @@ export interface HoldResponse {
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
 
+// Re-export updated API client implementation — see apiClient.v2.ts
+export * from './apiClient.v2';
+
 export function useApiClient() {
   const { accessToken } = useAuth();
 

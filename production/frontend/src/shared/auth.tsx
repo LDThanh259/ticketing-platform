@@ -15,8 +15,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AuthState>(() => ({
     accessToken,
     isAuthenticated: accessToken !== null,
-    login: () => setAccessToken('memory-only-dev-token'),
-    logout: () => setAccessToken(null),
+    login: () => {
+      // Redirect to backend auth login endpoint which handles OIDC redirect
+      const returnUrl = encodeURIComponent(window.location.href);
+      window.location.href = `/auth/login?returnUrl=${returnUrl}`;
+    },
+    logout: async () => {
+      try {
+        await fetch('/auth/logout', { method: 'POST' });
+      } catch (e) {
+        // ignore
+      }
+      setAccessToken(null);
+    },
   }), [accessToken]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

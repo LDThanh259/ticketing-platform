@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { ErrorBoundary } from './shared/ErrorBoundary';
 import { AuthProvider, useAuth } from './shared/auth';
 import './styles.css';
+import './shared/tokens.css';
 
 const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 

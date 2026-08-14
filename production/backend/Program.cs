@@ -3,6 +3,15 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.HttpOverrides;
 using Ticketing.Api;
+using Ticketing.Api.Middleware;
+using Ticketing.Api.Modules.Identity;
+using Ticketing.Api.Modules.Catalog;
+using Ticketing.Api.Modules.MapDefinition;
+using Ticketing.Api.Modules.Inventory;
+using Ticketing.Api.Modules.Booking;
+using Ticketing.Api.Modules.Payment;
+using Ticketing.Api.Modules.Ticketing;
+using Ticketing.Api.Modules.Admission;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -61,6 +70,15 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddHealthChecks().AddCheck<PostgresReadinessCheck>("postgres-config-ready");
 builder.Services.AddHostedService<OutboxWorker>();
+builder.Services.AddControllers();
+
+// Register infrastructure placeholders
+builder.Services.AddSingleton<Ticketing.Api.Outbox.OutboxRepository>();
+builder.Services.AddSingleton<Ticketing.Api.Inbox.InboxRepository>();
+
+// Auth & security scaffolds
+builder.Services.AddSingleton<JwtOptions>(jwt);
+builder.Services.AddSingleton<Ticketing.Api.Services.OrgAuthorizationService>();
 
 builder.Logging.AddJsonConsole();
 
@@ -82,21 +100,15 @@ app.UseExceptionHandler(errorApp =>
     });
 });
 
-app.Use(async (context, next) =>
-{
-    var correlationId = context.Request.Headers.TryGetValue("X-Correlation-ID", out var value)
-        ? value.ToString()
-        : Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("n");
-
-    context.TraceIdentifier = correlationId;
-    context.Response.Headers["X-Correlation-ID"] = correlationId;
-    await next();
-});
+app.UseMiddleware<CorrelationIdMiddleware>();
+app.UseMiddleware<CsrfMiddleware>();
 
 app.UseStatusCodePages();
 app.UseCors("Frontend");
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.MapControllers();
 
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" }))
     .AllowAnonymous();
