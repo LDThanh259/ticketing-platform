@@ -11,6 +11,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v3
@@ -30,11 +32,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
+          cache: 'npm'
 
       - name: Install frontend dependencies
         run: |
@@ -57,6 +62,8 @@ jobs:
     needs: [build-backend, build-frontend]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Generate SBOM with Syft
         uses: anchore/syft-action@v1
@@ -75,5 +82,7 @@ jobs:
     needs: [build-backend, build-frontend, security-scans]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Placeholder for integration deployment
         run: echo "Integration deployment and smoke checks can be added here (disabled in CI template)."
