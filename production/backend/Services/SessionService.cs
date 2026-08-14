@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
-using System.IdentityModel.Tokens.Jwt;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Security.Claims;
 
 namespace Ticketing.Api.Services;
 
@@ -92,8 +92,9 @@ public sealed class SessionService
         var id = root.TryGetProperty("id_token", out var idt) ? idt.GetString() : data.IdToken;
         var expiresIn = root.TryGetProperty("expires_in", out var ei) ? ei.GetInt32() : 300;
 
-        var updated = data with
+        var updated = new SessionData
         {
+            SessionId = data.SessionId,
             AccessToken = access,
             RefreshToken = refresh,
             IdToken = id,

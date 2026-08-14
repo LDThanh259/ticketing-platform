@@ -84,7 +84,7 @@ builder.Services.AddSingleton<Ticketing.Api.Services.OrgAuthorizationService>();
 builder.Services.AddHttpClient("oidc", client =>
 {
     client.BaseAddress = new Uri(jwt.Authority);
-    client.DefaultRequestHeaders.Accept.Add(new Microsoft.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
+    client.DefaultRequestHeaders.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
 });
 builder.Services.AddSingleton<Ticketing.Api.Services.SessionService>();
 

@@ -50,7 +50,9 @@ public sealed class CsrfMiddleware
             return;
         }
 
-        if (!CryptographicOperations.FixedTimeEquals(System.Text.Encoding.UTF8.GetBytes(headerValue), System.Text.Encoding.UTF8.GetBytes(cookieValue)))
+        var headerStr = headerValue.ToString() ?? string.Empty;
+        var cookieStr = cookieValue ?? string.Empty;
+        if (!CryptographicOperations.FixedTimeEquals(System.Text.Encoding.UTF8.GetBytes(headerStr), System.Text.Encoding.UTF8.GetBytes(cookieStr)))
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             await context.Response.WriteAsJsonAsync(new { error = "Invalid CSRF token" });
