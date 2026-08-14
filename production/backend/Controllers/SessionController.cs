@@ -1,6 +1,7 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 
 namespace Ticketing.Api.Controllers;
 
@@ -9,8 +10,13 @@ namespace Ticketing.Api.Controllers;
 public class SessionController : ControllerBase
 {
     private readonly ILogger<SessionController> _logger;
+    private readonly bool _manualJson;
 
-    public SessionController(ILogger<SessionController> logger) => _logger = logger;
+    public SessionController(ILogger<SessionController> logger, IConfiguration config)
+    {
+        _logger = logger;
+        _manualJson = config.GetValue<bool>("ManualJsonFormatting", false);
+    }
 
     [HttpGet]
     public IActionResult GetSession()
@@ -24,8 +30,14 @@ public class SessionController : ControllerBase
                 userName = User.FindFirstValue("preferred_username"),
                 roles = User.FindAll("roles").Select(c => c.Value).ToArray()
             };
-            var json = System.Text.Json.JsonSerializer.Serialize(payload);
-            return Content(json, "application/json");
+
+            if (_manualJson)
+            {
+                var json = System.Text.Json.JsonSerializer.Serialize(payload);
+                return Content(json, "application/json");
+            }
+
+            return Ok(payload);
         }
 
         // Create a guest session primitive
@@ -38,8 +50,14 @@ public class SessionController : ControllerBase
             authenticated = false,
             guest = new { id = guestId, expiresAt }
         };
-        var guestJson = System.Text.Json.JsonSerializer.Serialize(guestPayload);
-        return Content(guestJson, "application/json");
+
+        if (_manualJson)
+        {
+            var guestJson = System.Text.Json.JsonSerializer.Serialize(guestPayload);
+            return Content(guestJson, "application/json");
+        }
+
+        return Ok(guestPayload);
     }
 
     [HttpPost("refresh")]
@@ -49,11 +67,13 @@ public class SessionController : ControllerBase
         if (User?.Identity?.IsAuthenticated ?? false)
         {
             var ok = new { refreshed = true };
-            return Content(System.Text.Json.JsonSerializer.Serialize(ok), "application/json");
+            if (_manualJson) return Content(System.Text.Json.JsonSerializer.Serialize(ok), "application/json");
+            return Ok(ok);
         }
 
         var newExpiry = DateTimeOffset.UtcNow.AddHours(6);
         var resp = new { refreshed = true, guestExpiry = newExpiry };
-        return Content(System.Text.Json.JsonSerializer.Serialize(resp), "application/json");
+        if (_manualJson) return Content(System.Text.Json.JsonSerializer.Serialize(resp), "application/json");
+        return Ok(resp);
     }
 }

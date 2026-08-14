@@ -12,6 +12,8 @@ public class OrgAuthorizationTests : IClassFixture<WebApplicationFactory<Program
 
     public OrgAuthorizationTests(WebApplicationFactory<Program> factory)
     {
+        // Enable manual JSON formatting in the test host to keep compatibility with TestServer's PipeWriter limitations
+        System.Environment.SetEnvironmentVariable("ManualJsonFormatting", "true");
         _factory = factory;
     }
 

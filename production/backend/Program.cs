@@ -135,7 +135,7 @@ app.MapGet("/health/live", () => Results.Ok(new { status = "live" }))
 app.MapHealthChecks("/health/ready")
     .AllowAnonymous();
 
-app.MapGet("/api/me", (ClaimsPrincipal user) =>
+app.MapGet("/api/me", (ClaimsPrincipal user, IConfiguration config) =>
 {
     var payload = new
     {
@@ -143,15 +143,27 @@ app.MapGet("/api/me", (ClaimsPrincipal user) =>
         userName = user.FindFirstValue("preferred_username"),
         roles = user.FindAll("roles").Select(c => c.Value).ToArray()
     };
-    var json = System.Text.Json.JsonSerializer.Serialize(payload);
-    return Results.Content(json, "application/json");
+
+    if (config.GetValue<bool>("ManualJsonFormatting", false))
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(payload);
+        return Results.Content(json, "application/json");
+    }
+
+    return Results.Ok(payload);
 })
 .RequireAuthorization();
 
-app.MapGet("/api/organizer/ping", () =>
+app.MapGet("/api/organizer/ping", (IConfiguration config) =>
 {
-    var json = System.Text.Json.JsonSerializer.Serialize(new { status = "ok" });
-    return Results.Content(json, "application/json");
+    var payload = new { status = "ok" };
+    if (config.GetValue<bool>("ManualJsonFormatting", false))
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(payload);
+        return Results.Content(json, "application/json");
+    }
+
+    return Results.Ok(payload);
 })
 .RequireAuthorization("Organizer");
 
