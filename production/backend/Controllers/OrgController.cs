@@ -21,8 +21,9 @@ public class OrgController : ControllerBase
     [Authorize(Policy = "OrgMember")]
     public IActionResult GetResource(string orgId)
     {
-        // Return plain text to avoid JSON serialization issues in TestServer
-        return Content($"access=granted;org={orgId}", "text/plain");
+        var payload = new { orgId, access = "granted" };
+        var json = System.Text.Json.JsonSerializer.Serialize(payload);
+        return Content(json, "application/json");
     }
 
     // Endpoint that hides tenant existence for non-members: returns 401 if unauthenticated, 404 if authenticated but not member
@@ -40,10 +41,14 @@ public class OrgController : ControllerBase
         var isMember = await _orgAuth.IsMemberAsync(userId, orgId);
         if (!isMember)
         {
-            // Hide tenant existence - return plain text 404 to avoid JSON formatting in test host
-            return new ContentResult { StatusCode = 404, ContentType = "text/plain", Content = "Not Found" };
+            // Hide tenant existence - return JSON 404 body
+            var notFound = new { error = "tenant_not_found" };
+            var nfJson = System.Text.Json.JsonSerializer.Serialize(notFound);
+            return new ContentResult { StatusCode = 404, ContentType = "application/json", Content = nfJson };
         }
 
-        return Content($"access=granted-hidden;org={orgId}", "text/plain");
+        var payload = new { orgId, access = "granted-hidden" };
+        var payloadJson = System.Text.Json.JsonSerializer.Serialize(payload);
+        return Content(payloadJson, "application/json");
     }
 }
