@@ -137,17 +137,23 @@ app.MapHealthChecks("/health/ready")
 
 app.MapGet("/api/me", (ClaimsPrincipal user) =>
 {
-    return Results.Ok(new
+    var payload = new
     {
         subject = user.FindFirstValue("sub"),
         userName = user.FindFirstValue("preferred_username"),
         roles = user.FindAll("roles").Select(c => c.Value).ToArray()
-    });
+    };
+    var json = System.Text.Json.JsonSerializer.Serialize(payload);
+    return Results.Content(json, "application/json");
 })
 .RequireAuthorization();
 
-app.MapGet("/api/organizer/ping", () => Results.Ok(new { status = "ok" }))
-    .RequireAuthorization("Organizer");
+app.MapGet("/api/organizer/ping", () =>
+{
+    var json = System.Text.Json.JsonSerializer.Serialize(new { status = "ok" });
+    return Results.Content(json, "application/json");
+})
+.RequireAuthorization("Organizer");
 
 app.Run();
 

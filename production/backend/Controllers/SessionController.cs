@@ -17,13 +17,15 @@ public class SessionController : ControllerBase
     {
         if (User?.Identity?.IsAuthenticated ?? false)
         {
-            return Ok(new
+            var payload = new
             {
                 authenticated = true,
                 subject = User.FindFirstValue("sub"),
                 userName = User.FindFirstValue("preferred_username"),
                 roles = User.FindAll("roles").Select(c => c.Value).ToArray()
-            });
+            };
+            var json = System.Text.Json.JsonSerializer.Serialize(payload);
+            return Content(json, "application/json");
         }
 
         // Create a guest session primitive
@@ -31,11 +33,13 @@ public class SessionController : ControllerBase
         var expiresAt = DateTimeOffset.UtcNow.AddHours(6);
         _logger.LogInformation("New guest session created: {GuestId}", guestId);
 
-        return Ok(new
+        var guestPayload = new
         {
             authenticated = false,
             guest = new { id = guestId, expiresAt }
-        });
+        };
+        var guestJson = System.Text.Json.JsonSerializer.Serialize(guestPayload);
+        return Content(guestJson, "application/json");
     }
 
     [HttpPost("refresh")]
@@ -44,10 +48,12 @@ public class SessionController : ControllerBase
         // Scaffold: refresh session or token; for guests rotate expiry
         if (User?.Identity?.IsAuthenticated ?? false)
         {
-            return Ok(new { refreshed = true });
+            var ok = new { refreshed = true };
+            return Content(System.Text.Json.JsonSerializer.Serialize(ok), "application/json");
         }
 
         var newExpiry = DateTimeOffset.UtcNow.AddHours(6);
-        return Ok(new { refreshed = true, guestExpiry = newExpiry });
+        var resp = new { refreshed = true, guestExpiry = newExpiry };
+        return Content(System.Text.Json.JsonSerializer.Serialize(resp), "application/json");
     }
 }
