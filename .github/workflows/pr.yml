@@ -1,0 +1,74 @@
+name: PR - Checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  build-backend:
+    name: Build & Test Backend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v3
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Restore
+        run: dotnet restore production/Ticketing.sln
+
+      - name: Build
+        run: dotnet build production/Ticketing.sln --no-restore --configuration Debug
+
+      - name: Run unit tests
+        run: dotnet test production/Ticketing.sln --no-build --verbosity normal
+
+  frontend-checks:
+    name: Frontend lint & type
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        working-directory: production/frontend
+        run: |
+          npm ci
+
+      - name: Type check
+        working-directory: production/frontend
+        run: npm run typecheck
+
+      - name: Lint
+        working-directory: production/frontend
+        run: npm run lint
+
+  lightweight-smoke:
+    name: Lightweight smoke checks
+    runs-on: ubuntu-latest
+    needs: [build-backend, frontend-checks]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Backend health check (dotnet)
+        run: |
+          echo "Lightweight smoke placeholder: backend build/tests passed in prior jobs"
+
+      - name: Frontend smoke placeholder
+        run: |
+          echo "Lightweight smoke placeholder: frontend checks passed in prior jobs"
