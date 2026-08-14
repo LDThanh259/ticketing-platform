@@ -25,24 +25,49 @@ public class AuthController : ControllerBase
     }
 
     [HttpGet("callback")]
-    public IActionResult Callback([FromQuery] string code, [FromQuery] string state)
+    public async Task<IActionResult> Callback([FromQuery] string code, [FromQuery] string state, [FromServices] Ticketing.Api.Services.SessionService sessionService)
     {
-        // Scaffold: in production exchange code for tokens
+        // Exchange code for tokens and create a server-side session
         if (string.IsNullOrEmpty(code))
         {
             return BadRequest(new { error = "Missing code" });
         }
 
-        // For now redirect to return URL or root
-        _logger.LogInformation("Auth callback scaffold received code={Code}", code);
-        return Redirect(state ?? "/");
+        _logger.LogInformation("Exchanging code for session");
+
+        try
+        {
+            var redirectUri = state ?? "/";
+            var session = await sessionService.ExchangeCodeForSessionAsync(code, redirectUri);
+
+            // set session cookie (HttpOnly, Secure)
+            Response.Cookies.Append("ticketing_session", session.SessionId, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.Lax,
+                Expires = session.ExpiresAt.UtcDateTime
+            });
+
+            return Redirect(redirectUri);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to exchange code");
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "Token exchange failed" });
+        }
     }
 
     [HttpPost("logout")]
-    public IActionResult Logout()
+    public async Task<IActionResult> Logout([FromServices] Ticketing.Api.Services.SessionService sessionService)
     {
-        // Scaffold: call token revocation and clear cookies if any
-        _logger.LogInformation("Logout requested (scaffold).");
+        _logger.LogInformation("Logout requested");
+        if (Request.Cookies.TryGetValue("ticketing_session", out var sessionId))
+        {
+            await sessionService.RevokeSessionAsync(sessionId);
+        }
+
+        Response.Cookies.Delete("ticketing_session");
         Response.Cookies.Delete("XSRF-TOKEN");
         return Ok(new { success = true });
     }

@@ -80,6 +80,14 @@ builder.Services.AddSingleton<Ticketing.Api.Inbox.InboxRepository>();
 builder.Services.AddSingleton<JwtOptions>(jwt);
 builder.Services.AddSingleton<Ticketing.Api.Services.OrgAuthorizationService>();
 
+// Session service and HTTP client for OIDC endpoints
+builder.Services.AddHttpClient("oidc", client =>
+{
+    client.BaseAddress = new Uri(jwt.Authority);
+    client.DefaultRequestHeaders.Accept.Add(new Microsoft.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
+});
+builder.Services.AddSingleton<Ticketing.Api.Services.SessionService>();
+
 builder.Logging.AddJsonConsole();
 
 var app = builder.Build();
@@ -101,6 +109,7 @@ app.UseExceptionHandler(errorApp =>
 });
 
 app.UseMiddleware<CorrelationIdMiddleware>();
+app.UseMiddleware<SessionAuthenticationMiddleware>();
 app.UseMiddleware<CsrfMiddleware>();
 
 app.UseStatusCodePages();
