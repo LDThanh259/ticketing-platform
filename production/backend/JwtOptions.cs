@@ -6,6 +6,10 @@ public sealed class JwtOptions
     public string Audience { get; init; } = "ticketing-api";
     public bool RequireHttpsMetadata { get; init; } = true;
 
+    // Optional confidential client credentials for introspection / revoke
+    public string? ClientId { get; init; }
+    public string? ClientSecret { get; init; }
+
     public void Validate()
     {
         if (string.IsNullOrWhiteSpace(Authority))

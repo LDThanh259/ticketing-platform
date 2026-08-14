@@ -60,6 +60,42 @@ public sealed class SessionService
             ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(expiresIn - 30)
         };
 
+        // If confidential client credentials are available, perform token introspection as an acceptance check
+        if (!string.IsNullOrEmpty(_jwtOptions.ClientId) && !string.IsNullOrEmpty(_jwtOptions.ClientSecret) && !string.IsNullOrEmpty(access))
+        {
+            try
+            {
+                var introspectForm = new Dictionary<string, string>
+                {
+                    ["token"] = access,
+                    ["token_type_hint"] = "access_token",
+                    ["client_id"] = _jwtOptions.ClientId!,
+                    ["client_secret"] = _jwtOptions.ClientSecret!
+                };
+
+                var introspect = await client.PostAsync("protocol/openid-connect/token/introspect", new FormUrlEncodedContent(introspectForm), cancellationToken);
+                if (introspect.IsSuccessStatusCode)
+                {
+                    var introspectJson = await introspect.Content.ReadAsStringAsync(cancellationToken);
+                    using var introspectDoc = JsonDocument.Parse(introspectJson);
+                    var active = introspectDoc.RootElement.TryGetProperty("active", out var activeEl) && activeEl.GetBoolean();
+                    if (!active)
+                    {
+                        throw new InvalidOperationException("Introspection failed: token not active");
+                    }
+                }
+                else
+                {
+                    throw new InvalidOperationException("Introspection endpoint responded with failure");
+                }
+            }
+            catch (Exception ex)
+            {
+                // If introspection fails, do not create a session
+                throw new InvalidOperationException("Token introspection failed", ex);
+            }
+        }
+
         _store[sessionId] = session;
         return session;
     }
