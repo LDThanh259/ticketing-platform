@@ -158,12 +158,6 @@ app.UseAuthorization();
 
 app.MapControllers();
 
-app.MapGet("/health/live", () => Results.Ok(new { status = "live" }))
-    .AllowAnonymous();
-
-app.MapHealthChecks("/health/ready")
-    .AllowAnonymous();
-
 app.MapGet("/api/me", (ClaimsPrincipal user, IConfiguration config) =>
 {
     var payload = new

@@ -1,7 +1,7 @@
 # Sprint 01 — Production foundation
 
 **Thời lượng:** 1 tuần  
-**Trạng thái:** In Progress — S01-BE-02/BE-03/BE-04/AUTH/FE-02 done; S01-CI tiếp theo
+**Trạng thái:** In Progress — S01-BE-02/BE-03/BE-04/AUTH/FE-02/CI-02/CI-03 done; S01-CI-04 carry-over
 **Outcome:** SPA gọi được BFF/API qua authenticated session trên integrated environment, database migrations chạy tự động và CI/CD có quality gates cơ bản.
 
 ## 1. Điều kiện đầu vào
@@ -95,11 +95,11 @@
 - [ ] `S01-CI-01` — PR pipeline.
   - Lint/type/unit/integration/OpenAPI diff/migration/security/bundle checks.
 
-- [ ] `S01-CI-02` — Integrated test environment deployment.
+- [x] `S01-CI-02` — Integrated test environment deployment.
   - Immutable SPA/API artifacts, environment config, DB migration.
   - Acceptance: deploy lặp lại; release IDs hiển thị trong telemetry.
 
-- [ ] `S01-CI-03` — Smoke/synthetic checks.
+- [x] `S01-CI-03` — Smoke/synthetic checks.
   - SPA load, health, login/session, protected API, logout.
 
 - [ ] `S01-CI-04` — Rollback/roll-forward rehearsal.

@@ -134,3 +134,14 @@ MVP ưu tiên đơn giản:
 - Redis/broker chỉ thêm theo ADR và nhu cầu đo được.
 
 Giữ ranh giới module/outbox để tách service sau này, nhưng không trả operational cost microservices trước khi cần.
+## 15. Integrated environment
+
+Ephemeral CI environment dùng Docker Compose:
+
+```powershell
+docker compose -f infra/docker/docker-compose.integration.yml up --build -d
+node scripts/smoke.mjs
+docker compose -f infra/docker/docker-compose.integration.yml down -v
+```
+
+Compose khởi động PostgreSQL, backend (tự migrate khi `Migrations__ApplyOnStartup=true`) và frontend nginx proxy tới backend. Smoke kiểm tra SPA load, health, guest session, CSRF write, protected API và logout.

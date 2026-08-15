@@ -121,9 +121,31 @@ jobs:
   verify-integration:
     runs-on: ubuntu-latest
     needs: [build-backend, build-frontend, security-scans, migrate-foundation]
+    timeout-minutes: 20
+    env:
+      SMOKE_BASE_URL: http://localhost:8081
+      SMOKE_API_URL: http://localhost:8080
+      SMOKE_RELEASE_ID: ci-${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Placeholder for integration deployment
-        run: echo "Integration deployment and smoke checks can be added here (disabled in CI template)."
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Build and start integrated environment
+        run: docker compose -f infra/docker/docker-compose.integration.yml up -d --build
+
+      - name: Run real smoke checks
+        run: node scripts/smoke.mjs
+
+      - name: Show integration logs on failure
+        if: failure()
+        run: docker compose -f infra/docker/docker-compose.integration.yml logs --no-color
+
+      - name: Tear down integrated environment
+        if: always()
+        run: docker compose -f infra/docker/docker-compose.integration.yml down -v
