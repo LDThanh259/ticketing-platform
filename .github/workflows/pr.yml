@@ -55,6 +55,10 @@ jobs:
         working-directory: production/frontend
         run: npm run lint
 
+      - name: OpenAPI client drift check
+        working-directory: production/frontend
+        run: npm run check:api
+
   lightweight-smoke:
     name: Lightweight smoke checks
     runs-on: ubuntu-latest

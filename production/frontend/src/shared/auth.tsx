@@ -1,17 +1,8 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-
-export interface SessionInfo {
-  authenticated: boolean;
-  authStrength?: string;
-  subject?: string | null;
-  userName?: string | null;
-  roles?: string[];
-  guest?: { id: string; expiresAt: string };
-  expiresAt?: string;
-}
+import { ApiError, createApiClient, type Session } from './generatedApiClient';
 
 interface AuthState {
-  session: SessionInfo | null;
+  session: Session | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   login: () => void;
@@ -21,43 +12,32 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null);
 
-async function fetchSession(): Promise<SessionInfo> {
-  const response = await fetch('/api/v1/session', {
-    credentials: 'include',
-    headers: { Accept: 'application/json' },
-  });
-  if (!response.ok) {
-    throw new Error(`Session request failed with ${response.status}`);
-  }
-  return await response.json() as SessionInfo;
-}
-
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = useState<SessionInfo | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const api = useMemo(() => createApiClient(), []);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     (async () => {
       try {
-        const next = await fetchSession();
-        if (!cancelled) {
-          setSession(next);
+        const next = await api.getSession(controller.signal);
+        setSession(next);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        if (err instanceof ApiError && err.status === 401) {
+          setSession({ authenticated: false, authStrength: 'guest' });
+          return;
         }
-      } catch {
-        if (!cancelled) {
-          setSession({ authenticated: false });
-        }
+        setSession({ authenticated: false, authStrength: 'guest' });
       } finally {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setIsLoading(false);
         }
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [api]);
 
   const value = useMemo<AuthState>(() => ({
     session,
@@ -73,22 +53,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // ignore network errors; clear local session either way
       }
-      setSession({ authenticated: false });
+      setSession({ authenticated: false, authStrength: 'guest' });
     },
     refresh: async () => {
-      const response = await fetch('/api/v1/session/refresh', {
-        method: 'POST',
-        credentials: 'include',
-      });
-      if (response.status === 401) {
-        setSession({ authenticated: false });
-        window.location.href = `/auth/login?returnUrl=${encodeURIComponent(window.location.href)}`;
-        return;
+      try {
+        await api.refreshSession();
+        const next = await api.getSession();
+        setSession(next);
+      } catch (err) {
+        setSession({ authenticated: false, authStrength: 'guest' });
+        if (err instanceof ApiError && err.status === 401) {
+          window.location.href = `/auth/login?returnUrl=${encodeURIComponent(window.location.href)}`;
+        }
       }
-      const next = await fetchSession();
-      setSession(next);
     },
-  }), [session, isLoading]);
+  }), [session, isLoading, api]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

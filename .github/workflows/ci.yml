@@ -91,6 +91,7 @@ jobs:
           cd production/frontend
           npm run lint
           npm run typecheck
+          npm run check:api
 
       - name: Build frontend
         run: |

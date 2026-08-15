@@ -36,7 +36,7 @@ export function useApiClient() {
   useAuth();
 
   async function handleProblem(response: Response) {
-    let body: any = undefined;
+    let body: unknown = undefined;
     try {
       body = await response.json();
     } catch {
@@ -45,7 +45,7 @@ export function useApiClient() {
 
     const problem = (body ?? {}) as ProblemDetails;
     const message = problem.detail ?? problem.title ?? `Request failed with ${response.status}`;
-    const err: any = new Error(message);
+    const err = new Error(message) as Error & { problem: ProblemDetails; status: number };
     err.problem = problem;
     err.status = response.status;
     throw err;
