@@ -10,11 +10,23 @@ Included baseline:
 - Problem Details with correlation ID.
 - Restrictive CORS allowlist.
 - PostgreSQL readiness check using environment-provided connection string.
+- Versioned SQL migrations under `Migrations/` (`dotnet run -- --migrate`).
 - Disabled-by-default outbox worker skeleton.
+
+## Migrations
+
+```powershell
+$env:ConnectionStrings__Postgres = "Host=localhost;Port=5432;Database=ticketing;Username=ticketing;Password=ticketing"
+.\scripts\migrate.ps1
+# or from production/backend:
+dotnet run -- --migrate
+```
+
+Set `Migrations:ApplyOnStartup=true` to apply on process start (useful for integrated environments).
 
 Required production follow-up:
 
 - Replace local `appsettings.json` values with environment or secret-manager injection.
-- Add migrations and domain modules for catalog, booking, payment and ticketing.
-- Add real outbox/inbox persistence and delivery.
+- Add domain modules for catalog, booking, payment and ticketing.
+- Add real outbox/inbox delivery beyond foundation tables.
 - Replace the offline bearer scaffold with `Microsoft.AspNetCore.Authentication.JwtBearer` net9 package so signature, issuer, audience and lifetime validation are enforced by the framework.

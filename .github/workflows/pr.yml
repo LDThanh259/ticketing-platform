@@ -72,3 +72,45 @@ jobs:
       - name: Frontend smoke placeholder
         run: |
           echo "Lightweight smoke placeholder: frontend checks passed in prior jobs"
+
+  migrate-foundation:
+    name: Apply foundation migrations (idempotent)
+    runs-on: ubuntu-latest
+    needs: [build-backend]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ticketing
+          POSTGRES_PASSWORD: ticketing
+          POSTGRES_DB: ticketing
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ticketing -d ticketing"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ConnectionStrings__Postgres: Host=localhost;Port=5432;Database=ticketing;Username=ticketing;Password=ticketing
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v3
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Apply migrations twice
+        working-directory: production/backend
+        run: |
+          dotnet build Ticketing.Api.csproj -c Release
+          dotnet run --no-build -c Release -- --migrate
+          dotnet run --no-build -c Release -- --migrate
+
+      - name: Run migration idempotency tests
+        working-directory: production/tests
+        run: dotnet test Ticketing.Api.Tests.csproj -c Release --filter FullyQualifiedName~MigrationRunnerTests --verbosity normal

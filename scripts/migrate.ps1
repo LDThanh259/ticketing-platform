@@ -1,25 +1,52 @@
 <#
-Local migration helper (placeholder)
-This script is intentionally lightweight: the project should adopt a migration tool (dotnet-ef, Flyway, or Liquibase) in CI.
+Applies production foundation SQL migrations against ConnectionStrings:Postgres.
+
+Usage:
+  $env:ConnectionStrings__Postgres = "Host=localhost;Port=5432;Database=ticketing;Username=...;Password=..."
+  .\scripts\migrate.ps1
+  .\scripts\migrate.ps1 -Action plan
 #>
 
 param(
-    [string]$Action = 'plan' # plan | apply
+    [ValidateSet('plan', 'apply')]
+    [string]$Action = 'apply'
 )
+
+$ErrorActionPreference = 'Stop'
+$repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
+$migrationsDir = Join-Path $repoRoot 'production\backend\Migrations'
 
 Write-Host "Migration helper — action=$Action"
 
-switch ($Action.ToLower()) {
+switch ($Action) {
     'plan' {
-        Write-Host "Available migrations:"
-        Get-ChildItem -Path "$(Resolve-Path ..)\production\backend\Migrations" -Filter "V*.sql" | ForEach-Object { Write-Host " - "$_.Name }
+        Get-ChildItem -Path $migrationsDir -Filter 'V*.sql' | Sort-Object Name | ForEach-Object {
+            Write-Host " - $($_.Name)"
+        }
     }
     'apply' {
-        Write-Host "Apply migrations is environment-specific. Example using psql:"
-        Write-Host "psql \"$env:PG_CONNECTION_STRING\" -f production/backend/Migrations/V000__init.sql"
-        Write-Host "Or install dotnet-ef and run: dotnet ef database update"
-    }
-    default {
-        Write-Host "Unknown action. Use 'plan' or 'apply'"
+        $cs = $env:ConnectionStrings__Postgres
+        if ([string]::IsNullOrWhiteSpace($cs)) {
+            $cs = $env:PG_CONNECTION_STRING
+        }
+        if ([string]::IsNullOrWhiteSpace($cs)) {
+            throw "Set ConnectionStrings__Postgres (or PG_CONNECTION_STRING) before applying migrations."
+        }
+
+        Push-Location (Join-Path $repoRoot 'production\backend')
+        try {
+            $env:ConnectionStrings__Postgres = $cs
+            $env:Migrations__ApplyOnStartup = 'false'
+            dotnet run --no-build --configuration Release -- --migrate 2>$null
+            if ($LASTEXITCODE -ne 0) {
+                dotnet build Ticketing.Api.csproj -c Release
+                if ($LASTEXITCODE -ne 0) { throw "Backend build failed." }
+                dotnet run --no-build --configuration Release -- --migrate
+            }
+            if ($LASTEXITCODE -ne 0) { throw "Migration apply failed." }
+            Write-Host "Migrations applied successfully."
+        } finally {
+            Pop-Location
+        }
     }
 }

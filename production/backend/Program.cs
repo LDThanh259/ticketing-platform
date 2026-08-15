@@ -15,6 +15,8 @@ using Ticketing.Api.Modules.Admission;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Services.AddSingleton<Ticketing.Api.Migrations.MigrationRunner>();
+
 builder.Services.AddProblemDetails(options =>
 {
     options.CustomizeProblemDetails = context =>
@@ -95,6 +97,19 @@ builder.Services.AddSingleton<Ticketing.Api.Services.SessionService>();
 builder.Logging.AddJsonConsole();
 
 var app = builder.Build();
+
+if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase))
+{
+    var runner = app.Services.GetRequiredService<Ticketing.Api.Migrations.MigrationRunner>();
+    await runner.ApplyAsync();
+    return;
+}
+
+if (builder.Configuration.GetValue("Migrations:ApplyOnStartup", false))
+{
+    var runner = app.Services.GetRequiredService<Ticketing.Api.Migrations.MigrationRunner>();
+    await runner.ApplyAsync();
+}
 
 app.UseForwardedHeaders(new ForwardedHeadersOptions
 {
