@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Ticketing.Api.Services;
 
 namespace Ticketing.Api.Controllers;
 
@@ -7,49 +8,114 @@ namespace Ticketing.Api.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly JwtOptions _jwt;
+    private readonly AuthOptions _authOptions;
     private readonly ILogger<AuthController> _logger;
 
-    public AuthController(JwtOptions jwt, ILogger<AuthController> logger)
+    public AuthController(JwtOptions jwt, AuthOptions authOptions, ILogger<AuthController> logger)
     {
         _jwt = jwt;
+        _authOptions = authOptions;
         _logger = logger;
     }
 
     [HttpGet("login")]
-    public IActionResult Login([FromQuery] string returnUrl = "/")
+    public IActionResult Login([FromServices] SessionService sessionService, [FromQuery] string returnUrl = "/")
     {
-        // In a real implementation this would redirect to Keycloak with OIDC/PKCE params
-        _logger.LogInformation("Login requested, redirecting to identity provider (scaffold)");
-        var redirect = $"{_jwt.Authority.TrimEnd('/')}/protocol/openid-connect/auth?client_id=spa&redirect_uri={Uri.EscapeDataString(returnUrl)}&response_type=code";
+        string safeReturnUrl;
+        try
+        {
+            safeReturnUrl = _authOptions.ResolveReturnUrl(returnUrl);
+        }
+        catch (InvalidOperationException)
+        {
+            return BadRequest(new { error = "Return URL is not allowlisted." });
+        }
+
+        var verifier = Pkce.CreateVerifier();
+        var challenge = Pkce.CreateChallenge(verifier);
+        var state = Guid.NewGuid().ToString("n");
+        var loginState = new OidcLoginState
+        {
+            CodeVerifier = verifier,
+            ReturnUrl = safeReturnUrl,
+            State = state
+        };
+
+        Response.Cookies.Append(
+            "oidc_login",
+            OidcLoginStateCodec.Protect(sessionService.LoginStateProtector, loginState),
+            new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = Request.IsHttps,
+                SameSite = SameSiteMode.Lax,
+                IsEssential = true,
+                MaxAge = TimeSpan.FromMinutes(10)
+            });
+
+        var clientId = string.IsNullOrWhiteSpace(_jwt.ClientId) ? "spa" : _jwt.ClientId!;
+        var callbackUri = $"{Request.Scheme}://{Request.Host}{_authOptions.CallbackPath}";
+        var redirect =
+            $"{_jwt.Authority.TrimEnd('/')}/protocol/openid-connect/auth" +
+            $"?client_id={Uri.EscapeDataString(clientId)}" +
+            $"&redirect_uri={Uri.EscapeDataString(callbackUri)}" +
+            "&response_type=code" +
+            "&scope=openid%20profile" +
+            $"&state={Uri.EscapeDataString(state)}" +
+            $"&code_challenge={Uri.EscapeDataString(challenge)}" +
+            "&code_challenge_method=S256";
+
+        _logger.LogInformation("Login redirect with PKCE initiated.");
         return Redirect(redirect);
     }
 
     [HttpGet("callback")]
-    public async Task<IActionResult> Callback([FromQuery] string code, [FromQuery] string state, [FromServices] Ticketing.Api.Services.SessionService sessionService)
+    public async Task<IActionResult> Callback(
+        [FromQuery] string? code,
+        [FromQuery] string? state,
+        [FromServices] SessionService sessionService)
     {
-        // Exchange code for tokens and create a server-side session
         if (string.IsNullOrEmpty(code))
         {
             return BadRequest(new { error = "Missing code" });
         }
 
-        _logger.LogInformation("Exchanging code for session");
+        if (!Request.Cookies.TryGetValue("oidc_login", out var protectedState))
+        {
+            return BadRequest(new { error = "Missing login state" });
+        }
+
+        OidcLoginState loginState;
+        try
+        {
+            loginState = OidcLoginStateCodec.Unprotect(sessionService.LoginStateProtector, protectedState);
+        }
+        catch
+        {
+            return BadRequest(new { error = "Invalid login state" });
+        }
+
+        if (!string.Equals(loginState.State, state, StringComparison.Ordinal))
+        {
+            return BadRequest(new { error = "State mismatch" });
+        }
 
         try
         {
-            var redirectUri = state ?? "/";
-            var session = await sessionService.ExchangeCodeForSessionAsync(code, redirectUri);
+            var callbackUri = $"{Request.Scheme}://{Request.Host}{_authOptions.CallbackPath}";
+            var session = await sessionService.ExchangeCodeForSessionAsync(code, callbackUri, loginState.CodeVerifier);
 
-            // set session cookie (HttpOnly, Secure)
             Response.Cookies.Append("ticketing_session", session.SessionId, new CookieOptions
             {
                 HttpOnly = true,
-                Secure = true,
+                Secure = Request.IsHttps,
                 SameSite = SameSiteMode.Lax,
+                IsEssential = true,
                 Expires = session.ExpiresAt.UtcDateTime
             });
+            Response.Cookies.Delete("oidc_login");
 
-            return Redirect(redirectUri);
+            return Redirect(loginState.ReturnUrl);
         }
         catch (Exception ex)
         {
@@ -59,7 +125,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("logout")]
-    public async Task<IActionResult> Logout([FromServices] Ticketing.Api.Services.SessionService sessionService)
+    public async Task<IActionResult> Logout([FromServices] SessionService sessionService)
     {
         _logger.LogInformation("Logout requested");
         if (Request.Cookies.TryGetValue("ticketing_session", out var sessionId))
@@ -69,6 +135,7 @@ public class AuthController : ControllerBase
 
         Response.Cookies.Delete("ticketing_session");
         Response.Cookies.Delete("XSRF-TOKEN");
+        Response.Cookies.Delete("oidc_login");
         return Ok(new { success = true });
     }
 }

@@ -68,6 +68,7 @@ builder.Services.AddCors(options =>
 
         policy.AllowAnyHeader()
             .AllowAnyMethod()
+            .AllowCredentials()
             .WithExposedHeaders("X-Correlation-ID");
     });
 });
@@ -80,11 +81,21 @@ builder.Services.AddControllers();
 builder.Services.AddSingleton<Ticketing.Api.Outbox.OutboxRepository>();
 builder.Services.AddSingleton<Ticketing.Api.Inbox.InboxRepository>();
 
-// Auth & security scaffolds
-builder.Services.AddSingleton<JwtOptions>(jwt);
+builder.Services.AddDataProtection();
+builder.Services.AddSingleton(builder.Configuration.GetSection("Auth").Get<AuthOptions>() ?? new AuthOptions());
 builder.Services.AddSingleton<Ticketing.Api.Services.IOrgAuthorizationService, Ticketing.Api.Services.OrgAuthorizationService>();
 // Register org member authorization handler
 builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, Ticketing.Api.Services.OrgMemberHandler>();
+
+var postgresConnection = builder.Configuration.GetConnectionString("Postgres");
+if (string.IsNullOrWhiteSpace(postgresConnection))
+{
+    builder.Services.AddSingleton<Ticketing.Api.Services.ISessionStore, Ticketing.Api.Services.InMemorySessionStore>();
+}
+else
+{
+    builder.Services.AddSingleton<Ticketing.Api.Services.ISessionStore, Ticketing.Api.Services.PostgresSessionStore>();
+}
 
 // Session service and HTTP client for OIDC endpoints
 builder.Services.AddHttpClient("oidc", client =>

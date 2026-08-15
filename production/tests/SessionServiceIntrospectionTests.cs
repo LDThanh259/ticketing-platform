@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using Ticketing.Api.Services;
@@ -37,17 +38,19 @@ public class SessionServiceIntrospectionTests
         var introspectResponse = JsonSerializer.Serialize(new { active = true });
 
         var services = new ServiceCollection();
+        services.AddDataProtection();
         var multiHandler = new MultiResponseHandler(new[] { tokenResponse, introspectResponse });
         services.AddHttpClient("oidc")
             .ConfigurePrimaryHttpMessageHandler(() => multiHandler)
             .ConfigureHttpClient(c => c.BaseAddress = new Uri("http://localhost/"));
 
         services.AddSingleton(new JwtOptions { Authority = "http://localhost/realms/test", Audience = "ticketing-api", RequireHttpsMetadata = false, ClientId = "spa", ClientSecret = "s3cr3t" });
+        services.AddSingleton<ISessionStore, InMemorySessionStore>();
         services.AddSingleton<SessionService>();
         var sp = services.BuildServiceProvider();
         var svc = sp.GetRequiredService<SessionService>();
 
-        var session = await svc.ExchangeCodeForSessionAsync("code-1", "http://localhost/return");
+        var session = await svc.ExchangeCodeForSessionAsync("code-1", "http://localhost/return", "verifier-1");
         Assert.False(string.IsNullOrEmpty(session.SessionId));
         Assert.Equal("refresh-123", session.RefreshToken);
         Assert.NotNull(session.IdToken);

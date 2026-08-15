@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http;
+using System.Security.Claims;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using Ticketing.Api.Services;
@@ -31,22 +33,52 @@ public class SessionServiceTests
         });
 
         var services = new ServiceCollection();
+        services.AddDataProtection();
         services.AddHttpClient("oidc")
             .ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(tokenResponse))
             .ConfigureHttpClient(c => c.BaseAddress = new Uri("http://localhost/"));
         services.AddSingleton(new JwtOptions { Authority = "http://localhost/realms/test", Audience = "ticketing-api", RequireHttpsMetadata = false });
+        services.AddSingleton<ISessionStore, InMemorySessionStore>();
         services.AddSingleton<SessionService>();
         var sp = services.BuildServiceProvider();
         var svc = sp.GetRequiredService<SessionService>();
 
-        var session = await svc.ExchangeCodeForSessionAsync("code-1", "http://localhost/return");
+        var session = await svc.ExchangeCodeForSessionAsync("code-1", "http://localhost/return", "verifier-1");
         Assert.False(string.IsNullOrEmpty(session.SessionId));
         Assert.Equal("refresh-123", session.RefreshToken);
         Assert.NotNull(session.IdToken);
+        Assert.Equal("oidc", session.AuthStrength);
+
+        var loaded = await svc.GetSessionAsync(session.SessionId);
+        Assert.NotNull(loaded);
 
         var principal = svc.GetPrincipalFromSession(session);
         Assert.NotNull(principal);
         var name = principal.FindFirst("preferred_username") ?? principal.FindFirst("name");
         Assert.NotNull(name);
+    }
+
+    [Fact]
+    public async Task CreateGuestSession_IsIsolatedWithoutOrganizerRole()
+    {
+        var services = new ServiceCollection();
+        services.AddDataProtection();
+        services.AddHttpClient("oidc");
+        services.AddSingleton(new JwtOptions { Authority = "http://localhost/realms/test", Audience = "ticketing-api", RequireHttpsMetadata = false });
+        services.AddSingleton<ISessionStore, InMemorySessionStore>();
+        services.AddSingleton<SessionService>();
+        var sp = services.BuildServiceProvider();
+        var svc = sp.GetRequiredService<SessionService>();
+
+        var guest = await svc.CreateGuestSessionAsync();
+        Assert.Equal("guest", guest.AuthStrength);
+        Assert.NotNull(guest.GuestId);
+
+        var principal = svc.GetPrincipalFromSession(guest);
+        Assert.NotNull(principal);
+        Assert.False(principal.Identity?.IsAuthenticated ?? true);
+        Assert.DoesNotContain(principal.Claims, c =>
+            (c.Type == "roles" || c.Type == ClaimTypes.Role) &&
+            (c.Value == "organizer" || c.Value == "admin"));
     }
 }

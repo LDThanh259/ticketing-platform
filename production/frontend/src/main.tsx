@@ -9,7 +9,7 @@ const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 
 function App() {
   const [route, setRoute] = useState<'home' | 'map'>('home');
-  const { isAuthenticated, login, logout } = useAuth();
+  const { isAuthenticated, isLoading, login, logout } = useAuth();
 
   const content = useMemo(() => {
     if (route === 'map') {
@@ -35,10 +35,12 @@ function App() {
       <header className="topbar">
         <button type="button" onClick={() => setRoute('home')}>Home</button>
         <button type="button" onClick={() => setRoute('map')}>Map</button>
-        {isAuthenticated ? (
-          <button type="button" onClick={logout}>Logout</button>
+        {isLoading ? (
+          <span>Checking session...</span>
+        ) : isAuthenticated ? (
+          <button type="button" onClick={() => { void logout(); }}>Logout</button>
         ) : (
-          <button type="button" onClick={login}>Login mock</button>
+          <button type="button" onClick={login}>Login</button>
         )}
       </header>
       {content}
@@ -47,13 +49,18 @@ function App() {
 }
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading, login } = useAuth();
+
+  if (isLoading) {
+    return <main className="page">Checking session...</main>;
+  }
 
   if (!isAuthenticated) {
     return (
       <main className="page" role="alert">
         <h1>Can dang nhap</h1>
-        <p>Protected routes require an access token held in memory.</p>
+        <p>Protected routes require an authenticated BFF session cookie.</p>
+        <button type="button" onClick={login}>Login</button>
       </main>
     );
   }

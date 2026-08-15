@@ -33,7 +33,7 @@ function getCorrelationId() {
 }
 
 export function useApiClient() {
-  const { accessToken } = useAuth();
+  useAuth();
 
   async function handleProblem(response: Response) {
     let body: any = undefined;
@@ -58,12 +58,9 @@ export function useApiClient() {
       'X-Correlation-ID': getCorrelationId(),
     };
 
-    if (accessToken) {
-      headers['Authorization'] = `Bearer ${accessToken}`;
-    }
-
     const response = await fetch(`${apiBaseUrl}/api/holds/reserved`, {
       method: 'POST',
+      credentials: 'include',
       headers,
       body: JSON.stringify(request),
     });

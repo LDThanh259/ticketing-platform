@@ -24,15 +24,15 @@ const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
 export * from './apiClient.v2';
 
 export function useApiClient() {
-  const { accessToken } = useAuth();
+  useAuth();
 
   async function createReservedHold(request: HoldRequest): Promise<HoldResponse> {
     const response = await fetch(`${apiBaseUrl}/api/holds/reserved`, {
       method: 'POST',
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         'Idempotency-Key': request.idempotencyKey,
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
       body: JSON.stringify(request),
     });

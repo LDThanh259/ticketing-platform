@@ -1,13 +1,16 @@
-using System.Collections.Concurrent;
-using System.Net.Http.Headers;
-using System.Text.Json;
 using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.DataProtection;
 
 namespace Ticketing.Api.Services;
 
 public sealed class SessionData
 {
     public string SessionId { get; init; } = null!;
+    public Guid? UserId { get; init; }
+    public Guid? GuestId { get; init; }
+    public string? ExternalSubject { get; init; }
+    public string AuthStrength { get; init; } = "none";
     public string? AccessToken { get; init; }
     public string? RefreshToken { get; init; }
     public string? IdToken { get; init; }
@@ -18,26 +21,45 @@ public sealed class SessionService
 {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly JwtOptions _jwtOptions;
-    private readonly ConcurrentDictionary<string, SessionData> _store = new();
+    private readonly ISessionStore _sessionStore;
+    private readonly IDataProtector _loginStateProtector;
 
-    public SessionService(IHttpClientFactory httpClientFactory, JwtOptions jwtOptions)
+    public SessionService(
+        IHttpClientFactory httpClientFactory,
+        JwtOptions jwtOptions,
+        ISessionStore sessionStore,
+        IDataProtectionProvider dataProtectionProvider)
     {
         _httpClientFactory = httpClientFactory;
         _jwtOptions = jwtOptions;
+        _sessionStore = sessionStore;
+        _loginStateProtector = dataProtectionProvider.CreateProtector("Ticketing.OidcLogin.v1");
     }
 
-    public async Task<SessionData> ExchangeCodeForSessionAsync(string code, string redirectUri, CancellationToken cancellationToken = default)
+    public IDataProtector LoginStateProtector => _loginStateProtector;
+
+    public async Task<SessionData> ExchangeCodeForSessionAsync(
+        string code,
+        string redirectUri,
+        string codeVerifier,
+        CancellationToken cancellationToken = default)
     {
         var client = _httpClientFactory.CreateClient("oidc");
+        var clientId = string.IsNullOrWhiteSpace(_jwtOptions.ClientId) ? "spa" : _jwtOptions.ClientId!;
 
         var form = new Dictionary<string, string>
         {
             ["grant_type"] = "authorization_code",
             ["code"] = code,
             ["redirect_uri"] = redirectUri,
-            ["client_id"] = "spa"
-            // For PKCE you'd include code_verifier; for BFF a confidential client with client_secret is recommended
+            ["client_id"] = clientId,
+            ["code_verifier"] = codeVerifier
         };
+
+        if (!string.IsNullOrEmpty(_jwtOptions.ClientSecret))
+        {
+            form["client_secret"] = _jwtOptions.ClientSecret;
+        }
 
         var res = await client.PostAsync("protocol/openid-connect/token", new FormUrlEncodedContent(form), cancellationToken);
         res.EnsureSuccessStatusCode();
@@ -50,76 +72,95 @@ public sealed class SessionService
         var id = root.TryGetProperty("id_token", out var idt) ? idt.GetString() : null;
         var expiresIn = root.TryGetProperty("expires_in", out var ei) ? ei.GetInt32() : 300;
 
+        if (!string.IsNullOrEmpty(_jwtOptions.ClientId) && !string.IsNullOrEmpty(_jwtOptions.ClientSecret) && !string.IsNullOrEmpty(access))
+        {
+            await EnsureTokenActiveAsync(client, access, cancellationToken);
+        }
+
         var sessionId = Guid.NewGuid().ToString("n");
+        var subject = TryReadSubject(id ?? access);
+        var userId = Guid.NewGuid();
         var session = new SessionData
         {
             SessionId = sessionId,
+            UserId = userId,
+            ExternalSubject = subject ?? userId.ToString("n"),
+            GuestId = null,
+            AuthStrength = "oidc",
             AccessToken = access,
             RefreshToken = refresh,
             IdToken = id,
-            ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(expiresIn - 30)
+            ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(Math.Max(expiresIn - 30, 60))
         };
 
-        // If confidential client credentials are available, perform token introspection as an acceptance check
-        if (!string.IsNullOrEmpty(_jwtOptions.ClientId) && !string.IsNullOrEmpty(_jwtOptions.ClientSecret) && !string.IsNullOrEmpty(access))
-        {
-            try
-            {
-                var introspectForm = new Dictionary<string, string>
-                {
-                    ["token"] = access,
-                    ["token_type_hint"] = "access_token",
-                    ["client_id"] = _jwtOptions.ClientId!,
-                    ["client_secret"] = _jwtOptions.ClientSecret!
-                };
-
-                var introspect = await client.PostAsync("protocol/openid-connect/token/introspect", new FormUrlEncodedContent(introspectForm), cancellationToken);
-                if (introspect.IsSuccessStatusCode)
-                {
-                    var introspectJson = await introspect.Content.ReadAsStringAsync(cancellationToken);
-                    using var introspectDoc = JsonDocument.Parse(introspectJson);
-                    var active = introspectDoc.RootElement.TryGetProperty("active", out var activeEl) && activeEl.GetBoolean();
-                    if (!active)
-                    {
-                        throw new InvalidOperationException("Introspection failed: token not active");
-                    }
-                }
-                else
-                {
-                    throw new InvalidOperationException("Introspection endpoint responded with failure");
-                }
-            }
-            catch (Exception ex)
-            {
-                // If introspection fails, do not create a session
-                throw new InvalidOperationException("Token introspection failed", ex);
-            }
-        }
-
-        _store[sessionId] = session;
+        await _sessionStore.SaveAsync(session, cancellationToken);
         return session;
     }
 
-    public Task<SessionData?> GetSessionAsync(string sessionId)
+    public async Task<SessionData> CreateGuestSessionAsync(CancellationToken cancellationToken = default)
     {
-        if (sessionId == null) return Task.FromResult<SessionData?>(null);
-        _store.TryGetValue(sessionId, out var data);
-        return Task.FromResult(data);
+        var guestId = Guid.NewGuid();
+        var session = new SessionData
+        {
+            SessionId = Guid.NewGuid().ToString("n"),
+            UserId = null,
+            GuestId = guestId,
+            AuthStrength = "guest",
+            ExpiresAt = DateTimeOffset.UtcNow.AddHours(6)
+        };
+        await _sessionStore.SaveAsync(session, cancellationToken);
+        return session;
     }
 
-    public async Task<bool> RefreshSessionAsync(string sessionId, CancellationToken cancellationToken = default)
+    public Task<SessionData?> GetSessionAsync(string sessionId) =>
+        _sessionStore.GetAsync(sessionId);
+
+    public async Task<SessionData?> RefreshSessionAsync(string sessionId, CancellationToken cancellationToken = default)
     {
-        if (!_store.TryGetValue(sessionId, out var data) || string.IsNullOrEmpty(data.RefreshToken)) return false;
+        var data = await _sessionStore.GetAsync(sessionId, cancellationToken);
+        if (data is null)
+        {
+            return null;
+        }
+
+        if (data.AuthStrength == "guest")
+        {
+            var rotated = new SessionData
+            {
+                SessionId = data.SessionId,
+                UserId = null,
+                GuestId = data.GuestId,
+                AuthStrength = "guest",
+                ExpiresAt = DateTimeOffset.UtcNow.AddHours(6)
+            };
+            await _sessionStore.SaveAsync(rotated, cancellationToken);
+            return rotated;
+        }
+
+        if (string.IsNullOrEmpty(data.RefreshToken))
+        {
+            return null;
+        }
+
         var client = _httpClientFactory.CreateClient("oidc");
+        var clientId = string.IsNullOrWhiteSpace(_jwtOptions.ClientId) ? "spa" : _jwtOptions.ClientId!;
         var form = new Dictionary<string, string>
         {
             ["grant_type"] = "refresh_token",
             ["refresh_token"] = data.RefreshToken,
-            ["client_id"] = "spa"
+            ["client_id"] = clientId
         };
+        if (!string.IsNullOrEmpty(_jwtOptions.ClientSecret))
+        {
+            form["client_secret"] = _jwtOptions.ClientSecret;
+        }
 
         var res = await client.PostAsync("protocol/openid-connect/token", new FormUrlEncodedContent(form), cancellationToken);
-        if (!res.IsSuccessStatusCode) return false;
+        if (!res.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
         var json = await res.Content.ReadAsStringAsync(cancellationToken);
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -131,61 +172,96 @@ public sealed class SessionService
         var updated = new SessionData
         {
             SessionId = data.SessionId,
+            UserId = data.UserId,
+            GuestId = null,
+            AuthStrength = "oidc",
             AccessToken = access,
             RefreshToken = refresh,
             IdToken = id,
-            ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(expiresIn - 30)
+            ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(Math.Max(expiresIn - 30, 60))
         };
 
-        _store[sessionId] = updated;
-        return true;
+        await _sessionStore.SaveAsync(updated, cancellationToken);
+        return updated;
     }
 
     public async Task<bool> RevokeSessionAsync(string sessionId, CancellationToken cancellationToken = default)
     {
-        if (!_store.TryGetValue(sessionId, out var data) || string.IsNullOrEmpty(data.RefreshToken))
+        var data = await _sessionStore.GetAsync(sessionId, cancellationToken);
+        if (data is null)
         {
-            _store.TryRemove(sessionId, out _);
+            await _sessionStore.DeleteAsync(sessionId, cancellationToken);
             return true;
         }
 
-        var client = _httpClientFactory.CreateClient("oidc");
-        var form = new Dictionary<string, string>
+        if (!string.IsNullOrEmpty(data.RefreshToken))
         {
-            ["token"] = data.RefreshToken,
-            ["token_type_hint"] = "refresh_token",
-            ["client_id"] = "spa"
-        };
+            var client = _httpClientFactory.CreateClient("oidc");
+            var clientId = string.IsNullOrWhiteSpace(_jwtOptions.ClientId) ? "spa" : _jwtOptions.ClientId!;
+            var form = new Dictionary<string, string>
+            {
+                ["token"] = data.RefreshToken,
+                ["token_type_hint"] = "refresh_token",
+                ["client_id"] = clientId
+            };
+            if (!string.IsNullOrEmpty(_jwtOptions.ClientSecret))
+            {
+                form["client_secret"] = _jwtOptions.ClientSecret;
+            }
 
-        var res = await client.PostAsync("protocol/openid-connect/revoke", new FormUrlEncodedContent(form), cancellationToken);
-        // For best-effort, consider success if 200 or 400 (already revoked)
-        _store.TryRemove(sessionId, out _);
-        return res.IsSuccessStatusCode || res.StatusCode == System.Net.HttpStatusCode.BadRequest;
+            try
+            {
+                await client.PostAsync("protocol/openid-connect/revoke", new FormUrlEncodedContent(form), cancellationToken);
+            }
+            catch
+            {
+                // Best-effort revoke at IdP.
+            }
+        }
+
+        await _sessionStore.DeleteAsync(sessionId, cancellationToken);
+        return true;
     }
 
     public ClaimsPrincipal? GetPrincipalFromSession(SessionData session)
     {
-        var token = session.IdToken ?? session.AccessToken;
-        if (string.IsNullOrEmpty(token)) return null;
+        if (session.AuthStrength == "guest")
+        {
+            var guestClaims = new List<Claim>
+            {
+                new("guest_id", session.GuestId?.ToString("n") ?? session.SessionId),
+                new("auth_strength", "guest"),
+                new(ClaimTypes.Role, "guest")
+            };
+            return new ClaimsPrincipal(new ClaimsIdentity(guestClaims)); // unauthenticated guest principal
+        }
 
-        // Decode JWT payload without validation. Production MUST validate signatures.
+        var token = session.IdToken ?? session.AccessToken;
+        if (string.IsNullOrEmpty(token))
+        {
+            return null;
+        }
+
         try
         {
             var parts = token.Split('.');
-            if (parts.Length < 2) return null;
-            string payload = parts[1];
-            // base64url to base64
-            payload = payload.Replace('-', '+').Replace('_', '/');
+            if (parts.Length < 2)
+            {
+                return null;
+            }
+
+            var payload = parts[1].Replace('-', '+').Replace('_', '/');
             switch (payload.Length % 4)
             {
                 case 2: payload += "=="; break;
                 case 3: payload += "="; break;
             }
+
             var bytes = Convert.FromBase64String(payload);
             var json = System.Text.Encoding.UTF8.GetString(bytes);
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            var claims = new List<Claim>();
+            var claims = new List<Claim> { new("auth_strength", "oidc") };
             foreach (var prop in root.EnumerateObject())
             {
                 if (prop.Value.ValueKind == JsonValueKind.String)
@@ -203,8 +279,64 @@ public sealed class SessionService
                     }
                 }
             }
-            var identity = new ClaimsIdentity(claims, "Session");
-            return new ClaimsPrincipal(identity);
+
+            return new ClaimsPrincipal(new ClaimsIdentity(claims, "Session"));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task EnsureTokenActiveAsync(HttpClient client, string access, CancellationToken cancellationToken)
+    {
+        var introspectForm = new Dictionary<string, string>
+        {
+            ["token"] = access,
+            ["token_type_hint"] = "access_token",
+            ["client_id"] = _jwtOptions.ClientId!,
+            ["client_secret"] = _jwtOptions.ClientSecret!
+        };
+
+        var introspect = await client.PostAsync("protocol/openid-connect/token/introspect", new FormUrlEncodedContent(introspectForm), cancellationToken);
+        if (!introspect.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException("Introspection endpoint responded with failure");
+        }
+
+        var introspectJson = await introspect.Content.ReadAsStringAsync(cancellationToken);
+        using var introspectDoc = JsonDocument.Parse(introspectJson);
+        var active = introspectDoc.RootElement.TryGetProperty("active", out var activeEl) && activeEl.GetBoolean();
+        if (!active)
+        {
+            throw new InvalidOperationException("Introspection failed: token not active");
+        }
+    }
+
+    private static string? TryReadSubject(string? jwt)
+    {
+        if (string.IsNullOrEmpty(jwt))
+        {
+            return null;
+        }
+
+        try
+        {
+            var parts = jwt.Split('.');
+            if (parts.Length < 2)
+            {
+                return null;
+            }
+
+            var payload = parts[1].Replace('-', '+').Replace('_', '/');
+            switch (payload.Length % 4)
+            {
+                case 2: payload += "=="; break;
+                case 3: payload += "="; break;
+            }
+
+            using var doc = JsonDocument.Parse(Convert.FromBase64String(payload));
+            return doc.RootElement.TryGetProperty("sub", out var sub) ? sub.GetString() : null;
         }
         catch
         {

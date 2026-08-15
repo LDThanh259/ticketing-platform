@@ -1,7 +1,6 @@
 ﻿using System.Security.Claims;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Configuration;
+using Ticketing.Api.Services;
 
 namespace Ticketing.Api.Controllers;
 
@@ -10,70 +9,98 @@ namespace Ticketing.Api.Controllers;
 public class SessionController : ControllerBase
 {
     private readonly ILogger<SessionController> _logger;
+    private readonly SessionService _sessionService;
     private readonly bool _manualJson;
 
-    public SessionController(ILogger<SessionController> logger, IConfiguration config)
+    public SessionController(ILogger<SessionController> logger, SessionService sessionService, IConfiguration config)
     {
         _logger = logger;
+        _sessionService = sessionService;
         _manualJson = config.GetValue<bool>("ManualJsonFormatting", false);
     }
 
     [HttpGet]
-    public IActionResult GetSession()
+    public async Task<IActionResult> GetSession()
     {
-        if (User?.Identity?.IsAuthenticated ?? false)
+        if (Request.Cookies.TryGetValue("ticketing_session", out var sessionId))
         {
-            var payload = new
+            var existing = await _sessionService.GetSessionAsync(sessionId);
+            if (existing is not null)
             {
-                authenticated = true,
-                subject = User.FindFirstValue("sub"),
-                userName = User.FindFirstValue("preferred_username"),
-                roles = User.FindAll("roles").Select(c => c.Value).ToArray()
-            };
-
-            if (_manualJson)
-            {
-                var json = System.Text.Json.JsonSerializer.Serialize(payload);
-                return Content(json, "application/json");
+                return SessionPayload(existing);
             }
-
-            return Ok(payload);
         }
 
-        // Create a guest session primitive
-        var guestId = Guid.NewGuid().ToString("n");
-        var expiresAt = DateTimeOffset.UtcNow.AddHours(6);
-        _logger.LogInformation("New guest session created: {GuestId}", guestId);
-
-        var guestPayload = new
-        {
-            authenticated = false,
-            guest = new { id = guestId, expiresAt }
-        };
-
-        if (_manualJson)
-        {
-            var guestJson = System.Text.Json.JsonSerializer.Serialize(guestPayload);
-            return Content(guestJson, "application/json");
-        }
-
-        return Ok(guestPayload);
+        var guest = await _sessionService.CreateGuestSessionAsync();
+        AppendSessionCookie(guest);
+        _logger.LogInformation("New guest session created: {GuestId}", guest.GuestId);
+        return SessionPayload(guest);
     }
 
     [HttpPost("refresh")]
-    public IActionResult Refresh()
+    public async Task<IActionResult> Refresh()
     {
-        // Scaffold: refresh session or token; for guests rotate expiry
-        if (User?.Identity?.IsAuthenticated ?? false)
+        if (!Request.Cookies.TryGetValue("ticketing_session", out var sessionId))
         {
-            var ok = new { refreshed = true };
-            if (_manualJson) return Content(System.Text.Json.JsonSerializer.Serialize(ok), "application/json");
-            return Ok(ok);
+            return Unauthorized();
         }
 
-        var newExpiry = DateTimeOffset.UtcNow.AddHours(6);
-        var resp = new { refreshed = true, guestExpiry = newExpiry };
-        if (_manualJson) return Content(System.Text.Json.JsonSerializer.Serialize(resp), "application/json");
-        return Ok(resp);
+        var refreshed = await _sessionService.RefreshSessionAsync(sessionId);
+        if (refreshed is null)
+        {
+            Response.Cookies.Delete("ticketing_session");
+            return Unauthorized();
+        }
+
+        AppendSessionCookie(refreshed);
+        var payload = new { refreshed = true, authStrength = refreshed.AuthStrength, expiresAt = refreshed.ExpiresAt };
+        if (_manualJson)
+        {
+            return Content(System.Text.Json.JsonSerializer.Serialize(payload), "application/json");
+        }
+
+        return Ok(payload);
+    }
+
+    private IActionResult SessionPayload(SessionData session)
+    {
+        var principal = _sessionService.GetPrincipalFromSession(session);
+        var authenticated = session.AuthStrength == "oidc";
+        object payload = authenticated
+            ? new
+            {
+                authenticated = true,
+                authStrength = session.AuthStrength,
+                subject = principal?.FindFirstValue("sub") ?? session.UserId?.ToString("n"),
+                userName = principal?.FindFirstValue("preferred_username"),
+                roles = principal?.FindAll("roles").Select(c => c.Value).ToArray() ?? [],
+                expiresAt = session.ExpiresAt
+            }
+            : new
+            {
+                authenticated = false,
+                authStrength = "guest",
+                guest = new { id = session.GuestId?.ToString("n"), expiresAt = session.ExpiresAt },
+                roles = Array.Empty<string>()
+            };
+
+        if (_manualJson)
+        {
+            return Content(System.Text.Json.JsonSerializer.Serialize(payload), "application/json");
+        }
+
+        return Ok(payload);
+    }
+
+    private void AppendSessionCookie(SessionData session)
+    {
+        Response.Cookies.Append("ticketing_session", session.SessionId, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = Request.IsHttps,
+            SameSite = SameSiteMode.Lax,
+            IsEssential = true,
+            Expires = session.ExpiresAt.UtcDateTime
+        });
     }
 }
