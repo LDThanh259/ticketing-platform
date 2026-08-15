@@ -1,5 +1,6 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
+using Ticketing.Api.Middleware;
 using Ticketing.Api.Services;
 
 namespace Ticketing.Api.Controllers;
@@ -42,14 +43,14 @@ public class SessionController : ControllerBase
     {
         if (!Request.Cookies.TryGetValue("ticketing_session", out var sessionId))
         {
-            return Unauthorized();
+            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, "unauthorized");
         }
 
         var refreshed = await _sessionService.RefreshSessionAsync(sessionId);
         if (refreshed is null)
         {
             Response.Cookies.Delete("ticketing_session");
-            return Unauthorized();
+            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, "unauthorized");
         }
 
         AppendSessionCookie(refreshed);

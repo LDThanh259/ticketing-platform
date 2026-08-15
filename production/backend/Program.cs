@@ -21,6 +21,9 @@ builder.Services.AddProblemDetails(options =>
 {
     options.CustomizeProblemDetails = context =>
     {
+        var status = context.ProblemDetails.Status ?? context.HttpContext.Response.StatusCode;
+        context.ProblemDetails.Title ??= Microsoft.AspNetCore.WebUtilities.ReasonPhrases.GetReasonPhrase(status);
+        context.ProblemDetails.Extensions["code"] = ApiProblem.CodeForStatus(status);
         context.ProblemDetails.Extensions["correlationId"] =
             context.HttpContext.TraceIdentifier;
     };
@@ -136,8 +139,7 @@ app.UseExceptionHandler(errorApp =>
     {
         var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
         app.Logger.LogError(exception, "Unhandled request error. CorrelationId={CorrelationId}", context.TraceIdentifier);
-        await Results.Problem(statusCode: StatusCodes.Status500InternalServerError)
-            .ExecuteAsync(context);
+        await ApiProblem.WriteAsync(context, StatusCodes.Status500InternalServerError, "internal_error", "An unexpected error occurred.");
     });
 });
 
@@ -145,12 +147,10 @@ app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<SessionAuthenticationMiddleware>();
 app.UseMiddleware<CsrfMiddleware>();
 
-// Use a simple text-based status code page to avoid System.Text.Json issues with TestServer's PipeWriter
-app.UseStatusCodePages(async context =>
+app.UseStatusCodePages(async statusCodeContext =>
 {
-    var response = context.HttpContext.Response;
-    response.ContentType = "text/plain";
-    await response.WriteAsync($"HTTP {response.StatusCode}");
+    var status = statusCodeContext.HttpContext.Response.StatusCode;
+    await ApiProblem.WriteAsync(statusCodeContext.HttpContext, status, ApiProblem.CodeForStatus(status));
 });
 app.UseCors("Frontend");
 app.UseAuthentication();

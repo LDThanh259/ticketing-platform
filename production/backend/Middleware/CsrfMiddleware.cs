@@ -35,18 +35,23 @@ public sealed class CsrfMiddleware
             return;
         }
 
+        // Reject cross-origin browser requests before token validation
+        if (!IsSameOrigin(context))
+        {
+            await ApiProblem.WriteAsync(context, StatusCodes.Status403Forbidden, "csrf_origin", "Cross-origin request rejected.");
+            return;
+        }
+
         // For state changing requests require header matching cookie (double submit)
         if (!context.Request.Headers.TryGetValue(HeaderName, out var headerValue))
         {
-            context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await context.Response.WriteAsJsonAsync(new { error = "Missing CSRF header" });
+            await ApiProblem.WriteAsync(context, StatusCodes.Status400BadRequest, "csrf_missing_header", "Missing CSRF header.");
             return;
         }
 
         if (!context.Request.Cookies.TryGetValue(CookieName, out var cookieValue))
         {
-            context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await context.Response.WriteAsJsonAsync(new { error = "Missing CSRF cookie" });
+            await ApiProblem.WriteAsync(context, StatusCodes.Status400BadRequest, "csrf_missing_cookie", "Missing CSRF cookie.");
             return;
         }
 
@@ -54,12 +59,40 @@ public sealed class CsrfMiddleware
         var cookieStr = cookieValue ?? string.Empty;
         if (!CryptographicOperations.FixedTimeEquals(System.Text.Encoding.UTF8.GetBytes(headerStr), System.Text.Encoding.UTF8.GetBytes(cookieStr)))
         {
-            context.Response.StatusCode = StatusCodes.Status403Forbidden;
-            await context.Response.WriteAsJsonAsync(new { error = "Invalid CSRF token" });
+            await ApiProblem.WriteAsync(context, StatusCodes.Status403Forbidden, "csrf_invalid", "Invalid CSRF token.");
             return;
         }
 
         await _next(context);
+    }
+
+    private static bool IsSameOrigin(HttpContext context)
+    {
+        var origin = context.Request.Headers.Origin.ToString();
+        var referer = context.Request.Headers.Referer.ToString();
+        var expected = $"{context.Request.Scheme}://{context.Request.Host}".TrimEnd('/');
+
+        if (!string.IsNullOrWhiteSpace(origin)
+            && !string.Equals(origin.TrimEnd('/'), expected, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(referer))
+        {
+            if (!Uri.TryCreate(referer, UriKind.Absolute, out var refererUri))
+            {
+                return false;
+            }
+
+            var authority = refererUri.GetLeftPart(UriPartial.Authority).TrimEnd('/');
+            if (!string.Equals(authority, expected, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static string GenerateToken()

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Ticketing.Api.Middleware;
 using Ticketing.Api.Services;
 
 namespace Ticketing.Api.Controllers;
@@ -28,7 +29,7 @@ public class AuthController : ControllerBase
         }
         catch (InvalidOperationException)
         {
-            return BadRequest(new { error = "Return URL is not allowlisted." });
+            return ApiProblem.Result(HttpContext, StatusCodes.Status400BadRequest, "validation_error");
         }
 
         var verifier = Pkce.CreateVerifier();
@@ -77,12 +78,12 @@ public class AuthController : ControllerBase
     {
         if (string.IsNullOrEmpty(code))
         {
-            return BadRequest(new { error = "Missing code" });
+            return ApiProblem.Result(HttpContext, StatusCodes.Status400BadRequest, "validation_error");
         }
 
         if (!Request.Cookies.TryGetValue("oidc_login", out var protectedState))
         {
-            return BadRequest(new { error = "Missing login state" });
+            return ApiProblem.Result(HttpContext, StatusCodes.Status400BadRequest, "validation_error");
         }
 
         OidcLoginState loginState;
@@ -92,12 +93,12 @@ public class AuthController : ControllerBase
         }
         catch
         {
-            return BadRequest(new { error = "Invalid login state" });
+            return ApiProblem.Result(HttpContext, StatusCodes.Status400BadRequest, "validation_error");
         }
 
         if (!string.Equals(loginState.State, state, StringComparison.Ordinal))
         {
-            return BadRequest(new { error = "State mismatch" });
+            return ApiProblem.Result(HttpContext, StatusCodes.Status400BadRequest, "validation_error");
         }
 
         try
@@ -120,7 +121,7 @@ public class AuthController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to exchange code");
-            return StatusCode(StatusCodes.Status502BadGateway, new { error = "Token exchange failed" });
+            return ApiProblem.Result(HttpContext, StatusCodes.Status502BadGateway, "bad_gateway", "Token exchange failed.");
         }
     }
 

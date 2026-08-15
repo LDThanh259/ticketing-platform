@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
+using Ticketing.Api.Middleware;
 
 namespace Ticketing.Api.Controllers;
 
@@ -40,24 +41,17 @@ public class OrgController : ControllerBase
     {
         if (!(User?.Identity?.IsAuthenticated ?? false))
         {
-            return Unauthorized();
+            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, "unauthorized");
         }
 
         var userId = User.FindFirst("sub")?.Value ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-        if (string.IsNullOrEmpty(userId)) return Unauthorized();
+        if (string.IsNullOrEmpty(userId)) return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, "unauthorized");
 
         var isMember = await _orgAuth.IsMemberAsync(userId, orgId);
         if (!isMember)
         {
-            // Hide tenant existence - return JSON 404 body
-            var notFound = new { error = "tenant_not_found" };
-            if (_manualJson)
-            {
-                var nfJson = System.Text.Json.JsonSerializer.Serialize(notFound);
-                return new ContentResult { StatusCode = 404, ContentType = "application/json", Content = nfJson };
-            }
-
-            return NotFound(notFound);
+            // Hide tenant existence; the status-code page emits Problem Details.
+            return ApiProblem.Result(HttpContext, StatusCodes.Status404NotFound, "not_found", "Tenant not found.");
         }
 
         var payload = new { orgId, access = "granted-hidden" };

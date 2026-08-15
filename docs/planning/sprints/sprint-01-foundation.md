@@ -1,7 +1,7 @@
 # Sprint 01 — Production foundation
 
 **Thời lượng:** 1 tuần  
-**Trạng thái:** Forecast; chuyển Ready sau Sprint 00 review  
+**Trạng thái:** In Progress — S01-BE-02/BE-03/BE-04/AUTH/FE-02 done; S01-CI tiếp theo
 **Outcome:** SPA gọi được BFF/API qua authenticated session trên integrated environment, database migrations chạy tự động và CI/CD có quality gates cơ bản.
 
 ## 1. Điều kiện đầu vào
@@ -41,30 +41,30 @@
   - Identity, Catalog, MapDefinition, Inventory, Booking, Payment, Ticketing, Admission placeholders.
   - Acceptance: dependency rules/documentation; health endpoint không chứa secret.
 
-- [ ] `S01-BE-02` — Problem error/correlation/structured logging middleware.
+- [x] `S01-BE-02` — Problem error/correlation/structured logging middleware.
   - Acceptance: validation/401/403/404/409/500 theo contract; correlation ID xuyên response/log.
 
-- [ ] `S01-BE-03` — Database connection và migration pipeline.
+- [x] `S01-BE-03` — Database connection và migration pipeline.
   - Initial identity/session/audit/outbox foundation tables theo scope.
   - Acceptance: clean DB migrate; repeated deploy idempotent; migration test trong CI.
 
-- [ ] `S01-BE-04` — Outbox/inbox skeleton và background worker health.
+- [x] `S01-BE-04` — Outbox/inbox skeleton và background worker health.
   - Acceptance: write + publish fake event, retry idempotent, backlog metric.
 
 ### Authentication/BFF
 
-- [ ] `S01-AUTH-01` — Implement login/callback/logout/session endpoints.
+- [x] `S01-AUTH-01` — Implement login/callback/logout/session endpoints.
   - Keycloak OIDC/PKCE, JWT access token và secure cookie nếu BFF được chọn; return URL allowlist.
   - Acceptance: login → SPA → session; logout/revoke invalidates session.
 
-- [ ] `S01-AUTH-02` — Implement CSRF protection.
+- [x] `S01-AUTH-02` — Implement CSRF protection.
   - Acceptance: state-changing endpoint pass với token và fail không token/cross-origin.
 
-- [ ] `S01-AUTH-03` — Implement authorization policy skeleton.
+- [x] `S01-AUTH-03` — Implement authorization policy skeleton.
   - Organization membership/resource scope test endpoint hoặc foundation handler.
   - Acceptance: 401/403/tenant-hidden behavior có integration tests.
 
-- [ ] `S01-AUTH-04` — Guest session foundation.
+- [x] `S01-AUTH-04` — Guest session foundation.
   - Chỉ tạo identity/session primitive; chưa checkout.
   - Acceptance: guest session isolated, expiry/rotation rõ và không có organizer permission.
 
@@ -74,7 +74,7 @@
   - React + TypeScript, public/protected/unauthorized routes.
   - Acceptance: lazy route build, 404/error boundary, runtime config không có secret.
 
-- [ ] `S01-FE-02` — Generated/typed API client baseline từ OpenAPI.
+- [x] `S01-FE-02` — Generated/typed API client baseline từ OpenAPI.
   - Problem error parser, correlation ID và request cancellation.
   - Acceptance: CI phát hiện contract/client drift.
 
