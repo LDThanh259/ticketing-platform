@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Ticketing.Api</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Npgsql" Version="9.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Ticketing.Core\Ticketing.Core.csproj" />
+    <ProjectReference Include="..\Ticketing.Infrastructure\Ticketing.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Ticketing.Identity\Ticketing.Identity.csproj" />
+    <ProjectReference Include="..\Modules\Ticketing.Notification\Ticketing.Notification.csproj" />
+    <ProjectReference Include="..\Modules\Ticketing.Catalog\Ticketing.Catalog.csproj" />
+    <ProjectReference Include="..\Modules\Ticketing.MapDefinition\Ticketing.MapDefinition.csproj" />
+    <ProjectReference Include="..\Modules\Ticketing.Inventory\Ticketing.Inventory.csproj" />
+    <ProjectReference Include="..\Modules\Ticketing.Booking\Ticketing.Booking.csproj" />
+    <ProjectReference Include="..\Modules\Ticketing.Payment\Ticketing.Payment.csproj" />
+    <ProjectReference Include="..\Modules\Ticketing.Ticketing\Ticketing.Ticketing.csproj" />
+    <ProjectReference Include="..\Modules\Ticketing.Admission\Ticketing.Admission.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -13,5 +13,6 @@ ADR ghi lại quyết định có ảnh hưởng dài hạn. Trạng thái: `Pro
 | [007](007-map-rendering.md) | Canvas/Konva cho editor và seat viewer | Proposed |
 | [008](008-frontend-framework.md) | React + TypeScript cho SPA | Accepted |
 | [009](009-backend-stack.md) | ASP.NET Core/.NET 9 + PostgreSQL | Accepted with upgrade deadline |
+| [010](010-backend-modular-monolith.md) | Backend modular monolith trước, microservice sau | Accepted |
 
 Mỗi thay đổi quyết định phải tạo ADR mới và đánh dấu ADR cũ `Superseded`; không sửa lịch sử để che mất lý do ban đầu.
