@@ -11,7 +11,7 @@ Included baseline:
 - Restrictive CORS allowlist.
 - PostgreSQL readiness check using environment-provided connection string.
 - Versioned SQL migrations under `Migrations/` (`dotnet run -- --migrate`).
-- Disabled-by-default outbox worker skeleton.
+- Outbox/inbox persistence with fake publisher, retry, backlog gauge, and `/api/v1/outbox/*` smoke endpoints.
 
 ## Migrations
 

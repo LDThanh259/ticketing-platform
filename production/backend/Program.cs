@@ -77,25 +77,28 @@ builder.Services.AddHealthChecks().AddCheck<PostgresReadinessCheck>("postgres-co
 builder.Services.AddHostedService<OutboxWorker>();
 builder.Services.AddControllers();
 
-// Register infrastructure placeholders
-builder.Services.AddSingleton<Ticketing.Api.Outbox.OutboxRepository>();
-builder.Services.AddSingleton<Ticketing.Api.Inbox.InboxRepository>();
+// Register outbox/inbox persistence
+var postgresConnection = builder.Configuration.GetConnectionString("Postgres");
+if (string.IsNullOrWhiteSpace(postgresConnection))
+{
+    builder.Services.AddSingleton<Ticketing.Api.Outbox.IOutboxRepository, Ticketing.Api.Outbox.InMemoryOutboxRepository>();
+    builder.Services.AddSingleton<Ticketing.Api.Inbox.IInboxRepository, Ticketing.Api.Inbox.InMemoryInboxRepository>();
+    builder.Services.AddSingleton<Ticketing.Api.Services.ISessionStore, Ticketing.Api.Services.InMemorySessionStore>();
+}
+else
+{
+    builder.Services.AddSingleton<Ticketing.Api.Outbox.IOutboxRepository, Ticketing.Api.Outbox.PostgresOutboxRepository>();
+    builder.Services.AddSingleton<Ticketing.Api.Inbox.IInboxRepository, Ticketing.Api.Inbox.PostgresInboxRepository>();
+    builder.Services.AddSingleton<Ticketing.Api.Services.ISessionStore, Ticketing.Api.Services.PostgresSessionStore>();
+}
+
+builder.Services.AddSingleton<Ticketing.Api.Outbox.IOutboxPublisher, Ticketing.Api.Outbox.FakeOutboxPublisher>();
 
 builder.Services.AddDataProtection();
 builder.Services.AddSingleton(builder.Configuration.GetSection("Auth").Get<AuthOptions>() ?? new AuthOptions());
 builder.Services.AddSingleton<Ticketing.Api.Services.IOrgAuthorizationService, Ticketing.Api.Services.OrgAuthorizationService>();
 // Register org member authorization handler
 builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, Ticketing.Api.Services.OrgMemberHandler>();
-
-var postgresConnection = builder.Configuration.GetConnectionString("Postgres");
-if (string.IsNullOrWhiteSpace(postgresConnection))
-{
-    builder.Services.AddSingleton<Ticketing.Api.Services.ISessionStore, Ticketing.Api.Services.InMemorySessionStore>();
-}
-else
-{
-    builder.Services.AddSingleton<Ticketing.Api.Services.ISessionStore, Ticketing.Api.Services.PostgresSessionStore>();
-}
 
 // Session service and HTTP client for OIDC endpoints
 builder.Services.AddHttpClient("oidc", client =>
