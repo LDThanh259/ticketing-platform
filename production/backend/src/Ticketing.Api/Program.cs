@@ -7,6 +7,7 @@ using Ticketing.Infrastructure.Middleware;
 using Ticketing.Inventory;
 using Ticketing.MapDefinition;
 using Ticketing.Notification;
+using Ticketing.Notification.Api.Hubs;
 using Ticketing.Payment;
 using Ticketing.Ticketing;
 
@@ -57,6 +58,7 @@ public class Program
         app.UseAuthorization();
 
         app.MapControllers();
+        app.MapHub<NotificationHub>("/hubs/notifications");
 
         app.Run();
     }

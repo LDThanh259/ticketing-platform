@@ -4,6 +4,7 @@ using Ticketing.Infrastructure.Health;
 using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Infrastructure.Outbox;
+using Ticketing.Infrastructure.RabbitMq;
 using Ticketing.Infrastructure.Services;
 
 namespace Ticketing.Infrastructure;
@@ -16,6 +17,7 @@ public static class InfrastructureExtensions
     ///   - Outbox (IOutboxRepository, IOutboxPublisher)
     ///   - Inbox (IInboxRepository)
     ///   - Health checks (PostgresReadinessCheck)
+    ///   - RabbitMQ (IRabbitMqConnectionFactory, IRabbitMqMessagePublisher) — dùng chung cho modules
     /// </summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
@@ -41,6 +43,11 @@ public static class InfrastructureExtensions
         }
 
         services.AddSingleton<IOutboxPublisher, FakeOutboxPublisher>();
+
+        // RabbitMQ (reusable across modules)
+        services.Configure<RabbitMqOptions>(configuration.GetSection(RabbitMqOptions.SectionName));
+        services.AddSingleton<IRabbitMqConnectionFactory, RabbitMqConnectionFactory>();
+        services.AddSingleton<IRabbitMqMessagePublisher, RabbitMqMessagePublisher>();
 
         // Health
         services.AddHealthChecks()

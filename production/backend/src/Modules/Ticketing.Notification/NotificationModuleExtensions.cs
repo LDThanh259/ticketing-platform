@@ -1,14 +1,20 @@
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Notification.Api.Hubs;
+using Ticketing.Notification.Api.Services;
+using Ticketing.Notification.Application.Interfaces;
+using Ticketing.Notification.Application.Services;
+using Ticketing.Notification.Infrastructure.Email;
+using Ticketing.Notification.Infrastructure.Persistence;
+using Ticketing.Notification.Infrastructure.PushNotification;
+using Ticketing.Notification.Infrastructure.Sms;
+using Ticketing.Notification.Workers;
+
 namespace Ticketing.Notification;
 
 /// <summary>
-/// Composition root extension for the Notification module.
-/// Module dependency: Notification -> Core, Infrastructure
-///
-/// Layer structure:
-///   Api/           - Controllers, Request/Response DTOs
-///   Application/   - Use cases, email/sms dispatch handlers
-///   Domain/        - Notification templates, dispatch rules
-///   Infrastructure - SMTP/Twilio/SendGrid adapters, DB persistence
+/// Composition root cho Ticketing.Notification.
+/// Đăng ký DbContext, các channel services (Email/SMS/FCM/SignalR),
+/// application services và background workers của module.
 /// </summary>
 public static class NotificationModuleExtensions
 {
@@ -16,7 +22,40 @@ public static class NotificationModuleExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // Register notification services here as email/SMS features are implemented.
+        // Persistence
+        var postgresConnection = configuration.GetConnectionString("Postgres");
+        services.AddDbContext<NotificationDbContext>(options =>
+            options.UseNpgsql(postgresConnection));
+        services.AddScoped<INotificationDbContext>(sp =>
+            sp.GetRequiredService<NotificationDbContext>());
+
+        // Channel configuration
+        services.Configure<EmailConfiguration>(configuration.GetSection("Notification:Email"));
+        services.Configure<TelegramConfiguration>(configuration.GetSection("Notification:Telegram"));
+        services.Configure<FirebaseConfiguration>(configuration.GetSection("Notification:Firebase"));
+
+        // Outbound channel services
+        services.AddHttpClient<IEmailService, EmailService>();
+        services.AddHttpClient<ISmsService, SmsService>();
+        services.AddSingleton<IFcmService, FcmService>();
+        services.AddSingleton<IPushNotificationService>(sp => sp.GetRequiredService<IFcmService>());
+
+        // Real-time notifications (SignalR)
+        services.AddSignalR();
+        services.AddSingleton<ISignalRNotificationService, SignalRNotificationService>();
+
+        // Application services
+        services.AddScoped<ITemplateService, TemplateService>();
+        services.AddScoped<ITemplateRenderingService, TemplateRenderingService>();
+        services.AddScoped<IUserPreferenceService, UserPreferenceService>();
+        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<NotificationDataSeeder>();
+
+        // Background services
+        services.AddHostedService<NotificationInitializer>();
+        services.AddHostedService<GenericNotificationWorker>();
+        services.AddHostedService<ScheduledNotificationWorker>();
+
         return services;
     }
 }

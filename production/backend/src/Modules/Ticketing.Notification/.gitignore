@@ -1,0 +1,5 @@
+**/bin/
+**/obj/
+**/logs/
+*.log
+**/Security/*.pem

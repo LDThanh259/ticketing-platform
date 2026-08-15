@@ -99,4 +99,16 @@
   <data name="ERR_5002" xml:space="preserve">
     <value>Inventory hold reservation has expired.</value>
   </data>
+  <data name="ERR_8001" xml:space="preserve">
+    <value>Email sending failed.</value>
+  </data>
+  <data name="ERR_8002" xml:space="preserve">
+    <value>Notification template not found.</value>
+  </data>
+  <data name="ERR_8003" xml:space="preserve">
+    <value>Notification not found.</value>
+  </data>
+  <data name="ERR_8004" xml:space="preserve">
+    <value>Scheduled time must be in the future.</value>
+  </data>
 </root>

@@ -60,4 +60,7 @@ public static class BusinessErrorCodes
     // 8000 - 8999: Notification Module
     // ==========================================
     public const int EmailSendFailed = 8001;
+    public const int TemplateNotFound = 8002;
+    public const int NotificationNotFound = 8003;
+    public const int ScheduledTimeInPast = 8004;
 }
