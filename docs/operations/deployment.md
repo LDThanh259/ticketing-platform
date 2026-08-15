@@ -145,3 +145,24 @@ docker compose -f infra/docker/docker-compose.integration.yml down -v
 ```
 
 Compose khởi động PostgreSQL, backend (tự migrate khi `Migrations__ApplyOnStartup=true`) và frontend nginx proxy tới backend. Smoke kiểm tra SPA load, health, guest session, CSRF write, protected API và logout.
+
+## 16. Rollback/roll-forward rehearsal
+
+Local rehearsal dùng `scripts/rehearse-rollback.ps1`:
+
+```powershell
+.\scripts\rehearse-rollback.ps1
+```
+
+Script xây image baseline từ `HEAD~1`, candidate từ working tree, rồi chạy cùng một PostgreSQL volume qua 4 pha:
+
+1. Baseline deploy + smoke.
+2. Candidate deploy + smoke + xác minh migration backward-compatible.
+3. Rollback về baseline + smoke.
+4. Roll-forward về candidate + smoke.
+
+Nguyên tắc:
+
+- Migration candidate phải dạng expand/additive; baseline vẫn chạy khi `schema_migrations` đã chứa version mới.
+- Rollback chỉ áp dụng cho code/config; không tự động đảo schema đã apply.
+- Chọn roll-forward khi data migration đã ghi format mới hoặc có external side effect.
