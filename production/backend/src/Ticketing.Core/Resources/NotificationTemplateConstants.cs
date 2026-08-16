@@ -1,9 +1,9 @@
-namespace Ticketing.Notification.Domain.Constants;
+namespace Ticketing.Core.Resources;
 
 /// <summary>
-/// Danh sách mã template thông báo chuẩn của module.
-/// Giá trị chính là template code lưu trong DB — không đổi giá trị đã seed
-/// (đặc biệt 2 mã Identity) để không phá dữ liệu môi trường cũ.
+/// Mã template thông báo chuẩn dùng chung cho toàn bộ modules.
+/// Đây là contract giữa module phát sinh sự kiện và module Notification
+/// (giá trị chính là template code lưu trong DB — không đổi giá trị đã seed).
 /// </summary>
 public static class NotificationTemplateConstants
 {

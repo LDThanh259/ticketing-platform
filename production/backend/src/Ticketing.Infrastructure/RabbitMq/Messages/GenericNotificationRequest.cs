@@ -1,8 +1,10 @@
-namespace Ticketing.Notification.Application.Messages;
+namespace Ticketing.Infrastructure.RabbitMq.Messages;
 
 /// <summary>
-/// Message chuẩn để các module khác gửi yêu cầu tạo thông báo qua RabbitMQ.
-/// Publish vào queue: notification.generic-request.
+/// Message chuẩn để các module khác yêu cầu tạo thông báo qua RabbitMQ
+/// (publish vào <see cref="Ticketing.Infrastructure.RabbitMq.NotificationQueues.GenericRequest"/>).
+/// Contract đặt ở tầng Infrastructure dùng chung — module phát sinh sự kiện
+/// không cần tham chiếu module Notification.
 /// </summary>
 public class GenericNotificationRequest
 {

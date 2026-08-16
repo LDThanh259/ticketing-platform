@@ -5,7 +5,7 @@ using Microsoft.Extensions.Hosting;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using Ticketing.Infrastructure.RabbitMq;
-using Ticketing.Notification.Application.Messages;
+using Ticketing.Infrastructure.RabbitMq.Messages;
 using Ticketing.Notification.Application.Services;
 using Ticketing.Notification.Domain.Constants;
 using Ticketing.Notification.Domain.Entities;
@@ -50,7 +50,7 @@ public sealed class GenericNotificationWorker : BackgroundService
         var channel = await connection.CreateChannelAsync(cancellationToken: stoppingToken);
 
         await channel.QueueDeclareAsync(
-            queue: NotificationConstants.GenericRequestQueue,
+            queue: NotificationQueues.GenericRequest,
             durable: true,
             exclusive: false,
             autoDelete: false,
@@ -62,14 +62,14 @@ public sealed class GenericNotificationWorker : BackgroundService
             await HandleMessageAsync(channel, ea, stoppingToken);
 
         await channel.BasicConsumeAsync(
-            queue: NotificationConstants.GenericRequestQueue,
+            queue: NotificationQueues.GenericRequest,
             autoAck: false,
             consumer: consumer,
             cancellationToken: stoppingToken);
 
         _logger.LogInformation(
             "Generic Notification Worker started on queue {Queue}",
-            NotificationConstants.GenericRequestQueue);
+            NotificationQueues.GenericRequest);
 
         try
         {
