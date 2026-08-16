@@ -1,6 +1,9 @@
 using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Ticketing.Api;
+using Ticketing.Api.Tests;
+using Ticketing.Core.Resources;
 using Xunit;
 
 public class CsrfMiddlewareTests : IClassFixture<WebApplicationFactory<Program>>
@@ -20,7 +23,7 @@ public class CsrfMiddlewareTests : IClassFixture<WebApplicationFactory<Program>>
         using var request = CreateOutboxRequest(null, null);
         var response = await client.SendAsync(request);
         using var problem = await ProblemDetailsAssert.ReadAsync(response, HttpStatusCode.BadRequest);
-        Assert.Equal("csrf_missing_header", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal(BusinessErrorCodes.ValidationError, problem.RootElement.GetProperty("code").GetInt32());
     }
 
     [Fact]
@@ -30,7 +33,7 @@ public class CsrfMiddlewareTests : IClassFixture<WebApplicationFactory<Program>>
         using var request = CreateOutboxRequest("good-token", "bad-token");
         var response = await client.SendAsync(request);
         using var problem = await ProblemDetailsAssert.ReadAsync(response, HttpStatusCode.Forbidden);
-        Assert.Equal("csrf_invalid", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal(BusinessErrorCodes.CsrfInvalid, problem.RootElement.GetProperty("code").GetInt32());
     }
 
     [Fact]
@@ -40,7 +43,7 @@ public class CsrfMiddlewareTests : IClassFixture<WebApplicationFactory<Program>>
         using var request = CreateOutboxRequest("good-token", "good-token", "https://evil.example");
         var response = await client.SendAsync(request);
         using var problem = await ProblemDetailsAssert.ReadAsync(response, HttpStatusCode.Forbidden);
-        Assert.Equal("csrf_origin", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal(BusinessErrorCodes.Forbidden, problem.RootElement.GetProperty("code").GetInt32());
     }
 
     [Fact]

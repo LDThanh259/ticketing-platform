@@ -7,6 +7,7 @@ namespace Ticketing.Identity.Application;
 
 public sealed class SessionData
 {
+    /// <summary>Opaque cookie secret. Never a sequential GUID; DB stores only its hash.</summary>
     public string SessionId { get; init; } = null!;
     public Guid? UserId { get; init; }
     public Guid? GuestId { get; init; }
@@ -23,17 +24,23 @@ public sealed class SessionService
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly JwtOptions _jwtOptions;
     private readonly ISessionStore _sessionStore;
+    private readonly IUserProvisioningService _userProvisioning;
+    private readonly IUserStatusService _userStatus;
     private readonly IDataProtector _loginStateProtector;
 
     public SessionService(
         IHttpClientFactory httpClientFactory,
         JwtOptions jwtOptions,
         ISessionStore sessionStore,
+        IUserProvisioningService userProvisioning,
+        IUserStatusService userStatus,
         IDataProtectionProvider dataProtectionProvider)
     {
         _httpClientFactory = httpClientFactory;
         _jwtOptions = jwtOptions;
         _sessionStore = sessionStore;
+        _userProvisioning = userProvisioning;
+        _userStatus = userStatus;
         _loginStateProtector = dataProtectionProvider.CreateProtector("Ticketing.OidcLogin.v1");
     }
 
@@ -78,14 +85,19 @@ public sealed class SessionService
             await EnsureTokenActiveAsync(client, access, cancellationToken);
         }
 
-        var sessionId = Guid.NewGuid().ToString("n");
-        var subject = TryReadSubject(id ?? access);
-        var userId = Guid.NewGuid();
+        var subject = TryReadSubject(id ?? access)
+            ?? throw new InvalidOperationException("OIDC token is missing the 'sub' claim.");
+
+        var email = TryReadClaim(id, "email");
+        var displayName = TryReadClaim(id, "preferred_username") ?? TryReadClaim(id, "name");
+        var user = await _userProvisioning.FindOrCreateAsync(subject, email, displayName, cancellationToken);
+        await EnsureUserCanSignInAsync(user.UserId, cancellationToken);
+
         var session = new SessionData
         {
-            SessionId = sessionId,
-            UserId = userId,
-            ExternalSubject = subject ?? userId.ToString("n"),
+            SessionId = SessionTokenGenerator.NewSecret(),
+            UserId = user.UserId,
+            ExternalSubject = subject,
             GuestId = null,
             AuthStrength = "oidc",
             AccessToken = access,
@@ -103,7 +115,7 @@ public sealed class SessionService
         var guestId = Guid.NewGuid();
         var session = new SessionData
         {
-            SessionId = Guid.NewGuid().ToString("n"),
+            SessionId = SessionTokenGenerator.NewSecret(),
             UserId = null,
             GuestId = guestId,
             AuthStrength = "guest",
@@ -131,11 +143,21 @@ public sealed class SessionService
                 SessionId = data.SessionId,
                 UserId = null,
                 GuestId = data.GuestId,
+                ExternalSubject = data.ExternalSubject,
                 AuthStrength = "guest",
                 ExpiresAt = DateTimeOffset.UtcNow.AddHours(6)
             };
             await _sessionStore.SaveAsync(rotated, cancellationToken);
             return rotated;
+        }
+
+        if (data.UserId is { } userId)
+        {
+            var canContinue = await CanUserContinueAsync(userId, cancellationToken);
+            if (!canContinue)
+            {
+                return null;
+            }
         }
 
         if (string.IsNullOrEmpty(data.RefreshToken))
@@ -175,6 +197,7 @@ public sealed class SessionService
             SessionId = data.SessionId,
             UserId = data.UserId,
             GuestId = null,
+            ExternalSubject = data.ExternalSubject,
             AuthStrength = "oidc",
             AccessToken = access,
             RefreshToken = refresh,
@@ -222,6 +245,43 @@ public sealed class SessionService
 
         await _sessionStore.DeleteAsync(sessionId, cancellationToken);
         return true;
+    }
+
+    private async Task EnsureUserCanSignInAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var status = await _userStatus.CheckAccessAsync(userId, cancellationToken);
+        if (status.Status is "banned" or "disabled")
+        {
+            await _sessionStore.RevokeAllForUserAsync(userId, cancellationToken);
+            throw new ForbiddenException(BusinessErrorCodes.UserBlocked);
+        }
+
+        if (status.IsBlocked)
+        {
+            throw new ForbiddenException(BusinessErrorCodes.UserLocked);
+        }
+
+        await _userStatus.RecordSuccessfulLoginAsync(userId, cancellationToken);
+    }
+
+    private async Task<bool> CanUserContinueAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var status = await _userStatus.CheckAccessAsync(userId, cancellationToken);
+            if (status.IsBlocked)
+            {
+                await _sessionStore.RevokeAllForUserAsync(userId, cancellationToken);
+                return false;
+            }
+
+            return true;
+        }
+        catch (NotFoundException)
+        {
+            await _sessionStore.RevokeAllForUserAsync(userId, cancellationToken);
+            return false;
+        }
     }
 
     public ClaimsPrincipal? GetPrincipalFromSession(SessionData session)
@@ -314,7 +374,9 @@ public sealed class SessionService
         }
     }
 
-    private static string? TryReadSubject(string? jwt)
+    private static string? TryReadSubject(string? jwt) => TryReadClaim(jwt, "sub");
+
+    private static string? TryReadClaim(string? jwt, string claimName)
     {
         if (string.IsNullOrEmpty(jwt))
         {
@@ -337,7 +399,7 @@ public sealed class SessionService
             }
 
             using var doc = JsonDocument.Parse(Convert.FromBase64String(payload));
-            return doc.RootElement.TryGetProperty("sub", out var sub) ? sub.GetString() : null;
+            return doc.RootElement.TryGetProperty(claimName, out var value) ? value.GetString() : null;
         }
         catch
         {

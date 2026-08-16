@@ -91,6 +91,12 @@
   <data name="ERR_2005" xml:space="preserve">
     <value>Invalid or missing CSRF token.</value>
   </data>
+  <data name="ERR_2006" xml:space="preserve">
+    <value>This account is temporarily locked. Try again later.</value>
+  </data>
+  <data name="ERR_2007" xml:space="preserve">
+    <value>This account has been blocked and cannot sign in.</value>
+  </data>
 
   <!-- 5000 - 5999: Booking Module -->
   <data name="ERR_5001" xml:space="preserve">

@@ -2,6 +2,8 @@ using System.Net;
 using System.Text.Json;
 using Xunit;
 
+namespace Ticketing.Api.Tests;
+
 internal static class ProblemDetailsAssert
 {
     public static async Task<JsonDocument> ReadAsync(HttpResponseMessage response, HttpStatusCode expectedStatus)
@@ -13,7 +15,9 @@ internal static class ProblemDetailsAssert
         var root = doc.RootElement;
         Assert.Equal((int)expectedStatus, root.GetProperty("status").GetInt32());
         Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("title").GetString()));
-        Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("code").GetString()));
+        Assert.True(root.TryGetProperty("code", out var code), "problem payload must expose a numeric code");
+        Assert.Equal(JsonValueKind.Number, code.ValueKind);
+        Assert.True(code.GetInt32() > 0);
         Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("correlationId").GetString()));
         return doc;
     }

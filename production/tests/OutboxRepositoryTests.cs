@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
-using Ticketing.Api.Inbox;
-using Ticketing.Api.Outbox;
+using Ticketing.Infrastructure.Inbox;
+using Ticketing.Infrastructure.Outbox;
 using Xunit;
 
 namespace Ticketing.Api.Tests;

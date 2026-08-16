@@ -1,12 +1,12 @@
 using System.Net;
-using System.Net.Http;
-using System.Threading.Tasks;
+using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
-using Ticketing.Api.Services;
 using Ticketing.Api;
-using System.Text.Json;
+using Ticketing.Identity;
+using Ticketing.Identity.Application;
+using Ticketing.Identity.Infrastructure;
+using Xunit;
 
 public class MultiResponseHandler : HttpMessageHandler
 {
@@ -28,10 +28,11 @@ public class SessionServiceIntrospectionTests
     [Fact]
     public async Task ExchangeCodeForSession_PerformsIntrospection_WhenClientCredentialsProvided()
     {
-        var tokenResponse = JsonSerializer.Serialize(new {
-            access_token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyMSIsIm5hbWUiOiJKb2huIERvZSJ9.signature",
+        var tokenResponse = JsonSerializer.Serialize(new
+        {
+            access_token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyMSJ9.signature",
             refresh_token = "refresh-123",
-            id_token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyMSIsInByZWZlcnJlZF91c2VybmFtZSI6Implb2giLCJyb2xlcyI6WyJjdXN0b21lciJdfQ.signature",
+            id_token = BuildIdToken(),
             expires_in = 3600
         });
 
@@ -46,6 +47,8 @@ public class SessionServiceIntrospectionTests
 
         services.AddSingleton(new JwtOptions { Authority = "http://localhost/realms/test", Audience = "ticketing-api", RequireHttpsMetadata = false, ClientId = "spa", ClientSecret = "s3cr3t" });
         services.AddSingleton<ISessionStore, InMemorySessionStore>();
+        services.AddSingleton<IUserProvisioningService, InMemoryUserProvisioningService>();
+        services.AddSingleton<IUserStatusService, InMemoryUserStatusService>();
         services.AddSingleton<SessionService>();
         var sp = services.BuildServiceProvider();
         var svc = sp.GetRequiredService<SessionService>();
@@ -57,5 +60,13 @@ public class SessionServiceIntrospectionTests
 
         var principal = svc.GetPrincipalFromSession(session);
         Assert.NotNull(principal);
+    }
+
+    private static string BuildIdToken()
+    {
+        var payload = JsonSerializer.Serialize(new { sub = "user1", preferred_username = "joe", roles = new[] { "customer" } });
+        var encoded = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(payload))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        return $"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.{encoded}.signature";
     }
 }

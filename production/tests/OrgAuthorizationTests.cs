@@ -1,10 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Ticketing.Api;
+using Ticketing.Api.Tests;
+using Ticketing.Identity.Infrastructure;
 using Xunit;
-using Ticketing.Api.Services;
 
 public class OrgAuthorizationTests : IClassFixture<WebApplicationFactory<Program>>
 {
@@ -26,10 +27,20 @@ public class OrgAuthorizationTests : IClassFixture<WebApplicationFactory<Program
     }
 
     [Fact]
+    public async Task InvalidBearerToken_IsRejected_With_401()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "not-a-valid-jwt");
+        var res = await client.GetAsync("/api/org/testorg/resource");
+        Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+    }
+
+    [Fact]
     public async Task Authenticated_But_NotMember_Returns_403()
     {
         var client = _factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "token");
+        var secret = await TestSessionFactory.CreateOidcSessionAsync(_factory);
+        client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}");
         var res = await client.GetAsync("/api/org/testorg/resource");
         Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
     }
@@ -38,7 +49,8 @@ public class OrgAuthorizationTests : IClassFixture<WebApplicationFactory<Program
     public async Task Authenticated_NonMember_Hidden_Returns_404()
     {
         var client = _factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "token");
+        var secret = await TestSessionFactory.CreateOidcSessionAsync(_factory);
+        client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}");
         var res = await client.GetAsync("/api/org/testorg/resource-hidden");
         Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
     }
@@ -50,19 +62,50 @@ public class OrgAuthorizationTests : IClassFixture<WebApplicationFactory<Program
         {
             builder.ConfigureServices(services =>
             {
-                // Replace OrgAuthorizationService with one that returns true
-                services.AddSingleton<Ticketing.Api.Services.IOrgAuthorizationService>(new TestOrgAuth());
+                // Replace IOrgAuthorizationService with one that returns true
+                services.AddSingleton<IOrgAuthorizationService>(new TestOrgAuth());
             });
         });
 
         var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "token");
+        var secret = await TestSessionFactory.CreateOidcSessionAsync(factory);
+        client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}");
         var res = await client.GetAsync("/api/org/testorg/resource");
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
     }
 
-    private class TestOrgAuth : Ticketing.Api.Services.IOrgAuthorizationService
+    [Fact]
+    public async Task Member_Can_Access_Resource_Returns_200_WithRealMembership()
+    {
+        var orgId = Guid.NewGuid();
+        var store = _factory.Services.GetRequiredService<InMemoryRbacStore>();
+        store.AddOrgMember(orgId, Guid.Parse("11111111-1111-1111-1111-111111111111"), "active");
+
+        var client = _factory.CreateClient();
+        var secret = await TestSessionFactory.CreateOidcSessionAsync(_factory);
+        client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}");
+        var res = await client.GetAsync($"/api/org/{orgId}/resource");
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task LeftMember_Returns_403_WithRealMembership()
+    {
+        var orgId = Guid.NewGuid();
+        var store = _factory.Services.GetRequiredService<InMemoryRbacStore>();
+        store.AddOrgMember(orgId, Guid.Parse("11111111-1111-1111-1111-111111111111"), "left");
+
+        var client = _factory.CreateClient();
+        var secret = await TestSessionFactory.CreateOidcSessionAsync(_factory);
+        client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}");
+        var res = await client.GetAsync($"/api/org/{orgId}/resource");
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+    }
+
+    private sealed class TestOrgAuth : IOrgAuthorizationService
     {
         public Task<bool> IsMemberAsync(string userId, string organizationId) => Task.FromResult(true);
+
+        public Task<bool> IsActiveMemberAsync(Guid userId, Guid orgId, CancellationToken cancellationToken = default) => Task.FromResult(true);
     }
 }

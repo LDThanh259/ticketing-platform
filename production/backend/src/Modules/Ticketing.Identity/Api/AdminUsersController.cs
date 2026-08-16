@@ -1,0 +1,134 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Ticketing.Core.Exceptions;
+using Ticketing.Core.Resources;
+using Ticketing.Identity.Infrastructure;
+using Ticketing.Infrastructure.Middleware;
+
+namespace Ticketing.Identity.Api;
+
+/// <summary>
+/// Admin user management endpoints. Every action requires a permission at the
+/// global scope (org-scoped user lifecycle is intentionally not exposed yet):
+///   identity.users.read.global    — list/get
+///   identity.users.update.global  — patch + revoke-sessions
+///   identity.users.lock.global    — lock/unlock
+///   identity.users.ban.global     — ban/unban/disable/enable
+/// </summary>
+[ApiController]
+[Authorize(Policy = "RequirePermission")]
+[Route("/api/v1/identity/users")]
+public class AdminUsersController : ControllerBase
+{
+    private readonly IUserAdminService _users;
+    private readonly bool _manualJson;
+
+    public AdminUsersController(IUserAdminService users, IConfiguration config)
+    {
+        _users = users;
+        _manualJson = config.GetValue<bool>("ManualJsonFormatting", false);
+    }
+
+    [HttpGet]
+    [RequirePermission("identity.users.read.global")]
+    public async Task<IActionResult> List()
+    {
+        var users = await _users.ListAsync(HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<IReadOnlyList<UserDto>>.Ok(users));
+    }
+
+    [HttpGet("{id:guid}")]
+    [RequirePermission("identity.users.read.global")]
+    public async Task<IActionResult> Get(Guid id)
+    {
+        var user = await _users.GetAsync(id, HttpContext.RequestAborted);
+        return user is null
+            ? ApiProblem.Result(HttpContext, StatusCodes.Status404NotFound, BusinessErrorCodes.UserNotFound)
+            : OkResponse(ApiResponse<UserDto>.Ok(user));
+    }
+
+    [HttpPatch("{id:guid}")]
+    [RequirePermission("identity.users.update.global")]
+    public async Task<IActionResult> Update(Guid id, [FromBody] UserUpdateRequest request)
+    {
+        var user = await _users.UpdateAsync(id, request, ActorUserId(), HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<UserDto>.Ok(user));
+    }
+
+    [HttpPost("{id:guid}/lock")]
+    [RequirePermission("identity.users.lock.global")]
+    public async Task<IActionResult> Lock(Guid id, [FromBody] UserLockRequest request)
+    {
+        if (request.DurationMinutes <= 0)
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError, "DurationMinutes must be positive.");
+        }
+
+        var user = await _users.LockAsync(id, TimeSpan.FromMinutes(request.DurationMinutes), request.Reason, ActorUserId(), HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<UserDto>.Ok(user));
+    }
+
+    [HttpPost("{id:guid}/unlock")]
+    [RequirePermission("identity.users.lock.global")]
+    public async Task<IActionResult> Unlock(Guid id)
+    {
+        var user = await _users.UnlockAsync(id, ActorUserId(), HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<UserDto>.Ok(user));
+    }
+
+    [HttpPost("{id:guid}/ban")]
+    [RequirePermission("identity.users.ban.global")]
+    public async Task<IActionResult> Ban(Guid id, [FromBody] UserReasonRequest? request)
+    {
+        var user = await _users.BanAsync(id, request?.Reason, ActorUserId(), HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<UserDto>.Ok(user));
+    }
+
+    [HttpPost("{id:guid}/unban")]
+    [RequirePermission("identity.users.ban.global")]
+    public async Task<IActionResult> Unban(Guid id)
+    {
+        var user = await _users.UnbanAsync(id, ActorUserId(), HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<UserDto>.Ok(user));
+    }
+
+    [HttpPost("{id:guid}/disable")]
+    [RequirePermission("identity.users.ban.global")]
+    public async Task<IActionResult> Disable(Guid id, [FromBody] UserReasonRequest? request)
+    {
+        var user = await _users.DisableAsync(id, request?.Reason, ActorUserId(), HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<UserDto>.Ok(user));
+    }
+
+    [HttpPost("{id:guid}/enable")]
+    [RequirePermission("identity.users.ban.global")]
+    public async Task<IActionResult> Enable(Guid id)
+    {
+        var user = await _users.EnableAsync(id, ActorUserId(), HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<UserDto>.Ok(user));
+    }
+
+    [HttpPost("{id:guid}/revoke-sessions")]
+    [RequirePermission("identity.users.update.global")]
+    public async Task<IActionResult> RevokeSessions(Guid id)
+    {
+        var user = await _users.RevokeSessionsAsync(id, ActorUserId(), HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<UserDto>.Ok(user));
+    }
+
+    private Guid ActorUserId()
+    {
+        var sub = User.FindFirst("sub")?.Value;
+        if (sub is null || !Guid.TryParse(sub, out var userId))
+        {
+            throw new UnauthorizedException(BusinessErrorCodes.Unauthorized);
+        }
+
+        return userId;
+    }
+
+    private IActionResult OkResponse<T>(ApiResponse<T> response) =>
+        _manualJson
+            ? Content(System.Text.Json.JsonSerializer.Serialize(response), "application/json")
+            : Ok(response);
+}

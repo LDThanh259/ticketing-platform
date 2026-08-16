@@ -1,7 +1,9 @@
 using System.Net;
 using System.Text.Json;
-using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Ticketing.Api;
+using Ticketing.Api.Tests;
+using Ticketing.Core.Resources;
 using Xunit;
 
 public class ProblemDetailsContractTests : IClassFixture<WebApplicationFactory<Program>>
@@ -18,9 +20,9 @@ public class ProblemDetailsContractTests : IClassFixture<WebApplicationFactory<P
     public async Task Unauthorized_Response_Uses_ProblemDetails_Contract()
     {
         var client = _factory.CreateClient();
-        var response = await client.GetAsync("/api/me");
+        var response = await client.GetAsync("/api/org/testorg/resource");
         using var problem = await ProblemDetailsAssert.ReadAsync(response, HttpStatusCode.Unauthorized);
-        Assert.Equal("unauthorized", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal(BusinessErrorCodes.Unauthorized, problem.RootElement.GetProperty("code").GetInt32());
         AssertCorrelationHeader(response, problem);
     }
 
@@ -28,10 +30,11 @@ public class ProblemDetailsContractTests : IClassFixture<WebApplicationFactory<P
     public async Task Forbidden_Response_Uses_ProblemDetails_Contract()
     {
         var client = _factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "token");
-        var response = await client.GetAsync("/api/organizer/ping");
+        var secret = await TestSessionFactory.CreateOidcSessionAsync(_factory);
+        client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}");
+        var response = await client.GetAsync("/api/org/testorg/resource");
         using var problem = await ProblemDetailsAssert.ReadAsync(response, HttpStatusCode.Forbidden);
-        Assert.Equal("forbidden", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal(BusinessErrorCodes.Forbidden, problem.RootElement.GetProperty("code").GetInt32());
         AssertCorrelationHeader(response, problem);
     }
 
@@ -41,7 +44,7 @@ public class ProblemDetailsContractTests : IClassFixture<WebApplicationFactory<P
         var client = _factory.CreateClient();
         var response = await client.GetAsync("/api/does-not-exist");
         using var problem = await ProblemDetailsAssert.ReadAsync(response, HttpStatusCode.NotFound);
-        Assert.Equal("not_found", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal(BusinessErrorCodes.NotFound, problem.RootElement.GetProperty("code").GetInt32());
         AssertCorrelationHeader(response, problem);
     }
 
@@ -51,7 +54,7 @@ public class ProblemDetailsContractTests : IClassFixture<WebApplicationFactory<P
         var client = _factory.CreateClient();
         var response = await client.GetAsync("/auth/login?returnUrl=https%3A%2F%2Fevil.example");
         using var problem = await ProblemDetailsAssert.ReadAsync(response, HttpStatusCode.BadRequest);
-        Assert.Equal("validation_error", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal(BusinessErrorCodes.ValidationError, problem.RootElement.GetProperty("code").GetInt32());
         AssertCorrelationHeader(response, problem);
     }
 

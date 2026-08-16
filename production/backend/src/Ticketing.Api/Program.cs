@@ -2,6 +2,7 @@ using Ticketing.Admission;
 using Ticketing.Booking;
 using Ticketing.Catalog;
 using Ticketing.Identity;
+using Ticketing.Identity.Infrastructure;
 using Ticketing.Infrastructure;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Inventory;
@@ -20,7 +21,7 @@ public class Program
         var builder = WebApplication.CreateBuilder(args);
 
         // Core Controllers
-        builder.Services.AddControllers();
+        builder.Services.AddControllers(options => options.Filters.Add<BaseExceptionFilter>());
 
         // Register Shared Infrastructure
         builder.Services.AddInfrastructure(builder.Configuration);
@@ -53,6 +54,7 @@ public class Program
         app.UseMiddleware<CorrelationIdMiddleware>();
         app.UseMiddleware<CsrfMiddleware>();
         app.UseMiddleware<SessionAuthenticationMiddleware>();
+        app.UseMiddleware<IdentityRateLimitMiddleware>();
 
         app.UseAuthentication();
         app.UseAuthorization();

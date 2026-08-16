@@ -25,6 +25,8 @@ public static class BusinessErrorCodes
     public const int UserNotFound = 2003;
     public const int SessionExpired = 2004;
     public const int CsrfInvalid = 2005;
+    public const int UserLocked = 2006;
+    public const int UserBlocked = 2007;
 
     // ==========================================
     // 3000 - 3999: Catalog Module

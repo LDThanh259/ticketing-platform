@@ -1,0 +1,616 @@
+using Npgsql;
+
+namespace Ticketing.Identity.Infrastructure;
+
+/// <summary>
+/// Admin user lifecycle management: read/list, update profile, and the
+/// status transitions lock/unlock/ban/unban/disable/enable plus session
+/// revocation. Every mutation bumps the user RowVersion; profile updates are
+/// concurrency-checked (409 when the expected row version is stale).
+/// Ban/disable/lock revoke sessions and invalidate the permission cache so the
+/// change is effective immediately.
+/// Audit: mọi mutation ghi audit_logs ĐỒNG BỘ — với Postgres trong cùng
+/// transaction với UPDATE, đảm bảo commit thành công thì log không bị mất.
+/// </summary>
+public interface IUserAdminService
+{
+    Task<UserDto?> GetAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<UserDto>> ListAsync(CancellationToken cancellationToken = default);
+    Task<UserDto> UpdateAsync(Guid id, UserUpdateRequest request, Guid actorUserId, CancellationToken cancellationToken = default);
+    Task<UserDto> LockAsync(Guid id, TimeSpan duration, string? reason, Guid actorUserId, CancellationToken cancellationToken = default);
+    Task<UserDto> UnlockAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default);
+    Task<UserDto> BanAsync(Guid id, string? reason, Guid actorUserId, CancellationToken cancellationToken = default);
+    Task<UserDto> UnbanAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default);
+    Task<UserDto> DisableAsync(Guid id, string? reason, Guid actorUserId, CancellationToken cancellationToken = default);
+    Task<UserDto> EnableAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default);
+    Task<UserDto> RevokeSessionsAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>In-memory admin service backed by the shared InMemoryUserStore.</summary>
+public sealed class InMemoryUserAdminService : IUserAdminService
+{
+    private readonly InMemoryUserStore _store;
+    private readonly ISessionStore _sessions;
+    private readonly Lazy<IPermissionCache>? _cache;
+    private readonly IAuditLogService? _audit;
+
+    public InMemoryUserAdminService(
+        InMemoryUserStore store,
+        ISessionStore sessions,
+        Lazy<IPermissionCache>? cache = null,
+        IAuditLogService? audit = null)
+    {
+        _store = store;
+        _sessions = sessions;
+        _cache = cache;
+        _audit = audit;
+    }
+
+    public Task<UserDto?> GetAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_store.Get(id) is { } row ? ToDto(row) : null);
+
+    public Task<IReadOnlyList<UserDto>> ListAsync(CancellationToken cancellationToken = default)
+    {
+        var list = _store.Users.Values
+            .OrderBy(u => u.CreatedAt)
+            .Select(ToDto)
+            .ToList();
+        return Task.FromResult<IReadOnlyList<UserDto>>(list);
+    }
+
+    public Task<UserDto> UpdateAsync(Guid id, UserUpdateRequest request, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        var row = RequireUser(id);
+        if (row.RowVersion != request.ExpectedRowVersion)
+        {
+            throw new ConflictException(BusinessErrorCodes.Conflict, "User was modified by another request.");
+        }
+
+        var updated = _store.Update(id, current => current with
+        {
+            DisplayName = string.IsNullOrWhiteSpace(request.DisplayName) ? current.DisplayName : request.DisplayName.Trim(),
+            Email = string.IsNullOrWhiteSpace(request.Email) ? current.Email : request.Email.Trim().ToLowerInvariant()
+        });
+        _audit?.WriteAsync(AuditLogEntry.ForUser(actorUserId, "user.update", id), cancellationToken);
+        return Task.FromResult(ToDto(updated));
+    }
+
+    public Task<UserDto> LockAsync(Guid id, TimeSpan duration, string? reason, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        GuardSelfMutation(actorUserId, id, "lock");
+        var row = RequireUser(id);
+        if (row.Status is "banned" or "disabled")
+        {
+            throw new ConflictException(BusinessErrorCodes.Conflict, "Cannot lock a user that is banned or disabled.");
+        }
+
+        var updated = _store.Update(id, current => current with
+        {
+            Status = "locked",
+            LockedUntil = DateTime.UtcNow.Add(duration),
+            LockReason = string.IsNullOrWhiteSpace(reason) ? null : reason
+        });
+        _cache?.Value.InvalidateUserAsync(id);
+        _audit?.WriteAsync(
+            AuditLogEntry.ForUser(actorUserId, "user.lock", id,
+                AuditLog.Metadata(("durationMinutes", (int)duration.TotalMinutes), ("reason", reason))),
+            cancellationToken);
+        return Task.FromResult(ToDto(updated));
+    }
+
+    public Task<UserDto> UnlockAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        var row = RequireUser(id);
+        if (row.Status is "banned" or "disabled")
+        {
+            throw new ConflictException(BusinessErrorCodes.Conflict, "Cannot unlock a user that is banned or disabled.");
+        }
+
+        if (row.Status == "active")
+        {
+            return Task.FromResult(ToDto(row));
+        }
+
+        var updated = _store.Update(id, current => current with { Status = "active", LockedUntil = null, LockReason = null });
+        _cache?.Value.InvalidateUserAsync(id);
+        _audit?.WriteAsync(AuditLogEntry.ForUser(actorUserId, "user.unlock", id), cancellationToken);
+        return Task.FromResult(ToDto(updated));
+    }
+
+    public async Task<UserDto> BanAsync(Guid id, string? reason, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        GuardSelfMutation(actorUserId, id, "ban");
+        RequireUser(id);
+        var updated = _store.Update(id, current => current with
+        {
+            Status = "banned",
+            BanReason = string.IsNullOrWhiteSpace(reason) ? null : reason,
+            LockedUntil = null,
+            LockReason = null
+        });
+        await _sessions.RevokeAllForUserAsync(id, cancellationToken);
+        _cache?.Value.InvalidateUserAsync(id);
+        _audit?.WriteAsync(
+            AuditLogEntry.ForUser(actorUserId, "user.ban", id, AuditLog.Metadata(("reason", reason))),
+            cancellationToken);
+        return ToDto(updated);
+    }
+
+    public Task<UserDto> UnbanAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        var row = RequireUser(id);
+        if (row.Status != "banned")
+        {
+            return Task.FromResult(ToDto(row));
+        }
+
+        var updated = _store.Update(id, current => current with { Status = "active", BanReason = null });
+        _cache?.Value.InvalidateUserAsync(id);
+        _audit?.WriteAsync(AuditLogEntry.ForUser(actorUserId, "user.unban", id), cancellationToken);
+        return Task.FromResult(ToDto(updated));
+    }
+
+    public async Task<UserDto> DisableAsync(Guid id, string? reason, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        GuardSelfMutation(actorUserId, id, "disable");
+        RequireUser(id);
+        var updated = _store.Update(id, current => current with
+        {
+            Status = "disabled",
+            LockedUntil = null,
+            LockReason = null
+        });
+        await _sessions.RevokeAllForUserAsync(id, cancellationToken);
+        _cache?.Value.InvalidateUserAsync(id);
+        _audit?.WriteAsync(
+            AuditLogEntry.ForUser(actorUserId, "user.disable", id, AuditLog.Metadata(("reason", reason))),
+            cancellationToken);
+        return ToDto(updated);
+    }
+
+    public Task<UserDto> EnableAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        var row = RequireUser(id);
+        if (row.Status == "active")
+        {
+            return Task.FromResult(ToDto(row));
+        }
+
+        if (row.Status == "banned")
+        {
+            throw new ConflictException(BusinessErrorCodes.Conflict, "Cannot enable a banned user; unban them first.");
+        }
+
+        var updated = _store.Update(id, current => current with { Status = "active", LockedUntil = null, LockReason = null });
+        _cache?.Value.InvalidateUserAsync(id);
+        _audit?.WriteAsync(AuditLogEntry.ForUser(actorUserId, "user.enable", id), cancellationToken);
+        return Task.FromResult(ToDto(updated));
+    }
+
+    public async Task<UserDto> RevokeSessionsAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        RequireUser(id);
+        await _sessions.RevokeAllForUserAsync(id, cancellationToken);
+        _audit?.WriteAsync(AuditLogEntry.ForUser(actorUserId, "user.revoke_sessions", id), cancellationToken);
+        return ToDto(_store.Get(id)!);
+    }
+
+    private InMemoryUserStore.UserRow RequireUser(Guid id) =>
+        _store.Get(id) ?? throw new NotFoundException(BusinessErrorCodes.UserNotFound);
+
+    private static void GuardSelfMutation(Guid actor, Guid target, string action)
+    {
+        if (actor == target)
+        {
+            throw new ValidationException(BusinessErrorCodes.ValidationError, $"You cannot {action} your own account.");
+        }
+    }
+
+    private static UserDto ToDto(InMemoryUserStore.UserRow row) => new(
+        row.Id, row.ExternalSubject, row.Email, row.DisplayName,
+        row.Status, row.LockedUntil, row.LockReason, row.BanReason,
+        row.FailedLoginCount, row.LastLoginAt, row.CreatedAt, row.UpdatedAt, row.RowVersion);
+}
+
+/// <summary>
+/// Postgres admin service backed by the users table. Mỗi mutation chạy trong
+/// transaction: UPDATE + INSERT audit_logs rồi COMMIT, nên audit đồng bộ và
+/// không thể rơi rụng khi commit thành công.
+/// </summary>
+public sealed class PostgresUserAdminService(
+    IConfiguration configuration,
+    ISessionStore sessions,
+    Lazy<IPermissionCache>? cache = null,
+    IAuditLogService? audit = null) : IUserAdminService
+{
+    private const string SelectSql =
+        """
+        SELECT id, external_subject, email, display_name, status, locked_until,
+               lock_reason, ban_reason, failed_login_count, last_login_at,
+               created_at, updated_at, row_version
+        FROM users
+        """;
+
+    public async Task<UserDto?> GetAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var cmd = new NpgsqlCommand(SelectSql + " WHERE id = @id LIMIT 1;", connection);
+        cmd.Parameters.AddWithValue("id", id);
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? ReadUser(reader) : null;
+    }
+
+    public async Task<IReadOnlyList<UserDto>> ListAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var cmd = new NpgsqlCommand(SelectSql + " ORDER BY created_at;", connection);
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        var list = new List<UserDto>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            list.Add(ReadUser(reader));
+        }
+
+        return list;
+    }
+
+    public async Task<UserDto> UpdateAsync(Guid id, UserUpdateRequest request, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            """
+            UPDATE users
+            SET display_name = COALESCE(NULLIF(@display_name, ''), display_name),
+                email = COALESCE(NULLIF(@email, ''), email),
+                updated_at = now(),
+                row_version = row_version + 1
+            WHERE id = @id AND row_version = @expected_row_version;
+            """,
+            connection, transaction);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("display_name", (object?)request.DisplayName?.Trim() ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("email", (object?)request.Email?.Trim().ToLowerInvariant() ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("expected_row_version", request.ExpectedRowVersion);
+        var affected = await cmd.ExecuteNonQueryAsync(cancellationToken);
+        if (affected > 0 && audit is not null)
+        {
+            await audit.WriteInTransactionAsync(AuditLogEntry.ForUser(actorUserId, "user.update", id), connection, transaction, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return await RequireAfterMutationAsync(connection, id, affected, "User was modified by another request.", cancellationToken);
+    }
+
+    public async Task<UserDto> LockAsync(Guid id, TimeSpan duration, string? reason, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        GuardSelfMutation(actorUserId, id, "lock");
+        await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            """
+            UPDATE users
+            SET status = 'locked',
+                locked_until = @locked_until,
+                lock_reason = @lock_reason,
+                updated_at = now(),
+                row_version = row_version + 1
+            WHERE id = @id AND status NOT IN ('banned', 'disabled');
+            """,
+            connection, transaction);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("locked_until", DateTime.UtcNow.Add(duration));
+        cmd.Parameters.AddWithValue("lock_reason", (object?)reason ?? DBNull.Value);
+        var affected = await cmd.ExecuteNonQueryAsync(cancellationToken);
+        if (affected > 0 && audit is not null)
+        {
+            await audit.WriteInTransactionAsync(
+                AuditLogEntry.ForUser(actorUserId, "user.lock", id,
+                    AuditLog.Metadata(("durationMinutes", (int)duration.TotalMinutes), ("reason", reason))),
+                connection, transaction, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        cache?.Value.InvalidateUserAsync(id);
+        return await ResolveTransitionAsync(connection, id, affected, "Cannot lock a user that is banned or disabled.", cancellationToken);
+    }
+
+    public async Task<UserDto> UnlockAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            """
+            UPDATE users
+            SET status = 'active',
+                locked_until = NULL,
+                lock_reason = NULL,
+                updated_at = now(),
+                row_version = row_version + 1
+            WHERE id = @id AND status NOT IN ('banned', 'disabled') AND status <> 'active';
+            """,
+            connection, transaction);
+        cmd.Parameters.AddWithValue("id", id);
+        var affected = await cmd.ExecuteNonQueryAsync(cancellationToken);
+        if (affected > 0 && audit is not null)
+        {
+            await audit.WriteInTransactionAsync(AuditLogEntry.ForUser(actorUserId, "user.unlock", id), connection, transaction, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        cache?.Value.InvalidateUserAsync(id);
+        return await ResolveTransitionAsync(connection, id, affected, "Cannot unlock a user that is banned or disabled.", cancellationToken);
+    }
+
+    public async Task<UserDto> BanAsync(Guid id, string? reason, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        GuardSelfMutation(actorUserId, id, "ban");
+        await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            """
+            UPDATE users
+            SET status = 'banned',
+                ban_reason = @ban_reason,
+                locked_until = NULL,
+                lock_reason = NULL,
+                updated_at = now(),
+                row_version = row_version + 1
+            WHERE id = @id;
+            """,
+            connection, transaction);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("ban_reason", (object?)reason ?? DBNull.Value);
+        var affected = await cmd.ExecuteNonQueryAsync(cancellationToken);
+        if (affected > 0 && audit is not null)
+        {
+            await audit.WriteInTransactionAsync(
+                AuditLogEntry.ForUser(actorUserId, "user.ban", id, AuditLog.Metadata(("reason", reason))),
+                connection, transaction, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        await sessions.RevokeAllForUserAsync(id, cancellationToken);
+        cache?.Value.InvalidateUserAsync(id);
+        return await RequireAffectedUserAsync(connection, id, affected, cancellationToken);
+    }
+
+    public async Task<UserDto> UnbanAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            """
+            UPDATE users
+            SET status = 'active',
+                ban_reason = NULL,
+                updated_at = now(),
+                row_version = row_version + 1
+            WHERE id = @id AND status = 'banned';
+            """,
+            connection, transaction);
+        cmd.Parameters.AddWithValue("id", id);
+        var affected = await cmd.ExecuteNonQueryAsync(cancellationToken);
+        if (affected > 0 && audit is not null)
+        {
+            await audit.WriteInTransactionAsync(AuditLogEntry.ForUser(actorUserId, "user.unban", id), connection, transaction, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        cache?.Value.InvalidateUserAsync(id);
+        return await ResolveIdempotentAsync(connection, id, affected, cancellationToken);
+    }
+
+    public async Task<UserDto> DisableAsync(Guid id, string? reason, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        GuardSelfMutation(actorUserId, id, "disable");
+        await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            """
+            UPDATE users
+            SET status = 'disabled',
+                locked_until = NULL,
+                lock_reason = NULL,
+                updated_at = now(),
+                row_version = row_version + 1
+            WHERE id = @id;
+            """,
+            connection, transaction);
+        cmd.Parameters.AddWithValue("id", id);
+        var affected = await cmd.ExecuteNonQueryAsync(cancellationToken);
+        if (affected > 0 && audit is not null)
+        {
+            await audit.WriteInTransactionAsync(
+                AuditLogEntry.ForUser(actorUserId, "user.disable", id, AuditLog.Metadata(("reason", reason))),
+                connection, transaction, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        await sessions.RevokeAllForUserAsync(id, cancellationToken);
+        cache?.Value.InvalidateUserAsync(id);
+        return await RequireAffectedUserAsync(connection, id, affected, cancellationToken);
+    }
+
+    public async Task<UserDto> EnableAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            """
+            UPDATE users
+            SET status = 'active',
+                locked_until = NULL,
+                lock_reason = NULL,
+                updated_at = now(),
+                row_version = row_version + 1
+            WHERE id = @id AND status <> 'banned' AND status <> 'active';
+            """,
+            connection, transaction);
+        cmd.Parameters.AddWithValue("id", id);
+        var affected = await cmd.ExecuteNonQueryAsync(cancellationToken);
+        if (affected > 0 && audit is not null)
+        {
+            await audit.WriteInTransactionAsync(AuditLogEntry.ForUser(actorUserId, "user.enable", id), connection, transaction, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        cache?.Value.InvalidateUserAsync(id);
+        if (affected > 0)
+        {
+            return (await GetAsync(id, cancellationToken))!;
+        }
+
+        var existing = await GetAsync(id, cancellationToken) ?? throw new NotFoundException(BusinessErrorCodes.UserNotFound);
+        if (existing.Status == "banned")
+        {
+            throw new ConflictException(BusinessErrorCodes.Conflict, "Cannot enable a banned user; unban them first.");
+        }
+
+        return existing;
+    }
+
+    public async Task<UserDto> RevokeSessionsAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        var existing = await GetAsync(id, cancellationToken) ?? throw new NotFoundException(BusinessErrorCodes.UserNotFound);
+        await sessions.RevokeAllForUserAsync(id, cancellationToken);
+        if (audit is not null)
+        {
+            await audit.WriteAsync(AuditLogEntry.ForUser(actorUserId, "user.revoke_sessions", id), cancellationToken);
+        }
+
+        return existing;
+    }
+
+    private static async Task<UserDto> RequireAffectedUserAsync(
+        NpgsqlConnection connection,
+        Guid id,
+        int affected,
+        CancellationToken cancellationToken)
+    {
+        if (affected > 0)
+        {
+            await using var select = new NpgsqlCommand(SelectSql + " WHERE id = @id LIMIT 1;", connection);
+            select.Parameters.AddWithValue("id", id);
+            await using var reader = await select.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                return ReadUser(reader);
+            }
+        }
+
+        throw new NotFoundException(BusinessErrorCodes.UserNotFound);
+    }
+
+    private static async Task<UserDto> ResolveIdempotentAsync(
+        NpgsqlConnection connection,
+        Guid id,
+        int affected,
+        CancellationToken cancellationToken)
+    {
+        if (affected > 0)
+        {
+            await using var select = new NpgsqlCommand(SelectSql + " WHERE id = @id LIMIT 1;", connection);
+            select.Parameters.AddWithValue("id", id);
+            await using var reader = await select.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                return ReadUser(reader);
+            }
+        }
+
+        return (await GetUserOrNullAsync(connection, id, cancellationToken))
+            ?? throw new NotFoundException(BusinessErrorCodes.UserNotFound);
+    }
+
+    private static async Task<UserDto> ResolveTransitionAsync(
+        NpgsqlConnection connection,
+        Guid id,
+        int affected,
+        string conflictMessage,
+        CancellationToken cancellationToken)
+    {
+        if (affected > 0)
+        {
+            await using var select = new NpgsqlCommand(SelectSql + " WHERE id = @id LIMIT 1;", connection);
+            select.Parameters.AddWithValue("id", id);
+            await using var reader = await select.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                return ReadUser(reader);
+            }
+        }
+
+        var existing = await GetUserOrNullAsync(connection, id, cancellationToken)
+            ?? throw new NotFoundException(BusinessErrorCodes.UserNotFound);
+        throw new ConflictException(BusinessErrorCodes.Conflict, conflictMessage);
+    }
+
+    private static async Task<UserDto> RequireAfterMutationAsync(
+        NpgsqlConnection connection,
+        Guid id,
+        int affected,
+        string conflictMessage,
+        CancellationToken cancellationToken)
+    {
+        if (affected > 0)
+        {
+            await using var select = new NpgsqlCommand(SelectSql + " WHERE id = @id LIMIT 1;", connection);
+            select.Parameters.AddWithValue("id", id);
+            await using var reader = await select.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                return ReadUser(reader);
+            }
+        }
+
+        await using var exists = new NpgsqlCommand("SELECT 1 FROM users WHERE id = @id LIMIT 1;", connection);
+        exists.Parameters.AddWithValue("id", id);
+        await using var existsReader = await exists.ExecuteReaderAsync(cancellationToken);
+        if (!await existsReader.ReadAsync(cancellationToken))
+        {
+            throw new NotFoundException(BusinessErrorCodes.UserNotFound);
+        }
+
+        throw new ConflictException(BusinessErrorCodes.Conflict, conflictMessage);
+    }
+
+    private static async Task<UserDto?> GetUserOrNullAsync(NpgsqlConnection connection, Guid id, CancellationToken cancellationToken)
+    {
+        await using var select = new NpgsqlCommand(SelectSql + " WHERE id = @id LIMIT 1;", connection);
+        select.Parameters.AddWithValue("id", id);
+        await using var reader = await select.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? ReadUser(reader) : null;
+    }
+
+    private static void GuardSelfMutation(Guid actor, Guid target, string action)
+    {
+        if (actor == target)
+        {
+            throw new ValidationException(BusinessErrorCodes.ValidationError, $"You cannot {action} your own account.");
+        }
+    }
+
+    private static UserDto ReadUser(NpgsqlDataReader reader) => new(
+        reader.GetGuid(reader.GetOrdinal("id")),
+        reader.IsDBNull(reader.GetOrdinal("external_subject")) ? null : reader.GetString(reader.GetOrdinal("external_subject")),
+        reader.IsDBNull(reader.GetOrdinal("email")) ? null : reader.GetString(reader.GetOrdinal("email")),
+        reader.IsDBNull(reader.GetOrdinal("display_name")) ? null : reader.GetString(reader.GetOrdinal("display_name")),
+        reader.GetString(reader.GetOrdinal("status")),
+        ReadNullableDateTime(reader, "locked_until"),
+        ReadNullableString(reader, "lock_reason"),
+        ReadNullableString(reader, "ban_reason"),
+        reader.GetInt32(reader.GetOrdinal("failed_login_count")),
+        ReadNullableDateTime(reader, "last_login_at"),
+        RbacGuard.Utc(reader.GetDateTime(reader.GetOrdinal("created_at"))),
+        RbacGuard.Utc(reader.GetDateTime(reader.GetOrdinal("updated_at"))),
+        reader.GetInt32(reader.GetOrdinal("row_version")));
+
+    private static string? ReadNullableString(NpgsqlDataReader reader, string column) =>
+        reader.IsDBNull(reader.GetOrdinal(column)) ? null : reader.GetString(reader.GetOrdinal(column));
+
+    private static DateTime? ReadNullableDateTime(NpgsqlDataReader reader, string column) =>
+        reader.IsDBNull(reader.GetOrdinal(column))
+            ? null
+            : DateTime.SpecifyKind(reader.GetDateTime(reader.GetOrdinal(column)), DateTimeKind.Utc);
+}

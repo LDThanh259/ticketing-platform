@@ -119,6 +119,10 @@ public class AuthController : ControllerBase
 
             return Redirect(loginState.ReturnUrl);
         }
+        catch (BaseException ex)
+        {
+            return ApiProblem.Result(HttpContext, ex.StatusCode, ex.ErrorCode, ex.Message);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to exchange code");
