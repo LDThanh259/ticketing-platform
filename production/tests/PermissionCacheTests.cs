@@ -121,10 +121,144 @@ public class PermissionCacheTests
         Assert.DoesNotContain("identity.users.read.global", orgSet.Effects.Keys);
     }
 
+    [Fact]
+    public async Task CacheHit_DoesNotRebuildUserOverrides()
+    {
+        var countingPermissions = new CountingUserPermissionService(_userPermissions);
+        var cache = new TwoLayerPermissionCache(_roles, _userRoles, countingPermissions, new IdentityOptions());
+        var user = NewUser();
+
+        _ = await cache.GetUserPermissionSetAsync(user, null);
+        _ = await cache.GetUserPermissionSetAsync(user, null);
+
+        Assert.Equal(1, countingPermissions.ListAtScopeCalls);
+    }
+
+    [Fact]
+    public async Task InvalidateUser_ForcesRebuildOnNextRead()
+    {
+        var countingPermissions = new CountingUserPermissionService(_userPermissions);
+        var cache = new TwoLayerPermissionCache(_roles, _userRoles, countingPermissions, new IdentityOptions());
+        var user = NewUser();
+
+        _ = await cache.GetUserPermissionSetAsync(user, null);
+        cache.InvalidateUserAsync(user);
+        _ = await cache.GetUserPermissionSetAsync(user, null);
+
+        Assert.Equal(2, countingPermissions.ListAtScopeCalls);
+    }
+
+    [Fact]
+    public async Task TtlExpiry_TriggersReload()
+    {
+        var countingPermissions = new CountingUserPermissionService(_userPermissions);
+        var cache = new TwoLayerPermissionCache(
+            _roles,
+            _userRoles,
+            countingPermissions,
+            new IdentityOptions { CacheTtlSeconds = 1 });
+        var user = NewUser();
+
+        _ = await cache.GetUserPermissionSetAsync(user, null);
+        await Task.Delay(TimeSpan.FromSeconds(16));
+        _ = await cache.GetUserPermissionSetAsync(user, null);
+
+        Assert.Equal(2, countingPermissions.ListAtScopeCalls);
+    }
+
+    [Fact]
+    public async Task ConcurrentReads_SameKey_DoNotDuplicateRoleSnapshotLoad()
+    {
+        var user = NewUser();
+        var perm = await _permissions.CreateAsync(new CreatePermissionRequest("events.view", "events", "both"));
+        var role = await _roles.CreateAsync(new CreateRoleRequest("viewer", null, "global"));
+        await _roles.AddPermissionAsync(role.Id, perm.Id);
+        await _userRoles.AssignAsync(user, role.Id, null, null);
+
+        var delayedRoles = new DelayedRoleService(_roles, TimeSpan.FromMilliseconds(50));
+        var cache = new TwoLayerPermissionCache(delayedRoles, _userRoles, _userPermissions, new IdentityOptions());
+        var tasks = Enumerable.Range(0, 20)
+            .Select(_ => cache.GetUserPermissionSetAsync(user, null))
+            .ToArray();
+
+        var sets = await Task.WhenAll(tasks);
+
+        Assert.All(sets, set => Assert.Contains("events.view", set.Effects.Keys));
+        Assert.Equal(1, delayedRoles.SnapshotCallCount);
+    }
+
     private Guid NewUser()
     {
         var userId = Guid.NewGuid();
         _store.KnownUsers[userId] = 1;
         return userId;
+    }
+
+    private sealed class CountingUserPermissionService : IUserPermissionService
+    {
+        private readonly IUserPermissionService _inner;
+        private int _listAtScopeCalls;
+
+        public CountingUserPermissionService(IUserPermissionService inner) => _inner = inner;
+
+        public int ListAtScopeCalls => Volatile.Read(ref _listAtScopeCalls);
+
+        public Task AssignAsync(Guid userId, Guid permissionId, Guid? orgId, string effect, Guid? assignedBy, CancellationToken cancellationToken = default) =>
+            _inner.AssignAsync(userId, permissionId, orgId, effect, assignedBy, cancellationToken);
+
+        public Task RemoveAsync(Guid userId, Guid permissionId, Guid? orgId, CancellationToken cancellationToken = default, Guid? removedBy = null) =>
+            _inner.RemoveAsync(userId, permissionId, orgId, cancellationToken, removedBy);
+
+        public Task<IReadOnlyList<UserPermissionAssignment>> ListForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            _inner.ListForUserAsync(userId, cancellationToken);
+
+        public Task<IReadOnlyList<UserPermissionAssignment>> ListAtScopeAsync(Guid userId, Guid? orgId, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _listAtScopeCalls);
+            return _inner.ListAtScopeAsync(userId, orgId, cancellationToken);
+        }
+    }
+
+    private sealed class DelayedRoleService : IRoleService
+    {
+        private readonly IRoleService _inner;
+        private readonly TimeSpan _delay;
+        private int _snapshotCallCount;
+
+        public DelayedRoleService(IRoleService inner, TimeSpan delay)
+        {
+            _inner = inner;
+            _delay = delay;
+        }
+
+        public int SnapshotCallCount => Volatile.Read(ref _snapshotCallCount);
+
+        public Task<RoleDto?> GetAsync(Guid roleId, CancellationToken cancellationToken = default) =>
+            _inner.GetAsync(roleId, cancellationToken);
+
+        public Task<IReadOnlyList<RoleDto>> ListAsync(string? scope = null, CancellationToken cancellationToken = default) =>
+            _inner.ListAsync(scope, cancellationToken);
+
+        public Task<RoleDto> CreateAsync(CreateRoleRequest request, CancellationToken cancellationToken = default) =>
+            _inner.CreateAsync(request, cancellationToken);
+
+        public Task<RoleDto> UpdateAsync(Guid roleId, UpdateRoleRequest request, CancellationToken cancellationToken = default) =>
+            _inner.UpdateAsync(roleId, request, cancellationToken);
+
+        public Task DeleteAsync(Guid roleId, CancellationToken cancellationToken = default) =>
+            _inner.DeleteAsync(roleId, cancellationToken);
+
+        public Task AddPermissionAsync(Guid roleId, Guid permissionId, CancellationToken cancellationToken = default) =>
+            _inner.AddPermissionAsync(roleId, permissionId, cancellationToken);
+
+        public Task RemovePermissionAsync(Guid roleId, Guid permissionId, CancellationToken cancellationToken = default) =>
+            _inner.RemovePermissionAsync(roleId, permissionId, cancellationToken);
+
+        public async Task<RolePermissionSnapshot> GetPermissionSnapshotAsync(Guid roleId, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _snapshotCallCount);
+            await Task.Delay(_delay, cancellationToken);
+            return await _inner.GetPermissionSnapshotAsync(roleId, cancellationToken);
+        }
     }
 }

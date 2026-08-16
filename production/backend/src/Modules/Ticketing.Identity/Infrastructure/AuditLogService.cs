@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Npgsql;
+using Ticketing.Infrastructure.Auditing;
 
 namespace Ticketing.Identity.Infrastructure;
 
@@ -61,41 +62,75 @@ public sealed class InMemoryAuditLogService : IAuditLogService
     }
 }
 
-/// <summary>Postgres audit store backed by the audit_logs table.</summary>
-public sealed class PostgresAuditLogService(IConfiguration configuration) : IAuditLogService
+public sealed class IdentityAuditLogWriter : PostgresAuditLogWriterBase
 {
-    public async Task WriteAsync(AuditLogEntry entry, CancellationToken cancellationToken = default)
+    protected override string TableName => "audit_logs";
+
+    public IdentityAuditLogWriter(string? connectionString) : base(connectionString)
     {
-        await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
-        await InsertAsync(entry, connection, null, cancellationToken);
     }
 
-    public Task WriteInTransactionAsync(AuditLogEntry entry, NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken cancellationToken = default) =>
-        InsertAsync(entry, connection, transaction, cancellationToken);
-
-    private static async Task InsertAsync(
-        AuditLogEntry entry,
-        NpgsqlConnection connection,
-        NpgsqlTransaction? transaction,
-        CancellationToken cancellationToken)
+    public IdentityAuditLogWriter(IConfiguration configuration)
+        : base(configuration.GetConnectionString("Postgres"))
     {
-        await using var cmd = new NpgsqlCommand(
-            """
-            INSERT INTO audit_logs (
-                id, actor_user_id, action, target_type, target_id,
-                metadata_json, ip_address, user_agent, created_at)
-            VALUES (@id, @actor, @action, @target_type, @target_id,
-                    @metadata, @ip, @ua, now());
-            """,
-            connection, transaction);
-        cmd.Parameters.AddWithValue("id", entry.Id);
-        cmd.Parameters.AddWithValue("actor", (object?)entry.ActorUserId ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("action", entry.Action);
-        cmd.Parameters.AddWithValue("target_type", (object?)entry.TargetType ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("target_id", (object?)entry.TargetId ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("metadata", (object?)entry.MetadataJson ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("ip", (object?)entry.IpAddress ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("ua", (object?)entry.UserAgent ?? DBNull.Value);
-        await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+}
+
+/// <summary>Postgres audit store backed by the audit_logs table, using Infrastructure IAuditLogWriter.</summary>
+public sealed class PostgresAuditLogService : IAuditLogService
+{
+    private readonly IAuditLogWriter _writer;
+
+    public PostgresAuditLogService(IAuditLogWriter writer)
+    {
+        _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+    }
+
+    public PostgresAuditLogService(IConfiguration configuration)
+        : this(new IdentityAuditLogWriter(configuration))
+    {
+    }
+
+    public Task WriteAsync(AuditLogEntry entry, CancellationToken cancellationToken = default)
+    {
+        var infraEntry = MapToInfraEntry(entry);
+        return _writer.WriteAsync(infraEntry, cancellationToken);
+    }
+
+    public Task WriteInTransactionAsync(AuditLogEntry entry, NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken cancellationToken = default)
+    {
+        var infraEntry = MapToInfraEntry(entry);
+        return _writer.WriteInTransactionAsync(infraEntry, connection, transaction, cancellationToken);
+    }
+
+    private static Ticketing.Infrastructure.Auditing.AuditLogEntry MapToInfraEntry(AuditLogEntry entry)
+    {
+        AuditMetadata? metadata = null;
+        if (!string.IsNullOrWhiteSpace(entry.MetadataJson))
+        {
+            try
+            {
+                var dict = JsonSerializer.Deserialize<Dictionary<string, object?>>(entry.MetadataJson, SharedAuditJsonOptions.Default);
+                if (dict != null)
+                {
+                    metadata = new AuditMetadata(dict);
+                }
+            }
+            catch
+            {
+                metadata = AuditMetadata.From(("raw", entry.MetadataJson));
+            }
+        }
+
+        return new Ticketing.Infrastructure.Auditing.AuditLogEntry(
+            entry.Id,
+            entry.ActorUserId,
+            entry.Action,
+            entry.TargetType,
+            entry.TargetId,
+            metadata,
+            entry.IpAddress,
+            entry.UserAgent,
+            entry.CreatedAt);
     }
 }

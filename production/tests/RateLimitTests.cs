@@ -69,6 +69,7 @@ public class RateLimitTests : IClassFixture<WebApplicationFactory<Program>>
         var tooMany = await client.SendAsync(blocked);
         Assert.Equal(HttpStatusCode.TooManyRequests, tooMany.StatusCode);
         Assert.True(tooMany.Headers.Contains("Retry-After"));
+        Assert.Equal("60", tooMany.Headers.RetryAfter?.Delta?.TotalSeconds.ToString("0"));
     }
 
     [Fact]
@@ -228,12 +229,93 @@ public class RateLimitTests : IClassFixture<WebApplicationFactory<Program>>
         Assert.Equal(StatusCodes.Status429TooManyRequests, blocked.Response.StatusCode);
     }
 
-    private static DefaultHttpContext CallbackContext()
+    [Fact]
+    public async Task Callback_BlockExpires_AllowsRequestsAgain()
+    {
+        var options = new IdentityOptions
+        {
+            RateLimit = new RateLimitOptions
+            {
+                LoginLimitPerMinute = 60,
+                CallbackLimitPerMinute = 30,
+                RefreshLimitPerMinute = 120,
+                AdminLimitPerMinutePerIp = 300,
+                AdminLimitPerMinutePerUser = 120,
+                CallbackFailureThreshold = 2,
+                CallbackFailureBlock = TimeSpan.FromMilliseconds(120)
+            }
+        };
+
+        var middleware = new IdentityRateLimitMiddleware(
+            ctx =>
+            {
+                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return Task.CompletedTask;
+            },
+            options,
+            NullLogger<IdentityRateLimitMiddleware>.Instance);
+
+        await middleware.InvokeAsync(CallbackContext());
+        await middleware.InvokeAsync(CallbackContext());
+
+        var blocked = CallbackContext();
+        await middleware.InvokeAsync(blocked);
+        Assert.Equal(StatusCodes.Status429TooManyRequests, blocked.Response.StatusCode);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(170));
+
+        var afterBlock = CallbackContext();
+        await middleware.InvokeAsync(afterBlock);
+        Assert.Equal(StatusCodes.Status400BadRequest, afterBlock.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Callback_BlockKey_UsesIpAndStateComposition()
+    {
+        var options = new IdentityOptions
+        {
+            RateLimit = new RateLimitOptions
+            {
+                LoginLimitPerMinute = 60,
+                CallbackLimitPerMinute = 30,
+                RefreshLimitPerMinute = 120,
+                AdminLimitPerMinutePerIp = 300,
+                AdminLimitPerMinutePerUser = 120,
+                CallbackFailureThreshold = 2,
+                CallbackFailureBlock = TimeSpan.FromMinutes(1)
+            }
+        };
+        var middleware = new IdentityRateLimitMiddleware(
+            ctx =>
+            {
+                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return Task.CompletedTask;
+            },
+            options,
+            NullLogger<IdentityRateLimitMiddleware>.Instance);
+
+        await middleware.InvokeAsync(CallbackContext(state: "state-a", ip: "10.1.2.3"));
+        await middleware.InvokeAsync(CallbackContext(state: "state-a", ip: "10.1.2.3"));
+
+        var blocked = CallbackContext(state: "state-a", ip: "10.1.2.3");
+        await middleware.InvokeAsync(blocked);
+        Assert.Equal(StatusCodes.Status429TooManyRequests, blocked.Response.StatusCode);
+
+        var otherState = CallbackContext(state: "state-b", ip: "10.1.2.3");
+        await middleware.InvokeAsync(otherState);
+        Assert.Equal(StatusCodes.Status400BadRequest, otherState.Response.StatusCode);
+
+        var otherIp = CallbackContext(state: "state-a", ip: "10.1.2.4");
+        await middleware.InvokeAsync(otherIp);
+        Assert.Equal(StatusCodes.Status400BadRequest, otherIp.Response.StatusCode);
+    }
+
+    private static DefaultHttpContext CallbackContext(string state = "unit-state", string ip = "10.1.2.3")
     {
         var ctx = new DefaultHttpContext();
-        ctx.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("10.1.2.3");
+        ctx.Connection.RemoteIpAddress = System.Net.IPAddress.Parse(ip);
         ctx.Request.Path = "/auth/callback";
-        ctx.Request.QueryString = new QueryString("?state=unit-state");
+        ctx.Request.QueryString = new QueryString($"?state={state}");
         return ctx;
     }
 }

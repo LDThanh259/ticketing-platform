@@ -2,7 +2,9 @@ using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Ticketing.Core.Resources;
+using Ticketing.Infrastructure.Caching;
 using Ticketing.Infrastructure.Middleware;
+using Ticketing.Infrastructure.RateLimiting;
 
 namespace Ticketing.Identity.Infrastructure;
 
@@ -15,30 +17,37 @@ namespace Ticketing.Identity.Infrastructure;
 ///   - Callback: đếm số lần exchange fail liên tiếp theo (IP, OIDC state);
 ///     vượt CallbackFailureThreshold → block tạm CallbackFailureBlock; thành công
 ///     (302) thì reset bộ đếm.
-/// Lưu ý vận hành: bộ đếm nằm trong bộ nhớ của instance (mỗi pod một bộ đếm riêng).
-/// Khi chạy sau reverse proxy, bật UseForwardedHeaders để RemoteIpAddress trỏ đúng client.
-/// Chính sách password login tương lai (chưa kích hoạt): 5 fail/15 phút → lock
-/// 15 phút; 10 fail → lock 1 giờ hoặc cần admin unlock; login thành công → reset
-/// failed_login_count. Cột users.failed_login_count đã có sẵn; phần này nằm ở login
-/// service khi bật password login, không nằm trong middleware này.
 /// </summary>
 public sealed class IdentityRateLimitMiddleware
 {
     private readonly RequestDelegate _next;
     private readonly IdentityOptions _options;
     private readonly ILogger<IdentityRateLimitMiddleware> _logger;
-    private readonly ConcurrentDictionary<string, FixedWindowCounter> _windows = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, CallbackFailureState> _callbackFailures = new(StringComparer.Ordinal);
-    private int _invocations;
+    private readonly IFixedWindowRateLimiter _rateLimiter;
+    private readonly ITemporaryBlockStore _blockStore;
+    private readonly ConcurrentDictionary<string, int> _callbackFailures = new(StringComparer.Ordinal);
 
     public IdentityRateLimitMiddleware(
         RequestDelegate next,
         IdentityOptions options,
         ILogger<IdentityRateLimitMiddleware> logger)
+        : this(next, options, logger, null, null)
+    {
+    }
+
+    public IdentityRateLimitMiddleware(
+        RequestDelegate next,
+        IdentityOptions options,
+        ILogger<IdentityRateLimitMiddleware> logger,
+        IFixedWindowRateLimiter? rateLimiter,
+        ITemporaryBlockStore? blockStore)
     {
         _next = next;
         _options = options;
         _logger = logger;
+        var lockProvider = new MemoryKeyedLockProvider();
+        _rateLimiter = rateLimiter ?? new MemoryFixedWindowRateLimiter(lockProvider);
+        _blockStore = blockStore ?? new MemoryTemporaryBlockStore(lockProvider);
     }
 
     public async Task InvokeAsync(HttpContext context)
@@ -55,17 +64,15 @@ public sealed class IdentityRateLimitMiddleware
             return;
         }
 
-        MaybePrune();
-
         var ip = ClientKey(context);
+        var window = TimeSpan.FromMinutes(1);
 
         // 1) Brute-force: block tạm khi callback exchange fail liên tiếp (IP + state).
         string? failKey = null;
         if (isCallback)
         {
             failKey = $"cb:{ip}:{CallbackStateKey(context)}";
-            if (_callbackFailures.TryGetValue(failKey, out var failState)
-                && failState.IsBlocked(DateTime.UtcNow))
+            if (await _blockStore.IsBlockedAsync(failKey))
             {
                 await RejectAsync(context);
                 return;
@@ -73,19 +80,19 @@ public sealed class IdentityRateLimitMiddleware
         }
 
         // 2) Fixed-window rate limit theo IP / actor.
-        if (isLogin && !TryConsume($"login:{ip}", _options.RateLimit.LoginLimitPerMinute))
+        if (isLogin && !(await ConsumeAsync($"login:{ip}", _options.RateLimit.LoginLimitPerMinute, window)))
         {
             await RejectAsync(context);
             return;
         }
 
-        if (isCallback && !TryConsume($"callback:{ip}", _options.RateLimit.CallbackLimitPerMinute))
+        if (isCallback && !(await ConsumeAsync($"callback:{ip}", _options.RateLimit.CallbackLimitPerMinute, window)))
         {
             await RejectAsync(context);
             return;
         }
 
-        if (isRefresh && !TryConsume($"refresh:{ip}", _options.RateLimit.RefreshLimitPerMinute))
+        if (isRefresh && !(await ConsumeAsync($"refresh:{ip}", _options.RateLimit.RefreshLimitPerMinute, window)))
         {
             await RejectAsync(context);
             return;
@@ -93,7 +100,7 @@ public sealed class IdentityRateLimitMiddleware
 
         if (isAdmin)
         {
-            if (!TryConsume($"admin-ip:{ip}", _options.RateLimit.AdminLimitPerMinutePerIp))
+            if (!(await ConsumeAsync($"admin-ip:{ip}", _options.RateLimit.AdminLimitPerMinutePerIp, window)))
             {
                 await RejectAsync(context);
                 return;
@@ -101,7 +108,7 @@ public sealed class IdentityRateLimitMiddleware
 
             var actor = context.User.FindFirst("sub")?.Value;
             if (!string.IsNullOrEmpty(actor)
-                && !TryConsume($"admin-user:{actor}", _options.RateLimit.AdminLimitPerMinutePerUser))
+                && !(await ConsumeAsync($"admin-user:{actor}", _options.RateLimit.AdminLimitPerMinutePerUser, window)))
             {
                 await RejectAsync(context);
                 return;
@@ -113,30 +120,37 @@ public sealed class IdentityRateLimitMiddleware
         // 3) Cập nhật bộ đếm failure cho callback sau khi biết kết quả exchange.
         if (failKey is not null)
         {
-            RecordCallbackResult(failKey, context.Response.StatusCode);
+            await RecordCallbackResultAsync(failKey, context.Response.StatusCode);
         }
     }
 
-    private bool TryConsume(string key, int limit)
+    private async ValueTask<bool> ConsumeAsync(string key, int limit, TimeSpan window)
     {
         if (limit <= 0)
         {
-            return false; // 0/âm = cấm toàn bộ (cấu hình sai cũng an toàn).
+            return false;
         }
 
-        var now = DateTime.UtcNow;
-        return _windows.GetOrAdd(key, _ => new FixedWindowCounter()).TryConsume(limit, now);
+        var result = await _rateLimiter.ConsumeAsync(key, limit, window);
+        return result.Allowed;
     }
 
-    private void RecordCallbackResult(string failKey, int statusCode)
+    private async Task RecordCallbackResultAsync(string failKey, int statusCode)
     {
-        var now = DateTime.UtcNow;
-        var state = _callbackFailures.GetOrAdd(failKey, _ => new CallbackFailureState());
-        state.Record(
-            failed: statusCode >= 400,
-            now,
-            _options.RateLimit.CallbackFailureThreshold,
-            _options.RateLimit.CallbackFailureBlock);
+        if (statusCode >= 400)
+        {
+            var count = _callbackFailures.AddOrUpdate(failKey, 1, (_, current) => current + 1);
+            if (count >= _options.RateLimit.CallbackFailureThreshold)
+            {
+                await _blockStore.BlockAsync(failKey, _options.RateLimit.CallbackFailureBlock);
+                _callbackFailures.TryRemove(failKey, out _);
+            }
+        }
+        else
+        {
+            _callbackFailures.TryRemove(failKey, out _);
+            await _blockStore.ResetAsync(failKey);
+        }
     }
 
     private async Task RejectAsync(HttpContext context)
@@ -148,32 +162,6 @@ public sealed class IdentityRateLimitMiddleware
             StatusCodes.Status429TooManyRequests,
             BusinessErrorCodes.RateLimited,
             "Too many requests. Please try again later.");
-    }
-
-    private void MaybePrune()
-    {
-        var n = Interlocked.Increment(ref _invocations);
-        if ((n & 255) != 0)
-        {
-            return;
-        }
-
-        var now = DateTime.UtcNow;
-        foreach (var (key, counter) in _windows)
-        {
-            if (counter.IsExpired(now))
-            {
-                _windows.TryRemove(key, out _);
-            }
-        }
-
-        foreach (var (key, state) in _callbackFailures)
-        {
-            if (state.IsExpired(now))
-            {
-                _callbackFailures.TryRemove(key, out _);
-            }
-        }
     }
 
     private static bool IsAdminPath(string path) =>
@@ -188,7 +176,6 @@ public sealed class IdentityRateLimitMiddleware
             return remote.ToString();
         }
 
-        // TestServer / kết nối trực tiếp không có RemoteIpAddress: fallback X-Forwarded-For.
         var forwarded = context.Request.Headers["X-Forwarded-For"].ToString();
         if (!string.IsNullOrWhiteSpace(forwarded))
         {
@@ -207,102 +194,5 @@ public sealed class IdentityRateLimitMiddleware
         }
 
         return context.Request.Cookies.TryGetValue("oidc_login", out var cookie) ? cookie : "no-state";
-    }
-
-    private sealed class FixedWindowCounter
-    {
-        private readonly object _gate = new();
-        private long _windowStartTicks;
-        private int _count;
-        private DateTime _lastUsedUtc = DateTime.UtcNow;
-
-        public bool TryConsume(int limit, DateTime now)
-        {
-            lock (_gate)
-            {
-                _lastUsedUtc = now;
-                var start = now.Ticks - (now.Ticks % TimeSpan.TicksPerMinute);
-                if (start != _windowStartTicks)
-                {
-                    _windowStartTicks = start;
-                    _count = 0;
-                }
-
-                if (_count >= limit)
-                {
-                    return false;
-                }
-
-                _count++;
-                return true;
-            }
-        }
-
-        public bool IsExpired(DateTime now)
-        {
-            lock (_gate)
-            {
-                return now - _lastUsedUtc >= TimeSpan.FromMinutes(2);
-            }
-        }
-    }
-
-    private sealed class CallbackFailureState
-    {
-        private readonly object _gate = new();
-        private int _consecutiveFailures;
-        private DateTime? _blockedUntilUtc;
-        private DateTime _lastActivityUtc = DateTime.UtcNow;
-
-        public bool IsBlocked(DateTime now)
-        {
-            lock (_gate)
-            {
-                return _blockedUntilUtc is { } until && until > now;
-            }
-        }
-
-        public void Record(bool failed, DateTime now, int threshold, TimeSpan block)
-        {
-            lock (_gate)
-            {
-                _lastActivityUtc = now;
-                if (_blockedUntilUtc is { } until)
-                {
-                    if (until > now)
-                    {
-                        return;
-                    }
-
-                    _blockedUntilUtc = null;
-                    _consecutiveFailures = 0;
-                }
-
-                if (!failed)
-                {
-                    _consecutiveFailures = 0;
-                    return;
-                }
-
-                _consecutiveFailures++;
-                if (_consecutiveFailures >= threshold)
-                {
-                    _blockedUntilUtc = now.Add(block);
-                }
-            }
-        }
-
-        public bool IsExpired(DateTime now)
-        {
-            lock (_gate)
-            {
-                if (_blockedUntilUtc is { } until && until > now)
-                {
-                    return false;
-                }
-
-                return now - _lastActivityUtc >= TimeSpan.FromMinutes(2);
-            }
-        }
     }
 }

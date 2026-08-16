@@ -6,6 +6,8 @@ using Ticketing.Infrastructure.Middleware;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Infrastructure.RabbitMq;
 using Ticketing.Infrastructure.Services;
+using Ticketing.Infrastructure.Caching;
+using Ticketing.Infrastructure.RateLimiting;
 
 namespace Ticketing.Infrastructure;
 
@@ -49,6 +51,14 @@ public static class InfrastructureExtensions
         services.AddSingleton<IRabbitMqConnectionFactory, RabbitMqConnectionFactory>();
         services.AddSingleton<IRabbitMqMessagePublisher, RabbitMqMessagePublisher>();
 
+        // Memory cache & Infrastructure primitives
+        services.AddMemoryCache();
+        services.AddSingleton<IKeyedLockProvider, MemoryKeyedLockProvider>();
+        services.AddSingleton<ICacheStore, MemoryCacheStore>();
+        services.AddSingleton<IMemoryCacheStore>(sp => (IMemoryCacheStore)sp.GetRequiredService<ICacheStore>());
+        services.AddSingleton<IFixedWindowRateLimiter, MemoryFixedWindowRateLimiter>();
+        services.AddSingleton<ITemporaryBlockStore, MemoryTemporaryBlockStore>();
+
         // Health
         services.AddHealthChecks()
             .AddCheck<PostgresReadinessCheck>("postgres-config-ready");
@@ -56,3 +66,4 @@ public static class InfrastructureExtensions
         return services;
     }
 }
+

@@ -1,4 +1,5 @@
-using System.Collections.Concurrent;
+using Microsoft.Extensions.Caching.Memory;
+using Ticketing.Infrastructure.Caching;
 
 namespace Ticketing.Identity.Infrastructure;
 
@@ -46,89 +47,79 @@ public interface IPermissionCache
 /// </summary>
 public sealed class TwoLayerPermissionCache : IPermissionCache
 {
-    private sealed record RoleSnapshotEntry(IReadOnlyList<string> Keys, DateTimeOffset CreatedAt);
     private sealed record UserSetEntry(
         UserPermissionSet Set,
-        IReadOnlyList<(Guid RoleId, int Version)> RoleVersions,
-        DateTimeOffset ExpiresAt);
+        IReadOnlyList<(Guid RoleId, int Version)> RoleVersions);
 
     private readonly IRoleService _roles;
     private readonly IUserRoleService _userRoles;
     private readonly IUserPermissionService _userPermissions;
     private readonly TimeSpan _ttl;
-
-    private readonly ConcurrentDictionary<(Guid RoleId, int Version), RoleSnapshotEntry> _roleSnapshots = new();
-    private readonly ConcurrentDictionary<string, UserSetEntry> _userSets = new();
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _buildLocks = new();
-    private int _sweepCounter;
+    private readonly ICacheStore _cacheStore;
+    private readonly IKeyedLockProvider _lockProvider;
 
     public TwoLayerPermissionCache(
         IRoleService roles,
         IUserRoleService userRoles,
         IUserPermissionService userPermissions,
         IdentityOptions options)
+        : this(roles, userRoles, userPermissions, options, null, null)
+    {
+    }
+
+    public TwoLayerPermissionCache(
+        IRoleService roles,
+        IUserRoleService userRoles,
+        IUserPermissionService userPermissions,
+        IdentityOptions options,
+        ICacheStore? cacheStore,
+        IKeyedLockProvider? lockProvider)
     {
         _roles = roles;
         _userRoles = userRoles;
         _userPermissions = userPermissions;
         _ttl = TimeSpan.FromSeconds(Math.Max(15, options.CacheTtlSeconds));
+        _lockProvider = lockProvider ?? new MemoryKeyedLockProvider();
+        _cacheStore = cacheStore ?? new MemoryCacheStore(new MemoryCache(new MemoryCacheOptions()), _lockProvider);
     }
 
     public async Task<UserPermissionSet> GetUserPermissionSetAsync(Guid userId, Guid? orgId, CancellationToken cancellationToken = default)
     {
         var key = KeyFor(userId, orgId);
 
-        if (TryGetFreshEntry(key, out var entry)
-            && await VersionsMatchAsync(entry.RoleVersions, userId, orgId, cancellationToken))
+        var cached = await _cacheStore.GetAsync<UserSetEntry>(key, cancellationToken);
+        if (cached is not null && await VersionsMatchAsync(cached.RoleVersions, userId, orgId, cancellationToken))
         {
-            return entry.Set;
+            return cached.Set;
         }
 
-        var buildLock = _buildLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
-        await buildLock.WaitAsync(cancellationToken);
-        try
+        await using var lease = await _lockProvider.AcquireAsync(key, cancellationToken);
+
+        var doubleChecked = await _cacheStore.GetAsync<UserSetEntry>(key, cancellationToken);
+        if (doubleChecked is not null && await VersionsMatchAsync(doubleChecked.RoleVersions, userId, orgId, cancellationToken))
         {
-            if (TryGetFreshEntry(key, out var current)
-                && await VersionsMatchAsync(current.RoleVersions, userId, orgId, cancellationToken))
+            return doubleChecked.Set;
+        }
+
+        var built = await BuildAsync(userId, orgId, cancellationToken);
+        var entry = new UserSetEntry(built.Set, built.RoleVersions);
+
+        await _cacheStore.SetAsync(
+            key,
+            entry,
+            new CacheEntryOptions
             {
-                return current.Set;
-            }
+                AbsoluteExpirationRelativeToNow = _ttl,
+                Tags = new[] { TagForUser(userId) }
+            },
+            cancellationToken);
 
-            var built = await BuildAsync(userId, orgId, cancellationToken);
-            _userSets[key] = new UserSetEntry(built.Set, built.RoleVersions, DateTimeOffset.UtcNow.Add(_ttl));
-            SweepIfNeeded();
-            return built.Set;
-        }
-        finally
-        {
-            buildLock.Release();
-            TryReleaseBuildLock(key, buildLock);
-        }
+        return built.Set;
     }
 
     public void InvalidateUserAsync(Guid userId)
     {
-        var prefix = $"permission-set:{userId:N}:";
-        foreach (var key in _userSets.Keys)
-        {
-            if (key.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                _userSets.TryRemove(key, out _);
-            }
-        }
-    }
-
-    private bool TryGetFreshEntry(string key, out UserSetEntry entry)
-    {
-        if (_userSets.TryGetValue(key, out var candidate) && candidate.ExpiresAt > DateTimeOffset.UtcNow)
-        {
-            entry = candidate;
-            return true;
-        }
-
-        _userSets.TryRemove(key, out _);
-        entry = null!;
-        return false;
+        _cacheStore.RemoveByTagAsync(TagForUser(userId)).GetAwaiter().GetResult();
     }
 
     private async Task<bool> VersionsMatchAsync(IReadOnlyList<(Guid RoleId, int Version)> stored, Guid userId, Guid? orgId, CancellationToken cancellationToken)
@@ -202,59 +193,20 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
 
     private async Task<IReadOnlyList<string>> GetRoleKeysAsync(Guid roleId, int version, CancellationToken cancellationToken)
     {
-        if (_roleSnapshots.TryGetValue((roleId, version), out var cached))
+        var roleKey = $"role-snapshot:{roleId:N}:{version}";
+        return await _cacheStore.GetOrCreateAsync(roleKey, async ct =>
         {
-            return cached.Keys;
-        }
-
-        var snapshot = await _roles.GetPermissionSnapshotAsync(roleId, cancellationToken);
-        _roleSnapshots[(roleId, snapshot.PermissionVersion)] = new RoleSnapshotEntry(snapshot.PermissionKeys, DateTimeOffset.UtcNow);
-        SweepIfNeeded();
-        return snapshot.PermissionKeys;
-    }
-
-    private void TryReleaseBuildLock(string key, SemaphoreSlim buildLock)
-    {
-        if (buildLock.CurrentCount != 1 || _buildLocks.Count <= 256)
-        {
-            return;
-        }
-
-        _buildLocks.TryRemove(new KeyValuePair<string, SemaphoreSlim>(key, buildLock));
-    }
-
-    private void SweepIfNeeded()
-    {
-        var count = Interlocked.Increment(ref _sweepCounter);
-        if (count < 256)
-        {
-            return;
-        }
-
-        Interlocked.Exchange(ref _sweepCounter, 0);
-        var cutoff = DateTimeOffset.UtcNow - _ttl;
-
-        foreach (var kv in _roleSnapshots)
-        {
-            if (kv.Value.CreatedAt < cutoff)
-            {
-                _roleSnapshots.TryRemove(kv.Key, out _);
-            }
-        }
-
-        foreach (var kv in _userSets)
-        {
-            if (kv.Value.ExpiresAt <= DateTimeOffset.UtcNow)
-            {
-                _userSets.TryRemove(kv.Key, out _);
-            }
-        }
+            var snapshot = await _roles.GetPermissionSnapshotAsync(roleId, ct);
+            return (snapshot.PermissionKeys, new CacheEntryOptions { AbsoluteExpirationRelativeToNow = _ttl });
+        }, cancellationToken);
     }
 
     private static string KeyFor(Guid userId, Guid? orgId) =>
         orgId is null
             ? $"permission-set:{userId:N}:global"
             : $"permission-set:{userId:N}:org:{orgId:N}";
+
+    private static string TagForUser(Guid userId) => $"user-permission-set:{userId:N}";
 
     private static void AddEffect(Dictionary<string, HashSet<string>> effects, string key, string effect)
     {

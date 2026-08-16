@@ -6,6 +6,7 @@ using Ticketing.Identity.Application;
 using Ticketing.Identity.Domain;
 using Ticketing.Identity.Infrastructure;
 using Ticketing.Identity.Infrastructure.Persistence;
+using Ticketing.Infrastructure.Auditing;
 
 namespace Ticketing.Identity;
 
@@ -118,6 +119,7 @@ public static class IdentityModuleExtensions
         else
         {
             services.AddSingleton<ISessionStore, PostgresSessionStore>();
+            services.AddSingleton<IAuditLogWriter>(sp => new IdentityAuditLogWriter(postgresConnection));
             services.AddSingleton<IAuditLogService, PostgresAuditLogService>();
             services.AddSingleton<IUserProvisioningService, PostgresUserProvisioningService>();
             services.AddSingleton<IUserStatusService, PostgresUserStatusService>();
@@ -155,7 +157,9 @@ public static class IdentityModuleExtensions
             sp.GetRequiredService<IRoleService>(),
             sp.GetRequiredService<IUserRoleService>(),
             sp.GetRequiredService<IUserPermissionService>(),
-            sp.GetRequiredService<IdentityOptions>()));
+            sp.GetRequiredService<IdentityOptions>(),
+            sp.GetService<Ticketing.Infrastructure.Caching.ICacheStore>(),
+            sp.GetService<Ticketing.Infrastructure.Caching.IKeyedLockProvider>()));
         services.AddSingleton<IAuthorizationDecisionService, AuthorizationDecisionService>();
 
         // Session OIDC HTTP client
