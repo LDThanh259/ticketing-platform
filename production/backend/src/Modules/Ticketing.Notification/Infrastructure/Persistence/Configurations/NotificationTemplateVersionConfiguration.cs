@@ -24,9 +24,15 @@ public class NotificationTemplateVersionConfiguration : IEntityTypeConfiguration
         builder.Property(v => v.EmailInlineImageUrl).HasMaxLength(1000);
         builder.Property(v => v.SmsTextContent).HasMaxLength(500);
 
+        var listComparer = new Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<List<string>>(
+            (c1, c2) => (c1 == null && c2 == null) || (c1 != null && c2 != null && c1.SequenceEqual(c2)),
+            c => c.Aggregate(0, (a, v) => HashCode.Combine(a, v.GetHashCode())),
+            c => c.ToList());
+
         builder.Property(v => v.Variables).HasColumnType("jsonb").HasConversion(
             v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
-            v => JsonSerializer.Deserialize<List<string>>(v, (JsonSerializerOptions?)null) ?? new List<string>());
+            v => JsonSerializer.Deserialize<List<string>>(v, (JsonSerializerOptions?)null) ?? new List<string>(),
+            listComparer);
 
         builder.Property(v => v.Language).IsRequired().HasMaxLength(10);
         builder.Property(v => v.CreatedAt).IsRequired();

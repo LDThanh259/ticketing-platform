@@ -22,10 +22,23 @@ public static class NotificationModuleExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // Persistence
+        // Persistence — chỉ đăng ký Postgres khi có connection string
         var postgresConnection = configuration.GetConnectionString("Postgres");
+        var hasPostgres = !string.IsNullOrWhiteSpace(postgresConnection);
+
         services.AddDbContext<NotificationDbContext>(options =>
-            options.UseNpgsql(postgresConnection));
+        {
+            if (hasPostgres)
+            {
+                options.UseNpgsql(postgresConnection);
+            }
+            else
+            {
+                // Fallback InMemory khi không cấu hình Postgres
+                // (chỉ dùng cho dev / test; dữ liệu sẽ mất khi restart)
+                options.UseInMemoryDatabase("notification_inmemory");
+            }
+        });
         services.AddScoped<INotificationDbContext>(sp =>
             sp.GetRequiredService<NotificationDbContext>());
 
@@ -54,7 +67,13 @@ public static class NotificationModuleExtensions
         // Background services
         services.AddHostedService<NotificationInitializer>();
         services.AddHostedService<GenericNotificationWorker>();
-        services.AddHostedService<ScheduledNotificationWorker>();
+
+        // ScheduledNotificationWorker chỉ có nghĩa khi có Postgres;
+        // InMemory không cần worker vì không có dữ liệu bền vững
+        if (hasPostgres)
+        {
+            services.AddHostedService<ScheduledNotificationWorker>();
+        }
 
         return services;
     }

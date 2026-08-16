@@ -62,7 +62,7 @@ public class AuthController : ControllerBase
             $"?client_id={Uri.EscapeDataString(clientId)}" +
             $"&redirect_uri={Uri.EscapeDataString(callbackUri)}" +
             "&response_type=code" +
-            "&scope=openid%20profile" +
+            "&scope=openid%20profile%20email" +
             $"&state={Uri.EscapeDataString(state)}" +
             $"&code_challenge={Uri.EscapeDataString(challenge)}" +
             "&code_challenge_method=S256";

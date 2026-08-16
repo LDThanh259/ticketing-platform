@@ -40,6 +40,15 @@ public interface IAuditLogService
 
     /// <summary>Ghi audit trong transaction Postgres đang mở (dùng cho cùng-transaction).</summary>
     Task WriteInTransactionAsync(AuditLogEntry entry, NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken cancellationToken = default);
+
+    Task<PagedResult<AuditLogEntry>> QueryAsync(
+        string? action = null,
+        Guid? actorUserId = null,
+        string? targetType = null,
+        string? targetId = null,
+        int page = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>In-memory audit store cho tests và môi trường không có Postgres.</summary>
@@ -59,6 +68,44 @@ public sealed class InMemoryAuditLogService : IAuditLogService
     {
         _entries.Enqueue(entry);
         return Task.CompletedTask;
+    }
+
+    public Task<PagedResult<AuditLogEntry>> QueryAsync(
+        string? action = null,
+        Guid? actorUserId = null,
+        string? targetType = null,
+        string? targetId = null,
+        int page = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var query = _entries.AsEnumerable();
+
+        if (!string.IsNullOrWhiteSpace(action))
+        {
+            query = query.Where(e => string.Equals(e.Action, action, StringComparison.OrdinalIgnoreCase));
+        }
+        if (actorUserId.HasValue)
+        {
+            query = query.Where(e => e.ActorUserId == actorUserId.Value);
+        }
+        if (!string.IsNullOrWhiteSpace(targetType))
+        {
+            query = query.Where(e => string.Equals(e.TargetType, targetType, StringComparison.OrdinalIgnoreCase));
+        }
+        if (!string.IsNullOrWhiteSpace(targetId))
+        {
+            query = query.Where(e => string.Equals(e.TargetId, targetId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var list = query.OrderByDescending(e => e.CreatedAt).ToList();
+        var total = list.Count;
+        var paged = list.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
+        return Task.FromResult(new PagedResult<AuditLogEntry>(paged, total, page, pageSize));
     }
 }
 
@@ -80,14 +127,16 @@ public sealed class IdentityAuditLogWriter : PostgresAuditLogWriterBase
 public sealed class PostgresAuditLogService : IAuditLogService
 {
     private readonly IAuditLogWriter _writer;
+    private readonly string? _connectionString;
 
-    public PostgresAuditLogService(IAuditLogWriter writer)
+    public PostgresAuditLogService(IAuditLogWriter writer, string? connectionString = null)
     {
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+        _connectionString = connectionString;
     }
 
     public PostgresAuditLogService(IConfiguration configuration)
-        : this(new IdentityAuditLogWriter(configuration))
+        : this(new IdentityAuditLogWriter(configuration), configuration.GetConnectionString("Postgres"))
     {
     }
 
@@ -101,6 +150,87 @@ public sealed class PostgresAuditLogService : IAuditLogService
     {
         var infraEntry = MapToInfraEntry(entry);
         return _writer.WriteInTransactionAsync(infraEntry, connection, transaction, cancellationToken);
+    }
+
+    public async Task<PagedResult<AuditLogEntry>> QueryAsync(
+        string? action = null,
+        Guid? actorUserId = null,
+        string? targetType = null,
+        string? targetId = null,
+        int page = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        if (string.IsNullOrWhiteSpace(_connectionString))
+        {
+            return PagedResult<AuditLogEntry>.Empty(page, pageSize);
+        }
+
+        await using var conn = new NpgsqlConnection(_connectionString);
+        await conn.OpenAsync(cancellationToken);
+
+        var whereClauses = new List<string>();
+        var parameters = new List<NpgsqlParameter>();
+
+        if (!string.IsNullOrWhiteSpace(action))
+        {
+            whereClauses.Add("action = @action");
+            parameters.Add(new NpgsqlParameter("action", action));
+        }
+        if (actorUserId.HasValue)
+        {
+            whereClauses.Add("actor_user_id = @actor_user_id");
+            parameters.Add(new NpgsqlParameter("actor_user_id", actorUserId.Value));
+        }
+        if (!string.IsNullOrWhiteSpace(targetType))
+        {
+            whereClauses.Add("target_type = @target_type");
+            parameters.Add(new NpgsqlParameter("target_type", targetType));
+        }
+        if (!string.IsNullOrWhiteSpace(targetId))
+        {
+            whereClauses.Add("target_id = @target_id");
+            parameters.Add(new NpgsqlParameter("target_id", targetId));
+        }
+
+        var whereSql = whereClauses.Count > 0 ? "WHERE " + string.Join(" AND ", whereClauses) : string.Empty;
+
+        var countSql = $"SELECT COUNT(*) FROM audit_logs {whereSql}";
+        await using var countCmd = new NpgsqlCommand(countSql, conn);
+        countCmd.Parameters.AddRange(parameters.ToArray());
+        var totalCount = Convert.ToInt64(await countCmd.ExecuteScalarAsync(cancellationToken));
+
+        var dataSql = $@"
+SELECT id, actor_user_id, action, target_type, target_id, metadata_json, ip_address, user_agent, created_at
+FROM audit_logs {whereSql}
+ORDER BY created_at DESC
+LIMIT @limit OFFSET @offset";
+
+        await using var dataCmd = new NpgsqlCommand(dataSql, conn);
+        dataCmd.Parameters.AddRange(parameters.ToArray());
+        dataCmd.Parameters.AddWithValue("limit", pageSize);
+        dataCmd.Parameters.AddWithValue("offset", (page - 1) * pageSize);
+
+        var items = new List<AuditLogEntry>();
+        await using var reader = await dataCmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(new AuditLogEntry(
+                reader.GetGuid(0),
+                reader.IsDBNull(1) ? null : reader.GetGuid(1),
+                reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3),
+                reader.IsDBNull(4) ? null : reader.GetString(4),
+                reader.IsDBNull(5) ? null : reader.GetString(5),
+                reader.IsDBNull(6) ? null : reader.GetString(6),
+                reader.IsDBNull(7) ? null : reader.GetString(7),
+                reader.GetDateTime(8)));
+        }
+
+        return new PagedResult<AuditLogEntry>(items, totalCount, page, pageSize);
     }
 
     private static Ticketing.Infrastructure.Auditing.AuditLogEntry MapToInfraEntry(AuditLogEntry entry)

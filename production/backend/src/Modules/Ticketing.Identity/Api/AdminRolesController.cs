@@ -88,6 +88,14 @@ public class AdminRolesController : ControllerBase
         return OkResponse(ApiResponse<PermissionDto>.Ok(permission));
     }
 
+    [HttpGet("roles/{roleId:guid}/permissions")]
+    [RequirePermission("identity.roles.manage.global")]
+    public async Task<IActionResult> GetRolePermissions(Guid roleId)
+    {
+        var snapshot = await _roles.GetPermissionSnapshotAsync(roleId, HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<IReadOnlyList<string>>.Ok(snapshot.PermissionKeys));
+    }
+
     [HttpPost("roles/{roleId:guid}/permissions")]
     [RequirePermission("identity.roles.manage.global")]
     public async Task<IActionResult> AddRolePermission(Guid roleId, [FromBody] AssignPermissionRequest request)
@@ -104,6 +112,15 @@ public class AdminRolesController : ControllerBase
         return OkResponse(ApiResponse<object>.Ok(new { roleId, permissionId, removed = true }));
     }
 
+    [HttpGet("users/{userId:guid}/roles")]
+    [RequirePermission("identity.roles.manage.global")]
+    public async Task<IActionResult> GetUserRoles(Guid userId)
+    {
+        var assignments = await _userRoles.ListForUserAsync(userId, HttpContext.RequestAborted);
+        var globalRoles = assignments.Where(a => a.OrgId == null).ToList();
+        return OkResponse(ApiResponse<IReadOnlyList<UserRoleAssignment>>.Ok(globalRoles));
+    }
+
     [HttpPost("users/{userId:guid}/roles")]
     [RequirePermission("identity.roles.manage.global")]
     public async Task<IActionResult> AssignUserRole(Guid userId, [FromBody] AssignRoleRequest request)
@@ -118,6 +135,14 @@ public class AdminRolesController : ControllerBase
     {
         await _userRoles.RemoveAsync(userId, roleId, null, HttpContext.RequestAborted, ActorUserId());
         return OkResponse(ApiResponse<object>.Ok(new { userId, roleId, removed = true }));
+    }
+
+    [HttpGet("users/{userId:guid}/permissions")]
+    [RequirePermission("identity.permissions.manage.global")]
+    public async Task<IActionResult> GetUserPermissions(Guid userId)
+    {
+        var overrides = await _userPermissions.ListAtScopeAsync(userId, null, HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<IReadOnlyList<UserPermissionAssignment>>.Ok(overrides));
     }
 
     [HttpPost("users/{userId:guid}/permissions")]

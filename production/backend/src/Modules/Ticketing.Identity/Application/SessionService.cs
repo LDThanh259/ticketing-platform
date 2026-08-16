@@ -27,6 +27,7 @@ public sealed class SessionService
     private readonly IUserProvisioningService _userProvisioning;
     private readonly IUserStatusService _userStatus;
     private readonly IDataProtector _loginStateProtector;
+    private readonly ILogger<SessionService> _logger;
 
     public SessionService(
         IHttpClientFactory httpClientFactory,
@@ -34,7 +35,8 @@ public sealed class SessionService
         ISessionStore sessionStore,
         IUserProvisioningService userProvisioning,
         IUserStatusService userStatus,
-        IDataProtectionProvider dataProtectionProvider)
+        IDataProtectionProvider dataProtectionProvider,
+        ILogger<SessionService> logger)
     {
         _httpClientFactory = httpClientFactory;
         _jwtOptions = jwtOptions;
@@ -42,6 +44,7 @@ public sealed class SessionService
         _userProvisioning = userProvisioning;
         _userStatus = userStatus;
         _loginStateProtector = dataProtectionProvider.CreateProtector("Ticketing.OidcLogin.v1");
+        _logger = logger;
     }
 
     public IDataProtector LoginStateProtector => _loginStateProtector;
@@ -70,7 +73,15 @@ public sealed class SessionService
         }
 
         var res = await client.PostAsync("protocol/openid-connect/token", new FormUrlEncodedContent(form), cancellationToken);
-        res.EnsureSuccessStatusCode();
+        if (!res.IsSuccessStatusCode)
+        {
+            var errorBody = await res.Content.ReadAsStringAsync(cancellationToken);
+            _logger.LogWarning(
+                "OIDC token exchange failed. Status={StatusCode}, Body={Body}",
+                (int)res.StatusCode,
+                errorBody);
+            res.EnsureSuccessStatusCode();
+        }
         var json = await res.Content.ReadAsStringAsync(cancellationToken);
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -327,7 +338,17 @@ public sealed class SessionService
             {
                 if (prop.Value.ValueKind == JsonValueKind.String)
                 {
-                    claims.Add(new Claim(prop.Name, prop.Value.GetString()!));
+                    if (prop.Name == "sub" && session.UserId is { } internalUserId)
+                    {
+                        // Authorization uses `sub` as the internal user id; keep the
+                        // OIDC subject available under its own claim.
+                        claims.Add(new Claim("external_subject", prop.Value.GetString()!));
+                        claims.Add(new Claim("sub", internalUserId.ToString()));
+                    }
+                    else
+                    {
+                        claims.Add(new Claim(prop.Name, prop.Value.GetString()!));
+                    }
                 }
                 else if (prop.Value.ValueKind == JsonValueKind.Array)
                 {

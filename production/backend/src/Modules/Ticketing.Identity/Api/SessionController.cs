@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Identity.Application;
+using Ticketing.Identity.Infrastructure;
 using Ticketing.Infrastructure.Middleware;
 
 namespace Ticketing.Identity.Api;
@@ -11,12 +12,18 @@ public class SessionController : ControllerBase
 {
     private readonly ILogger<SessionController> _logger;
     private readonly SessionService _sessionService;
+    private readonly IPermissionCache _permissionCache;
     private readonly bool _manualJson;
 
-    public SessionController(ILogger<SessionController> logger, SessionService sessionService, IConfiguration config)
+    public SessionController(
+        ILogger<SessionController> logger,
+        SessionService sessionService,
+        IPermissionCache permissionCache,
+        IConfiguration config)
     {
         _logger = logger;
         _sessionService = sessionService;
+        _permissionCache = permissionCache;
         _manualJson = config.GetValue<bool>("ManualJsonFormatting", false);
     }
 
@@ -28,14 +35,14 @@ public class SessionController : ControllerBase
             var existing = await _sessionService.GetSessionAsync(sessionId);
             if (existing is not null)
             {
-                return SessionPayload(existing);
+                return await SessionPayloadAsync(existing);
             }
         }
 
         var guest = await _sessionService.CreateGuestSessionAsync();
         AppendSessionCookie(guest);
         _logger.LogInformation("New guest session created: {GuestId}", guest.GuestId);
-        return SessionPayload(guest);
+        return await SessionPayloadAsync(guest);
     }
 
     [HttpPost("refresh")]
@@ -69,10 +76,21 @@ public class SessionController : ControllerBase
         return Ok(response);
     }
 
-    private IActionResult SessionPayload(SessionData session)
+    private async Task<IActionResult> SessionPayloadAsync(SessionData session)
     {
         var principal = _sessionService.GetPrincipalFromSession(session);
         var authenticated = session.AuthStrength == "oidc";
+        IReadOnlyList<string> permissions = Array.Empty<string>();
+
+        if (authenticated && session.UserId is not null)
+        {
+            var permSet = await _permissionCache.GetUserPermissionSetAsync(session.UserId.Value, null);
+            permissions = permSet.Effects
+                .Where(kv => kv.Value.Contains("allow", StringComparer.OrdinalIgnoreCase) && !kv.Value.Contains("deny", StringComparer.OrdinalIgnoreCase))
+                .Select(kv => kv.Key)
+                .ToList();
+        }
+
         object payloadData = authenticated
             ? new
             {
@@ -81,6 +99,7 @@ public class SessionController : ControllerBase
                 subject = principal?.FindFirstValue("sub") ?? session.UserId?.ToString("n"),
                 userName = principal?.FindFirstValue("preferred_username"),
                 roles = principal?.FindAll("roles").Select(c => c.Value).ToArray() ?? [],
+                permissions,
                 expiresAt = session.ExpiresAt
             }
             : new
@@ -88,18 +107,17 @@ public class SessionController : ControllerBase
                 authenticated = false,
                 authStrength = "guest",
                 guest = new { id = session.GuestId?.ToString("n"), expiresAt = session.ExpiresAt },
-                roles = Array.Empty<string>()
+                roles = Array.Empty<string>(),
+                permissions = Array.Empty<string>()
             };
 
-        var response = ApiResponse<object>.Ok(payloadData);
-
-        if (_manualJson)
-        {
-            return Content(System.Text.Json.JsonSerializer.Serialize(response), "application/json");
-        }
-
-        return Ok(response);
+        return OkResponse(ApiResponse<object>.Ok(payloadData));
     }
+
+    private IActionResult OkResponse<T>(ApiResponse<T> response) =>
+        _manualJson
+            ? Content(System.Text.Json.JsonSerializer.Serialize(response), "application/json")
+            : Ok(response);
 
     private void AppendSessionCookie(SessionData session)
     {

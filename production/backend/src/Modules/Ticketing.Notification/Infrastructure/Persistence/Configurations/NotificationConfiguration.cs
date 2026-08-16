@@ -30,12 +30,22 @@ public class NotificationConfiguration : IEntityTypeConfiguration<NotificationEn
         });
 
         builder.Property(n => n.ActionCode).HasMaxLength(100);
+        var dictionaryComparer = new Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<Dictionary<string, object>>(
+            (c1, c2) => System.Text.Json.JsonSerializer.Serialize(c1, (System.Text.Json.JsonSerializerOptions?)null) ==
+                        System.Text.Json.JsonSerializer.Serialize(c2, (System.Text.Json.JsonSerializerOptions?)null),
+            c => System.Text.Json.JsonSerializer.Serialize(c, (System.Text.Json.JsonSerializerOptions?)null).GetHashCode(),
+            c => System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object>>(
+                     System.Text.Json.JsonSerializer.Serialize(c, (System.Text.Json.JsonSerializerOptions?)null),
+                     (System.Text.Json.JsonSerializerOptions?)null) ?? new Dictionary<string, object>());
+
         builder.Property(n => n.Payload).HasColumnType("jsonb").HasConversion(
             v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
-            v => JsonSerializer.Deserialize<Dictionary<string, object>>(v, (JsonSerializerOptions?)null) ?? new Dictionary<string, object>());
+            v => JsonSerializer.Deserialize<Dictionary<string, object>>(v, (JsonSerializerOptions?)null) ?? new Dictionary<string, object>(),
+            dictionaryComparer);
         builder.Property(n => n.Data).HasColumnType("jsonb").HasConversion(
             v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
-            v => JsonSerializer.Deserialize<Dictionary<string, object>>(v, (JsonSerializerOptions?)null) ?? new Dictionary<string, object>());
+            v => JsonSerializer.Deserialize<Dictionary<string, object>>(v, (JsonSerializerOptions?)null) ?? new Dictionary<string, object>(),
+            dictionaryComparer);
 
         builder.Property(n => n.Type).IsRequired().HasConversion<string>();
         builder.Property(n => n.Status).IsRequired().HasConversion<string>();

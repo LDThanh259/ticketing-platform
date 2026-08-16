@@ -34,6 +34,15 @@ public class AdminOrgsController : ControllerBase
         _manualJson = config.GetValue<bool>("ManualJsonFormatting", false);
     }
 
+    [HttpGet("{userId:guid}/roles")]
+    [RequirePermission("identity.roles.manage.org")]
+    public async Task<IActionResult> GetMemberRoles(Guid orgId, Guid userId)
+    {
+        var assignments = await _userRoles.ListForUserAsync(userId, HttpContext.RequestAborted);
+        var orgRoles = assignments.Where(a => a.OrgId == orgId).ToList();
+        return OkResponse(ApiResponse<IReadOnlyList<UserRoleAssignment>>.Ok(orgRoles));
+    }
+
     [HttpPost("{userId:guid}/roles")]
     [RequirePermission("identity.roles.manage.org")]
     public async Task<IActionResult> AssignMemberRole(Guid orgId, Guid userId, [FromBody] AssignRoleRequest request)
@@ -48,6 +57,14 @@ public class AdminOrgsController : ControllerBase
     {
         await _userRoles.RemoveAsync(userId, roleId, orgId, HttpContext.RequestAborted, ActorUserId());
         return OkResponse(ApiResponse<object>.Ok(new { orgId, userId, roleId, removed = true }));
+    }
+
+    [HttpGet("{userId:guid}/permissions")]
+    [RequirePermission("identity.roles.manage.org")]
+    public async Task<IActionResult> GetMemberPermissions(Guid orgId, Guid userId)
+    {
+        var overrides = await _userPermissions.ListAtScopeAsync(userId, orgId, HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<IReadOnlyList<UserPermissionAssignment>>.Ok(overrides));
     }
 
     [HttpPost("{userId:guid}/permissions")]

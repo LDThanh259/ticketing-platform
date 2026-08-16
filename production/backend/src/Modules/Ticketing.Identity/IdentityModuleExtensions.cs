@@ -120,7 +120,9 @@ public static class IdentityModuleExtensions
         {
             services.AddSingleton<ISessionStore, PostgresSessionStore>();
             services.AddSingleton<IAuditLogWriter>(sp => new IdentityAuditLogWriter(postgresConnection));
-            services.AddSingleton<IAuditLogService, PostgresAuditLogService>();
+            services.AddSingleton<IAuditLogService>(sp => new PostgresAuditLogService(
+                sp.GetRequiredService<IAuditLogWriter>(),
+                postgresConnection));
             services.AddSingleton<IUserProvisioningService, PostgresUserProvisioningService>();
             services.AddSingleton<IUserStatusService, PostgresUserStatusService>();
             services.AddSingleton<IOrgAuthorizationService, PostgresOrgAuthorizationService>();
@@ -165,7 +167,7 @@ public static class IdentityModuleExtensions
         // Session OIDC HTTP client
         services.AddHttpClient("oidc", client =>
         {
-            client.BaseAddress = new Uri(jwt.Authority);
+            client.BaseAddress = new Uri(jwt.Authority.TrimEnd('/') + "/");
             client.DefaultRequestHeaders.Accept.Add(
                 new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
         });

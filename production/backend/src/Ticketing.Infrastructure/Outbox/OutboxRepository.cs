@@ -145,10 +145,12 @@ public sealed class PostgresOutboxRepository(IConfiguration configuration) : IOu
         cmd.Parameters.AddWithValue("limit", limit);
 
         var results = new List<OutboxMessage>();
-        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
-        while (await reader.ReadAsync(cancellationToken))
+        await using (var reader = await cmd.ExecuteReaderAsync(cancellationToken))
         {
-            results.Add(ReadMessage(reader));
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                results.Add(ReadMessage(reader));
+            }
         }
 
         await tx.CommitAsync(cancellationToken);

@@ -46,6 +46,9 @@ public class SessionServiceTests
 
         var principal = svc.GetPrincipalFromSession(session);
         Assert.NotNull(principal);
+        Assert.NotNull(session.UserId);
+        Assert.Equal(session.UserId.Value.ToString(), principal.FindFirstValue("sub"));
+        Assert.Equal("user1", principal.FindFirstValue("external_subject"));
         var name = principal.FindFirst("preferred_username") ?? principal.FindFirst("name");
         Assert.NotNull(name);
     }

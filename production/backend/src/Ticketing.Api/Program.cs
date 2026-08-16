@@ -1,14 +1,18 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Ticketing.Admission;
 using Ticketing.Booking;
 using Ticketing.Catalog;
 using Ticketing.Identity;
 using Ticketing.Identity.Infrastructure;
+using Ticketing.Identity.Infrastructure.Persistence;
 using Ticketing.Infrastructure;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Inventory;
 using Ticketing.MapDefinition;
 using Ticketing.Notification;
 using Ticketing.Notification.Api.Hubs;
+using Ticketing.Notification.Infrastructure.Persistence;
 using Ticketing.Payment;
 using Ticketing.Ticketing;
 
@@ -16,12 +20,37 @@ namespace Ticketing.Api;
 
 public class Program
 {
-    public static void Main(string[] args)
+    public static async Task Main(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
 
         // Core Controllers
         builder.Services.AddControllers(options => options.Filters.Add<BaseExceptionFilter>());
+        builder.Services.AddCors(options =>
+        {
+            options.AddPolicy("Frontend", policy =>
+            {
+                var origins = builder.Configuration
+                    .GetSection("Cors:AllowedOrigins")
+                    .Get<string[]>() ?? [];
+
+                if (origins.Length == 0)
+                {
+                    policy.WithOrigins(
+                        "http://localhost:5173",
+                        "http://localhost:5174");
+                }
+                else
+                {
+                    policy.WithOrigins(origins);
+                }
+
+                policy.AllowAnyHeader()
+                    .AllowAnyMethod()
+                    .AllowCredentials()
+                    .WithExposedHeaders("X-Correlation-ID");
+            });
+        });
 
         // Register Shared Infrastructure
         builder.Services.AddInfrastructure(builder.Configuration);
@@ -42,6 +71,8 @@ public class Program
 
         var app = builder.Build();
 
+        await BootstrapPersistenceAsync(app);
+
         // Global Middleware Pipeline
         app.UseStatusCodePages(async statusCodeContext =>
         {
@@ -56,6 +87,7 @@ public class Program
         app.UseMiddleware<SessionAuthenticationMiddleware>();
         app.UseMiddleware<IdentityRateLimitMiddleware>();
 
+        app.UseCors("Frontend");
         app.UseAuthentication();
         app.UseAuthorization();
 
@@ -63,5 +95,75 @@ public class Program
         app.MapHub<NotificationHub>("/hubs/notifications");
 
         app.Run();
+    }
+
+    private static async Task BootstrapPersistenceAsync(WebApplication app)
+    {
+        if (!app.Configuration.GetValue<bool>("Migrations:ApplyOnStartup", false))
+        {
+            return;
+        }
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var cancellationToken = app.Lifetime.ApplicationStopping;
+
+        var identityDb = scope.ServiceProvider.GetService<IdentityDbContext>();
+        if (identityDb is not null)
+        {
+            await identityDb.Database.MigrateAsync(cancellationToken);
+        }
+
+        var notificationDb = scope.ServiceProvider.GetService<NotificationDbContext>();
+        if (notificationDb is not null)
+        {
+            await notificationDb.Database.MigrateAsync(cancellationToken);
+        }
+
+        await EnsureInboxOutboxTablesAsync(app.Configuration, cancellationToken);
+    }
+
+    private static async Task EnsureInboxOutboxTablesAsync(
+        IConfiguration configuration,
+        CancellationToken cancellationToken)
+    {
+        var connectionString = configuration.GetConnectionString("Postgres");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return;
+        }
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+
+        await using var command = new NpgsqlCommand(
+            """
+            CREATE TABLE IF NOT EXISTS outbox_messages (
+                id uuid PRIMARY KEY,
+                aggregate_type text NOT NULL,
+                aggregate_id text NOT NULL,
+                event_type text NOT NULL,
+                payload_json jsonb NOT NULL,
+                occurred_at timestamp with time zone NOT NULL DEFAULT now(),
+                published_at timestamp with time zone,
+                attempts integer NOT NULL DEFAULT 0,
+                next_attempt_at timestamp with time zone NOT NULL DEFAULT now(),
+                last_error text
+            );
+
+            CREATE INDEX IF NOT EXISTS outbox_messages_pending_idx
+                ON outbox_messages (next_attempt_at)
+                WHERE published_at IS NULL;
+
+            CREATE TABLE IF NOT EXISTS inbox_messages (
+                consumer text NOT NULL,
+                message_id text NOT NULL,
+                processed_at timestamp with time zone NOT NULL DEFAULT now(),
+                result_hash text,
+                CONSTRAINT inbox_messages_pk PRIMARY KEY (consumer, message_id)
+            );
+            """,
+            connection);
+
+        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 }
