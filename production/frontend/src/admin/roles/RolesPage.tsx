@@ -1,6 +1,12 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { ApiError } from '../../shared/auth';
+import { MiniStatistics } from '../../components/card/MiniStatistics';
+import { IconBox } from '../../components/icons/IconBox';
+import { InputField } from '../../components/fields/InputField';
+import { SwitchField } from '../../components/fields/SwitchField';
+import { DataTable } from '../../components/dataDisplay/DataTable';
+import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 
 export interface RoleDto {
   id: string;
@@ -65,7 +71,9 @@ export function RolesPage() {
       setRolePermissions(keys);
       setAllPermissions(available);
     } catch (err) {
-      alert('Failed to load role permissions: ' + (err instanceof Error ? err.message : 'Unknown error'));
+      alert(
+        'Failed to load role permissions: ' + (err instanceof Error ? err.message : 'Unknown error')
+      );
     }
   };
 
@@ -138,108 +146,132 @@ export function RolesPage() {
     const targetPerm = allPermissions.find((p) => p.key === permKey);
     if (!targetPerm) return;
     try {
-      await apiFetch(`/api/v1/identity/roles/${selectedRole.id}/permissions/${targetPerm.id}`, { method: 'DELETE' });
+      await apiFetch(`/api/v1/identity/roles/${selectedRole.id}/permissions/${targetPerm.id}`, {
+        method: 'DELETE',
+      });
       loadRolePermissions(selectedRole);
     } catch (err) {
       alert('Error: ' + (err instanceof Error ? err.message : 'Remove permission failed'));
     }
   };
 
+  const systemRoleCount = roles.filter((r) => r.isSystem).length;
+  const orgScopeCount = roles.filter((r) => r.scope === 'organization').length;
+
+  const columns: DataTableColumn<RoleDto>[] = [
+    {
+      key: 'name',
+      header: 'Role Name',
+      render: (r) => <div style={{ fontWeight: 600 }}>{r.name}</div>,
+    },
+    {
+      key: 'scope',
+      header: 'Scope',
+      render: (r) => <span className="badge badge-active">{r.scope}</span>,
+    },
+    {
+      key: 'isSystem',
+      header: 'System Role',
+      render: (r) => (r.isSystem ? 'Yes' : 'No'),
+    },
+    {
+      key: 'version',
+      header: 'Version',
+      render: (r) => `v${r.permissionVersion}`,
+    },
+    {
+      key: 'description',
+      header: 'Description',
+      render: (r) => <span style={{ color: 'var(--text-muted)' }}>{r.description || '—'}</span>,
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      render: (r) => (
+        <div style={{ display: 'flex', gap: '0.4rem' }}>
+          <button
+            className="btn btn-secondary"
+            style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+            onClick={() => {
+              setSelectedRole(r);
+              setName(r.name);
+              setDescription(r.description || '');
+              setActiveModal('edit');
+            }}
+          >
+            ✏️ Edit
+          </button>
+          <button
+            className="btn btn-secondary"
+            style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+            onClick={() => {
+              setSelectedRole(r);
+              loadRolePermissions(r);
+              setActiveModal('permissions');
+            }}
+          >
+            🔑 Permissions
+          </button>
+          {!r.isSystem && (
+            <button
+              className="btn btn-danger"
+              style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+              onClick={() => handleDelete(r)}
+            >
+              🗑️ Delete
+            </button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div>
-      <div className="page-header">
-        <h2 className="page-title">Role Management</h2>
-        <button
-          className="btn btn-primary"
-          onClick={() => {
-            setName('');
-            setDescription('');
-            setScope('global');
-            setIsSystem(false);
-            setActiveModal('create');
-          }}
-        >
-          ➕ Create Role
-        </button>
+      <div className="stat-grid">
+        <MiniStatistics
+          name="Total Roles"
+          value={roles.length.toLocaleString()}
+          startContent={<IconBox>🛡️</IconBox>}
+        />
+        <MiniStatistics
+          name="System Roles"
+          value={systemRoleCount.toLocaleString()}
+          startContent={<IconBox>⚙️</IconBox>}
+        />
+        <MiniStatistics
+          name="Org-Scoped"
+          value={orgScopeCount.toLocaleString()}
+          startContent={<IconBox>🏢</IconBox>}
+        />
       </div>
 
-      {error && (
-        <div style={{ background: 'rgba(239, 68, 68, 0.2)', border: '1px solid #f87171', padding: '1rem', borderRadius: '8px', color: '#f87171', marginBottom: '1rem' }}>
-          {error}
-        </div>
-      )}
+      {error && <div className="ui-error-banner">{error}</div>}
 
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        {loading ? (
-          <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading roles...</div>
-        ) : (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Role Name</th>
-                <th>Scope</th>
-                <th>System Role</th>
-                <th>Version</th>
-                <th>Description</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {roles.map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{r.name}</div>
-                  </td>
-                  <td>
-                    <span className="badge badge-active">{r.scope}</span>
-                  </td>
-                  <td>{r.isSystem ? 'Yes' : 'No'}</td>
-                  <td>v{r.permissionVersion}</td>
-                  <td style={{ color: 'var(--text-muted)' }}>{r.description || '—'}</td>
-                  <td>
-                    <div style={{ display: 'flex', gap: '0.4rem' }}>
-                      <button
-                        className="btn btn-secondary"
-                        style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
-                        onClick={() => {
-                          setSelectedRole(r);
-                          setName(r.name);
-                          setDescription(r.description || '');
-                          setActiveModal('edit');
-                        }}
-                      >
-                        ✏️ Edit
-                      </button>
-
-                      <button
-                        className="btn btn-secondary"
-                        style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
-                        onClick={() => {
-                          setSelectedRole(r);
-                          loadRolePermissions(r);
-                          setActiveModal('permissions');
-                        }}
-                      >
-                        🔑 Permissions
-                      </button>
-
-                      {!r.isSystem && (
-                        <button
-                          className="btn btn-danger"
-                          style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
-                          onClick={() => handleDelete(r)}
-                        >
-                          🗑️ Delete
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      <DataTable
+        title="Role Management"
+        subtitle="Roles global & organization scope"
+        actions={
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              setName('');
+              setDescription('');
+              setScope('global');
+              setIsSystem(false);
+              setActiveModal('create');
+            }}
+          >
+            ➕ Create Role
+          </button>
+        }
+        columns={columns}
+        rows={roles}
+        rowKey={(r) => r.id}
+        loading={loading}
+        loadingText="Loading roles..."
+        emptyMessage="No roles found"
+      />
 
       {/* Create Role Modal */}
       {activeModal === 'create' && (
@@ -247,29 +279,60 @@ export function RolesPage() {
           <div className="modal">
             <h3>Create Role</h3>
             <form onSubmit={handleCreate}>
+              <InputField
+                label="Role Name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+                placeholder="e.g. organizer_admin"
+              />
+              <InputField
+                label="Description"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Role description"
+              />
               <div className="form-group">
-                <label className="form-label">Role Name</label>
-                <input className="form-input" value={name} onChange={(e) => setName(e.target.value)} required placeholder="e.g. organizer_admin" />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Description</label>
-                <input className="form-input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Role description" />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Scope</label>
-                <select className="form-select" value={scope} onChange={(e) => setScope(e.target.value)}>
+                <label className="form-label" htmlFor="role-scope">
+                  Scope
+                </label>
+                <select
+                  id="role-scope"
+                  className="form-select"
+                  value={scope}
+                  onChange={(e) => setScope(e.target.value)}
+                >
                   <option value="global">global</option>
                   <option value="organization">organization</option>
                 </select>
               </div>
-              <div className="form-group" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                <input type="checkbox" id="isSystem" checked={isSystem} onChange={(e) => setIsSystem(e.target.checked)} />
-                <label htmlFor="isSystem" style={{ fontSize: '0.85rem' }}>System Role</label>
+              <div className="form-group">
+                <SwitchField
+                  id="role-system"
+                  label="System Role"
+                  checked={isSystem}
+                  onChange={setIsSystem}
+                />
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.5rem' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setActiveModal(null)}>Cancel</button>
-                <button type="submit" className="btn btn-primary">Create Role</button>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  gap: '0.5rem',
+                  marginTop: '1.5rem',
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setActiveModal(null)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  Create Role
+                </button>
               </div>
             </form>
           </div>
@@ -282,18 +345,36 @@ export function RolesPage() {
           <div className="modal">
             <h3>Edit Role ({selectedRole.name})</h3>
             <form onSubmit={handleEdit}>
-              <div className="form-group">
-                <label className="form-label">Role Name</label>
-                <input className="form-input" value={name} onChange={(e) => setName(e.target.value)} required />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Description</label>
-                <input className="form-input" value={description} onChange={(e) => setDescription(e.target.value)} />
-              </div>
+              <InputField
+                label="Role Name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
+              <InputField
+                label="Description"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.5rem' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setActiveModal(null)}>Cancel</button>
-                <button type="submit" className="btn btn-primary">Save Changes</button>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  gap: '0.5rem',
+                  marginTop: '1.5rem',
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setActiveModal(null)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  Save Changes
+                </button>
               </div>
             </form>
           </div>
@@ -306,31 +387,44 @@ export function RolesPage() {
           <div className="modal" style={{ maxWidth: '600px' }}>
             <h3>Permissions for Role: {selectedRole.name}</h3>
 
-            <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem' }}>
-              <select className="form-select" value={addPermissionId} onChange={(e) => setAddPermissionId(e.target.value)}>
+            <div className="filter-row" style={{ marginBottom: '1.5rem' }}>
+              <select
+                className="form-select"
+                value={addPermissionId}
+                onChange={(e) => setAddPermissionId(e.target.value)}
+              >
                 <option value="">Select Permission to Add...</option>
                 {allPermissions.map((p) => (
-                  <option key={p.id} value={p.id}>{p.key} ({p.scope})</option>
+                  <option key={p.id} value={p.id}>
+                    {p.key} ({p.scope})
+                  </option>
                 ))}
               </select>
-              <button className="btn btn-primary" onClick={handleAddPermission}>Add</button>
+              <button className="btn btn-primary" onClick={handleAddPermission}>
+                Add
+              </button>
             </div>
 
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <div className="badge-list">
               {rolePermissions.length === 0 ? (
-                <span style={{ color: 'var(--text-dim)', fontSize: '0.85rem' }}>No permissions assigned to this role</span>
+                <span className="empty-hint">No permissions assigned to this role</span>
               ) : (
                 rolePermissions.map((permKey) => (
-                  <span key={permKey} className="badge badge-active" style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', padding: '0.4rem 0.7rem' }}>
-                    {permKey}
-                    <span style={{ cursor: 'pointer', fontWeight: 700 }} onClick={() => handleRemovePermission(permKey)}>×</span>
+                  <span
+                    key={permKey}
+                    className="badge badge-active badge-removable"
+                    onClick={() => handleRemovePermission(permKey)}
+                  >
+                    {permKey} <span aria-hidden="true">×</span>
                   </span>
                 ))
               )}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.5rem' }}>
-              <button className="btn btn-secondary" onClick={() => setActiveModal(null)}>Close</button>
+              <button className="btn btn-secondary" onClick={() => setActiveModal(null)}>
+                Close
+              </button>
             </div>
           </div>
         </div>

@@ -1,6 +1,11 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { ApiError } from '../../shared/auth';
+import { MiniStatistics } from '../../components/card/MiniStatistics';
+import { IconBox } from '../../components/icons/IconBox';
+import { InputField } from '../../components/fields/InputField';
+import { DataTable } from '../../components/dataDisplay/DataTable';
+import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 
 export interface UserDto {
   id: string;
@@ -36,7 +41,9 @@ export function UsersPage() {
   const [selectedUser, setSelectedUser] = useState<UserDto | null>(null);
 
   // Action Modals
-  const [activeModal, setActiveModal] = useState<'edit' | 'lock' | 'ban' | 'disable' | 'assignments' | null>(null);
+  const [activeModal, setActiveModal] = useState<
+    'edit' | 'lock' | 'ban' | 'disable' | 'assignments' | null
+  >(null);
   const [lockMinutes, setLockMinutes] = useState(30);
   const [reason, setReason] = useState('');
   const [editDisplayName, setEditDisplayName] = useState('');
@@ -81,7 +88,9 @@ export function UsersPage() {
       setAllRoles(availableRoles);
       setAllPermissions(availablePerms);
     } catch (err) {
-      alert('Failed to load assignments: ' + (err instanceof Error ? err.message : 'Unknown error'));
+      alert(
+        'Failed to load assignments: ' + (err instanceof Error ? err.message : 'Unknown error')
+      );
     }
   };
 
@@ -208,7 +217,9 @@ export function UsersPage() {
   const handleRemoveRole = async (roleId: string) => {
     if (!selectedUser) return;
     try {
-      await apiFetch(`/api/v1/identity/users/${selectedUser.id}/roles/${roleId}`, { method: 'DELETE' });
+      await apiFetch(`/api/v1/identity/users/${selectedUser.id}/roles/${roleId}`, {
+        method: 'DELETE',
+      });
       loadAssignments(selectedUser);
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Remove role failed');
@@ -232,7 +243,9 @@ export function UsersPage() {
   const handleRemovePermission = async (permissionId: string) => {
     if (!selectedUser) return;
     try {
-      await apiFetch(`/api/v1/identity/users/${selectedUser.id}/permissions/${permissionId}`, { method: 'DELETE' });
+      await apiFetch(`/api/v1/identity/users/${selectedUser.id}/permissions/${permissionId}`, {
+        method: 'DELETE',
+      });
       loadAssignments(selectedUser);
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Remove permission failed');
@@ -241,115 +254,204 @@ export function UsersPage() {
 
   const getStatusBadge = (user: UserDto) => {
     switch (user.status) {
-      case 'active': return <span className="badge badge-active">Active</span>;
-      case 'locked': return <span className="badge badge-locked">Locked</span>;
-      case 'banned': return <span className="badge badge-banned">Banned</span>;
-      case 'disabled': return <span className="badge badge-disabled">Disabled</span>;
+      case 'active':
+        return <span className="badge badge-active">Active</span>;
+      case 'locked':
+        return <span className="badge badge-locked">Locked</span>;
+      case 'banned':
+        return <span className="badge badge-banned">Banned</span>;
+      case 'disabled':
+        return <span className="badge badge-disabled">Disabled</span>;
     }
   };
 
+  const activeCount = users.filter((u) => u.status === 'active').length;
+  const lockedCount = users.filter((u) => u.status === 'locked').length;
+  const bannedCount = users.filter((u) => u.status === 'banned').length;
+
+  const columns: DataTableColumn<UserDto>[] = [
+    {
+      key: 'user',
+      header: 'User',
+      render: (u) => (
+        <div>
+          <div style={{ fontWeight: 600 }}>{u.displayName || 'No Name'}</div>
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{u.email}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (u) => (
+        <div>
+          {getStatusBadge(u)}
+          {u.lockedUntil && (
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: '0.2rem' }}>
+              Until: {new Date(u.lockedUntil).toLocaleTimeString()}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'failed',
+      header: 'Failed Logins',
+      render: (u) => u.failedLoginCount,
+    },
+    {
+      key: 'lastLogin',
+      header: 'Last Login',
+      render: (u) => (u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : 'Never'),
+    },
+    {
+      key: 'created',
+      header: 'Created',
+      render: (u) => new Date(u.createdAt).toLocaleDateString(),
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      render: (u) => (
+        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+          <button
+            className="btn btn-secondary"
+            style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+            onClick={() => {
+              setSelectedUser(u);
+              setEditDisplayName(u.displayName);
+              setEditEmail(u.email);
+              setActiveModal('edit');
+            }}
+          >
+            ✏️ Edit
+          </button>
+          <button
+            className="btn btn-secondary"
+            style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+            onClick={() => {
+              setSelectedUser(u);
+              loadAssignments(u);
+              setActiveModal('assignments');
+            }}
+          >
+            🛡️ Assignments
+          </button>
+          {u.status === 'locked' ? (
+            <button
+              className="btn btn-secondary"
+              style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+              onClick={() => handleUnlock(u)}
+            >
+              🔓 Unlock
+            </button>
+          ) : (
+            <button
+              className="btn btn-secondary"
+              style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+              onClick={() => {
+                setSelectedUser(u);
+                setActiveModal('lock');
+              }}
+            >
+              🔒 Lock
+            </button>
+          )}
+          {u.status === 'banned' ? (
+            <button
+              className="btn btn-secondary"
+              style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+              onClick={() => handleUnban(u)}
+            >
+              🟢 Unban
+            </button>
+          ) : (
+            <button
+              className="btn btn-danger"
+              style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+              onClick={() => {
+                setSelectedUser(u);
+                setActiveModal('ban');
+              }}
+            >
+              🚫 Ban
+            </button>
+          )}
+          {u.status === 'disabled' ? (
+            <button
+              className="btn btn-secondary"
+              style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+              onClick={() => handleEnable(u)}
+            >
+              ⚡ Enable
+            </button>
+          ) : (
+            <button
+              className="btn btn-secondary"
+              style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+              onClick={() => {
+                setSelectedUser(u);
+                setActiveModal('disable');
+              }}
+            >
+              ⛔ Disable
+            </button>
+          )}
+          <button
+            className="btn btn-secondary"
+            style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+            onClick={() => handleRevokeSessions(u)}
+          >
+            🚪 Revoke
+          </button>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div>
-      <div className="page-header">
-        <h2 className="page-title">User Management</h2>
-        <button className="btn btn-secondary" onClick={loadUsers}>
-          🔄 Refresh List
-        </button>
+      <div className="stat-grid">
+        <MiniStatistics
+          name="Total Users"
+          value={users.length.toLocaleString()}
+          startContent={<IconBox>👥</IconBox>}
+        />
+        <MiniStatistics
+          name="Active"
+          value={activeCount.toLocaleString()}
+          growth="active"
+          startContent={<IconBox>✅</IconBox>}
+        />
+        <MiniStatistics
+          name="Locked"
+          value={lockedCount.toLocaleString()}
+          startContent={<IconBox>🔒</IconBox>}
+        />
+        <MiniStatistics
+          name="Banned"
+          value={bannedCount.toLocaleString()}
+          startContent={<IconBox>🚫</IconBox>}
+        />
       </div>
 
-      {error && (
-        <div style={{ background: 'rgba(239, 68, 68, 0.2)', border: '1px solid #f87171', padding: '1rem', borderRadius: '8px', color: '#f87171', marginBottom: '1rem' }}>
-          {error}
-        </div>
-      )}
+      {error && <div className="ui-error-banner">{error}</div>}
 
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        {loading ? (
-          <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading users...</div>
-        ) : (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>User</th>
-                <th>Status</th>
-                <th>Failed Logins</th>
-                <th>Last Login</th>
-                <th>Created</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((u) => (
-                <tr key={u.id}>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{u.displayName || 'No Name'}</div>
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{u.email}</div>
-                  </td>
-                  <td>
-                    {getStatusBadge(u)}
-                    {u.lockedUntil && (
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: '0.2rem' }}>
-                        Until: {new Date(u.lockedUntil).toLocaleTimeString()}
-                      </div>
-                    )}
-                  </td>
-                  <td>{u.failedLoginCount}</td>
-                  <td>{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : 'Never'}</td>
-                  <td>{new Date(u.createdAt).toLocaleDateString()}</td>
-                  <td>
-                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                      <button
-                        className="btn btn-secondary"
-                        style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
-                        onClick={() => {
-                          setSelectedUser(u);
-                          setEditDisplayName(u.displayName);
-                          setEditEmail(u.email);
-                          setActiveModal('edit');
-                        }}
-                      >
-                        ✏️ Edit
-                      </button>
-
-                      <button
-                        className="btn btn-secondary"
-                        style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
-                        onClick={() => {
-                          setSelectedUser(u);
-                          loadAssignments(u);
-                          setActiveModal('assignments');
-                        }}
-                      >
-                        🛡️ Assignments
-                      </button>
-
-                      {u.status === 'locked' ? (
-                        <button className="btn btn-secondary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }} onClick={() => handleUnlock(u)}>🔓 Unlock</button>
-                      ) : (
-                        <button className="btn btn-secondary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }} onClick={() => { setSelectedUser(u); setActiveModal('lock'); }}>🔒 Lock</button>
-                      )}
-
-                      {u.status === 'banned' ? (
-                        <button className="btn btn-secondary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }} onClick={() => handleUnban(u)}>🟢 Unban</button>
-                      ) : (
-                        <button className="btn btn-danger" style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }} onClick={() => { setSelectedUser(u); setActiveModal('ban'); }}>🚫 Ban</button>
-                      )}
-
-                      {u.status === 'disabled' ? (
-                        <button className="btn btn-secondary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }} onClick={() => handleEnable(u)}>⚡ Enable</button>
-                      ) : (
-                        <button className="btn btn-secondary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }} onClick={() => { setSelectedUser(u); setActiveModal('disable'); }}>⛔ Disable</button>
-                      )}
-
-                      <button className="btn btn-secondary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }} onClick={() => handleRevokeSessions(u)}>🚪 Revoke</button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      <DataTable
+        title="User Management"
+        subtitle="Quản lý tài khoản người dùng & trạng thái"
+        actions={
+          <button className="btn btn-secondary" onClick={loadUsers}>
+            🔄 Refresh List
+          </button>
+        }
+        columns={columns}
+        rows={users}
+        rowKey={(u) => u.id}
+        loading={loading}
+        loadingText="Loading users..."
+        emptyMessage="No users found"
+      />
 
       {/* Edit User Modal */}
       {activeModal === 'edit' && selectedUser && (
@@ -357,17 +459,37 @@ export function UsersPage() {
           <div className="modal">
             <h3>Edit User Profile</h3>
             <form onSubmit={handleEdit}>
-              <div className="form-group">
-                <label className="form-label">Display Name</label>
-                <input className="form-input" value={editDisplayName} onChange={(e) => setEditDisplayName(e.target.value)} required />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Email</label>
-                <input className="form-input" type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} required />
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.5rem' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setActiveModal(null)}>Cancel</button>
-                <button type="submit" className="btn btn-primary">Save Changes</button>
+              <InputField
+                label="Display Name"
+                value={editDisplayName}
+                onChange={(e) => setEditDisplayName(e.target.value)}
+                required
+              />
+              <InputField
+                label="Email"
+                type="email"
+                value={editEmail}
+                onChange={(e) => setEditEmail(e.target.value)}
+                required
+              />
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  gap: '0.5rem',
+                  marginTop: '1.5rem',
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setActiveModal(null)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  Save Changes
+                </button>
               </div>
             </form>
           </div>
@@ -379,17 +501,33 @@ export function UsersPage() {
         <div className="modal-backdrop">
           <div className="modal">
             <h3>Lock User ({selectedUser.email})</h3>
-            <div className="form-group">
-              <label className="form-label">Lock Duration (Minutes)</label>
-              <input className="form-input" type="number" value={lockMinutes} onChange={(e) => setLockMinutes(Number(e.target.value))} min={1} />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Reason</label>
-              <input className="form-input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Suspicious activity" />
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.5rem' }}>
-              <button className="btn btn-secondary" onClick={() => setActiveModal(null)}>Cancel</button>
-              <button className="btn btn-primary" onClick={handleLock}>Lock User</button>
+            <InputField
+              label="Lock Duration (Minutes)"
+              type="number"
+              value={lockMinutes}
+              onChange={(e) => setLockMinutes(Number(e.target.value))}
+              min={1}
+            />
+            <InputField
+              label="Reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Suspicious activity"
+            />
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: '0.5rem',
+                marginTop: '1.5rem',
+              }}
+            >
+              <button className="btn btn-secondary" onClick={() => setActiveModal(null)}>
+                Cancel
+              </button>
+              <button className="btn btn-primary" onClick={handleLock}>
+                Lock User
+              </button>
             </div>
           </div>
         </div>
@@ -400,13 +538,26 @@ export function UsersPage() {
         <div className="modal-backdrop">
           <div className="modal">
             <h3>Ban User ({selectedUser.email})</h3>
-            <div className="form-group">
-              <label className="form-label">Reason</label>
-              <input className="form-input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Policy violation" />
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.5rem' }}>
-              <button className="btn btn-secondary" onClick={() => setActiveModal(null)}>Cancel</button>
-              <button className="btn btn-danger" onClick={handleBan}>Ban User</button>
+            <InputField
+              label="Reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Policy violation"
+            />
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: '0.5rem',
+                marginTop: '1.5rem',
+              }}
+            >
+              <button className="btn btn-secondary" onClick={() => setActiveModal(null)}>
+                Cancel
+              </button>
+              <button className="btn btn-danger" onClick={handleBan}>
+                Ban User
+              </button>
             </div>
           </div>
         </div>
@@ -417,13 +568,26 @@ export function UsersPage() {
         <div className="modal-backdrop">
           <div className="modal">
             <h3>Disable User ({selectedUser.email})</h3>
-            <div className="form-group">
-              <label className="form-label">Reason</label>
-              <input className="form-input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Account inactive" />
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.5rem' }}>
-              <button className="btn btn-secondary" onClick={() => setActiveModal(null)}>Cancel</button>
-              <button className="btn btn-secondary" onClick={handleDisable}>Disable Account</button>
+            <InputField
+              label="Reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Account inactive"
+            />
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: '0.5rem',
+                marginTop: '1.5rem',
+              }}
+            >
+              <button className="btn btn-secondary" onClick={() => setActiveModal(null)}>
+                Cancel
+              </button>
+              <button className="btn btn-secondary" onClick={handleDisable}>
+                Disable Account
+              </button>
             </div>
           </div>
         </div>
@@ -437,24 +601,35 @@ export function UsersPage() {
 
             <div style={{ marginBottom: '1.5rem' }}>
               <h4>Global Roles</h4>
-              <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
-                <select className="form-select" value={assignRoleId} onChange={(e) => setAssignRoleId(e.target.value)}>
+              <div className="filter-row" style={{ marginBottom: '1rem' }}>
+                <select
+                  className="form-select"
+                  value={assignRoleId}
+                  onChange={(e) => setAssignRoleId(e.target.value)}
+                >
                   <option value="">Select Role to Assign...</option>
                   {allRoles.map((r) => (
-                    <option key={r.id} value={r.id}>{r.name}</option>
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
                   ))}
                 </select>
-                <button className="btn btn-primary" onClick={handleAssignRole}>Assign</button>
+                <button className="btn btn-primary" onClick={handleAssignRole}>
+                  Assign
+                </button>
               </div>
 
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div className="badge-list">
                 {userRoles.length === 0 ? (
-                  <span style={{ color: 'var(--text-dim)', fontSize: '0.85rem' }}>No global roles assigned</span>
+                  <span className="empty-hint">No global roles assigned</span>
                 ) : (
                   userRoles.map((ur) => (
-                    <span key={ur.roleId} className="badge badge-active" style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-                      {ur.roleName}
-                      <span style={{ cursor: 'pointer', fontWeight: 700 }} onClick={() => handleRemoveRole(ur.roleId)}>×</span>
+                    <span
+                      key={ur.roleId}
+                      className="badge badge-active badge-removable"
+                      onClick={() => handleRemoveRole(ur.roleId)}
+                    >
+                      {ur.roleName} <span aria-hidden="true">×</span>
                     </span>
                   ))
                 )}
@@ -463,28 +638,45 @@ export function UsersPage() {
 
             <div>
               <h4>Global Permission Overrides</h4>
-              <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
-                <select className="form-select" value={assignPermId} onChange={(e) => setAssignPermId(e.target.value)}>
+              <div className="filter-row" style={{ marginBottom: '1rem' }}>
+                <select
+                  className="form-select"
+                  value={assignPermId}
+                  onChange={(e) => setAssignPermId(e.target.value)}
+                >
                   <option value="">Select Permission...</option>
                   {allPermissions.map((p) => (
-                    <option key={p.id} value={p.id}>{p.key}</option>
+                    <option key={p.id} value={p.id}>
+                      {p.key}
+                    </option>
                   ))}
                 </select>
-                <select className="form-select" style={{ width: '120px' }} value={assignPermEffect} onChange={(e) => setAssignPermEffect(e.target.value as 'allow' | 'deny')}>
+                <select
+                  className="form-select"
+                  style={{ width: '120px' }}
+                  value={assignPermEffect}
+                  onChange={(e) => setAssignPermEffect(e.target.value as 'allow' | 'deny')}
+                >
                   <option value="allow">ALLOW</option>
                   <option value="deny">DENY</option>
                 </select>
-                <button className="btn btn-primary" onClick={handleAssignPermission}>Add Override</button>
+                <button className="btn btn-primary" onClick={handleAssignPermission}>
+                  Add Override
+                </button>
               </div>
 
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div className="badge-list">
                 {userPermissions.length === 0 ? (
-                  <span style={{ color: 'var(--text-dim)', fontSize: '0.85rem' }}>No permission overrides</span>
+                  <span className="empty-hint">No permission overrides</span>
                 ) : (
                   userPermissions.map((up) => (
-                    <span key={up.permissionId} className={`badge ${up.effect === 'allow' ? 'badge-active' : 'badge-banned'}`} style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-                      {up.permissionKey} ({up.effect.toUpperCase()})
-                      <span style={{ cursor: 'pointer', fontWeight: 700 }} onClick={() => handleRemovePermission(up.permissionId)}>×</span>
+                    <span
+                      key={up.permissionId}
+                      className={`badge ${up.effect === 'allow' ? 'badge-active' : 'badge-banned'} badge-removable`}
+                      onClick={() => handleRemovePermission(up.permissionId)}
+                    >
+                      {up.permissionKey} ({up.effect.toUpperCase()}){' '}
+                      <span aria-hidden="true">×</span>
                     </span>
                   ))
                 )}
@@ -492,7 +684,9 @@ export function UsersPage() {
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.5rem' }}>
-              <button className="btn btn-secondary" onClick={() => setActiveModal(null)}>Close</button>
+              <button className="btn btn-secondary" onClick={() => setActiveModal(null)}>
+                Close
+              </button>
             </div>
           </div>
         </div>

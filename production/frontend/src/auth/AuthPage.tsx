@@ -1,5 +1,11 @@
 import { useState } from 'react';
 import { useAuth } from '../shared/auth';
+import { Card } from '../components/card/Card';
+import { IconBox } from '../components/icons/IconBox';
+import { Member } from '../components/card/Member';
+import { SwitchField } from '../components/fields/SwitchField';
+import { HSeparator } from '../components/separator/Separator';
+import '../components/components.css';
 import './auth.css';
 
 type AuthTab = 'login' | 'register';
@@ -13,6 +19,7 @@ const devAccounts = [
 export function AuthPage() {
   const { login, isLoading, session } = useAuth();
   const [activeTab, setActiveTab] = useState<AuthTab>('login');
+  const [keepLoggedIn, setKeepLoggedIn] = useState(true);
 
   return (
     <main className="auth-page">
@@ -20,12 +27,14 @@ export function AuthPage() {
         <div className="auth-copy">
           <p className="auth-eyebrow">Ticketing Platform</p>
           <h1 id="auth-title">Dang nhap de quan tri van hanh</h1>
-          <p>
-            Frontend su dung BFF session cookie va chuyen huong sang Keycloak qua backend.
-          </p>
+          <p>Frontend su dung BFF session cookie va chuyen huong sang Keycloak qua backend.</p>
+          <div className="auth-feature">
+            <IconBox>🎟️</IconBox>
+            <span>Identity Admin, sơ đồ ghế Konva & hạ tầng BFF session cookie</span>
+          </div>
         </div>
 
-        <div className="auth-card">
+        <Card className="auth-card">
           <div className="auth-tabs" role="tablist" aria-label="Authentication">
             <button
               type="button"
@@ -53,12 +62,15 @@ export function AuthPage() {
                 </p>
               </div>
 
-              <button
-                type="button"
-                className="auth-primary"
-                onClick={login}
-                disabled={isLoading}
-              >
+              <SwitchField
+                id="auth-keep-logged-in"
+                label="Keep me logged in"
+                description="Gia han session cookie truoc khi het han"
+                checked={keepLoggedIn}
+                onChange={setKeepLoggedIn}
+              />
+
+              <button type="button" className="auth-primary" onClick={login} disabled={isLoading}>
                 Tiep tuc dang nhap
               </button>
 
@@ -67,12 +79,16 @@ export function AuthPage() {
                 <strong>{session?.authenticated ? 'Da dang nhap' : 'Guest session'}</strong>
               </div>
 
+              <HSeparator />
+
               <div className="auth-dev">
                 <span>Tai khoan dev trong realm</span>
                 {devAccounts.map((account) => (
-                  <code key={account.user}>
-                    {account.user} / {account.password} - {account.role}
-                  </code>
+                  <Member
+                    key={account.user}
+                    name={account.user}
+                    job={`${account.role} — ${account.password}`}
+                  />
                 ))}
               </div>
             </div>
@@ -81,8 +97,8 @@ export function AuthPage() {
               <div>
                 <h2>Dang ky chua duoc bat</h2>
                 <p>
-                  Realm Keycloak hien dang dat `registrationAllowed: false`, nen frontend
-                  khong the tao tai khoan self-service that.
+                  Realm Keycloak hien dang dat `registrationAllowed: false`, nen frontend khong the
+                  tao tai khoan self-service that.
                 </p>
               </div>
 
@@ -91,7 +107,7 @@ export function AuthPage() {
               </button>
             </div>
           )}
-        </div>
+        </Card>
       </section>
     </main>
   );

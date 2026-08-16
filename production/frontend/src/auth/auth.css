@@ -139,3 +139,54 @@
     font-size: 1.9rem;
   }
 }
+
+/* Overrides so template components keep the light auth theme */
+.card.auth-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 20px 45px rgba(15, 23, 42, 0.08);
+  padding: 24px;
+  margin-bottom: 0;
+}
+
+.auth-feature {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  color: #334155;
+  font-size: 0.95rem;
+  margin-top: 0.5rem;
+}
+
+.auth-feature .ui-iconbox {
+  background: linear-gradient(135deg, #0f766e, #14b8a6);
+}
+
+.auth-card .ui-switch-label strong {
+  color: #0f172a;
+}
+
+.auth-card .ui-separator-h {
+  background: #e2e8f0;
+}
+
+.auth-card .member-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  box-shadow: none;
+  margin-bottom: 0;
+  padding: 0.75rem 0.9rem;
+}
+
+.auth-card .member-card strong {
+  color: #0f172a;
+}
+
+.auth-card .member-card span {
+  color: #64748b;
+}
+
+.auth-card .member-avatar {
+  background: linear-gradient(135deg, #0f766e, #14b8a6);
+}

@@ -1,0 +1,81 @@
+import type { AppRoute } from './components/types';
+import { UsersPage } from './admin/users/UsersPage';
+import { RolesPage } from './admin/roles/RolesPage';
+import { PermissionsPage } from './admin/permissions/PermissionsPage';
+import { OrgMembersPage } from './admin/orgs/OrgMembersPage';
+import { AuditLogsPage } from './admin/audit/AuditLogsPage';
+import DashboardDefault from './views/admin/default';
+import DataTables from './views/admin/dataTables';
+import NFTMarketplace from './views/admin/marketplace';
+import Profile from './views/admin/profile';
+import RTL from './views/admin/rtl';
+
+export const adminRoutes: AppRoute[] = [
+  {
+    name: 'Main Dashboard',
+    path: 'dashboard',
+    icon: '🏠',
+    component: DashboardDefault,
+  },
+  {
+    name: 'Users',
+    path: 'users',
+    icon: '👥',
+    component: UsersPage,
+    permissionKey: 'identity.users.read.global',
+  },
+  {
+    name: 'Roles',
+    path: 'roles',
+    icon: '🛡️',
+    component: RolesPage,
+    permissionKey: 'identity.roles.manage.global',
+  },
+  {
+    name: 'Permissions',
+    path: 'permissions',
+    icon: '🔑',
+    component: PermissionsPage,
+    permissionKey: 'identity.permissions.manage.global',
+  },
+  {
+    name: 'Org Members',
+    path: 'orgs',
+    icon: '🏢',
+    component: OrgMembersPage,
+    permissionKey: 'identity.roles.manage.org',
+  },
+  {
+    name: 'Audit Logs',
+    path: 'audit',
+    icon: '📋',
+    component: AuditLogsPage,
+    permissionKey: 'identity.audit.read.global',
+    secondary: true,
+  },
+  {
+    name: 'Data Tables',
+    path: 'data-tables',
+    icon: '📊',
+    component: DataTables,
+  },
+  {
+    name: 'NFT Marketplace',
+    path: 'marketplace',
+    icon: '🛒',
+    component: NFTMarketplace,
+    secondary: true,
+  },
+  {
+    name: 'Profile',
+    path: 'profile',
+    icon: '👤',
+    component: Profile,
+  },
+  {
+    name: 'RTL Admin',
+    path: 'rtl',
+    icon: '🌐',
+    component: RTL,
+  },
+];

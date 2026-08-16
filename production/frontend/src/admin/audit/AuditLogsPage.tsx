@@ -1,5 +1,11 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
+import { Card } from '../../components/card/Card';
+import { MiniStatistics } from '../../components/card/MiniStatistics';
+import { IconBox } from '../../components/icons/IconBox';
+import { InputField } from '../../components/fields/InputField';
+import { DataTable } from '../../components/dataDisplay/DataTable';
+import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 
 export interface AuditLogEntryDto {
   id: string;
@@ -47,7 +53,9 @@ export function AuditLogsPage() {
       if (actionFilter) queryParams.append('action', actionFilter);
       if (targetTypeFilter) queryParams.append('targetType', targetTypeFilter);
 
-      const res = await apiFetch<PagedResult<AuditLogEntryDto>>(`/api/v1/identity/audit?${queryParams.toString()}`);
+      const res = await apiFetch<PagedResult<AuditLogEntryDto>>(
+        `/api/v1/identity/audit?${queryParams.toString()}`
+      );
       setLogs(res.items);
       setTotalCount(res.totalCount);
       setTotalPages(res.totalPages || 1);
@@ -62,109 +70,127 @@ export function AuditLogsPage() {
     loadAuditLogs();
   }, [loadAuditLogs]);
 
+  const columns: DataTableColumn<AuditLogEntryDto>[] = [
+    {
+      key: 'timestamp',
+      header: 'Timestamp',
+      render: (log) => (
+        <span style={{ whiteSpace: 'nowrap' }}>{new Date(log.createdAt).toLocaleString()}</span>
+      ),
+    },
+    {
+      key: 'action',
+      header: 'Action',
+      render: (log) => <span className="badge badge-active">{log.action}</span>,
+    },
+    {
+      key: 'actor',
+      header: 'Actor User',
+      render: (log) => (
+        <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+          {log.actorUserId ?? 'System / Anonymous'}
+        </span>
+      ),
+    },
+    {
+      key: 'target',
+      header: 'Target',
+      render: (log) =>
+        log.targetType ? (
+          <div>
+            <span style={{ fontWeight: 600 }}>{log.targetType}</span>: {log.targetId ?? '—'}
+          </div>
+        ) : null,
+    },
+    {
+      key: 'metadata',
+      header: 'Metadata',
+      render: (log) => (
+        <code
+          style={{
+            fontSize: '0.75rem',
+            color: '#a7f3d0',
+            background: 'rgba(0,0,0,0.3)',
+            padding: '0.2rem 0.4rem',
+            borderRadius: '4px',
+          }}
+        >
+          {log.metadataJson ?? '{}'}
+        </code>
+      ),
+    },
+  ];
+
   return (
     <div>
-      <div className="page-header">
-        <h2 className="page-title">Audit Logs Viewer</h2>
-        <button className="btn btn-secondary" onClick={loadAuditLogs}>
-          🔄 Refresh Logs
-        </button>
+      <div className="stat-grid">
+        <MiniStatistics
+          name="Total Entries"
+          value={totalCount.toLocaleString()}
+          startContent={<IconBox>📋</IconBox>}
+        />
+        <MiniStatistics
+          name="Total Pages"
+          value={totalPages.toLocaleString()}
+          startContent={<IconBox>📄</IconBox>}
+        />
+        <MiniStatistics
+          name="Current Page"
+          value={page.toLocaleString()}
+          startContent={<IconBox>🔎</IconBox>}
+        />
       </div>
 
-      <div className="card" style={{ marginBottom: '1.5rem' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '1rem', alignItems: 'end' }}>
-          <div className="form-group" style={{ margin: 0 }}>
-            <label className="form-label">Filter Action</label>
-            <input
-              className="form-input"
-              value={actionFilter}
-              onChange={(e) => setActionFilter(e.target.value)}
-              placeholder="e.g. user.lock, role.assign"
-            />
-          </div>
-
-          <div className="form-group" style={{ margin: 0 }}>
-            <label className="form-label">Filter Target Type</label>
-            <input
-              className="form-input"
-              value={targetTypeFilter}
-              onChange={(e) => setTargetTypeFilter(e.target.value)}
-              placeholder="e.g. user, role"
-            />
-          </div>
-
-          <button className="btn btn-primary" onClick={() => { setPage(1); loadAuditLogs(); }}>
+      <Card>
+        <h3 className="card-heading">Filters</h3>
+        <div className="filter-row">
+          <InputField
+            label="Filter Action"
+            value={actionFilter}
+            onChange={(e) => setActionFilter(e.target.value)}
+            placeholder="e.g. user.lock, role.assign"
+          />
+          <InputField
+            label="Filter Target Type"
+            value={targetTypeFilter}
+            onChange={(e) => setTargetTypeFilter(e.target.value)}
+            placeholder="e.g. user, role"
+          />
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              setPage(1);
+              loadAuditLogs();
+            }}
+          >
             Search Logs
           </button>
         </div>
-      </div>
+      </Card>
 
-      {error && (
-        <div style={{ background: 'rgba(239, 68, 68, 0.2)', border: '1px solid #f87171', padding: '1rem', borderRadius: '8px', color: '#f87171', marginBottom: '1rem' }}>
-          {error}
-        </div>
-      )}
+      {error && <div className="ui-error-banner">{error}</div>}
 
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        {loading ? (
-          <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading audit logs...</div>
-        ) : (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Timestamp</th>
-                <th>Action</th>
-                <th>Actor User</th>
-                <th>Target</th>
-                <th>Metadata</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.length === 0 ? (
-                <tr>
-                  <td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-dim)', padding: '2rem' }}>
-                    No audit records found
-                  </td>
-                </tr>
-              ) : (
-                logs.map((log) => (
-                  <tr key={log.id}>
-                    <td style={{ whiteSpace: 'nowrap' }}>{new Date(log.createdAt).toLocaleString()}</td>
-                    <td>
-                      <span className="badge badge-active">{log.action}</span>
-                    </td>
-                    <td>
-                      <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                        {log.actorUserId ?? 'System / Anonymous'}
-                      </span>
-                    </td>
-                    <td>
-                      {log.targetType && (
-                        <div>
-                          <span style={{ fontWeight: 600 }}>{log.targetType}</span>: {log.targetId ?? '—'}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <code style={{ fontSize: '0.75rem', color: '#a7f3d0', background: 'rgba(0,0,0,0.3)', padding: '0.2rem 0.4rem', borderRadius: '4px' }}>
-                        {log.metadataJson ?? '{}'}
-                      </code>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        )}
-      </div>
+      <DataTable
+        title="Audit Logs Viewer"
+        subtitle={`${totalCount.toLocaleString()} entries, page ${page} of ${totalPages}`}
+        actions={
+          <button className="btn btn-secondary" onClick={loadAuditLogs}>
+            🔄 Refresh Logs
+          </button>
+        }
+        columns={columns}
+        rows={logs}
+        rowKey={(log) => log.id}
+        loading={loading}
+        loadingText="Loading audit logs..."
+        emptyMessage="No audit records found"
+      />
 
-      {/* Pagination Footer */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem' }}>
-        <span style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>
+      <div className="pagination-footer">
+        <span>
           Showing page {page} of {totalPages} ({totalCount} total entries)
         </span>
-
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
+        <div className="pagination-actions">
           <button
             className="btn btn-secondary"
             disabled={page <= 1}
