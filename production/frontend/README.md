@@ -53,7 +53,7 @@ npm run dev
 Ứng dụng Frontend sẽ phục vụ tại giao diện Web: `http://localhost:5173`.
 
 - Truy cập trang chủ / Sơ đồ ghế: `http://localhost:5173`
-- Truy cập trang Quản trị Identity Admin: Chọn tab **Admin** trên thanh điều hướng topbar hoặc truy cập giao diện quản trị Identity tại `http://localhost:5173`.
+- Truy cập trang Quản trị Identity Admin: Chọn mục **Quản trị** trên thanh điều hướng header chính (trang công khai dùng **1 Header duy nhất**; trang admin dùng chrome riêng của Admin console — không render header công khai, tránh trùng lặp).
 
 ---
 

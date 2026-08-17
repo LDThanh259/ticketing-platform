@@ -1,0 +1,270 @@
+/**
+ * Shared types for the Notification admin section.
+ *
+ * Wire format notes (Ticketing.Notification module, ASP.NET Core default JSON):
+ * - Enums travel as **numbers** (no JsonStringEnumConverter configured in backend):
+ *   NotificationType 0=Order 1=Payment 2=System 3=Promotion 4=Security
+ *   NotificationStatus 0=Created 1=Sent 2=Failed 3=Skipped 4=Expired 5=Processing
+ *   NotificationPriority 0=Low 1=Normal 2=High
+ *   DeviceType 0=Mobile 1=Web
+ * - Every endpoint wraps the payload in ApiResponse<T> -> { data, success, message }.
+ */
+
+/* ----------------------------- Enums / constants ----------------------------- */
+
+export const NOTIFICATION_TYPES = [
+  { value: 0, key: 'Order', label: 'Đơn hàng', icon: '🧾' },
+  { value: 1, key: 'Payment', label: 'Thanh toán', icon: '💳' },
+  { value: 2, key: 'System', label: 'Hệ thống', icon: '⚙️' },
+  { value: 3, key: 'Promotion', label: 'Khuyến mãi', icon: '🎁' },
+  { value: 4, key: 'Security', label: 'Bảo mật', icon: '🔒' },
+] as const;
+
+export const NOTIFICATION_STATUSES = [
+  { value: 0, key: 'Created', label: 'Tạo mới' },
+  { value: 1, key: 'Sent', label: 'Đã gửi' },
+  { value: 2, key: 'Failed', label: 'Thất bại' },
+  { value: 3, key: 'Skipped', label: 'Bỏ qua' },
+  { value: 4, key: 'Expired', label: 'Hết hạn' },
+  { value: 5, key: 'Processing', label: 'Đang xử lý' },
+] as const;
+
+export const NOTIFICATION_PRIORITIES = [
+  { value: 0, key: 'Low', label: 'Thấp' },
+  { value: 1, key: 'Normal', label: 'Bình thường' },
+  { value: 2, key: 'High', label: 'Cao' },
+] as const;
+
+export const DEVICE_TYPES = [
+  { value: 0, key: 'Mobile', label: '📱 Mobile' },
+  { value: 1, key: 'Web', label: '🖥️ Web' },
+] as const;
+
+export function notificationTypeInfo(value: number | string | undefined | null) {
+  const num = toNumber(value);
+  return NOTIFICATION_TYPES.find((t) => t.value === num) ?? {
+    value: -1,
+    key: String(value ?? ''),
+    label: String(value ?? 'Unknown'),
+    icon: '🔔',
+  };
+}
+
+export function notificationStatusInfo(value: number | string | undefined | null) {
+  const num = toNumber(value);
+  return NOTIFICATION_STATUSES.find((s) => s.value === num) ?? {
+    value: -1,
+    key: String(value ?? ''),
+    label: String(value ?? 'Unknown'),
+  };
+}
+
+export function priorityLabel(value: number | string | undefined | null): string {
+  const num = toNumber(value);
+  return NOTIFICATION_PRIORITIES.find((p) => p.value === num)?.label ?? String(value ?? 'Normal');
+}
+
+export function deviceTypeLabel(value: number | string | undefined | null): string {
+  const num = toNumber(value);
+  return DEVICE_TYPES.find((d) => d.value === num)?.label ?? String(value ?? '');
+}
+
+function toNumber(value: number | string | undefined | null): number {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : -1;
+  }
+  return -1;
+}
+
+/* ------------------------------- DTO shapes ------------------------------- */
+
+export interface PagedResult<T> {
+  items: T[];
+  totalCount: number;
+  pageNumber: number;
+  pageSize: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrevious: boolean;
+}
+
+export interface NotificationQueryItem {
+  id: string;
+  title?: string;
+  content?: string;
+  imageUrl?: string;
+  type: number | string;
+  status: number | string;
+  isRead: boolean;
+  actionCode?: string;
+  createdAt: string;
+}
+
+export interface NotificationStats {
+  totalNotifications: number;
+  unreadCount: number;
+  sentCount: number;
+  failedCount: number;
+  byType: Record<string, number>;
+  byStatus: Record<string, number>;
+}
+
+export interface NotificationContentDto {
+  pushTitle?: string;
+  pushContent?: string;
+  pushImageUrl?: string;
+  emailSubject?: string;
+  emailBody?: string;
+  emailImageUrl?: string;
+  smsContent?: string;
+}
+
+export interface NotificationResponse {
+  id: string;
+  content: NotificationContentDto;
+  type: number | string;
+  status: number | string;
+  priority: number | string;
+  isRead: boolean;
+  readAt?: string;
+  createdAt: string;
+  data: Record<string, unknown>;
+  actionCode?: string;
+  payload?: Record<string, unknown>;
+  attachments: unknown[];
+}
+
+export interface NotificationPreview {
+  pushTitle?: string;
+  pushContent?: string;
+  emailSubject?: string;
+  emailBody?: string;
+  smsContent?: string;
+}
+
+export interface TemplateDto {
+  id: string;
+  code: string;
+  name: string;
+  currentVersion: number;
+  isActive: boolean;
+  isPushEnabled: boolean;
+  isEmailEnabled: boolean;
+  isSmsEnabled: boolean;
+}
+
+export interface TemplateVersionDto {
+  id: string;
+  templateId: string;
+  version: number;
+  pushTitle?: string;
+  pushContent?: string;
+  pushImageUrl?: string;
+  emailSubject?: string;
+  emailHtmlContent?: string;
+  emailInlineImageUrl?: string;
+  smsTextContent?: string;
+  variables?: string[];
+  language?: string;
+}
+
+export interface TemplateDetailDto extends TemplateDto {
+  versions: TemplateVersionDto[];
+}
+
+export interface NotificationPreference {
+  notificationType: number | string;
+  enableApp: boolean;
+  enableWeb: boolean;
+  enableEmail: boolean;
+}
+
+export interface DeviceTokenDto {
+  id: string;
+  token: string;
+  deviceType: number | string;
+  platform: string;
+  appVersion: string;
+  lastUsedAt: string;
+}
+
+/* ------------------------------- Body builders ------------------------------- */
+
+export interface ComposeNotificationBody {
+  templateCode: string;
+  data: Record<string, unknown>;
+  type: number;
+  priority: number;
+  actionCode?: string;
+  payload?: Record<string, unknown>;
+  attachments: unknown[];
+}
+
+export interface ScheduleNotificationBody {
+  templateCode: string;
+  data: Record<string, unknown>;
+  type: number;
+  scheduledAt: string;
+  actionCode?: string;
+  payload?: Record<string, unknown>;
+  attachments: unknown[];
+}
+
+export function buildComposeBody(
+  templateCode: string,
+  dataJson: string,
+  typeValue: number,
+  priorityValue: number,
+  actionCode: string,
+  payloadJson: string,
+): ComposeNotificationBody {
+  return {
+    templateCode,
+    data: parseJsonObject(dataJson, 'Data'),
+    type: typeValue,
+    priority: priorityValue,
+    actionCode: actionCode || undefined,
+    payload: payloadJson.trim() ? parseJsonObject(payloadJson, 'Payload') : undefined,
+    attachments: [],
+  };
+}
+
+export function buildScheduleBody(
+  templateCode: string,
+  dataJson: string,
+  typeValue: number,
+  scheduledAt: string,
+  actionCode: string,
+  payloadJson: string,
+): ScheduleNotificationBody {
+  return {
+    templateCode,
+    data: parseJsonObject(dataJson, 'Data'),
+    type: typeValue,
+    scheduledAt: new Date(scheduledAt).toISOString(),
+    actionCode: actionCode || undefined,
+    payload: payloadJson.trim() ? parseJsonObject(payloadJson, 'Payload') : undefined,
+    attachments: [],
+  };
+}
+
+export function parseJsonObject(json: string, fieldName: string): Record<string, unknown> {
+  const trimmed = json.trim();
+  if (!trimmed) return {};
+  const parsed: unknown = JSON.parse(trimmed);
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`${fieldName} phải là một JSON object, ví dụ: {"key": "value"}`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
+export function scaffoldDataFromVariables(variables: string[] | undefined): string {
+  if (!variables || variables.length === 0) return '{}';
+  const obj: Record<string, string> = {};
+  for (const v of variables) {
+    obj[v] = '';
+  }
+  return JSON.stringify(obj, null, 2);
+}

@@ -1,0 +1,394 @@
+/* ============================================================
+   Notification admin section — Ticketbox.vn-inspired styling
+   Warm orange/red brand accent + ticket stub motifs + VN labels
+   ============================================================ */
+
+.ntf-page {
+  --ntf-orange: #ff7a18;
+  --ntf-orange-strong: #ff5e3a;
+  --ntf-orange-soft: rgba(255, 122, 24, 0.16);
+  --ntf-red: #e63946;
+  --ntf-yellow: #ffb703;
+  --ntf-green: #2ec4b6;
+  --ntf-blue: #3a86ff;
+  --ntf-purple: #9d4edd;
+}
+
+/* Brand strip on top of notification pages */
+.ntf-hero {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(120deg, #7a1f0e 0%, #c0392b 45%, #ff7a18 100%);
+  border-radius: 16px;
+  padding: 1.4rem 1.6rem;
+  margin-bottom: 1.5rem;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  box-shadow: 0 10px 30px rgba(224, 84, 32, 0.35);
+}
+
+.ntf-hero::after {
+  content: '';
+  position: absolute;
+  right: -40px;
+  top: -60px;
+  width: 220px;
+  height: 220px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.18) 0%, transparent 65%);
+  pointer-events: none;
+}
+
+.ntf-hero-title {
+  font-size: 1.35rem;
+  font-weight: 800;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+.ntf-hero-sub {
+  font-size: 0.85rem;
+  opacity: 0.92;
+  margin-top: 0.2rem;
+}
+
+.ntf-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Orange stat cards */
+.ntf-stat .mini-stat {
+  border: 1px solid rgba(255, 122, 24, 0.28);
+  background: linear-gradient(160deg, rgba(255, 122, 24, 0.12), rgba(230, 57, 70, 0.08));
+}
+
+.ntf-stat .mini-stat-icon .ui-iconbox {
+  background: linear-gradient(135deg, var(--ntf-orange), var(--ntf-orange-strong));
+  box-shadow: 0 6px 18px rgba(255, 94, 58, 0.35);
+}
+
+/* Type badges */
+.ntf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ntf-badge-order { background: rgba(58, 134, 255, 0.16); color: #7cb2ff; }
+.ntf-badge-payment { background: rgba(46, 196, 182, 0.16); color: #5fe0d3; }
+.ntf-badge-system { background: rgba(157, 78, 221, 0.16); color: #c79bef; }
+.ntf-badge-promotion { background: rgba(255, 183, 3, 0.16); color: #ffcf5e; }
+.ntf-badge-security { background: rgba(230, 57, 70, 0.16); color: #ff8a94; }
+.ntf-badge-unknown { background: rgba(148, 163, 184, 0.16); color: #94a3b8; }
+
+/* Status badges */
+.ntf-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.6rem;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.ntf-status-sent { background: rgba(46, 196, 182, 0.18); color: #5fe0d3; }
+.ntf-status-failed { background: rgba(230, 57, 70, 0.2); color: #ff8a94; }
+.ntf-status-created { background: rgba(157, 78, 221, 0.18); color: #c79bef; }
+.ntf-status-processing { background: rgba(58, 134, 255, 0.18); color: #7cb2ff; }
+.ntf-status-skipped { background: rgba(148, 163, 184, 0.16); color: #94a3b8; }
+.ntf-status-expired { background: rgba(148, 163, 184, 0.24); color: #cbd5e1; }
+.ntf-status-unknown { background: rgba(148, 163, 184, 0.14); color: #94a3b8; }
+
+/* Priority tag */
+.ntf-priority {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.15rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid;
+}
+
+.ntf-priority-high { color: #ff8a94; border-color: rgba(230, 57, 70, 0.5); }
+.ntf-priority-normal { color: #ffcf5e; border-color: rgba(255, 183, 3, 0.45); }
+.ntf-priority-low { color: #94a3b8; border-color: rgba(148, 163, 184, 0.4); }
+
+/* Channel tags (Push / Email / SMS) */
+.ntf-channel-tags {
+  display: inline-flex;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+}
+
+.ntf-channel {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.14rem 0.45rem;
+  border-radius: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ntf-channel-push { background: rgba(58, 134, 255, 0.16); color: #7cb2ff; }
+.ntf-channel-email { background: rgba(157, 78, 221, 0.16); color: #c79bef; }
+.ntf-channel-sms { background: rgba(46, 196, 182, 0.16); color: #5fe0d3; }
+.ntf-channel-off { background: rgba(148, 163, 184, 0.12); color: #64748b; text-decoration: line-through; }
+
+/* Orange primary button (Ticketbox CTA style) */
+.ntf-btn-primary {
+  background: linear-gradient(135deg, var(--ntf-orange), var(--ntf-orange-strong));
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(255, 94, 58, 0.35);
+}
+
+.ntf-btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(255, 94, 58, 0.45);
+}
+
+/* Ticket stub preview card */
+.ntf-ticket {
+  background: linear-gradient(180deg, #1a1423 0%, #231a30 100%);
+  border: 1px solid rgba(255, 122, 24, 0.35);
+  border-radius: 14px;
+  position: relative;
+  overflow: hidden;
+}
+
+.ntf-ticket::before,
+.ntf-ticket::after {
+  content: '';
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #0f172a;
+  top: 84px;
+}
+
+.ntf-ticket::before {
+  left: -10px;
+}
+
+.ntf-ticket::after {
+  right: -10px;
+}
+
+.ntf-ticket-stub {
+  border-bottom: 2px dashed rgba(255, 122, 24, 0.5);
+  padding: 1rem 1.2rem 0.9rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.ntf-ticket-stub strong {
+  display: block;
+  font-size: 1rem;
+  color: #fff;
+}
+
+.ntf-ticket-stub small {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+}
+
+.ntf-ticket-body {
+  padding: 0.9rem 1.2rem 1.1rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow-y: auto;
+  line-height: 1.5;
+}
+
+/* Compose modal (wider than default) */
+.ntf-modal-wide {
+  max-width: 720px;
+  max-height: 88vh;
+  overflow-y: auto;
+}
+
+.ntf-modal-wide h3 {
+  margin-top: 0;
+}
+
+.ntf-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.ntf-grid-2 .form-group {
+  margin-bottom: 0;
+}
+
+@media (max-width: 760px) {
+  .ntf-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* JSON / multiline editors */
+textarea.form-input {
+  min-height: 110px;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.ntf-form-hint {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.72rem;
+  color: var(--text-dim);
+}
+
+.ntf-inline-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+/* Preference rows */
+.ntf-pref-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.1rem;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.5);
+  margin-bottom: 0.85rem;
+}
+
+.ntf-pref-info {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.ntf-pref-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1rem;
+  background: linear-gradient(135deg, rgba(255, 122, 24, 0.25), rgba(230, 57, 70, 0.2));
+}
+
+.ntf-pref-name {
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.ntf-pref-desc {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.ntf-pref-switches {
+  display: flex;
+  gap: 1.25rem;
+  align-items: center;
+}
+
+.ntf-pref-switch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+/* Token chip */
+.ntf-token {
+  font-family: 'SFMono-Regular', Consolas, Menlo, monospace;
+  font-size: 0.72rem;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 0.4rem 0.6rem;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.ntf-device-icon {
+  font-size: 1.25rem;
+}
+
+/* Version rows in template detail */
+.ntf-version-row {
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  margin-bottom: 0.7rem;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.ntf-version-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+
+.ntf-version-head strong {
+  font-size: 0.85rem;
+}
+
+.ntf-version-meta {
+  font-size: 0.72rem;
+  color: var(--text-dim);
+}
+
+.ntf-version-content {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  display: grid;
+  gap: 0.25rem;
+}
+
+.ntf-version-content div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Small helper: muted inline text */
+.ntf-muted {
+  color: var(--text-dim);
+  font-size: 0.78rem;
+}

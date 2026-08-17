@@ -1,35 +1,69 @@
-import React, { Suspense, lazy, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { ErrorBoundary } from './shared/ErrorBoundary';
 import { AuthProvider, useAuth } from './shared/auth';
 import { injectGlobalStyles } from './theme/styles';
+import './tailwind.css';
 import './assets/css/App.css';
 import './assets/css/MiniCalendar.css';
 import './styles.css';
 import './shared/tokens.css';
+import './components/ticketbox/ticketbox.css';
+import './home/home.css';
 
 import { AdminLayout } from './layouts/admin';
 import { AuthPage } from './auth/AuthPage';
+import Header, { type HeaderNavItem } from './components/layout/Header';
+import Footer from './components/layout/Footer';
+import { HomePage } from './home/HomePage';
 
 const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 
 type AppRouteName = 'home' | 'map' | 'admin' | 'auth';
 
-const topbarLinks: { label: string; route: AppRouteName; icon: string }[] = [
-  { label: 'Home', route: 'home', icon: '🏠' },
-  { label: 'Map', route: 'map', icon: '🗺️' },
-  { label: 'Admin', route: 'admin', icon: '🛡️' },
-  { label: 'Auth', route: 'auth', icon: '🔐' },
+/**
+ * Site navigation. Rendered exactly once, by the single root <Header />.
+ * Child pages never render their own site header/nav — only the admin console
+ * keeps its own shell chrome (sidebar + admin navbar), which replaces the
+ * public header on the admin route.
+ */
+const navItems: HeaderNavItem[] = [
+  { label: 'Trang chủ', route: 'home', icon: '🏠' },
+  { label: 'Sơ đồ ghế', route: 'map', icon: '🗺️' },
+  { label: 'Quản trị', route: 'admin', icon: '🛡️' },
 ];
 
 function App() {
-  const [route, setRoute] = useState<AppRouteName>('auth');
-  const { isAuthenticated, isLoading, login, logout } = useAuth();
+  const [route, setRoute] = useState<AppRouteName>('home');
+  const [searchQuery, setSearchQuery] = useState('');
+  const { isAuthenticated, login } = useAuth();
 
-  const content = useMemo(() => {
+  const navigate = (next: AppRouteName | string) => {
+    if (next === 'home' || next === 'map' || next === 'admin' || next === 'auth') {
+      setRoute(next);
+    } else {
+      setRoute('home');
+    }
+  };
+
+  const handleSearch = (value: string) => {
+    setSearchQuery(value);
+    setRoute('home');
+  };
+
+  const handleCreateEvent = () => {
+    if (isAuthenticated) {
+      window.alert('Tính năng tạo sự kiện đang được xây dựng. Vui lòng quay lại sau!');
+      return;
+    }
+    login();
+  };
+
+  const renderContent = () => {
     if (route === 'admin') {
+      // Admin console: own chrome (sidebar + admin navbar), no public header.
       return (
-        <ProtectedRoute onLoginRoute={() => setRoute('auth')}>
+        <ProtectedRoute onLoginRoute={() => navigate('auth')}>
           <AdminLayout />
         </ProtectedRoute>
       );
@@ -37,7 +71,7 @@ function App() {
 
     if (route === 'map') {
       return (
-        <ProtectedRoute onLoginRoute={() => setRoute('auth')}>
+        <ProtectedRoute onLoginRoute={() => navigate('auth')}>
           <Suspense fallback={<main className="page">Dang tai so do...</main>}>
             <SeatingMapPage />
           </Suspense>
@@ -49,50 +83,29 @@ function App() {
       return <AuthPage />;
     }
 
-    return (
-      <main className="page">
-        <h1>Ticketing operations</h1>
-        <p>Production frontend for authenticated ticketing workflows.</p>
-        {!isAuthenticated && !isLoading && (
-          <button type="button" onClick={() => setRoute('auth')}>
-            Mo man dang nhap
-          </button>
-        )}
-      </main>
-    );
-  }, [route, isAuthenticated, isLoading]);
+    return <HomePage searchQuery={searchQuery} onCreateEvent={handleCreateEvent} />;
+  };
 
   return (
     <>
-      <header className="topbar">
-        {topbarLinks.map((link) => (
-          <button
-            key={link.route}
-            type="button"
-            className={route === link.route ? 'topbar-active' : undefined}
-            onClick={() => setRoute(link.route)}
-          >
-            {link.icon} {link.label}
-          </button>
-        ))}
-        {isLoading ? (
-          <span>Checking session...</span>
-        ) : isAuthenticated ? (
-          <button
-            type="button"
-            onClick={() => {
-              void logout();
-            }}
-          >
-            Logout
-          </button>
-        ) : (
-          <button type="button" onClick={login}>
-            Login
-          </button>
-        )}
-      </header>
-      {content}
+      {route === 'admin' ? (
+        renderContent()
+      ) : (
+        <>
+          <Header
+            navItems={navItems}
+            activeRoute={route}
+            onNavigate={navigate}
+            searchValue={searchQuery}
+            onSearchChange={handleSearch}
+            onSearch={handleSearch}
+            onCreateEvent={handleCreateEvent}
+            onLogin={() => navigate('auth')}
+          />
+          {renderContent()}
+          <Footer />
+        </>
+      )}
     </>
   );
 }

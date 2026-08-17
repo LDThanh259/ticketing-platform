@@ -4,6 +4,10 @@ import { RolesPage } from './admin/roles/RolesPage';
 import { PermissionsPage } from './admin/permissions/PermissionsPage';
 import { OrgMembersPage } from './admin/orgs/OrgMembersPage';
 import { AuditLogsPage } from './admin/audit/AuditLogsPage';
+import { NotificationsPage } from './admin/notification/NotificationsPage';
+import { TemplatesPage } from './admin/notification/TemplatesPage';
+import { PreferencesPage } from './admin/notification/PreferencesPage';
+import { DeviceTokensPage } from './admin/notification/DeviceTokensPage';
 import DashboardDefault from './views/admin/default';
 import DataTables from './views/admin/dataTables';
 import NFTMarketplace from './views/admin/marketplace';
@@ -52,6 +56,30 @@ export const adminRoutes: AppRoute[] = [
     component: AuditLogsPage,
     permissionKey: 'identity.audit.read.global',
     secondary: true,
+  },
+  {
+    name: 'Notifications',
+    path: 'notifications',
+    icon: '🔔',
+    component: NotificationsPage,
+  },
+  {
+    name: 'Notification Templates',
+    path: 'notification-templates',
+    icon: '🎫',
+    component: TemplatesPage,
+  },
+  {
+    name: 'Notification Preferences',
+    path: 'notification-preferences',
+    icon: '⚙️',
+    component: PreferencesPage,
+  },
+  {
+    name: 'Device Tokens',
+    path: 'device-tokens',
+    icon: '📲',
+    component: DeviceTokensPage,
   },
   {
     name: 'Data Tables',
