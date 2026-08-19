@@ -1,12 +1,16 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import {
+  CalendarCheck,
   ChevronDown,
+  Gem,
+  LogOut,
   Menu,
   Plus,
   Search,
   Ticket,
   User,
+  UserCircle,
   X,
 } from 'lucide-react'
 import { navItems } from '../../data/mockData'
@@ -27,6 +31,9 @@ interface HeaderProps {
   onSearch?: (value: string) => void
   onCreateEvent?: () => void
   onLogin?: () => void
+  onLogout?: () => void
+  isAuthenticated?: boolean
+  currentUserName?: string
 }
 
 /**
@@ -42,11 +49,16 @@ export default function Header({
   onSearch,
   onCreateEvent,
   onLogin,
+  onLogout,
+  isAuthenticated = false,
+  currentUserName,
 }: HeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
   const [localSearch, setLocalSearch] = useState('')
   const isControlled = searchValue !== undefined
   const query = isControlled ? (searchValue ?? '') : localSearch
+  const accountLabel = currentUserName?.trim() || 'Tài khoản'
 
   const setQuery = (value: string) => {
     if (!isControlled) setLocalSearch(value)
@@ -56,6 +68,16 @@ export default function Header({
   const submitSearch = (e: FormEvent) => {
     e.preventDefault()
     onSearch?.(query)
+  }
+
+  const goToAccount = () => {
+    setAccountOpen(false)
+    onNavigate?.('admin')
+  }
+
+  const logout = () => {
+    setAccountOpen(false)
+    onLogout?.()
   }
 
   const appNav = (
@@ -153,11 +175,17 @@ export default function Header({
             </a>
 
             <button
-              onClick={() => onLogin?.()}
+              onClick={() => {
+                if (isAuthenticated) {
+                  goToAccount()
+                  return
+                }
+                onLogin?.()
+              }}
               className="hidden h-9 items-center gap-1 rounded-full px-3 text-sm font-semibold text-white/90 transition hover:bg-white/10 sm:flex"
             >
               <User className="h-4 w-4" />
-              Đăng nhập | Đăng ký
+              {isAuthenticated ? accountLabel : 'Đăng nhập | Đăng ký'}
             </button>
 
             <button
@@ -167,9 +195,71 @@ export default function Header({
               🇻🇳
             </button>
 
-            <span className="hidden h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-500 text-white sm:grid">
-              <User className="h-4 w-4" />
-            </span>
+            <div className="relative hidden sm:block">
+              <button
+                type="button"
+                aria-label="Tài khoản"
+                aria-expanded={accountOpen}
+                onClick={() => {
+                  if (!isAuthenticated) {
+                    onLogin?.()
+                    return
+                  }
+                  setAccountOpen((value) => !value)
+                }}
+                className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-500 text-white transition hover:brightness-110"
+              >
+                <User className="h-4 w-4" />
+              </button>
+
+              {accountOpen && isAuthenticated && (
+                <div className="absolute right-0 top-12 z-[70] w-56 overflow-hidden rounded-lg bg-white py-2 text-slate-700 shadow-2xl ring-1 ring-black/10">
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition hover:bg-slate-50"
+                    onClick={() => {
+                      setAccountOpen(false)
+                      onNavigate?.('home')
+                    }}
+                  >
+                    <Ticket className="h-5 w-5 text-slate-600" />
+                    Vé của tôi
+                  </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition hover:bg-slate-50"
+                    onClick={goToAccount}
+                  >
+                    <Gem className="h-5 w-5 text-slate-600" />
+                    Thẻ thành viên
+                  </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition hover:bg-slate-50"
+                    onClick={goToAccount}
+                  >
+                    <CalendarCheck className="h-5 w-5 text-slate-600" />
+                    Sự kiện của tôi
+                  </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition hover:bg-slate-50"
+                    onClick={goToAccount}
+                  >
+                    <UserCircle className="h-5 w-5 text-slate-600" />
+                    Tài khoản của tôi
+                  </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition hover:bg-slate-50"
+                    onClick={logout}
+                  >
+                    <LogOut className="h-5 w-5 text-slate-600" />
+                    Đăng xuất
+                  </button>
+                </div>
+              )}
+            </div>
 
             <button
               aria-label="Menu"
@@ -254,14 +344,30 @@ export default function Header({
               </a>
               <button
                 onClick={() => {
-                  onLogin?.()
+                  if (isAuthenticated) {
+                    goToAccount()
+                  } else {
+                    onLogin?.()
+                  }
                   setMenuOpen(false)
                 }}
                 className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-4 py-2 text-sm font-semibold text-white"
               >
                 <User className="h-4 w-4" />
-                Đăng nhập | Đăng ký
+                {isAuthenticated ? accountLabel : 'Đăng nhập | Đăng ký'}
               </button>
+              {isAuthenticated && (
+                <button
+                  onClick={() => {
+                    logout()
+                    setMenuOpen(false)
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-4 py-2 text-sm font-semibold text-white"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Đăng xuất
+                </button>
+              )}
             </div>
           </div>
         </div>

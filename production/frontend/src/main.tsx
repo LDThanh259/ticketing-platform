@@ -13,6 +13,7 @@ import './home/home.css';
 
 import { AdminLayout } from './layouts/admin';
 import { AuthPage } from './auth/AuthPage';
+import type { AuthRedirectContext } from './auth/types';
 import Header, { type HeaderNavItem } from './components/layout/Header';
 import Footer from './components/layout/Footer';
 import { HomePage } from './home/HomePage';
@@ -36,7 +37,7 @@ const navItems: HeaderNavItem[] = [
 function App() {
   const [route, setRoute] = useState<AppRouteName>('home');
   const [searchQuery, setSearchQuery] = useState('');
-  const { isAuthenticated, login } = useAuth();
+  const { isAuthenticated, login, logout, session } = useAuth();
 
   const navigate = (next: AppRouteName | string) => {
     if (next === 'home' || next === 'map' || next === 'admin' || next === 'auth') {
@@ -59,11 +60,15 @@ function App() {
     login();
   };
 
+  const handleLogout = () => {
+    void logout().then(() => navigate('home'));
+  };
+
   const renderContent = () => {
     if (route === 'admin') {
       // Admin console: own chrome (sidebar + admin navbar), no public header.
       return (
-        <ProtectedRoute onLoginRoute={() => navigate('auth')}>
+        <ProtectedRoute area="admin" onContinue={() => navigate('admin')}>
           <AdminLayout />
         </ProtectedRoute>
       );
@@ -71,8 +76,8 @@ function App() {
 
     if (route === 'map') {
       return (
-        <ProtectedRoute onLoginRoute={() => navigate('auth')}>
-          <Suspense fallback={<main className="page">Dang tai so do...</main>}>
+        <ProtectedRoute area="map" onContinue={() => navigate('map')}>
+          <Suspense fallback={<main className="page">Đang tải sơ đồ...</main>}>
             <SeatingMapPage />
           </Suspense>
         </ProtectedRoute>
@@ -80,7 +85,7 @@ function App() {
     }
 
     if (route === 'auth') {
-      return <AuthPage />;
+      return <AuthPage onContinue={() => navigate('admin')} />;
     }
 
     return <HomePage searchQuery={searchQuery} onCreateEvent={handleCreateEvent} />;
@@ -101,6 +106,9 @@ function App() {
             onSearch={handleSearch}
             onCreateEvent={handleCreateEvent}
             onLogin={() => navigate('auth')}
+            onLogout={handleLogout}
+            isAuthenticated={isAuthenticated}
+            currentUserName={session?.userName ?? session?.subject}
           />
           {renderContent()}
           <Footer />
@@ -112,27 +120,21 @@ function App() {
 
 function ProtectedRoute({
   children,
-  onLoginRoute,
+  area,
+  onContinue,
 }: {
   children: React.ReactNode;
-  onLoginRoute: () => void;
+  area: AuthRedirectContext;
+  onContinue: () => void;
 }) {
   const { isAuthenticated, isLoading } = useAuth();
 
   if (isLoading) {
-    return <main className="page">Checking session...</main>;
+    return <main className="page">Đang kiểm tra phiên...</main>;
   }
 
   if (!isAuthenticated) {
-    return (
-      <main className="page" role="alert">
-        <h1>Can dang nhap</h1>
-        <p>Protected routes require an authenticated BFF session cookie.</p>
-        <button type="button" onClick={onLoginRoute}>
-          Mo man dang nhap
-        </button>
-      </main>
-    );
+    return <AuthPage redirectContext={area} onContinue={onContinue} />;
   }
 
   return <>{children}</>;
