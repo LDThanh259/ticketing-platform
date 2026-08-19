@@ -4,7 +4,11 @@
 
 body {
   margin: 0;
-  font-family: Inter, Segoe UI, Arial, sans-serif;
+  font-family:
+    Inter,
+    Segoe UI,
+    Arial,
+    sans-serif;
   color: #0f172a;
   background: #f8fafc;
 }
@@ -68,4 +72,11 @@ select {
 .seat-list button[aria-selected='true'] {
   border-color: #16a34a;
   background: #dcfce7;
+}
+
+.topbar-active {
+  border-color: #0f766e !important;
+  background: #f0fdfa !important;
+  color: #0f766e !important;
+  font-weight: 700;
 }

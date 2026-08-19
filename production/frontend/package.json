@@ -6,7 +6,13 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint \"src/**/*.{ts,tsx}\" --max-warnings 0",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css,md,json}\"",
+    "check-format": "prettier --check \"src/**/*.{ts,tsx,css,md,json}\"",
+    "generate:api": "openapi-typescript ../../docs/api/openapi.yaml -o src/shared/api.generated.ts",
+    "check:api": "npm run generate:api && git diff --exit-code -- src/shared/api.generated.ts"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^4.3.3",
@@ -19,6 +25,13 @@
   "devDependencies": {
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
-    "typescript": "^5.6.3"
+    "typescript": "^5.6.3",
+    "eslint": "^8.57.0",
+    "@typescript-eslint/parser": "^6.10.0",
+    "@typescript-eslint/eslint-plugin": "^6.10.0",
+    "eslint-plugin-react": "^7.33.2",
+    "prettier": "^3.3.3",
+    "eslint-config-prettier": "^9.0.0",
+    "openapi-typescript": "^7.4.4"
   }
 }

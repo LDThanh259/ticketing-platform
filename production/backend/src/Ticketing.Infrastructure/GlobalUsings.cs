@@ -1,0 +1,10 @@
+global using Microsoft.Extensions.Configuration;
+global using Microsoft.Extensions.DependencyInjection;
+global using Microsoft.Extensions.Logging;
+global using Ticketing.Core.Abstractions;
+global using Ticketing.Core.Exceptions;
+global using Ticketing.Core.Extensions;
+global using Ticketing.Core.Models.Paging;
+global using Ticketing.Core.Models.Responses;
+global using Ticketing.Core.Resources;
+global using Ticketing.Core.Utilities;

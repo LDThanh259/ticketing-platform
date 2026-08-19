@@ -1,0 +1,75 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="e8f7b2fa-d4e5-42e9-afc5-77daba8bb26f" name="ADMIN@LAPTOP-M9LQ60VB 2026-08-14 21:45:28" runUser="LAPTOP-M9LQ60VB\ADMIN" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-08-14T21:45:28.6300909+07:00" queuing="2026-08-14T21:45:28.6300916+07:00" start="2026-08-14T21:45:22.9836743+07:00" finish="2026-08-14T21:45:28.6372486+07:00" />
+  <TestSettings name="default" id="bdeeaa49-e4f5-46ce-8c49-3cbc0a89c645">
+    <Deployment runDeploymentRoot="ADMIN_LAPTOP-M9LQ60VB_2026-08-14_21_45_28" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="eae92b50-6b3b-4540-b5f8-3b29cfc44cd2" testId="a6114206-3350-63a6-29ff-6942ccd50e62" testName="Ticketing.Api.Tests.JwtOptionsTests.Validate_AllowsConfiguredAuthorityAndAudience" computerName="LAPTOP-M9LQ60VB" duration="00:00:00.0029026" startTime="2026-08-14T21:45:28.1817532+07:00" endTime="2026-08-14T21:45:28.1817672+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="eae92b50-6b3b-4540-b5f8-3b29cfc44cd2" />
+    <UnitTestResult executionId="88c2fff2-0d0b-4182-a229-240eceb8216d" testId="4a500f58-66e6-aa7d-3a7d-5a73a499dd05" testName="Ticketing.Api.Tests.JwtOptionsTests.Validate_RejectsMissingRequiredJwtSettings(authority: &quot;http://localhost:8080/realms/ticket-dev&quot;, audience: &quot;&quot;)" computerName="LAPTOP-M9LQ60VB" duration="00:00:00.0002693" startTime="2026-08-14T21:45:28.4738814+07:00" endTime="2026-08-14T21:45:28.4738815+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="88c2fff2-0d0b-4182-a229-240eceb8216d" />
+    <UnitTestResult executionId="16c247d4-7ad0-4899-a85d-af4b470d1881" testId="435742b4-9ff6-a1c7-507e-bdcb79ef5c96" testName="SessionServiceTests.ExchangeCodeForSession_ParsesTokenResponse" computerName="LAPTOP-M9LQ60VB" duration="00:00:00.3618775" startTime="2026-08-14T21:45:28.5602611+07:00" endTime="2026-08-14T21:45:28.5602619+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="16c247d4-7ad0-4899-a85d-af4b470d1881">
+      <Output>
+        <ErrorInfo>
+          <Message>System.InvalidOperationException : An invalid request URI was provided. Either the request URI must be an absolute URI or BaseAddress must be set.</Message>
+          <StackTrace>   at System.Net.Http.HttpClient.PrepareRequestMessage(HttpRequestMessage request)&#xD;
+   at System.Net.Http.HttpClient.SendAsync(HttpRequestMessage request, HttpCompletionOption completionOption, CancellationToken cancellationToken)&#xD;
+   at Ticketing.Api.Services.SessionService.ExchangeCodeForSessionAsync(String code, String redirectUri, CancellationToken cancellationToken) in F:\Learn\ticketing-platform.worktrees\greeting-response-handler\production\backend\Services\SessionService.cs:line 42&#xD;
+   at SessionServiceTests.ExchangeCodeForSession_ParsesTokenResponse() in F:\Learn\ticketing-platform.worktrees\greeting-response-handler\production\tests\SessionServiceTests.cs:line 40&#xD;
+--- End of stack trace from previous location ---</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="efd38c0c-2623-4b43-a715-7a9b33e22bd4" testId="d8be0c70-ecd2-876b-fb59-c35a497b2852" testName="Ticketing.Api.Tests.JwtOptionsTests.Validate_RejectsMissingRequiredJwtSettings(authority: &quot;&quot;, audience: &quot;ticketing-api&quot;)" computerName="LAPTOP-M9LQ60VB" duration="00:00:00.2978410" startTime="2026-08-14T21:45:28.4733031+07:00" endTime="2026-08-14T21:45:28.4733036+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="efd38c0c-2623-4b43-a715-7a9b33e22bd4" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Ticketing.Api.Tests.JwtOptionsTests.Validate_RejectsMissingRequiredJwtSettings(authority: &quot;&quot;, audience: &quot;ticketing-api&quot;)" storage="f:\learn\ticketing-platform.worktrees\greeting-response-handler\production\tests\bin\debug\net9.0\ticketing.api.tests.dll" id="d8be0c70-ecd2-876b-fb59-c35a497b2852">
+      <Execution id="efd38c0c-2623-4b43-a715-7a9b33e22bd4" />
+      <TestMethod codeBase="F:\Learn\ticketing-platform.worktrees\greeting-response-handler\production\tests\bin\Debug\net9.0\Ticketing.Api.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Ticketing.Api.Tests.JwtOptionsTests" name="Validate_RejectsMissingRequiredJwtSettings" />
+    </UnitTest>
+    <UnitTest name="Ticketing.Api.Tests.JwtOptionsTests.Validate_RejectsMissingRequiredJwtSettings(authority: &quot;http://localhost:8080/realms/ticket-dev&quot;, audience: &quot;&quot;)" storage="f:\learn\ticketing-platform.worktrees\greeting-response-handler\production\tests\bin\debug\net9.0\ticketing.api.tests.dll" id="4a500f58-66e6-aa7d-3a7d-5a73a499dd05">
+      <Execution id="88c2fff2-0d0b-4182-a229-240eceb8216d" />
+      <TestMethod codeBase="F:\Learn\ticketing-platform.worktrees\greeting-response-handler\production\tests\bin\Debug\net9.0\Ticketing.Api.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Ticketing.Api.Tests.JwtOptionsTests" name="Validate_RejectsMissingRequiredJwtSettings" />
+    </UnitTest>
+    <UnitTest name="SessionServiceTests.ExchangeCodeForSession_ParsesTokenResponse" storage="f:\learn\ticketing-platform.worktrees\greeting-response-handler\production\tests\bin\debug\net9.0\ticketing.api.tests.dll" id="435742b4-9ff6-a1c7-507e-bdcb79ef5c96">
+      <Execution id="16c247d4-7ad0-4899-a85d-af4b470d1881" />
+      <TestMethod codeBase="F:\Learn\ticketing-platform.worktrees\greeting-response-handler\production\tests\bin\Debug\net9.0\Ticketing.Api.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="SessionServiceTests" name="ExchangeCodeForSession_ParsesTokenResponse" />
+    </UnitTest>
+    <UnitTest name="Ticketing.Api.Tests.JwtOptionsTests.Validate_AllowsConfiguredAuthorityAndAudience" storage="f:\learn\ticketing-platform.worktrees\greeting-response-handler\production\tests\bin\debug\net9.0\ticketing.api.tests.dll" id="a6114206-3350-63a6-29ff-6942ccd50e62">
+      <Execution id="eae92b50-6b3b-4540-b5f8-3b29cfc44cd2" />
+      <TestMethod codeBase="F:\Learn\ticketing-platform.worktrees\greeting-response-handler\production\tests\bin\Debug\net9.0\Ticketing.Api.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Ticketing.Api.Tests.JwtOptionsTests" name="Validate_AllowsConfiguredAuthorityAndAudience" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="a6114206-3350-63a6-29ff-6942ccd50e62" executionId="eae92b50-6b3b-4540-b5f8-3b29cfc44cd2" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="4a500f58-66e6-aa7d-3a7d-5a73a499dd05" executionId="88c2fff2-0d0b-4182-a229-240eceb8216d" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="435742b4-9ff6-a1c7-507e-bdcb79ef5c96" executionId="16c247d4-7ad0-4899-a85d-af4b470d1881" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="d8be0c70-ecd2-876b-fb59-c35a497b2852" executionId="efd38c0c-2623-4b43-a715-7a9b33e22bd4" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Failed">
+    <Counters total="4" executed="4" passed="3" failed="1" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 9.0.2)&#xD;
+[xUnit.net 00:00:01.48]   Discovering: Ticketing.Api.Tests&#xD;
+[xUnit.net 00:00:01.53]   Discovered:  Ticketing.Api.Tests&#xD;
+[xUnit.net 00:00:01.53]   Starting:    Ticketing.Api.Tests&#xD;
+[xUnit.net 00:00:01.95]       System.InvalidOperationException : An invalid request URI was provided. Either the request URI must be an absolute URI or BaseAddress must be set.&#xD;
+[xUnit.net 00:00:01.95]       Stack Trace:&#xD;
+[xUnit.net 00:00:01.95]            at System.Net.Http.HttpClient.PrepareRequestMessage(HttpRequestMessage request)&#xD;
+[xUnit.net 00:00:01.95]            at System.Net.Http.HttpClient.SendAsync(HttpRequestMessage request, HttpCompletionOption completionOption, CancellationToken cancellationToken)&#xD;
+[xUnit.net 00:00:01.95]         F:\Learn\ticketing-platform.worktrees\greeting-response-handler\production\backend\Services\SessionService.cs(42,0): at Ticketing.Api.Services.SessionService.ExchangeCodeForSessionAsync(String code, String redirectUri, CancellationToken cancellationToken)&#xD;
+[xUnit.net 00:00:01.95]         F:\Learn\ticketing-platform.worktrees\greeting-response-handler\production\tests\SessionServiceTests.cs(40,0): at SessionServiceTests.ExchangeCodeForSession_ParsesTokenResponse()&#xD;
+[xUnit.net 00:00:01.95]         --- End of stack trace from previous location ---&#xD;
+[xUnit.net 00:00:01.95]   Finished:    Ticketing.Api.Tests&#xD;
+</StdOut>
+    </Output>
+    <RunInfos>
+      <RunInfo computerName="LAPTOP-M9LQ60VB" outcome="Error" timestamp="2026-08-14T21:45:28.5582388+07:00">
+        <Text>[xUnit.net 00:00:01.95]     SessionServiceTests.ExchangeCodeForSession_ParsesTokenResponse [FAIL]</Text>
+      </RunInfo>
+    </RunInfos>
+  </ResultSummary>
+</TestRun>

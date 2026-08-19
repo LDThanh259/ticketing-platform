@@ -1,0 +1,30 @@
+/* MiniCalendar — ported from Horizon UI template (react-calendar theme) */
+
+.ui-calendar-weekdays span {
+  color: var(--text-dim);
+}
+
+.ui-calendar-day {
+  color: var(--text-main);
+}
+
+.ui-calendar-today {
+  background: rgba(99, 102, 241, 0.2);
+  color: #fff;
+  font-weight: 700;
+  border: 1px solid var(--border-glow);
+}
+
+.ui-calendar-day--active {
+  background: #4318ff;
+  color: #fff;
+}
+
+.ui-calendar-day--range {
+  background: rgba(99, 102, 241, 0.25);
+  color: #7551ff;
+}
+
+.ui-calendar-day--neighboring {
+  color: #b0bbd5;
+}
