@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="metadata">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" />
+              </xsd:sequence>
+              <xsd:attribute name="name" use="required" type="xsd:string" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="assembly">
+            <xsd:complexType>
+              <xsd:attribute name="alias" type="xsd:string" />
+              <xsd:attribute name="name" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" use="required" type="xsd:string" msdata:Ordinal="0" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <!-- 1000 - 1999: System & Common Errors -->
+  <data name="ERR_1001" xml:space="preserve">
+    <value>One or more validation errors occurred.</value>
+  </data>
+  <data name="ERR_1002" xml:space="preserve">
+    <value>Authentication is required to access this resource.</value>
+  </data>
+  <data name="ERR_1003" xml:space="preserve">
+    <value>You do not have permission to access this resource.</value>
+  </data>
+  <data name="ERR_1004" xml:space="preserve">
+    <value>The requested resource was not found.</value>
+  </data>
+  <data name="ERR_1009" xml:space="preserve">
+    <value>A resource conflict occurred.</value>
+  </data>
+  <data name="ERR_1429" xml:space="preserve">
+    <value>Too many requests. Please try again later.</value>
+  </data>
+  <data name="ERR_1500" xml:space="preserve">
+    <value>An internal server error occurred.</value>
+  </data>
+  <data name="ERR_1502" xml:space="preserve">
+    <value>Bad gateway or upstream connection failure.</value>
+  </data>
+
+  <!-- 2000 - 2999: Identity Module -->
+  <data name="ERR_2001" xml:space="preserve">
+    <value>The provided authentication token is invalid.</value>
+  </data>
+  <data name="ERR_2002" xml:space="preserve">
+    <value>The authentication session has expired.</value>
+  </data>
+  <data name="ERR_2003" xml:space="preserve">
+    <value>The specified user account was not found.</value>
+  </data>
+  <data name="ERR_2004" xml:space="preserve">
+    <value>User session is no longer active.</value>
+  </data>
+  <data name="ERR_2005" xml:space="preserve">
+    <value>Invalid or missing CSRF token.</value>
+  </data>
+  <data name="ERR_2006" xml:space="preserve">
+    <value>This account is temporarily locked. Try again later.</value>
+  </data>
+  <data name="ERR_2007" xml:space="preserve">
+    <value>This account has been blocked and cannot sign in.</value>
+  </data>
+
+  <!-- 5000 - 5999: Booking Module -->
+  <data name="ERR_5001" xml:space="preserve">
+    <value>Requested tickets are sold out.</value>
+  </data>
+  <data name="ERR_5002" xml:space="preserve">
+    <value>Inventory hold reservation has expired.</value>
+  </data>
+  <data name="ERR_8001" xml:space="preserve">
+    <value>Email sending failed.</value>
+  </data>
+  <data name="ERR_8002" xml:space="preserve">
+    <value>Notification template not found.</value>
+  </data>
+  <data name="ERR_8003" xml:space="preserve">
+    <value>Notification not found.</value>
+  </data>
+  <data name="ERR_8004" xml:space="preserve">
+    <value>Scheduled time must be in the future.</value>
+  </data>
+</root>

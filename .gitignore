@@ -34,3 +34,7 @@ desktop.ini
 
 # Temporary logs
 *.log
+
+# Test artifacts
+TestResults/
+*.trx

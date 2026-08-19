@@ -31,6 +31,7 @@ Hai tài liệu `project_plan.md` và `preview_booking_plan.md` **không phải 
 |---|---|
 | [`architecture/rendering-strategy.md`](architecture/rendering-strategy.md) | SPA-first, SSR giới hạn cho authentication |
 | [`architecture/frontend-architecture.md`](architecture/frontend-architecture.md) | Module, state, routing, realtime, performance và testing của SPA |
+| [`architecture/backend-modular-monolith.md`](architecture/backend-modular-monolith.md) | Backend modular monolith theo DDD/Clean Architecture và lộ trình tách microservice |
 | [`architecture/technology-stack.md`](architecture/technology-stack.md) | PostgreSQL, ASP.NET Core/.NET 9, React/TypeScript, Keycloak/JWT và VNPAY |
 | [`architecture/booking-consistency.md`](architecture/booking-consistency.md) | Transaction, idempotency, expiry, outbox và chống overbooking |
 | [`data/data-model.md`](data/data-model.md) | Logical schema, constraints, indexing, PII và migration |

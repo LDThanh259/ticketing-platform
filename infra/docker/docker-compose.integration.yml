@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ticketing
+      POSTGRES_USER: ticketing
+      POSTGRES_PASSWORD: ticketing
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ticketing -d ticketing"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    volumes:
+      - integration-pgdata:/var/lib/postgresql/data
+
+  backend:
+    build:
+      context: ../..
+      dockerfile: production/backend/Dockerfile
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=ticketing;Username=ticketing;Password=ticketing
+      Migrations__ApplyOnStartup: "true"
+      Cors__AllowedOrigins__0: http://localhost:8081
+      Outbox__Enabled: "false"
+      Jwt__Authority: http://keycloak:8080/realms/ticket-dev
+      Jwt__Audience: ticketing-api
+      Jwt__RequireHttpsMetadata: "false"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ../..
+      dockerfile: production/frontend/Dockerfile
+    ports:
+      - "8081:80"
+    depends_on:
+      - backend
+
+volumes:
+  integration-pgdata:
+

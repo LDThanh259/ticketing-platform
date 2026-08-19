@@ -18,13 +18,43 @@ paths:
     get:
       tags: [Session]
       operationId: getSession
+      security: []
       responses:
         '200':
-          description: Current authenticated session
+          description: Current authenticated or guest session
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Session' }
+  /session/refresh:
+    post:
+      tags: [Session]
+      operationId: refreshSession
+      security: []
+      parameters: [{ $ref: '#/components/parameters/CsrfToken' }]
+      responses:
+        '200':
+          description: Session refreshed or guest expiry rotated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [refreshed]
+                properties:
+                  refreshed: { type: boolean }
+                  authStrength: { type: string }
+                  expiresAt: { type: string, format: date-time }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /outbox/backlog:
+    get:
+      tags: [Session]
+      operationId: getOutboxBacklog
+      security: []
+      responses:
+        '200':
+          description: Unpublished outbox backlog count
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OutboxBacklog' }
   /events:
     get:
       tags: [Catalog]
@@ -235,8 +265,8 @@ components:
     sessionCookie:
       type: apiKey
       in: cookie
-      name: __Host-ticket_session
-      description: Optional browser-to-BFF session; protected APIs still use JWT bearer tokens.
+      name: ticketing_session
+      description: Browser-to-BFF HttpOnly session cookie used by the SPA foundation.
   parameters:
     Limit:
       name: limit
@@ -256,7 +286,7 @@ components:
       required: true
       schema: { type: string, minLength: 16, maxLength: 128 }
     CsrfToken:
-      name: X-CSRF-Token
+      name: X-XSRF-TOKEN
       in: header
       required: true
       schema: { type: string, minLength: 16 }
@@ -294,13 +324,27 @@ components:
         currency: { type: string, pattern: '^[A-Z]{3}$' }
     Session:
       type: object
-      required: [userId, displayName, authStrength, memberships, csrfToken]
+      required: [authenticated, authStrength]
       properties:
-        userId: { type: string }
-        displayName: { type: string }
-        authStrength: { type: string, enum: [password, mfa, federated] }
-        csrfToken: { type: string }
-        memberships: { type: array, items: { type: object, additionalProperties: true } }
+        authenticated: { type: boolean }
+        authStrength: { type: string, enum: [guest, oidc, password, mfa, federated] }
+        subject: { type: [string, 'null'] }
+        userName: { type: [string, 'null'] }
+        roles:
+          type: array
+          items: { type: string }
+        expiresAt: { type: string, format: date-time }
+        guest:
+          type: object
+          required: [id, expiresAt]
+          properties:
+            id: { type: string }
+            expiresAt: { type: string, format: date-time }
+    OutboxBacklog:
+      type: object
+      required: [backlog]
+      properties:
+        backlog: { type: integer, format: int64 }
     EventSummary:
       type: object
       required: [eventId, name, slug, status]

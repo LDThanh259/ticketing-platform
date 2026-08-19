@@ -1,19 +1,83 @@
-# Production Frontend
+# Ticketing Platform Production Frontend (React 18 + Vite + TypeScript)
 
-React + TypeScript production scaffold for the ticketing platform.
+Giao diện người dùng sản phẩm (Production Frontend) cho hệ thống bán vé Ticketing Platform, được xây dựng dựa trên **Vite**, **React 18**, **TypeScript**, **Konva Canvas** (Seating map) và hệ thống thiết kế **Glassmorphism Dark Mode**.
 
-Included baseline:
+---
 
-- Strict TypeScript.
-- Lazy-loaded seating map route.
-- Protected-route shell with memory-only development token state.
-- Typed API client with `Idempotency-Key`.
-- Error boundary fallback.
-- Konva seat map with selectable 1k/10k/50k datasets.
-- Accessible seat-list fallback for keyboard users.
+## ✨ Tính Năng Nổi Bật (Included Features)
 
-Required production follow-up:
+- **Identity & Access Management Admin UI (`/admin/identity`)**:
+  - **Quản lý Users**: Xem danh sách, tìm kiếm, lọc theo trạng thái (`Active`, `Locked`, `Banned`, `Disabled`), Khóa tài khoản theo phút (`Lock`), Ban tài khoản, Vô hiệu hóa (`Disable`), Thu hồi toàn bộ phiên làm việc (`Revoke Sessions`), Chỉnh sửa thông tin profile kèm cơ chế chống xung đột dữ liệu **Optimistic Concurrency (`expectedRowVersion`)**.
+  - **Quản lý Roles**: Xem danh mục Roles (Global & Organization scope), tạo Role mới, chỉnh sửa thông tin Role (chống xung đột `expectedRowVersion`), gán/gỡ danh sách Permissions vào Role.
+  - **Quản lý Permission Catalog**: Xem danh mục Permissions toàn hệ thống, tạo Permission mới.
+  - **Quản lý Thành Viên Cấp Org (`Org-scoped Members`)**: Chọn Organization ID và User ID để gán/gỡ Roles và Permission Overrides (`ALLOW` / `DENY`) trong phạm vi Organization đó.
+  - **Nhật Ký Audit Logs (`Audit Logs Viewer`)**: Tra cứu lịch sử thao tác hệ thống dạng bảng phân trang (`PagedResult`), hỗ trợ lọc theo hành động (`action`) và loại đối tượng (`targetType`).
+- **Hạ Tầng Resilience & Auth**:
+  - `AuthProvider` & `useAuth`: Quản lý trạng thái đăng nhập, tự động kích hoạt **Silent Refresh** trước khi session cookie hết hạn 60s, kiểm tra quyền truy cập động `hasPermission(key)` & `hasRole(name)`.
+  - `PermissionGuard`: Component bao bọc bảo vệ render giao diện dựa trên Permission/Role của người dùng.
+  - `apiClient.v2.ts` (`apiFetch`): Tự động đính kèm `X-Correlation-ID`, `X-XSRF-TOKEN`, bóc tách dữ liệu chuẩn `ApiResponse<T>`, xử lý lỗi `401 Unauthorized`, `403 Forbidden`, `409 Conflict`, và thông báo tạm ngưng do giới hạn tần suất `429 Rate Limited (Retry-After)`.
+- **Sơ Đồ Ghế Ngồi Konva Canvas**:
+  - Tải động sơ đồ khán đài/hội trường với tập dữ liệu 1k, 10k và 50k ghế.
+  - Hỗ trợ fallback danh sách dạng văn bản truy cập được cho thao tác phím (Accessibility).
 
-- Replace the mock login with Keycloak Authorization Code + PKCE or BFF token handler.
-- Add real route library, server-state library and form validation once selected by ADR.
-- Capture committed FPS, memory, hit-test and bundle-size benchmark artifacts.
+---
+
+## 🛠 Cấu Hình Môi Trường (Environment Setup)
+
+Tạo file `.env.local` hoặc `.env` tại thư mục root `production/frontend/`:
+
+```env
+# URL đến Backend API (.NET 9 Web Host)
+VITE_API_BASE_URL=http://localhost:5000
+```
+
+> **Lưu ý Cookie & Credentials**: Bản thiết kế BFF (Backend-For-Frontend) sử dụng cookie bảo mật HTTP-only `ticketing_session`. Hãy đảm bảo Backend chạy tại `http://localhost:5000` và Frontend chạy tại `http://localhost:5173` để Browser truyền Cookie đúng cơ chế `credentials: 'include'`.
+
+---
+
+## 🚀 Các Bước Khởi Chạy Frontend
+
+### 1. Cài Đặt Dependencies
+
+```bash
+cd production/frontend
+npm install
+```
+
+### 2. Khởi Động Môi Trường Development Server
+
+```bash
+npm run dev
+```
+
+Ứng dụng Frontend sẽ phục vụ tại giao diện Web: `http://localhost:5173`.
+
+- Truy cập trang chủ / Sơ đồ ghế: `http://localhost:5173`
+- Truy cập trang Quản trị Identity Admin: Chọn tab **Admin** trên thanh điều hướng topbar hoặc truy cập giao diện quản trị Identity tại `http://localhost:5173`.
+
+---
+
+## 🧪 Các Lệnh Kiểm Tra & Build Production
+
+```bash
+# 1. Kiểm tra kiếu dữ liệu TypeScript (Strict Typecheck)
+npm run typecheck
+
+# 2. Kiểm tra chuẩn mã nguồn Linter (ESLint max-warnings 0)
+npm run lint
+
+# 3. Biên dịch ứng dụng cho môi trường Production Bundle
+npm run build
+```
+
+Sau khi chạy `npm run build`, thư mục `dist/` chứa mã nguồn frontend tĩnh thương phẩm sẵn sàng triển khai lên Nginx, CDN hoặc Static Web Hosting.
+
+---
+
+## 🔑 Luồng Đăng Nhập SSO / Keycloak
+
+1. Người dùng bấm nút **Login** trên Frontend.
+2. App chuyển hướng Browser tới Backend Endpoint: `/auth/login?returnUrl=http://localhost:5173`.
+3. Backend chuyển hướng tới Keycloak OIDC Realm `ticket-dev` đăng nhập.
+4. Sau khi đăng nhập thành công, Keycloak redirect về Callback Backend `/auth/callback` → Backend sinh session cookie `ticketing_session` (HTTP-only, Lax, Secure).
+5. App redirect lại Frontend `http://localhost:5173`, `AuthProvider` tự động gọi `/api/v1/session` lấy thông tin user và danh sách permissions để hiển thị giao diện phù hợp.

@@ -1,0 +1,80 @@
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Notification.Api.Hubs;
+using Ticketing.Notification.Api.Services;
+using Ticketing.Notification.Application.Interfaces;
+using Ticketing.Notification.Application.Services;
+using Ticketing.Notification.Infrastructure.Email;
+using Ticketing.Notification.Infrastructure.Persistence;
+using Ticketing.Notification.Infrastructure.PushNotification;
+using Ticketing.Notification.Infrastructure.Sms;
+using Ticketing.Notification.Workers;
+
+namespace Ticketing.Notification;
+
+/// <summary>
+/// Composition root cho Ticketing.Notification.
+/// Đăng ký DbContext, các channel services (Email/SMS/FCM/SignalR),
+/// application services và background workers của module.
+/// </summary>
+public static class NotificationModuleExtensions
+{
+    public static IServiceCollection AddNotificationModule(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        // Persistence — chỉ đăng ký Postgres khi có connection string
+        var postgresConnection = configuration.GetConnectionString("Postgres");
+        var hasPostgres = !string.IsNullOrWhiteSpace(postgresConnection);
+
+        services.AddDbContext<NotificationDbContext>(options =>
+        {
+            if (hasPostgres)
+            {
+                options.UseNpgsql(postgresConnection);
+            }
+            else
+            {
+                // Fallback InMemory khi không cấu hình Postgres
+                // (chỉ dùng cho dev / test; dữ liệu sẽ mất khi restart)
+                options.UseInMemoryDatabase("notification_inmemory");
+            }
+        });
+        services.AddScoped<INotificationDbContext>(sp =>
+            sp.GetRequiredService<NotificationDbContext>());
+
+        // Channel configuration
+        services.Configure<EmailConfiguration>(configuration.GetSection("Notification:Email"));
+        services.Configure<TelegramConfiguration>(configuration.GetSection("Notification:Telegram"));
+        services.Configure<FirebaseConfiguration>(configuration.GetSection("Notification:Firebase"));
+
+        // Outbound channel services
+        services.AddHttpClient<IEmailService, EmailService>();
+        services.AddHttpClient<ISmsService, SmsService>();
+        services.AddSingleton<IFcmService, FcmService>();
+        services.AddSingleton<IPushNotificationService>(sp => sp.GetRequiredService<IFcmService>());
+
+        // Real-time notifications (SignalR)
+        services.AddSignalR();
+        services.AddSingleton<ISignalRNotificationService, SignalRNotificationService>();
+
+        // Application services
+        services.AddScoped<ITemplateService, TemplateService>();
+        services.AddScoped<ITemplateRenderingService, TemplateRenderingService>();
+        services.AddScoped<IUserPreferenceService, UserPreferenceService>();
+        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<NotificationDataSeeder>();
+
+        // Background services
+        services.AddHostedService<NotificationInitializer>();
+        services.AddHostedService<GenericNotificationWorker>();
+
+        // ScheduledNotificationWorker chỉ có nghĩa khi có Postgres;
+        // InMemory không cần worker vì không có dữ liệu bền vững
+        if (hasPostgres)
+        {
+            services.AddHostedService<ScheduledNotificationWorker>();
+        }
+
+        return services;
+    }
+}

@@ -1,4 +1,4 @@
-using Ticketing.Api;
+using Ticketing.Identity;
 using Xunit;
 
 namespace Ticketing.Api.Tests;
