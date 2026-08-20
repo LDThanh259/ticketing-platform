@@ -1,0 +1,214 @@
+using Microsoft.Extensions.Options;
+using Ticketing.Core.Exceptions;
+using Ticketing.Media.Application.Dtos;
+using Ticketing.Media.Application.Services;
+using Ticketing.Media.Domain.Entities;
+using Ticketing.Media.Domain.Enums;
+using Ticketing.Media.Options;
+using Ticketing.Media.Tests.Fakes;
+using Xunit;
+namespace Ticketing.Media.Tests.Services;
+
+public class MediaServiceTests
+{
+    private readonly FakeStorageProvider _storage = new();
+    private readonly FakeMediaRepository _mediaRepo = new();
+    private readonly FakeUploadSessionRepository _sessionRepo = new();
+    private readonly FakeCurrentUser _currentUser = new();
+    private readonly FakeOutboxRepository _outbox = new();
+    private readonly FakeRabbitMqPublisher _rabbit = new();
+    private readonly MediaModuleOptions _options = new()
+    {
+        StorageProvider = "Local",
+        AllowedImageContentTypes = ["image/jpeg", "image/png", "image/webp"],
+        AllowedDocumentContentTypes = ["application/pdf"],
+        AllowedVideoContentTypes = ["video/mp4", "video/quicktime", "video/webm"],
+        DirectUploadMaxMb = 10,
+        PresignedSingleMaxMb = 100,
+        ChunkedUploadMinMb = 100,
+        ChunkSizeMb = 8,
+        SessionExpiryHours = 24
+    };
+
+    private MediaService CreateService()
+    {
+        return new MediaService(
+            _storage,
+            new ImageProcessingService(),
+            _mediaRepo,
+            _sessionRepo,
+            _currentUser,
+            _outbox,
+            _rabbit,
+            Microsoft.Extensions.Options.Options.Create(_options),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<MediaService>.Instance);
+    }
+    [Fact]
+    public async Task CreateDirectUpload_Image_SavesAndMarksReady()
+    {
+        var svc = CreateService();
+        // Valid PNG header for thumbnail generation.
+        var content = new MemoryStream(
+            Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="));
+
+        var asset = await svc.CreateDirectUploadAsync(new DirectUploadCommand
+        {
+            OwnerModule = "Catalog",
+            OwnerEntityId = Guid.NewGuid(),
+            FileName = "photo.png",
+            ContentType = "image/png",
+            SizeBytes = content.Length,
+            Content = content
+        });
+
+        Assert.NotNull(asset);
+        Assert.Equal(MediaStatus.Ready, asset.Status);
+        Assert.Equal(MediaKind.Image, asset.Kind);
+        Assert.Single(_storage.Objects); // original saved
+        Assert.True(_mediaRepo.Assets.ContainsKey(asset.Id));
+        // Thumbnail variant được tạo cho ảnh.
+        Assert.Contains(asset.Variants, v => v.VariantType == MediaVariantType.Thumbnail_200);
+    }
+
+    [Fact]
+    public async Task CreateDirectUpload_DisallowedContentType_Throws()
+    {
+        var svc = CreateService();
+        var content = new MemoryStream(new byte[] { 0x01 });
+
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            svc.CreateDirectUploadAsync(new DirectUploadCommand
+            {
+                OwnerModule = "Catalog",
+                FileName = "evil.exe",
+                ContentType = "application/x-msdownload",
+                SizeBytes = 1,
+                Content = content
+            }));
+        Assert.Empty(_storage.Objects);
+        Assert.Empty(_mediaRepo.Assets);
+    }
+
+    [Fact]
+    public async Task CreateDirectUpload_TooLarge_Throws()
+    {
+        var svc = CreateService();
+        var content = new MemoryStream(new byte[] { 0x01 });
+
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            svc.CreateDirectUploadAsync(new DirectUploadCommand
+            {
+                OwnerModule = "Catalog",
+                FileName = "big.pdf",
+                ContentType = "application/pdf",
+                SizeBytes = _options.MaxFileSizeBytes + 1,
+                Content = content
+            }));
+        Assert.Empty(_mediaRepo.Assets);
+    }
+
+    [Fact]
+    public async Task CreateUploadIntent_ReturnsUploadUrlAndMediaId()
+    {
+        var svc = CreateService();
+        _storage.PresignedUploadUrl = "http://localhost/upload/abc";
+
+        var result = await svc.CreateUploadIntentAsync(new UploadIntentCommand
+        {
+            OwnerModule = "Catalog",
+            FileName = "doc.pdf",
+            ContentType = "application/pdf",
+            SizeBytes = 50 * 1024 * 1024 // 50MB → presigned
+        });
+
+        Assert.NotEqual(Guid.Empty, result.MediaId);
+        Assert.Equal("http://localhost/upload/abc", result.UploadUrl);
+        Assert.Single(_mediaRepo.Assets);
+    }
+
+    [Fact]
+    public async Task ConfirmPresignedUpload_Image_MarksReadyAndAddsVariant()
+    {
+        var svc = CreateService();
+        // Seed an asset with actual image bytes in storage.
+        var png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+        var key = "catalog/2026/08/abc.png";
+        await _storage.SaveAsync(key, new MemoryStream(png), "image/png", CancellationToken.None);
+
+        var asset = MediaAsset.New("Catalog", null, "photo.png", "image/png", png.Length, MediaKind.Image, "Local", key);
+        _mediaRepo.Assets[asset.Id] = asset;
+
+        var result = await svc.ConfirmPresignedUploadAsync(asset.Id);
+
+        Assert.Equal(MediaStatus.Ready, result.Status);
+        Assert.Contains(result.Variants, v => v.VariantType == MediaVariantType.Thumbnail_200);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_SoftDeletesAndWritesOutbox()
+    {
+        var svc = CreateService();
+        var asset = MediaAsset.New("Catalog", null, "a.pdf", "application/pdf", 100, MediaKind.Document, "Local", "cat/2026/08/a.pdf");
+        _mediaRepo.Assets[asset.Id] = asset;
+
+        await svc.DeleteAsync(asset.Id);
+
+        Assert.Equal(MediaStatus.Deleted, asset.Status);
+        Assert.NotNull(asset.DeletedAt);
+        var evt = Assert.Single(_outbox.Written);
+        Assert.Equal("media.deleted", evt.EventType);
+        Assert.Equal(asset.Id.ToString(), evt.AggregateId);
+    }
+
+    [Fact]
+    public async Task InitiateChunkedUpload_SmallFile_Throws()
+    {
+        var svc = CreateService();
+
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            svc.InitiateChunkedUploadAsync(new InitChunkedUploadCommand
+            {
+                OwnerModule = "Catalog",
+                FileName = "video.mp4",
+                ContentType = "video/mp4",
+                SizeBytes = 10 * 1024 * 1024 // 10MB → not chunked
+            }));
+    }
+
+    [Fact]
+    public async Task CompleteChunkedUpload_Video_PublishesTranscodeRequest()
+    {
+        var svc = CreateService();
+        var asset = MediaAsset.New("Catalog", null, "movie.mp4", "video/mp4", 200 * 1024 * 1024, MediaKind.Video, "Local", "cat/2026/08/movie.mp4");
+        _mediaRepo.Assets[asset.Id] = asset;
+
+        var session = MediaUploadSession.New(asset.Id, "upload-1", _options.ChunkSizeBytes, 25, DateTime.UtcNow.AddHours(24));
+        _sessionRepo.Sessions[session.Id] = session;
+
+        var result = await svc.CompleteChunkedUploadAsync(session.Id);
+
+        Assert.Equal(UploadSessionStatus.Completed, result.Status);
+        Assert.Equal(MediaStatus.Processing, asset.Status); // video chờ transcode
+        var published = Assert.Single(_rabbit.Published);
+        Assert.Equal("media.video.transcode", published.Queue);
+    }
+
+    [Fact]
+    public async Task CompleteChunkedUpload_Document_MarksReady()
+    {
+        var svc = CreateService();
+        var asset = MediaAsset.New("Catalog", null, "big.pdf", "application/pdf", 150 * 1024 * 1024, MediaKind.Document, "Local", "cat/2026/08/big.pdf");
+        _mediaRepo.Assets[asset.Id] = asset;
+
+        var session = MediaUploadSession.New(asset.Id, "upload-2", _options.ChunkSizeBytes, 19, DateTime.UtcNow.AddHours(24));
+        _sessionRepo.Sessions[session.Id] = session;
+
+        var result = await svc.CompleteChunkedUploadAsync(session.Id);
+
+        Assert.Equal(UploadSessionStatus.Completed, result.Status);
+        Assert.Equal(MediaStatus.Ready, asset.Status);
+        Assert.Empty(_rabbit.Published);
+    }
+}

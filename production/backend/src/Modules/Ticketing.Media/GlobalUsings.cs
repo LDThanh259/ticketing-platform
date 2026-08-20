@@ -1,0 +1,17 @@
+global using Microsoft.AspNetCore.Http;
+global using Microsoft.Extensions.Configuration;
+global using Microsoft.Extensions.DependencyInjection;
+global using Microsoft.Extensions.Logging;
+global using Microsoft.AspNetCore.Mvc;
+global using Microsoft.AspNetCore.Authorization;
+global using Microsoft.Extensions.Options;
+global using Microsoft.EntityFrameworkCore;
+global using Ticketing.Core.Abstractions;
+global using Ticketing.Core.Exceptions;
+global using Ticketing.Core.Extensions;
+global using Ticketing.Core.Models.Paging;
+global using Ticketing.Core.Models.Responses;
+global using Ticketing.Core.Resources;
+global using Ticketing.Core.Utilities;
+global using Ticketing.Infrastructure.Outbox;
+global using Ticketing.Infrastructure.RabbitMq;

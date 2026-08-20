@@ -13,6 +13,10 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.3" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="9.0.3" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.3" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.3">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
   </ItemGroup>
 
   <ItemGroup>
@@ -27,6 +31,7 @@
     <ProjectReference Include="..\Modules\Ticketing.Payment\Ticketing.Payment.csproj" />
     <ProjectReference Include="..\Modules\Ticketing.Ticketing\Ticketing.Ticketing.csproj" />
     <ProjectReference Include="..\Modules\Ticketing.Admission\Ticketing.Admission.csproj" />
+    <ProjectReference Include="..\Modules\Ticketing.Media\Ticketing.Media.csproj" />
   </ItemGroup>
 
 </Project>

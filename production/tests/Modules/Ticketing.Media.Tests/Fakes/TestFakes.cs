@@ -1,0 +1,186 @@
+using Ticketing.Core.Abstractions;
+using Ticketing.Core.Models.Paging;
+using Ticketing.Infrastructure.Outbox;
+using Ticketing.Infrastructure.RabbitMq;
+using Ticketing.Media.Application.Abstractions;
+using Ticketing.Media.Domain.Entities;
+
+namespace Ticketing.Media.Tests.Fakes;
+
+/// <summary>Fake ICurrentUserContext.</summary>
+public sealed class FakeCurrentUser : ICurrentUserContext
+{
+    public Guid? UserId { get; set; } = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    public string? UserEmail { get; set; } = "user@example.com";
+    public string? AuthStrength { get; set; } = "oidc";
+    public bool IsAuthenticated { get; set; } = true;
+    public IReadOnlyList<string> Permissions { get; set; } = Array.Empty<string>();
+    public IReadOnlyList<string> Roles { get; set; } = Array.Empty<string>();
+    public bool HasPermission(string permission) => Permissions.Contains(permission);
+    public bool HasRole(string role) => Roles.Contains(role);
+}
+
+/// <summary>Fake IOutboxRepository ghi event vào list để assert.</summary>
+public sealed class FakeOutboxRepository : IOutboxRepository
+{
+    public List<(string AggregateType, string AggregateId, string EventType, object Payload)> Written { get; } = new();
+
+    public Task WriteAsync(
+        string aggregateType,
+        string aggregateId,
+        string eventType,
+        object payload,
+        CancellationToken ct = default)
+    {
+        Written.Add((aggregateType, aggregateId, eventType, payload));
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<OutboxMessage>> ClaimPendingAsync(int batchSize, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<OutboxMessage>>(Array.Empty<OutboxMessage>());
+
+    public Task MarkPublishedAsync(Guid id, CancellationToken ct = default)
+        => Task.CompletedTask;
+
+    public Task MarkFailedAsync(Guid id, string error, DateTimeOffset nextAttemptAt, CancellationToken ct = default)
+        => Task.CompletedTask;
+
+    public Task<long> GetBacklogCountAsync(CancellationToken ct = default)
+        => Task.FromResult(0L);
+}
+
+/// <summary>Fake IRabbitMqMessagePublisher ghi message vào list để assert.</summary>
+public sealed class FakeRabbitMqPublisher : IRabbitMqMessagePublisher
+{
+    public List<(string Queue, object Message)> Published { get; } = new();
+
+    public Task<bool> PublishAsync<T>(string queueName, T message, CancellationToken cancellationToken = default)
+    {
+        Published.Add((queueName, message!));
+        return Task.FromResult(true);
+    }
+}
+
+/// <summary>Fake IMediaRepository dùng Dictionary trong memory.</summary>
+public sealed class FakeMediaRepository : IMediaRepository
+{
+    public Dictionary<Guid, MediaAsset> Assets { get; } = new();
+
+    public Task AddAsync(MediaAsset asset, CancellationToken ct = default)
+    {
+        Assets[asset.Id] = asset;
+        return Task.CompletedTask;
+    }
+
+    public Task<MediaAsset?> GetByIdAsync(Guid id, CancellationToken ct = default)
+        => Task.FromResult(Assets.TryGetValue(id, out var a) ? a : null);
+
+    public Task UpdateAsync(MediaAsset asset, CancellationToken ct = default)
+    {
+        Assets[asset.Id] = asset;
+        return Task.CompletedTask;
+    }
+
+    public Task<PagedResult<MediaAsset>> GetAllAsync(int page, int pageSize, string? module, string? status, CancellationToken ct = default)
+    {
+        var query = Assets.Values.AsEnumerable();
+        if (!string.IsNullOrWhiteSpace(module))
+        {
+            query = query.Where(a => a.OwnerModule == module);
+        }
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            query = query.Where(a => a.Status.ToString() == status);
+        }
+
+        var all = query.OrderByDescending(a => a.CreatedAt).ToList();
+        var items = all.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+        return Task.FromResult(new PagedResult<MediaAsset>(items, all.Count, page, pageSize));
+    }
+}
+
+/// <summary>Fake IUploadSessionRepository dùng Dictionary trong memory.</summary>
+public sealed class FakeUploadSessionRepository : IUploadSessionRepository
+{
+    public Dictionary<Guid, MediaUploadSession> Sessions { get; } = new();
+    public Dictionary<Guid, List<MediaUploadPart>> Parts { get; } = new();
+
+    public Task AddSessionAsync(MediaUploadSession session, CancellationToken ct = default)
+    {
+        Sessions[session.Id] = session;
+        return Task.CompletedTask;
+    }
+
+    public Task<MediaUploadSession?> GetSessionByIdAsync(Guid sessionId, CancellationToken ct = default)
+        => Task.FromResult(Sessions.TryGetValue(sessionId, out var s) ? s : null);
+
+    public Task UpdateSessionAsync(MediaUploadSession session, CancellationToken ct = default)
+    {
+        Sessions[session.Id] = session;
+        return Task.CompletedTask;
+    }
+
+    public Task AddPartAsync(MediaUploadPart part, CancellationToken ct = default)
+    {
+        if (!Parts.TryGetValue(part.UploadSessionId, out var list))
+        {
+            list = new List<MediaUploadPart>();
+            Parts[part.UploadSessionId] = list;
+        }
+
+        list.Add(part);
+        return Task.CompletedTask;
+    }
+
+    public Task<List<MediaUploadPart>> GetPartsAsync(Guid sessionId, CancellationToken ct = default)
+        => Task.FromResult(Parts.TryGetValue(sessionId, out var list)
+            ? list.OrderBy(p => p.PartNumber).ToList()
+            : new List<MediaUploadPart>());
+
+    public Task<List<MediaUploadSession>> GetExpiredSessionsAsync(DateTime now, CancellationToken ct = default)
+        => Task.FromResult(Sessions.Values
+            .Where(s => s.Status == UploadSessionStatus.InProgress && s.ExpiresAt < now)
+            .ToList());
+}
+
+/// <summary>Fake IStorageProvider ghi object vào Dictionary.</summary>
+public sealed class FakeStorageProvider : IStorageProvider
+{
+    public Dictionary<string, byte[]> Objects { get; } = new();
+    public List<string> Deleted { get; } = new();
+    public string? PresignedUploadUrl { get; set; }
+
+    public bool SupportsPresignedUrl => true;
+
+    public Task<string> SaveAsync(string key, Stream content, string contentType, CancellationToken ct = default)
+    {
+        using var ms = new MemoryStream();
+        content.CopyTo(ms);
+        Objects[key] = ms.ToArray();
+        return Task.FromResult(key);
+    }
+
+    public Task<Stream> GetAsync(string key, CancellationToken ct = default)
+    {
+        if (!Objects.TryGetValue(key, out var bytes))
+        {
+            throw new FileNotFoundException($"Object not found: {key}");
+        }
+
+        return Task.FromResult<Stream>(new MemoryStream(bytes));
+    }
+
+    public Task DeleteAsync(string key, CancellationToken ct = default)
+    {
+        Deleted.Add(key);
+        Objects.Remove(key);
+        return Task.CompletedTask;
+    }
+
+    public Task<string?> GetPresignedUploadUrlAsync(string key, TimeSpan expiry, CancellationToken ct = default)
+        => Task.FromResult(PresignedUploadUrl);
+
+    public Task<string?> GetPresignedDownloadUrlAsync(string key, TimeSpan expiry, CancellationToken ct = default)
+        => Task.FromResult<string?>(null);
+}

@@ -1,0 +1,106 @@
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Core.Models.Paging;
+using Ticketing.Media.Application.Abstractions;
+using Ticketing.Media.Domain.Entities;
+
+namespace Ticketing.Media.Infrastructure.Persistence.Repositories;
+
+/// <summary>
+/// EF implementation cho IMediaRepository và IUploadSessionRepository.
+/// Lưu data trong MediaDbContext. Sẽ hoàn thiện mapping sau khi có DbContext.
+/// </summary>
+public sealed class MediaRepository : IMediaRepository, IUploadSessionRepository
+{
+    private readonly MediaDbContext _db;
+
+    public MediaRepository(MediaDbContext db)
+    {
+        _db = db;
+    }
+
+    public async Task AddAsync(MediaAsset asset, CancellationToken ct = default)
+    {
+        await _db.MediaAssets.AddAsync(asset, ct);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task<MediaAsset?> GetByIdAsync(Guid id, CancellationToken ct = default)
+        => await _db.MediaAssets.Include(a => a.Variants)
+            .FirstOrDefaultAsync(a => a.Id == id, ct);
+
+    public async Task UpdateAsync(MediaAsset asset, CancellationToken ct = default)
+    {
+        _db.MediaAssets.Update(asset);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task<PagedResult<MediaAsset>> GetAllAsync(
+        int page,
+        int pageSize,
+        string? module,
+        string? status,
+        CancellationToken ct = default)
+    {
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 200);
+
+        var query = _db.MediaAssets.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(module))
+        {
+            query = query.Where(a => a.OwnerModule == module);
+        }
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            query = query.Where(a => a.Status.ToString() == status);
+        }
+
+        var total = await query.LongCountAsync(ct);
+        var items = await query
+            .OrderByDescending(a => a.CreatedAt)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Include(a => a.Variants)
+            .ToListAsync(ct);
+
+        return new PagedResult<MediaAsset>(items, total, page, pageSize);
+    }
+
+    public async Task AddSessionAsync(MediaUploadSession session, CancellationToken ct = default)
+    {
+        await _db.UploadSessions.AddAsync(session, ct);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task<MediaUploadSession?> GetSessionByIdAsync(Guid sessionId, CancellationToken ct = default)
+    {
+        return await _db.UploadSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+    }
+
+    public async Task UpdateSessionAsync(MediaUploadSession session, CancellationToken ct = default)
+    {
+        _db.UploadSessions.Update(session);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task AddPartAsync(MediaUploadPart part, CancellationToken ct = default)
+    {
+        await _db.UploadParts.AddAsync(part, ct);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task<List<MediaUploadPart>> GetPartsAsync(Guid sessionId, CancellationToken ct = default)
+    {
+        return await _db.UploadParts
+            .Where(p => p.UploadSessionId == sessionId)
+            .OrderBy(p => p.PartNumber)
+            .ToListAsync(ct);
+    }
+
+    public async Task<List<MediaUploadSession>> GetExpiredSessionsAsync(DateTime now, CancellationToken ct = default)
+    {
+        return await _db.UploadSessions
+            .Where(s => s.Status == UploadSessionStatus.InProgress && s.ExpiresAt < now)
+            .ToListAsync(ct);
+    }
+}

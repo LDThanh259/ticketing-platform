@@ -10,6 +10,8 @@ using Ticketing.Infrastructure;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Inventory;
 using Ticketing.MapDefinition;
+using Ticketing.Media;
+using Ticketing.Media.Infrastructure.Persistence;
 using Ticketing.Notification;
 using Ticketing.Notification.Api.Hubs;
 using Ticketing.Notification.Infrastructure.Persistence;
@@ -65,6 +67,7 @@ public class Program
         builder.Services.AddPaymentModule(builder.Configuration);
         builder.Services.AddTicketingModule(builder.Configuration);
         builder.Services.AddAdmissionModule(builder.Configuration);
+        builder.Services.AddMediaModule(builder.Configuration);
 
         // Hosted Services
         builder.Services.AddHostedService<OutboxWorker>();
@@ -125,6 +128,12 @@ public class Program
         if (notificationDb is not null)
         {
             await notificationDb.Database.MigrateAsync(cancellationToken);
+        }
+
+        var mediaDb = scope.ServiceProvider.GetService<MediaDbContext>();
+        if (mediaDb is not null)
+        {
+            await mediaDb.Database.MigrateAsync(cancellationToken);
         }
 
         await EnsureInboxOutboxTablesAsync(app.Configuration, cancellationToken);
