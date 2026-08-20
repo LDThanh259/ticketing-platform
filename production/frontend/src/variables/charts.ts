@@ -7,7 +7,7 @@ export const barChartDataDailyTraffic: ChartSeries[] = [
 
 export const barChartOptionsDailyTraffic: ChartOptions = {
   categories: ['00', '04', '08', '12', '14', '16', '18'],
-  colors: ['#4318FF'],
+  colors: ['var(--tbx-accent)'],
 };
 
 // User Activity
@@ -17,7 +17,7 @@ export const barChartDataUserActivity: ChartSeries[] = [
 
 export const barChartOptionsUserActivity: ChartOptions = {
   categories: ['M', 'T', 'W', 'T', 'F', 'S', 'S', 'M', 'T', 'W'],
-  colors: ['#4318FF'],
+  colors: ['var(--tbx-accent)'],
 };
 
 // Weekly Revenue
@@ -27,7 +27,7 @@ export const barChartDataWeeklyRevenue: ChartSeries[] = [
 
 export const barChartOptionsWeeklyRevenue: ChartOptions = {
   categories: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'],
-  colors: ['#4318FF'],
+  colors: ['var(--tbx-accent)'],
 };
 
 // Pie chart — Storage
@@ -35,7 +35,7 @@ export const pieChartData = [63, 25, 12];
 
 export const pieChartOptions = {
   labels: ['Your files', 'System', 'Empty'],
-  colors: ['#4318FF', '#6AD2FF', '#EFF4FB'],
+  colors: ['var(--tbx-accent)', 'var(--tbx-info)', 'var(--tbx-dim)'],
 };
 
 // Total Spent — Line chart
@@ -46,5 +46,5 @@ export const lineChartDataTotalSpent: ChartSeries[] = [
 
 export const lineChartOptionsTotalSpent: ChartOptions = {
   categories: ['SEP', 'OCT', 'NOV', 'DEC', 'JAN', 'FEB'],
-  colors: ['#4318FF', '#39B8FF'],
+  colors: ['var(--tbx-accent)', 'var(--tbx-info)'],
 };

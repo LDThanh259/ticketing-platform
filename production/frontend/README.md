@@ -74,6 +74,24 @@ Sau khi chạy `npm run build`, thư mục `dist/` chứa mã nguồn frontend t
 
 ---
 
+## 🎨 Design Tokens (`--tbx-*`) — Chuẩn Chính Thức
+
+Bộ token **`--tbx-*`** (dark/green, đồng bộ theme Home/Ticketbox) là **chuẩn duy nhất** cho mọi
+UI mới — định nghĩa tại `src/shared/tokens.css`, expose qua Tailwind trong `tailwind.config.ts`
+(`bg`, `surface`, `surface-elevated`, `accent` (+600/700/soft), `ink`, `muted`, `dim`, `border`,
+`rounded`/`rounded-full`).
+
+- **Không** thêm token màu ad-hoc kiểu mới bên cạnh `--tbx-*`.
+- Bộ token cũ **`--tb-*`** (cam/sáng) trong `src/components/ticketbox/ticketbox.css` đã bị
+  đánh dấu **DEPRECATED** (giữ cho các component `tb-*` cũ, sẽ gỡ ở đợt dọn dẹp sau).
+- **Admin theme flag**: Admin dùng theme `--tbx-*` mặc định. Để rollback nhanh về theme tím cũ:
+  - Env: đặt `VITE_ADMIN_THEME=legacy` trong `.env`, hoặc
+  - Runtime: `localStorage.setItem('admin-theme', 'legacy')` rồi reload (giá trị `'tbx'` để bật lại).
+- Trang **Theme Lab** (route `theme-lab`, cuối sidebar admin) hiển thị token + component mẫu
+  (Button, Badge, StatCard, EmptyState, LoadingState) để review design trước khi nhân rộng.
+
+---
+
 ## 🔑 Luồng Đăng Nhập SSO / Keycloak
 
 1. Người dùng bấm nút **Login** trên Frontend.

@@ -6,6 +6,12 @@
    ============================================================ */
 
 :root {
+  /* ============================================================
+     DEPRECATED — do not use. Kept for reference only.
+     Legacy light/orange tokens used by the old tb-* components.
+     The official token set is --tbx-* (dark/green, Home sync),
+     defined in src/shared/tokens.css.
+     ============================================================ */
   --tb-accent: #f2571f;
   --tb-accent-600: #e14a12;
   --tb-accent-700: #c63f0e;

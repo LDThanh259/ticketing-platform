@@ -3,9 +3,9 @@ import { PieChart } from '../../../../components/charts/PieChart';
 import { pieChartData, pieChartOptions } from '../../../../variables/charts';
 
 const storage = [
-  { label: 'Your files', value: '63%', percent: 63, color: '#4318FF' },
-  { label: 'System', value: '25%', percent: 25, color: '#6AD2FF' },
-  { label: 'Empty', value: '12%', percent: 12, color: '#EFF4FB' },
+  { label: 'Your files', value: '63%', percent: 63, color: 'var(--tbx-accent)' },
+  { label: 'System', value: '25%', percent: 25, color: 'var(--tbx-info)' },
+  { label: 'Empty', value: '12%', percent: 12, color: 'var(--tbx-dim)' },
 ];
 
 export function Storage() {

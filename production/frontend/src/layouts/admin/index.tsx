@@ -9,6 +9,19 @@ import { adminRoutes } from '../../routes';
 import '../../components/components.css';
 import '../../admin/admin.css';
 
+/** Feature flag: new --tbx-* (dark/green) admin theme.
+ *  On by default; roll back with VITE_ADMIN_THEME=legacy in .env or
+ *  localStorage.setItem('admin-theme', 'legacy') + reload. */
+function useTbxTheme(): boolean {
+  return useMemo(() => {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem('admin-theme');
+      if (saved === 'tbx' || saved === 'legacy') return saved === 'tbx';
+    }
+    return import.meta.env.VITE_ADMIN_THEME !== 'legacy';
+  }, []);
+}
+
 export function AdminLayout() {
   return (
     <SidebarProvider>
@@ -21,6 +34,7 @@ function AdminShell() {
   const { session, logout, rateLimited, hasPermission } = useAuth();
   const { toggleSidebar, setToggleSidebar } = useSidebar();
   const [activePath, setActivePath] = useState('dashboard');
+  const tbxTheme = useTbxTheme();
 
   const visibleRoutes = useMemo(
     () => adminRoutes.filter((route) => !route.permissionKey || hasPermission(route.permissionKey)),
@@ -31,7 +45,7 @@ function AdminShell() {
   const ActivePage = activeRoute?.component;
 
   return (
-    <div className="admin-layout">
+    <div className={['admin-layout', tbxTheme ? 'admin-theme-tbx' : ''].filter(Boolean).join(' ')}>
       <Sidebar
         routes={visibleRoutes}
         activePath={activeRoute?.path}

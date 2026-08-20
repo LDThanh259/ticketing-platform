@@ -392,3 +392,116 @@ textarea.form-input {
   color: var(--text-dim);
   font-size: 0.78rem;
 }
+
+/* ============================================================
+   --tbx-* (dark/green, Home-synced) overrides for the
+   notification section. Scoped under .admin-theme-tbx so the
+   legacy orange/ticket-stub look stays available while the
+   feature flag is off.
+   ============================================================ */
+
+.admin-theme-tbx .ntf-page {
+  --ntf-orange: var(--tbx-accent);
+  --ntf-orange-strong: var(--tbx-accent-600);
+  --ntf-orange-soft: var(--tbx-accent-soft);
+  --ntf-blue: var(--tbx-info);
+  --ntf-purple: var(--tbx-accent);
+}
+
+/* Brand strip: orange-red → dark-green Home gradient */
+.admin-theme-tbx .ntf-hero {
+  background: linear-gradient(120deg, #0e3d2f 0%, #14543f 45%, #00c853 100%);
+  box-shadow: 0 10px 30px rgba(0, 230, 118, 0.2);
+}
+
+/* Stat cards: orange tint → accent-soft */
+.admin-theme-tbx .ntf-stat .mini-stat {
+  border: 1px solid rgba(0, 230, 118, 0.28);
+  background: linear-gradient(160deg, var(--tbx-accent-soft), rgba(0, 230, 118, 0.04));
+}
+
+.admin-theme-tbx .ntf-stat .mini-stat-icon .ui-iconbox {
+  background: var(--tbx-accent);
+  box-shadow: 0 6px 18px rgba(0, 230, 118, 0.3);
+}
+
+/* Category badges: purple → green accent */
+.admin-theme-tbx .ntf-badge-system {
+  background: var(--tbx-accent-soft);
+  color: var(--tbx-accent);
+}
+
+.admin-theme-tbx .ntf-badge-payment {
+  background: rgba(0, 230, 118, 0.16);
+  color: #34d399;
+}
+
+.admin-theme-tbx .ntf-badge-order {
+  background: rgba(0, 176, 255, 0.16);
+  color: #7cb2ff;
+}
+
+/* Status badges: purple → green accent */
+.admin-theme-tbx .ntf-status-created {
+  background: var(--tbx-accent-soft);
+  color: var(--tbx-accent);
+}
+
+.admin-theme-tbx .ntf-status-sent {
+  background: rgba(0, 230, 118, 0.16);
+  color: #34d399;
+}
+
+/* Channel tags: purple → green accent */
+.admin-theme-tbx .ntf-channel-email {
+  background: var(--tbx-accent-soft);
+  color: var(--tbx-accent);
+}
+
+.admin-theme-tbx .ntf-channel-sms {
+  background: rgba(0, 230, 118, 0.16);
+  color: #34d399;
+}
+
+/* Primary CTA: orange → brand accent */
+.admin-theme-tbx .ntf-btn-primary {
+  background: var(--tbx-accent);
+  color: #06130c;
+  box-shadow: 0 4px 14px rgba(0, 230, 118, 0.3);
+}
+
+.admin-theme-tbx .ntf-btn-primary:hover {
+  background: var(--tbx-accent-600);
+  box-shadow: 0 6px 20px rgba(0, 230, 118, 0.4);
+}
+
+/* Ticket stub preview: purple-dark → surface, orange border → accent */
+.admin-theme-tbx .ntf-ticket {
+  background: linear-gradient(180deg, var(--tbx-surface) 0%, var(--tbx-surface-elevated) 100%);
+  border-color: rgba(0, 230, 118, 0.35);
+}
+
+.admin-theme-tbx .ntf-ticket::before,
+.admin-theme-tbx .ntf-ticket::after {
+  background: var(--tbx-bg);
+}
+
+.admin-theme-tbx .ntf-ticket-stub {
+  border-bottom-color: rgba(0, 230, 118, 0.5);
+}
+
+/* Preference rows: dark navy → surface */
+.admin-theme-tbx .ntf-pref-card,
+.admin-theme-tbx .ntf-version-row {
+  background: var(--tbx-surface);
+  border-color: var(--tbx-border);
+}
+
+.admin-theme-tbx .ntf-pref-icon {
+  background: linear-gradient(135deg, var(--tbx-accent-soft), rgba(0, 230, 118, 0.05));
+}
+
+.admin-theme-tbx .ntf-token {
+  background: var(--tbx-surface);
+  border-color: var(--tbx-border);
+}

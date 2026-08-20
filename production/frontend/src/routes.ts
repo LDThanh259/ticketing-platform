@@ -8,6 +8,7 @@ import { NotificationsPage } from './admin/notification/NotificationsPage';
 import { TemplatesPage } from './admin/notification/TemplatesPage';
 import { PreferencesPage } from './admin/notification/PreferencesPage';
 import { DeviceTokensPage } from './admin/notification/DeviceTokensPage';
+import ThemeLab from './theme/ThemeLab';
 import DashboardDefault from './views/admin/default';
 import DataTables from './views/admin/dataTables';
 import NFTMarketplace from './views/admin/marketplace';
@@ -105,5 +106,12 @@ export const adminRoutes: AppRoute[] = [
     path: 'rtl',
     icon: '🌐',
     component: RTL,
+  },
+  {
+    name: 'Theme Lab',
+    path: 'theme-lab',
+    icon: '🎨',
+    component: ThemeLab,
+    secondary: true,
   },
 ];

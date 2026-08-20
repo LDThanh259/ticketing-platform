@@ -25,7 +25,20 @@ export default {
         blue: {
           brand: '#00b0ff',
         },
-        muted: '#9ca3af',
+        muted: 'var(--tbx-muted)',
+        // ---- --tbx-* design tokens (official, dark/green, Home sync) ----
+        bg: 'var(--tbx-bg)',
+        surface: 'var(--tbx-surface)',
+        'surface-elevated': 'var(--tbx-surface-elevated)',
+        accent: {
+          DEFAULT: 'var(--tbx-accent)',
+          600: 'var(--tbx-accent-600)',
+          700: 'var(--tbx-accent-700)',
+          soft: 'var(--tbx-accent-soft)',
+        },
+        ink: 'var(--tbx-ink)',
+        dim: 'var(--tbx-dim)',
+        border: 'var(--tbx-border)',
       },
       fontFamily: {
         sans: [
@@ -39,7 +52,9 @@ export default {
         ],
       },
       borderRadius: {
+        DEFAULT: 'var(--tbx-radius)',
         card: '12px',
+        full: 'var(--tbx-radius-full)',
       },
       boxShadow: {
         card: '0 4px 20px rgba(0, 0, 0, 0.35)',

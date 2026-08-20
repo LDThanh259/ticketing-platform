@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Card } from './Card';
+import { StatCard } from '../ui/StatCard';
 
 export interface MiniStatisticsProps {
   name: string;
@@ -9,6 +9,7 @@ export interface MiniStatisticsProps {
   endContent?: ReactNode;
 }
 
+/** Back-compat wrapper around the shared StatCard. */
 export function MiniStatistics({
   name,
   value,
@@ -17,19 +18,12 @@ export function MiniStatistics({
   endContent,
 }: MiniStatisticsProps) {
   return (
-    <Card className="mini-stat">
-      {startContent ? <div className="mini-stat-icon">{startContent}</div> : null}
-      <div className="mini-stat-body">
-        <span className="mini-stat-label">{name}</span>
-        <strong className="mini-stat-value">{value}</strong>
-        {growth ? (
-          <div className="mini-stat-growth">
-            <span className="mini-stat-growth-value">{growth}</span>
-            <span className="mini-stat-growth-hint">since last month</span>
-          </div>
-        ) : null}
-      </div>
-      {endContent ? <div className="mini-stat-end">{endContent}</div> : null}
-    </Card>
+    <StatCard
+      label={name}
+      value={value}
+      growth={growth}
+      icon={startContent}
+      footer={endContent}
+    />
   );
 }

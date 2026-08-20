@@ -2,7 +2,6 @@ import React, { Suspense, lazy, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { ErrorBoundary } from './shared/ErrorBoundary';
 import { AuthProvider, useAuth } from './shared/auth';
-import { injectGlobalStyles } from './theme/styles';
 import './tailwind.css';
 import './assets/css/App.css';
 import './assets/css/MiniCalendar.css';
@@ -139,8 +138,6 @@ function ProtectedRoute({
 
   return <>{children}</>;
 }
-
-injectGlobalStyles();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

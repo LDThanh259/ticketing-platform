@@ -7,7 +7,7 @@ export interface BarChartProps {
 }
 
 export function BarChart({ chartData, chartOptions, height = '100%' }: BarChartProps) {
-  const colors = chartOptions?.colors ?? ['#4318FF'];
+  const colors = chartOptions?.colors ?? ['var(--tbx-accent)'];
   const stacked = chartOptions?.stacked ?? false;
   const categories = chartOptions?.categories ?? [];
   const allValues = chartData.flatMap((series) => series.data);

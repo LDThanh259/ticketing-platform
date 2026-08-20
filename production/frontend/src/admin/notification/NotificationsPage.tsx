@@ -498,7 +498,7 @@ export function NotificationsPage() {
             <div className="ntf-grid-2" style={{ marginBottom: '1rem' }}>
               <div className="form-group">
                 <label className="form-label" htmlFor="ntf-template">
-                  Template <span style={{ color: '#ff8a94' }}>*</span>
+                  Template <span style={{ color: 'var(--ntf-red)' }}>*</span>
                 </label>
                 <select
                   id="ntf-template"
@@ -557,7 +557,7 @@ export function NotificationsPage() {
 
             <div className="form-group">
               <label className="form-label" htmlFor="ntf-data-json">
-                Data (JSON) <span style={{ color: '#ff8a94' }}>*</span>
+                Data (JSON) <span style={{ color: 'var(--ntf-red)' }}>*</span>
               </label>
               <textarea
                 id="ntf-data-json"
@@ -634,7 +634,7 @@ export function NotificationsPage() {
                 <div className="ntf-ticket-body">
                   {preview.emailBody ? (
                     <>
-                      <strong style={{ color: '#c79bef' }}>📧 Email:</strong> {preview.emailSubject}
+                      <strong style={{ color: 'var(--tbx-accent)' }}>📧 Email:</strong> {preview.emailSubject}
                       <br />
                       {preview.emailBody}
                     </>
@@ -642,7 +642,7 @@ export function NotificationsPage() {
                   {preview.smsContent ? (
                     <>
                       {preview.emailBody ? <br /> : null}
-                      <strong style={{ color: '#5fe0d3' }}>💬 SMS:</strong> {preview.smsContent}
+                      <strong style={{ color: 'var(--ntf-green)' }}>💬 SMS:</strong> {preview.smsContent}
                     </>
                   ) : null}
                 </div>
