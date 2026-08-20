@@ -143,6 +143,10 @@ app.UseExceptionHandler(errorApp =>
     });
 });
 
+// CORS must run before the CSRF/session middleware: preflight OPTIONS for
+// cross-origin PATCH/PUT/POST/DELETE is answered by UseCors itself, and CORS
+// headers must be attached before any middleware can short-circuit with 403.
+app.UseCors("Frontend");
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<SessionAuthenticationMiddleware>();
 app.UseMiddleware<CsrfMiddleware>();
@@ -152,7 +156,6 @@ app.UseStatusCodePages(async statusCodeContext =>
     var status = statusCodeContext.HttpContext.Response.StatusCode;
     await ApiProblem.WriteAsync(statusCodeContext.HttpContext, status, ApiProblem.CodeForStatus(status));
 });
-app.UseCors("Frontend");
 app.UseAuthentication();
 app.UseAuthorization();
 

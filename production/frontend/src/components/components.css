@@ -1198,3 +1198,202 @@
     grid-template-columns: 100px 1fr 44px;
   }
 }
+
+/* ============================================================
+   --tbx-* (dark/green, Home-synced) component overrides.
+   Scoped under .admin-theme-tbx so the legacy purple theme stays
+   intact while the feature flag is off.
+   ============================================================ */
+
+/* Buttons — pill shape, primary = brand accent */
+.admin-theme-tbx .btn {
+  border-radius: var(--tbx-radius-full);
+}
+
+.admin-theme-tbx .btn-primary {
+  background: var(--tbx-accent);
+  box-shadow: 0 4px 14px rgba(0, 230, 118, 0.25);
+}
+
+.admin-theme-tbx .btn-primary:hover {
+  background: var(--tbx-accent-600);
+  box-shadow: 0 6px 20px rgba(0, 230, 118, 0.3);
+}
+
+.admin-theme-tbx .btn-secondary {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--tbx-ink);
+  border: 1px solid var(--tbx-border);
+}
+
+.admin-theme-tbx .btn-secondary:hover {
+  background: var(--tbx-surface-elevated);
+}
+
+.admin-theme-tbx .btn-danger {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+}
+
+/* Badges — accent-soft background, radius-full */
+.admin-theme-tbx .badge {
+  border-radius: var(--tbx-radius-full);
+}
+
+.admin-theme-tbx .badge-active {
+  background: var(--tbx-accent-soft);
+  color: var(--tbx-accent);
+}
+
+.admin-theme-tbx .badge-locked {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+}
+
+.admin-theme-tbx .badge-banned {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+}
+
+.admin-theme-tbx .badge-disabled {
+  background: rgba(107, 114, 128, 0.15);
+  color: #9ca3af;
+}
+
+/* Stat card icon slot — accent-soft instead of purple gradient */
+.admin-theme-tbx .mini-stat-icon,
+.admin-theme-tbx .ui-iconbox {
+  background: var(--tbx-accent-soft);
+  border: 1px solid rgba(0, 230, 118, 0.3);
+  box-shadow: none;
+}
+
+.admin-theme-tbx .mini-stat-value {
+  color: var(--tbx-ink);
+}
+
+.admin-theme-tbx .mini-stat-growth-value {
+  color: var(--tbx-accent);
+}
+
+/* Sidebar */
+.admin-theme-tbx .nav-item.active {
+  background: var(--tbx-accent-soft);
+  color: var(--tbx-accent);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.admin-theme-tbx .ui-sidebar-card {
+  background: var(--tbx-accent-soft);
+  border-color: rgba(0, 230, 118, 0.35);
+}
+
+.admin-theme-tbx .ui-brand-icon {
+  background: linear-gradient(135deg, var(--tbx-accent), var(--tbx-accent-700));
+  box-shadow: 0 0 12px rgba(0, 230, 118, 0.25);
+}
+
+/* Avatars — accent ring, like the Home "VN" badge */
+.admin-theme-tbx .user-avatar {
+  background: var(--tbx-accent-soft);
+  color: var(--tbx-accent);
+  border: 1px solid rgba(0, 230, 118, 0.4);
+}
+
+.admin-theme-tbx .member-avatar {
+  background: linear-gradient(135deg, var(--tbx-accent), var(--tbx-accent-700));
+}
+
+/* Misc purple gradients → accent */
+.admin-theme-tbx .ui-item-content-icon {
+  background: linear-gradient(135deg, var(--tbx-accent), var(--tbx-accent-700));
+}
+
+.admin-theme-tbx .ui-progress span {
+  background: linear-gradient(90deg, var(--tbx-accent), var(--tbx-accent-700));
+}
+
+.admin-theme-tbx .ui-switch input:checked + .ui-switch-track {
+  background: var(--tbx-accent);
+  border-color: rgba(0, 230, 118, 0.4);
+}
+
+.admin-theme-tbx .ui-calendar-today {
+  background: var(--tbx-accent-soft);
+  color: var(--tbx-accent);
+  border-color: rgba(0, 230, 118, 0.4);
+}
+
+.admin-theme-tbx .ui-dropzone-over {
+  border-color: var(--tbx-accent);
+  background: var(--tbx-accent-soft);
+}
+
+.admin-theme-tbx .ui-fixed-plugin {
+  border-color: var(--tbx-accent);
+  background: linear-gradient(135deg, var(--tbx-accent), var(--tbx-accent-700));
+  box-shadow: 0 8px 24px rgba(0, 230, 118, 0.3);
+}
+
+/* Separators: lavender → neutral border */
+.admin-theme-tbx .ui-separator-h,
+.admin-theme-tbx .ui-separator-v {
+  background: var(--tbx-border);
+}
+
+/* Search / selects: dark navy → surface */
+.admin-theme-tbx .ui-search input,
+.admin-theme-tbx .chart-select {
+  background: var(--tbx-surface);
+  border-color: var(--tbx-border);
+}
+
+/* Empty / loading states */
+.empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  padding: 2.5rem 1.5rem;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.empty-state-icon {
+  font-size: 1.8rem;
+  opacity: 0.8;
+}
+
+.empty-state strong {
+  color: var(--text-main);
+  font-size: 0.95rem;
+}
+
+.empty-state-hint {
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+
+.loading-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 2.5rem;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.loading-spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--border-color);
+  border-top-color: var(--accent-primary);
+  animation: tbx-spin 0.8s linear infinite;
+}
+
+@keyframes tbx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

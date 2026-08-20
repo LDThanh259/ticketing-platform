@@ -1,35 +1,73 @@
-import React, { Suspense, lazy, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { ErrorBoundary } from './shared/ErrorBoundary';
 import { AuthProvider, useAuth } from './shared/auth';
-import { injectGlobalStyles } from './theme/styles';
+import './tailwind.css';
 import './assets/css/App.css';
 import './assets/css/MiniCalendar.css';
 import './styles.css';
 import './shared/tokens.css';
+import './components/ticketbox/ticketbox.css';
+import './home/home.css';
 
 import { AdminLayout } from './layouts/admin';
 import { AuthPage } from './auth/AuthPage';
+import type { AuthRedirectContext } from './auth/types';
+import Header, { type HeaderNavItem } from './components/layout/Header';
+import Footer from './components/layout/Footer';
+import { HomePage } from './home/HomePage';
 
 const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 
 type AppRouteName = 'home' | 'map' | 'admin' | 'auth';
 
-const topbarLinks: { label: string; route: AppRouteName; icon: string }[] = [
-  { label: 'Home', route: 'home', icon: '🏠' },
-  { label: 'Map', route: 'map', icon: '🗺️' },
-  { label: 'Admin', route: 'admin', icon: '🛡️' },
-  { label: 'Auth', route: 'auth', icon: '🔐' },
+/**
+ * Site navigation. Rendered exactly once, by the single root <Header />.
+ * Child pages never render their own site header/nav — only the admin console
+ * keeps its own shell chrome (sidebar + admin navbar), which replaces the
+ * public header on the admin route.
+ */
+const navItems: HeaderNavItem[] = [
+  { label: 'Trang chủ', route: 'home', icon: '🏠' },
+  { label: 'Sơ đồ ghế', route: 'map', icon: '🗺️' },
+  { label: 'Quản trị', route: 'admin', icon: '🛡️' },
 ];
 
 function App() {
-  const [route, setRoute] = useState<AppRouteName>('auth');
-  const { isAuthenticated, isLoading, login, logout } = useAuth();
+  const [route, setRoute] = useState<AppRouteName>('home');
+  const [searchQuery, setSearchQuery] = useState('');
+  const { isAuthenticated, login, logout, session } = useAuth();
 
-  const content = useMemo(() => {
+  const navigate = (next: AppRouteName | string) => {
+    if (next === 'home' || next === 'map' || next === 'admin' || next === 'auth') {
+      setRoute(next);
+    } else {
+      setRoute('home');
+    }
+  };
+
+  const handleSearch = (value: string) => {
+    setSearchQuery(value);
+    setRoute('home');
+  };
+
+  const handleCreateEvent = () => {
+    if (isAuthenticated) {
+      window.alert('Tính năng tạo sự kiện đang được xây dựng. Vui lòng quay lại sau!');
+      return;
+    }
+    login();
+  };
+
+  const handleLogout = () => {
+    void logout().then(() => navigate('home'));
+  };
+
+  const renderContent = () => {
     if (route === 'admin') {
+      // Admin console: own chrome (sidebar + admin navbar), no public header.
       return (
-        <ProtectedRoute onLoginRoute={() => setRoute('auth')}>
+        <ProtectedRoute area="admin" onContinue={() => navigate('admin')}>
           <AdminLayout />
         </ProtectedRoute>
       );
@@ -37,8 +75,8 @@ function App() {
 
     if (route === 'map') {
       return (
-        <ProtectedRoute onLoginRoute={() => setRoute('auth')}>
-          <Suspense fallback={<main className="page">Dang tai so do...</main>}>
+        <ProtectedRoute area="map" onContinue={() => navigate('map')}>
+          <Suspense fallback={<main className="page">Đang tải sơ đồ...</main>}>
             <SeatingMapPage />
           </Suspense>
         </ProtectedRoute>
@@ -46,86 +84,60 @@ function App() {
     }
 
     if (route === 'auth') {
-      return <AuthPage />;
+      return <AuthPage onContinue={() => navigate('admin')} />;
     }
 
-    return (
-      <main className="page">
-        <h1>Ticketing operations</h1>
-        <p>Production frontend for authenticated ticketing workflows.</p>
-        {!isAuthenticated && !isLoading && (
-          <button type="button" onClick={() => setRoute('auth')}>
-            Mo man dang nhap
-          </button>
-        )}
-      </main>
-    );
-  }, [route, isAuthenticated, isLoading]);
+    return <HomePage searchQuery={searchQuery} onCreateEvent={handleCreateEvent} />;
+  };
 
   return (
     <>
-      <header className="topbar">
-        {topbarLinks.map((link) => (
-          <button
-            key={link.route}
-            type="button"
-            className={route === link.route ? 'topbar-active' : undefined}
-            onClick={() => setRoute(link.route)}
-          >
-            {link.icon} {link.label}
-          </button>
-        ))}
-        {isLoading ? (
-          <span>Checking session...</span>
-        ) : isAuthenticated ? (
-          <button
-            type="button"
-            onClick={() => {
-              void logout();
-            }}
-          >
-            Logout
-          </button>
-        ) : (
-          <button type="button" onClick={login}>
-            Login
-          </button>
-        )}
-      </header>
-      {content}
+      {route === 'admin' ? (
+        renderContent()
+      ) : (
+        <>
+          <Header
+            navItems={navItems}
+            activeRoute={route}
+            onNavigate={navigate}
+            searchValue={searchQuery}
+            onSearchChange={handleSearch}
+            onSearch={handleSearch}
+            onCreateEvent={handleCreateEvent}
+            onLogin={() => navigate('auth')}
+            onLogout={handleLogout}
+            isAuthenticated={isAuthenticated}
+            currentUserName={session?.userName ?? session?.subject}
+          />
+          {renderContent()}
+          <Footer />
+        </>
+      )}
     </>
   );
 }
 
 function ProtectedRoute({
   children,
-  onLoginRoute,
+  area,
+  onContinue,
 }: {
   children: React.ReactNode;
-  onLoginRoute: () => void;
+  area: AuthRedirectContext;
+  onContinue: () => void;
 }) {
   const { isAuthenticated, isLoading } = useAuth();
 
   if (isLoading) {
-    return <main className="page">Checking session...</main>;
+    return <main className="page">Đang kiểm tra phiên...</main>;
   }
 
   if (!isAuthenticated) {
-    return (
-      <main className="page" role="alert">
-        <h1>Can dang nhap</h1>
-        <p>Protected routes require an authenticated BFF session cookie.</p>
-        <button type="button" onClick={onLoginRoute}>
-          Mo man dang nhap
-        </button>
-      </main>
-    );
+    return <AuthPage redirectContext={area} onContinue={onContinue} />;
   }
 
   return <>{children}</>;
 }
-
-injectGlobalStyles();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

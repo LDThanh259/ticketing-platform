@@ -74,6 +74,15 @@ public class Program
         await BootstrapPersistenceAsync(app);
 
         // Global Middleware Pipeline
+        // CORS MUST run before CSRF/auth: the browser sends a preflight OPTIONS
+        // for every cross-origin PATCH/PUT/POST/DELETE (custom headers such as
+        // X-Correlation-ID, X-XSRF-TOKEN and Content-Type trigger it). If CORS is
+        // registered after CsrfMiddleware, preflight/actual requests get
+        // short-circuited with 403 *before* CORS headers are attached, and the
+        // browser reports a misleading "No 'Access-Control-Allow-Origin' header"
+        // CORS error on top of the real 403. UseCors also answers the preflight
+        // itself (204 + CORS headers), so it must be first.
+        app.UseCors("Frontend");
         app.UseStatusCodePages(async statusCodeContext =>
         {
             var httpContext = statusCodeContext.HttpContext;
@@ -87,7 +96,6 @@ public class Program
         app.UseMiddleware<SessionAuthenticationMiddleware>();
         app.UseMiddleware<IdentityRateLimitMiddleware>();
 
-        app.UseCors("Frontend");
         app.UseAuthentication();
         app.UseAuthorization();
 

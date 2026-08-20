@@ -16,11 +16,11 @@ export function TotalSpent() {
       </div>
       <div className="chart-card-metrics">
         <span className="chart-metric">
-          <i style={{ background: '#4318FF' }} />
+          <i style={{ background: 'var(--tbx-accent)' }} />
           Revenue
         </span>
         <span className="chart-metric">
-          <i style={{ background: '#39B8FF' }} />
+          <i style={{ background: 'var(--tbx-info)' }} />
           Profit
         </span>
       </div>

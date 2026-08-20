@@ -18,17 +18,6 @@ select {
   font: inherit;
 }
 
-.topbar {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  min-height: 56px;
-  padding: 8px 16px;
-  border-bottom: 1px solid #cbd5e1;
-  background: #ffffff;
-}
-
-.topbar button,
 .seat-list button {
   min-height: 36px;
   border: 1px solid #94a3b8;
@@ -44,7 +33,7 @@ select {
 .map-page {
   display: grid;
   grid-template-columns: 320px 1fr;
-  min-height: calc(100vh - 56px);
+  min-height: calc(100vh - var(--tb-header-h, 68px));
 }
 
 .map-sidebar {
@@ -72,11 +61,4 @@ select {
 .seat-list button[aria-selected='true'] {
   border-color: #16a34a;
   background: #dcfce7;
-}
-
-.topbar-active {
-  border-color: #0f766e !important;
-  background: #f0fdfa !important;
-  color: #0f766e !important;
-  font-weight: 700;
 }

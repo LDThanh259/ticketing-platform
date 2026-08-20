@@ -1,0 +1,68 @@
+/** Event card data used across all event sections */
+export interface Event {
+  id: string
+  title: string
+  image: string
+  price: number
+  date: string
+  /** ranking number overlapped on image (trending section) */
+  rank?: number
+  /** small tag shown on the image corner */
+  badge?: string
+  location?: string
+}
+
+/** Large hero banner slide */
+export interface HeroBanner {
+  id: string
+  image: string
+  title: string
+  date: string
+  location: string
+}
+
+/** Featured artist / star row item */
+export interface Star {
+  id: string
+  name: string
+  image: string
+  verified?: boolean
+}
+
+/** Vertical poster card (special events carousel) */
+export interface SpecialEvent {
+  id: string
+  title: string
+  image: string
+  date: string
+  /** when true, the card shows a big date range instead of an image */
+  isCountdown?: boolean
+}
+
+/** Destination (city) card */
+export interface Destination {
+  id: string
+  name: string
+  image: string
+}
+
+/** Full-width promo banner content (Grab / HDBank / VIB) */
+export interface PromoBannerData {
+  id: string
+  /** tailwind gradient / background classes */
+  bgClass: string
+  /** accent chip shown above title (e.g. brand logo text) */
+  chip?: string
+  title: string
+  subtitle?: string
+  ctaText?: string
+  image: string
+  imageAlt?: string
+}
+
+export interface NavItem {
+  id: string
+  label: string
+  href: string
+  hasDropdown?: boolean
+}

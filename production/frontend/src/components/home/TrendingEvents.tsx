@@ -1,0 +1,64 @@
+import { CalendarDays } from 'lucide-react'
+import type { Event } from '../../types'
+import { trendingEvents } from '../../data/mockData'
+import SectionHeader from '../common/SectionHeader'
+import Badge from '../common/Badge'
+
+interface TrendingEventsProps {
+  /** optional filter applied to the ranked list (search) */
+  filter?: (event: Event) => boolean
+}
+
+/** 🔥 Sự kiện xu hướng — 4 horizontal cards with big ranked numbers 1-4 */
+export default function TrendingEvents({ filter }: TrendingEventsProps) {
+  const events = filter ? trendingEvents.filter(filter) : trendingEvents
+  return (
+    <section className="mx-auto w-full max-w-page px-4 pt-10 sm:pt-12">
+      <SectionHeader title="🔥 Sự kiện xu hướng" showMore />
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {events.map((ev) => (
+          <a
+            key={ev.id}
+            href="#"
+            className="group flex overflow-hidden rounded-card bg-base-card shadow-card transition duration-300 hover:-translate-y-1 hover:shadow-cardhover"
+          >
+            {/* image + rank number */}
+            <div className="relative w-2/5 shrink-0 overflow-hidden sm:w-[220px]">
+              <img
+                src={ev.image}
+                alt={ev.title}
+                loading="lazy"
+                className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"
+              />
+              <span
+                aria-hidden
+                className="absolute left-2 top-1 select-none text-6xl font-black italic leading-none"
+                style={{
+                  WebkitTextStroke: '2.5px #00e676',
+                  color: 'rgba(13, 15, 16, 0.55)',
+                }}
+              >
+                {ev.rank}
+              </span>
+              {ev.badge && <Badge className="absolute right-2 top-2">{ev.badge}</Badge>}
+            </div>
+
+            {/* content */}
+            <div className="flex min-w-0 flex-1 flex-col justify-center gap-2 p-4">
+              <h3 className="line-clamp-2 text-[15px] font-semibold leading-snug text-white transition group-hover:text-brand">
+                {ev.title}
+              </h3>
+              <p className="text-sm font-bold text-brand">
+                Từ&nbsp;<span className="text-base">{ev.price.toLocaleString('vi-VN')}</span>đ
+              </p>
+              <p className="flex items-center gap-1.5 text-xs text-muted">
+                <CalendarDays className="h-3.5 w-3.5 text-brand" />
+                {ev.date}
+              </p>
+            </div>
+          </a>
+        ))}
+      </div>
+    </section>
+  )
+}

@@ -10,7 +10,7 @@ const VIEWBOX_WIDTH = 320;
 const VIEWBOX_HEIGHT = 160;
 
 export function LineAreaChart({ chartData, chartOptions, height = '100%' }: LineAreaChartProps) {
-  const colors = chartOptions?.colors ?? ['#4318FF'];
+  const colors = chartOptions?.colors ?? ['var(--tbx-accent)'];
   const categories = chartOptions?.categories ?? [];
   const allValues = chartData.flatMap((series) => series.data);
   const max = Math.max(...allValues, 1);
