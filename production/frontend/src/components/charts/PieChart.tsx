@@ -8,7 +8,7 @@ export interface PieChartProps {
 export function PieChart({
   data,
   labels = [],
-  colors = ['#4318FF', '#6AD2FF', '#EFF4FB'],
+  colors = ['var(--tbx-accent)', 'var(--tbx-info)', 'var(--tbx-dim)'],
   size = 160,
 }: PieChartProps) {
   const total = data.reduce((sum, value) => sum + value, 0) || 1;

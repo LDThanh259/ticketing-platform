@@ -53,7 +53,7 @@ npm run dev
 Ứng dụng Frontend sẽ phục vụ tại giao diện Web: `http://localhost:5173`.
 
 - Truy cập trang chủ / Sơ đồ ghế: `http://localhost:5173`
-- Truy cập trang Quản trị Identity Admin: Chọn tab **Admin** trên thanh điều hướng topbar hoặc truy cập giao diện quản trị Identity tại `http://localhost:5173`.
+- Truy cập trang Quản trị Identity Admin: Chọn mục **Quản trị** trên thanh điều hướng header chính (trang công khai dùng **1 Header duy nhất**; trang admin dùng chrome riêng của Admin console — không render header công khai, tránh trùng lặp).
 
 ---
 
@@ -71,6 +71,24 @@ npm run build
 ```
 
 Sau khi chạy `npm run build`, thư mục `dist/` chứa mã nguồn frontend tĩnh thương phẩm sẵn sàng triển khai lên Nginx, CDN hoặc Static Web Hosting.
+
+---
+
+## 🎨 Design Tokens (`--tbx-*`) — Chuẩn Chính Thức
+
+Bộ token **`--tbx-*`** (dark/green, đồng bộ theme Home/Ticketbox) là **chuẩn duy nhất** cho mọi
+UI mới — định nghĩa tại `src/shared/tokens.css`, expose qua Tailwind trong `tailwind.config.ts`
+(`bg`, `surface`, `surface-elevated`, `accent` (+600/700/soft), `ink`, `muted`, `dim`, `border`,
+`rounded`/`rounded-full`).
+
+- **Không** thêm token màu ad-hoc kiểu mới bên cạnh `--tbx-*`.
+- Bộ token cũ **`--tb-*`** (cam/sáng) trong `src/components/ticketbox/ticketbox.css` đã bị
+  đánh dấu **DEPRECATED** (giữ cho các component `tb-*` cũ, sẽ gỡ ở đợt dọn dẹp sau).
+- **Admin theme flag**: Admin dùng theme `--tbx-*` mặc định. Để rollback nhanh về theme tím cũ:
+  - Env: đặt `VITE_ADMIN_THEME=legacy` trong `.env`, hoặc
+  - Runtime: `localStorage.setItem('admin-theme', 'legacy')` rồi reload (giá trị `'tbx'` để bật lại).
+- Trang **Theme Lab** (route `theme-lab`, cuối sidebar admin) hiển thị token + component mẫu
+  (Button, Badge, StatCard, EmptyState, LoadingState) để review design trước khi nhân rộng.
 
 ---
 

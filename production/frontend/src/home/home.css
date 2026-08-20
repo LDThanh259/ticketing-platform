@@ -1,0 +1,8 @@
+/* Home page layout (ticketbox-style). Component styles live in
+   components/ticketbox/ticketbox.css; this file only adds page-level rules. */
+
+.tb-home {
+  background: var(--tb-bg);
+  min-height: 60vh;
+  padding-bottom: 32px;
+}

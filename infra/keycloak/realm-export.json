@@ -36,18 +36,46 @@
       "redirectUris": [
         "http://localhost:5000/auth/callback",
         "http://localhost:5173/*",
+        "http://localhost:5174/*",
+        "http://127.0.0.1:5174/*",
         "http://localhost:3000/*"
       ],
       "webOrigins": [
         "http://localhost:5000",
         "http://localhost:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
         "http://localhost:3000"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256"
       },
       "defaultClientScopes": ["openid", "profile", "email", "roles"],
-      "optionalClientScopes": ["address", "phone"]
+      "optionalClientScopes": ["address", "phone"],
+      "protocolMappers": [
+        {
+          "name": "roles-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "multivalued": "true"
+          }
+        },
+        {
+          "name": "audience-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "ticketing-api",
+            "id.token.claim": "true",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     },
     {
       "clientId": "ticketing-api",

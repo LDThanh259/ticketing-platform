@@ -8,6 +8,34 @@
   --space-3: 16px;
 }
 
+/* ============================================================
+   --tbx-* — OFFICIAL design tokens (dark/green, Ticketbox Home).
+   Source of truth: Home theme (tailwind.config.ts: base/brand).
+   Exposed to Tailwind via tailwind.config.ts (colors.bg, surface,
+   accent, ink, muted, dim, border + borderRadius).
+   Use these everywhere new UI is written; do not add new ad-hoc
+   color tokens alongside them.
+   ============================================================ */
+:root {
+  --tbx-bg: #0d0f10;
+  --tbx-surface: #1a1c1e;
+  --tbx-surface-elevated: #222528;
+  --tbx-accent: #00e676;
+  --tbx-accent-600: #1fd15a;
+  --tbx-accent-700: #00c853;
+  --tbx-accent-soft: rgba(0, 230, 118, 0.16);
+  --tbx-info: #00b0ff;
+  --tbx-ink: #f3f4f6;
+  --tbx-muted: #9ca3af;
+  --tbx-dim: #6b7280;
+  --tbx-border: rgba(255, 255, 255, 0.08);
+  --tbx-radius: 12px;
+  --tbx-radius-full: 999px;
+  --tbx-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+  --tbx-shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.5);
+  --tbx-glow: 0 0 24px rgba(0, 230, 118, 0.25);
+}
+
 .btn{
   background: var(--color-primary);
   color: white;

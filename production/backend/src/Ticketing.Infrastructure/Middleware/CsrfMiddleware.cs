@@ -6,10 +6,38 @@ namespace Ticketing.Infrastructure.Middleware;
 public sealed class CsrfMiddleware
 {
     private readonly RequestDelegate _next;
+    private readonly IReadOnlySet<string> _trustedOrigins;
     private const string CookieName = "XSRF-TOKEN";
     private const string HeaderName = "X-XSRF-TOKEN";
 
-    public CsrfMiddleware(RequestDelegate next) => _next = next;
+    public CsrfMiddleware(RequestDelegate next, IConfiguration configuration)
+    {
+        _next = next;
+
+        // Trusted origins = same deployment plus every origin explicitly allowed
+        // by the CORS policy. The SPA legitimately lives on a *different origin*
+        // (e.g. http://localhost:5173 → http://localhost:5000, different port),
+        // so a hard "must match backend origin" check would 403 every real
+        // cross-origin browser mutation before the CSRF double-submit is even
+        // validated — this was the actual cause of the PATCH 403 + CORS error.
+        var configured = configuration
+            .GetSection("Cors:AllowedOrigins")
+            .Get<string[]>() ?? [];
+        var trusted = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "http://localhost:5173",
+            "http://localhost:5174"
+        };
+        foreach (var origin in configured)
+        {
+            if (!string.IsNullOrWhiteSpace(origin))
+            {
+                trusted.Add(Normalize(origin));
+            }
+        }
+
+        _trustedOrigins = trusted;
+    }
 
     public async Task InvokeAsync(HttpContext context)
     {
@@ -35,8 +63,8 @@ public sealed class CsrfMiddleware
             return;
         }
 
-        // Reject cross-origin browser requests before token validation
-        if (!IsSameOrigin(context))
+        // Reject untrusted cross-origin browser requests before token validation
+        if (!IsTrustedRequest(context))
         {
             await ApiProblem.WriteAsync(context, StatusCodes.Status403Forbidden, BusinessErrorCodes.Forbidden, "Cross-origin request rejected.");
             return;
@@ -66,18 +94,22 @@ public sealed class CsrfMiddleware
         await _next(context);
     }
 
-    private static bool IsSameOrigin(HttpContext context)
+    private bool IsTrustedRequest(HttpContext context)
     {
         var origin = context.Request.Headers.Origin.ToString();
         var referer = context.Request.Headers.Referer.ToString();
         var expected = $"{context.Request.Scheme}://{context.Request.Host}".TrimEnd('/');
 
+        // Origin is present on all CORS requests (browser fetch/XHR). It must be
+        // the API's own origin or an explicitly allowed CORS origin.
         if (!string.IsNullOrWhiteSpace(origin)
-            && !string.Equals(origin.TrimEnd('/'), expected, StringComparison.OrdinalIgnoreCase))
+            && !IsTrustedOrigin(origin, expected))
         {
             return false;
         }
 
+        // Referer is present on browser navigations/forms. Its authority must be
+        // trusted too.
         if (!string.IsNullOrWhiteSpace(referer))
         {
             if (!Uri.TryCreate(referer, UriKind.Absolute, out var refererUri))
@@ -86,14 +118,27 @@ public sealed class CsrfMiddleware
             }
 
             var authority = refererUri.GetLeftPart(UriPartial.Authority).TrimEnd('/');
-            if (!string.Equals(authority, expected, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(authority, expected, StringComparison.OrdinalIgnoreCase)
+                && !_trustedOrigins.Contains(authority))
             {
                 return false;
             }
         }
 
+        // No Origin/Referer (curl, tests, server-to-server) → fall through to the
+        // double-submit token check, which is the actual CSRF defence.
         return true;
     }
+
+    private bool IsTrustedOrigin(string origin, string expected)
+    {
+        var normalized = Normalize(origin);
+        return string.Equals(normalized, expected, StringComparison.OrdinalIgnoreCase)
+            || _trustedOrigins.Contains(normalized);
+    }
+
+    private static string Normalize(string origin) =>
+        origin.TrimEnd('/').ToLowerInvariant();
 
     private static string GenerateToken()
     {

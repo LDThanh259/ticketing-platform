@@ -1,0 +1,66 @@
+import { CalendarDays, ChevronRight, MapPin, Play } from 'lucide-react'
+import { heroBanners } from '../../data/mockData'
+import CarouselRow from '../common/CarouselRow'
+
+/** Large hero carousel — 2 banners side by side on desktop, 1 on smaller screens */
+export default function HeroBanner() {
+  return (
+    <section className="mx-auto w-full max-w-page px-4 pt-5 sm:pt-6">
+      <CarouselRow
+        spaceBetween={16}
+        slidesPerView={1}
+        breakpoints={{ 1024: { slidesPerView: 2 } }}
+        loop
+        autoplay
+        autoplayDelay={5000}
+        showArrows
+        showPagination
+        navClassName="hidden md:flex"
+      >
+        {heroBanners.map((banner) => (
+          <div
+            key={banner.id}
+            className="group relative aspect-[16/10] overflow-hidden rounded-2xl sm:aspect-[16/9]"
+          >
+            <img
+              src={banner.image}
+              alt={banner.title}
+              className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-105"
+            />
+            {/* dark gradient overlay */}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/10" />
+
+            <div className="absolute inset-0 flex flex-col justify-end p-5 sm:p-6">
+              <h3 className="max-w-md text-2xl font-black leading-tight text-white drop-shadow sm:text-3xl">
+                {banner.title}
+              </h3>
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-white/85 sm:text-sm">
+                <span className="flex items-center gap-1.5">
+                  <CalendarDays className="h-4 w-4 text-brand" />
+                  {banner.date}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <MapPin className="h-4 w-4 text-brand" />
+                  {banner.location}
+                </span>
+              </div>
+
+              <div className="mt-4 flex items-center justify-between gap-3">
+                <button className="inline-flex items-center gap-1.5 rounded-full border border-white/40 bg-black/35 px-4 py-2 text-sm font-semibold text-white backdrop-blur transition hover:border-brand hover:bg-brand hover:text-black">
+                  Xem chi tiết
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+                <button
+                  aria-label="Xem video"
+                  className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-brand text-black shadow-glow transition hover:scale-110"
+                >
+                  <Play className="ml-0.5 h-5 w-5 fill-current" />
+                </button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </CarouselRow>
+    </section>
+  )
+}
