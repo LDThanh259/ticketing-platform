@@ -65,4 +65,15 @@ public static class BusinessErrorCodes
     public const int TemplateNotFound = 8002;
     public const int NotificationNotFound = 8003;
     public const int ScheduledTimeInPast = 8004;
+
+    // ==========================================
+    // 9000 - 9999: Media Module
+    // ==========================================
+    public const int MediaNotFound = 9001;
+    public const int MediaInvalidContentType = 9002;
+    public const int MediaFileTooLarge = 9003;
+    public const int MediaUploadSessionExpired = 9004;
+    public const int MediaUploadSessionAborted = 9005;
+    public const int MediaPartMissing = 9006;
+    public const int MediaTranscodeFailed = 9007;
 }

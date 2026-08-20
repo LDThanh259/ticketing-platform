@@ -1,0 +1,46 @@
+using Ticketing.Media.Application.Dtos;
+using Ticketing.Media.Domain.Entities;
+
+namespace Ticketing.Media.Application.Abstractions;
+
+/// <summary>
+/// Orchestrates uploads across strategies and post-processing (resize/transcode).
+/// Internal to the Media module.
+/// </summary>
+public interface IMediaService
+{
+    Task<MediaAsset> CreateDirectUploadAsync(
+        DirectUploadCommand command,
+        CancellationToken cancellationToken = default);
+
+    Task<UploadIntentResult> CreateUploadIntentAsync(
+        UploadIntentCommand command,
+        CancellationToken cancellationToken = default);
+
+    Task<MediaAsset> ConfirmPresignedUploadAsync(
+        Guid mediaId,
+        CancellationToken cancellationToken = default);
+
+    Task<MediaAsset?> GetAssetAsync(Guid id, CancellationToken cancellationToken = default);
+
+    Task<Stream?> OpenAssetStreamAsync(Guid id, CancellationToken cancellationToken = default);
+
+    Task<MediaUploadSession> InitiateChunkedUploadAsync(
+        InitChunkedUploadCommand command,
+        CancellationToken cancellationToken = default);
+
+    Task<PartUploadInfo> GetPartUploadUrlAsync(
+        Guid sessionId,
+        int partNumber,
+        CancellationToken cancellationToken = default);
+
+    Task<MediaUploadSession> CompleteChunkedUploadAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default);
+
+    Task AbortChunkedUploadAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default);
+
+    Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
+}

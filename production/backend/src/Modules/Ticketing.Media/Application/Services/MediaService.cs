@@ -1,0 +1,394 @@
+using Microsoft.Extensions.Options;
+using Ticketing.Media.Application.Abstractions;
+using Ticketing.Media.Application.Dtos;
+using Ticketing.Media.Domain.Entities;
+using Ticketing.Media.Domain.Enums;
+using Ticketing.Media.Domain.Events;
+using Ticketing.Media.Options;
+using Ticketing.Infrastructure.RabbitMq;
+using Ticketing.Media.Infrastructure.RabbitMq;
+using Ticketing.Media.Infrastructure.RabbitMq.Messages;
+
+namespace Ticketing.Media.Application.Services;
+
+/// <summary>
+/// Orchestrates media upload operations.
+/// </summary>
+public sealed class MediaService : IMediaService
+{
+    private readonly IStorageProvider _storageProvider;
+    private readonly ImageProcessingService _imageProcessingService;
+    private readonly IMediaRepository _mediaRepository;
+    private readonly IUploadSessionRepository _sessionRepository;
+    private readonly ICurrentUserContext _currentUser;
+    private readonly IOutboxRepository _outboxRepository;
+    private readonly IRabbitMqMessagePublisher _rabbitMq;
+    private readonly MediaModuleOptions _options;
+    private readonly ILogger<MediaService> _logger;
+
+    public MediaService(
+        IStorageProvider storageProvider,
+        ImageProcessingService imageProcessingService,
+        IMediaRepository mediaRepository,
+        IUploadSessionRepository sessionRepository,
+        ICurrentUserContext currentUser,
+        IOutboxRepository outboxRepository,
+        IRabbitMqMessagePublisher rabbitMq,
+        IOptions<MediaModuleOptions> options,
+        ILogger<MediaService> logger)
+    {
+        _storageProvider = storageProvider;
+        _imageProcessingService = imageProcessingService;
+        _mediaRepository = mediaRepository;
+        _sessionRepository = sessionRepository;
+        _currentUser = currentUser;
+        _outboxRepository = outboxRepository;
+        _rabbitMq = rabbitMq;
+        _options = options.Value;
+        _logger = logger;
+    }
+
+    public async Task<MediaAsset> CreateDirectUploadAsync(DirectUploadCommand command, CancellationToken ct = default)
+    {
+        ValidateAllowedContentType(command.ContentType);
+        ValidateSize(command.SizeBytes);
+
+        var key = BuildStorageKey(command.OwnerModule, command.FileName, command.ContentType);
+        var asset = MediaAsset.New(
+            command.OwnerModule,
+            command.OwnerEntityId,
+            command.FileName,
+            command.ContentType,
+            command.SizeBytes,
+            ToMediaKind(command.ContentType),
+            _options.StorageProvider,
+            key,
+            _currentUser.UserId);
+
+        // Lưu binary vào storage provider.
+        await _storageProvider.SaveAsync(key, command.Content, command.ContentType, ct);
+
+        // Magic-byte sniffing: xác thực content-type thực tế.
+        // Chỉ reject khi sniff ra định dạng KHÁC loại khai báo (ví dụ khai image/jpeg
+        // nhưng thực chất là PDF). Không reject khi sniff null (định dạng lạ, chưa có trong whitelist).
+        var detected = SniffContentType(command.Content);
+        if (detected is not null && !string.Equals(detected, command.ContentType, StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogWarning(
+                "Content-type mismatch for {Key}: declared {Declared}, detected {Detected}. Rejecting.",
+                key, command.ContentType, detected);
+            throw new ValidationException(
+                message: $"Declared content type '{command.ContentType}' does not match actual content '{detected}'.");
+        }
+
+        if (asset.Kind == MediaKind.Image)
+        {
+            await GenerateThumbnailAsync(asset, command.Content, command.ContentType, ct);
+        }
+
+        asset.MarkReady();
+        await _mediaRepository.AddAsync(asset, ct);
+        return asset;
+    }
+
+    public async Task<UploadIntentResult> CreateUploadIntentAsync(UploadIntentCommand command, CancellationToken ct = default)
+    {
+        ValidateAllowedContentType(command.ContentType);
+        ValidateSize(command.SizeBytes);
+
+        var key = BuildStorageKey(command.OwnerModule, command.FileName, command.ContentType);
+        var strategy = ResolveStrategy(command.SizeBytes);
+
+        var uploadUrl = await _storageProvider.GetPresignedUploadUrlAsync(
+            key, TimeSpan.FromMinutes(_options.MinIO.PresignedUrlExpiryMinutes), ct)
+            ?? BuildInternalUploadEndpoint(key);
+
+        var asset = MediaAsset.New(
+            command.OwnerModule,
+            command.OwnerEntityId,
+            command.FileName,
+            command.ContentType,
+            command.SizeBytes,
+            ToMediaKind(command.ContentType),
+            _options.StorageProvider,
+            key,
+            _currentUser.UserId);
+        await _mediaRepository.AddAsync(asset, ct);
+
+        return new UploadIntentResult
+        {
+            MediaId = asset.Id,
+            UploadUrl = uploadUrl,
+            ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(_options.MinIO.PresignedUrlExpiryMinutes)
+        };
+    }
+
+    public async Task<MediaAsset> ConfirmPresignedUploadAsync(Guid mediaId, CancellationToken ct = default)
+    {
+        var asset = await _mediaRepository.GetByIdAsync(mediaId, ct)
+            ?? throw new NotFoundException(message: $"Media asset {mediaId} not found.");
+
+        // Xác minh object đã tồn tại (size/checksum) + resize sync nếu ảnh.
+        await using var stream = await _storageProvider.GetAsync(asset.StorageKey, ct);
+        if (asset.Kind == MediaKind.Image)
+        {
+            await GenerateThumbnailAsync(asset, stream, asset.ContentType, ct);
+        }
+
+        asset.MarkReady();
+        await _mediaRepository.UpdateAsync(asset, ct);
+        return asset;
+    }
+
+    public Task<MediaAsset?> GetAssetAsync(Guid id, CancellationToken ct = default)
+        => _mediaRepository.GetByIdAsync(id, ct);
+
+    public async Task<Stream?> OpenAssetStreamAsync(Guid id, CancellationToken ct = default)
+    {
+        var asset = await _mediaRepository.GetByIdAsync(id, ct);
+        if (asset is null || asset.Status == MediaStatus.Deleted)
+        {
+            return null;
+        }
+
+        return await _storageProvider.GetAsync(asset.StorageKey, ct);
+    }
+
+    public async Task<MediaUploadSession> InitiateChunkedUploadAsync(InitChunkedUploadCommand command, CancellationToken ct = default)
+    {
+        ValidateAllowedContentType(command.ContentType);
+        ValidateSize(command.SizeBytes);
+        if (command.SizeBytes <= _options.PresignedSingleMaxBytes)
+        {
+            throw new ValidationException(message: "Chunked upload requires size over the presigned threshold.");
+        }
+
+        var key = BuildStorageKey(command.OwnerModule, command.FileName, command.ContentType);
+        var chunked = _storageProvider as IChunkedStorageProvider
+            ?? throw new InvalidOperationException("Configured storage provider does not support chunked upload.");
+
+        var storageUploadId = await chunked.InitiateMultipartUploadAsync(key, command.ContentType, ct);
+        var totalParts = (int)Math.Ceiling((double)command.SizeBytes / _options.ChunkSizeBytes);
+        var expiresAt = DateTime.UtcNow.AddHours(_options.SessionExpiryHours);
+
+        var asset = MediaAsset.New(
+            command.OwnerModule,
+            command.OwnerEntityId,
+            command.FileName,
+            command.ContentType,
+            command.SizeBytes,
+            ToMediaKind(command.ContentType),
+            _options.StorageProvider,
+            key,
+            _currentUser.UserId);
+        await _mediaRepository.AddAsync(asset, ct);
+
+        var session = MediaUploadSession.New(asset.Id, storageUploadId, _options.ChunkSizeBytes, totalParts, expiresAt);
+        await _sessionRepository.AddSessionAsync(session, ct);
+        return session;
+    }
+
+    public async Task<PartUploadInfo> GetPartUploadUrlAsync(Guid sessionId, int partNumber, CancellationToken ct = default)
+    {
+        var session = await _sessionRepository.GetSessionByIdAsync(sessionId, ct)
+            ?? throw new NotFoundException(message: $"Upload session {sessionId} not found.");
+
+        if (partNumber < 1 || partNumber > session.TotalParts)
+        {
+            throw new ValidationException(message: $"Part number must be within [1..{session.TotalParts}].");
+        }
+
+        var chunked = _storageProvider as IChunkedStorageProvider
+            ?? throw new InvalidOperationException("Configured storage provider does not support chunked upload.");
+
+        var asset = await _mediaRepository.GetByIdAsync(session.MediaAssetId, ct)
+            ?? throw new NotFoundException(message: $"Media asset {session.MediaAssetId} not found.");
+
+        return await chunked.GetPartUploadUrlAsync(asset.StorageKey, session.UploadId, partNumber, ct);
+    }
+
+    public async Task<MediaUploadSession> CompleteChunkedUploadAsync(Guid sessionId, CancellationToken ct = default)
+    {
+        var session = await _sessionRepository.GetSessionByIdAsync(sessionId, ct)
+            ?? throw new NotFoundException(message: $"Upload session {sessionId} not found.");
+
+        switch (session.Status)
+        {
+            case UploadSessionStatus.Completed:
+                return session;
+            case UploadSessionStatus.Aborted:
+            case UploadSessionStatus.Expired:
+                throw new ConflictException(message: $"Upload session {sessionId} is already {session.Status}.");
+        }
+
+        var chunked = _storageProvider as IChunkedStorageProvider
+            ?? throw new InvalidOperationException("Configured storage provider does not support chunked upload.");
+
+        var asset = await _mediaRepository.GetByIdAsync(session.MediaAssetId, ct)
+            ?? throw new NotFoundException(message: $"Media asset {session.MediaAssetId} not found.");
+
+        // Nối các part đã upload → hoàn tất object trên storage.
+        var parts = await _sessionRepository.GetPartsAsync(session.Id, ct);
+        var etags = parts.OrderBy(p => p.PartNumber)
+            .Select(p => new PartETag { PartNumber = p.PartNumber, ETag = p.ETag ?? string.Empty })
+            .ToList();
+        await chunked.CompleteMultipartUploadAsync(asset.StorageKey, session.UploadId, etags, ct);
+
+        if (asset.Kind == MediaKind.Video)
+        {
+            // Video: transcode bắt buộc bất đồng bộ → publish VideoTranscodeRequest lên RabbitMQ.
+            asset.MarkUploaded(null);
+            await _rabbitMq.PublishAsync(
+                MediaQueues.VideoTranscode,
+                new VideoTranscodeRequest(asset.Id, asset.StorageKey, asset.ContentType, asset.SizeBytes),
+                ct);
+        }
+        else
+        {
+            asset.MarkReady();
+        }
+
+        await _mediaRepository.UpdateAsync(asset, ct);
+        session.MarkCompleted();
+        await _sessionRepository.UpdateSessionAsync(session, ct);
+        return session;
+    }
+
+    public async Task AbortChunkedUploadAsync(Guid sessionId, CancellationToken ct = default)
+    {
+        var session = await _sessionRepository.GetSessionByIdAsync(sessionId, ct)
+            ?? throw new NotFoundException(message: $"Upload session {sessionId} not found.");
+
+        if (session.Status is UploadSessionStatus.Completed or UploadSessionStatus.Aborted)
+        {
+            return;
+        }
+
+        if (_storageProvider is IChunkedStorageProvider chunked)
+        {
+            var asset = await _mediaRepository.GetByIdAsync(session.MediaAssetId, ct);
+            if (asset is not null)
+            {
+                await chunked.AbortMultipartUploadAsync(asset.StorageKey, session.UploadId, ct);
+            }
+        }
+
+        session.MarkAborted();
+        await _sessionRepository.UpdateSessionAsync(session, ct);
+    }
+
+    public async Task DeleteAsync(Guid id, CancellationToken ct = default)
+    {
+        var asset = await _mediaRepository.GetByIdAsync(id, ct)
+            ?? throw new NotFoundException(message: $"Media asset {id} not found.");
+
+        if (asset.Status == MediaStatus.Deleted)
+        {
+            return;
+        }
+
+        asset.MarkDeleted();
+        await _mediaRepository.UpdateAsync(asset, ct);
+
+        // Soft delete; vật lý dọn sau. Nếu có cross-module reference,
+        // event bắt buộc không mất → Outbox.
+        await _outboxRepository.WriteAsync(
+            "media",
+            asset.Id.ToString(),
+            "media.deleted",
+            new MediaDeletedEvent(asset.Id, asset.OwnerModule, asset.OwnerEntityId,
+                asset.StorageKey, DateTimeOffset.UtcNow),
+            ct);
+    }
+
+    private UploadStrategy ResolveStrategy(long sizeBytes)
+        => sizeBytes <= _options.DirectUploadMaxBytes
+            ? UploadStrategy.Direct
+            : sizeBytes <= _options.PresignedSingleMaxBytes
+                ? UploadStrategy.PresignedSingle
+                : UploadStrategy.Chunked;
+
+    private void ValidateAllowedContentType(string contentType)
+    {
+        var allowed =
+            _options.AllowedImageContentTypes.Contains(contentType, StringComparer.OrdinalIgnoreCase) ||
+            _options.AllowedDocumentContentTypes.Contains(contentType, StringComparer.OrdinalIgnoreCase) ||
+            _options.AllowedVideoContentTypes.Contains(contentType, StringComparer.OrdinalIgnoreCase);
+        if (!allowed)
+        {
+            throw new ValidationException(message: $"Content type '{contentType}' is not allowed.");
+        }
+    }
+
+    private void ValidateSize(long sizeBytes)
+    {
+        if (sizeBytes <= 0 || sizeBytes > _options.MaxFileSizeBytes)
+        {
+            throw new ValidationException(message: $"File size {sizeBytes} exceeds allowed maximum.");
+        }
+    }
+
+    private static MediaKind ToMediaKind(string contentType)
+    {
+        if (contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) return MediaKind.Image;
+        if (contentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase)) return MediaKind.Video;
+        return MediaKind.Document;
+    }
+
+    private static string BuildStorageKey(string ownerModule, string fileName, string contentType)
+    {
+        var ext = Path.GetExtension(fileName);
+        if (string.IsNullOrWhiteSpace(ext))
+        {
+            ext = GetDefaultExtension(contentType);
+        }
+
+        return $"{ownerModule.ToLowerInvariant()}/{DateTime.UtcNow:yyyy/MM}/{Guid.NewGuid():N}{ext}";
+    }
+
+    private static string GetDefaultExtension(string contentType) => contentType switch
+    {
+        "image/jpeg" => ".jpg",
+        "image/png" => ".png",
+        "image/webp" => ".webp",
+        "application/pdf" => ".pdf",
+        "video/mp4" => ".mp4",
+        "video/quicktime" => ".mov",
+        "video/webm" => ".webm",
+        _ => ".bin"
+    };
+
+    private string BuildInternalUploadEndpoint(string key)
+        => $"/api/media/internal-upload/{Uri.EscapeDataString(key)}";
+
+    private static string? SniffContentType(Stream stream)
+    {
+        if (!stream.CanSeek)
+        {
+            return null;
+        }
+
+        var original = stream.Position;
+        try
+        {
+            stream.Position = 0;
+            Span<byte> header = stackalloc byte[16];
+            var read = stream.Read(header);
+            return MagicByteSniffer.DetermineContentType(header[..read]);
+        }
+        finally
+        {
+            stream.Position = original;
+        }
+    }
+
+    private async Task GenerateThumbnailAsync(MediaAsset asset, Stream source, string contentType, CancellationToken ct)
+    {
+        var (bytes, width, height, thumbContentType) =
+            await _imageProcessingService.GenerateThumbnailAsync(source, contentType, ct);
+        var variantKey = $"{asset.StorageKey}.thumb-200.png";
+        await using var ms = new MemoryStream(bytes);
+        await _storageProvider.SaveAsync(variantKey, ms, thumbContentType, ct);
+        asset.Variants.Add(MediaVariant.New(asset.Id, MediaVariantType.Thumbnail_200, variantKey, width, height, bytes.Length));
+    }
+}

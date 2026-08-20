@@ -16,6 +16,36 @@ services:
     volumes:
       - integration-pgdata:/var/lib/postgresql/data
 
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    volumes:
+      - integration-minio-data:/data
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
   backend:
     build:
       context: ../..
@@ -29,10 +59,25 @@ services:
       Jwt__Authority: http://keycloak:8080/realms/ticket-dev
       Jwt__Audience: ticketing-api
       Jwt__RequireHttpsMetadata: "false"
+      Media__StorageProvider: MinIO
+      Media__MinIO__Endpoint: minio:9000
+      Media__MinIO__AccessKey: minioadmin
+      Media__MinIO__SecretKey: minioadmin
+      Media__MinIO__BucketName: ticketing-media
+      Media__Local__RootPath: /data/media
+      RabbitMq__Enabled: "true"
+      RabbitMq__HostName: rabbitmq
+      RabbitMq__Port: "5672"
+      RabbitMq__UserName: guest
+      RabbitMq__Password: guest
     ports:
       - "8080:8080"
     depends_on:
       postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
 
   frontend:
@@ -46,4 +91,5 @@ services:
 
 volumes:
   integration-pgdata:
+  integration-minio-data:
 
