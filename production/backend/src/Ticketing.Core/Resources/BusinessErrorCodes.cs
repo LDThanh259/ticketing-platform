@@ -33,6 +33,22 @@ public static class BusinessErrorCodes
     // ==========================================
     public const int EventNotFound = 3001;
     public const int EventCancelled = 3002;
+    public const int EventNotEditable = 3003;      // Event không còn Draft
+    public const int EventNotPublishable = 3004;   // Thiếu banner / show / ticket type capacity
+    public const int ShowNotFound = 3005;
+    public const int ShowTimeOutOfEventRange = 3006;
+    public const int ShowNotEditable = 3007;       // Show không còn Scheduled
+    public const int TicketTypeNotFound = 3008;
+    public const int TicketTypeCapacityImmutable = 3009; // capacity không được sửa sau khi tạo
+    public const int TicketTypeInvalidSalesWindow = 3010;
+    public const int TicketTypeMinMaxOrderInvalid = 3011;
+    public const int VenueNotFound = 3012;
+    public const int MediaBannerNotFound = 3013;   // banner media không tồn tại ở Media module
+    public const int SeatMapSectionNotFound = 3014; // section map không tồn tại / chưa có capacity
+    public const int SeatMapSectionCapacityExceeded = 3015; // capacity vượt số ghế thực tế của section
+    public const int EventNotOwned = 3016;         // Organizer không sở hữu Event
+    public const int EventAlreadyPublished = 3017;
+    public const int InvalidEventStatusTransition = 3018;
 
     // ==========================================
     // 4000 - 4999: Inventory & MapDefinition Module

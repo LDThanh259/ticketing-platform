@@ -1,15 +1,26 @@
-﻿namespace Ticketing.Catalog;
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Catalog.Application;
+using Ticketing.Catalog.Application.Abstractions;
+using Ticketing.Catalog.Application.Commands;
+using Ticketing.Catalog.Application.Queries;
+using Ticketing.Catalog.Infrastructure.Persistence;
+using Ticketing.Catalog.Infrastructure.Workers;
+using Ticketing.Catalog.Options;
+using Ticketing.Media.Application.Abstractions;
+using Ticketing.MapDefinition.Application.Abstractions;
+
+namespace Ticketing.Catalog;
 
 /// <summary>
-/// Composition root extension for the Catalog module.
-/// Module dependency: Catalog -> MapDefinition
+/// Composition root extension cho module Catalog.
+/// Module dependency: Catalog → MapDefinition (ISeatMapReader), Catalog → Media (IMediaReader).
 ///
-/// Layer structure (to be populated as features are implemented):
+/// Layer structure:
 ///   Api/           - Controllers, request/response DTOs
 ///   Application/   - Use cases, commands, queries, handlers
 ///   Domain/        - Aggregates, entities, value objects, domain events
 ///   Infrastructure - Repositories, database access, external adapters
-///   Contracts/     - Public interfaces and integration events for other modules
+///   Contracts/     - Public interfaces và integration events cho module khác
 /// </summary>
 public static class CatalogModuleExtensions
 {
@@ -17,7 +28,48 @@ public static class CatalogModuleExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // Register module services here as features are implemented.
+        // Options
+        services.Configure<CatalogOptions>(configuration.GetSection(CatalogOptions.SectionName));
+        services.AddSingleton(sp =>
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<CatalogOptions>>().Value);
+
+        // Persistence — Postgres khi có connection string, InMemory fallback cho dev/test
+        var postgresConnection = configuration.GetConnectionString("Postgres");
+        var hasPostgres = !string.IsNullOrWhiteSpace(postgresConnection);
+
+        services.AddDbContext<CatalogDbContext>(options =>
+        {
+            if (hasPostgres)
+            {
+                options.UseNpgsql(postgresConnection);
+            }
+            else
+            {
+                options.UseInMemoryDatabase("catalog_inmemory");
+            }
+        });
+
+        services.AddScoped<ICatalogRepository, CatalogRepository>();
+
+        // Application — command handlers
+        services.AddScoped<CreateEventCommandHandler>();
+        services.AddScoped<UpdateEventCommandHandler>();
+        services.AddScoped<SubmitEventCommandHandler>();
+        services.AddScoped<CancelEventCommandHandler>();
+        services.AddScoped<CreateShowCommandHandler>();
+        services.AddScoped<CancelShowCommandHandler>();
+        services.AddScoped<CreateTicketTypeCommandHandler>();
+        services.AddScoped<CloseTicketTypeCommandHandler>();
+        services.AddScoped<CreateVenueCommandHandler>();
+
+        // Application — queries
+        services.AddScoped<PublicEventQueries>();
+        services.AddScoped<OrganizerEventQueries>();
+        services.AddScoped<VenueQueries>();
+
+        // Background worker: Show/TicketType status transitions
+        services.AddHostedService<ShowStatusWorker>();
+
         return services;
     }
 }

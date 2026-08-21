@@ -1,0 +1,87 @@
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Catalog.Domain.Entities;
+using Ticketing.Catalog.Domain.Enums;
+
+namespace Ticketing.Catalog.Infrastructure.Persistence;
+
+/// <summary>
+/// EF Core DbContext riêng cho module Catalog.
+/// Quản lý: events, venues, shows, ticket_types.
+/// Schema: public (nhất quán với Media/Identity hiện tại).
+/// </summary>
+public sealed class CatalogDbContext : DbContext
+{
+    public CatalogDbContext(DbContextOptions<CatalogDbContext> options) : base(options) { }
+
+    public DbSet<Event> Events => Set<Event>();
+    public DbSet<Venue> Venues => Set<Venue>();
+    public DbSet<Show> Shows => Set<Show>();
+    public DbSet<TicketType> TicketTypes => Set<TicketType>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<Event>(e =>
+        {
+            e.ToTable("events");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Title).IsRequired().HasMaxLength(300);
+            e.Property(x => x.Description).HasMaxLength(4000);
+            e.Property(x => x.Category).HasMaxLength(100);
+            e.Property(x => x.Mode).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.CancelReason).HasMaxLength(1000);
+            e.HasIndex(x => x.OrganizerId);
+            e.HasIndex(x => new { x.Status, x.StartAt });
+        });
+
+        modelBuilder.Entity<Venue>(e =>
+        {
+            e.ToTable("venues");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Name).IsRequired().HasMaxLength(300);
+            e.Property(x => x.Province).HasMaxLength(100);
+            e.Property(x => x.District).HasMaxLength(100);
+            e.Property(x => x.Ward).HasMaxLength(100);
+            e.Property(x => x.AddressDetail).HasMaxLength(500);
+        });
+
+        modelBuilder.Entity<Show>(e =>
+        {
+            e.ToTable("shows");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.EventId).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+            e.HasIndex(x => x.EventId);
+            e.HasIndex(x => new { x.EventId, x.StartAt });
+
+            e.HasOne<Event>()
+                .WithMany(ev => ev.Shows)
+                .HasForeignKey(x => x.EventId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TicketType>(e =>
+        {
+            e.ToTable("ticket_types");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.ShowId).IsRequired();
+            e.Property(x => x.SeatMapSectionId);
+            e.Property(x => x.Name).IsRequired().HasMaxLength(200);
+            e.Property(x => x.Price).HasPrecision(18, 2);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+            e.HasIndex(x => x.ShowId);
+            e.HasIndex(x => x.SeatMapSectionId);
+
+            e.HasOne<Show>()
+                .WithMany(s => s.TicketTypes)
+                .HasForeignKey(x => x.ShowId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+}

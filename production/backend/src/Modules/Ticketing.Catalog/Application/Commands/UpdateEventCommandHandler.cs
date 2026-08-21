@@ -1,0 +1,87 @@
+using Ticketing.Catalog.Application.Abstractions;
+using Ticketing.Catalog.Domain.Entities;
+using Ticketing.Core.Exceptions;
+using Ticketing.Core.Resources;
+using Ticketing.Media.Application.Abstractions;
+
+namespace Ticketing.Catalog.Application.Commands;
+
+/// <summary>
+/// Sửa thông tin Event — chỉ khi Event còn Draft và thuộc organizer hiện tại.
+/// </summary>
+public sealed class UpdateEventCommandHandler
+{
+    private readonly ICatalogRepository _repository;
+    private readonly IMediaReader _mediaReader;
+    private readonly ILogger<UpdateEventCommandHandler> _logger;
+
+    public UpdateEventCommandHandler(
+        ICatalogRepository repository,
+        IMediaReader mediaReader,
+        ILogger<UpdateEventCommandHandler> logger)
+    {
+        _repository = repository;
+        _mediaReader = mediaReader;
+        _logger = logger;
+    }
+
+    public async Task<Event> HandleAsync(UpdateEventCommand command, Guid organizerId, CancellationToken ct = default)
+    {
+        var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, organizerId, ct)
+            ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
+
+        if (command.BannerMediaId is null)
+        {
+            throw new ValidationException(
+                BusinessErrorCodes.MediaBannerNotFound,
+                "Banner media is required.");
+        }
+
+        var bannerExists = await _mediaReader.ExistsAsync(command.BannerMediaId.Value, "Catalog", ct);
+        if (!bannerExists)
+        {
+            throw new ValidationException(
+                BusinessErrorCodes.MediaBannerNotFound,
+                $"Banner media {command.BannerMediaId} does not exist or is not ready.");
+        }
+
+        if (command.Mode == Domain.Enums.EventMode.Offline && command.VenueId is not null)
+        {
+            var venue = await _repository.GetVenueByIdAsync(command.VenueId.Value, ct);
+            if (venue is null)
+            {
+                throw new ValidationException(
+                    BusinessErrorCodes.VenueNotFound,
+                    $"Venue {command.VenueId} does not exist.");
+            }
+        }
+
+        try
+        {
+            eventAggregate.UpdateDetails(
+                command.Title,
+                command.Description,
+                command.Category,
+                command.Mode,
+                command.VenueId,
+                command.BannerMediaId,
+                command.StartAt,
+                command.EndAt);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ValidationException(BusinessErrorCodes.ValidationError, ex.Message);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new ConflictException(BusinessErrorCodes.EventNotEditable, ex.Message);
+        }
+
+        await _repository.SaveChangesAsync(ct);
+        await _mediaReader.AttachOwnerAsync(command.BannerMediaId.Value, "Catalog", eventAggregate.Id, ct);
+
+        _logger.LogInformation("Catalog event {EventId} updated by organizer {OrganizerId}.",
+            eventAggregate.Id, organizerId);
+        return eventAggregate;
+    }
+}

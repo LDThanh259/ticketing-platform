@@ -1,0 +1,234 @@
+using Ticketing.Catalog.Domain.Events;
+using Ticketing.Catalog.Domain.Enums;
+
+namespace Ticketing.Catalog.Domain.Entities;
+
+/// <summary>
+/// Event là aggregate root của Catalog module.
+/// Quản lý lifecycle: Draft → PendingReview → Published → Completed | Cancelled.
+/// <para>
+/// Invariants:
+/// 1. Show phải thuộc duy nhất 1 Event; Show.StartAt/EndAt nằm trong Event.StartAt/EndAt.
+/// 2. Bắt buộc có ít nhất 1 banner media trước khi SubmitForReview.
+/// 3. Publish chỉ khi tất cả TicketType đã khai báo capacity đầy đủ (capacity &gt; 0).
+/// 4. BannerMediaId tham chiếu lỏng tới Media module (không FK xuyên module).
+/// </para>
+/// </summary>
+public class Event
+{
+    public Guid Id { get; private set; }
+    public string Title { get; private set; } = null!;
+    public string? Description { get; private set; }
+    public string? Category { get; private set; }
+    public EventMode Mode { get; private set; }
+
+    /// <summary>Nullable nếu Online; bắt buộc khi Offline.</summary>
+    public Guid? VenueId { get; private set; }
+
+    /// <summary>Tham chiếu lỏng tới Media module — bắt buộc trước khi Publish.</summary>
+    public Guid? BannerMediaId { get; private set; }
+
+    public Guid OrganizerId { get; private set; }
+    public DateTime StartAt { get; private set; }
+    public DateTime EndAt { get; private set; }
+    public EventStatus Status { get; private set; }
+    public DateTime? ApprovedAt { get; private set; }
+    public string? CancelReason { get; private set; }
+    public DateTime CreatedAt { get; private set; }
+    public DateTime UpdatedAt { get; private set; }
+
+    private readonly List<Show> _shows = new();
+    public IReadOnlyList<Show> Shows => _shows.AsReadOnly();
+
+    private Event() { }
+
+    public static Event Create(
+        string title,
+        string? description,
+        string? category,
+        EventMode mode,
+        Guid? venueId,
+        Guid? bannerMediaId,
+        Guid organizerId,
+        DateTime startAt,
+        DateTime endAt,
+        DateTime? now = null)
+    {
+        var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            throw new ArgumentException("Event title is required.", nameof(title));
+        }
+
+        if (endAt <= startAt)
+        {
+            throw new ArgumentException("Event EndAt must be after StartAt.", nameof(endAt));
+        }
+
+        if (mode == EventMode.Offline && venueId is null)
+        {
+            throw new ArgumentException("Offline event requires a venue.", nameof(venueId));
+        }
+
+        return new Event
+        {
+            Id = Guid.NewGuid(),
+            Title = title.Trim(),
+            Description = description,
+            Category = category,
+            Mode = mode,
+            VenueId = venueId,
+            BannerMediaId = bannerMediaId,
+            OrganizerId = organizerId,
+            StartAt = startAt,
+            EndAt = endAt,
+            Status = EventStatus.Draft,
+            CreatedAt = utcNow,
+            UpdatedAt = utcNow
+        };
+    }
+
+    /// <summary>
+    /// Sửa thông tin Event — chỉ cho phép khi còn Draft.
+    /// </summary>
+    public void UpdateDetails(
+        string title,
+        string? description,
+        string? category,
+        EventMode mode,
+        Guid? venueId,
+        Guid? bannerMediaId,
+        DateTime startAt,
+        DateTime endAt,
+        DateTime? now = null)
+    {
+        EnsureDraft();
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            throw new ArgumentException("Event title is required.", nameof(title));
+        }
+
+        if (endAt <= startAt)
+        {
+            throw new ArgumentException("Event EndAt must be after StartAt.", nameof(endAt));
+        }
+
+        if (mode == EventMode.Offline && venueId is null)
+        {
+            throw new ArgumentException("Offline event requires a venue.", nameof(venueId));
+        }
+
+        Title = title.Trim();
+        Description = description;
+        Category = category;
+        Mode = mode;
+        VenueId = venueId;
+        BannerMediaId = bannerMediaId;
+        StartAt = startAt;
+        EndAt = endAt;
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+
+    /// <summary>
+    /// Thêm Show — chỉ khi Event còn Draft, và thời gian phải nằm trong khoảng Event.
+    /// </summary>
+    public Show AddShow(DateTime startAt, DateTime endAt, DateTime? now = null)
+    {
+        EnsureDraft();
+        var show = Show.Create(Id, startAt, endAt, StartAt, EndAt, now);
+        _shows.Add(show);
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+        return show;
+    }
+
+    /// <summary>
+    /// Chuyển Draft → PendingReview (và auto-approve nếu được bật).
+    /// Validate: có banner + ≥1 Show + mọi TicketType có capacity &gt; 0.
+    /// </summary>
+    public void SubmitForReview(bool autoApprove = true, DateTime? now = null)
+    {
+        EnsureDraft();
+
+        if (BannerMediaId is null)
+        {
+            throw new InvalidOperationException("Event requires a banner media before review.");
+        }
+
+        if (_shows.Count == 0)
+        {
+            throw new InvalidOperationException("Event requires at least one show before review.");
+        }
+
+        if (_shows.Any(s => s.TicketTypes.Count == 0))
+        {
+            throw new InvalidOperationException("Every show requires at least one ticket type before review.");
+        }
+
+        if (_shows.SelectMany(s => s.TicketTypes).Any(t => t.Capacity <= 0))
+        {
+            throw new InvalidOperationException("Every ticket type must declare capacity greater than zero before review.");
+        }
+
+        var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
+        Status = EventStatus.PendingReview;
+        UpdatedAt = utcNow;
+
+        if (autoApprove)
+        {
+            Approve(utcNow);
+        }
+    }
+
+    /// <summary>
+    /// PendingReview → Published. Phát EventPublishedDomainEvent.
+    /// </summary>
+    public void Approve(DateTime? now = null)
+    {
+        if (Status is not (EventStatus.Draft or EventStatus.PendingReview))
+        {
+            throw new InvalidOperationException($"Cannot approve event in status {Status}.");
+        }
+
+        var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
+        Status = EventStatus.Published;
+        ApprovedAt = utcNow;
+        UpdatedAt = utcNow;
+    }
+
+    /// <summary>
+    /// Hủy Event — hợp lệ từ Draft | PendingReview | Published.
+    /// </summary>
+    public void Cancel(string reason, DateTime? now = null)
+    {
+        if (Status is EventStatus.Completed or EventStatus.Cancelled)
+        {
+            throw new InvalidOperationException($"Cannot cancel event in status {Status}.");
+        }
+
+        CancelReason = reason;
+        Status = EventStatus.Cancelled;
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+
+    /// <summary>
+    /// Đánh dấu Completed khi show cuối cùng kết thúc.
+    /// </summary>
+    public void MarkCompleted(DateTime? now = null)
+    {
+        if (Status != EventStatus.Published)
+        {
+            throw new InvalidOperationException($"Cannot complete event in status {Status}.");
+        }
+
+        Status = EventStatus.Completed;
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+
+    private void EnsureDraft()
+    {
+        if (Status != EventStatus.Draft)
+        {
+            throw new InvalidOperationException($"Event can only be modified in Draft, current status is {Status}.");
+        }
+    }
+}

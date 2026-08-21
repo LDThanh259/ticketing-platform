@@ -1,0 +1,30 @@
+using Ticketing.Catalog.Domain.Entities;
+using Ticketing.Catalog.Domain.Enums;
+
+namespace Ticketing.Catalog.Application.Abstractions;
+
+/// <summary>
+/// Repository cho Catalog aggregates. Trừu tượng hóa persisted data để test dễ dàng.
+/// </summary>
+public interface ICatalogRepository
+{
+    // --- Venue ---
+    Task<Venue?> GetVenueByIdAsync(Guid id, CancellationToken ct = default);
+    Task AddVenueAsync(Venue venue, CancellationToken ct = default);
+
+    // --- Event (aggregate root, load kèm Shows + TicketTypes) ---
+    Task<Event?> GetEventByIdAsync(Guid id, CancellationToken ct = default);
+    Task<Event?> GetEventForOrganizerAsync(Guid id, Guid organizerId, CancellationToken ct = default);
+    Task<Event?> GetEventByShowIdAsync(Guid showId, CancellationToken ct = default);
+    Task<Event?> GetEventByTicketTypeIdAsync(Guid ticketTypeId, CancellationToken ct = default);
+    Task<List<Event>> GetEventsForOrganizerAsync(Guid organizerId, CancellationToken ct = default);
+    Task<List<Event>> GetPublicEventsAsync(CancellationToken ct = default);
+    Task AddEventAsync(Event eventAggregate, CancellationToken ct = default);
+    Task SaveChangesAsync(CancellationToken ct = default);
+}
+
+public static class CatalogRepositoryFilters
+{
+    public static bool IsPubliclyVisible(this EventStatus status) =>
+        status is EventStatus.Published or EventStatus.Completed;
+}

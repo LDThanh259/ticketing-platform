@@ -1,0 +1,72 @@
+using Ticketing.Catalog.Domain.Enums;
+
+namespace Ticketing.Catalog.Application.Dtos;
+
+/// <summary>
+/// DTO tóm tắt một TicketType cho response API.
+/// </summary>
+public sealed record TicketTypeDto
+{
+    public Guid Id { get; init; }
+    public Guid ShowId { get; init; }
+    public Guid? SeatMapSectionId { get; init; }
+    public string Name { get; init; } = null!;
+    public decimal Price { get; init; }
+    public int Capacity { get; init; }
+    public int MinPerOrder { get; init; }
+    public int MaxPerOrder { get; init; }
+    public DateTime SaleStartAt { get; init; }
+    public DateTime SaleEndAt { get; init; }
+    public TicketTypeStatus Status { get; init; }
+    public DateTime CreatedAt { get; init; }
+}
+
+/// <summary>
+/// DTO tóm tắt một Show cho response API.
+/// </summary>
+public sealed record ShowDto
+{
+    public Guid Id { get; init; }
+    public Guid EventId { get; init; }
+    public DateTime StartAt { get; init; }
+    public DateTime EndAt { get; init; }
+    public ShowStatus Status { get; init; }
+    public DateTime CreatedAt { get; init; }
+    public List<TicketTypeDto> TicketTypes { get; init; } = new();
+}
+
+/// <summary>
+/// DTO một Event cho response API.
+/// </summary>
+public sealed record EventDto
+{
+    public Guid Id { get; init; }
+    public string Title { get; init; } = null!;
+    public string? Description { get; init; }
+    public string? Category { get; init; }
+    public EventMode Mode { get; init; }
+    public Guid? VenueId { get; init; }
+    public Guid? BannerMediaId { get; init; }
+    public Guid OrganizerId { get; init; }
+    public DateTime StartAt { get; init; }
+    public DateTime EndAt { get; init; }
+    public EventStatus Status { get; init; }
+    public DateTime? ApprovedAt { get; init; }
+    public string? CancelReason { get; init; }
+    public DateTime CreatedAt { get; init; }
+    public DateTime UpdatedAt { get; init; }
+    public List<ShowDto> Shows { get; init; } = new();
+}
+
+/// <summary>
+/// DTO một Venue cho response API.
+/// </summary>
+public sealed record VenueDto
+{
+    public Guid Id { get; init; }
+    public string Name { get; init; } = null!;
+    public string? Province { get; init; }
+    public string? District { get; init; }
+    public string? Ward { get; init; }
+    public string? AddressDetail { get; init; }
+}
