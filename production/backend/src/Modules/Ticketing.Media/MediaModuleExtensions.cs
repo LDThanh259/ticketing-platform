@@ -3,6 +3,7 @@ using Ticketing.Media.Application.Abstractions;
 using Ticketing.Media.Application.Services;
 using Ticketing.Media.Infrastructure.Persistence;
 using Ticketing.Media.Infrastructure.Persistence.Repositories;
+using Ticketing.Media.Infrastructure.Services;
 using Ticketing.Media.Infrastructure.Storage.Local;
 using Ticketing.Media.Infrastructure.Storage.Minio;
 using Ticketing.Media.Infrastructure.Workers;
@@ -73,6 +74,9 @@ public static class MediaModuleExtensions
         services.AddSingleton<ImageProcessingService>();
         services.AddScoped<IMediaService, MediaService>();
         services.AddScoped<MediaTranscodeService>();
+
+        // Cross-module contracts
+        services.AddScoped<IMediaReader, MediaReader>();
 
         // Background workers
         services.AddHostedService<VideoTranscodeWorker>();

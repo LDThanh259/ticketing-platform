@@ -11,6 +11,7 @@ using Ticketing.Infrastructure.Middleware;
 using Ticketing.Inventory;
 using Ticketing.MapDefinition;
 using Ticketing.Media;
+using Ticketing.Catalog.Infrastructure.Persistence;
 using Ticketing.Media.Infrastructure.Persistence;
 using Ticketing.Notification;
 using Ticketing.Notification.Api.Hubs;
@@ -134,6 +135,12 @@ public class Program
         if (mediaDb is not null)
         {
             await mediaDb.Database.MigrateAsync(cancellationToken);
+        }
+
+        var catalogDb = scope.ServiceProvider.GetService<CatalogDbContext>();
+        if (catalogDb is not null)
+        {
+            await catalogDb.Database.MigrateAsync(cancellationToken);
         }
 
         await EnsureInboxOutboxTablesAsync(app.Configuration, cancellationToken);

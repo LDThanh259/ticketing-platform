@@ -1,0 +1,139 @@
+using Ticketing.Catalog.Domain.Enums;
+
+namespace Ticketing.Catalog.Domain.Entities;
+
+/// <summary>
+/// Loại vé bán cho một Show.
+/// <para>
+/// - SeatMapSectionId null = General Admission (GA), chỉ quản lý số lượng (capacity).
+/// - SeatMapSectionId có giá trị = Reserved Seating, tham chiếu lỏng tới MapDefinition
+///   section; số ghế cụ thể được gán ở Booking khi giao dịch thành công.
+/// - Capacity là IMMUTABLE sau khi tạo — không có method SetCapacity/UpdateCapacity.
+///   Sai capacity phải tạo TicketType mới hoặc Close() loại vé cũ.
+/// </para>
+/// </summary>
+public class TicketType
+{
+    public Guid Id { get; private set; }
+    public Guid ShowId { get; private set; }
+
+    /// <summary>null = GA; có giá trị = Reserved Seating (tham chiếu lỏng tới MapDefinition section).</summary>
+    public Guid? SeatMapSectionId { get; private set; }
+
+    public string Name { get; private set; } = null!;
+    public decimal Price { get; private set; }
+    public int Capacity { get; private set; }
+    public int MinPerOrder { get; private set; }
+    public int MaxPerOrder { get; private set; }
+    public DateTime SaleStartAt { get; private set; }
+    public DateTime SaleEndAt { get; private set; }
+    public TicketTypeStatus Status { get; private set; }
+    public DateTime CreatedAt { get; private set; }
+    public DateTime UpdatedAt { get; private set; }
+
+    private TicketType() { }
+
+    public static TicketType Create(
+        Guid showId,
+        Guid? seatMapSectionId,
+        string name,
+        decimal price,
+        int capacity,
+        int minPerOrder,
+        int maxPerOrder,
+        DateTime saleStartAt,
+        DateTime saleEndAt,
+        DateTime? now = null)
+    {
+        var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new ArgumentException("Ticket type name is required.", nameof(name));
+        }
+
+        if (price < 0)
+        {
+            throw new ArgumentException("Ticket type price cannot be negative.", nameof(price));
+        }
+
+        if (capacity < 0)
+        {
+            throw new ArgumentException("Ticket type capacity cannot be negative.", nameof(capacity));
+        }
+
+        if (minPerOrder < 1)
+        {
+            throw new ArgumentException("MinPerOrder must be at least 1.", nameof(minPerOrder));
+        }
+
+        if (maxPerOrder < minPerOrder)
+        {
+            throw new ArgumentException("MaxPerOrder must be greater than or equal to MinPerOrder.", nameof(maxPerOrder));
+        }
+
+        if (saleEndAt <= saleStartAt)
+        {
+            throw new ArgumentException("SaleEndAt must be after SaleStartAt.", nameof(saleEndAt));
+        }
+
+        var status = saleStartAt > utcNow ? TicketTypeStatus.Scheduled : TicketTypeStatus.OnSale;
+        return new TicketType
+        {
+            Id = Guid.NewGuid(),
+            ShowId = showId,
+            SeatMapSectionId = seatMapSectionId,
+            Name = name.Trim(),
+            Price = price,
+            Capacity = capacity,
+            MinPerOrder = minPerOrder,
+            MaxPerOrder = maxPerOrder,
+            SaleStartAt = saleStartAt,
+            SaleEndAt = saleEndAt,
+            Status = status,
+            CreatedAt = utcNow,
+            UpdatedAt = utcNow
+        };
+    }
+
+    /// <summary>
+    /// Đóng bán sớm. Không có method sửa capacity — theo quyết định (5).
+    /// </summary>
+    public void Close(DateTime? now = null)
+    {
+        if (Status == TicketTypeStatus.Closed)
+        {
+            return;
+        }
+
+        Status = TicketTypeStatus.Closed;
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+
+    /// <summary>
+    /// Đánh dấu SoldOut khi Inventory báo hết chỗ (nhận qua event, Catalog không tự đếm).
+    /// </summary>
+    public void MarkSoldOut(DateTime? now = null)
+    {
+        if (Status == TicketTypeStatus.Closed)
+        {
+            return;
+        }
+
+        Status = TicketTypeStatus.SoldOut;
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+
+    /// <summary>
+    /// Chuyển Scheduled → OnSale khi tới SaleStartAt (background job).
+    /// </summary>
+    public void MarkOnSale(DateTime? now = null)
+    {
+        if (Status != TicketTypeStatus.Scheduled)
+        {
+            return;
+        }
+
+        Status = TicketTypeStatus.OnSale;
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+}

@@ -68,6 +68,16 @@ public class MediaAsset
         Status = MediaStatus.Processing;
     }
 
+    /// <summary>
+    /// Gán liên kết ngược tới entity của module khác (vd Catalog: Event.Id).
+    /// Dùng cho orphan cleanup sau này — không phải FK xuyên module.
+    /// </summary>
+    public void AttachOwner(string ownerModule, Guid ownerEntityId)
+    {
+        OwnerModule = ownerModule;
+        OwnerEntityId = ownerEntityId;
+    }
+
     public void MarkReady()
     {
         Status = MediaStatus.Ready;

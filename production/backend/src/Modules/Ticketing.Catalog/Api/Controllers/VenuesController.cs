@@ -1,0 +1,63 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Ticketing.Catalog.Api.DTOs;
+using Ticketing.Catalog.Application;
+using Ticketing.Catalog.Application.Commands;
+using Ticketing.Catalog.Application.Dtos;
+using Ticketing.Catalog.Application.Queries;
+using Ticketing.Infrastructure.Middleware;
+using Ticketing.Identity;
+
+namespace Ticketing.Catalog.Api.Controllers;
+
+/// <summary>
+/// Quản lý Venue — địa điểm tổ chức sự kiện offline.
+/// </summary>
+[ApiController]
+[Authorize(Policy = "RequirePermission")]
+[Route("api/catalog")]
+public class VenuesController : ControllerBase
+{
+    private readonly ICurrentUserContext _currentUser;
+    private readonly ILogger<VenuesController> _logger;
+
+    public VenuesController(
+        ICurrentUserContext currentUser,
+        ILogger<VenuesController> logger)
+    {
+        _currentUser = currentUser;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// POST /api/catalog/venues — tạo Venue.
+    /// </summary>
+    [RequirePermission("catalog.events.create")]
+    [HttpPost("venues")]
+    public async Task<ActionResult<ApiResponse<VenueDto>>> CreateVenue(
+        [FromBody] CreateVenueRequest request,
+        [FromServices] CreateVenueCommandHandler handler,
+        CancellationToken ct)
+    {
+        var userId = _currentUser.UserId;
+        if (userId is null) return Unauthorized();
+
+        var venue = await handler.HandleAsync(new CreateVenueCommand(
+            request.Name, request.Province, request.District, request.Ward, request.AddressDetail), ct);
+        return Ok(ApiResponse<VenueDto>.Ok(venue.ToDto(), "Venue created."));
+    }
+
+    /// <summary>
+    /// GET /api/catalog/venues/{id} — chi tiết Venue.
+    /// </summary>
+    [RequirePermission("catalog.events.read.own")]
+    [HttpGet("venues/{id:guid}")]
+    public async Task<ActionResult<ApiResponse<VenueDto>>> GetVenue(
+        Guid id,
+        [FromServices] VenueQueries queries,
+        CancellationToken ct)
+    {
+        var venue = await queries.GetVenueAsync(id, ct);
+        return Ok(ApiResponse<VenueDto>.Ok(venue));
+    }
+}

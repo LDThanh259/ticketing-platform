@@ -1,0 +1,77 @@
+using Ticketing.Catalog.Domain.Enums;
+
+namespace Ticketing.Catalog.Api.DTOs;
+
+/// <summary>POST /api/catalog/events</summary>
+public sealed record CreateEventRequest
+{
+    public required string Title { get; init; }
+    public string? Description { get; init; }
+    public string? Category { get; init; }
+    public EventMode Mode { get; init; } = EventMode.Offline;
+    public Guid? VenueId { get; init; }
+    public Guid? BannerMediaId { get; init; }
+    public DateTime StartAt { get; init; }
+    public DateTime EndAt { get; init; }
+}
+
+/// <summary>PUT /api/catalog/events/{id}</summary>
+public sealed record UpdateEventRequest
+{
+    public required string Title { get; init; }
+    public string? Description { get; init; }
+    public string? Category { get; init; }
+    public EventMode Mode { get; init; } = EventMode.Offline;
+    public Guid? VenueId { get; init; }
+    public Guid? BannerMediaId { get; init; }
+    public DateTime StartAt { get; init; }
+    public DateTime EndAt { get; init; }
+}
+
+/// <summary>POST /api/catalog/events/{id}/submit</summary>
+public sealed record SubmitEventRequest
+{
+    public bool AutoApprove { get; init; } = true;
+}
+
+/// <summary>POST /api/catalog/events/{id}/cancel</summary>
+public sealed record CancelEventRequest
+{
+    public required string Reason { get; init; }
+}
+
+/// <summary>POST /api/catalog/events/{eventId}/shows</summary>
+public sealed record CreateShowRequest
+{
+    public DateTime StartAt { get; init; }
+    public DateTime EndAt { get; init; }
+}
+
+/// <summary>POST /api/catalog/shows/{showId}/cancel</summary>
+public sealed record CancelShowRequest
+{
+    public required string Reason { get; init; }
+}
+
+/// <summary>POST /api/catalog/shows/{showId}/ticket-types</summary>
+public sealed record CreateTicketTypeRequest
+{
+    public Guid? SeatMapSectionId { get; init; }
+    public required string Name { get; init; }
+    public decimal Price { get; init; }
+    public int Capacity { get; init; }
+    public int MinPerOrder { get; init; } = 1;
+    public int MaxPerOrder { get; init; } = 10;
+    public DateTime SaleStartAt { get; init; }
+    public DateTime SaleEndAt { get; init; }
+}
+
+/// <summary>POST /api/catalog/venues</summary>
+public sealed record CreateVenueRequest
+{
+    public required string Name { get; init; }
+    public string? Province { get; init; }
+    public string? District { get; init; }
+    public string? Ward { get; init; }
+    public string? AddressDetail { get; init; }
+}

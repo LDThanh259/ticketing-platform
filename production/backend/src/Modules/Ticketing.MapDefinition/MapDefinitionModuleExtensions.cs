@@ -1,15 +1,18 @@
-﻿namespace Ticketing.MapDefinition;
+using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.MapDefinition.Infrastructure.Services;
+
+namespace Ticketing.MapDefinition;
 
 /// <summary>
-/// Composition root extension for the MapDefinition module.
+/// Composition root extension cho module MapDefinition.
 /// Module dependency: (no upstream dependencies)
 ///
-/// Layer structure (to be populated as features are implemented):
+/// Layer structure (đang được triển khai dần):
 ///   Api/           - Controllers, request/response DTOs
 ///   Application/   - Use cases, commands, queries, handlers
 ///   Domain/        - Aggregates, entities, value objects, domain events
 ///   Infrastructure - Repositories, database access, external adapters
-///   Contracts/     - Public interfaces and integration events for other modules
+///   Contracts/     - Public interfaces và integration events cho module khác
 /// </summary>
 public static class MapDefinitionModuleExtensions
 {
@@ -17,7 +20,11 @@ public static class MapDefinitionModuleExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // Register module services here as features are implemented.
+        // Cross-module contract: Catalog đọc section capacity qua ISeatMapReader.
+        // MVP: InMemory store seed từ config; thay bằng DB-backed khi có schema thật.
+        services.AddSingleton<ISeatMapReader>(sp =>
+            new InMemorySeatMapReader(configuration));
+
         return services;
     }
 }

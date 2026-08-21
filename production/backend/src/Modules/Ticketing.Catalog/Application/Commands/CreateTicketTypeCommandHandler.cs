@@ -1,0 +1,94 @@
+using Ticketing.Catalog.Application.Abstractions;
+using Ticketing.Catalog.Domain.Entities;
+using Ticketing.Core.Exceptions;
+using Ticketing.Core.Resources;
+using Ticketing.MapDefinition.Application.Abstractions;
+
+namespace Ticketing.Catalog.Application.Commands;
+
+/// <summary>
+/// Tạo TicketType cho Show — chỉ khi Event còn Draft và thuộc organizer hiện tại.
+/// <para>
+/// - SeatMapSectionId null = GA.
+/// - SeatMapSectionId có giá trị = Reserved Seating: validate capacity không vượt quá
+///   số ghế thực tế của section (qua ISeatMapReader — read-only, không JOIN trực tiếp).
+/// - Capacity IMMUTABLE sau khi tạo — không có command sửa capacity.
+/// </para>
+/// </summary>
+public sealed class CreateTicketTypeCommandHandler
+{
+    private readonly ICatalogRepository _repository;
+    private readonly ISeatMapReader _seatMapReader;
+    private readonly ILogger<CreateTicketTypeCommandHandler> _logger;
+
+    public CreateTicketTypeCommandHandler(
+        ICatalogRepository repository,
+        ISeatMapReader seatMapReader,
+        ILogger<CreateTicketTypeCommandHandler> logger)
+    {
+        _repository = repository;
+        _seatMapReader = seatMapReader;
+        _logger = logger;
+    }
+
+    public async Task<TicketType> HandleAsync(CreateTicketTypeCommand command, CancellationToken ct = default)
+    {
+        var eventAggregate = await _repository.GetEventByShowIdAsync(command.ShowId, ct)
+            ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event for show {command.ShowId} not found.");
+
+        if (eventAggregate.OrganizerId != command.OrganizerId)
+        {
+            throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+        }
+
+        var show = eventAggregate.Shows.FirstOrDefault(s => s.Id == command.ShowId)
+            ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, $"Show {command.ShowId} not found.");
+
+        // Reserved Seating: validate capacity theo section capacity của MapDefinition.
+        if (command.SeatMapSectionId is { } sectionId)
+        {
+            var sectionCapacity = await _seatMapReader.GetSectionCapacityAsync(sectionId, ct);
+            if (sectionCapacity is null)
+            {
+                throw new ValidationException(
+                    BusinessErrorCodes.SeatMapSectionNotFound,
+                    $"Seat map section {sectionId} does not exist or has no published capacity.");
+            }
+
+            if (command.Capacity > sectionCapacity.Value)
+            {
+                throw new ValidationException(
+                    BusinessErrorCodes.SeatMapSectionCapacityExceeded,
+                    $"Ticket type capacity ({command.Capacity}) exceeds section capacity ({sectionCapacity.Value}).");
+            }
+        }
+
+        TicketType ticketType;
+        try
+        {
+            ticketType = show.AddTicketType(
+                command.SeatMapSectionId,
+                command.Name,
+                command.Price,
+                command.Capacity,
+                command.MinPerOrder,
+                command.MaxPerOrder,
+                command.SaleStartAt,
+                command.SaleEndAt);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ValidationException(BusinessErrorCodes.ValidationError, ex.Message);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new ConflictException(BusinessErrorCodes.ShowNotEditable, ex.Message);
+        }
+
+        await _repository.SaveChangesAsync(ct);
+        _logger.LogInformation(
+            "Catalog ticket type {TicketTypeId} created for show {ShowId} (seatMapSection={SectionId}).",
+            ticketType.Id, show.Id, command.SeatMapSectionId?.ToString() ?? "GA");
+        return ticketType;
+    }
+}

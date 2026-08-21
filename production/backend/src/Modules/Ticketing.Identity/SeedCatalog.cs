@@ -37,7 +37,18 @@ public static class SeedCatalog
         new SeedPermission("identity.roles.manage.org", "identity", "organization", "Manage organization roles."),
         new SeedPermission("identity.permissions.manage.global", "identity", "global", "Manage permissions."),
         new SeedPermission("identity.audit.read.global", "identity", "global", "Read global audit log."),
-        new SeedPermission("identity.audit.read.org", "identity", "organization", "Read audit log of own organization.")
+        new SeedPermission("identity.audit.read.org", "identity", "organization", "Read audit log of own organization."),
+
+        // ============ Catalog module ============
+        new SeedPermission("catalog.events.create", "catalog", "organization", "Create draft events."),
+        new SeedPermission("catalog.events.update", "catalog", "organization", "Update own draft events."),
+        new SeedPermission("catalog.events.publish", "catalog", "organization", "Submit own events for review / publish."),
+        new SeedPermission("catalog.events.cancel", "catalog", "organization", "Cancel own events."),
+        new SeedPermission("catalog.events.read.own", "catalog", "organization", "Read own events in any status."),
+        new SeedPermission("catalog.shows.manage", "catalog", "organization", "Create/manage shows of own events."),
+        new SeedPermission("catalog.tickettypes.manage", "catalog", "organization", "Create/manage ticket types of own shows."),
+        new SeedPermission("catalog.events.read.admin", "catalog", "global", "Read any event (admin review)."),
+        new SeedPermission("catalog.events.approve.global", "catalog", "global", "Approve/reject any event (manual review).")
     ];
 
     /// <summary>Role name (Ordinal) → permission keys được gán mặc định.</summary>
@@ -52,7 +63,9 @@ public static class SeedCatalog
                 "identity.users.ban.global",
                 "identity.roles.manage.global",
                 "identity.permissions.manage.global",
-                "identity.audit.read.global"
+                "identity.audit.read.global",
+                "catalog.events.read.admin",
+                "catalog.events.approve.global"
             ],
             ["support"] =
             [
@@ -60,7 +73,16 @@ public static class SeedCatalog
                 "identity.users.lock.global",
                 "identity.audit.read.global"
             ],
-            ["organizer"] = [],
+            ["organizer"] =
+            [
+                "catalog.events.create",
+                "catalog.events.update",
+                "catalog.events.publish",
+                "catalog.events.cancel",
+                "catalog.events.read.own",
+                "catalog.shows.manage",
+                "catalog.tickettypes.manage"
+            ],
             ["customer"] = [],
             ["org_owner"] =
             [
