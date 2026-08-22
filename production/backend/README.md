@@ -193,6 +193,37 @@ Sau khi khởi động thành công:
 - Web API Endpoint: `http://localhost:5000`
 - Health Check Live: `http://localhost:5000/health/live`
 - Health Check Ready (DB connection): `http://localhost:5000/health/ready`
+- **Swagger UI**: `http://localhost:5000/swagger` (bật khi `ASPNETCORE_ENVIRONMENT=Development` hoặc `Swagger:Enabled=true`)
+- **OpenAPI JSON**: `http://localhost:5000/swagger/v1/swagger.json`
+- **Log file (Serilog)**: `logs/ticketing-api-YYYYMMDD.log` (rolling theo ngày, giữ 31 file, thư mục tương đối với nơi chạy)
+
+> ⚠️ Ghi chú build: máy có thể cần chạy MSBuild single-process nếu môi trường chặn named-pipe (sandbox/container):
+> ```bash
+> $env:DOTNET_CLI_USE_MSBUILD_SERVER="0"; $env:MSBUILDDISABLENODEREUSE="1"
+> dotnet build Ticketing.sln -m:1
+> ```
+
+---
+
+## 📖 Tài liệu theo module
+
+Mỗi module có README riêng mô tả kiến trúc, endpoints, cấu hình và cách mở rộng:
+
+| Module | README | Trạng thái |
+|---|---|---|
+| Ticketing.Api (host) | [`src/Ticketing.Api/README.md`](src/Ticketing.Api/README.md) | ✅ Swagger + Serilog + pipeline |
+| Ticketing.Core | [`src/Ticketing.Core/README.md`](src/Ticketing.Core/README.md) | ✅ Primitives |
+| Ticketing.Infrastructure | [`src/Ticketing.Infrastructure/README.md`](src/Ticketing.Infrastructure/README.md) | ✅ Caching/Outbox/Middleware |
+| Ticketing.Identity | [`src/Modules/Ticketing.Identity/README.md`](src/Modules/Ticketing.Identity/README.md) | ✅ Session/OIDC/RBAC/Audit |
+| Ticketing.Notification | [`src/Modules/Ticketing.Notification/README.md`](src/Modules/Ticketing.Notification/README.md) | ✅ Email/SMS/Push/SignalR |
+| Ticketing.Catalog | [`src/Modules/Ticketing.Catalog/README.md`](src/Modules/Ticketing.Catalog/README.md) | ✅ Events/Shows/TicketTypes |
+| Ticketing.Media | [`src/Modules/Ticketing.Media/README.md`](src/Modules/Ticketing.Media/README.md) | ✅ Upload/Storage |
+| Ticketing.MapDefinition | [`src/Modules/Ticketing.MapDefinition/README.md`](src/Modules/Ticketing.MapDefinition/README.md) | ✅ Seat map (InMemory) |
+| Ticketing.Inventory | [`src/Modules/Ticketing.Inventory/README.md`](src/Modules/Ticketing.Inventory/README.md) | ⏳ Placeholder |
+| Ticketing.Booking | [`src/Modules/Ticketing.Booking/README.md`](src/Modules/Ticketing.Booking/README.md) | ⏳ Placeholder |
+| Ticketing.Payment | [`src/Modules/Ticketing.Payment/README.md`](src/Modules/Ticketing.Payment/README.md) | ⏳ Placeholder |
+| Ticketing.Ticketing | [`src/Modules/Ticketing.Ticketing/README.md`](src/Modules/Ticketing.Ticketing/README.md) | ⏳ Placeholder |
+| Ticketing.Admission | [`src/Modules/Ticketing.Admission/README.md`](src/Modules/Ticketing.Admission/README.md) | ⏳ Placeholder |
 
 ---
 
