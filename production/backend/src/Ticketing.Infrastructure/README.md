@@ -1,0 +1,75 @@
+# Ticketing.Infrastructure
+
+Hạ tầng dùng chung (cross-cutting) cho toàn bộ backend: caching, rate limiting, outbox/inbox, RabbitMQ, health check, middleware HTTP và auditing primitives.
+
+## Vai trò
+
+| Thư mục | Nội dung |
+|---|---|
+| `Auditing/` | `IAuditLogWriter`, `AuditLogEntry`, writer Postgres/InMemory |
+| `Auth/` | `HttpCurrentUserContext` — triển khai `ICurrentUserContext` từ HttpContext |
+| `Caching/` | `ICacheStore`, `IKeyedLockProvider`, triển khai InMemory |
+| `Health/` | `PostgresReadinessCheck` — kiểm tra kết nối DB |
+| `Inbox/` | `InboxRepository` (InMemory / Postgres) — chống xử lý trùng message |
+| `Outbox/` | `OutboxRepository` + `IOutboxPublisher` (Fake) — transactional outbox |
+| `RabbitMq/` | `IRabbitMqConnectionFactory`, `IRabbitMqMessagePublisher`, `NotificationQueues`, message contracts |
+| `RateLimiting/` | `IFixedWindowRateLimiter`, `ITemporaryBlockStore`, triển khai InMemory |
+| `Middleware/` | `CorrelationIdMiddleware`, `CsrfMiddleware`, `BaseExceptionFilter`, `ApiProblem` |
+
+## Đăng ký (AddInfrastructure)
+
+`Program.cs` gọi `builder.Services.AddInfrastructure(configuration)` — tự quyết định triển khai InMemory hay Postgres dựa vào `ConnectionStrings:Postgres`:
+
+- Có connection string → `PostgresOutboxRepository`, `PostgresInboxRepository`, health check Postgres thật.
+- Không có → InMemory (dev/test).
+
+## Middleware pipeline (thứ tự quan trọng)
+
+Trong `Program.cs`, thứ tự đăng ký middleware quyết định hành vi bảo mật:
+
+```
+UseCors("Frontend")                        ← PHẢI đầu tiên (preflight OPTIONS)
+UseStatusCodePages                         ← trả problem+json cho status trống
+UseMiddleware<CorrelationIdMiddleware>     ← gán X-Correlation-ID + log scope
+UseMiddleware<CsrfMiddleware>              ← double-submit cookie XSRF-TOKEN
+UseMiddleware<SessionAuthenticationMiddleware>  ← session cookie → principal (module Identity)
+UseMiddleware<IdentityRateLimitMiddleware> ← rate limit theo IP/user (module Identity)
+UseAuthentication / UseAuthorization
+```
+
+### CorrelationIdMiddleware
+
+- Đọc `X-Correlation-ID` từ request; nếu không có thì sinh từ `Activity.TraceId` (hoặc GUID).
+- Ghi vào `HttpContext.TraceIdentifier` + response header `X-Correlation-ID`.
+- Mở log scope `CorrelationId` để mọi log trong request đều kèm correlation id (Serilog hiển thị qua `{CorrelationId}`).
+
+### CsrfMiddleware
+
+- Cookie `XSRF-TOKEN` (không HttpOnly, để JS đọc) + header `X-XSRF-TOKEN` bắt buộc khớp nhau (double-submit) với mọi request thay đổi trạng thái (POST/PUT/PATCH/DELETE).
+- Miễn trừ: `GET/HEAD/OPTIONS/TRACE`, `/health`, `/auth`, `/api/v1/session`.
+- Chặn cross-origin không tin cậy (theo `Cors:AllowedOrigins`).
+- ⚠️ Khi gọi API bằng **curl/Postman/Swagger UI** cần gửi cả cookie và header `X-XSRF-TOKEN` giống nhau.
+
+## Outbox / Inbox
+
+- Bảng `outbox_messages` và `inbox_messages` được tạo tự động khi `Migrations:ApplyOnStartup=true` (xem `Program.EnsureInboxOutboxTablesAsync`).
+- `OutboxWorker` (hosted service) đọc outbox định kỳ, publish qua `IOutboxPublisher` (hiện là Fake publisher).
+- Config:
+```json
+"Outbox": {
+  "Enabled": true,
+  "BatchSize": 20,
+  "PollSeconds": 2,
+  "MaxAttempts": 8
+}
+```
+
+## Health Check
+
+- Endpoint `GET /health/live` — luôn trả `{ status: "live" }` nếu process sống.
+- Endpoint `GET /health/ready` — chạy `PostgresReadinessCheck`; trả 200 nếu DB kết nối được, 503 nếu không.
+
+## RabbitMQ (tuỳ chọn)
+
+- Đăng ký qua `RabbitMqOptions` (section `RabbitMq`). Nếu không cấu hình endpoint, publisher trả về no-op (an toàn khi chạy local không có broker).
+- Các module publish message qua `IRabbitMqMessagePublisher` (vd: `GenericNotificationRequest` đến `NotificationQueues`).

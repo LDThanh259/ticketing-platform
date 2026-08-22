@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi.Models;
 using Npgsql;
+using Serilog;
 using Ticketing.Admission;
 using Ticketing.Booking;
 using Ticketing.Catalog;
@@ -25,7 +27,17 @@ public class Program
 {
     public static async Task Main(string[] args)
     {
+        // Serilog bootstrap: đọc cấu hình từ appsettings (Serilog section)
+        // trước khi host được dựng, để log sớm nhất có thể (Program start, DI lỗi...).
         var builder = WebApplication.CreateBuilder(args);
+
+        builder.Host.UseSerilog((context, services, loggerConfiguration) =>
+            loggerConfiguration
+                .ReadFrom.Configuration(context.Configuration)
+                .ReadFrom.Services(services)
+                .Enrich.FromLogContext()
+                .Enrich.WithMachineName()
+                .Enrich.WithThreadId());
 
         // Core Controllers
         builder.Services.AddControllers(options => options.Filters.Add<BaseExceptionFilter>());
@@ -73,6 +85,83 @@ public class Program
         // Hosted Services
         builder.Services.AddHostedService<OutboxWorker>();
 
+        // Swagger / OpenAPI
+        builder.Services.AddEndpointsApiExplorer();
+        builder.Services.AddSwaggerGen(options =>
+        {
+            options.SwaggerDoc("v1", new OpenApiInfo
+            {
+                Title = "Ticketing Platform API",
+                Version = "v1",
+                Description = "Modular monolith backend for the Ticketing Platform: Identity (session, OIDC, RBAC, audit), Catalog (events/shows/ticket-types/venues), Notification (email/SMS/push/SignalR), Media (direct/presigned/chunked uploads), plus infrastructure (health, outbox).",
+                Contact = new OpenApiContact
+                {
+                    Name = "Ticketing Platform Team"
+                }
+            });
+
+            // Nhóm endpoint theo module (tag) thay vì theo controller để dễ tra cứu.
+            options.TagActionsBy(api =>
+            {
+                var name = api.ActionDescriptor.EndpointMetadata
+                    .OfType<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>()
+                    .Select(desc => desc.ControllerName)
+                    .FirstOrDefault() ?? "General";
+
+                var tag = name switch
+                {
+                    "Auth" => "Identity - Auth (OIDC)",
+                    "Session" => "Identity - Session",
+                    "AdminRoles" => "Identity - Admin RBAC",
+                    "AdminUsers" => "Identity - Admin Users",
+                    "AdminOrgs" => "Identity - Org Members",
+                    "Audit" => "Identity - Audit",
+                    "Org" => "Identity - Org Demo",
+                    "Events" => "Catalog - Events",
+                    "Shows" => "Catalog - Shows",
+                    "TicketTypes" => "Catalog - Ticket Types",
+                    "Venues" => "Catalog - Venues",
+                    "Notifications" => "Notification - Core",
+                    "NotificationQuery" => "Notification - Query",
+                    "Templates" => "Notification - Templates",
+                    "DeviceTokens" => "Notification - Device Tokens",
+                    "Preferences" => "Notification - Preferences",
+                    "SignalRInternal" => "Notification - Internal",
+                    "Media" => "Media - Uploads",
+                    "LargeMediaUpload" => "Media - Chunked Upload",
+                    "AdminMedia" => "Media - Admin",
+                    "Health" => "Infrastructure - Health",
+                    "Outbox" => "Infrastructure - Outbox",
+                    _ => name
+                };
+
+                return new List<string> { tag };
+            });
+
+            options.DocInclusionPredicate((_, api) => !api.RelativePath!.Contains("/internal", StringComparison.OrdinalIgnoreCase));
+
+            // Bearer JWT cho Swagger UI (authorize button).
+            options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+            {
+                Name = "Authorization",
+                Type = SecuritySchemeType.Http,
+                Scheme = "bearer",
+                BearerFormat = "JWT",
+                In = ParameterLocation.Header,
+                Description = "Nhập JWT access token (Keycloak). Lấy qua /auth/login (OIDC) hoặc dán token thủ công."
+            });
+            options.AddSecurityRequirement(new OpenApiSecurityRequirement
+            {
+                {
+                    new OpenApiSecurityScheme
+                    {
+                        Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" }
+                    },
+                    Array.Empty<string>()
+                }
+            });
+        });
+
         var app = builder.Build();
 
         await BootstrapPersistenceAsync(app);
@@ -102,6 +191,21 @@ public class Program
 
         app.UseAuthentication();
         app.UseAuthorization();
+
+        // Swagger UI — chỉ bật ở môi trường Development bằng mặc định; có thể ép
+        // bật qua cấu hình "Swagger:Enabled".
+        var swaggerEnabled = app.Environment.IsDevelopment()
+            || app.Configuration.GetValue<bool>("Swagger:Enabled", false);
+        if (swaggerEnabled)
+        {
+            app.UseSwagger();
+            app.UseSwaggerUI(options =>
+            {
+                options.SwaggerEndpoint("/swagger/v1/swagger.json", "Ticketing Platform API v1");
+                options.RoutePrefix = "swagger";
+                options.DocumentTitle = "Ticketing Platform API — Swagger";
+            });
+        }
 
         app.MapControllers();
         app.MapHub<NotificationHub>("/hubs/notifications");
