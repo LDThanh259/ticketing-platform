@@ -83,6 +83,12 @@ public sealed class MediaService : IMediaService
 
         if (asset.Kind == MediaKind.Image)
         {
+            // SaveAsync đã đọc stream đến cuối; reset position trước khi generate thumbnail.
+            if (command.Content.CanSeek)
+            {
+                command.Content.Position = 0;
+            }
+
             await GenerateThumbnailAsync(asset, command.Content, command.ContentType, ct);
         }
 

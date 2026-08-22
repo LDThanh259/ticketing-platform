@@ -116,6 +116,15 @@ public class Program
             return;
         }
 
+        // Chỉ migrate khi có relational DB thật (Postgres). Trong chế độ InMemory
+        // (test/dev không có connection string) các DbContext dùng InMemory provider
+        // — relational methods (MigrateAsync) không được hỗ trợ, nên bỏ qua.
+        var connectionString = app.Configuration.GetConnectionString("Postgres");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return;
+        }
+
         await using var scope = app.Services.CreateAsyncScope();
         var cancellationToken = app.Lifetime.ApplicationStopping;
 

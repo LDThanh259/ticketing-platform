@@ -145,11 +145,12 @@ public sealed class FakeUploadSessionRepository : IUploadSessionRepository
 }
 
 /// <summary>Fake IStorageProvider ghi object vào Dictionary.</summary>
-public sealed class FakeStorageProvider : IStorageProvider
+public sealed class FakeStorageProvider : IStorageProvider, IChunkedStorageProvider
 {
     public Dictionary<string, byte[]> Objects { get; } = new();
     public List<string> Deleted { get; } = new();
     public string? PresignedUploadUrl { get; set; }
+    public string? UploadId { get; set; } = "fake-upload-1";
 
     public bool SupportsPresignedUrl => true;
 
@@ -183,4 +184,35 @@ public sealed class FakeStorageProvider : IStorageProvider
 
     public Task<string?> GetPresignedDownloadUrlAsync(string key, TimeSpan expiry, CancellationToken ct = default)
         => Task.FromResult<string?>(null);
+
+    // ===== IChunkedStorageProvider (in-memory, đủ cho test luồng) =====
+
+    public Task<string> InitiateMultipartUploadAsync(string key, string contentType, CancellationToken ct)
+        => Task.FromResult(UploadId!);
+
+    public Task<PartUploadInfo> GetPartUploadUrlAsync(string key, string uploadId, int partNumber, CancellationToken ct)
+        => Task.FromResult(new PartUploadInfo { UploadId = uploadId, PartNumber = partNumber, UploadUrl = PresignedUploadUrl });
+
+    public Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, CancellationToken ct)
+    {
+        // Test không assert nội dung từng part — chỉ cần trả ETag giả.
+        return Task.FromResult($"etag-{partNumber}");
+    }
+
+    public Task<string> CompleteMultipartUploadAsync(string key, string uploadId, List<PartETag> parts, CancellationToken ct)
+    {
+        // Test không gửi part thật; đánh dấu object tồn tại với bytes rỗng.
+        if (!Objects.ContainsKey(key))
+        {
+            Objects[key] = Array.Empty<byte>();
+        }
+
+        return Task.FromResult(key);
+    }
+
+    public Task AbortMultipartUploadAsync(string key, string uploadId, CancellationToken ct)
+        => Task.CompletedTask;
+
+    public Task<List<PartInfo>> ListUploadedPartsAsync(string key, string uploadId, CancellationToken ct)
+        => Task.FromResult(new List<PartInfo>());
 }

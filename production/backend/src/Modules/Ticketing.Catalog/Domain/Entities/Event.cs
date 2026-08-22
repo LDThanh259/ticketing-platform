@@ -67,7 +67,7 @@ public class Event
 
         if (mode == EventMode.Offline && venueId is null)
         {
-            throw new ArgumentException("Offline event requires a venue.", nameof(venueId));
+            throw new ArgumentException(@"Offline event requires a venue.", nameof(venueId));
         }
 
         return new Event

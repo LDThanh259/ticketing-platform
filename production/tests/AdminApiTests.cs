@@ -266,7 +266,7 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
     }
 
     private WebApplicationFactory<Program> IsolatedFactory() =>
-        _factory.WithWebHostBuilder(_ => { });
+        _factory.UseInMemoryIdentity();
 
     private static async Task SeedAdminActorAsync(WebApplicationFactory<Program> factory, params string[] permissionKeys)
     {
@@ -298,7 +298,9 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
     private static async Task<HttpClient> NewAdminClientAsync(WebApplicationFactory<Program> factory)
     {
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
-        var secret = await TestSessionFactory.CreateOidcSessionAsync(factory);
+        // Session phải dùng đúng ActorId mà SeedAdminActorAsync đã gán permission,
+        // vì principal `sub` = session.UserId được dùng để lookup permission.
+        var secret = await TestSessionFactory.CreateOidcSessionAsync(factory, ActorId);
         var xsrf = await FetchXsrfTokenAsync(client);
         client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}; XSRF-TOKEN={xsrf}");
         client.DefaultRequestHeaders.Add("X-XSRF-TOKEN", xsrf);
