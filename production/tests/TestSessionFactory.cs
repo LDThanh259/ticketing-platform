@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Ticketing.Api;
@@ -9,18 +10,26 @@ namespace Ticketing.Api.Tests;
 internal static class TestSessionFactory
 {
     /// <summary>
+    /// Trả về factory dùng Identity/Media/Notification/Catalog ở chế độ InMemory
+    /// (xóa ConnectionStrings:Postgres) — cần cho các test WebApplicationFactory
+    /// resolve InMemoryUserStore / InMemoryRbacStore / InMemorySessionStore v.v.
+    /// </summary>
+    public static WebApplicationFactory<Program> UseInMemoryIdentity(this WebApplicationFactory<Program> factory)
+        => factory.WithWebHostBuilder(builder =>
+            builder.UseSetting("ConnectionStrings:Postgres", ""));
+    /// <summary>
     /// Seeds an OIDC session into the app's session store (InMemory in tests) and
     /// returns the opaque cookie secret that authenticates the request via
     /// SessionAuthenticationMiddleware.
     /// </summary>
-    public static async Task<string> CreateOidcSessionAsync(WebApplicationFactory<Program> factory)
+    public static async Task<string> CreateOidcSessionAsync(WebApplicationFactory<Program> factory, Guid? userId = null)
     {
         var store = factory.Services.GetRequiredService<ISessionStore>();
         var secret = SessionTokenGenerator.NewSecret();
         var session = new SessionData
         {
             SessionId = secret,
-            UserId = Guid.NewGuid(),
+            UserId = userId ?? Guid.NewGuid(),
             ExternalSubject = "11111111-1111-1111-1111-111111111111",
             AuthStrength = "oidc",
             IdToken = BuildIdToken(),

@@ -77,12 +77,14 @@ public class OrgAuthorizationTests : IClassFixture<WebApplicationFactory<Program
     [Fact]
     public async Task Member_Can_Access_Resource_Returns_200_WithRealMembership()
     {
+        var factory = _factory.UseInMemoryIdentity();
+        var memberId = Guid.Parse("11111111-1111-1111-1111-111111111111");
         var orgId = Guid.NewGuid();
-        var store = _factory.Services.GetRequiredService<InMemoryRbacStore>();
-        store.AddOrgMember(orgId, Guid.Parse("11111111-1111-1111-1111-111111111111"), "active");
+        var store = factory.Services.GetRequiredService<InMemoryRbacStore>();
+        store.AddOrgMember(orgId, memberId, "active");
 
-        var client = _factory.CreateClient();
-        var secret = await TestSessionFactory.CreateOidcSessionAsync(_factory);
+        var client = factory.CreateClient();
+        var secret = await TestSessionFactory.CreateOidcSessionAsync(factory, memberId);
         client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}");
         var res = await client.GetAsync($"/api/org/{orgId}/resource");
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
@@ -91,12 +93,14 @@ public class OrgAuthorizationTests : IClassFixture<WebApplicationFactory<Program
     [Fact]
     public async Task LeftMember_Returns_403_WithRealMembership()
     {
+        var factory = _factory.UseInMemoryIdentity();
+        var memberId = Guid.Parse("11111111-1111-1111-1111-111111111111");
         var orgId = Guid.NewGuid();
-        var store = _factory.Services.GetRequiredService<InMemoryRbacStore>();
-        store.AddOrgMember(orgId, Guid.Parse("11111111-1111-1111-1111-111111111111"), "left");
+        var store = factory.Services.GetRequiredService<InMemoryRbacStore>();
+        store.AddOrgMember(orgId, memberId, "left");
 
-        var client = _factory.CreateClient();
-        var secret = await TestSessionFactory.CreateOidcSessionAsync(_factory);
+        var client = factory.CreateClient();
+        var secret = await TestSessionFactory.CreateOidcSessionAsync(factory, memberId);
         client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}");
         var res = await client.GetAsync($"/api/org/{orgId}/resource");
         Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);

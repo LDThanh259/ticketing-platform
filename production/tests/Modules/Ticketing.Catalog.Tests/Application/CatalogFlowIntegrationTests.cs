@@ -1,0 +1,470 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Ticketing.Catalog.Application.Abstractions;
+using Ticketing.Catalog.Application.Commands;
+using Ticketing.Catalog.Application.IntegrationEvents;
+using Ticketing.Catalog.Application.Queries;
+using Ticketing.Catalog.Domain.Enums;
+using Ticketing.Catalog.Infrastructure.Persistence;
+using Ticketing.Catalog.Tests.Fakes;
+using Ticketing.Core.Exceptions;
+using Ticketing.Core.Resources;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Ticketing.Catalog.Tests.Application;
+
+/// <summary>
+/// Integration tests cho Catalog module — luồng nghiệp vụ đầy đủ theo plan mục 9:
+/// Create Event (thiếu banner → fail) → Create Show → Create TicketType (GA/Reserved)
+/// → Submit → auto-approve → Published + outbox integration event.
+/// Repository thật chạy trên EF InMemory; Media/MapDefinition/Outbox dùng fakes.
+/// </summary>
+public class CatalogFlowIntegrationTests
+{
+    private static readonly DateTime EvStart = DateTime.UtcNow.Date.AddDays(-7);
+    private static readonly DateTime EvEnd = EvStart.AddDays(90);
+    private static readonly Guid OrganizerA = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static readonly Guid OrganizerB = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    private static readonly Guid SectionA1 = Guid.Parse("11111111-1111-1111-1111-111111111111");
+
+    private readonly ITestOutputHelper _output;
+
+    public CatalogFlowIntegrationTests(ITestOutputHelper output) => _output = output;
+
+    // ======================= Harness =======================
+
+    /// <summary>
+    /// Tạo harness với repository thật trên CatalogDbContext (EF InMemory).
+    /// Nếu InMemory không hỗ trợ AsSplitQuery (relational-only hint) thì pivot
+    /// sang fake repository — xem nhận xét dưới.
+    /// </summary>
+    private static CatalogTestHarness NewHarness()
+    {
+        var db = new CatalogDbContext(
+            new DbContextOptionsBuilder<CatalogDbContext>()
+                .UseInMemoryDatabase($"catalog-tests-{Guid.NewGuid():N}")
+                .Options);
+        return new CatalogTestHarness(new CatalogRepository(db));
+    }
+
+    private static CreateEventCommandHandler CreateEvent(CatalogTestHarness h)
+        => new(h.Repository, h.Media, NullLogger<CreateEventCommandHandler>.Instance);
+
+    private static UpdateEventCommandHandler UpdateEvent(CatalogTestHarness h)
+        => new(h.Repository, h.Media, NullLogger<UpdateEventCommandHandler>.Instance);
+
+    private static SubmitEventCommandHandler SubmitEvent(CatalogTestHarness h)
+        => new(h.Repository, h.Outbox, h.Options, NullLogger<SubmitEventCommandHandler>.Instance);
+
+    private static CancelEventCommandHandler CancelEvent(CatalogTestHarness h)
+        => new(h.Repository, h.Outbox, NullLogger<CancelEventCommandHandler>.Instance);
+
+    private static CreateShowCommandHandler CreateShow(CatalogTestHarness h)
+        => new(h.Repository, NullLogger<CreateShowCommandHandler>.Instance);
+
+    private static CancelShowCommandHandler CancelShow(CatalogTestHarness h)
+        => new(h.Repository, h.Outbox, NullLogger<CancelShowCommandHandler>.Instance);
+
+    private static CreateTicketTypeCommandHandler CreateTicketType(CatalogTestHarness h)
+        => new(h.Repository, h.SeatMap, NullLogger<CreateTicketTypeCommandHandler>.Instance);
+
+    private static CloseTicketTypeCommandHandler CloseTicketType(CatalogTestHarness h)
+        => new(h.Repository, h.Outbox, NullLogger<CloseTicketTypeCommandHandler>.Instance);
+
+    private static PublicEventQueries PublicQueries(CatalogTestHarness h) => new(h.Repository);
+    private static OrganizerEventQueries OrganizerQueries(CatalogTestHarness h) => new(h.Repository);
+
+    private static CreateEventCommand NewCreateCommand(Guid organizer, Guid banner) =>
+        new(Title: "Rock Fest", Description: "desc", Category: "Music", Mode: EventMode.Online, VenueId: null, BannerMediaId: banner,
+            OrganizerId: organizer, StartAt: EvStart, EndAt: EvEnd);
+
+    // ======================= 1. Tạo Event — banner bắt buộc =======================
+
+    [Fact]
+    public async Task CreateEvent_MissingBanner_Rejects_AndNoOutbox()
+    {
+        var h = NewHarness();
+        var cmd = NewCreateCommand(OrganizerA, banner: Guid.Empty);
+
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => CreateEvent(h).HandleAsync(cmd));
+
+        Assert.Equal(BusinessErrorCodes.MediaBannerNotFound, ex.ErrorCode);
+        Assert.Empty(h.Outbox.Written); // Draft — không phát outbox
+    }
+
+    [Fact]
+    public async Task CreateEvent_BannerNotExistsInMedia_Rejects()
+    {
+        var h = NewHarness();
+        // banner chưa được upload ở Media module → ExistsAsync = false
+        var cmd = NewCreateCommand(OrganizerA, banner: Guid.NewGuid());
+
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => CreateEvent(h).HandleAsync(cmd));
+
+        Assert.Equal(BusinessErrorCodes.MediaBannerNotFound, ex.ErrorCode);
+        Assert.Empty(h.Outbox.Written);
+    }
+
+    [Fact]
+    public async Task CreateEvent_ValidBanner_CreatesDraft_AndAttachesOwner()
+    {
+        var h = NewHarness();
+        var banner = h.Banner();
+
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, banner));
+
+        Assert.Equal(EventStatus.Draft, ev.Status);
+        Assert.Equal(banner, ev.BannerMediaId);
+        Assert.Equal(OrganizerA, ev.OrganizerId);
+        // AttachOwnerAsync được gọi sau khi tạo — liên kết ngược tới Media
+        Assert.Contains(h.Media.AttachCalls, c => c.MediaId == banner && c.OwnerModule == "Catalog" && c.OwnerEntityId == ev.Id);
+        Assert.Empty(h.Outbox.Written);
+    }
+
+    [Fact]
+    public async Task CreateEvent_OfflineWithoutVenue_Rejects()
+    {
+        var h = NewHarness();
+        var banner = h.Banner();
+        var cmd = new CreateEventCommand(
+            Title: "Offline", Description: null, Category: null, Mode: EventMode.Offline, VenueId: null, BannerMediaId: banner,
+            OrganizerId: OrganizerA, StartAt: EvStart, EndAt: EvEnd);
+
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => CreateEvent(h).HandleAsync(cmd));
+
+        Assert.Equal(BusinessErrorCodes.VenueNotFound, ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task CreateEvent_OfflineWithUnknownVenue_Rejects()
+    {
+        var h = NewHarness();
+        var banner = h.Banner();
+        var cmd = new CreateEventCommand(
+            Title: "Offline", Description: null, Category: null, Mode: EventMode.Offline, VenueId: Guid.NewGuid(), BannerMediaId: banner,
+            OrganizerId: OrganizerA, StartAt: EvStart, EndAt: EvEnd);
+
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => CreateEvent(h).HandleAsync(cmd));
+
+        Assert.Equal(BusinessErrorCodes.VenueNotFound, ex.ErrorCode);
+    }
+
+    // ======================= 2. Show =======================
+
+    [Fact]
+    public async Task CreateShow_OutOfEventRange_Rejects()
+    {
+        var h = NewHarness();
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+
+        var ex = await Assert.ThrowsAsync<ValidationException>(() =>
+            CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(-1), EvStart.AddDays(1))));
+
+        Assert.Equal(BusinessErrorCodes.ShowTimeOutOfEventRange, ex.ErrorCode);
+        Assert.Empty(h.Outbox.Written);
+    }
+
+    [Fact]
+    public async Task CreateShow_Valid_AddsToEvent()
+    {
+        var h = NewHarness();
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+
+        var show = await CreateShow(h).HandleAsync(
+            new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2)));
+
+        Assert.Equal(ShowStatus.Scheduled, show.Status);
+        Assert.Empty(h.Outbox.Written);
+    }
+
+    // ======================= 3. TicketType — GA & Reserved =======================
+
+    private static CreateTicketTypeCommand NewGaCommand(Guid showId, Guid organizer, int capacity = 50) =>
+        new(ShowId: showId, OrganizerId: organizer, SeatMapSectionId: null, Name: "GA", Price: 100m, Capacity: capacity,
+            MinPerOrder: 1, MaxPerOrder: 10,
+            SaleStartAt: DateTime.UtcNow.AddDays(-1), SaleEndAt: DateTime.UtcNow.AddDays(30));
+
+    private static CreateTicketTypeCommand NewReservedCommand(Guid showId, Guid organizer, Guid section, int capacity) =>
+        new(ShowId: showId, OrganizerId: organizer, SeatMapSectionId: section, Name: "VIP", Price: 300m, Capacity: capacity,
+            MinPerOrder: 1, MaxPerOrder: 5,
+            SaleStartAt: DateTime.UtcNow.AddDays(-1), SaleEndAt: DateTime.UtcNow.AddDays(30));
+
+    [Fact]
+    public async Task CreateTicketType_GA_OnSale()
+    {
+        var h = NewHarness();
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2)));
+
+        var tt = await CreateTicketType(h).HandleAsync(NewGaCommand(show.Id, OrganizerA));
+
+        Assert.Null(tt.SeatMapSectionId);
+        Assert.Equal(TicketTypeStatus.OnSale, tt.Status);
+        Assert.Empty(h.Outbox.Written); // TicketTypeCreated khi Draft — không outbox
+    }
+
+    [Fact]
+    public async Task CreateTicketType_Reserved_UnknownSection_Rejects()
+    {
+        var h = NewHarness();
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2)));
+
+        var ex = await Assert.ThrowsAsync<ValidationException>(() =>
+            CreateTicketType(h).HandleAsync(NewReservedCommand(show.Id, OrganizerA, section: Guid.NewGuid(), capacity: 10)));
+
+        Assert.Equal(BusinessErrorCodes.SeatMapSectionNotFound, ex.ErrorCode);
+        Assert.Empty(h.Outbox.Written);
+    }
+
+    [Fact]
+    public async Task CreateTicketType_Reserved_CapacityExceedsSection_Rejects()
+    {
+        var h = NewHarness();
+        h.SeatMap.SeedSection(SectionA1, capacity: 100);
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2)));
+
+        var ex = await Assert.ThrowsAsync<ValidationException>(() =>
+            CreateTicketType(h).HandleAsync(NewReservedCommand(show.Id, OrganizerA, SectionA1, capacity: 101)));
+
+        Assert.Equal(BusinessErrorCodes.SeatMapSectionCapacityExceeded, ex.ErrorCode);
+        Assert.Empty(h.Outbox.Written);
+    }
+
+    [Fact]
+    public async Task CreateTicketType_Reserved_ValidCapacity_Succeeds()
+    {
+        var h = NewHarness();
+        h.SeatMap.SeedSection(SectionA1, capacity: 100);
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2)));
+
+        var tt = await CreateTicketType(h).HandleAsync(NewReservedCommand(show.Id, OrganizerA, SectionA1, capacity: 80));
+
+        Assert.Equal(SectionA1, tt.SeatMapSectionId);
+        Assert.Equal(80, tt.Capacity);
+        Assert.Empty(h.Outbox.Written);
+    }
+
+    // ======================= 4. Phân quyền cross-organizer (403) =======================
+
+    [Fact]
+    public async Task OrganizerB_CannotTouchDraftEventOfOrganizerA()
+    {
+        var h = NewHarness();
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2)));
+        var tt = await CreateTicketType(h).HandleAsync(NewGaCommand(show.Id, OrganizerA));
+
+        // B update Event của A → NotFound (không lộ tồn tại)
+        var exUpdate = await Assert.ThrowsAsync<NotFoundException>(() =>
+            UpdateEvent(h).HandleAsync(
+                new UpdateEventCommand(ev.Id, "Hacked", null, null, EventMode.Online, null, h.Banner(), EvStart, EvEnd),
+                OrganizerB));
+        Assert.Equal(BusinessErrorCodes.EventNotFound, exUpdate.ErrorCode);
+
+        // B submit Event của A → NotFound
+        var exSubmit = await Assert.ThrowsAsync<NotFoundException>(() =>
+            SubmitEvent(h).HandleAsync(new SubmitEventCommand(ev.Id, OrganizerB)));
+        Assert.Equal(BusinessErrorCodes.EventNotFound, exSubmit.ErrorCode);
+
+        // B tạo TicketType trên show của A → Forbidden (403)
+        var exCreateTt = await Assert.ThrowsAsync<ForbiddenException>(() =>
+            CreateTicketType(h).HandleAsync(NewGaCommand(show.Id, OrganizerB)));
+        Assert.Equal(BusinessErrorCodes.EventNotOwned, exCreateTt.ErrorCode);
+        Assert.Equal(403, exCreateTt.StatusCode);
+
+        // B close TicketType của A → Forbidden (403)
+        var exCloseTt = await Assert.ThrowsAsync<ForbiddenException>(() =>
+            CloseTicketType(h).HandleAsync(new CloseTicketTypeCommand(tt.Id, OrganizerB)));
+        Assert.Equal(BusinessErrorCodes.EventNotOwned, exCloseTt.ErrorCode);
+        Assert.Equal(403, exCloseTt.StatusCode);
+
+        // B hủy Show của A → Forbidden (403)
+        var exCancelShow = await Assert.ThrowsAsync<ForbiddenException>(() =>
+            CancelShow(h).HandleAsync(new CancelShowCommand(show.Id, OrganizerB, "nope")));
+        Assert.Equal(403, exCancelShow.StatusCode);
+
+        // B xem draft Event của A → NotFound (bảo mật theo thiết kế public-hidden)
+        var exView = await Assert.ThrowsAsync<NotFoundException>(() =>
+            OrganizerQueries(h).GetMyEventAsync(ev.Id, OrganizerB));
+        Assert.Equal(BusinessErrorCodes.EventNotFound, exView.ErrorCode);
+
+        // A vẫn sở hữu event — không bị B tác động
+        var ownView = await OrganizerQueries(h).GetMyEventAsync(ev.Id, OrganizerA);
+        Assert.Equal(ev.Id, ownView.Id);
+    }
+
+    // ======================= 5. Submit → Published + Outbox =======================
+
+    private async Task<(CatalogTestHarness H, Guid EventId, Guid ShowId, Guid GaId, Guid ReservedId)> BuildPublishableEventAsync()
+    {
+        var h = NewHarness();
+        h.SeatMap.SeedSection(SectionA1, capacity: 100);
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2)));
+        var ga = await CreateTicketType(h).HandleAsync(NewGaCommand(show.Id, OrganizerA, capacity: 50));
+        var reserved = await CreateTicketType(h).HandleAsync(NewReservedCommand(show.Id, OrganizerA, SectionA1, capacity: 80));
+        return (h, ev.Id, show.Id, ga.Id, reserved.Id);
+    }
+
+    [Fact]
+    public async Task Submit_PublishesEvent_AndWritesEventPublishedOutbox()
+    {
+        var (h, eventId, _, gaId, reservedId) = await BuildPublishableEventAsync();
+        Assert.Empty(h.Outbox.Written); // trước submit — không có outbox
+
+        var ev = await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA));
+
+        Assert.Equal(EventStatus.Published, ev.Status);
+        Assert.NotNull(ev.ApprovedAt);
+
+        // Chỉ đúng 1 outbox message: EventPublishedIntegrationEvent gộp toàn bộ TicketType
+        var msg = Assert.Single(h.Outbox.Written);
+        Assert.Equal("event", msg.AggregateType);
+        Assert.Equal(eventId.ToString(), msg.AggregateId);
+        Assert.Equal("catalog.event.published", msg.EventType);
+        var payload = Assert.IsType<EventPublishedIntegrationEvent>(msg.Payload);
+        Assert.Equal(eventId, payload.EventId);
+        Assert.Equal(OrganizerA, payload.OrganizerId);
+        Assert.Equal(2, payload.TicketTypes.Count);
+        Assert.Contains(payload.TicketTypes, t => t.TicketTypeId == gaId && t.SeatMapSectionId is null);
+        Assert.Contains(payload.TicketTypes, t => t.TicketTypeId == reservedId && t.SeatMapSectionId == SectionA1);
+    }
+
+    [Fact]
+    public async Task Submit_WhenManualReviewFlagOff_StaysPendingReview_NoOutbox()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+        h.Options.AutoApproveEvents = false;
+
+        var ev = await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA));
+
+        Assert.Equal(EventStatus.PendingReview, ev.Status);
+        Assert.Null(ev.ApprovedAt);
+        Assert.Empty(h.Outbox.Written); // chưa publish — chưa phát integration event
+    }
+
+    [Fact]
+    public async Task Submit_AlreadyPublished_Conflicts()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA));
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
+            SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA)));
+
+        Assert.Equal(BusinessErrorCodes.EventAlreadyPublished, ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Submit_IncompleteEvent_Rejects_NoOutbox()
+    {
+        var h = NewHarness();
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        // không Show, không TicketType
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
+            SubmitEvent(h).HandleAsync(new SubmitEventCommand(ev.Id, OrganizerA)));
+
+        Assert.Equal(BusinessErrorCodes.EventNotPublishable, ex.ErrorCode);
+        Assert.Empty(h.Outbox.Written);
+    }
+
+    // ======================= 6. Public visibility =======================
+
+    [Fact]
+    public async Task PublicQueries_HideDraft_ShowPublished()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+
+        // Draft — public không thấy
+        await Assert.ThrowsAsync<NotFoundException>(() => PublicQueries(h).GetPublicEventAsync(eventId));
+        Assert.DoesNotContain(await PublicQueries(h).GetPublicEventsAsync(), e => e.Id == eventId);
+
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA));
+
+        // Published — public thấy
+        var pub = await PublicQueries(h).GetPublicEventAsync(eventId);
+        Assert.Equal(EventStatus.Published, pub.Status);
+        Assert.Contains(await PublicQueries(h).GetPublicEventsAsync(), e => e.Id == eventId);
+    }
+
+    // ======================= 7. Cancel & Close (outbox integration events) =======================
+
+    [Fact]
+    public async Task CancelEvent_WritesEventCancelledOutbox()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA));
+        var before = h.Outbox.Written.Count;
+
+        var ev = await CancelEvent(h).HandleAsync(new CancelEventCommand(eventId, OrganizerA, "Weather"));
+
+        Assert.Equal(EventStatus.Cancelled, ev.Status);
+        Assert.Equal(before + 1, h.Outbox.Written.Count);
+        var msg = h.Outbox.Written[^1];
+        Assert.Equal("catalog.event.cancelled", msg.EventType);
+        var payload = Assert.IsType<EventCancelledIntegrationEvent>(msg.Payload);
+        Assert.Equal(eventId, payload.EventId);
+        Assert.Equal("Weather", payload.Reason);
+    }
+
+    [Fact]
+    public async Task CloseTicketType_WritesTicketTypeClosedOutbox()
+    {
+        var (h, eventId, _, gaId, _) = await BuildPublishableEventAsync();
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA));
+
+        var tt = await CloseTicketType(h).HandleAsync(new CloseTicketTypeCommand(gaId, OrganizerA));
+
+        Assert.Equal(TicketTypeStatus.Closed, tt.Status);
+        var msg = Assert.Single(h.Outbox.Written, m => m.EventType == "catalog.tickettype.closed");
+        var payload = Assert.IsType<TicketTypeClosedIntegrationEvent>(msg.Payload);
+        Assert.Equal(gaId, payload.TicketTypeId);
+    }
+
+    [Fact]
+    public async Task CancelShow_WritesShowCancelledOutbox()
+    {
+        var (h, eventId, showId, _, _) = await BuildPublishableEventAsync();
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA));
+
+        var show = await CancelShow(h).HandleAsync(new CancelShowCommand(showId, OrganizerA, "venue issue"));
+
+        Assert.Equal(ShowStatus.Cancelled, show.Status);
+        var msg = Assert.Single(h.Outbox.Written, m => m.EventType == "catalog.show.cancelled");
+        var payload = Assert.IsType<ShowCancelledIntegrationEvent>(msg.Payload);
+        Assert.Equal(showId, payload.ShowId);
+        Assert.Equal(eventId, payload.EventId);
+    }
+
+    // ======================= 8. Persistence round-trip (repository) =======================
+
+    [Fact]
+    public async Task Repository_LoadsAggregateByShowAndTicketType()
+    {
+        var (h, eventId, showId, gaId, reservedId) = await BuildPublishableEventAsync();
+
+        // GetEventByShowIdAsync — tải kèm Shows + TicketTypes
+        var byShow = await h.Repository.GetEventByShowIdAsync(showId);
+        Assert.NotNull(byShow);
+        Assert.Equal(eventId, byShow!.Id);
+        Assert.Single(byShow.Shows);
+        Assert.Equal(2, byShow.Shows[0].TicketTypes.Count);
+
+        // GetEventByTicketTypeIdAsync
+        var byGa = await h.Repository.GetEventByTicketTypeIdAsync(gaId);
+        Assert.NotNull(byGa);
+        Assert.Equal(eventId, byGa!.Id);
+        var byReserved = await h.Repository.GetEventByTicketTypeIdAsync(reservedId);
+        Assert.NotNull(byReserved);
+        Assert.Equal(eventId, byReserved!.Id);
+
+        // GetEventForOrganizerAsync — chỉ organizer sở hữu
+        Assert.NotNull(await h.Repository.GetEventForOrganizerAsync(eventId, OrganizerA));
+        Assert.Null(await h.Repository.GetEventForOrganizerAsync(eventId, OrganizerB));
+    }
+}

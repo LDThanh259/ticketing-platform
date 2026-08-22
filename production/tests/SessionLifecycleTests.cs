@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Ticketing.Api;
+using Ticketing.Api.Tests;
 using Ticketing.Identity.Application;
 using Ticketing.Identity.Infrastructure;
 using Xunit;
@@ -19,10 +20,11 @@ public class SessionLifecycleTests : IClassFixture<WebApplicationFactory<Program
     [Fact]
     public async Task DisabledUser_CannotRefresh_AndSessionIsRevoked()
     {
-        var client = _factory.CreateClient();
-        var (secret, userId) = await SeedOidcSessionAsync();
+        var factory = _factory.UseInMemoryIdentity();
+        var client = factory.CreateClient();
+        var (secret, userId) = await SeedOidcSessionAsync(factory);
 
-        var status = _factory.Services.GetRequiredService<IUserStatusService>();
+        var status = factory.Services.GetRequiredService<IUserStatusService>();
         ((InMemoryUserStatusService)status).Seed(userId, "disabled");
 
         client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}");
@@ -30,17 +32,18 @@ public class SessionLifecycleTests : IClassFixture<WebApplicationFactory<Program
 
         Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
 
-        var store = _factory.Services.GetRequiredService<ISessionStore>();
+        var store = factory.Services.GetRequiredService<ISessionStore>();
         Assert.Null(await store.GetAsync(secret));
     }
 
     [Fact]
     public async Task BannedUser_AfterRefreshAttempt_IsTreatedAsAnonymous()
     {
-        var client = _factory.CreateClient();
-        var (secret, userId) = await SeedOidcSessionAsync();
+        var factory = _factory.UseInMemoryIdentity();
+        var client = factory.CreateClient();
+        var (secret, userId) = await SeedOidcSessionAsync(factory);
 
-        var status = _factory.Services.GetRequiredService<IUserStatusService>();
+        var status = factory.Services.GetRequiredService<IUserStatusService>();
         ((InMemoryUserStatusService)status).Seed(userId, "banned");
 
         client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}");
@@ -51,11 +54,11 @@ public class SessionLifecycleTests : IClassFixture<WebApplicationFactory<Program
         Assert.Equal(HttpStatusCode.OK, sessionRes.StatusCode);
     }
 
-    private async Task<(string secret, Guid userId)> SeedOidcSessionAsync()
+    private async Task<(string secret, Guid userId)> SeedOidcSessionAsync(WebApplicationFactory<Program> factory)
     {
         var secret = SessionTokenGenerator.NewSecret();
         var userId = Guid.NewGuid();
-        var store = _factory.Services.GetRequiredService<ISessionStore>();
+        var store = factory.Services.GetRequiredService<ISessionStore>();
         await store.SaveAsync(new SessionData
         {
             SessionId = secret,

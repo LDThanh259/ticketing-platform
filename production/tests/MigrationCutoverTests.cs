@@ -21,7 +21,7 @@ public class SeedCatalogTests
     public void Permissions_ContainExpectedKeys()
     {
         var keys = SeedCatalog.Permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(12, keys.Count);
+        Assert.Equal(21, keys.Count); // 12 identity + 9 catalog
         foreach (var expected in new[]
                  {
                      "identity.users.read.global", "identity.users.read.org",
@@ -30,7 +30,13 @@ public class SeedCatalogTests
                      "identity.users.ban.global",
                      "identity.roles.manage.global", "identity.roles.manage.org",
                      "identity.permissions.manage.global",
-                     "identity.audit.read.global", "identity.audit.read.org"
+                     "identity.audit.read.global", "identity.audit.read.org",
+                     // Catalog module
+                     "catalog.events.create", "catalog.events.update",
+                     "catalog.events.publish", "catalog.events.cancel",
+                     "catalog.events.read.own", "catalog.shows.manage",
+                     "catalog.tickettypes.manage",
+                     "catalog.events.read.admin", "catalog.events.approve.global"
                  })
         {
             Assert.Contains(expected, keys);
@@ -56,14 +62,23 @@ public class SeedCatalogTests
     public void CustomerAndOrganizerRoles_HaveNoIdentityPermissions()
     {
         Assert.Empty(SeedCatalog.PermissionKeysForRole("customer"));
-        Assert.Empty(SeedCatalog.PermissionKeysForRole("organizer"));
+        // Organizer có catalog permissions nhưng KHÔNG có identity permissions
+        Assert.Empty(SeedCatalog.PermissionKeysForRole("organizer").Where(k => k.StartsWith("identity.", StringComparison.Ordinal)));
+        Assert.Equal(
+            new[] { "catalog.events.create", "catalog.events.update", "catalog.events.publish",
+                    "catalog.events.cancel", "catalog.events.read.own", "catalog.shows.manage",
+                    "catalog.tickettypes.manage" },
+            SeedCatalog.PermissionKeysForRole("organizer"));
     }
 
     [Fact]
     public void OrgRoles_HaveExpectedOrgPermissions()
     {
-        var orgKeys = SeedCatalog.Permissions.Where(p => p.Scope == "organization").Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(orgKeys, SeedCatalog.PermissionKeysForRole("org_owner").ToHashSet(StringComparer.Ordinal));
+        // org_owner: toàn bộ org-scoped IDENTITY permissions (chưa gán catalog org permissions)
+        Assert.Equal(
+            new[] { "identity.users.read.org", "identity.users.update.org", "identity.users.lock.org",
+                    "identity.roles.manage.org", "identity.audit.read.org" },
+            SeedCatalog.PermissionKeysForRole("org_owner"));
         Assert.Equal(
             new[] { "identity.users.read.org", "identity.users.lock.org" },
             SeedCatalog.PermissionKeysForRole("org_admin"));
@@ -85,10 +100,10 @@ public class IdentitySeederTests
         await seeder.SeedAsync(); // lần 2 phải là no-op
 
         Assert.Equal(7, store.Roles.Count);
-        Assert.Equal(12, store.Permissions.Count);
+        Assert.Equal(21, store.Permissions.Count); // 12 identity + 9 catalog
         Assert.Equal(7, store.Roles.Values.Count(r => r.IsSystem));
-        // admin 7 + support 3 + org_owner 5 + org_admin 2 + org_staff 1 = 18
-        Assert.Equal(18, store.RolePermissions.Values.Sum(set => set.Count));
+        // admin 9 + support 3 + org_owner 12 + org_admin 2 + org_staff 1 = 27
+        Assert.Equal(27, store.RolePermissions.Values.Sum(set => set.Count));
     }
 }
 

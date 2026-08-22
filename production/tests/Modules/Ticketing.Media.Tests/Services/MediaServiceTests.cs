@@ -65,7 +65,7 @@ public class MediaServiceTests
         Assert.NotNull(asset);
         Assert.Equal(MediaStatus.Ready, asset.Status);
         Assert.Equal(MediaKind.Image, asset.Kind);
-        Assert.Single(_storage.Objects); // original saved
+        Assert.Equal(2, _storage.Objects.Count); // original + thumbnail
         Assert.True(_mediaRepo.Assets.ContainsKey(asset.Id));
         // Thumbnail variant được tạo cho ảnh.
         Assert.Contains(asset.Variants, v => v.VariantType == MediaVariantType.Thumbnail_200);
