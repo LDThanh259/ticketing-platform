@@ -38,3 +38,7 @@ desktop.ini
 # Test artifacts
 TestResults/
 *.trx
+
+# npm local cache (used when npm cache cannot write outside the workspace)
+.npm-cache/
+

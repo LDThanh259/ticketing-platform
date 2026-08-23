@@ -15,13 +15,14 @@ import './home/home.css';
 import Header, { type HeaderNavItem } from './components/layout/Header';
 import Footer from './components/layout/Footer';
 import { HomePage } from './home/HomePage';
-import CatalogPage from './catalog/CatalogPage';
+// import CatalogPage from './catalog/CatalogPage';
 import EventDetailPage from './catalog/EventDetailPage';
 import CreateEventPage from './createEvent/CreateEventPage';
 import MyEventsPage from './organizer/MyEventsPage';
 import { AdminLayout } from './layouts/admin';
 import { AuthPage } from './auth/AuthPage';
 import { ProtectedRoute } from './shared/ProtectedRoute';
+import { ScrollToTop } from './components/scroll/ScrollToTop';
 
 const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 
@@ -80,7 +81,7 @@ function App() {
       {/* ── Public routes: header + content + footer ── */}
       <Route element={<PublicLayout />}>
         <Route path="/" element={<HomePage />} />
-        <Route path="/catalog" element={<CatalogPage />} />
+        {/* <Route path="/catalog" element={<CatalogPage />} /> */}
         <Route path="/event/:id" element={<EventDetailPage />} />
         <Route path="/auth" element={<AuthPageWithRedirect />} />
       </Route>
@@ -123,11 +124,13 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary>
       <BrowserRouter>
-        <AuthProvider>
-          <ToastProvider>
-            <App />
-          </ToastProvider>
-        </AuthProvider>
+        <ScrollToTop>
+          <AuthProvider>
+            <ToastProvider>
+              <App />
+            </ToastProvider>
+          </AuthProvider>
+        </ScrollToTop>
       </BrowserRouter>
     </ErrorBoundary>
   </React.StrictMode>

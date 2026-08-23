@@ -1,7 +1,9 @@
 import { CalendarDays } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import Badge from './Badge'
 
 interface EventCardProps {
+  id: string
   image: string
   title: string
   price: number
@@ -16,8 +18,10 @@ const formatPrice = (price: number) => price.toLocaleString('vi-VN')
 /**
  * Reusable event card: 4:3 image (with optional rank number overlapped),
  * bold 2-line title, green price and a small calendar date row.
+ * Click navigates to /event/:id via react-router Link.
  */
 export default function EventCard({
+  id,
   image,
   title,
   price,
@@ -27,8 +31,8 @@ export default function EventCard({
   location,
 }: EventCardProps) {
   return (
-    <a
-      href="#"
+    <Link
+      to={`/event/${id}`}
       className="group block overflow-hidden rounded-card bg-base-card shadow-card transition duration-300 hover:-translate-y-1 hover:shadow-cardhover"
     >
       <div className="relative aspect-[4/3] overflow-hidden">
@@ -75,6 +79,6 @@ export default function EventCard({
           )}
         </div>
       </div>
-    </a>
+    </Link>
   )
 }

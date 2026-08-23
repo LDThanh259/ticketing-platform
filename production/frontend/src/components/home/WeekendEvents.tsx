@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import type { Event } from '../../types'
-import { monthEvents, weekendEvents } from '../../data/mockData'
 import EventCard from '../common/EventCard'
 import SectionHeader from '../common/SectionHeader'
 
@@ -9,12 +8,16 @@ const TABS = ['Cuối tuần này', 'Tháng này']
 interface WeekendEventsProps {
   /** optional filter applied to both tab lists (search) */
   filter?: (event: Event) => boolean
+  /** weekend list — API events first, mock fallback after */
+  weekend: Event[]
+  /** month list — API events first, mock fallback after */
+  month: Event[]
 }
 
 /** "Cuối tuần này / Tháng này" — tab switcher + 4-column event grid */
-export default function WeekendEvents({ filter }: WeekendEventsProps) {
+export default function WeekendEvents({ filter, weekend, month }: WeekendEventsProps) {
   const [activeTab, setActiveTab] = useState(TABS[0])
-  const source = activeTab === TABS[0] ? weekendEvents : monthEvents
+  const source = activeTab === TABS[0] ? weekend : month
   const events = filter ? source.filter(filter) : source
 
   return (

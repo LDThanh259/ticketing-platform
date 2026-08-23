@@ -1,25 +1,27 @@
 import { CalendarDays } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import type { Event } from '../../types'
-import { trendingEvents } from '../../data/mockData'
 import SectionHeader from '../common/SectionHeader'
 import Badge from '../common/Badge'
 
 interface TrendingEventsProps {
   /** optional filter applied to the ranked list (search) */
   filter?: (event: Event) => boolean
+  /** event list — API events first, mock fallback after */
+  events: Event[]
 }
 
 /** 🔥 Sự kiện xu hướng — 4 horizontal cards with big ranked numbers 1-4 */
-export default function TrendingEvents({ filter }: TrendingEventsProps) {
-  const events = filter ? trendingEvents.filter(filter) : trendingEvents
+export default function TrendingEvents({ filter, events }: TrendingEventsProps) {
+  const list = filter ? events.filter(filter) : events
   return (
     <section className="mx-auto w-full max-w-page px-4 pt-10 sm:pt-12">
       <SectionHeader title="🔥 Sự kiện xu hướng" showMore />
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {events.map((ev) => (
-          <a
+        {list.map((ev) => (
+          <Link
             key={ev.id}
-            href="#"
+            to={`/event/${ev.id}`}
             className="group flex overflow-hidden rounded-card bg-base-card shadow-card transition duration-300 hover:-translate-y-1 hover:shadow-cardhover"
           >
             {/* image + rank number */}
@@ -56,7 +58,7 @@ export default function TrendingEvents({ filter }: TrendingEventsProps) {
                 {ev.date}
               </p>
             </div>
-          </a>
+          </Link>
         ))}
       </div>
     </section>
