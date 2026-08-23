@@ -33,7 +33,9 @@ public sealed class InventoryReservationService : IInventoryReservationService
         Guid showId, IReadOnlyCollection<Guid> inventoryUnitIds, Guid holdId,
         DateTime expiresAt, DateTime dbNow, CancellationToken ct)
     {
-        var ids = inventoryUnitIds.Distinct().ToArray();
+        // Sort deterministic lock order (ADR-004) — 2 request chọn ghế theo thứ tự ngược nhau
+        // vẫn lock cùng thứ tự → không deadlock 40P01 dưới tải cao.
+        var ids = inventoryUnitIds.Distinct().OrderBy(id => id).ToArray();
         if (ids.Length == 0)
             return new ReserveSeatsResult(false, 0, 0);
 
@@ -168,14 +170,21 @@ public sealed class InventoryReservationService : IInventoryReservationService
     {
         if (unitIds.Count == 0) return;
 
-        // Version tăng 1 sau update — dùng cho FE dedupe
+        // Version thật từ DB (tăng sau UPDATE) — dùng cho FE dedupe.
+        // KHÔNG dùng expiresAt.Ticks (bug cũ: 2 lần giữ cùng ghế cùng expiresAt → cùng Version → FE bỏ update).
+        var versions = await _db.InventoryUnits
+            .AsNoTracking()
+            .Where(u => unitIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.Version })
+            .ToDictionaryAsync(x => x.Id, x => x.Version, ct);
+
         var changes = unitIds.Select(id => new AvailabilityChangedPayload(
             showId,
             "Seat",
             id,
             newStatus.ToString(),
             null,
-            expiresAt?.Ticks ?? 0)).ToList();
+            versions.TryGetValue(id, out var v) ? v : 0)).ToList();
 
         await _notifier.NotifyAsync(changes, ct);
     }

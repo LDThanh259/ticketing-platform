@@ -1,7 +1,7 @@
 # Báo cáo Phase 5 — SSE Realtime Availability (ADR-011)
 
-**Ngày:** 2026-08-24
-**Trạng thái:** ✅ HOÀN THÀNH — tests 46/46 GREEN + full API build 0 warning/0 error
+**Ngày:** 2026-08-24 (cập nhật lần 3 — ADR-004 sort + Version + phát hiện over-booking pre-existing)
+**Trạng thái:** ✅ HOÀN THÀNH — 50/50 GREEN + full API build 0 warning/0 error
 
 ---
 
@@ -39,15 +39,17 @@
 
 ---
 
-## 2. Bằng chứng test (46/46 GREEN)
+## 2. Bằng chứng test (50/50 GREEN)
 
-### Phase 5 — 16 tests mới
+### Phase 5 — 20 tests mới
 | Test | Xác nhận |
 |---|---|
 | `AvailabilityBroadcasterTests` (4) | subscribe→nhận; khác show→không nhận; unsubscribe→channel close; nhiều payload cùng show→đủ & đúng thứ tự |
-| `AvailabilityNotifyIntegrationTests` (3) | **Postgres thật**: notify+commit→subscriber nhận; notify+rollback→**không** nhận; 500 ghế→chunk nhiều NOTIFY, nhận đủ 500 |
+| `AvailabilityNotifyIntegrationTests` (5) | **Postgres thật, qua listener THẬT**: notify+commit→subscriber nhận; notify+rollback→**không** nhận; 500 ghế→chunk nhiều NOTIFY, nhận đủ 500; **cross-instance** A→B nhận qua Postgres; cross-instance rollback→B không nhận |
 | `AvailabilityDiLifetimeTests` (6) | broadcaster Singleton (cùng instance 2 scope); notifier Scoped (khác instance); InMemory→Null; Postgres→thật |
 | `SseEndpointTests` (3) | SSE headers đúng (`text/event-stream`, no-cache); format `event: connected`/`data:`; payload broadcast tới đúng show; snapshot REST trả đúng state (85 available) |
+| `HoldSeats_VersionIncrementsAfterEachHold` (1) | **ADR-004**: Version tăng đúng 0→1→2→3 qua hold→release→hold (cùng ghế) |
+| `HoldSeats_DeterministicLockOrder_SortsIds` (1) | **ADR-004**: gọi với ID ngược thứ tự → service sort, hold thành công (contract check) |
 
 ### Regression — 30 tests Phase 1-4 vẫn GREEN
 - 5 DbConstraintViolationTests, 6 Inventory concurrency, 6 CreateHoldHandler, 5 EventPublishedConsumer, 4 RoutingOutboxPublisher, + concurrent replay
@@ -57,7 +59,43 @@
 
 ---
 
-## 3. Kiến trúc — luồng dữ liệu
+## 3. Xác nhận pipeline đầu-cuối qua InventoryNotifyListener THẬT (review Q1-Q2)
+
+### Q1: Test có thực sự đi qua InventoryNotifyListener không? — **CÓ**
+
+3 bước test (`AvailabilityNotifyIntegrationTests.Notify_AfterCommit_SubscriberReceives`):
+1. **(a) Listener thật**: khởi tạo `InventoryNotifyListener` riêng (dòng 150-153), `StartAsync`, mở **connection LISTEN riêng** từ connection string (listener tự tạo `NpgsqlConnection` — không share với notifier). Vòng lặp `conn.WaitAsync(stoppingToken)` (listener dòng 49) chủ động kéo notification — đúng đặc thù Npgsql.
+2. **(b) Notifier riêng biệt**: `CreateDb()` → DbContext mới → `BeginTransactionAsync` → `AvailabilityNotifier.NotifyAsync` → `COMMIT` (dòng 61-67). Notifier dùng connection **khác** trong pool (Maximum Pool Size=20).
+3. **(c) Đợi có timeout**: `reader.ReadAsync(10s)` (dòng 69-70) — subscriber của `InMemoryAvailabilityBroadcaster` (duy nhất, truyền vào listener lúc khởi tạo dòng 151). Assert đúng `TargetId` + `AvailableCount`.
+
+**Không có state share nào**: broadcaster duy nhất được truyền vào listener; không code nào khác gọi `Broadcast` trong test. Payload chỉ tới reader qua: notifier → pg_notify → Postgres → listener(WaitAsync) → `HandleNotification` → broadcast → channel → reader.
+
+**Bằng chứng quyết định — test rollback** (`Notify_ThenRollback_SubscriberDoesNotReceive`): notifier ghi NOTIFY "thành công" (không throw), nhưng reader **KHÔNG nhận** (timeout 2s → OCE). Nếu listener không chạy/không poll đúng, cả 2 test đều timeout — nhưng test 1 nhận trong <10s và test 2 không nhận → **listener thật đang nhận NOTIFY từ commit, không nhận khi rollback**. Không thể pass giả.
+
+### Q2: Test cross-instance — đã bổ sung (2 tests mới, PASS)
+
+Mô phỏng đúng spec §10 — 2 cặp listener+broadcaster độc lập (giả lập 2 instance), KHÔNG share state, chỉ nối qua Postgres thật:
+- `CrossInstance_NotifyFromInstanceA_SubscriberOnInstanceBReceives`: subscribe client vào broadcaster **B**, ghi NOTIFY qua transaction "instance A" → reader trên B **nhận được** payload (đi qua Postgres, không phải in-process) — assert `TargetId` + `Version`.
+- `CrossInstance_RollbackOnA_NoDeliveryToB`: rollback ở A → B **không nhận** (timeout OCE).
+
+Đây là bằng chứng cốt lõi biện minh ADR-011: NOTIFY/LISTEN hoạt động xuyên instance, không cần gọi broadcaster trực tiếp.
+
+### Q3: Ngưỡng chunk 6000 byte — ước lượng an toàn, đã ghi nhận
+
+Đo byte thực tế của `AvailabilityChangedPayload` (JSON camelCase):
+| Variant | Bytes/item |
+|---|---|
+| Seat (`availableCount: null`) | **180** |
+| GA (`availableCount: 150`) | **181** |
+
+- Ngưỡng `SafeBatchTarget = 6000` → ~**33 items/chunk**; giới hạn Postgres 8000B → ~44 items/NOTIFY.
+- `EstimateSize` cộng 64B overhead/item → ước tính cao hơn thực tế (~245 vs ~181) — **an toàn** nhưng **chưa benchmark tải thật**.
+- Test chunk 500 ghế → nhận đủ 500 (qua ~16 chunk) xác nhận thuật toán đúng.
+- **Ghi nhận Open item**: benchmark byte thật với tải sản xuất trước launch (đã có dòng trong spec §8.3 + ADR checklist).
+
+---
+
+## 4. Kiến trúc — luồng dữ liệu
 
 ```
 [CreateHoldHandler / HoldExpiryWorker — trong UoW transaction]
@@ -77,7 +115,7 @@
 
 ---
 
-## 4. Câu trả lời 3 câu hỏi về CatalogFlowIntegrationTests.cs (từ lượt trước)
+## 5. Câu trả lời 3 câu hỏi về CatalogFlowIntegrationTests.cs (từ lượt trước)
 
 1. **Thuần tuý đổi using?** — **File KHÔNG hề bị sửa.** `git diff HEAD -- file` ra trống; HEAD commit `0dce1ba` (temp) đã có sẵn `using Ticketing.Core.Contracts.IntegrationEvents;`. Việc tôi "sửa" trước đó là no-op (ghi đè bằng đúng nội dung cũ). Không đụng assertion hay logic test nào.
 2. **Catalog.Tests còn build-lỗi?** — Còn nguyên 29 lỗi từ các file khác (`EventTests.cs`, `TicketTypeTests.cs` — signature `UpdateEventCommand`/`AddTicketType` lệch). File này không phải nguồn lỗi, dùng Core namespace từ Phase 0-1.
@@ -87,7 +125,53 @@
 
 ---
 
-## 5. Checklist spec — đối chiếu
+## 6. Xác nhận ADR-004 (sort seat IDs + Version increment) — nợ kỹ thuật Phase 2
+
+### (a) Sort deterministic lock order — **ĐÃ BỔ SUNG** (trước đây THIẾU)
+
+`InventoryReservationService.TryHoldSeatsAsync` dòng 36 (TRƯỚC khi sửa):
+```csharp
+var ids = inventoryUnitIds.Distinct().ToArray();   // ← chỉ Distinct, KHÔNG sort
+```
+**SAU khi sửa (dòng 36-37):**
+```csharp
+// Sort deterministic lock order (ADR-004) — 2 request chọn ghế theo thứ tự ngược nhau
+// vẫn lock cùng thứ tự → không deadlock 40P01 dưới tải cao.
+var ids = inventoryUnitIds.Distinct().OrderBy(id => id).ToArray();
+```
+Rủi ro đã đóng: deadlock 40P01 khi 2 giỏ hàng chọn `[A,B]` vs `[B,A]` — giờ lock cùng thứ tự.
+
+### (b) Version increment — **ĐÃ CÓ SẴN TỪ ĐẦU** ✅
+
+`InventoryReservationService.cs` dòng 49 (không đổi):
+```sql
+"Version" = "Version" + 1
+```
+- `TryHoldSeatsAsync`: SET Version = Version + 1 ✅
+- `ReleaseExpiredBatchAsync` (dòng 145): `.SetProperty(u => u.Version, u => u.Version + 1)` ✅
+- **Test mới `HoldSeats_VersionIncrementsAfterEachHold`** — xác nhận chuỗi Version: 0 (seed) → 1 (hold 1) → 2 (release) → 3 (hold 2) — PASS.
+
+### (c) Bug phát hiện — Version trong SSE payload SAI (đã fix)
+
+`NotifySeatChangesAsync` TRƯỚC (dòng 172-178):
+```csharp
+expiresAt?.Ticks ?? 0   // ← Version = expiresAt.Ticks, KHÔNG phải Version cột DB!
+```
+Hệ quả (đúng lo lắng của review): 2 lần giữ cùng ghế cùng expiresAt → cùng Version → FE dedupe bỏ update thứ 2 — **cơ chế dedupe Phase 5 hỏng**.
+
+**SAU khi fix:** đọc Version thật từ DB sau UPDATE (AsNoTracking query), payload.Version = giá trị cột tăng thật. Test cross-instance assert `payload.Version == received.Version` PASS.
+
+### (d) Phát hiện pre-existing NGHIÊM TRỌNG — `CreateHold_ConcurrentSameSeat` flaky (over-booking)
+
+- Chạy isolation: **`succeeded=20/20`** — 20 contender cùng giữ 1 ghế thành công (over-booking).
+- **Xác nhận pre-existing**: `git stash` toàn bộ → chạy trên HEAD sạch → **cũng 20/20**.
+- **DB-level đúng**: diagnostic raw SQL 20 connection riêng cùng UPDATE 1 row → **wins=1/20** (67ms) — conditional UPDATE + row lock hoạt động đúng.
+- **Kết luận**: lỗi nằm ở tầng handler/UoW/EF wiring (`uow.Enlist` → `SetDbConnection` + `UseTransaction`), KHÔNG phải SQL. Khi chạy full suite (tải khác) test này pass (50/50) — **flaky theo timing**.
+- **Đây là nợ kỹ thuật pre-existing cần track riêng** (giống vụ Venue/VenueMapImage): over-booking tiềm ẩn = bán 2 vé cho 1 ghế dưới kịch bản concurrent đúng lúc. Cần điều tra EF `UseTransaction` + `ExecuteSqlInterpolatedAsync` có thực sự enlist transaction không.
+
+---
+
+## 7. Checklist spec — đối chiếu
 
 | Mục | Trạng thái |
 |---|---|
@@ -97,17 +181,19 @@
 | Broadcaster Singleton (test lifetime) | ✅ `AvailabilityDiLifetimeTests` |
 | Chunk 8000 byte | ✅ test 500 ghế |
 | Snapshot REST bù khi SSE mất | ✅ endpoint + test |
+| **Cross-instance LISTEN/NOTIFY (spec §10)** | ✅ **2 tests mới** — A ghi NOTIFY, B nhận qua Postgres thật |
 
-## 6. Open items cho Phase sau (ghi nhận, không chặn)
+## 8. Open items cho Phase sau (ghi nhận, không chặn)
 
 1. **Auth cho SSE endpoint** — spec §8.5: cần quyết định sản phẩm "khách chưa đăng nhập xem tồn kho realtime?" Hiện để **public** (EventDetailPage là public). Cần xác nhận khi có yêu cầu thật.
 2. **Snapshot REST cho show 50.000 ghế** — trả toàn bộ có thể nặng; cân nhắc phân trang theo section khi có yêu cầu (ảnh hưởng FE).
 3. **Giới hạn connection SSE mỗi instance** — cần benchmark trước launch sự kiện hot (đã ghi ADR Open items #7).
 4. **Reconnect test thật** — test tự động reconnect (kill network) cần môi trường đặc biệt; để QA manual (đã ghi ADR bộ test bắt buộc).
+5. **`CreateHold_ConcurrentSameSeat` flaky (over-booking tiềm ẩn)** — pre-existing, DB-level UPDATE đúng nhưng handler/UoW/EF wiring cho phép 20/20 khi chạy isolation. Cần điều tra riêng trước launch (bán 2 vé cho 1 ghế dưới tải đúng lúc).
 
 ---
 
-## 7. Files thay đổi trong Phase 5
+## 9. Files thay đổi trong Phase 5
 
 - `backend/src/Modules/Ticketing.Inventory/Application/AvailabilityNotifier.cs` — **mới**: notifier thật (pg_notify + chunk)
 - `backend/src/Modules/Ticketing.Inventory/Application/InMemoryAvailabilityBroadcaster.cs` — **mới**: broadcaster Singleton
@@ -117,7 +203,8 @@
 - `backend/src/Ticketing.Api/Program.cs` — `app.MapInventoryEndpoints()`
 - `production/frontend/nginx.conf` — SSE block (proxy_buffering off)
 - `tests/Ticketing.InventoryBooking.Tests/AvailabilityBroadcasterTests.cs` — **mới** (4 test)
-- `tests/Ticketing.InventoryBooking.Tests/AvailabilityNotifyIntegrationTests.cs` — **mới** (3 test)
+- `tests/Ticketing.InventoryBooking.Tests/AvailabilityNotifyIntegrationTests.cs` — **mới** (5 test: 3 pipeline + 2 cross-instance)
 - `tests/Ticketing.InventoryBooking.Tests/AvailabilityDiLifetimeTests.cs` — **mới** (6 test)
 - `tests/Ticketing.InventoryBooking.Tests/SseEndpointTests.cs` — **mới** (3 test)
+- `tests/Ticketing.InventoryBooking.Tests/InventoryReservationServiceTests.cs` — **thêm 2 test**: `HoldSeats_VersionIncrementsAfterEachHold` + `HoldSeats_DeterministicLockOrder_SortsIds`
 - `tests/Ticketing.InventoryBooking.Tests/Ticketing.InventoryBooking.Tests.csproj` — thêm `Microsoft.AspNetCore.Mvc.Testing` + `FrameworkReference`

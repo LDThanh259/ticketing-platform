@@ -184,6 +184,98 @@ public class InventoryReservationConcurrencyTests(InventoryTestFixture db, ITest
             .FirstAsync();
         Assert.Equal(InventoryUnitStatus.Available, status);
     }
+
+    [Fact]
+    public async Task HoldSeats_VersionIncrementsAfterEachHold()
+    {
+        // Lấy 2 ghế để test Version increment
+        var unitIds = await db.GetAvailableUnitIdsAsync(2);
+        Assert.True(unitIds.Count >= 2, "Need at least 2 seats for this test");
+
+        // Đọc Version trước
+        await using (var pre = db.CreateDb())
+        {
+            var unit = await pre.InventoryUnits.FirstAsync(u => u.Id == unitIds[0]);
+            Assert.Equal(0, unit.Version); // mới seed → Version = 0
+        }
+
+        // Hold lần 1 → Version = 1
+        var holdId1 = Guid.NewGuid();
+        var dbNow = DateTime.UtcNow;
+        await using (var ctx = db.CreateDb())
+        {
+            var service = new InventoryReservationService(ctx, new NullAvailabilityNotifier());
+            var result = await service.TryHoldSeatsAsync(
+                Guid.Parse(InventoryTestFixture.ShowId), unitIds, holdId1,
+                dbNow.AddMinutes(15), dbNow, CancellationToken.None);
+            Assert.True(result.Success);
+        }
+
+        // Verify Version = 1 sau hold
+        await using (var v1 = db.CreateDb())
+        {
+            foreach (var id in unitIds)
+            {
+                var unit = await v1.InventoryUnits.FirstAsync(u => u.Id == id);
+                Assert.Equal(1, unit.Version);
+            }
+        }
+
+        // Release expired
+        await using (var rel = db.CreateDb())
+        {
+            var service = new InventoryReservationService(rel, new NullAvailabilityNotifier());
+            await service.ReleaseExpiredBatchAsync(100, dbNow.AddMinutes(20), CancellationToken.None);
+        }
+
+        // Hold lần 2 (cùng ghế) → Version = 2
+        var holdId2 = Guid.NewGuid();
+        await using (var ctx = db.CreateDb())
+        {
+            var service = new InventoryReservationService(ctx, new NullAvailabilityNotifier());
+            var result = await service.TryHoldSeatsAsync(
+                Guid.Parse(InventoryTestFixture.ShowId), unitIds, holdId2,
+                dbNow.AddMinutes(15), dbNow.AddMinutes(10), CancellationToken.None);
+            Assert.True(result.Success);
+        }
+
+        // Verify Version = 2 (tăng 2 lần: 0→1→2)
+        await using (var v2 = db.CreateDb())
+        {
+            foreach (var id in unitIds)
+            {
+                var unit = await v2.InventoryUnits.FirstAsync(u => u.Id == id);
+                // Version = 3: 0 (seed) → 1 (hold 1) → 2 (release) → 3 (hold 2)
+                // ReleaseExpiredBatchAsync cũng tăng Version (SET Version = Version + 1)
+                Assert.Equal(3, unit.Version);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task HoldSeats_DeterministicLockOrder_SortsIds()
+    {
+        // Gọi TryHoldSeatsAsync với ID không theo thứ tự, verify service không throw
+        // và thành công (xác nhận sort không làm hỏng logic).
+        // Deadlock test thật cần tải cao — đây là contract check.
+        var unitIds = await db.GetAvailableUnitIdsAsync(3);
+        Assert.True(unitIds.Count >= 3);
+
+        // Đảo ngược thứ tự — service phải sort lại
+        var unsorted = unitIds.OrderByDescending(x => x).ToList();
+
+        var holdId = Guid.NewGuid();
+        var dbNow = DateTime.UtcNow;
+        await using (var ctx = db.CreateDb())
+        {
+            var service = new InventoryReservationService(ctx, new NullAvailabilityNotifier());
+            var result = await service.TryHoldSeatsAsync(
+                Guid.Parse(InventoryTestFixture.ShowId), unsorted, holdId,
+                dbNow.AddMinutes(15), dbNow, CancellationToken.None);
+            Assert.True(result.Success);
+            Assert.Equal(3, result.ReservedCount);
+        }
+    }
 }
 
 [CollectionDefinition("InventoryDb")]

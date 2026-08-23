@@ -26,11 +26,21 @@ public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
 
     private InventoryNotifyListener? _listener;
     private CancellationTokenSource? _listenerCts;
+    private InventoryNotifyListener? _listenerB;
+    private CancellationTokenSource? _listenerB_Cts;
 
     public Task InitializeAsync() => Task.CompletedTask;
 
     public async Task DisposeAsync()
     {
+        if (_listenerB is not null)
+        {
+            await _listenerB.StopAsync(CancellationToken.None);
+        }
+        _listenerB_Cts?.Cancel();
+        _listenerB_Cts?.Dispose();
+        _listenerB = null;
+
         if (_listener is not null)
         {
             await _listener.StopAsync(CancellationToken.None);
@@ -135,11 +145,78 @@ public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
         Assert.Equal(500, received.Select(r => r.TargetId).Distinct().Count());
     }
 
-    private async Task StartListenerAsync(IAvailabilityBroadcaster broadcaster)
+    [Fact]
+    public async Task CrossInstance_NotifyFromInstanceA_SubscriberOnInstanceBReceives()
     {
-        if (_listener is not null)
-            return;
+        // Giả lập 2 instance API độc lập (spec §10): mỗi instance có listener + broadcaster riêng,
+        // KHÔNG share state, chỉ nối với nhau qua Postgres LISTEN/NOTIFY.
+        var broadcasterA = new InMemoryAvailabilityBroadcaster();
+        var broadcasterB = new InMemoryAvailabilityBroadcaster();
+        var showId = Guid.NewGuid();
+        var readerOnB = broadcasterB.Subscribe(showId);
 
+        // Instance A: listener A
+        await StartListenerAsync(broadcasterA);
+        // Instance B: listener B (instance riêng — StartListenerAsync tạo listener mới với broadcasterB)
+        _listenerB = CreateListener(broadcasterB);
+        _listenerB_Cts = new CancellationTokenSource();
+        await _listenerB.StartAsync(_listenerB_Cts.Token);
+        await Task.Delay(1500); // đợi cả 2 listener LISTEN xong
+
+        // Giao dịch xảy ra ở "instance A" — ghi NOTIFY qua connection riêng của A
+        var payload = new AvailabilityChangedPayload(
+            showId, "Seat", Guid.NewGuid(), "Held", null, 7);
+
+        await using (var db = CreateDb())
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            var notifier = new AvailabilityNotifier(db);
+            await notifier.NotifyAsync([payload], CancellationToken.None);
+            await tx.CommitAsync();
+        }
+
+        // Client subscribe vào instance B phải nhận được update
+        // (dù giao dịch xảy ra ở A — đi qua Postgres, không phải in-process)
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var received = await readerOnB.ReadAsync(cts.Token);
+        Assert.Equal(payload.TargetId, received.TargetId);
+        Assert.Equal(payload.Version, received.Version);
+    }
+
+    [Fact]
+    public async Task CrossInstance_RollbackOnA_NoDeliveryToB()
+    {
+        var broadcasterA = new InMemoryAvailabilityBroadcaster();
+        var broadcasterB = new InMemoryAvailabilityBroadcaster();
+        var showId = Guid.NewGuid();
+        var readerOnB = broadcasterB.Subscribe(showId);
+
+        await StartListenerAsync(broadcasterA);
+        _listenerB = CreateListener(broadcasterB);
+        _listenerB_Cts = new CancellationTokenSource();
+        await _listenerB.StartAsync(_listenerB_Cts.Token);
+        await Task.Delay(1500);
+
+        var payload = new AvailabilityChangedPayload(
+            showId, "Seat", Guid.NewGuid(), "Held", null, 8);
+
+        await using (var db = CreateDb())
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            var notifier = new AvailabilityNotifier(db);
+            await notifier.NotifyAsync([payload], CancellationToken.None);
+            await tx.RollbackAsync();
+        }
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            await readerOnB.ReadAsync(cts.Token);
+        });
+    }
+
+    private InventoryNotifyListener CreateListener(IAvailabilityBroadcaster broadcaster)
+    {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -147,8 +224,16 @@ public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
             })
             .Build();
 
-        _listener = new InventoryNotifyListener(
+        return new InventoryNotifyListener(
             config, broadcaster, NullLogger<InventoryNotifyListener>.Instance);
+    }
+
+    private async Task StartListenerAsync(IAvailabilityBroadcaster broadcaster)
+    {
+        if (_listener is not null)
+            return;
+
+        _listener = CreateListener(broadcaster);
         _listenerCts = new CancellationTokenSource();
         await _listener.StartAsync(_listenerCts.Token);
 
