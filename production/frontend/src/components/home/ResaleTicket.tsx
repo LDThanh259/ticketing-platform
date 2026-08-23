@@ -1,16 +1,17 @@
 import { ArrowRight, BadgePercent } from 'lucide-react'
 import type { Event } from '../../types'
-import { resaleEvents } from '../../data/mockData'
 import EventCard from '../common/EventCard'
 
 interface ResaleTicketProps {
   /** optional filter applied to the resale list (search) */
   filter?: (event: Event) => boolean
+  /** resale list — API events first, mock fallback after */
+  events: Event[]
 }
 
 /** Resale Ticket — green gradient panel with mascot + 2 resale event cards */
-export default function ResaleTicket({ filter }: ResaleTicketProps) {
-  const events = filter ? resaleEvents.filter(filter) : resaleEvents
+export default function ResaleTicket({ filter, events }: ResaleTicketProps) {
+  const list = filter ? events.filter(filter) : events
   return (
     <section id="resale" className="mx-auto w-full max-w-page px-4 pt-10 sm:pt-12">
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-brand-header via-[#0f5c3d] to-brand-deep p-6 sm:p-10">
@@ -50,7 +51,7 @@ export default function ResaleTicket({ filter }: ResaleTicketProps) {
 
           {/* right: resale event cards */}
           <div className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-2xl">
-            {events.map((ev) => (
+            {list.map((ev) => (
               <EventCard key={ev.id} {...ev} />
             ))}
           </div>

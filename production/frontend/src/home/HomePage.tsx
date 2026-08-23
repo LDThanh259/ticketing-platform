@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Lightbulb, Map, Music, SearchX, Theater, Trophy } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import type { Event } from '../types'
@@ -11,46 +12,86 @@ import EventSection from '../components/home/EventSection'
 import DestinationSection from '../components/home/DestinationSection'
 import PromoBanner from '../components/common/PromoBanner'
 import {
-  artEvents,
-  monthEvents,
-  musicEvents,
+  artEvents as mockArt,
+  monthEvents as mockMonth,
+  musicEvents as mockMusic,
   promoBanners,
-  resaleEvents,
-  sportEvents,
-  travelEvents,
-  trendingEvents,
-  weekendEvents,
-  workshopEvents,
+  resaleEvents as mockResale,
+  sportEvents as mockSport,
+  travelEvents as mockTravel,
+  trendingEvents as mockTrending,
+  weekendEvents as mockWeekend,
+  workshopEvents as mockWorkshop,
 } from '../data/mockData'
+import { fetchHomeApiEvents } from './homeApi'
+
+/** Merge API events (prepended) with mock fallbacks, dedup by id */
+function merge(api: Event[], mock: Event[]): Event[] {
+  const seen = new Set<string>(api.map((e) => e.id))
+  const rest = mock.filter((e) => !seen.has(e.id))
+  return [...api, ...rest]
+}
 
 /**
  * Homepage — renders all Ticketbox-style sections in order.
- * Reads the search query from the URL search param ?q= so it is preserved
- * across reloads and supports deep-linking.
+ * Loads real events from the Catalog API and prepends them to the mock
+ * fallback lists, so API data is always shown first. Reads the search query
+ * from ?q= so it survives reload.
  */
 export function HomePage() {
   const [searchParams] = useSearchParams()
+  const [api, setApi] = useState<{
+    music: Event[]
+    art: Event[]
+    workshop: Event[]
+    travel: Event[]
+    sport: Event[]
+    trending: Event[]
+    weekend: Event[]
+    month: Event[]
+  } | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    fetchHomeApiEvents().then((result) => {
+      if (cancelled) return
+      setApi({
+        music: result.musicEvents,
+        art: result.artEvents,
+        workshop: result.workshopEvents,
+        travel: result.travelEvents,
+        sport: result.sportEvents,
+        trending: result.trendingEvents,
+        weekend: result.weekendEvents,
+        month: result.monthEvents,
+      })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   const q = (searchParams.get('q') ?? '').trim().toLowerCase()
 
   const match = (event: Event) =>
     !q || `${event.title} ${event.location ?? ''}`.toLowerCase().includes(q)
 
-  const music = musicEvents.filter(match)
-  const art = artEvents.filter(match)
-  const workshop = workshopEvents.filter(match)
-  const travel = travelEvents.filter(match)
-  const sport = sportEvents.filter(match)
-  const totalResults =
-    music.length +
-    art.length +
-    workshop.length +
-    travel.length +
-    sport.length
+  // Merge: API events first, mock fallbacks after (dedup by id)
+  const music = merge(api?.music ?? [], mockMusic).filter(match)
+  const art = merge(api?.art ?? [], mockArt).filter(match)
+  const workshop = merge(api?.workshop ?? [], mockWorkshop).filter(match)
+  const travel = merge(api?.travel ?? [], mockTravel).filter(match)
+  const sport = merge(api?.sport ?? [], mockSport).filter(match)
+  const trending = merge(api?.trending ?? [], mockTrending)
+  const weekend = merge(api?.weekend ?? [], mockWeekend)
+  const month = merge(api?.month ?? [], mockMonth)
 
-  const trendingCount = trendingEvents.filter(match).length
-  const weekendCount = weekendEvents.filter(match).length
-  const monthCount = monthEvents.filter(match).length
-  const resaleCount = resaleEvents.filter(match).length
+  const totalResults = music.length + art.length + workshop.length + travel.length + sport.length
+
+  const trendingCount = trending.filter(match).length
+  const weekendCount = weekend.filter(match).length
+  const monthCount = month.filter(match).length
+  const resaleCount = mockResale.filter(match).length
 
   const [grab, hdbank, vib] = promoBanners
 
@@ -83,11 +124,11 @@ export function HomePage() {
       <FeaturedStars />
       <SpecialEvents />
 
-      {(q === '' || trendingCount > 0) && <TrendingEvents filter={match} />}
+      {(q === '' || trendingCount > 0) && <TrendingEvents filter={match} events={trending} />}
       {(q === '' || weekendCount > 0 || monthCount > 0) && (
-        <WeekendEvents filter={match} />
+        <WeekendEvents filter={match} weekend={weekend} month={month} />
       )}
-      {(q === '' || resaleCount > 0) && <ResaleTicket filter={match} />}
+      {(q === '' || resaleCount > 0) && <ResaleTicket filter={match} events={mockResale} />}
 
       {/* Grab banner */}
       <div className="pt-10 sm:pt-12">
