@@ -92,8 +92,8 @@ export default function EventDetailPage({ eventId, onBack }: EventDetailPageProp
 
   const venueLocation = venue
     ? [venue.name, venue.addressDetail, venue.ward, venue.district, venue.province]
-        .filter(Boolean)
-        .join(', ')
+      .filter(Boolean)
+      .join(', ')
     : event?.venueId
       ? 'Địa điểm sẽ cập nhật'
       : 'Sự kiện online';
@@ -151,7 +151,7 @@ export default function EventDetailPage({ eventId, onBack }: EventDetailPageProp
         <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-card">
           <div className="flex flex-col md:flex-row">
             {/* ── Cột trái: Chi tiết ── */}
-            <div className="flex flex-1 flex-col p-6 sm:p-8">
+            <div className="flex flex-1 flex-col bg-[#38383d] p-6 sm:p-8">
               <span className="mb-3 w-fit rounded-full bg-accent-soft px-3 py-1 text-[11px] font-black uppercase tracking-wide text-accent">
                 {event.category ?? 'Sự kiện'}
               </span>
@@ -202,15 +202,49 @@ export default function EventDetailPage({ eventId, onBack }: EventDetailPageProp
               </button>
             </div>
 
-            {/* ── Vết khuyết vé (stub notches) — chỉ hiển thị desktop ── */}
-            <div className="relative hidden md:block">
-              <div className="absolute -top-3 left-0 h-6 w-6 rounded-full bg-base" />
-              <div className="absolute -bottom-3 left-0 h-6 w-6 rounded-full bg-base" />
-            </div>
+            {/* ── Cột phải: ranh giới xé vé + poster ── */}
+            <div className="relative md:w-[320px]">
+              {/* Notch #1 — Đỉnh đường dọc (Desktop) / Mép trái đường ngang (Mobile) */}
+              <div
+                aria-hidden
+                className="absolute z-20 h-6 w-6 rounded-full bg-base
+                  top-0 left-0 -translate-x-1/2 -translate-y-1/2"
+              />
 
-            {/* ── Cột phải: Poster ── */}
-            <div className="relative border-t border-dashed border-border md:border-l md:border-t-0">
-              <div className="h-full min-h-[220px] w-full bg-base md:w-[320px]">
+              {/* Notch #2 — Đáy đường dọc (Desktop) / Mép phải đường ngang (Mobile) */}
+              <div
+                aria-hidden
+                className="absolute z-20 h-6 w-6 rounded-full bg-base
+                  top-0 right-0 translate-x-1/2 -translate-y-1/2
+                  md:top-auto md:right-auto md:bottom-0 md:left-0
+                  md:-translate-x-1/2 md:translate-y-1/2"
+              />
+
+              {/* ── Dải lỗ đục xé vé dạng viên thuốc (Pill Perforations) ── */}
+              {/* Phiên bản Mobile: Chạy ngang ở trên cùng */}
+              <div
+                aria-hidden
+                className="absolute top-0 left-0 z-10 h-3 w-full -translate-y-1/2 overflow-hidden md:hidden"
+                style={{
+                  backgroundImage: `url("data:image/svg+xml,%3Csvg width='14' height='6' viewBox='0 0 14 6' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='10' height='6' rx='3' fill='%230f172a'/%3E%3C/svg%3E")`,
+                  backgroundRepeat: 'repeat-x',
+                  backgroundPosition: 'center',
+                }}
+              />
+
+              {/* Phiên bản Desktop: Chạy dọc ở mép trái */}
+              <div
+                aria-hidden
+                className="absolute top-0 left-0 z-10 hidden h-full w-3 -translate-x-1/2 overflow-hidden md:block"
+                style={{
+                  backgroundImage: `url("data:image/svg+xml,%3Csvg width='6' height='14' viewBox='0 0 6 14' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='6' height='10' rx='3' fill='%230f172a'/%3E%3C/svg%3E")`,
+                  backgroundRepeat: 'repeat-y',
+                  backgroundPosition: 'center',
+                }}
+              />
+
+              {/* Poster — Bỏ đường border-dashed cũ */}
+              <div className="h-full min-h-[220px] overflow-hidden rounded-b-2xl bg-base md:rounded-bl-none md:rounded-r-2xl">
                 {posterUrl ? (
                   <img
                     src={posterUrl}
@@ -280,9 +314,8 @@ export default function EventDetailPage({ eventId, onBack }: EventDetailPageProp
               Thông tin sự kiện
             </h2>
             <div
-              className={`prose prose-invert max-w-none text-sm leading-relaxed text-muted prose-headings:text-ink prose-a:text-accent ${
-                descExpanded ? '' : 'line-clamp-4'
-              }`}
+              className={`prose prose-invert max-w-none text-sm leading-relaxed text-muted prose-headings:text-ink prose-a:text-accent ${descExpanded ? '' : 'line-clamp-4'
+                }`}
               dangerouslySetInnerHTML={{ __html: event.description }}
             />
             {descriptionText.length > 160 && (
