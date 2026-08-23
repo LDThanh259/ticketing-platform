@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarRange, Loader2, MapPin, SearchX, SlidersHorizontal } from 'lucide-react';
+import { CalendarRange, MapPin, SearchX, SlidersHorizontal } from 'lucide-react';
 import { catalogApi, type CatalogEventDto } from '../shared/catalogApi';
 import CatalogEventCard from './CatalogEventCard';
 import CatalogHero from './CatalogHero';
+import { LoadingState } from '../components/ui/LoadingState';
 import {
   deriveCategories,
   toDisplayEvent,
@@ -158,10 +159,7 @@ export default function CatalogPage({ searchQuery = '', onSelectEvent }: Catalog
       {/* Content */}
       <div className="mx-auto w-full max-w-page px-4 py-8">
         {loading && (
-          <div className="flex flex-col items-center justify-center gap-3 py-24 text-muted">
-            <Loader2 className="h-8 w-8 animate-spin text-accent" />
-            <p className="text-sm">Đang tải sự kiện...</p>
-          </div>
+          <LoadingState label="Đang tải sự kiện..." />
         )}
 
         {error && !loading && (

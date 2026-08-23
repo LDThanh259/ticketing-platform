@@ -4,13 +4,13 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
-  Loader2,
   MapPin,
   Ticket,
   User,
 } from 'lucide-react';
 import { catalogApi, type CatalogEventDto, type VenueDto } from '../shared/catalogApi';
 import { formatCurrency, mediaUrl } from '../catalog/catalogUtils';
+import { LoadingState } from '../components/ui/LoadingState';
 
 interface EventDetailPageProps {
   eventId: string;
@@ -107,7 +107,7 @@ export default function EventDetailPage({ eventId, onBack }: EventDetailPageProp
   if (loading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-accent" />
+        <LoadingState label="Đang tải sự kiện..." />
       </div>
     );
   }
