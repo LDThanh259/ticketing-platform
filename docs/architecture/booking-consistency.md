@@ -1,233 +1,140 @@
-# Booking consistency và chống overbooking
+# ADR: Thiết kế Booking & Inventory — Chống Overbooking
 
-**Trạng thái:** Recommended design baseline  
-**Cập nhật:** 2026-08-13
+**Ngày:** 2026-08-23
+**Trạng thái:** Accepted (baseline để bắt đầu code)
+**Phạm vi:** `Ticketing.Inventory`, `Ticketing.Booking`
+**Tài liệu tham chiếu:** `booking-concurrency` spike (HoldService, PaymentRaceService, HoldExpiryWorker), "Booking consistency và chống overbooking" (baseline design, 2026-08-13)
 
-## 1. Mục tiêu và invariant
+---
 
-Thiết kế phải giữ các invariant sau trong mọi retry, timeout và xử lý đồng thời:
+## Bối cảnh chung
 
-1. Một reserved seat không thuộc hai active hold.
-2. Tổng `held + sold` của GA không vượt capacity khả dụng.
-3. Một hold chỉ chuyển thành tối đa một order hiệu lực.
-4. Một payment success chỉ làm order paid một lần.
-5. Mỗi order item chỉ phát hành đúng số ticket đã mua.
-6. Check-in một ticket chỉ thành công một lần.
+Hệ thống Ticketing hiện đã hoàn thiện Identity, Catalog, Media, Notification. Năm module còn lại (Booking, Inventory, Payment, Ticketing, Admission) chỉ là placeholder, khiến luồng mua vé chưa hoạt động end-to-end. ADR này chốt các quyết định thiết kế cho 2 module đầu tiên được triển khai — **Inventory** và **Booking** — làm nền tảng cho Payment/Ticketing/Admission sau này.
 
-Availability hiển thị có thể eventual-consistent; quyết định hold/sell bắt buộc strongly consistent tại command boundary.
+---
 
-## 2. Nguồn dữ liệu chính thức
+## ADR-001: Thứ tự triển khai module
 
-Khuyến nghị MVP dùng relational database làm **source of truth** cho inventory, hold, order và payment. Redis chỉ dùng cache/read acceleration/rate limiting khi cần, không phải bản ghi duy nhất quyết định quyền sở hữu ghế.
+**Quyết định:** Triển khai theo thứ tự `Inventory → Booking → Payment → Ticketing → Admission`.
 
-Lý do:
+**Lý do:**
+- Payment, Ticketing, Admission đều phụ thuộc vào việc có cơ chế giữ chỗ/trừ kho đáng tin cậy — không có ý nghĩa nếu làm trước.
+- Rủi ro kỹ thuật cao nhất (concurrency, chống overbooking) nằm ở Inventory/Booking, nên xử lý sớm để validate kiến trúc trước khi các module phụ thuộc vào nó.
+- Đã có spike `booking-concurrency` chứng minh được cách tiếp cận — tận dụng ngay thay vì để lâu.
 
-- Conditional update và unique constraint dễ kiểm chứng.
-- Hold/order/payment nằm trong transaction rõ ràng.
-- Recovery không phụ thuộc việc tái dựng trạng thái từ Redis TTL.
-- Phù hợp modular monolith và tải MVP; benchmark quyết định khi nào cần reservation tier riêng.
+**Hệ quả:** Admission có thể lùi sau MVP launch vì không chặn luồng bán vé end-to-end (có thể check-in thủ công tạm thời).
 
-## 3. Reserved seating hold transaction
+---
 
-Input: `showId`, danh sách `inventoryUnitIds`, `customer/session`, `idempotencyKey`.
+## ADR-002: Nguồn sự thật là Postgres, không dùng Redis distributed lock ở giai đoạn đầu
 
-Trong một database transaction:
+**Quyết định:** Toàn bộ quyết định hold/sell (seat, GA) dùng transaction Postgres (conditional UPDATE, row lock, CHECK constraint) làm source of truth duy nhất. Không thêm Redis distributed lock trong lần triển khai đầu tiên.
 
-1. Đọc/tạo idempotency record theo `(scope, actor, key)`.
-2. Chuẩn hóa/sắp xếp unit IDs để giảm deadlock.
-3. Lock các inventory rows hoặc conditional-update toàn bộ từ `Available` sang `Held`.
-4. Cho phép reclaim row `Held` đã hết hạn theo server time trong cùng transaction hoặc expiry worker trước đó.
-5. Xác minh số row cập nhật đúng bằng số requested; nếu thiếu, rollback toàn bộ.
-6. Tạo `Hold` và `HoldItems`, đặt `ExpiresAt`.
-7. Ghi outbox `InventoryHeld`.
-8. Commit rồi trả cùng response cho mọi retry cùng key/fingerprint.
+**Lý do:**
+- Spike đã chứng minh Postgres đủ xử lý contention với retry có bounded backoff.
+- Redis chỉ nên là cache/read-acceleration, không phải bản ghi quyết định quyền sở hữu ghế — nếu Redis down, hệ thống vẫn phải đúng.
+- Thêm Redis sớm là tối ưu hóa sớm không cần thiết; chỉ cân nhắc khi benchmark thực tế cho thấy Postgres là bottleneck.
 
-Không giữ một phần danh sách seat trừ khi API contract hỗ trợ explicit partial result; MVP khuyến nghị all-or-nothing.
+**Hệ quả:** Cần load-test theo kịch bản ADR-008 trước khi launch sự kiện có lượng truy cập cực cao, để xác nhận ngưỡng chịu tải thực tế và quyết định thời điểm cần Redis reservation front-door (xem Open Items).
 
-### Conditional update minh họa
+---
 
-```sql
-UPDATE inventory_units
-SET status = 'HELD',
-    active_hold_id = @hold_id,
-    hold_expires_at = @expires_at,
-    version = version + 1
-WHERE show_id = @show_id
-  AND inventory_unit_id = ANY(@unit_ids)
-  AND (
-       status = 'AVAILABLE'
-       OR (status = 'HELD' AND hold_expires_at <= @db_now)
-  );
-```
+## ADR-003: Hỗ trợ đồng thời cả GA và Seat-map ngay từ đầu, dùng mô hình Hold/HoldItem thống nhất
 
-Affected row count phải bằng requested count; database time là chuẩn.
+**Quyết định:** Một `Hold` có thể chứa cả `HoldItem` trỏ tới ghế cụ thể (`inventory_unit_id`) lẫn `HoldItem` trỏ tới bucket GA (`bucket_id`), trong cùng một request giỏ hàng.
 
-## 4. General admission hold transaction
+**Lý do:** Một show thực tế có thể có cả vé VIP theo ghế và vé GA đứng cùng lúc; tách riêng 2 luồng sẽ buộc client gọi 2 API và tự xử lý rollback nếu 1 trong 2 phần thất bại.
 
-GA dùng bucket theo `(showId, ticketTypeId)`:
+**Hệ quả:** API `POST /api/booking/holds` phải orchestrate cả 2 loại trong cùng 1 transaction (xem ADR-005); logic seat và logic GA vẫn tách biệt ở tầng implementation nhưng cùng all-or-nothing.
 
-```text
-available = sellable_capacity - sold_quantity - active_held_quantity
-```
+---
 
-Trong transaction, lock bucket row, expire/reconcile lượng hold cần thiết hoặc dùng counter đã duy trì nhất quán, kiểm tra `requested <= available`, tăng held quantity và tạo hold items.
+## ADR-004: Cơ chế locking theo loại inventory
 
-Constraint/check phải bảo đảm `held_quantity + sold_quantity <= sellable_capacity`. Không dùng read-then-write ngoài transaction.
+**Quyết định:**
+- **Seat (reserved):** một câu `UPDATE` atomic trên toàn bộ danh sách seat, điều kiện `status='AVAILABLE' OR (status='HELD' AND hold_expires_at<=@db_now)`; xác nhận affected-row-count bằng đúng số lượng yêu cầu, nếu thiếu thì rollback toàn bộ (all-or-nothing).
+- **GA:** `SELECT ... FOR UPDATE` khóa row bucket, kiểm tra `available = sellable_capacity - sold_quantity - held_quantity` ở tầng ứng dụng, tăng `held_quantity` qua UPDATE có điều kiện, đồng thời có `CHECK (held_quantity + sold_quantity <= sellable_capacity)` ở DB làm lớp phòng thủ thứ hai.
+- Chuẩn hóa/sắp xếp `inventoryUnitIds` theo thứ tự ổn định trước khi UPDATE để giảm deadlock giữa các giỏ hàng tranh chấp chéo.
+- Reclaim hold hết hạn xảy ra **ngay trong conditional UPDATE** (on-access), không chỉ phụ thuộc background worker.
 
-## 5. Idempotency
+**Lý do:** Đúng theo baseline design đã được duyệt và đã kiểm chứng qua spike.
 
-Áp dụng cho:
+---
 
-- Create hold.
-- Create order.
-- Create payment attempt.
-- Refund.
-- Check-in request từ device khi có retry transport.
+## ADR-005: Ranh giới module Inventory vs Booking
 
-Record tối thiểu:
+**Quyết định:**
+- **`Ticketing.Inventory`** sở hữu `inventory_units`, `inventory_buckets` — không biết gì về khách hàng hay giỏ hàng. Expose ra ngoài qua interface `IInventoryReservationService` (in-process, không qua HTTP) với 2 method: `TryHoldSeatsAsync`, `TryHoldGaCapacityAsync`.
+- **`Ticketing.Booking`** sở hữu `holds`, `hold_items`, `orders`, `order_items`, `idempotency_records` (scope riêng của Booking). Gọi vào `IInventoryReservationService` để thực hiện phần inventory trong luồng tạo Hold.
+- `orders.hold_id` có `UNIQUE constraint` — một Hold chỉ chuyển thành tối đa một Order.
+- Payment **không** đụng trực tiếp bảng `orders`/`inventory_units` — giao tiếp qua outbox/inbox event (`OrderPaid` do Booking publish, Payment/Ticketing subscribe).
 
-- `scope`, `actorId`, `idempotencyKeyHash`.
-- Request fingerprint/hash.
-- Status: Processing/Completed/FailedRetryable.
-- Response status/body reference.
-- Resource ID, created/expiry timestamps.
+**Lý do:** Giữ đúng tinh thần modular monolith — module boundary rõ ràng ở compile-time, tránh lặp lại tình trạng chồng lấn trách nhiệm Booking/Payment như trong spike (nơi `PaymentRaceService` đọc/ghi trực tiếp bảng `orders`).
 
-Cùng key + khác fingerprint trả `409 IDEMPOTENCY_KEY_REUSED`. Request đang xử lý trả kết quả cũ hoặc `409/425` với retry hint. Key có retention dài hơn retry window nghiệp vụ.
+---
 
-## 6. Chuyển hold thành order
+## ADR-006: Transaction xuyên module dùng shared connection, không dùng saga/2PC
 
-Trong transaction:
+**Quyết định:** `Ticketing.Inventory` và `Ticketing.Booking` dùng 2 `DbContext` riêng biệt nhưng trỏ vào cùng 1 Postgres database. Để đảm bảo atomic khi tạo Hold (ghi cả bảng Inventory lẫn Booking), dùng cơ chế:
+- Đăng ký 1 `NpgsqlConnection` **Scoped** trong DI, dùng chung cho request.
+- `ICrossModuleUnitOfWork` (đặt tại `Ticketing.Infrastructure`) mở transaction trên connection này, `Enlist()` cả 2 `DbContext` qua `Database.UseTransaction(...)`.
+- `IInventoryReservationService` không tự mở transaction riêng — chạy trên context đã được enlist sẵn từ Booking (bên gọi).
+- Commit/rollback được điều phối tập trung tại 1 orchestrator (`HoldCreationHandler` trong Booking).
 
-1. Lock hold; kiểm tra `Active` và chưa hết hạn theo database time.
-2. Kiểm tra actor/session sở hữu hold.
-3. Load catalog price revision và tính giá tại server.
-4. Tạo order + immutable price snapshots.
-5. Đánh dấu hold `Converted` và liên kết order.
-6. Kéo dài quyền inventory đến `order.ExpiresAt` nếu payment window khác hold window, trong giới hạn policy.
-7. Ghi outbox `OrderCreated`.
+**Lý do:** Vì cả 2 module dùng chung 1 database vật lý, không cần distributed transaction/saga cho riêng bước Hold — chỉ cần với việc thông báo ra ngoài phạm vi 1 request (outbox).
 
-Unique constraint trên `orders.hold_id` ngăn một hold tạo nhiều order.
+**Hệ quả:** `IInventoryReservationService` không hoàn toàn "đóng gói" theo nghĩa thuần túy (method signature cần nhận connection/transaction context) — đây là thỏa hiệp có chủ đích của modular monolith, khác với microservices thật.
 
-## 7. Payment success và inventory sold
+---
 
-Webhook handler làm hai lớp:
+## ADR-007: Order kế thừa `expires_at` từ Hold, không có payment window riêng
 
-### 7.1. Ingress transaction
+**Quyết định:** `orders.expires_at = holds.expires_at` tại thời điểm checkout — không kéo dài thời gian giữ chỗ khi chuyển Hold → Order.
 
-- Xác minh signature/timestamp/provider account.
-- Deduplicate theo `(provider, providerEventId)`.
-- Lưu event normalized + raw payload đã mã hóa/redact.
-- Trả acknowledgment nhanh sau khi durable persist.
+**Lý do:** Đơn giản hóa mô hình dữ liệu và logic expiry worker (chỉ cần theo dõi 1 mốc thời gian).
 
-### 7.2. Domain processing transaction
+**Rủi ro đi kèm:** Nếu checkout xảy ra gần cuối vòng đời Hold (ví dụ phút 14/15 của hold 15 phút), khách có thể không đủ thời gian hoàn tất redirect thanh toán VNPAY, dẫn tới tỉ lệ `PAYMENT_LATE_SUCCESS` cao hơn dự kiến.
 
-1. Lock payment attempt và order.
-2. Xác minh amount/currency/order/provider reference.
-3. Nếu order đã Paid, kết thúc idempotent.
-4. Nếu order còn PendingPayment và reservation hợp lệ: mark payment Captured, order Paid, inventory Sold.
-5. Ghi outbox `OrderPaid` để Ticketing phát hành vé.
-6. Nếu order expired/cancelled: tạo `PaymentException` loại `LateSuccessRefundPending`, không phát hành ticket, không chiếm lại inventory và đưa giao dịch vào hàng chờ hoàn tiền VNPAY.
+**Biện pháp giảm thiểu:** Thêm rule tầng ứng dụng (Booking) — từ chối checkout nếu hold còn lại dưới ngưỡng tối thiểu (đề xuất 3 phút), trả lỗi `HOLD_EXPIRING_TOO_SOON`, yêu cầu client tạo hold mới. Ngưỡng cụ thể cần tinh chỉnh sau khi có số liệu thực tế về thời gian redirect trung bình của VNPAY.
 
-Không dựa vào browser redirect để mark Paid.
+---
 
-## 8. Ticket issuance
-
-Consumer `OrderPaid`:
-
-- Dùng inbox dedup theo event ID.
-- Unique constraint `(order_item_id, sequence)` hoặc admission unit.
-- Tạo đủ ticket trong transaction.
-- Ghi `TicketsIssued` và delivery jobs qua outbox.
-- Retry an toàn; nếu email lỗi không rollback ticket.
-
-Order read model hiển thị `Paid, ticket issuance pending` nếu xử lý bất đồng bộ chưa xong.
-
-## 9. Hold expiry
-
-Không phụ thuộc duy nhất vào delayed message. Dùng kết hợp:
-
-- Expiry worker query hold `Active AND ExpiresAt <= db_now` theo batch với row locking/skip locked.
-- Khi command mới đụng inventory, cho phép reclaim hold expired trong transaction.
-- Delayed job chỉ là trigger tối ưu latency, không là source of truth.
-
-Expiry transaction kiểm tra trạng thái/ID trước khi release; không `DEL` hoặc update mù. Nếu hold đã Converted/Paid thì no-op.
-
-## 10. Outbox và inbox
-
-- Mọi domain event phát ra cùng transaction với state change được ghi vào outbox.
-- Publisher gửi at-least-once; consumer phải idempotent qua inbox/unique constraints.
-- Outbox có status, attempt, nextAttemptAt, lastError và retention.
-- Poison message vào dead-letter sau ngưỡng retry và phát alert.
-- Không triển khai dual write DB + MQ không có recovery.
-
-## 11. Realtime availability
-
-- Sau commit, outbox/event cập nhật read model và gửi SSE/WebSocket delta.
-- Client nhận `resourceVersion`/sequence và deduplicate.
-- Reconnect tải snapshot mới rồi tiếp tục delta.
-- Availability trên UI chỉ là gợi ý; create-hold response mới là quyết định.
-- CDN không cache public inventory response lâu; dùng short TTL hoặc private/no-store tùy endpoint.
-
-## 12. Failure matrix
-
-| Failure | Hành vi bắt buộc |
-|---|---|
-| Client timeout sau create hold commit | Retry cùng key trả hold cũ |
-| DB deadlock | Transaction rollback, retry bounded với jitter |
-| Outbox publisher down | State vẫn đúng; backlog metric/alert; publish sau |
-| Duplicate webhook | Inbox/provider-event unique → no-op |
-| Payment success sau expiry | Payment exception, reconciliation/refund policy |
-| Ticket consumer lỗi | Order vẫn Paid; retry issuance idempotent |
-| Realtime channel down | Command vẫn hoạt động; client refetch snapshot |
-| Expiry worker down | On-access reclaim + alert backlog |
-| Redis unavailable | Core booking vẫn đúng nếu Redis chỉ là cache |
-
-## 13. Concurrency và isolation
-
-- Bắt đầu với `READ COMMITTED` + explicit row locks/conditional updates/unique constraints.
-- Tránh transaction dài và không gọi payment/network trong DB transaction.
-- Lock rows theo thứ tự ổn định.
-- Retry serialization/deadlock tối đa có giới hạn.
-- Benchmark GA hot-row contention; chỉ shard bucket/reservation service khi số liệu yêu cầu.
-
-## 14. Reconciliation jobs
-
-- Payment provider captured nhưng order chưa Paid.
-- Order Paid nhưng thiếu ticket.
-- Inventory Sold không có Paid order.
-- Active hold đã expiry quá grace period.
-- Provider refund nhưng domain chưa Refunded và ngược lại.
-
-Mỗi job tạo case/audit; auto-fix chỉ với rule deterministic và idempotent.
-
-## 15. API error codes chính
-
-- `INVENTORY_UNAVAILABLE`
-- `HOLD_EXPIRED`
-- `HOLD_NOT_OWNED`
-- `ORDER_ALREADY_CREATED`
-- `PRICE_CHANGED`
-- `PAYMENT_AMOUNT_MISMATCH`
-- `PAYMENT_LATE_SUCCESS`
-- `REFUND_PENDING`
-- `IDEMPOTENCY_KEY_REUSED`
-- `CONCURRENT_MODIFICATION`
-
-## 16. Kiểm thử bắt buộc
-
-- 100–1.000 request đồng thời tranh cùng seat: đúng một hold thành công.
-- GA capacity N với tổng request > N: tổng hold/sold không vượt N.
-- Kill process ở mọi điểm giữa state change và publish: outbox phục hồi.
-- Duplicate/reorder webhook: order/ticket không nhân đôi.
-- Clock skew client không ảnh hưởng expiry.
-- Payment success đồng thời expiry worker: kết quả theo lock/state policy, không mất tiền/vé âm thầm.
-- Check-in đồng thời: đúng một accepted.
-
-## 17. Quyết định cần benchmark/ADR
-
-- Database engine và isolation cụ thể.
-- Ngưỡng chuyển từ SQL-only sang Redis reservation front door.
-- GA bucket sharding.
-- SSE hay WebSocket.
-- SLA/thao tác tự động hay thủ công cho hàng chờ hoàn tiền VNPAY.
-- Refund bình thường có mở bán lại inventory hay không; mặc định hiện tại là không.
+## ADR-008: Idempotency mỗi module tự sở hữu bảng riêng theo scope
+
+**Quyết định:** Không dùng chung 1 bảng `idempotency_records` xuyên module. Mỗi module (Booking, Payment sau này...) có bảng riêng, phân biệt bằng `scope` (`holds:reserved`, `holds:ga`, `orders:checkout`...).
+
+**Lý do:** Tránh coupling ngược — nếu dùng chung bảng, Payment sẽ phải phụ thuộc schema của Booking.
+
+**Cơ chế:** Record gồm `(scope, actor_id, key_hash, request_fingerprint, status, resource_id, response_status, created_at, expires_at)`. Cùng key + khác fingerprint → `409 IDEMPOTENCY_KEY_REUSED`. Đang `PROCESSING` → trả `409/425` kèm retry hint. Retention dài hơn retry window nghiệp vụ (đề xuất 24h, theo spike).
+
+---
+
+## ADR-009: Outbox cho mọi domain event, tận dụng hạ tầng sẵn có
+
+**Quyết định:** Mọi state change quan trọng (`InventoryHeld`, `OrderCreated`, sau này `OrderPaid`) ghi outbox **cùng transaction** với state change, dùng lại `Ticketing.Infrastructure` Outbox/Inbox pattern đã có (đăng ký kiểu tương tự `OutboxWorker` hiện hữu).
+
+**Lý do:** Đảm bảo publisher gửi at-least-once mà không cần dual-write DB+MQ không có recovery; consumer (Notification, Ticketing sau này) idempotent qua inbox.
+
+---
+
+## Open items — cần ADR/benchmark riêng trước khi quyết định (chưa chốt trong lần này)
+
+| # | Vấn đề | Ghi chú |
+|---|---|---|
+| 1 | Ngưỡng chuyển từ Postgres-only sang Redis reservation front-door | Cần benchmark tải thực tế trước |
+| 2 | GA bucket sharding khi 1 bucket có hot-row contention cực cao | Chỉ làm khi số liệu yêu cầu |
+| 3 | SSE hay WebSocket cho realtime availability (§11 baseline) | Chưa cấp thiết cho MVP, có thể để UI poll tạm thời |
+| 4 | SLA/quy trình xử lý `LATE_SUCCESS_REFUND_PENDING` | Cần thêm trang Admin Console mới để xử lý hoàn tiền thủ công — hiện chưa có trong 15 trang admin đã liệt kê |
+| 5 | Refund bình thường có mở bán lại inventory hay không | Mặc định hiện tại: **không** (theo baseline) |
+| 6 | Ngưỡng tối thiểu cho rule `HOLD_EXPIRING_TOO_SOON` (ADR-007) | Cần số liệu thời gian redirect VNPAY thực tế |
+
+---
+
+## Bộ test bắt buộc trước khi coi module "hoàn thành" (theo baseline §16)
+
+- 100–1.000 request đồng thời tranh cùng 1 seat → đúng 1 hold thành công.
+- GA capacity N với tổng request > N → tổng hold/sold không vượt N.
+- Kill process ở mọi điểm giữa state-change và publish outbox → outbox phục hồi đúng.
+- Duplicate/reorder webhook (khi có Payment) → order/ticket không nhân đôi.
+- Clock skew ở client không ảnh hưởng expiry (dùng `db_now`, không dùng giờ client).
+- Payment success đồng thời với expiry worker chạy → kết quả nhất quán theo lock/state policy, không mất tiền/vé âm thầm.
