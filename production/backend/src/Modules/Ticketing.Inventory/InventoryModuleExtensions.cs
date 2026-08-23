@@ -1,7 +1,10 @@
+using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Infrastructure.Outbox;
+using Ticketing.Inventory.Api;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Infrastructure.Persistence;
+using Ticketing.Inventory.Realtime;
 
 namespace Ticketing.Inventory;
 
@@ -10,11 +13,11 @@ namespace Ticketing.Inventory;
 /// Module dependency: Ticketing.Core, Ticketing.Infrastructure, Ticketing.MapDefinition.
 ///
 /// Layer structure:
-///   Api/           - Controllers, request/response DTOs (Phase 4-5)
+///   Api/           - Controllers, request/response DTOs (Phase 5)
 ///   Application/   - Use cases, commands, queries, handlers
 ///   Domain/        - Aggregates, entities, value objects, domain events
 ///   Infrastructure - Repositories, database access, external adapters
-///   Realtime/      - SSE payload contract (Phase 5)
+///   Realtime/      - SSE payload contract, BackgroundService LISTEN (Phase 5)
 /// </summary>
 public static class InventoryModuleExtensions
 {
@@ -39,7 +42,25 @@ public static class InventoryModuleExtensions
         });
 
         services.AddScoped<IInventoryReservationService, InventoryReservationService>();
-        services.AddScoped<IAvailabilityNotifier, NullAvailabilityNotifier>();
+
+        // Phase 5: realtime availability
+        // Notifier: Scoped (dùng DbContext enlist). Nếu InMemory → NullNotifier (không Postgres → không NOTIFY).
+        if (hasPostgres)
+        {
+            services.AddScoped<IAvailabilityNotifier, AvailabilityNotifier>();
+        }
+        else
+        {
+            services.AddScoped<IAvailabilityNotifier, NullAvailabilityNotifier>();
+        }
+
+        // Broadcaster: Singleton — tra cứu SSE subscribers trong memory
+        services.AddSingleton<IAvailabilityBroadcaster, InMemoryAvailabilityBroadcaster>();
+        // Listener: BackgroundService — LISTEN Postgres channel
+        if (hasPostgres)
+        {
+            services.AddHostedService<InventoryNotifyListener>();
+        }
 
         // Provisioning + consumer (ADR-010) — Scoped vì dùng DbContext + IInboxRepository
         services.AddScoped<IInventoryProvisioningService, InventoryProvisioningService>();
@@ -47,4 +68,10 @@ public static class InventoryModuleExtensions
 
         return services;
     }
+
+    /// <summary>
+    /// Mount SSE endpoint + snapshot REST. Gọi sau UseRouting() trong Program.cs.
+    /// </summary>
+    public static IEndpointRouteBuilder MapInventoryEndpoints(this IEndpointRouteBuilder endpoints)
+        => InventoryEndpoints.MapInventoryEndpoints(endpoints);
 }

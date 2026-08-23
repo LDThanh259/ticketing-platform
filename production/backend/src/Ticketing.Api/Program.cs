@@ -208,6 +208,7 @@ public class Program
         }
 
         app.MapControllers();
+        app.MapInventoryEndpoints();
         app.MapHub<NotificationHub>("/hubs/notifications");
 
         app.Run();
