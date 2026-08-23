@@ -19,10 +19,11 @@ import { HomePage } from './home/HomePage';
 import CatalogPage from './catalog/CatalogPage';
 import EventDetailPage from './catalog/EventDetailPage';
 import CreateEventPage from './createEvent/CreateEventPage';
+import MyEventsPage from './organizer/MyEventsPage';
 
 const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 
-type AppRouteName = 'home' | 'map' | 'catalog' | 'event' | 'admin' | 'auth';
+type AppRouteName = 'home' | 'map' | 'catalog' | 'event' | 'admin' | 'auth' | 'my-events';
 
 /**
  * Site navigation. Rendered exactly once, by the single root <Header />.
@@ -45,7 +46,7 @@ function App() {
   const { isAuthenticated, login, logout, session } = useAuth();
 
   const navigate = (next: AppRouteName | string) => {
-    if (next === 'home' || next === 'map' || next === 'catalog' || next === 'event' || next === 'admin' || next === 'auth') {
+    if (next === 'home' || next === 'map' || next === 'catalog' || next === 'event' || next === 'admin' || next === 'auth' || next === 'my-events') {
       setRoute(next);
     } else {
       setRoute('home');
@@ -88,7 +89,26 @@ function App() {
             setCreatingEvent(false);
             navigate('catalog');
           }}
+          onNavigateEvents={() => {
+            setCreatingEvent(false);
+            navigate('my-events');
+          }}
+          onNavigateAccount={() => navigate('my-events')}
+          onLogout={handleLogout}
         />
+      );
+    }
+
+    if (route === 'my-events') {
+      return (
+        <ProtectedRoute area="my-events" onContinue={() => navigate('my-events')}>
+          <MyEventsPage
+            onCreateEvent={handleCreateEvent}
+            onManageEvent={() => undefined}
+            onNavigateAccount={() => navigate('my-events')}
+            onLogout={handleLogout}
+          />
+        </ProtectedRoute>
       );
     }
 
@@ -128,8 +148,8 @@ function App() {
 
   return (
     <>
-      {route === 'admin' || creatingEvent ? (
-        // Admin console and the create-event wizard own their chrome
+      {route === 'admin' || route === 'my-events' || creatingEvent ? (
+        // Admin console, My Events, and the create-event wizard own their chrome
         // (sidebar / sticky wizard header) — no public header/footer.
         renderContent()
       ) : (

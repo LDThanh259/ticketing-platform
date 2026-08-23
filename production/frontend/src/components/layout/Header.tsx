@@ -236,7 +236,10 @@ export default function Header({
                   <button
                     type="button"
                     className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition hover:bg-slate-50"
-                    onClick={goToAccount}
+                    onClick={() => {
+                      setAccountOpen(false)
+                      onNavigate?.('my-events')
+                    }}
                   >
                     <CalendarCheck className="h-5 w-5 text-slate-600" />
                     Sự kiện của tôi
