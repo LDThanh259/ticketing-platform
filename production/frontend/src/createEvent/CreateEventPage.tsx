@@ -59,6 +59,8 @@ export default function CreateEventPage({
   const [uploadingType, setUploadingType] = useState<'pc' | 'mobile' | 'logo' | null>(null);
   const [uploadingTicket, setUploadingTicket] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
 
   // Step data
@@ -237,87 +239,113 @@ export default function CreateEventPage({
     [isAuthenticated, login]
   );
 
-  // Submit
-  const handleSubmit = useCallback(async () => {
-    if (!isAuthenticated) { login(); return; }
-    setSubmitting(true);
-    setSubmitError(null);
-    try {
-      let venueId: string | undefined;
-      if (basic.mode === 'Offline' && basic.venueName.trim()) {
-        const createdVenue = await catalogApi.createVenue({
-          name: basic.venueName.trim(),
-          province: basic.province || undefined,
-          district: basic.district || undefined,
-          ward: basic.ward || undefined,
-          addressDetail: basic.addressDetail || undefined,
-        });
-        venueId = createdVenue.id;
+  // Submit / Save (Lưu = save draft, Gửi duyệt = save + submit)
+  const saveEvent = useCallback(
+    async (submit: boolean) => {
+      if (!isAuthenticated) { login(); return; }
+      if (submit) {
+        setSubmitting(true);
+      } else {
+        setSavingDraft(true);
       }
-
-      const startTimes = shows.map((s) => new Date(s.startAt).getTime()).filter(Boolean);
-      const endTimes = shows.map((s) => new Date(s.endAt).getTime()).filter(Boolean);
-      const minStart = startTimes.length > 0 ? new Date(Math.min(...startTimes)).toISOString() : new Date().toISOString();
-      const maxEnd = endTimes.length > 0 ? new Date(Math.max(...endTimes)).toISOString() : new Date(Date.now() + 86400000).toISOString();
-
-      const payload = {
-        title: basic.title.trim(),
-        description: basic.description.trim() || undefined,
-        category: basic.category,
-        // Backend serializes EventMode as number: 0 = Offline, 1 = Online
-        mode: (basic.mode === 'Online' ? 1 : 0) as 0 | 1,
-        venueId,
-        bannerMediaId: basic.bannerPcMediaId,
-        bannerMobileMediaId: basic.bannerMobileMediaId,
-        deliveryMode: settings.deliveryMode,
-        refundPolicy: settings.refundPolicy,
-        supportContactName: settings.supportContactName.trim() || undefined,
-        supportContactPhone: settings.supportContactPhone.trim() || undefined,
-        seoKeywords: settings.seoKeywords.trim() || undefined,
-        bankName: bank.bankName.trim() || undefined,
-        bankAccountNumber: bank.accountNumber.trim() || undefined,
-        bankAccountHolder: bank.accountHolder.trim() || undefined,
-        bankBranch: bank.bankBranch.trim() || undefined,
-        organizerName: basic.organizerName.trim() || undefined,
-        organizerInfo: basic.organizerInfo.trim() || undefined,
-        organizerLogoMediaId: basic.organizerLogoMediaId,
-        startAt: minStart,
-        endAt: maxEnd,
-      };
-
-      const event = editingEventId
-        ? await catalogApi.updateEvent(editingEventId, payload)
-        : await catalogApi.createEvent(payload);
-
-      for (const show of shows) {
-        const createdShow = await catalogApi.createShow(event.id, {
-          startAt: new Date(show.startAt).toISOString(),
-          endAt: new Date(show.endAt).toISOString(),
-        });
-        for (const ticket of show.ticketTypes) {
-          await catalogApi.createTicketType(createdShow.id, {
-            name: ticket.name,
-            price: ticket.price,
-            capacity: ticket.capacity,
-            minPerOrder: ticket.minPerOrder,
-            maxPerOrder: ticket.maxPerOrder,
-            description: ticket.description?.trim() || undefined,
-            imageMediaId: ticket.image || undefined,
-            saleStartAt: new Date(ticket.saleStartAt).toISOString(),
-            saleEndAt: new Date(ticket.saleEndAt).toISOString(),
+      setSubmitError(null);
+      try {
+        let venueId: string | undefined;
+        if (basic.mode === 'Offline' && basic.venueName.trim()) {
+          const createdVenue = await catalogApi.createVenue({
+            name: basic.venueName.trim(),
+            province: basic.province || undefined,
+            district: basic.district || undefined,
+            ward: basic.ward || undefined,
+            addressDetail: basic.addressDetail || undefined,
           });
+          venueId = createdVenue.id;
         }
-      }
 
-      try { await catalogApi.submitEvent(event.id); } catch { /* ok if fails */ }
-      setCreatedId(event.id);
-      onCreated(event.id);
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : (editingEventId ? 'Cập nhật sự kiện thất bại. Vui lòng thử lại.' : 'Tạo sự kiện thất bại. Vui lòng thử lại.'));
-    } finally {
-      setSubmitting(false);
-    }
-  }, [isAuthenticated, login, basic, shows, settings, bank, onCreated, editingEventId]);
+        const startTimes = shows.map((s) => new Date(s.startAt).getTime()).filter(Boolean);
+        const endTimes = shows.map((s) => new Date(s.endAt).getTime()).filter(Boolean);
+        const minStart = startTimes.length > 0 ? new Date(Math.min(...startTimes)).toISOString() : new Date().toISOString();
+        const maxEnd = endTimes.length > 0 ? new Date(Math.max(...endTimes)).toISOString() : new Date(Date.now() + 86400000).toISOString();
+
+        const payload = {
+          title: basic.title.trim(),
+          description: basic.description.trim() || undefined,
+          category: basic.category,
+          // Backend serializes EventMode as number: 0 = Offline, 1 = Online
+          mode: (basic.mode === 'Online' ? 1 : 0) as 0 | 1,
+          venueId,
+          bannerMediaId: basic.bannerPcMediaId,
+          bannerMobileMediaId: basic.bannerMobileMediaId,
+          deliveryMode: settings.deliveryMode,
+          refundPolicy: settings.refundPolicy,
+          supportContactName: settings.supportContactName.trim() || undefined,
+          supportContactPhone: settings.supportContactPhone.trim() || undefined,
+          seoKeywords: settings.seoKeywords.trim() || undefined,
+          bankName: bank.bankName.trim() || undefined,
+          bankAccountNumber: bank.accountNumber.trim() || undefined,
+          bankAccountHolder: bank.accountHolder.trim() || undefined,
+          bankBranch: bank.bankBranch.trim() || undefined,
+          organizerName: basic.organizerName.trim() || undefined,
+          organizerInfo: basic.organizerInfo.trim() || undefined,
+          organizerLogoMediaId: basic.organizerLogoMediaId,
+          startAt: minStart,
+          endAt: maxEnd,
+        };
+
+        const event = editingEventId
+          ? await catalogApi.updateEvent(editingEventId, payload)
+          : await catalogApi.createEvent(payload);
+
+        // Nếu đang edit, tránh tạo trùng show/ticket — chỉ thêm khi event vừa tạo mới.
+        // (Backend UpdateEvent chưa có endpoint thay thế shows; xem note cuối file.)
+        if (!editingEventId) {
+          for (const show of shows) {
+            const createdShow = await catalogApi.createShow(event.id, {
+              startAt: new Date(show.startAt).toISOString(),
+              endAt: new Date(show.endAt).toISOString(),
+            });
+            for (const ticket of show.ticketTypes) {
+              await catalogApi.createTicketType(createdShow.id, {
+                name: ticket.name,
+                price: ticket.price,
+                capacity: ticket.capacity,
+                minPerOrder: ticket.minPerOrder,
+                maxPerOrder: ticket.maxPerOrder,
+                description: ticket.description?.trim() || undefined,
+                imageMediaId: ticket.image || undefined,
+                saleStartAt: new Date(ticket.saleStartAt).toISOString(),
+                saleEndAt: new Date(ticket.saleEndAt).toISOString(),
+              });
+            }
+          }
+        }
+
+        if (submit) {
+          try { await catalogApi.submitEvent(event.id); } catch { /* ok if fails */ }
+          setCreatedId(event.id);
+          onCreated(event.id);
+        } else {
+          setSavedNotice('Đã lưu nháp thành công');
+        }
+      } catch (err) {
+        setSubmitError(err instanceof Error ? err.message : (editingEventId ? 'Cập nhật sự kiện thất bại. Vui lòng thử lại.' : 'Tạo sự kiện thất bại. Vui lòng thử lại.'));
+      } finally {
+        setSubmitting(false);
+        setSavingDraft(false);
+      }
+    },
+    [isAuthenticated, login, basic, shows, settings, bank, onCreated, editingEventId]
+  );
+
+  const handleSubmit = useCallback(() => saveEvent(true), [saveEvent]);
+  const handleSaveDraft = useCallback(() => saveEvent(false), [saveEvent]);
+
+  // Auto-dismiss saved notice sau 3s
+  useEffect(() => {
+    if (!savedNotice) return;
+    const timer = setTimeout(() => setSavedNotice(null), 3000);
+    return () => clearTimeout(timer);
+  }, [savedNotice]);
 
   // ── Loading (edit mode: đang fetch event) ────────────────────────────────
   if (loadingEvent) {
@@ -429,10 +457,15 @@ export default function CreateEventPage({
     <>
       <button
         type="button"
-        onClick={() => { /* save draft — future */ }}
-        className="rounded-lg border border-[#1f2937] bg-transparent px-4 py-2 text-xs font-bold text-white hover:border-[#22c55e] hover:text-[#22c55e] transition"
+        onClick={handleSaveDraft}
+        disabled={savingDraft}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-[#1f2937] bg-transparent px-4 py-2 text-xs font-bold text-white hover:border-[#22c55e] hover:text-[#22c55e] transition disabled:opacity-50 disabled:pointer-events-none"
       >
-        Lưu
+        {savingDraft ? (
+          <><Loader2 className="h-3.5 w-3.5 animate-spin" />Đang lưu...</>
+        ) : (
+          <>Lưu</>
+        )}
       </button>
       {step < STEPS.length - 1 ? (
         <button
@@ -487,6 +520,12 @@ export default function CreateEventPage({
         {submitError && (
           <div className="mb-5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-400">
             {submitError}
+          </div>
+        )}
+        {savedNotice && (
+          <div className="mb-5 rounded-xl border border-[#22c55e]/30 bg-[#22c55e]/10 px-4 py-3 text-xs text-[#22c55e] flex items-center gap-2">
+            <CheckCircle className="h-4 w-4 shrink-0" />
+            {savedNotice}
           </div>
         )}
 
