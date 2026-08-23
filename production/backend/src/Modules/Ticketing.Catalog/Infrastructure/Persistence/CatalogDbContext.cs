@@ -32,6 +32,15 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.Category).HasMaxLength(100);
             e.Property(x => x.OrganizerName).HasMaxLength(300);
             e.Property(x => x.OrganizerInfo).HasMaxLength(1000);
+            e.Property(x => x.DeliveryMode).HasMaxLength(32);
+            e.Property(x => x.RefundPolicy).HasMaxLength(32);
+            e.Property(x => x.SupportContactName).HasMaxLength(300);
+            e.Property(x => x.SupportContactPhone).HasMaxLength(50);
+            e.Property(x => x.SeoKeywords).HasMaxLength(500);
+            e.Property(x => x.BankName).HasMaxLength(200);
+            e.Property(x => x.BankAccountNumber).HasMaxLength(100);
+            e.Property(x => x.BankAccountHolder).HasMaxLength(300);
+            e.Property(x => x.BankBranch).HasMaxLength(300);
             e.Property(x => x.Mode).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.CancelReason).HasMaxLength(1000);
@@ -76,6 +85,7 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.SeatMapSectionId);
             e.Property(x => x.Name).IsRequired().HasMaxLength(200);
             e.Property(x => x.Price).HasPrecision(18, 2);
+            e.Property(x => x.Description).HasMaxLength(1000);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
             e.HasIndex(x => x.ShowId);
             e.HasIndex(x => x.SeatMapSectionId);

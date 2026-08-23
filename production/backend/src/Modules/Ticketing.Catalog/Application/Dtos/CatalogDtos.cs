@@ -15,6 +15,8 @@ public sealed record TicketTypeDto
     public int Capacity { get; init; }
     public int MinPerOrder { get; init; }
     public int MaxPerOrder { get; init; }
+    public string? Description { get; init; }
+    public Guid? ImageMediaId { get; init; }
     public DateTime SaleStartAt { get; init; }
     public DateTime SaleEndAt { get; init; }
     public TicketTypeStatus Status { get; init; }
@@ -47,6 +49,16 @@ public sealed record EventDto
     public EventMode Mode { get; init; }
     public Guid? VenueId { get; init; }
     public Guid? BannerMediaId { get; init; }
+    public Guid? BannerMobileMediaId { get; init; }
+    public string? DeliveryMode { get; init; }
+    public string? RefundPolicy { get; init; }
+    public string? SupportContactName { get; init; }
+    public string? SupportContactPhone { get; init; }
+    public string? SeoKeywords { get; init; }
+    public string? BankName { get; init; }
+    public string? BankAccountNumber { get; init; }
+    public string? BankAccountHolder { get; init; }
+    public string? BankBranch { get; init; }
     public string? OrganizerName { get; init; }
     public string? OrganizerInfo { get; init; }
     public Guid? OrganizerLogoMediaId { get; init; }

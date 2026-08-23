@@ -73,6 +73,8 @@ public sealed class CreateTicketTypeCommandHandler
                 command.Capacity,
                 command.MinPerOrder,
                 command.MaxPerOrder,
+                command.Description,
+                command.ImageMediaId,
                 command.SaleStartAt,
                 command.SaleEndAt);
         }

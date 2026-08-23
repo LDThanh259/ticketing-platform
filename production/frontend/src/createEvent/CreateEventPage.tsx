@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle,
   Loader2,
@@ -7,8 +7,9 @@ import { useAuth } from '../shared/auth';
 import { catalogApi, uploadMediaFile } from '../shared/catalogApi';
 import OrganizerLayout from '../organizer/OrganizerLayout';
 import type { OrganizerNavItem } from '../organizer/OrganizerLayout';
+import { mediaUrl } from '../catalog/catalogUtils';
 import StepBasicInfo, { type BasicInfoData } from './StepBasicInfo';
-import StepSchedule, { type ShowData } from './StepSchedule';
+import StepSchedule, { type ShowData, type TicketTypeData } from './StepSchedule';
 import StepSettings, { type SettingsData } from './StepVenue';
 import StepReview, { type BankInfoData } from './StepReview';
 
@@ -19,6 +20,15 @@ const STEPS = [
   { label: 'Thông tin thanh toán', short: '4' },
 ];
 
+/** Convert ISO string → yyyy-MM-ddTHH:mm (local datetime-local value) */
+function toDatetimeLocal(iso: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 interface CreateEventPageProps {
   onClose: () => void;
   onCreated: (eventId: string) => void;
@@ -27,6 +37,8 @@ interface CreateEventPageProps {
   /** Header avatar dropdown: tài khoản */
   onNavigateAccount?: () => void;
   onLogout?: () => void;
+  /** Event id khi đang edit — fetch + pre-fill toàn bộ form */
+  editingEventId?: string | null;
 }
 
 export default function CreateEventPage({
@@ -35,6 +47,7 @@ export default function CreateEventPage({
   onNavigateEvents,
   onNavigateAccount,
   onLogout,
+  editingEventId,
 }: CreateEventPageProps) {
   const { isAuthenticated, login } = useAuth();
 
@@ -42,6 +55,7 @@ export default function CreateEventPage({
   const [showPolicyModal, setShowPolicyModal] = useState(true);
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [loadingEvent, setLoadingEvent] = useState(!!editingEventId);
   const [uploadingType, setUploadingType] = useState<'pc' | 'mobile' | 'logo' | null>(null);
   const [uploadingTicket, setUploadingTicket] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -75,6 +89,101 @@ export default function CreateEventPage({
     accountHolder: '',
     bankBranch: '',
   });
+
+  // ── Edit mode: fetch event detail & pre-fill toàn bộ form ──
+  useEffect(() => {
+    if (!editingEventId) return;
+    let cancelled = false;
+
+    const load = async () => {
+      setLoadingEvent(true);
+      setSubmitError(null);
+      try {
+        const dto = await catalogApi.getMyEvent(editingEventId);
+
+        // Venue chi tiết (nếu có)
+        let venue: Awaited<ReturnType<typeof catalogApi.getVenue>> | undefined;
+        if (dto.venueId) {
+          try {
+            venue = await catalogApi.getVenue(dto.venueId.toString());
+          } catch {
+            venue = undefined;
+          }
+        }
+
+        if (cancelled) return;
+
+        // ── Step 1: Basic info ──
+        setBasic({
+          title: dto.title ?? '',
+          category: dto.category ?? '',
+          description: dto.description ?? '',
+          mode: dto.mode === 1 ? 'Online' : 'Offline',
+          venueName: venue?.name ?? '',
+          province: venue?.province ?? '',
+          district: venue?.district ?? '',
+          ward: venue?.ward ?? '',
+          addressDetail: venue?.addressDetail ?? '',
+          organizerName: dto.organizerName ?? '',
+          organizerInfo: dto.organizerInfo ?? '',
+          bannerPcMediaId: dto.bannerMediaId ?? undefined,
+          bannerPcPreview: mediaUrl(dto.bannerMediaId),
+          bannerMobileMediaId: dto.bannerMobileMediaId ?? undefined,
+          bannerMobilePreview: mediaUrl(dto.bannerMobileMediaId),
+          organizerLogoMediaId: dto.organizerLogoMediaId ?? undefined,
+          organizerLogoPreview: mediaUrl(dto.organizerLogoMediaId),
+        });
+
+        // ── Step 2: Shows & Ticket types ──
+        const showsData: ShowData[] = (dto.shows ?? []).map((show, si) => ({
+          id: `show-${si}-${show.id}`,
+          startAt: toDatetimeLocal(show.startAt),
+          endAt: toDatetimeLocal(show.endAt),
+          ticketTypes: (show.ticketTypes ?? []).map((ticket, ti) => ({
+            id: `ticket-${si}-${ti}-${ticket.id}`,
+            name: ticket.name,
+            price: Number(ticket.price) || 0,
+            capacity: ticket.capacity,
+            minPerOrder: ticket.minPerOrder,
+            maxPerOrder: ticket.maxPerOrder,
+            saleStartAt: toDatetimeLocal(ticket.saleStartAt),
+            saleEndAt: toDatetimeLocal(ticket.saleEndAt),
+            description: ticket.description ?? '',
+            image: ticket.imageMediaId ?? '',
+          })) as TicketTypeData[],
+        }));
+        setShows(showsData);
+
+        // ── Step 3: Settings ──
+        setSettings({
+          deliveryMode: (dto.deliveryMode === 'Paper-Ticket' ? 'Paper-Ticket' : 'E-Ticket') as 'E-Ticket' | 'Paper-Ticket',
+          refundPolicy: (dto.refundPolicy === 'Refundable' ? 'Refundable' : 'No-Refund') as 'No-Refund' | 'Refundable',
+          supportContactName: dto.supportContactName ?? '',
+          supportContactPhone: dto.supportContactPhone ?? '',
+          seoKeywords: dto.seoKeywords ?? '',
+        });
+
+        // ── Step 4: Bank info ──
+        setBank({
+          bankName: dto.bankName ?? '',
+          accountNumber: dto.bankAccountNumber ?? '',
+          accountHolder: dto.bankAccountHolder ?? '',
+          bankBranch: dto.bankBranch ?? '',
+        });
+      } catch (err) {
+        if (!cancelled) {
+          setSubmitError(err instanceof Error ? err.message : 'Không thể tải thông tin sự kiện');
+        }
+      } finally {
+        if (!cancelled) setLoadingEvent(false);
+      }
+    };
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [editingEventId]);
 
   // Validation (relaxed — allow "Lưu" at any point, "Tiếp tục" requires minimum)
   const canContinue = useCallback(() => {
@@ -151,20 +260,34 @@ export default function CreateEventPage({
       const minStart = startTimes.length > 0 ? new Date(Math.min(...startTimes)).toISOString() : new Date().toISOString();
       const maxEnd = endTimes.length > 0 ? new Date(Math.max(...endTimes)).toISOString() : new Date(Date.now() + 86400000).toISOString();
 
-      const event = await catalogApi.createEvent({
+      const payload = {
         title: basic.title.trim(),
         description: basic.description.trim() || undefined,
         category: basic.category,
         // Backend serializes EventMode as number: 0 = Offline, 1 = Online
-        mode: basic.mode === 'Online' ? 1 : 0,
+        mode: (basic.mode === 'Online' ? 1 : 0) as 0 | 1,
         venueId,
         bannerMediaId: basic.bannerPcMediaId,
+        bannerMobileMediaId: basic.bannerMobileMediaId,
+        deliveryMode: settings.deliveryMode,
+        refundPolicy: settings.refundPolicy,
+        supportContactName: settings.supportContactName.trim() || undefined,
+        supportContactPhone: settings.supportContactPhone.trim() || undefined,
+        seoKeywords: settings.seoKeywords.trim() || undefined,
+        bankName: bank.bankName.trim() || undefined,
+        bankAccountNumber: bank.accountNumber.trim() || undefined,
+        bankAccountHolder: bank.accountHolder.trim() || undefined,
+        bankBranch: bank.bankBranch.trim() || undefined,
         organizerName: basic.organizerName.trim() || undefined,
         organizerInfo: basic.organizerInfo.trim() || undefined,
         organizerLogoMediaId: basic.organizerLogoMediaId,
         startAt: minStart,
         endAt: maxEnd,
-      });
+      };
+
+      const event = editingEventId
+        ? await catalogApi.updateEvent(editingEventId, payload)
+        : await catalogApi.createEvent(payload);
 
       for (const show of shows) {
         const createdShow = await catalogApi.createShow(event.id, {
@@ -178,6 +301,8 @@ export default function CreateEventPage({
             capacity: ticket.capacity,
             minPerOrder: ticket.minPerOrder,
             maxPerOrder: ticket.maxPerOrder,
+            description: ticket.description?.trim() || undefined,
+            imageMediaId: ticket.image || undefined,
             saleStartAt: new Date(ticket.saleStartAt).toISOString(),
             saleEndAt: new Date(ticket.saleEndAt).toISOString(),
           });
@@ -188,11 +313,23 @@ export default function CreateEventPage({
       setCreatedId(event.id);
       onCreated(event.id);
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Tạo sự kiện thất bại. Vui lòng thử lại.');
+      setSubmitError(err instanceof Error ? err.message : (editingEventId ? 'Cập nhật sự kiện thất bại. Vui lòng thử lại.' : 'Tạo sự kiện thất bại. Vui lòng thử lại.'));
     } finally {
       setSubmitting(false);
     }
-  }, [isAuthenticated, login, basic, shows, onCreated]);
+  }, [isAuthenticated, login, basic, shows, settings, bank, onCreated, editingEventId]);
+
+  // ── Loading (edit mode: đang fetch event) ────────────────────────────────
+  if (loadingEvent) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-[#111419] text-white">
+        <div className="flex items-center gap-3 text-sm text-[#9ca3af]">
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#22c55e] border-t-transparent" />
+          Đang tải thông tin sự kiện...
+        </div>
+      </div>
+    );
+  }
 
   // ── Policy Modal ──────────────────────────────────────────────────────────
   if (showPolicyModal) {

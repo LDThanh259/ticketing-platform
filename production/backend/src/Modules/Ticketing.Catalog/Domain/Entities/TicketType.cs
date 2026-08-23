@@ -25,6 +25,13 @@ public class TicketType
     public int Capacity { get; private set; }
     public int MinPerOrder { get; private set; }
     public int MaxPerOrder { get; private set; }
+
+    /// <summary>Mô tả chi tiết về loại vé (đặc quyền, lưu ý...).</summary>
+    public string? Description { get; private set; }
+
+    /// <summary>Hình ảnh minh họa cho loại vé — tham chiếu tới Media module.</summary>
+    public Guid? ImageMediaId { get; private set; }
+
     public DateTime SaleStartAt { get; private set; }
     public DateTime SaleEndAt { get; private set; }
     public TicketTypeStatus Status { get; private set; }
@@ -41,6 +48,8 @@ public class TicketType
         int capacity,
         int minPerOrder,
         int maxPerOrder,
+        string? description,
+        Guid? imageMediaId,
         DateTime saleStartAt,
         DateTime saleEndAt,
         DateTime? now = null)
@@ -87,6 +96,8 @@ public class TicketType
             Capacity = capacity,
             MinPerOrder = minPerOrder,
             MaxPerOrder = maxPerOrder,
+            Description = description,
+            ImageMediaId = imageMediaId,
             SaleStartAt = saleStartAt,
             SaleEndAt = saleEndAt,
             Status = status,

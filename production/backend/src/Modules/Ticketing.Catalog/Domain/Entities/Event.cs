@@ -28,6 +28,36 @@ public class Event
     /// <summary>Tham chiếu lỏng tới Media module — bắt buộc trước khi Publish.</summary>
     public Guid? BannerMediaId { get; private set; }
 
+    /// <summary>Banner mobile (ảnh dọc) — tham chiếu lỏng tới Media module.</summary>
+    public Guid? BannerMobileMediaId { get; private set; }
+
+    /// <summary>Hình thức nhận vé: E-Ticket | Paper-Ticket.</summary>
+    public string? DeliveryMode { get; private set; }
+
+    /// <summary>Chính sách hoàn trả: No-Refund | Refundable.</summary>
+    public string? RefundPolicy { get; private set; }
+
+    /// <summary>Tên người liên hệ hỗ trợ.</summary>
+    public string? SupportContactName { get; private set; }
+
+    /// <summary>Số điện thoại liên hệ hỗ trợ.</summary>
+    public string? SupportContactPhone { get; private set; }
+
+    /// <summary>Từ khóa SEO.</summary>
+    public string? SeoKeywords { get; private set; }
+
+    /// <summary>Tên ngân hàng nhận thanh toán.</summary>
+    public string? BankName { get; private set; }
+
+    /// <summary>Số tài khoản ngân hàng.</summary>
+    public string? BankAccountNumber { get; private set; }
+
+    /// <summary>Chủ tài khoản ngân hàng.</summary>
+    public string? BankAccountHolder { get; private set; }
+
+    /// <summary>Chi nhánh ngân hàng.</summary>
+    public string? BankBranch { get; private set; }
+
     /// <summary>Tên ban tổ chức — được lưu từ wizard tạo sự kiện.</summary>
     public string? OrganizerName { get; private set; }
     /// <summary>Mô tả ngắn về ban tổ chức.</summary>
@@ -56,6 +86,16 @@ public class Event
         EventMode mode,
         Guid? venueId,
         Guid? bannerMediaId,
+        Guid? bannerMobileMediaId,
+        string? deliveryMode,
+        string? refundPolicy,
+        string? supportContactName,
+        string? supportContactPhone,
+        string? seoKeywords,
+        string? bankName,
+        string? bankAccountNumber,
+        string? bankAccountHolder,
+        string? bankBranch,
         string? organizerName,
         string? organizerInfo,
         Guid? organizerLogoMediaId,
@@ -89,6 +129,16 @@ public class Event
             Mode = mode,
             VenueId = venueId,
             BannerMediaId = bannerMediaId,
+            BannerMobileMediaId = bannerMobileMediaId,
+            DeliveryMode = deliveryMode,
+            RefundPolicy = refundPolicy,
+            SupportContactName = supportContactName,
+            SupportContactPhone = supportContactPhone,
+            SeoKeywords = seoKeywords,
+            BankName = bankName,
+            BankAccountNumber = bankAccountNumber,
+            BankAccountHolder = bankAccountHolder,
+            BankBranch = bankBranch,
             OrganizerName = organizerName,
             OrganizerInfo = organizerInfo,
             OrganizerLogoMediaId = organizerLogoMediaId,
@@ -111,6 +161,16 @@ public class Event
         EventMode mode,
         Guid? venueId,
         Guid? bannerMediaId,
+        Guid? bannerMobileMediaId,
+        string? deliveryMode,
+        string? refundPolicy,
+        string? supportContactName,
+        string? supportContactPhone,
+        string? seoKeywords,
+        string? bankName,
+        string? bankAccountNumber,
+        string? bankAccountHolder,
+        string? bankBranch,
         string? organizerName,
         string? organizerInfo,
         Guid? organizerLogoMediaId,
@@ -140,6 +200,16 @@ public class Event
         Mode = mode;
         VenueId = venueId;
         BannerMediaId = bannerMediaId;
+        BannerMobileMediaId = bannerMobileMediaId;
+        DeliveryMode = deliveryMode;
+        RefundPolicy = refundPolicy;
+        SupportContactName = supportContactName;
+        SupportContactPhone = supportContactPhone;
+        SeoKeywords = seoKeywords;
+        BankName = bankName;
+        BankAccountNumber = bankAccountNumber;
+        BankAccountHolder = bankAccountHolder;
+        BankBranch = bankBranch;
         OrganizerName = organizerName;
         OrganizerInfo = organizerInfo;
         OrganizerLogoMediaId = organizerLogoMediaId;

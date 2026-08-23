@@ -26,6 +26,16 @@ export interface CatalogEventDto {
   mode: EventModeNumber;
   venueId?: string;
   bannerMediaId?: string;
+  bannerMobileMediaId?: string;
+  deliveryMode?: string;
+  refundPolicy?: string;
+  supportContactName?: string;
+  supportContactPhone?: string;
+  seoKeywords?: string;
+  bankName?: string;
+  bankAccountNumber?: string;
+  bankAccountHolder?: string;
+  bankBranch?: string;
   organizerId: string;
   /** thông tin ban tổ chức (từ backend EventDto) */
   organizerName?: string;
@@ -61,6 +71,8 @@ export interface TicketTypeDto {
   capacity: number;
   minPerOrder: number;
   maxPerOrder: number;
+  description?: string;
+  imageMediaId?: string;
   saleStartAt: string;
   saleEndAt: string;
   /** numeric: 0=Scheduled 1=OnSale 2=SoldOut 3=Closed */
@@ -84,6 +96,16 @@ export interface CreateEventRequest {
   mode: EventModeNumber;
   venueId?: string;
   bannerMediaId?: string;
+  bannerMobileMediaId?: string;
+  deliveryMode?: string;
+  refundPolicy?: string;
+  supportContactName?: string;
+  supportContactPhone?: string;
+  seoKeywords?: string;
+  bankName?: string;
+  bankAccountNumber?: string;
+  bankAccountHolder?: string;
+  bankBranch?: string;
   /** thông tin ban tổ chức (từ wizard bước 1) */
   organizerName?: string;
   organizerInfo?: string;
@@ -91,6 +113,9 @@ export interface CreateEventRequest {
   startAt: string; // ISO 8601 UTC
   endAt: string; // ISO 8601 UTC
 }
+
+/** PUT /api/catalog/events/{id} — UpdateEventRequest (backend) */
+export type UpdateEventRequest = CreateEventRequest;
 
 /** POST /api/catalog/venues — CreateVenueRequest (backend) */
 export interface CreateVenueRequest {
@@ -154,6 +179,15 @@ export const catalogApi = {
     });
   },
 
+  /** Organizer: cập nhật Event (chỉ khi còn Draft). Yêu cầu permission catalog.events.update */
+  updateEvent(id: string, request: UpdateEventRequest): Promise<CatalogEventDto> {
+    return apiFetch<CatalogEventDto>(`${BASE}/events/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    });
+  },
+
   /** Tạo Venue. Yêu cầu permission catalog.events.create */
   createVenue(request: CreateVenueRequest): Promise<VenueDto> {
     return apiFetch<VenueDto>(`${BASE}/venues`, {
@@ -187,6 +221,8 @@ export const catalogApi = {
     capacity: number;
     minPerOrder?: number;
     maxPerOrder?: number;
+    description?: string;
+    imageMediaId?: string;
     saleStartAt: string;
     saleEndAt: string;
   }): Promise<TicketTypeDto> {
