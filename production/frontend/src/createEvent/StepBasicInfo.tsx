@@ -5,6 +5,7 @@ import { TextStyle } from '@tiptap/extension-text-style';
 import { Color } from '@tiptap/extension-color';
 import Underline from '@tiptap/extension-underline';
 import TextAlign from '@tiptap/extension-text-align';
+import { ImagePositionModal } from './ImagePositionModal';
 
 import {
   Loader2,
@@ -83,6 +84,7 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
   const logoRef = useRef<HTMLInputElement>(null);
   const [mobileDrag, setMobileDrag] = useState(false);
   const [pcDrag, setPcDrag] = useState(false);
+  const [imagePosOpen, setImagePosOpen] = useState(false);
 
   const SafeEditorContent = EditorContent as unknown as React.FC<any>;
   
@@ -137,9 +139,13 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
         <div className="flex items-center gap-3 px-5 py-3.5 border-b border-[#1f2937]">
           <span className="text-xs font-bold text-red-500">*</span>
           <span className="text-xs font-bold text-white">Upload hình ảnh</span>
-          <a href="#" onClick={(e) => e.preventDefault()} className="ml-1 text-xs text-[#00b156] hover:underline">
+          <button
+            type="button"
+            onClick={() => setImagePosOpen(true)}
+            className="ml-1 text-xs text-[#00b156] hover:underline"
+          >
             Xem vị trí hiển thị các ảnh
-          </a>
+          </button>
         </div>
 
         <div className="grid grid-cols-2 divide-x divide-[#1f2937]">
@@ -506,6 +512,9 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
           </div>
         </div>
       </div>
+
+      {/* ── Modal hướng dẫn vị trí ảnh ── */}
+      <ImagePositionModal open={imagePosOpen} onClose={() => setImagePosOpen(false)} />
     </div>
   );
 }
