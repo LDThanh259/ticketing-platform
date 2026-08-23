@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Ticketing.Infrastructure.Persistence;
 using Ticketing.Inventory.Domain;
 using Ticketing.Inventory.Domain.Enums;
 using Ticketing.Inventory.Infrastructure.Persistence;
@@ -121,4 +122,7 @@ public sealed class InventoryTestFixture : IAsyncLifetime
         new(new DbContextOptionsBuilder<InventoryDbContext>()
             .UseNpgsql(ConnectionString)
             .Options);
+
+    public ICrossModuleUnitOfWork CreateUow() =>
+        new CrossModuleUnitOfWork(new TestConfiguration(ConnectionString));
 }

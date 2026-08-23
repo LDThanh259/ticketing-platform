@@ -1,3 +1,5 @@
+using Npgsql;
+
 namespace Ticketing.Inventory.Application;
 
 /// <summary>
@@ -11,18 +13,24 @@ public interface IInventoryReservationService
     /// <summary>
     /// Giữ ghế: conditional UPDATE, all-or-nothing.
     /// Chỉ giữ ghế Available hoặc Held đã hết hạn.
+    /// Chạy TRỰC TIẾP trên connection/transaction của UoW (không qua EF context enlist —
+    /// SetDbConnection/UseTransaction làm hỏng row-lock serialization dưới tải concurrent).
+    /// Trả về versions mới của các ghế đã giữ — caller gọi notify SAU commit.
     /// </summary>
     Task<ReserveSeatsResult> TryHoldSeatsAsync(
         Guid showId, IReadOnlyCollection<Guid> inventoryUnitIds, Guid holdId,
-        DateTime expiresAt, DateTime dbNow, CancellationToken ct);
+        DateTime expiresAt, DateTime dbNow, NpgsqlConnection connection, NpgsqlTransaction? transaction,
+        CancellationToken ct);
 
     /// <summary>
     /// Giữ sức chứa GA: tăng HeldQuantity nếu còn capacity.
     /// CHECK constraint chk_bucket_capacity backstop ở DB.
+    /// Chạy TRỰC TIẾP trên connection/transaction của UoW (cùng lý do TryHoldSeatsAsync).
     /// </summary>
     Task<ReserveGaResult> TryHoldGaCapacityAsync(
         Guid showId, Guid bucketId, int quantity, Guid holdId,
-        DateTime expiresAt, DateTime dbNow, CancellationToken ct);
+        DateTime expiresAt, DateTime dbNow, NpgsqlConnection connection, NpgsqlTransaction? transaction,
+        CancellationToken ct);
 
     /// <summary>
     /// Đánh dấu ghế đã bán (khi payment thành công).
@@ -33,4 +41,10 @@ public interface IInventoryReservationService
     /// Giải phóng hold hết hạn theo batch.
     /// </summary>
     Task<int> ReleaseExpiredBatchAsync(int batchSize, DateTime dbNow, CancellationToken ct);
+
+    /// <summary>
+    /// Gửi notification realtime SAU commit (bên ngoài transaction).
+    /// Gọi bởi handler sau khi CommitAsync thành công — tránh await trong transaction.
+    /// </summary>
+    Task NotifySeatHoldAsync(Guid showId, IReadOnlyDictionary<Guid, long> versions, DateTime expiresAt, CancellationToken ct);
 }

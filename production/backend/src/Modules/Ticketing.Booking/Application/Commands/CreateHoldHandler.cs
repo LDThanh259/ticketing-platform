@@ -114,10 +114,13 @@ public sealed class CreateHoldHandler(
             var expiresAt = dbNow.Add(DefaultHoldTtl);
 
             // 6. Giữ ghế — all-or-nothing
+            ReserveSeatsResult? seatResult = null;
             if (seatIds.Count > 0)
             {
-                var seatResult = await inventory.TryHoldSeatsAsync(
-                    request.ShowId, seatIds, holdId, expiresAt, dbNow, ct);
+                var conn = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
+                var tx = uow.Transaction;
+                seatResult = await inventory.TryHoldSeatsAsync(
+                    request.ShowId, seatIds, holdId, expiresAt, dbNow, conn, tx, ct);
                 if (!seatResult.Success)
                 {
                     await uow.RollbackAsync(ct);
@@ -129,8 +132,10 @@ public sealed class CreateHoldHandler(
             // 7. Giữ GA capacity — all-or-nothing
             foreach (var ga in mergedGaItems)
             {
+                var conn = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
+                var tx = uow.Transaction;
                 var gaResult = await inventory.TryHoldGaCapacityAsync(
-                    request.ShowId, ga.BucketId, ga.Quantity, holdId, expiresAt, dbNow, ct);
+                    request.ShowId, ga.BucketId, ga.Quantity, holdId, expiresAt, dbNow, conn, tx, ct);
                 if (!gaResult.Success)
                 {
                     await uow.RollbackAsync(ct);
@@ -184,6 +189,15 @@ public sealed class CreateHoldHandler(
             }
 
             await uow.CommitAsync(ct);
+
+            // 10. Notify realtime SAU commit (bên ngoài transaction).
+            // Không gọi notifier trong transaction — await sau UPDATE trước commit
+            // phá row-lock serialization (over-booking 20/20).
+            if (seatResult?.Success == true && seatResult.Versions is { } versions)
+            {
+                await inventory.NotifySeatHoldAsync(request.ShowId, seatResult.Versions, expiresAt, ct);
+            }
+
             return CreateHoldResult.Ok(holdId, expiresAt);
         }
         catch

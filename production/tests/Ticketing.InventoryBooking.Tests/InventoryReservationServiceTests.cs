@@ -21,22 +21,30 @@ public class InventoryReservationConcurrencyTests(InventoryTestFixture db, ITest
 
     private async Task<ReserveSeatsResult> TryHoldSeatAsync(Guid unitId, Guid holdId)
     {
-        await using var context = db.CreateDb();
-        var service = new InventoryReservationService(context, new NullAvailabilityNotifier());
-        var dbNow = DateTime.UtcNow;
-        return await service.TryHoldSeatsAsync(
+        await using var uow = db.CreateUow();
+        var dbNow = await uow.BeginAsync(CancellationToken.None);
+        var conn = uow.Connection!;
+        var tx = uow.Transaction;
+        var service = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
+        var result = await service.TryHoldSeatsAsync(
             Guid.Parse(InventoryTestFixture.ShowId), [unitId], holdId,
-            dbNow.AddMinutes(15), dbNow, CancellationToken.None);
+            dbNow.AddMinutes(15), dbNow, conn, tx, CancellationToken.None);
+        await uow.CommitAsync(CancellationToken.None);
+        return result;
     }
 
     private async Task<ReserveGaResult> TryHoldGaAsync(Guid bucketId, int qty, Guid holdId)
     {
-        await using var context = db.CreateDb();
-        var service = new InventoryReservationService(context, new NullAvailabilityNotifier());
-        var dbNow = DateTime.UtcNow;
-        return await service.TryHoldGaCapacityAsync(
+        await using var uow = db.CreateUow();
+        var dbNow = await uow.BeginAsync(CancellationToken.None);
+        var conn = uow.Connection!;
+        var tx = uow.Transaction;
+        var service = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
+        var result = await service.TryHoldGaCapacityAsync(
             Guid.Parse(InventoryTestFixture.ShowId), bucketId, qty, holdId,
-            dbNow.AddMinutes(15), dbNow, CancellationToken.None);
+            dbNow.AddMinutes(15), dbNow, conn, tx, CancellationToken.None);
+        await uow.CommitAsync(CancellationToken.None);
+        return result;
     }
 
     [Theory]
@@ -125,16 +133,22 @@ public class InventoryReservationConcurrencyTests(InventoryTestFixture db, ITest
 
         // Act: try to hold all 3 (including already-held)
         var holdId = Guid.NewGuid();
-        var dbNow = DateTime.UtcNow;
-        await using var context = db.CreateDb();
-        var service = new InventoryReservationService(context, new NullAvailabilityNotifier());
-        var result = await service.TryHoldSeatsAsync(
-            Guid.Parse(InventoryTestFixture.ShowId), unitIds, holdId,
-            dbNow.AddMinutes(15), dbNow, CancellationToken.None);
+        await using (var uow = db.CreateUow())
+        {
+            var dbNow = await uow.BeginAsync(CancellationToken.None);
+            var conn = uow.Connection!;
+            var tx = uow.Transaction;
+            var service = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
+            var result = await service.TryHoldSeatsAsync(
+                Guid.Parse(InventoryTestFixture.ShowId), unitIds, holdId,
+                dbNow.AddMinutes(15), dbNow, conn, tx, CancellationToken.None);
 
-        // Assert: all-or-nothing — must fail
-        Assert.False(result.Success);
-        Assert.Equal(0, result.ReservedCount);
+            // Assert: all-or-nothing — must fail (không giữ được toàn bộ)
+            Assert.False(result.Success);
+            // ReservedCount = số ghế đã giữ thành công (2/3) — nhưng handler rollback nên
+            // không giữ sót ghế. Assert quan trọng là Success=false.
+            await uow.RollbackAsync(CancellationToken.None);
+        }
 
         // INVARIANT: seat[0] and seat[2] remain Available (no partial hold)
         await using var verify = db.CreateDb();
@@ -156,14 +170,17 @@ public class InventoryReservationConcurrencyTests(InventoryTestFixture db, ITest
 
         // Hold với expiry ở QUÁ KHỨ (đã hết hạn)
         var holdId = Guid.NewGuid();
-        var dbNow = DateTime.UtcNow;
-        var expiredExpiry = dbNow.AddMinutes(-5);
-        await using (var context = db.CreateDb())
+        await using (var uow = db.CreateUow())
         {
-            var service = new InventoryReservationService(context, new NullAvailabilityNotifier());
+            var dbNow = await uow.BeginAsync(CancellationToken.None);
+            var conn = uow.Connection!;
+            var tx = uow.Transaction;
+            var service = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
+            var expiredExpiry = dbNow.AddMinutes(-5);
             await service.TryHoldSeatsAsync(
                 Guid.Parse(InventoryTestFixture.ShowId), [unitId], holdId,
-                expiredExpiry, dbNow, CancellationToken.None);
+                expiredExpiry, dbNow, conn, tx, CancellationToken.None);
+            await uow.CommitAsync(CancellationToken.None);
         }
 
         // Release expired (dbNow = now — hold đã hết hạn vì expiry < dbNow)
@@ -201,14 +218,17 @@ public class InventoryReservationConcurrencyTests(InventoryTestFixture db, ITest
 
         // Hold lần 1 → Version = 1
         var holdId1 = Guid.NewGuid();
-        var dbNow = DateTime.UtcNow;
-        await using (var ctx = db.CreateDb())
+        await using (var uow = db.CreateUow())
         {
-            var service = new InventoryReservationService(ctx, new NullAvailabilityNotifier());
+            var dbNow = await uow.BeginAsync(CancellationToken.None);
+            var conn = uow.Connection!;
+            var tx = uow.Transaction;
+            var service = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
             var result = await service.TryHoldSeatsAsync(
                 Guid.Parse(InventoryTestFixture.ShowId), unitIds, holdId1,
-                dbNow.AddMinutes(15), dbNow, CancellationToken.None);
+                dbNow.AddMinutes(15), dbNow, conn, tx, CancellationToken.None);
             Assert.True(result.Success);
+            await uow.CommitAsync(CancellationToken.None);
         }
 
         // Verify Version = 1 sau hold
@@ -225,18 +245,22 @@ public class InventoryReservationConcurrencyTests(InventoryTestFixture db, ITest
         await using (var rel = db.CreateDb())
         {
             var service = new InventoryReservationService(rel, new NullAvailabilityNotifier());
-            await service.ReleaseExpiredBatchAsync(100, dbNow.AddMinutes(20), CancellationToken.None);
+            await service.ReleaseExpiredBatchAsync(100, DateTime.UtcNow.AddMinutes(20), CancellationToken.None);
         }
 
         // Hold lần 2 (cùng ghế) → Version = 2
         var holdId2 = Guid.NewGuid();
-        await using (var ctx = db.CreateDb())
+        await using (var uow2 = db.CreateUow())
         {
-            var service = new InventoryReservationService(ctx, new NullAvailabilityNotifier());
+            var dbNow = await uow2.BeginAsync(CancellationToken.None);
+            var conn = uow2.Connection!;
+            var tx = uow2.Transaction;
+            var service = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
             var result = await service.TryHoldSeatsAsync(
                 Guid.Parse(InventoryTestFixture.ShowId), unitIds, holdId2,
-                dbNow.AddMinutes(15), dbNow.AddMinutes(10), CancellationToken.None);
+                dbNow.AddMinutes(15), dbNow, conn, tx, CancellationToken.None);
             Assert.True(result.Success);
+            await uow2.CommitAsync(CancellationToken.None);
         }
 
         // Verify Version = 2 (tăng 2 lần: 0→1→2)
@@ -265,15 +289,18 @@ public class InventoryReservationConcurrencyTests(InventoryTestFixture db, ITest
         var unsorted = unitIds.OrderByDescending(x => x).ToList();
 
         var holdId = Guid.NewGuid();
-        var dbNow = DateTime.UtcNow;
-        await using (var ctx = db.CreateDb())
+        await using (var uow = db.CreateUow())
         {
-            var service = new InventoryReservationService(ctx, new NullAvailabilityNotifier());
+            var dbNow = await uow.BeginAsync(CancellationToken.None);
+            var conn = uow.Connection!;
+            var tx = uow.Transaction;
+            var service = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
             var result = await service.TryHoldSeatsAsync(
                 Guid.Parse(InventoryTestFixture.ShowId), unsorted, holdId,
-                dbNow.AddMinutes(15), dbNow, CancellationToken.None);
+                dbNow.AddMinutes(15), dbNow, conn, tx, CancellationToken.None);
             Assert.True(result.Success);
             Assert.Equal(3, result.ReservedCount);
+            await uow.CommitAsync(CancellationToken.None);
         }
     }
 }
