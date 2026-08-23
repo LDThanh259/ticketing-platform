@@ -8,9 +8,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Ticketing.InventoryBooking.Tests là project riêng (có csproj của nó) — loại khỏi auto-include -->
+    <!-- Ticketing.InventoryBooking.Tests và Ticketing.Media.Tests là project riêng (có csproj của chúng) — loại khỏi auto-include -->
     <Compile Remove="Ticketing.InventoryBooking.Tests\**\*.cs" />
     <None Remove="Ticketing.InventoryBooking.Tests\**\*.cs" />
+    <Compile Remove="Modules\Ticketing.Media.Tests\**\*.cs" />
+    <None Remove="Modules\Ticketing.Media.Tests\**\*.cs" />
+    <Compile Remove="Modules\Ticketing.Catalog.Tests\**\*.cs" />
+    <None Remove="Modules\Ticketing.Catalog.Tests\**\*.cs" />
   </ItemGroup>
 
   <ItemGroup>

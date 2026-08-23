@@ -133,6 +133,7 @@
 | 7 | Số lượng connection SSE đồng thời tối đa mỗi instance chịu được | Cần benchmark trước khi launch sự kiện hot |
 | 8 | Khách chưa đăng nhập có được xem SSE tồn kho không | Quyết định sản phẩm, không phải kỹ thuật |
 | 9 | Editor vẽ polygon/upload ảnh cho MapDefinition có trong scope lần này không | Ảnh hưởng lớn effort FE, cần chốt với sản phẩm |
+| 10 | Sửa event đã publish rồi submit lại với capacity khác (vd GA 100 → 150) | **Tình trạng hiện tại (Phase 4):** unique index `TicketTypeId` chặn tạo bucket trùng → `ProvisionGaBucketAsync` re-read trả bucket cũ, **giữ capacity cũ**, không update. Cần quyết định nghiệp vụ: có cho phép tăng/giảm capacity sau publish không? Nếu có → cần cơ chế update bucket + xử lý đã bán/đã hold. Phát hiện ngoài kế hoạch (giống vụ Venue/VenueMapImage) |
 
 ---
 

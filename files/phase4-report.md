@@ -1,7 +1,7 @@
 # Báo cáo Phase 4 — EventPublishedConsumer + IInventoryProvisioningService
 
-**Ngày:** 2026-08-23 (cập nhật lần 2 — regression RoutingOutboxPublisher + concurrent replay test)
-**Trạng thái:** ✅ HOÀN THÀNH — tests 30/30 GREEN (Phase 1-4, Postgres thật) + full API build 0 warning/0 error
+**Ngày:** 2026-08-23 (cập nhật lần 3 — bằng chứng chạy thật Ticketing.Media.Tests + Open item #10)
+**Trạng thái:** ✅ HOÀN THÀNH — tests 30/30 GREEN (Phase 1-4, Postgres thật) + Media.Tests 26/26 GREEN + full API build 0 warning/0 error
 
 ---
 
@@ -64,8 +64,17 @@
 
 **Full API build:** `dotnet build src/Ticketing.Api/Ticketing.Api.csproj` → **0 warnings, 0 errors** (toàn bộ module: Identity, Notification, Catalog, Media, Payment, Ticketing, Admission, MapDefinition, Inventory, Booking).
 
+### Ticketing.Media.Tests — chạy thật (bằng chứng regression cho outbox consumer tiềm năng)
+- Phát hiện: `Ticketing.Media.Tests` **không phải project riêng** — trước đây compile chung trong `Ticketing.Api.Tests.csproj` (auto-include `Modules/**/*.cs`), bị chặn build bởi Catalog.Tests lỗi sẵn.
+- **Đã tách riêng:** tạo `tests/Modules/Ticketing.Media.Tests/Ticketing.Media.Tests.csproj` (reference Core + Infrastructure + Media), loại Media.Tests + Catalog.Tests khỏi auto-include của Api.Tests.
+- **Kết quả chạy thật: `Ticketing.Media.Tests: 26/26 PASSED`** (1s) — Media module (dùng outbox cho `media.deleted`) hoàn toàn không bị ảnh hưởng bởi `RoutingOutboxPublisher` thay `FakeOutboxPublisher`.
+- Lưu ý: Media tests dùng `FakeOutboxRepository` (verify outbox WRITE — không đụng publisher). Hành vi fallback của publisher đã được test trực tiếp bởi 4 `RoutingOutboxPublisherTests`.
+
 ### Fix phát hiện trong lúc test concurrent replay
 - `InventoryProvisioningService` ban đầu catch `DbUpdateException` 23505 → vẫn fail vì Postgres có thể raise exception dạng khác dưới tải. **Fix: catch broad + `ChangeTracker.Clear()` + re-read từ DB** — unique index là nguồn sự thật, contender thua re-read dữ liệu winner, không propagate exception. Concurrent test xác nhận 10 contenders → 6 units, 0 error.
+
+### Open item mới — đã thêm vào ADR
+- **#10: Sửa event đã publish rồi submit lại với capacity khác** (vd GA 100 → 150) — đã thêm vào bảng Open items của `ADR-booking-inventory-consistency.md`. Tình trạng hiện tại: unique index chặn tạo trùng, giữ capacity cũ, cần quyết định nghiệp vụ có cho phép tăng sau publish không.
 
 ---
 
