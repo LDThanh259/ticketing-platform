@@ -77,6 +77,7 @@ public class CatalogFlowIntegrationTests
 
     private static CreateEventCommand NewCreateCommand(Guid organizer, Guid banner) =>
         new(Title: "Rock Fest", Description: "desc", Category: "Music", Mode: EventMode.Online, VenueId: null, BannerMediaId: banner,
+            OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null,
             OrganizerId: organizer, StartAt: EvStart, EndAt: EvEnd);
 
     // ======================= 1. Tạo Event — banner bắt buộc =======================
@@ -129,6 +130,7 @@ public class CatalogFlowIntegrationTests
         var banner = h.Banner();
         var cmd = new CreateEventCommand(
             Title: "Offline", Description: null, Category: null, Mode: EventMode.Offline, VenueId: null, BannerMediaId: banner,
+            OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null,
             OrganizerId: OrganizerA, StartAt: EvStart, EndAt: EvEnd);
 
         var ex = await Assert.ThrowsAsync<ValidationException>(() => CreateEvent(h).HandleAsync(cmd));
@@ -143,6 +145,7 @@ public class CatalogFlowIntegrationTests
         var banner = h.Banner();
         var cmd = new CreateEventCommand(
             Title: "Offline", Description: null, Category: null, Mode: EventMode.Offline, VenueId: Guid.NewGuid(), BannerMediaId: banner,
+            OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null,
             OrganizerId: OrganizerA, StartAt: EvStart, EndAt: EvEnd);
 
         var ex = await Assert.ThrowsAsync<ValidationException>(() => CreateEvent(h).HandleAsync(cmd));
@@ -261,7 +264,7 @@ public class CatalogFlowIntegrationTests
         // B update Event của A → NotFound (không lộ tồn tại)
         var exUpdate = await Assert.ThrowsAsync<NotFoundException>(() =>
             UpdateEvent(h).HandleAsync(
-                new UpdateEventCommand(ev.Id, "Hacked", null, null, EventMode.Online, null, h.Banner(), EvStart, EvEnd),
+                new UpdateEventCommand(ev.Id, "Hacked", null, null, EventMode.Online, null, h.Banner(), null, null, null, EvStart, EvEnd),
                 OrganizerB));
         Assert.Equal(BusinessErrorCodes.EventNotFound, exUpdate.ErrorCode);
 

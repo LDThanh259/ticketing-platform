@@ -9,6 +9,9 @@ public sealed record CreateEventCommand(
     EventMode Mode,
     Guid? VenueId,
     Guid? BannerMediaId,
+    string? OrganizerName,
+    string? OrganizerInfo,
+    Guid? OrganizerLogoMediaId,
     Guid OrganizerId,
     DateTime StartAt,
     DateTime EndAt);

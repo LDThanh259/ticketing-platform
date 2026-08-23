@@ -1,0 +1,199 @@
+import { apiFetch } from './apiClient.v2';
+
+// ============================================================
+// Types matching backend Catalog module DTOs
+// ============================================================
+
+/**
+ * Backend enum EventMode (0 = Offline, 1 = Online). The API serializes
+ * enums as numbers (no JsonStringEnumConverter), so both requests and
+ * responses use 0/1.
+ */
+export type EventModeNumber = 0 | 1;
+/** Backend enum EventStatus (0=Draft 1=PendingReview 2=Published 3=Completed 4=Cancelled) */
+export type EventStatusNumber = 0 | 1 | 2 | 3 | 4;
+/** Backend enum ShowStatus (0=Scheduled 1=Ongoing 2=Completed 3=Cancelled) */
+export type ShowStatusNumber = 0 | 1 | 2 | 3;
+/** Backend enum TicketTypeStatus (0=Scheduled 1=OnSale 2=SoldOut 3=Closed) */
+export type TicketTypeStatusNumber = 0 | 1 | 2 | 3;
+
+export interface CatalogEventDto {
+  id: string;
+  title: string;
+  description?: string;
+  category?: string;
+  /** numeric: 0 = Offline, 1 = Online */
+  mode: EventModeNumber;
+  venueId?: string;
+  bannerMediaId?: string;
+  organizerId: string;
+  /** thông tin ban tổ chức (từ backend EventDto) */
+  organizerName?: string;
+  organizerInfo?: string;
+  organizerLogoMediaId?: string;
+  startAt: string;
+  endAt: string;
+  /** numeric: 0=Draft 1=PendingReview 2=Published 3=Completed 4=Cancelled */
+  status: EventStatusNumber;
+  approvedAt?: string;
+  cancelReason?: string;
+  createdAt: string;
+  updatedAt: string;
+  shows: ShowDto[];
+}
+
+export interface ShowDto {
+  id: string;
+  eventId: string;
+  startAt: string;
+  endAt: string;
+  /** numeric: 0=Scheduled 1=Ongoing 2=Completed 3=Cancelled */
+  status: ShowStatusNumber;
+  ticketTypes: TicketTypeDto[];
+}
+
+export interface TicketTypeDto {
+  id: string;
+  showId: string;
+  seatMapSectionId?: string;
+  name: string;
+  price: number;
+  capacity: number;
+  minPerOrder: number;
+  maxPerOrder: number;
+  saleStartAt: string;
+  saleEndAt: string;
+  /** numeric: 0=Scheduled 1=OnSale 2=SoldOut 3=Closed */
+  status: TicketTypeStatusNumber;
+}
+
+export interface VenueDto {
+  id: string;
+  name: string;
+  province?: string;
+  district?: string;
+  ward?: string;
+  addressDetail?: string;
+}
+
+/** POST /api/catalog/events — CreateEventRequest (backend). mode là số (0|1). */
+export interface CreateEventRequest {
+  title: string;
+  description?: string;
+  category?: string;
+  mode: EventModeNumber;
+  venueId?: string;
+  bannerMediaId?: string;
+  /** thông tin ban tổ chức (từ wizard bước 1) */
+  organizerName?: string;
+  organizerInfo?: string;
+  organizerLogoMediaId?: string;
+  startAt: string; // ISO 8601 UTC
+  endAt: string; // ISO 8601 UTC
+}
+
+/** POST /api/catalog/venues — CreateVenueRequest (backend) */
+export interface CreateVenueRequest {
+  name: string;
+  province?: string;
+  district?: string;
+  ward?: string;
+  addressDetail?: string;
+}
+
+/** Media asset — response of POST /api/media (direct upload) */
+export interface MediaAssetResponse {
+  id: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  status: string;
+  storageKey: string;
+  url?: string;
+  createdAt: string;
+}
+
+// ============================================================
+// Catalog API client
+// ============================================================
+
+const BASE = '/api/catalog';
+
+export const catalogApi = {
+  /** Public: danh sách event Published/Completed */
+  getPublicEvents(signal?: AbortSignal): Promise<CatalogEventDto[]> {
+    return apiFetch<CatalogEventDto[]>(`${BASE}/events`, { signal });
+  },
+
+  /** Public: chi tiết event */
+  getPublicEvent(id: string, signal?: AbortSignal): Promise<CatalogEventDto> {
+    return apiFetch<CatalogEventDto>(`${BASE}/events/${id}`, { signal });
+  },
+
+  /** Venue detail */
+  getVenue(id: string, signal?: AbortSignal): Promise<VenueDto> {
+    return apiFetch<VenueDto>(`/api/catalog/venues/${id}`, { signal });
+  },
+
+  /** Organizer: tạo Event (Draft). Yêu cầu permission catalog.events.create */
+  createEvent(request: CreateEventRequest): Promise<CatalogEventDto> {
+    return apiFetch<CatalogEventDto>(`${BASE}/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    });
+  },
+
+  /** Tạo Venue. Yêu cầu permission catalog.events.create */
+  createVenue(request: CreateVenueRequest): Promise<VenueDto> {
+    return apiFetch<VenueDto>(`${BASE}/venues`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    });
+  },
+
+  /** Submit event → PendingReview → (auto) Published */
+  submitEvent(id: string): Promise<CatalogEventDto> {
+    return apiFetch<CatalogEventDto>(`${BASE}/events/${id}/submit`, {
+      method: 'POST',
+    });
+  },
+
+  /** Create Show for Event */
+  createShow(eventId: string, request: { startAt: string; endAt: string }): Promise<ShowDto> {
+    return apiFetch<ShowDto>(`${BASE}/events/${eventId}/shows`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    });
+  },
+
+  /** Create TicketType for Show */
+  createTicketType(showId: string, request: {
+    seatMapSectionId?: string;
+    name: string;
+    price: number;
+    capacity: number;
+    minPerOrder?: number;
+    maxPerOrder?: number;
+    saleStartAt: string;
+    saleEndAt: string;
+  }): Promise<TicketTypeDto> {
+    return apiFetch<TicketTypeDto>(`${BASE}/shows/${showId}/ticket-types`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    });
+  },
+};
+
+/** Upload banner qua Media module — POST /api/media (multipart, ≤10MB) */
+export async function uploadMediaFile(file: File, ownerModule = 'Catalog'): Promise<MediaAssetResponse> {
+  const form = new FormData();
+  form.append('OwnerModule', ownerModule);
+  form.append('FileName', file.name);
+  form.append('ContentType', file.type || 'application/octet-stream');
+  form.append('File', file);
+  return apiFetch<MediaAssetResponse>('/api/media', { method: 'POST', body: form });
+}

@@ -64,6 +64,9 @@ public sealed class CreateEventCommandHandler
                 command.Mode,
                 command.VenueId,
                 command.BannerMediaId,
+                command.OrganizerName,
+                command.OrganizerInfo,
+                command.OrganizerLogoMediaId,
                 command.OrganizerId,
                 command.StartAt,
                 command.EndAt);

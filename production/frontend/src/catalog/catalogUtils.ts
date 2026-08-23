@@ -1,0 +1,174 @@
+import type { CatalogEventDto, ShowDto, TicketTypeDto, EventStatusNumber } from '../shared/catalogApi';
+
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
+
+/** Absolute URL to a media asset download (needed for <img> — no Vite proxy). */
+export function mediaUrl(mediaId?: string): string | undefined {
+  if (!mediaId) return undefined;
+  return `${apiBaseUrl}/api/media/${mediaId}/download`;
+}
+
+// ============================================================
+// Helpers to map backend Catalog DTOs into display data
+// ============================================================
+
+export interface CatalogDisplayEvent {
+  id: string;
+  title: string;
+  category: string;
+  /** formatted city/venue line */
+  location: string;
+  /** "Thứ 7, 20:00 · 12/07" */
+  dateLabel: string;
+  /** day number for the date badge */
+  dateDay: string;
+  /** "TH07" month label for the date badge */
+  dateMonth: string;
+  /** min price across on-sale ticket types (0 = free) */
+  priceFrom: number;
+  /** image url — banner media or placeholder */
+  image: string;
+  description?: string;
+  /** numeric EventStatus: 0=Draft 1=PendingReview 2=Published 3=Completed 4=Cancelled */
+  status: EventStatusNumber;
+  startAt: string;
+  endAt: string;
+  shows: ShowDto[];
+  /** numeric EventMode: 0 = Offline, 1 = Online */
+  mode: number;
+}
+
+const MONTHS_VI = ['TH01', 'TH02', 'TH03', 'TH04', 'TH05', 'TH06', 'TH07', 'TH08', 'TH09', 'TH10', 'TH11', 'TH12'];
+
+const WEEKDAYS_VI = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+
+/** Format a price in VND: "350.000đ", 0 → "Miễn phí" */
+export function formatPrice(price: number): string {
+  if (price <= 0) return 'Miễn phí';
+  return `${price.toLocaleString('vi-VN')}đ`;
+}
+
+/** Full VND currency format: "800.000 ₫" */
+export function formatCurrency(amount: number): string {
+  return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
+}
+
+function pad(n: number): string {
+  return n < 10 ? `0${n}` : `${n}`;
+}
+
+function toVietnamTime(iso: string): Date {
+  // Backend timestamps are UTC (Z). Display in local time.
+  return new Date(iso);
+}
+
+/** "Thứ 7, 20:00 · 12/07" */
+export function formatDateLabel(iso: string): string {
+  const d = toVietnamTime(iso);
+  const weekday = WEEKDAYS_VI[d.getDay()];
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const day = pad(d.getDate());
+  const month = pad(d.getMonth() + 1);
+  return `${weekday}, ${time} · ${day}/${month}`;
+}
+
+/** "20:00 - 22:00, 28/08/2026" (Ticketbox detail style) */
+export function formatEventTimeRange(startIso: string, endIso: string): string {
+  const start = toVietnamTime(startIso);
+  const end = toVietnamTime(endIso);
+  const sameDay =
+    start.getFullYear() === end.getFullYear() &&
+    start.getMonth() === end.getMonth() &&
+    start.getDate() === end.getDate();
+
+  const time = `${pad(start.getHours())}:${pad(start.getMinutes())} - ${pad(end.getHours())}:${pad(end.getMinutes())}`;
+  const day = `${pad(start.getDate())}/${pad(start.getMonth() + 1)}/${start.getFullYear()}`;
+  return sameDay ? `${time}, ${day}` : `${time}, ${day}`;
+}
+
+/** "28/08/2026" */
+export function formatDateOnly(iso: string): string {
+  const d = toVietnamTime(iso);
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+
+/** "20:00" */
+export function formatTimeOnly(iso: string): string {
+  const d = toVietnamTime(iso);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Day number for the ticketbox date badge */
+export function formatDateDay(iso: string): string {
+  return pad(toVietnamTime(iso).getDate());
+}
+
+/** "TH07" for the ticketbox date badge */
+export function formatDateMonth(iso: string): string {
+  return MONTHS_VI[toVietnamTime(iso).getMonth()];
+}
+
+/** Min price across on-sale ticket types (status 1 = OnSale, 0 = Scheduled) */
+export function minPriceFromShows(shows: ShowDto[]): number {
+  const prices = shows.flatMap((show) =>
+    show.ticketTypes
+      .filter((t: TicketTypeDto) => t.status === 1 || t.status === 0)
+      .map((t: TicketTypeDto) => t.price),
+  );
+  if (prices.length === 0) return 0;
+  return Math.min(...prices);
+}
+
+/** Location fallback: venue id or "Sự kiện online" (mode: 0=Offline, 1=Online) */
+export function locationFromEvent(event: CatalogEventDto): string {
+  if (event.mode === 1) return 'Sự kiện online';
+  if (event.venueId) return `Venue ${event.venueId.slice(0, 8)}`;
+  return 'Địa điểm sẽ cập nhật';
+}
+
+/** Map a backend EventDto into the display model used by the catalog UI */
+export function toDisplayEvent(event: CatalogEventDto): CatalogDisplayEvent {
+  return {
+    id: event.id,
+    title: event.title,
+    category: event.category ?? 'Sự kiện',
+    location: locationFromEvent(event),
+    dateLabel: formatDateLabel(event.startAt),
+    dateDay: formatDateDay(event.startAt),
+    dateMonth: formatDateMonth(event.startAt),
+    priceFrom: minPriceFromShows(event.shows),
+    image: mediaUrl(event.bannerMediaId) ?? placeholderImage(event.title),
+    description: event.description,
+    status: event.status,
+    startAt: event.startAt,
+    endAt: event.endAt,
+    shows: event.shows,
+    mode: event.mode,
+  };
+}
+
+/** Deterministic gradient placeholder when an event has no banner */
+export function placeholderImage(seed: string): string {
+  // Use a stable gradient generated via SVG data URI (no external dependency).
+  const hue = hashSeed(seed) % 360;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="340"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},70%,22%)"/><stop offset="1" stop-color="hsl(${(hue + 40) % 360},70%,14%)"/></linearGradient></defs><rect width="600" height="340" fill="url(#g)"/><text x="50%" y="50%" fill="rgba(255,255,255,0.75)" font-family="sans-serif" font-size="40" font-weight="700" text-anchor="middle" dominant-baseline="middle">🎟️</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+function hashSeed(seed: string): number {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) {
+    h = (h << 5) - h + seed.charCodeAt(i);
+    h |= 0;
+  }
+  return Math.abs(h);
+}
+
+/** Distinct category list derived from events (keeps backend as source of truth) */
+export function deriveCategories(events: CatalogDisplayEvent[]): string[] {
+  const set = new Set<string>();
+  for (const e of events) {
+    if (e.category) set.add(e.category);
+  }
+  return ['Tất cả', ...Array.from(set).sort((a, b) => a.localeCompare(b, 'vi'))];
+}

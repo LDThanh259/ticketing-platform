@@ -16,7 +16,8 @@ public class EventTests
 
     private static Event NewDraftEvent() => Event.Create(
         "Rock Fest", "Desc", "Music", EventMode.Online, venueId: null,
-        bannerMediaId: Guid.NewGuid(), organizerId: Organizer, startAt: StartAt, endAt: EndAt, now: StartAt.AddDays(-40));
+        bannerMediaId: Guid.NewGuid(), organizerName: null, organizerInfo: null, organizerLogoMediaId: null,
+        organizerId: Organizer, startAt: StartAt, endAt: EndAt, now: StartAt.AddDays(-40));
 
     /// <summary>Thêm Show + TicketType GA hợp lệ vào Event để đủ điều kiện publish.</summary>
     private static Event MakePublishable(Event ev)
@@ -48,7 +49,8 @@ public class EventTests
     {
         var ex = Assert.Throws<ArgumentException>(() => Event.Create(
             "Offline event", null, null, EventMode.Offline, venueId: null,
-            bannerMediaId: Guid.NewGuid(), organizerId: Organizer,
+            bannerMediaId: Guid.NewGuid(), organizerName: null, organizerInfo: null, organizerLogoMediaId: null,
+            organizerId: Organizer,
             startAt: StartAt, endAt: EndAt, now: StartAt));
 
         Assert.Contains("venue", ex.Message, StringComparison.OrdinalIgnoreCase);
@@ -59,7 +61,8 @@ public class EventTests
     {
         var ev = Event.Create(
             "Offline event", null, null, EventMode.Offline, venueId: Guid.NewGuid(),
-            bannerMediaId: Guid.NewGuid(), organizerId: Organizer,
+            bannerMediaId: Guid.NewGuid(), organizerName: null, organizerInfo: null, organizerLogoMediaId: null,
+            organizerId: Organizer,
             startAt: StartAt, endAt: EndAt, now: StartAt);
 
         Assert.Equal(EventMode.Offline, ev.Mode);
@@ -71,7 +74,7 @@ public class EventTests
     {
         Assert.Throws<ArgumentException>(() => Event.Create(
             "Bad window", null, null, EventMode.Online, null,
-            Guid.NewGuid(), Organizer, startAt: EndAt, endAt: StartAt, now: StartAt));
+            Guid.NewGuid(), null, null, null, Organizer, startAt: EndAt, endAt: StartAt, now: StartAt));
     }
 
     [Fact]
@@ -79,7 +82,7 @@ public class EventTests
     {
         Assert.Throws<ArgumentException>(() => Event.Create(
             "   ", null, null, EventMode.Online, null,
-            Guid.NewGuid(), Organizer, StartAt, EndAt, StartAt));
+            Guid.NewGuid(), null, null, null, Organizer, StartAt, EndAt, StartAt));
     }
 
     [Fact]
@@ -90,6 +93,7 @@ public class EventTests
 
         ev.UpdateDetails(
             "Renamed", "New desc", "NewCat", EventMode.Online, null, newBanner,
+            null, null, null,
             StartAt, EndAt, now: StartAt.AddDays(-39));
 
         Assert.Equal("Renamed", ev.Title);
@@ -105,7 +109,7 @@ public class EventTests
         Assert.Equal(EventStatus.Published, ev.Status);
 
         Assert.Throws<InvalidOperationException>(() => ev.UpdateDetails(
-            "X", null, null, EventMode.Online, null, Guid.NewGuid(), StartAt, EndAt, StartAt));
+            "X", null, null, EventMode.Online, null, Guid.NewGuid(), null, null, null, StartAt, EndAt, StartAt));
     }
 
     [Fact]
@@ -137,6 +141,7 @@ public class EventTests
     {
         var ev = Event.Create(
             "No banner", null, null, EventMode.Online, null, bannerMediaId: null,
+            organizerName: null, organizerInfo: null, organizerLogoMediaId: null,
             Organizer, StartAt, EndAt, StartAt);
         var show = ev.AddShow(StartAt.AddDays(1), StartAt.AddDays(2), StartAt);
         show.AddTicketType(null, "GA", 10m, 10, 1, 5, StartAt, EndAt, StartAt);

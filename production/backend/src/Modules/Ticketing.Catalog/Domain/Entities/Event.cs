@@ -28,6 +28,13 @@ public class Event
     /// <summary>Tham chiếu lỏng tới Media module — bắt buộc trước khi Publish.</summary>
     public Guid? BannerMediaId { get; private set; }
 
+    /// <summary>Tên ban tổ chức — được lưu từ wizard tạo sự kiện.</summary>
+    public string? OrganizerName { get; private set; }
+    /// <summary>Mô tả ngắn về ban tổ chức.</summary>
+    public string? OrganizerInfo { get; private set; }
+    /// <summary>Logo ban tổ chức — tham chiếu tới Media module.</summary>
+    public Guid? OrganizerLogoMediaId { get; private set; }
+
     public Guid OrganizerId { get; private set; }
     public DateTime StartAt { get; private set; }
     public DateTime EndAt { get; private set; }
@@ -49,6 +56,9 @@ public class Event
         EventMode mode,
         Guid? venueId,
         Guid? bannerMediaId,
+        string? organizerName,
+        string? organizerInfo,
+        Guid? organizerLogoMediaId,
         Guid organizerId,
         DateTime startAt,
         DateTime endAt,
@@ -79,6 +89,9 @@ public class Event
             Mode = mode,
             VenueId = venueId,
             BannerMediaId = bannerMediaId,
+            OrganizerName = organizerName,
+            OrganizerInfo = organizerInfo,
+            OrganizerLogoMediaId = organizerLogoMediaId,
             OrganizerId = organizerId,
             StartAt = startAt,
             EndAt = endAt,
@@ -98,6 +111,9 @@ public class Event
         EventMode mode,
         Guid? venueId,
         Guid? bannerMediaId,
+        string? organizerName,
+        string? organizerInfo,
+        Guid? organizerLogoMediaId,
         DateTime startAt,
         DateTime endAt,
         DateTime? now = null)
@@ -124,6 +140,9 @@ public class Event
         Mode = mode;
         VenueId = venueId;
         BannerMediaId = bannerMediaId;
+        OrganizerName = organizerName;
+        OrganizerInfo = organizerInfo;
+        OrganizerLogoMediaId = organizerLogoMediaId;
         StartAt = startAt;
         EndAt = endAt;
         UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();

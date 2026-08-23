@@ -10,5 +10,8 @@ public sealed record UpdateEventCommand(
     EventMode Mode,
     Guid? VenueId,
     Guid? BannerMediaId,
+    string? OrganizerName,
+    string? OrganizerInfo,
+    Guid? OrganizerLogoMediaId,
     DateTime StartAt,
     DateTime EndAt);

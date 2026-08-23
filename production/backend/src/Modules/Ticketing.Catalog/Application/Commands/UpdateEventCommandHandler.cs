@@ -65,6 +65,9 @@ public sealed class UpdateEventCommandHandler
                 command.Mode,
                 command.VenueId,
                 command.BannerMediaId,
+                command.OrganizerName,
+                command.OrganizerInfo,
+                command.OrganizerLogoMediaId,
                 command.StartAt,
                 command.EndAt);
         }
