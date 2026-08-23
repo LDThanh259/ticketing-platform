@@ -8,6 +8,8 @@ import { catalogApi, uploadMediaFile } from '../shared/catalogApi';
 import OrganizerLayout from '../organizer/OrganizerLayout';
 import type { OrganizerNavItem } from '../organizer/OrganizerLayout';
 import { mediaUrl } from '../catalog/catalogUtils';
+import { useToast } from '../components/ui/Toast';
+import { LoadingState } from '../components/ui/LoadingState';
 import StepBasicInfo, { type BasicInfoData } from './StepBasicInfo';
 import StepSchedule, { type ShowData, type TicketTypeData } from './StepSchedule';
 import StepSettings, { type SettingsData } from './StepVenue';
@@ -50,6 +52,7 @@ export default function CreateEventPage({
   editingEventId,
 }: CreateEventPageProps) {
   const { isAuthenticated, login } = useAuth();
+  const toast = useToast();
 
   // Modals and UI States
   const [showPolicyModal, setShowPolicyModal] = useState(true);
@@ -60,7 +63,6 @@ export default function CreateEventPage({
   const [uploadingTicket, setUploadingTicket] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [savingDraft, setSavingDraft] = useState(false);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
 
   // Step data
@@ -321,14 +323,21 @@ export default function CreateEventPage({
         }
 
         if (submit) {
-          try { await catalogApi.submitEvent(event.id); } catch { /* ok if fails */ }
+          try {
+            await catalogApi.submitEvent(event.id);
+            toast.success('Sự kiện đã được gửi đi duyệt');
+          } catch {
+            toast.info('Sự kiện đã được lưu nhưng gửi duyệt thất bại. Bạn có thể gửi lại sau.');
+          }
           setCreatedId(event.id);
           onCreated(event.id);
         } else {
-          setSavedNotice('Đã lưu nháp thành công');
+          toast.success('Đã lưu nháp thành công');
         }
       } catch (err) {
-        setSubmitError(err instanceof Error ? err.message : (editingEventId ? 'Cập nhật sự kiện thất bại. Vui lòng thử lại.' : 'Tạo sự kiện thất bại. Vui lòng thử lại.'));
+        const msg = err instanceof Error ? err.message : (editingEventId ? 'Cập nhật sự kiện thất bại. Vui lòng thử lại.' : 'Tạo sự kiện thất bại. Vui lòng thử lại.');
+        setSubmitError(msg);
+        toast.error(msg);
       } finally {
         setSubmitting(false);
         setSavingDraft(false);
@@ -340,21 +349,11 @@ export default function CreateEventPage({
   const handleSubmit = useCallback(() => saveEvent(true), [saveEvent]);
   const handleSaveDraft = useCallback(() => saveEvent(false), [saveEvent]);
 
-  // Auto-dismiss saved notice sau 3s
-  useEffect(() => {
-    if (!savedNotice) return;
-    const timer = setTimeout(() => setSavedNotice(null), 3000);
-    return () => clearTimeout(timer);
-  }, [savedNotice]);
-
   // ── Loading (edit mode: đang fetch event) ────────────────────────────────
   if (loadingEvent) {
     return (
       <div className="flex h-screen items-center justify-center bg-[#111419] text-white">
-        <div className="flex items-center gap-3 text-sm text-[#9ca3af]">
-          <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#22c55e] border-t-transparent" />
-          Đang tải thông tin sự kiện...
-        </div>
+        <LoadingState label="Đang tải thông tin sự kiện..." />
       </div>
     );
   }
@@ -520,12 +519,6 @@ export default function CreateEventPage({
         {submitError && (
           <div className="mb-5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-400">
             {submitError}
-          </div>
-        )}
-        {savedNotice && (
-          <div className="mb-5 rounded-xl border border-[#22c55e]/30 bg-[#22c55e]/10 px-4 py-3 text-xs text-[#22c55e] flex items-center gap-2">
-            <CheckCircle className="h-4 w-4 shrink-0" />
-            {savedNotice}
           </div>
         )}
 

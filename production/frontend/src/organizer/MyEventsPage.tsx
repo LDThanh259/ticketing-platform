@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useOrganizerEvents } from './useOrganizerEvents';
+import { LoadingState } from '../components/ui/LoadingState';
 import type { EventStatusLabel, OrganizerEventDisplay } from './useOrganizerEvents';
 import OrganizerLayout from './OrganizerLayout';
 import type { OrganizerNavItem } from './OrganizerLayout';
@@ -361,10 +362,7 @@ export default function MyEventsPage({
         {/* Event list */}
         <section className="mt-5 space-y-4">
           {loading ? (
-            <div className="flex items-center justify-center py-12 text-sm text-[#9ca3af]">
-              <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#22c55e] border-t-transparent" />
-              <span className="ml-2">Đang tải sự kiện...</span>
-            </div>
+            <LoadingState label="Đang tải sự kiện..." />
           ) : error ? (
             <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-6 py-8 text-center">
               <p className="text-sm font-semibold text-red-400">{error}</p>

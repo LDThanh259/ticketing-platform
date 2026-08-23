@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { ErrorBoundary } from './shared/ErrorBoundary';
 import { AuthProvider, useAuth } from './shared/auth';
+import { LoadingState } from './components/ui/LoadingState';
 import './tailwind.css';
 import './assets/css/App.css';
 import './assets/css/MiniCalendar.css';
@@ -13,6 +14,7 @@ import './home/home.css';
 import { AdminLayout } from './layouts/admin';
 import { AuthPage } from './auth/AuthPage';
 import type { AuthRedirectContext } from './auth/types';
+import { ToastProvider } from './components/ui/Toast';
 import Header, { type HeaderNavItem } from './components/layout/Header';
 import Footer from './components/layout/Footer';
 import { HomePage } from './home/HomePage';
@@ -197,7 +199,7 @@ function ProtectedRoute({
   const { isAuthenticated, isLoading } = useAuth();
 
   if (isLoading) {
-    return <main className="page">Đang kiểm tra phiên...</main>;
+    return <main className="page"><LoadingState label="Đang kiểm tra phiên..." /></main>;
   }
 
   if (!isAuthenticated) {
@@ -211,7 +213,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary>
       <AuthProvider>
-        <App />
+        <ToastProvider>
+          <App />
+        </ToastProvider>
       </AuthProvider>
     </ErrorBoundary>
   </React.StrictMode>
