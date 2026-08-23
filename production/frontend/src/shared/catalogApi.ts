@@ -125,6 +125,16 @@ export const catalogApi = {
     return apiFetch<CatalogEventDto[]>(`${BASE}/events`, { signal });
   },
 
+  /** Organizer: danh sách event của chính mình (mọi trạng thái). Cần quyền catalog.events.read.own */
+  getMyEvents(signal?: AbortSignal): Promise<CatalogEventDto[]> {
+    return apiFetch<CatalogEventDto[]>(`${BASE}/events/mine`, { signal });
+  },
+
+  /** Organizer: chi tiết event của mình (mọi trạng thái) */
+  getMyEvent(id: string, signal?: AbortSignal): Promise<CatalogEventDto> {
+    return apiFetch<CatalogEventDto>(`${BASE}/events/mine/${id}`, { signal });
+  },
+
   /** Public: chi tiết event */
   getPublicEvent(id: string, signal?: AbortSignal): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events/${id}`, { signal });

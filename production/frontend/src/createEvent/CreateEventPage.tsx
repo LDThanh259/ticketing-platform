@@ -2,12 +2,11 @@ import { useCallback, useState } from 'react';
 import {
   CheckCircle,
   Loader2,
-  Layers,
-  FileText,
-  LayoutDashboard,
 } from 'lucide-react';
 import { useAuth } from '../shared/auth';
 import { catalogApi, uploadMediaFile } from '../shared/catalogApi';
+import OrganizerLayout from '../organizer/OrganizerLayout';
+import type { OrganizerNavItem } from '../organizer/OrganizerLayout';
 import StepBasicInfo, { type BasicInfoData } from './StepBasicInfo';
 import StepSchedule, { type ShowData } from './StepSchedule';
 import StepSettings, { type SettingsData } from './StepVenue';
@@ -23,10 +22,21 @@ const STEPS = [
 interface CreateEventPageProps {
   onClose: () => void;
   onCreated: (eventId: string) => void;
+  /** Sidebar: click "Sự kiện của tôi" → về danh sách sự kiện */
+  onNavigateEvents?: () => void;
+  /** Header avatar dropdown: tài khoản */
+  onNavigateAccount?: () => void;
+  onLogout?: () => void;
 }
 
-export default function CreateEventPage({ onClose, onCreated }: CreateEventPageProps) {
-  const { isAuthenticated, login, session } = useAuth();
+export default function CreateEventPage({
+  onClose,
+  onCreated,
+  onNavigateEvents,
+  onNavigateAccount,
+  onLogout,
+}: CreateEventPageProps) {
+  const { isAuthenticated, login } = useAuth();
 
   // Modals and UI States
   const [showPolicyModal, setShowPolicyModal] = useState(true);
@@ -247,205 +257,166 @@ export default function CreateEventPage({ onClose, onCreated }: CreateEventPageP
   }
 
   // ── Main Layout ───────────────────────────────────────────────────────────
-  return (
-    <div className="flex h-screen bg-[#0c0f12] text-white overflow-hidden">
-
-      {/* ── SIDEBAR ── */}
-      <aside className="hidden md:flex w-52 bg-[#111417] border-r border-[#1f2937] flex-col shrink-0">
-        {/* Logo row */}
-        <div className="flex items-center justify-between px-4 py-4 border-b border-[#1f2937]">
-          <div className="flex items-center gap-2">
-            {/* Ticketbox-style logo */}
-            <div className="flex h-7 w-7 items-center justify-center rounded bg-[#00b156] text-[10px] font-black text-white leading-none">
-              tb
-            </div>
-            <span className="text-[11px] font-black uppercase tracking-wider text-white">Organizer Center</span>
-          </div>
-        </div>
-
-        {/* Nav links */}
-        <nav className="flex-1 px-3 py-4 space-y-0.5">
-          {[
-            { icon: <LayoutDashboard className="h-4 w-4" />, label: 'Sự kiện của tôi', active: true },
-            { icon: <Layers className="h-4 w-4" />, label: 'Quản lý báo cáo', active: false },
-            { icon: <FileText className="h-4 w-4" />, label: 'Điều khoản Ban tổ chức', active: false },
-          ].map(({ icon, label, active }) => (
-            <button
-              key={label}
-              type="button"
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[11px] font-semibold transition text-left ${
-                active
-                  ? 'bg-[#00b156]/10 text-[#00b156]'
-                  : 'text-[#6b7280] hover:text-white hover:bg-[#1f2937]'
-              }`}
-            >
-              {icon}
-              {label}
-            </button>
-          ))}
-        </nav>
-
-        {/* Account footer */}
-        <div className="px-4 py-3 border-t border-[#1f2937] flex items-center gap-2">
-          <div className="h-7 w-7 rounded-full bg-[#00b156] flex items-center justify-center text-[10px] font-black text-white">
-            {(session?.userName ?? session?.subject ?? 'T').slice(0, 1).toUpperCase()}
-          </div>
-          <span className="text-[10px] text-[#6b7280] truncate">
-            {session?.userName ?? session?.subject ?? 'Tài khoản'}
-          </span>
-        </div>
-      </aside>
-
-      {/* ── MAIN AREA ── */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-
-        {/* ── TOP HEADER BAR (sticky) ── */}
-        <header className="flex items-center border-b border-[#1f2937] bg-[#111417] px-6 h-14 shrink-0 gap-4">
-          {/* Left: event name display */}
-          <div className="flex-1 min-w-0">
-            <span className="text-sm font-bold text-white truncate block">
-              {basic.title.trim() || <span className="text-[#4b5563] font-normal">Sự kiện chưa đặt tên...</span>}
+  const stepTabs = (
+    <nav className="flex items-center justify-center gap-0">
+      {STEPS.map(({ label }, idx) => {
+        const isDone = idx < step;
+        const isActive = idx === step;
+        return (
+          <button
+            key={label}
+            type="button"
+            onClick={() => idx < step && setStep(idx)}
+            disabled={idx > step}
+            className={`relative flex items-center gap-1.5 px-4 h-14 text-[11px] font-bold whitespace-nowrap transition border-b-2 ${
+              isActive
+                ? 'text-[#22c55e] border-[#22c55e]'
+                : isDone
+                  ? 'text-[#9ca3af] border-transparent hover:text-white cursor-pointer'
+                  : 'text-[#4b5563] border-transparent cursor-not-allowed'
+            }`}
+          >
+            <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-black ${
+              isDone ? 'bg-[#22c55e] text-black' : isActive ? 'bg-[#22c55e] text-black' : 'bg-[#1f2937] text-[#6b7280]'
+            }`}>
+              {isDone ? '✓' : idx + 1}
             </span>
+            {label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+
+  const stepActions = (
+    <>
+      <button
+        type="button"
+        onClick={() => { /* save draft — future */ }}
+        className="rounded-lg border border-[#1f2937] bg-transparent px-4 py-2 text-xs font-bold text-white hover:border-[#22c55e] hover:text-[#22c55e] transition"
+      >
+        Lưu
+      </button>
+      {step < STEPS.length - 1 ? (
+        <button
+          type="button"
+          onClick={nextStep}
+          disabled={!canContinue()}
+          className="rounded-lg bg-[#22c55e] hover:brightness-110 px-4 py-2 text-xs font-bold text-black disabled:opacity-50 disabled:pointer-events-none transition"
+        >
+          Tiếp tục
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={handleSubmit}
+          disabled={submitting}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#22c55e] hover:brightness-110 px-4 py-2 text-xs font-bold text-black disabled:opacity-50 disabled:pointer-events-none transition"
+        >
+          {submitting ? (
+            <><Loader2 className="h-3.5 w-3.5 animate-spin" />Đang gửi...</>
+          ) : (
+            <>Gửi duyệt</>
+          )}
+        </button>
+      )}
+    </>
+  );
+
+  const handleSidebarNav = (item: OrganizerNavItem) => {
+    if (item === 'events') {
+      onNavigateEvents?.();
+      return;
+    }
+    // reports / terms — chưa có màn hình, giữ nguyên
+  };
+
+  return (
+    <OrganizerLayout
+      activeItem="events"
+      title={
+        <span className="block truncate text-sm font-bold text-white">
+          {basic.title.trim() || <span className="font-normal text-[#4b5563]">Sự kiện chưa đặt tên...</span>}
+        </span>
+      }
+      headerCenter={stepTabs}
+      headerActions={stepActions}
+      onCreateEvent={() => undefined}
+      onNavigate={handleSidebarNav}
+      onNavigateAccount={onNavigateAccount}
+      onLogout={onLogout}
+    >
+      <div className="bg-[#0c0f12] px-6 py-6">
+        {submitError && (
+          <div className="mb-5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-400">
+            {submitError}
           </div>
+        )}
 
-          {/* Center: step tab bar */}
-          <nav className="hidden md:flex items-center flex-1 justify-center gap-0">
-            {STEPS.map(({ label }, idx) => {
-              const isDone = idx < step;
-              const isActive = idx === step;
-              return (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={() => idx < step && setStep(idx)}
-                  disabled={idx > step}
-                  className={`relative flex items-center gap-1.5 px-4 h-14 text-[11px] font-bold whitespace-nowrap transition border-b-2 ${
-                    isActive
-                      ? 'text-[#00b156] border-[#00b156]'
-                      : isDone
-                        ? 'text-[#9ca3af] border-transparent hover:text-white cursor-pointer'
-                        : 'text-[#4b5563] border-transparent cursor-not-allowed'
-                  }`}
-                >
-                  <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-black ${
-                    isDone ? 'bg-[#00b156] text-white' : isActive ? 'bg-[#00b156] text-white' : 'bg-[#1f2937] text-[#6b7280]'
-                  }`}>
-                    {isDone ? '✓' : idx + 1}
-                  </span>
-                  {label}
-                </button>
-              );
-            })}
-          </nav>
+        {step === 0 && (
+          <StepBasicInfo
+            data={basic}
+            onChange={(patch) => setBasic((s) => ({ ...s, ...patch }))}
+            onUpload={handleUpload}
+            uploadingType={uploadingType}
+          />
+        )}
+        {step === 1 && (
+          <StepSchedule
+            shows={shows}
+            onChange={(newShows) => setShows(newShows)}
+            onUploadTicketImage={handleUploadTicketImage}
+            uploadingTicket={uploadingTicket}
+          />
+        )}
+        {step === 2 && (
+          <StepSettings
+            data={settings}
+            onChange={(patch) => setSettings((s) => ({ ...s, ...patch }))}
+          />
+        )}
+        {step === 3 && (
+          <StepReview
+            data={{ basic, shows, settings, bank }}
+            onChangeBank={(patch) => setBank((s) => ({ ...s, ...patch }))}
+          />
+        )}
 
-          {/* Right: action buttons */}
-          <div className="flex items-center gap-2">
+        {/* Bottom nav: Prev / Continue */}
+        <div className="mt-8 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={step > 0 ? prevStep : onClose}
+            className="text-xs text-[#6b7280] hover:text-white transition flex items-center gap-1"
+          >
+            ← {step > 0 ? 'Quay lại bước trước' : 'Đóng'}
+          </button>
+
+          {step < STEPS.length - 1 ? (
             <button
               type="button"
-              onClick={() => { /* save draft — future */ }}
-              className="rounded-lg border border-[#1f2937] bg-transparent px-4 py-1.5 text-xs font-bold text-white hover:border-[#00b156] hover:text-[#00b156] transition"
+              onClick={nextStep}
+              disabled={!canContinue()}
+              className="rounded-xl bg-[#22c55e] hover:brightness-110 px-6 py-2.5 text-xs font-bold text-black disabled:opacity-50 disabled:pointer-events-none transition"
             >
-              Lưu
+              Tiếp theo →
             </button>
-            {step < STEPS.length - 1 ? (
-              <button
-                type="button"
-                onClick={nextStep}
-                disabled={!canContinue()}
-                className="rounded-lg bg-[#00b156] hover:bg-[#009647] px-4 py-1.5 text-xs font-bold text-white disabled:opacity-50 disabled:pointer-events-none transition"
-              >
-                Tiếp tục
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSubmit}
-                disabled={submitting}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#00b156] hover:bg-[#009647] px-4 py-1.5 text-xs font-bold text-white disabled:opacity-50 disabled:pointer-events-none transition"
-              >
-                {submitting ? (
-                  <><Loader2 className="h-3.5 w-3.5 animate-spin" />Đang gửi...</>
-                ) : (
-                  <>Gửi duyệt</>
-                )}
-              </button>
-            )}
-          </div>
-        </header>
-
-        {/* ── SCROLLABLE CONTENT ── */}
-        <main className="flex-1 overflow-y-auto bg-[#0c0f12] px-6 py-6">
-          {submitError && (
-            <div className="mb-5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-400">
-              {submitError}
-            </div>
-          )}
-
-          {step === 0 && (
-            <StepBasicInfo
-              data={basic}
-              onChange={(patch) => setBasic((s) => ({ ...s, ...patch }))}
-              onUpload={handleUpload}
-              uploadingType={uploadingType}
-            />
-          )}
-          {step === 1 && (
-            <StepSchedule
-              shows={shows}
-              onChange={(newShows) => setShows(newShows)}
-              onUploadTicketImage={handleUploadTicketImage}
-              uploadingTicket={uploadingTicket}
-            />
-          )}
-          {step === 2 && (
-            <StepSettings
-              data={settings}
-              onChange={(patch) => setSettings((s) => ({ ...s, ...patch }))}
-            />
-          )}
-          {step === 3 && (
-            <StepReview
-              data={{ basic, shows, settings, bank }}
-              onChangeBank={(patch) => setBank((s) => ({ ...s, ...patch }))}
-            />
-          )}
-
-          {/* Bottom nav: Prev / Continue */}
-          <div className="mt-8 flex items-center justify-between">
+          ) : (
             <button
               type="button"
-              onClick={step > 0 ? prevStep : onClose}
-              className="text-xs text-[#6b7280] hover:text-white transition flex items-center gap-1"
+              onClick={handleSubmit}
+              disabled={submitting}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#22c55e] hover:brightness-110 px-6 py-2.5 text-xs font-bold text-black disabled:opacity-50 disabled:pointer-events-none transition"
             >
-              ← {step > 0 ? 'Quay lại bước trước' : 'Đóng'}
+              {submitting ? (
+                <><Loader2 className="h-4 w-4 animate-spin" />Đang gửi...</>
+              ) : (
+                <>Gửi duyệt sự kiện</>
+              )}
             </button>
-
-            {step < STEPS.length - 1 ? (
-              <button
-                type="button"
-                onClick={nextStep}
-                disabled={!canContinue()}
-                className="rounded-xl bg-[#00b156] hover:bg-[#009647] px-6 py-2.5 text-xs font-bold text-white disabled:opacity-50 disabled:pointer-events-none transition"
-              >
-                Tiếp theo →
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSubmit}
-                disabled={submitting}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#00b156] hover:bg-[#009647] px-6 py-2.5 text-xs font-bold text-white disabled:opacity-50 disabled:pointer-events-none transition"
-              >
-                {submitting ? (
-                  <><Loader2 className="h-4 w-4 animate-spin" />Đang gửi...</>
-                ) : (
-                  <>Gửi duyệt sự kiện</>
-                )}
-              </button>
-            )}
-          </div>
-        </main>
+          )}
+        </div>
       </div>
-    </div>
+    </OrganizerLayout>
   );
 }
