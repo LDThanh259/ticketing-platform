@@ -12,7 +12,9 @@ import {
   Search,
   Users,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useOrganizerEvents } from './useOrganizerEvents';
+import { useAuth } from '../shared/auth';
 import { LoadingState } from '../components/ui/LoadingState';
 import type { EventStatusLabel, OrganizerEventDisplay } from './useOrganizerEvents';
 import OrganizerLayout from './OrganizerLayout';
@@ -41,6 +43,11 @@ export interface MyEventsPageProps {
   /** Callback khi click "Chỉnh sửa" → mở wizard edit */
   onEditEvent?: (event: OrganizerEventDisplay) => void;
 }
+
+/**
+ * My Events page — reads auth + navigate from react-router directly.
+ * "Chỉnh sửa" navigates to /edit/:id.
+ */
 
 const TABS: { key: EventTab; label: string }[] = [
   { key: 'all', label: 'Tất cả' },
@@ -250,12 +257,25 @@ export default function MyEventsPage({
   onManageEvent,
   onEditEvent,
 }: MyEventsPageProps) {
+  const navigate = useNavigate();
+  const { logout: authLogout } = useAuth();
   const { events, loading, error, reload } = useOrganizerEvents();
   const [filters, setFilters] = useState<MyEventsFilters>({
     tab: 'upcoming',
     keyword: '',
     page: 1,
   });
+
+  // Defaults wired to react-router when the props aren't provided
+  const defaultCreate = () => navigate('/create');
+  const defaultNavigateAccount = () => navigate('/admin');
+  const defaultLogout = () => { void authLogout().then(() => navigate('/')); };
+  const defaultEditEvent = (event: OrganizerEventDisplay) => navigate(`/edit/${event.id}`);
+
+  const handleCreateEvent = onCreateEvent ?? defaultCreate;
+  const handleNavigateAccount = onNavigateAccount ?? defaultNavigateAccount;
+  const handleLogout = onLogout ?? defaultLogout;
+  const handleEditEvent = onEditEvent ?? defaultEditEvent;
 
   // Lọc
   const filtered = useMemo(() => {
@@ -298,10 +318,10 @@ export default function MyEventsPage({
           )}
         </div>
       }
-      onCreateEvent={onCreateEvent}
+      onCreateEvent={handleCreateEvent}
       onNavigate={handleSidebarNav}
-      onNavigateAccount={onNavigateAccount}
-      onLogout={onLogout}
+      onNavigateAccount={handleNavigateAccount}
+      onLogout={handleLogout}
     >
       <div className="mx-auto max-w-4xl px-5 py-6 sm:px-7">
         {/* Search + Tabs */}
@@ -381,7 +401,7 @@ export default function MyEventsPage({
               </p>
               <button
                 type="button"
-                onClick={onCreateEvent}
+                onClick={handleCreateEvent}
                 className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110"
               >
                 <Plus className="h-4 w-4" strokeWidth={3} />
@@ -394,7 +414,7 @@ export default function MyEventsPage({
                 key={event.id}
                 event={event}
                 onManageEvent={onManageEvent}
-                onEditEvent={onEditEvent}
+                onEditEvent={handleEditEvent}
               />
             ))
           )}

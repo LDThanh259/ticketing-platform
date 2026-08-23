@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../shared/auth';
 import { SidebarProvider, useSidebar } from '../../components/contexts/SidebarContext';
 import { Sidebar } from '../../components/sidebar/Sidebar';
@@ -33,13 +34,21 @@ export function AdminLayout() {
 function AdminShell() {
   const { session, logout, rateLimited, hasPermission } = useAuth();
   const { toggleSidebar, setToggleSidebar } = useSidebar();
-  const [activePath, setActivePath] = useState('dashboard');
   const tbxTheme = useTbxTheme();
+  const location = useLocation();
+  const navigate = useNavigate();
 
   const visibleRoutes = useMemo(
     () => adminRoutes.filter((route) => !route.permissionKey || hasPermission(route.permissionKey)),
     [hasPermission]
   );
+
+  // activePath is derived from the URL (/admin/users → 'users') so the
+  // admin sub-pages survive reloads and are deep-linkable.
+  const activePath = useMemo(() => {
+    const segments = location.pathname.replace(/^\/admin\/?/, '').split('/').filter(Boolean);
+    return segments[0] ?? 'dashboard';
+  }, [location.pathname]);
 
   const activeRoute = visibleRoutes.find((route) => route.path === activePath) ?? visibleRoutes[0];
   const ActivePage = activeRoute?.component;
@@ -50,7 +59,7 @@ function AdminShell() {
         routes={visibleRoutes}
         activePath={activeRoute?.path}
         onNavigate={(route) => {
-          setActivePath(route.path);
+          navigate(`/admin/${route.path}`);
           setToggleSidebar(false);
         }}
         open={toggleSidebar}
@@ -81,7 +90,7 @@ function AdminShell() {
                 <button
                   className="btn btn-secondary"
                   style={{ marginLeft: '1rem', padding: '0.4rem 0.8rem' }}
-                  onClick={logout}
+                  onClick={() => { void logout().then(() => navigate('/')); }}
                 >
                   Logout
                 </button>

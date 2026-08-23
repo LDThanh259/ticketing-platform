@@ -8,14 +8,12 @@ import {
   Ticket,
   User,
 } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { catalogApi, type CatalogEventDto, type VenueDto } from '../shared/catalogApi';
 import { formatCurrency, mediaUrl } from '../catalog/catalogUtils';
 import { LoadingState } from '../components/ui/LoadingState';
 
-interface EventDetailPageProps {
-  eventId: string;
-  onBack: () => void;
-}
+/**
 
 /** "20:00 - 22:00, 28 Tháng 08, 2026" (Ticketbox detail style) */
 function formatShowTime(startIso: string, endIso: string): string {
@@ -35,8 +33,12 @@ function formatShowTime(startIso: string, endIso: string): string {
  *  - TicketSelectorList: khung chọn hạng vé theo suất diễn
  *  - Thông tin tổ chức + mô tả mở rộng/thu gọn
  * Dữ liệu lấy từ API thật (GET /api/catalog/events/{id} + GET /api/catalog/venues/{id}).
+ * Route: /event/:id — eventId comes from the URL so reload keeps the page.
  */
-export default function EventDetailPage({ eventId, onBack }: EventDetailPageProps) {
+export default function EventDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const eventId = id ?? '';
+  const navigate = useNavigate();
   const [event, setEvent] = useState<CatalogEventDto | null>(null);
   const [venue, setVenue] = useState<VenueDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -120,7 +122,7 @@ export default function EventDetailPage({ eventId, onBack }: EventDetailPageProp
         <p className="mt-2 text-sm text-muted">{error ?? 'Không tìm thấy sự kiện.'}</p>
         <button
           type="button"
-          onClick={onBack}
+          onClick={() => navigate('/catalog')}
           className="mt-6 rounded-full bg-accent px-6 py-2.5 text-sm font-bold text-black transition hover:bg-accent-600"
         >
           Quay lại danh sách
@@ -136,7 +138,7 @@ export default function EventDetailPage({ eventId, onBack }: EventDetailPageProp
         <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3">
           <button
             type="button"
-            onClick={onBack}
+            onClick={() => navigate(-1)}
             className="flex items-center gap-1 text-sm font-semibold text-muted transition hover:text-accent"
           >
             ← Quay lại
