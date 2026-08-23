@@ -3,6 +3,7 @@ import {
   CheckCircle,
   Loader2,
 } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../shared/auth';
 import { catalogApi, uploadMediaFile } from '../shared/catalogApi';
 import OrganizerLayout from '../organizer/OrganizerLayout';
@@ -31,28 +32,24 @@ function toDatetimeLocal(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-interface CreateEventPageProps {
-  onClose: () => void;
-  onCreated: (eventId: string) => void;
-  /** Sidebar: click "Sự kiện của tôi" → về danh sách sự kiện */
-  onNavigateEvents?: () => void;
-  /** Header avatar dropdown: tài khoản */
-  onNavigateAccount?: () => void;
-  onLogout?: () => void;
-  /** Event id khi đang edit — fetch + pre-fill toàn bộ form */
-  editingEventId?: string | null;
-}
-
-export default function CreateEventPage({
-  onClose,
-  onCreated,
-  onNavigateEvents,
-  onNavigateAccount,
-  onLogout,
-  editingEventId,
-}: CreateEventPageProps) {
-  const { isAuthenticated, login } = useAuth();
+/**
+ * CreateEventPage — supports both /create and /edit/:id routes.
+ * Uses react-router: navigate, useParams for editingEventId.
+ */
+export default function CreateEventPage() {
+  const { id } = useParams<{ id: string }>();
+  const editingEventId = id ?? undefined;
+  const navigate = useNavigate();
+  const { isAuthenticated, login, logout: authLogout } = useAuth();
   const toast = useToast();
+
+  // ── Navigation callbacks (stable refs) ──
+  const onClose = useCallback(() => navigate('/my-events'), [navigate]);
+  // When submit succeeds we show the success screen (createdId state) and let
+  // the user choose where to go next — so no navigate here.
+  const onCreated = useCallback((_eventId: string) => undefined, []);
+  const onNavigateAccount = () => navigate('/admin');
+  const onLogout = () => { void authLogout().then(() => navigate('/')); };
 
   // Modals and UI States
   const [showPolicyModal, setShowPolicyModal] = useState(true);
@@ -343,7 +340,7 @@ export default function CreateEventPage({
         setSavingDraft(false);
       }
     },
-    [isAuthenticated, login, basic, shows, settings, bank, onCreated, editingEventId]
+    [isAuthenticated, login, basic, shows, settings, bank, editingEventId]
   );
 
   const handleSubmit = useCallback(() => saveEvent(true), [saveEvent]);
@@ -406,11 +403,11 @@ export default function CreateEventPage({
             Sự kiện của bạn đã được gửi đi duyệt. Lịch diễn và các loại vé sẽ sẵn sàng khi sự kiện được xuất bản.
           </p>
           <div className="mt-8 flex gap-3">
-            <button type="button" onClick={onClose}
+            <button type="button" onClick={() => navigate('/')}
               className="rounded-xl border border-[#1f2937] px-5 py-2.5 text-xs font-bold text-white hover:border-[#00b156] hover:text-[#00b156] transition">
               Quay về trang chủ
             </button>
-            <button type="button" onClick={() => window.location.reload()}
+            <button type="button" onClick={() => navigate('/my-events')}
               className="rounded-xl bg-[#00b156] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#009647] transition">
               Xem sự kiện của tôi
             </button>
@@ -494,7 +491,7 @@ export default function CreateEventPage({
 
   const handleSidebarNav = (item: OrganizerNavItem) => {
     if (item === 'events') {
-      onNavigateEvents?.();
+      navigate('/my-events');
       return;
     }
     // reports / terms — chưa có màn hình, giữ nguyên

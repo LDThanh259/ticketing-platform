@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CalendarRange, MapPin, SearchX, SlidersHorizontal } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { catalogApi, type CatalogEventDto } from '../shared/catalogApi';
 import CatalogEventCard from './CatalogEventCard';
 import CatalogHero from './CatalogHero';
@@ -10,27 +11,21 @@ import {
   type CatalogDisplayEvent,
 } from './catalogUtils';
 
-interface CatalogPageProps {
-  /** live search query from the header (optional) */
-  searchQuery?: string;
-  /** user clicked an event card/hero */
-  onSelectEvent?: (eventId: string) => void;
-}
-
 /**
  * Catalog page — Ticketbox-style event explorer.
- * Loads public events from the backend Catalog API
- * (GET /api/catalog/events) and renders:
- *   hero banner → category chips → sort/filter row → responsive event grid.
+ * Reads the search query from ?q= URL param so it survives reload.
+ * Navigates to /event/:id on card click.
  */
-export default function CatalogPage({ searchQuery = '', onSelectEvent }: CatalogPageProps) {
+export default function CatalogPage() {
   const [events, setEvents] = useState<CatalogDisplayEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [category, setCategory] = useState('Tất cả');
   const [sort, setSort] = useState<'date' | 'price-asc' | 'price-desc'>('date');
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
 
-  const q = searchQuery.trim().toLowerCase();
+  const q = (searchParams.get('q') ?? '').trim().toLowerCase();
 
   // Load from the real API
   useEffect(() => {
@@ -98,6 +93,10 @@ export default function CatalogPage({ searchQuery = '', onSelectEvent }: Catalog
 
   const gridEvents = featured.length > 0 ? filtered.filter((e) => e.id !== featured[0].id) : filtered;
 
+  const handleSelectEvent = (eventId: string) => {
+    navigate(`/event/${eventId}`);
+  };
+
   return (
     <div className="min-h-full bg-base">
       {/* Header strip: title + breadcrumb-ish */}
@@ -117,7 +116,7 @@ export default function CatalogPage({ searchQuery = '', onSelectEvent }: Catalog
       </div>
 
       {/* Hero banner */}
-      {!loading && !error && <CatalogHero featured={featured} onSelect={(ev) => onSelectEvent?.(ev.id)} />}
+      {!loading && !error && <CatalogHero featured={featured} onSelect={(ev) => handleSelectEvent(ev.id)} />}
 
       {/* Toolbar */}
       <div className="mx-auto w-full max-w-page px-4 pt-6">
@@ -191,7 +190,7 @@ export default function CatalogPage({ searchQuery = '', onSelectEvent }: Catalog
               <CatalogEventCard
                 key={event.id}
                 event={event}
-                onSelect={() => onSelectEvent?.(event.id)}
+                onSelect={() => handleSelectEvent(event.id)}
               />
             ))}
           </div>

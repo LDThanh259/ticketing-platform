@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   CalendarCheck,
   ChevronDown,
@@ -14,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { navItems } from '../../data/mockData'
+import { useAuth } from '../../shared/auth'
 
 export interface HeaderNavItem {
   label: string
@@ -38,69 +40,80 @@ interface HeaderProps {
 
 /**
  * Sticky dark-green header: logo, category nav, search + actions, mobile drawer.
- * Integrates with the hosting app through optional navigation/search callbacks.
+ * Uses react-router's useNavigate/useLocation directly so every navigation is
+ * reflected in the URL (deep-linkable, back/forward works, reload keeps page).
  */
 export default function Header({
   navItems: appNavItems = [],
-  activeRoute,
-  onNavigate,
+  activeRoute: _activeRoute,
+  onNavigate: _onNavigate,
   searchValue,
-  onSearchChange,
-  onSearch,
-  onCreateEvent,
-  onLogin,
-  onLogout,
-  isAuthenticated = false,
-  currentUserName,
+  onSearchChange: _onSearchChange,
+  onSearch: _onSearch,
+  onCreateEvent: _onCreateEvent,
+  onLogin: _onLogin,
+  onLogout: _onLogout,
+  isAuthenticated: _isAuthenticated,
+  currentUserName: _currentUserName,
 }: HeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [localSearch, setLocalSearch] = useState('')
+  const navigate = useNavigate()
+  const location = useLocation()
+  const { isAuthenticated, logout, session } = useAuth()
+
+  const currentRoute = location.pathname
   const isControlled = searchValue !== undefined
   const query = isControlled ? (searchValue ?? '') : localSearch
-  const accountLabel = currentUserName?.trim() || 'Tài khoản'
+  const accountLabel = session?.userName?.trim() || session?.subject || 'Tài khoản'
 
   const setQuery = (value: string) => {
     if (!isControlled) setLocalSearch(value)
-    onSearchChange?.(value)
   }
 
   const submitSearch = (e: FormEvent) => {
     e.preventDefault()
-    onSearch?.(query)
+    const q = query.trim()
+    // Search lives on the home page; pass the keyword via ?q=
+    navigate(q ? `/?q=${encodeURIComponent(q)}` : '/')
   }
 
   const goToAccount = () => {
     setAccountOpen(false)
-    onNavigate?.('admin')
+    navigate('/admin')
   }
 
-  const logout = () => {
+  const handleLogout = () => {
     setAccountOpen(false)
-    onLogout?.()
+    void logout().then(() => navigate('/'))
   }
 
   const appNav = (
     <ul className="flex items-center gap-0.5">
-      {appNavItems.map((item) => (
-        <li key={item.route}>
-          <a
-            href="#"
-            onClick={(e) => {
-              e.preventDefault()
-              onNavigate?.(item.route)
-            }}
-            className={`flex items-center gap-1 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
-              activeRoute === item.route
-                ? 'bg-brand font-bold text-black'
-                : 'text-white/85 hover:bg-white/10 hover:text-white'
-            }`}
-          >
-            {item.icon && <span aria-hidden>{item.icon}</span>}
-            {item.label}
-          </a>
-        </li>
-      ))}
+      {appNavItems.map((item) => {
+        const active = currentRoute === item.route || (item.route !== '/' && currentRoute.startsWith(item.route))
+        return (
+          <li key={item.route}>
+            <a
+              href={item.route}
+              onClick={(e) => {
+                e.preventDefault()
+                navigate(item.route)
+                setMenuOpen(false)
+              }}
+              className={`flex items-center gap-1 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
+                active
+                  ? 'bg-brand font-bold text-black'
+                  : 'text-white/85 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              {item.icon && <span aria-hidden>{item.icon}</span>}
+              {item.label}
+            </a>
+          </li>
+        )
+      })}
     </ul>
   )
 
@@ -111,10 +124,11 @@ export default function Header({
         <div className="flex h-16 items-center justify-between gap-3">
           {/* logo */}
           <a
-            href="#"
+            href="/"
             onClick={(e) => {
               e.preventDefault()
-              onNavigate?.('home')
+              navigate('/')
+              setMenuOpen(false)
             }}
             className="flex shrink-0 items-center gap-2"
           >
@@ -151,10 +165,10 @@ export default function Header({
             </button>
 
             <a
-              href="#"
+              href="/create"
               onClick={(e) => {
                 e.preventDefault()
-                onCreateEvent?.()
+                navigate('/create')
               }}
               className="hidden items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-sm font-bold text-black transition hover:brightness-110 md:inline-flex"
             >
@@ -163,11 +177,11 @@ export default function Header({
             </a>
 
             <a
-              href="#"
+              href="/"
               title="Vé của tôi"
               onClick={(e) => {
                 e.preventDefault()
-                onNavigate?.('home')
+                navigate('/')
               }}
               className="hidden h-9 w-9 place-items-center rounded-full text-white/85 transition hover:bg-white/10 sm:grid"
             >
@@ -180,7 +194,7 @@ export default function Header({
                   goToAccount()
                   return
                 }
-                onLogin?.()
+                navigate('/auth')
               }}
               className="hidden h-9 items-center gap-1 rounded-full px-3 text-sm font-semibold text-white/90 transition hover:bg-white/10 sm:flex"
             >
@@ -202,7 +216,7 @@ export default function Header({
                 aria-expanded={accountOpen}
                 onClick={() => {
                   if (!isAuthenticated) {
-                    onLogin?.()
+                    navigate('/auth')
                     return
                   }
                   setAccountOpen((value) => !value)
@@ -219,7 +233,7 @@ export default function Header({
                     className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition hover:bg-slate-50"
                     onClick={() => {
                       setAccountOpen(false)
-                      onNavigate?.('home')
+                      navigate('/')
                     }}
                   >
                     <Ticket className="h-5 w-5 text-slate-600" />
@@ -238,7 +252,7 @@ export default function Header({
                     className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition hover:bg-slate-50"
                     onClick={() => {
                       setAccountOpen(false)
-                      onNavigate?.('my-events')
+                      navigate('/my-events')
                     }}
                   >
                     <CalendarCheck className="h-5 w-5 text-slate-600" />
@@ -255,7 +269,7 @@ export default function Header({
                   <button
                     type="button"
                     className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition hover:bg-slate-50"
-                    onClick={logout}
+                    onClick={handleLogout}
                   >
                     <LogOut className="h-5 w-5 text-slate-600" />
                     Đăng xuất
@@ -313,7 +327,7 @@ export default function Header({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Bạn tìm gì hôm nay?"
-                className="w-full rounded-full border border-white/15 bg-white/10 py-2.5 pl-11 pr-4 text-sm text-white placeholder-white/50 outline-none focus:border-brand"
+                className="w-full rounded-full border border-white/15 bg-white/10 py-2.5 pl-4 pr-4 text-sm text-white placeholder-white/50 outline-none focus:border-brand"
               />
             </form>
             <ul className="grid grid-cols-2 gap-1">
@@ -334,10 +348,10 @@ export default function Header({
             </ul>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <a
-                href="#"
+                href="/create"
                 onClick={(e) => {
                   e.preventDefault()
-                  onCreateEvent?.()
+                  navigate('/create')
                   setMenuOpen(false)
                 }}
                 className="inline-flex items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-sm font-bold text-black"
@@ -350,7 +364,7 @@ export default function Header({
                   if (isAuthenticated) {
                     goToAccount()
                   } else {
-                    onLogin?.()
+                    navigate('/auth')
                   }
                   setMenuOpen(false)
                 }}
@@ -362,7 +376,7 @@ export default function Header({
               {isAuthenticated && (
                 <button
                   onClick={() => {
-                    logout()
+                    handleLogout()
                     setMenuOpen(false)
                   }}
                   className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-4 py-2 text-sm font-semibold text-white"

@@ -1,4 +1,5 @@
 import { Lightbulb, Map, Music, SearchX, Theater, Trophy } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
 import type { Event } from '../types'
 import HeroBanner from '../components/home/HeroBanner'
 import FeaturedStars from '../components/home/FeaturedStars'
@@ -22,20 +23,14 @@ import {
   workshopEvents,
 } from '../data/mockData'
 
-interface HomePageProps {
-  /** live search query from the header; filters the event grids */
-  searchQuery?: string
-  /** kept for compatibility with the app shell (create-event handled in Header) */
-  onCreateEvent?: () => void
-}
-
 /**
  * Homepage — renders all Ticketbox-style sections in order.
- * Supports live search filtering across the event grids.
+ * Reads the search query from the URL search param ?q= so it is preserved
+ * across reloads and supports deep-linking.
  */
-export function HomePage(props: HomePageProps) {
-  const searchQuery = props.searchQuery ?? ''
-  const q = searchQuery.trim().toLowerCase()
+export function HomePage() {
+  const [searchParams] = useSearchParams()
+  const q = (searchParams.get('q') ?? '').trim().toLowerCase()
 
   const match = (event: Event) =>
     !q || `${event.title} ${event.location ?? ''}`.toLowerCase().includes(q)
@@ -68,7 +63,7 @@ export function HomePage(props: HomePageProps) {
             <p className="text-sm text-muted">
               Tìm thấy{' '}
               <span className="font-bold text-brand">{totalResults}</span> sự
-              kiện cho “{searchQuery.trim()}”
+              kiện cho &ldquo;{searchParams.get('q')}&rdquo;
             </p>
           ) : (
             <div className="flex flex-col items-center gap-3 rounded-2xl bg-base-card px-6 py-14 text-center">
