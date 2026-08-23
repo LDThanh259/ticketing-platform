@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Catalog.Application.Abstractions;
-using Ticketing.Catalog.Application.IntegrationEvents;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;

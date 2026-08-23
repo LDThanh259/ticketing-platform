@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Ticketing.Core\Ticketing.Core.csproj" />
     <ProjectReference Include="..\..\Ticketing.Infrastructure\Ticketing.Infrastructure.csproj" />
+    <ProjectReference Include="..\Ticketing.MapDefinition\Ticketing.MapDefinition.csproj" />
   </ItemGroup>
 
   <ItemGroup>

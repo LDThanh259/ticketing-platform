@@ -1,9 +1,9 @@
-using Ticketing.Catalog.Domain.Enums;
-
-namespace Ticketing.Catalog.Application.IntegrationEvents;
+namespace Ticketing.Core.Contracts.IntegrationEvents;
 
 /// <summary>
-/// Event type constants cho outbox_messages.event_type.
+/// Event type constants cho outbox_messages.event_type (Catalog module).
+/// Đặt ở Core để cả Catalog (publisher) và Inventory (consumer) reference được
+/// mà không phải reference chéo module (phase0 decision: event contracts trong Core).
 /// </summary>
 public static class CatalogEventTypes
 {

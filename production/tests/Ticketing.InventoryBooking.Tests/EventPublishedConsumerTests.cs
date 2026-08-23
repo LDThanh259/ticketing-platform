@@ -1,0 +1,269 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Core.Contracts.IntegrationEvents;
+using Ticketing.Infrastructure.Inbox;
+using Ticketing.Infrastructure.Outbox;
+using Ticketing.Inventory.Application;
+using Ticketing.Inventory.Infrastructure.Persistence;
+using Ticketing.MapDefinition.Infrastructure.Services;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Ticketing.InventoryBooking.Tests;
+
+/// <summary>
+/// Phase 4 — EventPublishedConsumer integration tests (Postgres thật).
+/// Tiêu chí hoàn thành: giả lập EventPublishedIntegrationEvent → xác nhận đúng số lượng
+/// InventoryUnit/InventoryBucket khớp layout; gửi lại cùng message lần 2 → không sinh trùng
+/// nhờ IInboxRepository dedup.
+/// </summary>
+[Collection("MapDefinitionDb")]
+public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutputHelper output)
+    : IAsyncLifetime
+{
+    public Task InitializeAsync() => db.ResetAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private static OutboxMessage CreateMessage(Guid messageId, object payload) => new(
+        Id: messageId,
+        AggregateType: "event",
+        AggregateId: MapDefinitionTestFixture.EventId,
+        EventType: CatalogEventTypes.EventPublished,
+        PayloadJson: JsonSerializer.Serialize(payload),
+        OccurredAt: DateTimeOffset.UtcNow,
+        PublishedAt: null,
+        Attempts: 0,
+        NextAttemptAt: DateTimeOffset.UtcNow,
+        LastError: null);
+
+    private EventPublishedConsumer CreateConsumer(InMemoryInboxRepository inbox) =>
+        new(
+            new MapDefinitionReader(db.CreateMapDb()),
+            new InventoryProvisioningService(db.CreateInventoryDb()),
+            inbox,
+            output.BuildLoggerFor<EventPublishedConsumer>());
+
+    private static EventPublishedIntegrationEvent CreateEvent() => new(
+        EventId: Guid.Parse(MapDefinitionTestFixture.EventId),
+        OrganizerId: Guid.NewGuid(),
+        Title: "Test Concert",
+        StartAt: DateTime.UtcNow.AddDays(7),
+        EndAt: DateTime.UtcNow.AddDays(7).AddHours(3),
+        Status: "Published",
+        TicketTypes:
+        [
+            new TicketTypePayload(
+                TicketTypeId: Guid.Parse(MapDefinitionTestFixture.TtSeatId),
+                ShowId: Guid.Parse(MapDefinitionTestFixture.ShowId),
+                Name: "VIP Seated",
+                Price: 500_000,
+                Capacity: 6,
+                MinPerOrder: 1,
+                MaxPerOrder: 4,
+                SeatMapSectionId: Guid.Parse(MapDefinitionTestFixture.SeatedSectionId),
+                SaleStartAt: DateTime.UtcNow.AddDays(-1),
+                SaleEndAt: DateTime.UtcNow.AddDays(30)),
+            new TicketTypePayload(
+                TicketTypeId: Guid.Parse(MapDefinitionTestFixture.TtGaId),
+                ShowId: Guid.Parse(MapDefinitionTestFixture.ShowId),
+                Name: "GA Fanpit",
+                Price: 200_000,
+                Capacity: 150,
+                MinPerOrder: 2,
+                MaxPerOrder: 5,
+                SeatMapSectionId: Guid.Parse(MapDefinitionTestFixture.GaSectionId),
+                SaleStartAt: DateTime.UtcNow.AddDays(-1),
+                SaleEndAt: DateTime.UtcNow.AddDays(30))
+        ],
+        OccurredAt: DateTimeOffset.UtcNow);
+
+    [Fact]
+    public async Task Handle_EventPublished_ProvisionsSeatsAndGaBucket()
+    {
+        var inbox = new InMemoryInboxRepository();
+        var consumer = CreateConsumer(inbox);
+        var messageId = Guid.NewGuid();
+
+        await consumer.HandleAsync(CreateMessage(messageId, CreateEvent()), CancellationToken.None);
+
+        // Seated: 2 rows × 3 seats = 6 InventoryUnits
+        var unitCount = await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId));
+        Assert.Equal(6, unitCount);
+
+        // GA: 1 bucket capacity=150
+        var bucket = await db.GetBucketAsync(
+            Guid.Parse(MapDefinitionTestFixture.ShowId),
+            Guid.Parse(MapDefinitionTestFixture.TtGaId));
+        Assert.NotNull(bucket);
+        Assert.Equal(150, bucket!.SellableCapacity);
+
+        // Verify unit details (RowLabel/SeatNumber denormalized from MapDefinition)
+        await using var inv = db.CreateInventoryDb();
+        var seats = await inv.InventoryUnits
+            .Where(u => u.ShowId == Guid.Parse(MapDefinitionTestFixture.ShowId))
+            .OrderBy(u => u.RowLabel).ThenBy(u => u.SeatNumber)
+            .Select(u => new { u.RowLabel, u.SeatNumber, u.Status })
+            .ToListAsync();
+        Assert.Equal(6, seats.Count);
+        Assert.Equal("A", seats[0].RowLabel);
+        Assert.Equal("1", seats[0].SeatNumber);
+        Assert.All(seats, s => Assert.Equal(Ticketing.Inventory.Domain.Enums.InventoryUnitStatus.Available, s.Status));
+
+        // Inbox marked processed
+        Assert.True(await inbox.IsProcessedAsync(
+            EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Handle_ReplaySameMessage_NoDuplicateProvisioning()
+    {
+        var inbox = new InMemoryInboxRepository();
+        var consumer = CreateConsumer(inbox);
+        var messageId = Guid.NewGuid();
+        var message = CreateMessage(messageId, CreateEvent());
+
+        // Lần 1 — provision đầy đủ
+        await consumer.HandleAsync(message, CancellationToken.None);
+        var countAfterFirst = await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId));
+        Assert.Equal(6, countAfterFirst);
+
+        // Lần 2 — cùng messageId → dedup, không sinh thêm
+        await consumer.HandleAsync(message, CancellationToken.None);
+        var countAfterReplay = await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId));
+        Assert.Equal(6, countAfterReplay);
+
+        // Bucket cũng không nhân đôi
+        var buckets = await db.GetBucketAsync(
+            Guid.Parse(MapDefinitionTestFixture.ShowId),
+            Guid.Parse(MapDefinitionTestFixture.TtGaId));
+        Assert.NotNull(buckets);
+        Assert.Equal(150, buckets!.SellableCapacity);
+    }
+
+    [Fact]
+    public async Task Handle_SectionNotFound_SkipsTicketTypeWithoutFailing()
+    {
+        var inbox = new InMemoryInboxRepository();
+        var consumer = CreateConsumer(inbox);
+
+        var evt = CreateEvent() with
+        {
+            TicketTypes =
+            [
+                new TicketTypePayload(
+                    TicketTypeId: Guid.NewGuid(),
+                    ShowId: Guid.Parse(MapDefinitionTestFixture.ShowId),
+                    Name: "Ghost Section",
+                    Price: 100_000,
+                    Capacity: 10,
+                    MinPerOrder: 1,
+                    MaxPerOrder: 5,
+                    SeatMapSectionId: Guid.NewGuid(), // không tồn tại trong MapDefinition
+                    SaleStartAt: DateTime.UtcNow.AddDays(-1),
+                    SaleEndAt: DateTime.UtcNow.AddDays(30))
+            ]
+        };
+
+        await consumer.HandleAsync(
+            CreateMessage(Guid.NewGuid(), evt), CancellationToken.None);
+
+        // Không sinh inventory cho section không tồn tại, nhưng vẫn đánh dấu processed
+        var count = await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId));
+        Assert.Equal(0, count);
+    }
+
+    [Fact]
+    public async Task Handle_TicketTypeWithoutSection_SkipsProvisioning()
+    {
+        var inbox = new InMemoryInboxRepository();
+        var consumer = CreateConsumer(inbox);
+
+        var evt = CreateEvent() with
+        {
+            TicketTypes =
+            [
+                new TicketTypePayload(
+                    TicketTypeId: Guid.NewGuid(),
+                    ShowId: Guid.Parse(MapDefinitionTestFixture.ShowId),
+                    Name: "Online Only",
+                    Price: 50_000,
+                    Capacity: 100,
+                    MinPerOrder: 1,
+                    MaxPerOrder: 10,
+                    SeatMapSectionId: null, // online, không cần ghế
+                    SaleStartAt: DateTime.UtcNow.AddDays(-1),
+                    SaleEndAt: DateTime.UtcNow.AddDays(30))
+            ]
+        };
+
+        await consumer.HandleAsync(
+            CreateMessage(Guid.NewGuid(), evt), CancellationToken.None);
+
+        var count = await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId));
+        Assert.Equal(0, count);
+    }
+
+    [Fact]
+    public async Task Handle_ConcurrentSameMessage_NoDuplicateProvisioning()
+    {
+        var inbox = new InMemoryInboxRepository();
+        var consumer = CreateConsumer(inbox);
+        var messageId = Guid.NewGuid();
+        var message = CreateMessage(messageId, CreateEvent());
+        var results = new System.Collections.Concurrent.ConcurrentBag<(bool? hasError, string? error)>();
+
+        // N contenders cùng dispatch 1 message y hệt tại cùng thời điểm
+        var tasks = Enumerable.Range(0, 10).Select(_ => Task.Run(async () =>
+        {
+            try
+            {
+                // Mỗi contender dùng consumer riêng (cùng inbox — InMemoryInboxRepository
+                // dùng ConcurrentDictionary, thread-safe) để mô phỏng N dispatcher cùng lúc
+                await CreateConsumer(inbox).HandleAsync(message, CancellationToken.None);
+                results.Add((false, null));
+            }
+            catch (Exception ex)
+            {
+                results.Add((true, ex.Message));
+            }
+        }));
+
+        await Task.WhenAll(tasks);
+
+        // Chỉ 1 lần provisioning thành công (6 units); các contender còn lại no-op
+        var count = await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId));
+        Assert.Equal(6, count);
+
+        // Không contender nào throw (InMemoryInboxRepository.IsProcessedAsync thread-safe,
+        // unique index defense-in-depth cho provisioning)
+        var errors = results.Where(r => r.hasError == true).ToList();
+        Assert.Empty(errors);
+    }
+}
+
+/// <summary>Logger stub cho consumer (ITestOutputHelper → ILogger).</summary>
+public static class TestLoggerExtensions
+{
+    public static Microsoft.Extensions.Logging.ILogger<T> BuildLoggerFor<T>(this ITestOutputHelper output) =>
+        new TestLogger<T>(output);
+
+    private sealed class TestLogger<T>(ITestOutputHelper output)
+        : Microsoft.Extensions.Logging.ILogger<T>, IDisposable
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => this;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel,
+            Microsoft.Extensions.Logging.EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            output.WriteLine($"[{logLevel}] {formatter(state, exception)}");
+        }
+        public void Dispose() { }
+    }
+}
+
+[CollectionDefinition("MapDefinitionDb")]
+public class MapDefinitionDbCollection : ICollectionFixture<MapDefinitionTestFixture> { }

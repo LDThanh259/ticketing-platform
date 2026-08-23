@@ -3,6 +3,7 @@ global using Microsoft.Extensions.Configuration;
 global using Microsoft.Extensions.DependencyInjection;
 global using Microsoft.Extensions.Logging;
 global using Ticketing.Core.Abstractions;
+global using Ticketing.Core.Contracts.IntegrationEvents;
 global using Ticketing.Core.Exceptions;
 global using Ticketing.Core.Models.Paging;
 global using Ticketing.Core.Models.Responses;
