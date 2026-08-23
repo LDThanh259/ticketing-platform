@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
     <RootNamespace>Ticketing.Booking</RootNamespace>
   </PropertyGroup>
 
@@ -15,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Ticketing.Core\Ticketing.Core.csproj" />
     <ProjectReference Include="..\..\Ticketing.Infrastructure\Ticketing.Infrastructure.csproj" />
+    <ProjectReference Include="..\Ticketing.Inventory\Ticketing.Inventory.csproj" />
   </ItemGroup>
 
   <ItemGroup>

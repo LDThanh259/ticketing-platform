@@ -4,8 +4,10 @@ using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Queries;
 using Ticketing.Catalog.Infrastructure.Persistence;
+using Ticketing.Catalog.Infrastructure.Services;
 using Ticketing.Catalog.Infrastructure.Workers;
 using Ticketing.Catalog.Options;
+using Ticketing.Core.Contracts;
 using Ticketing.Media.Application.Abstractions;
 using Ticketing.MapDefinition.Application.Abstractions;
 
@@ -66,6 +68,9 @@ public static class CatalogModuleExtensions
         services.AddScoped<PublicEventQueries>();
         services.AddScoped<OrganizerEventQueries>();
         services.AddScoped<VenueQueries>();
+
+        // Cross-module contracts (Booking → Catalog)
+        services.AddScoped<ICatalogTicketTypeReader, CatalogTicketTypeReader>();
 
         // Background worker: Show/TicketType status transitions
         services.AddHostedService<ShowStatusWorker>();
