@@ -1,0 +1,113 @@
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Booking.Domain;
+
+namespace Ticketing.Booking.Infrastructure.Persistence;
+
+public sealed class BookingDbContext : DbContext
+{
+    public BookingDbContext(DbContextOptions<BookingDbContext> options) : base(options) { }
+
+    public DbSet<Hold> Holds => Set<Hold>();
+    public DbSet<HoldItem> HoldItems => Set<HoldItem>();
+    public DbSet<Order> Orders => Set<Order>();
+    public DbSet<OrderItem> OrderItems => Set<OrderItem>();
+    public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<Hold>(e =>
+        {
+            e.ToTable("holds");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.ShowId).IsRequired();
+            e.Property(x => x.ActorId).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.ExpiresAt).IsRequired();
+            e.Property(x => x.IdempotencyKey).HasMaxLength(255);
+            e.Property(x => x.CreatedAt).IsRequired();
+            e.HasIndex(x => x.ExpiresAt)
+                .HasFilter("\"Status\" = 'Active'");
+        });
+
+        modelBuilder.Entity<HoldItem>(e =>
+        {
+            e.ToTable("hold_items", t =>
+                t.HasCheckConstraint("chk_hold_item_target",
+                    "(\"InventoryUnitId\" IS NOT NULL AND \"BucketId\" IS NULL) OR " +
+                    "(\"InventoryUnitId\" IS NULL AND \"BucketId\" IS NOT NULL)"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.HoldId).IsRequired();
+            e.Property(x => x.InventoryUnitId);
+            e.Property(x => x.BucketId);
+            e.Property(x => x.Quantity).IsRequired();
+
+            e.HasOne(x => x.Hold)
+                .WithMany(h => h.Items)
+                .HasForeignKey(x => x.HoldId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasIndex(x => new { x.HoldId, x.BucketId })
+                .IsUnique()
+                .HasFilter("\"BucketId\" IS NOT NULL");
+        });
+
+        modelBuilder.Entity<Order>(e =>
+        {
+            e.ToTable("orders");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.HoldId).IsRequired();
+            e.Property(x => x.ActorId).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.AmountMinor).IsRequired();
+            e.Property(x => x.Currency).IsRequired().HasMaxLength(10).HasDefaultValue("VND");
+            e.Property(x => x.ExpiresAt).IsRequired();
+            e.Property(x => x.PaidAt);
+            e.Property(x => x.CreatedAt).IsRequired();
+
+            e.HasIndex(x => x.HoldId).IsUnique();
+            e.HasOne(x => x.Hold)
+                .WithMany()
+                .HasForeignKey(x => x.HoldId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<OrderItem>(e =>
+        {
+            e.ToTable("order_items");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.OrderId).IsRequired();
+            e.Property(x => x.TicketTypeId).IsRequired();
+            e.Property(x => x.UnitPriceMinor).IsRequired();
+            e.Property(x => x.Quantity).IsRequired();
+
+            e.HasOne(x => x.Order)
+                .WithMany(o => o.Items)
+                .HasForeignKey(x => x.OrderId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<IdempotencyRecord>(e =>
+        {
+            e.ToTable("booking_idempotency_records");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Scope).IsRequired().HasMaxLength(100);
+            e.Property(x => x.ActorId).IsRequired();
+            e.Property(x => x.KeyHash).IsRequired().HasMaxLength(64);
+            e.Property(x => x.RequestFingerprint).IsRequired().HasMaxLength(128);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.ResourceId);
+            e.Property(x => x.ResponseStatus);
+            e.Property(x => x.CreatedAt).IsRequired();
+            e.Property(x => x.ExpiresAt).IsRequired();
+
+            e.HasIndex(x => new { x.Scope, x.ActorId, x.KeyHash }).IsUnique();
+        });
+    }
+}

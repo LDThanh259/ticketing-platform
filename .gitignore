@@ -42,3 +42,4 @@ TestResults/
 # npm local cache (used when npm cache cannot write outside the workspace)
 .npm-cache/
 
+local-nuget-feed
