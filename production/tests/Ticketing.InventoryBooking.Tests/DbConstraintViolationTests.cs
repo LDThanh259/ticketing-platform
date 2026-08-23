@@ -1,21 +1,20 @@
-﻿using Npgsql;
+using Npgsql;
 using Xunit;
 
 namespace Ticketing.InventoryBooking.Tests;
 
 public sealed class DbConstraintViolationTests
 {
-    private const string ConnectionString =
-        "Host=localhost;Port=5432;Database=ticketing_dev;Username=postgres;Password=postgres";
+    private static string GetConnectionString() =>
+        (Environment.GetEnvironmentVariable("TICKETING_TEST_DB")
+        ?? "Host=localhost;Port=5432;Database=ticketing_dev;Username=postgres;Password=postgres")
+        + ";Maximum Pool Size=10";
 
     private static bool IsPostgresAvailable()
     {
-        try { using var conn = new NpgsqlConnection(ConnectionString); conn.Open(); return true; }
+        try { using var conn = new NpgsqlConnection(GetConnectionString()); conn.Open(); return true; }
         catch { return false; }
     }
-
-    private static string GetConnectionString() =>
-        Environment.GetEnvironmentVariable("TICKETING_TEST_DB") ?? ConnectionString;
 
     [Fact]
     public async Task BucketCapacity_ExceedingCapacity_IsRejected()
