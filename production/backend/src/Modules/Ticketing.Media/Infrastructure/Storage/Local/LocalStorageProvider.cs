@@ -14,16 +14,23 @@ public sealed class LocalStorageProvider : IStorageProvider, IChunkedStorageProv
 {
     private readonly LocalStorageOptions _options;
     private readonly ILogger<LocalStorageProvider> _logger;
+    private readonly string _resolvedRoot;
 
     public LocalStorageProvider(IOptions<MediaModuleOptions> options, ILogger<LocalStorageProvider> logger)
     {
         _options = options.Value.Local;
         _logger = logger;
+        // RootPath tương đối (vd "App_Data/media") được neo vào thư mục chứa
+        // assembly (bin/{config}/net9.0/App_Data/media) để không phụ thuộc
+        // working directory khi chạy (dotnet run / publish).
+        _resolvedRoot = Path.IsPathRooted(_options.RootPath)
+            ? _options.RootPath
+            : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, _options.RootPath));
     }
 
     public bool SupportsPresignedUrl => false;
 
-    public Task<string> SaveAsync(string key, Stream content, string contentType, CancellationToken ct)
+    public async Task<string> SaveAsync(string key, Stream content, string contentType, CancellationToken ct)
     {
         var path = ResolvePath(key);
         var dir = Path.GetDirectoryName(path);
@@ -32,8 +39,15 @@ public sealed class LocalStorageProvider : IStorageProvider, IChunkedStorageProv
             Directory.CreateDirectory(dir);
         }
 
-        using var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
-        return content.CopyToAsync(fs, ct).ContinueWith(_ => key, CancellationToken.None);
+        // Phải await copy xong TRƯỚC khi dispose FileStream — nếu không file
+        // sẽ bị đóng giữa chừng và ghi ra 0 byte / file lỗi.
+        await using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read))
+        {
+            await content.CopyToAsync(fs, ct);
+            await fs.FlushAsync(ct);
+        }
+
+        return key;
     }
 
     public Task<Stream> GetAsync(string key, CancellationToken ct)
@@ -188,10 +202,10 @@ public sealed class LocalStorageProvider : IStorageProvider, IChunkedStorageProv
         return Task.FromResult(parts);
     }
 
-    private string ResolvePath(string key) => Path.Combine(_options.RootPath, key.Replace('/', Path.DirectorySeparatorChar));
+    private string ResolvePath(string key) => Path.Combine(_resolvedRoot, key.Replace('/', Path.DirectorySeparatorChar));
 
     private string PartDirectory(string key, string uploadId)
-        => Path.Combine(_options.RootPath, ".parts", uploadId);
+        => Path.Combine(_resolvedRoot, ".parts", uploadId);
 
     private string PartPath(string key, string uploadId, int partNumber)
         => Path.Combine(PartDirectory(key, uploadId), $"{partNumber:D5}.part");

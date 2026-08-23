@@ -49,8 +49,10 @@ public class VenuesController : ControllerBase
 
     /// <summary>
     /// GET /api/catalog/venues/{id} — chi tiết Venue.
+    /// Public: venue name/address is needed by the public event-detail page
+    /// (guest visitors), so it must be reachable without authentication.
     /// </summary>
-    [RequirePermission("catalog.events.read.own")]
+    [AllowAnonymous]
     [HttpGet("venues/{id:guid}")]
     public async Task<ActionResult<ApiResponse<VenueDto>>> GetVenue(
         Guid id,

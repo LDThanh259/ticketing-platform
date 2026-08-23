@@ -114,6 +114,7 @@ public class EventsController : ControllerBase
         var command = new CreateEventCommand(
             request.Title, request.Description, request.Category,
             request.Mode, request.VenueId, request.BannerMediaId,
+            request.OrganizerName, request.OrganizerInfo, request.OrganizerLogoMediaId,
             userId.Value, request.StartAt, request.EndAt);
 
         var eventAggregate = await handler.HandleAsync(command, ct);
@@ -138,6 +139,7 @@ public class EventsController : ControllerBase
         var command = new UpdateEventCommand(
             id, request.Title, request.Description, request.Category,
             request.Mode, request.VenueId, request.BannerMediaId,
+            request.OrganizerName, request.OrganizerInfo, request.OrganizerLogoMediaId,
             request.StartAt, request.EndAt);
 
         var eventAggregate = await handler.HandleAsync(command, userId.Value, ct);

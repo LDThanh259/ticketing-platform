@@ -11,6 +11,9 @@ public sealed record CreateEventRequest
     public EventMode Mode { get; init; } = EventMode.Offline;
     public Guid? VenueId { get; init; }
     public Guid? BannerMediaId { get; init; }
+    public string? OrganizerName { get; init; }
+    public string? OrganizerInfo { get; init; }
+    public Guid? OrganizerLogoMediaId { get; init; }
     public DateTime StartAt { get; init; }
     public DateTime EndAt { get; init; }
 }
@@ -24,6 +27,9 @@ public sealed record UpdateEventRequest
     public EventMode Mode { get; init; } = EventMode.Offline;
     public Guid? VenueId { get; init; }
     public Guid? BannerMediaId { get; init; }
+    public string? OrganizerName { get; init; }
+    public string? OrganizerInfo { get; init; }
+    public Guid? OrganizerLogoMediaId { get; init; }
     public DateTime StartAt { get; init; }
     public DateTime EndAt { get; init; }
 }

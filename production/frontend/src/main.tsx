@@ -16,10 +16,13 @@ import type { AuthRedirectContext } from './auth/types';
 import Header, { type HeaderNavItem } from './components/layout/Header';
 import Footer from './components/layout/Footer';
 import { HomePage } from './home/HomePage';
+import CatalogPage from './catalog/CatalogPage';
+import EventDetailPage from './catalog/EventDetailPage';
+import CreateEventPage from './createEvent/CreateEventPage';
 
 const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 
-type AppRouteName = 'home' | 'map' | 'admin' | 'auth';
+type AppRouteName = 'home' | 'map' | 'catalog' | 'event' | 'admin' | 'auth';
 
 /**
  * Site navigation. Rendered exactly once, by the single root <Header />.
@@ -29,6 +32,7 @@ type AppRouteName = 'home' | 'map' | 'admin' | 'auth';
  */
 const navItems: HeaderNavItem[] = [
   { label: 'Trang chủ', route: 'home', icon: '🏠' },
+  { label: 'Sự kiện', route: 'catalog', icon: '🎫' },
   { label: 'Sơ đồ ghế', route: 'map', icon: '🗺️' },
   { label: 'Quản trị', route: 'admin', icon: '🛡️' },
 ];
@@ -36,10 +40,12 @@ const navItems: HeaderNavItem[] = [
 function App() {
   const [route, setRoute] = useState<AppRouteName>('home');
   const [searchQuery, setSearchQuery] = useState('');
+  const [creatingEvent, setCreatingEvent] = useState(false);
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const { isAuthenticated, login, logout, session } = useAuth();
 
   const navigate = (next: AppRouteName | string) => {
-    if (next === 'home' || next === 'map' || next === 'admin' || next === 'auth') {
+    if (next === 'home' || next === 'map' || next === 'catalog' || next === 'event' || next === 'admin' || next === 'auth') {
       setRoute(next);
     } else {
       setRoute('home');
@@ -52,18 +58,44 @@ function App() {
   };
 
   const handleCreateEvent = () => {
-    if (isAuthenticated) {
-      window.alert('Tính năng tạo sự kiện đang được xây dựng. Vui lòng quay lại sau!');
+    if (!isAuthenticated) {
+      login();
       return;
     }
-    login();
+    setCreatingEvent(true);
   };
 
   const handleLogout = () => {
     void logout().then(() => navigate('home'));
   };
 
+  const handleSelectEvent = (eventId: string) => {
+    setSelectedEventId(eventId);
+    setRoute('event');
+  };
+
+  const handleBackFromEvent = () => {
+    setSelectedEventId(null);
+    setRoute('catalog');
+  };
+
   const renderContent = () => {
+    if (creatingEvent) {
+      return (
+        <CreateEventPage
+          onClose={() => setCreatingEvent(false)}
+          onCreated={() => {
+            setCreatingEvent(false);
+            navigate('catalog');
+          }}
+        />
+      );
+    }
+
+    if (route === 'event' && selectedEventId) {
+      return <EventDetailPage eventId={selectedEventId} onBack={handleBackFromEvent} />;
+    }
+
     if (route === 'admin') {
       // Admin console: own chrome (sidebar + admin navbar), no public header.
       return (
@@ -83,6 +115,10 @@ function App() {
       );
     }
 
+    if (route === 'catalog') {
+      return <CatalogPage searchQuery={searchQuery} onSelectEvent={handleSelectEvent} />;
+    }
+
     if (route === 'auth') {
       return <AuthPage onContinue={() => navigate('admin')} />;
     }
@@ -92,7 +128,9 @@ function App() {
 
   return (
     <>
-      {route === 'admin' ? (
+      {route === 'admin' || creatingEvent ? (
+        // Admin console and the create-event wizard own their chrome
+        // (sidebar / sticky wizard header) — no public header/footer.
         renderContent()
       ) : (
         <>
