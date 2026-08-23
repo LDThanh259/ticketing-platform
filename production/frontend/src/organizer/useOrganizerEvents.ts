@@ -32,6 +32,8 @@ export interface OrganizerEventDisplay {
   endAt: string;
   /** 0 = Offline, 1 = Online */
   mode: number;
+  /** venue id (để edit pre-fill) */
+  venueId?: string;
   venueName?: string;
   venueAddress?: string;
   /** số vé đã bán (tổng từ ticket types) */
@@ -111,6 +113,7 @@ export function useOrganizerEvents() {
           startAt: dto.startAt,
           endAt: dto.endAt,
           mode: dto.mode,
+          venueId: dto.venueId?.toString(),
           venueName: undefined,
           venueAddress: undefined,
           ticketSold: sold,

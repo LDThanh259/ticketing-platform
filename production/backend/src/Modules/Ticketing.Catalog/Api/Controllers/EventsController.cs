@@ -114,6 +114,9 @@ public class EventsController : ControllerBase
         var command = new CreateEventCommand(
             request.Title, request.Description, request.Category,
             request.Mode, request.VenueId, request.BannerMediaId,
+            request.BannerMobileMediaId, request.DeliveryMode, request.RefundPolicy,
+            request.SupportContactName, request.SupportContactPhone, request.SeoKeywords,
+            request.BankName, request.BankAccountNumber, request.BankAccountHolder, request.BankBranch,
             request.OrganizerName, request.OrganizerInfo, request.OrganizerLogoMediaId,
             userId.Value, request.StartAt, request.EndAt);
 
@@ -139,6 +142,9 @@ public class EventsController : ControllerBase
         var command = new UpdateEventCommand(
             id, request.Title, request.Description, request.Category,
             request.Mode, request.VenueId, request.BannerMediaId,
+            request.BannerMobileMediaId, request.DeliveryMode, request.RefundPolicy,
+            request.SupportContactName, request.SupportContactPhone, request.SeoKeywords,
+            request.BankName, request.BankAccountNumber, request.BankAccountHolder, request.BankBranch,
             request.OrganizerName, request.OrganizerInfo, request.OrganizerLogoMediaId,
             request.StartAt, request.EndAt);
 

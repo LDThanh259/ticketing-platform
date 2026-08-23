@@ -9,5 +9,7 @@ public sealed record CreateTicketTypeCommand(
     int Capacity,
     int MinPerOrder,
     int MaxPerOrder,
+    string? Description,
+    Guid? ImageMediaId,
     DateTime SaleStartAt,
     DateTime SaleEndAt);

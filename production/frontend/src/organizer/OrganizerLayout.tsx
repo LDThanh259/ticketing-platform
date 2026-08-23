@@ -27,8 +27,6 @@ export interface OrganizerLayoutProps {
   onNavigate?: (item: OrganizerNavItem) => void;
   onNavigateAccount?: () => void;
   onLogout?: () => void;
-  /** Hiện cột phải (app download) — chỉ màn danh sách sự kiện cần */
-  showRightRail?: boolean;
   children: ReactNode;
 }
 
@@ -177,60 +175,7 @@ function AccountMenu({
 }
 
 // ============================================================
-// Right Rail — App download
-// ============================================================
-
-// function RightRail() {
-//   return (
-//     <aside className="hidden w-72 shrink-0 flex-col gap-4 xl:flex">
-//       <div className="rounded-xl bg-[#1c212b] p-4">
-//         <p className="text-sm font-bold text-white">Tải ứng dụng Ticketbox Event Manager</p>
-//         <div className="mt-4 flex items-center gap-4">
-//           {/* QR code */}
-//           <div className="grid h-20 w-20 shrink-0 place-items-center rounded-lg border border-[#2d323f] bg-white">
-//             <svg viewBox="0 0 21 21" className="h-16 w-16 text-black">
-//               <path
-//                 fill="currentColor"
-//                 d="M0 0h8v8H0zM3 3v2h2V3zM13 0h8v8h-8zM16 3v2h2V3zM0 13h8v8H0zM3 16v2h2v-2zM13 13h3v3h-3zM17 13h4v4h-4zM17 18h4v3h-4z"
-//                 transform="scale(0.5)"
-//               />
-//             </svg>
-//           </div>
-//           {/* Store buttons */}
-//           <div className="flex flex-col gap-2">
-//             <button
-//               type="button"
-//               className="flex items-center gap-2 rounded-lg bg-[#2d323f] px-3 py-2 text-left transition hover:bg-[#383e4d]"
-//             >
-//               <svg viewBox="0 0 24 24" className="h-4 w-4 text-white" fill="currentColor">
-//                 <path d="M3.6 1.8 13.7 12 3.6 22.2c-.4-.2-.6-.6-.6-1.1V2.9c0-.5.2-.9.6-1.1zM14.8 13.1l2.4 2.4-10 5.8 7.6-8.2zm6.1-2.2c.8.5 1.2 1.2 1.2 1.1 0 0 .3.6-.7 1.1l-2.9 1.7-2.7-2.8 2.6-2.9 2.5 1.8zM7.2 2.7l10 5.8-2.4 2.4-7.6-8.2z" />
-//               </svg>
-//               <span className="leading-tight">
-//                 <span className="block text-[9px] uppercase text-[#9ca3af]">Coming soon</span>
-//                 <span className="block text-[11px] font-bold text-white">Google Play</span>
-//               </span>
-//             </button>
-//             <button
-//               type="button"
-//               className="flex items-center gap-2 rounded-lg bg-[#2d323f] px-3 py-2 text-left transition hover:bg-[#383e4d]"
-//             >
-//               <svg viewBox="0 0 24 24" className="h-4 w-4 text-white" fill="currentColor">
-//                 <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
-//               </svg>
-//               <span className="leading-tight">
-//                 <span className="block text-[9px] uppercase text-[#9ca3af]">Coming soon</span>
-//                 <span className="block text-[11px] font-bold text-white">App Store</span>
-//               </span>
-//             </button>
-//           </div>
-//         </div>
-//       </div>
-//     </aside>
-//   );
-// }
-
-// ============================================================
-// OrganizerLayout — shell dùng chung (sidebar + header + right rail)
+// OrganizerLayout — shell dùng chung (sidebar + header)
 // ============================================================
 
 export default function OrganizerLayout({
@@ -242,7 +187,6 @@ export default function OrganizerLayout({
   onNavigate,
   onNavigateAccount,
   onLogout,
-  showRightRail = false,
   children,
 }: OrganizerLayoutProps) {
   const { session } = useAuth();
@@ -285,9 +229,6 @@ export default function OrganizerLayout({
         {/* Scrollable content */}
         <main className="flex-1 overflow-y-auto">{children}</main>
       </div>
-
-      {/* ── RIGHT RAIL ── */}
-      {/* {showRightRail && <RightRail />} */}
     </div>
   );
 }

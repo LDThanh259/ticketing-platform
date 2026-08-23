@@ -11,6 +11,16 @@ public sealed record CreateEventRequest
     public EventMode Mode { get; init; } = EventMode.Offline;
     public Guid? VenueId { get; init; }
     public Guid? BannerMediaId { get; init; }
+    public Guid? BannerMobileMediaId { get; init; }
+    public string? DeliveryMode { get; init; }
+    public string? RefundPolicy { get; init; }
+    public string? SupportContactName { get; init; }
+    public string? SupportContactPhone { get; init; }
+    public string? SeoKeywords { get; init; }
+    public string? BankName { get; init; }
+    public string? BankAccountNumber { get; init; }
+    public string? BankAccountHolder { get; init; }
+    public string? BankBranch { get; init; }
     public string? OrganizerName { get; init; }
     public string? OrganizerInfo { get; init; }
     public Guid? OrganizerLogoMediaId { get; init; }
@@ -27,6 +37,16 @@ public sealed record UpdateEventRequest
     public EventMode Mode { get; init; } = EventMode.Offline;
     public Guid? VenueId { get; init; }
     public Guid? BannerMediaId { get; init; }
+    public Guid? BannerMobileMediaId { get; init; }
+    public string? DeliveryMode { get; init; }
+    public string? RefundPolicy { get; init; }
+    public string? SupportContactName { get; init; }
+    public string? SupportContactPhone { get; init; }
+    public string? SeoKeywords { get; init; }
+    public string? BankName { get; init; }
+    public string? BankAccountNumber { get; init; }
+    public string? BankAccountHolder { get; init; }
+    public string? BankBranch { get; init; }
     public string? OrganizerName { get; init; }
     public string? OrganizerInfo { get; init; }
     public Guid? OrganizerLogoMediaId { get; init; }
@@ -68,6 +88,8 @@ public sealed record CreateTicketTypeRequest
     public int Capacity { get; init; }
     public int MinPerOrder { get; init; } = 1;
     public int MaxPerOrder { get; init; } = 10;
+    public string? Description { get; init; }
+    public Guid? ImageMediaId { get; init; }
     public DateTime SaleStartAt { get; init; }
     public DateTime SaleEndAt { get; init; }
 }

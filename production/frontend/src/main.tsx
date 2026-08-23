@@ -33,7 +33,6 @@ type AppRouteName = 'home' | 'map' | 'catalog' | 'event' | 'admin' | 'auth' | 'm
  */
 const navItems: HeaderNavItem[] = [
   { label: 'Trang chủ', route: 'home', icon: '🏠' },
-  { label: 'Sự kiện', route: 'catalog', icon: '🎫' },
   { label: 'Sơ đồ ghế', route: 'map', icon: '🗺️' },
   { label: 'Quản trị', route: 'admin', icon: '🛡️' },
 ];
@@ -42,6 +41,7 @@ function App() {
   const [route, setRoute] = useState<AppRouteName>('home');
   const [searchQuery, setSearchQuery] = useState('');
   const [creatingEvent, setCreatingEvent] = useState(false);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const { isAuthenticated, login, logout, session } = useAuth();
 
@@ -63,6 +63,12 @@ function App() {
       login();
       return;
     }
+    setEditingEventId(null);
+    setCreatingEvent(true);
+  };
+
+  const handleEditEvent = (eventId: string) => {
+    setEditingEventId(eventId);
     setCreatingEvent(true);
   };
 
@@ -84,13 +90,16 @@ function App() {
     if (creatingEvent) {
       return (
         <CreateEventPage
+          editingEventId={editingEventId}
           onClose={() => setCreatingEvent(false)}
           onCreated={() => {
             setCreatingEvent(false);
+            setEditingEventId(null);
             navigate('catalog');
           }}
           onNavigateEvents={() => {
             setCreatingEvent(false);
+            setEditingEventId(null);
             navigate('my-events');
           }}
           onNavigateAccount={() => navigate('my-events')}
@@ -105,6 +114,7 @@ function App() {
           <MyEventsPage
             onCreateEvent={handleCreateEvent}
             onManageEvent={() => undefined}
+            onEditEvent={(event) => handleEditEvent(event.id)}
             onNavigateAccount={() => navigate('my-events')}
             onLogout={handleLogout}
           />

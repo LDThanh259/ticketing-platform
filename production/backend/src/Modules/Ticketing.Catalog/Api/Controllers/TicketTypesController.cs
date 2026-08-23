@@ -46,7 +46,9 @@ public class TicketTypesController : ControllerBase
         var command = new CreateTicketTypeCommand(
             showId, userId.Value,
             request.SeatMapSectionId, request.Name, request.Price, request.Capacity,
-            request.MinPerOrder, request.MaxPerOrder, request.SaleStartAt, request.SaleEndAt);
+            request.MinPerOrder, request.MaxPerOrder,
+            request.Description, request.ImageMediaId,
+            request.SaleStartAt, request.SaleEndAt);
 
         var ticketType = await handler.HandleAsync(command, ct);
         return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(), "Ticket type created."));

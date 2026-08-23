@@ -64,6 +64,8 @@ public class Show
         int capacity,
         int minPerOrder,
         int maxPerOrder,
+        string? description,
+        Guid? imageMediaId,
         DateTime saleStartAt,
         DateTime saleEndAt,
         DateTime? now = null)
@@ -81,6 +83,8 @@ public class Show
             capacity,
             minPerOrder,
             maxPerOrder,
+            description,
+            imageMediaId,
             saleStartAt,
             saleEndAt,
             now);

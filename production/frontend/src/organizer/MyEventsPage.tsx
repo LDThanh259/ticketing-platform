@@ -37,6 +37,8 @@ export interface MyEventsPageProps {
   onLogout?: () => void;
   /** Callback khi click vào action trên event card */
   onManageEvent?: (event: OrganizerEventDisplay) => void;
+  /** Callback khi click "Chỉnh sửa" → mở wizard edit */
+  onEditEvent?: (event: OrganizerEventDisplay) => void;
 }
 
 const TABS: { key: EventTab; label: string }[] = [
@@ -100,11 +102,21 @@ function StatusPill({ status }: { status: EventStatusLabel }) {
 function EventCard({
   event,
   onManageEvent,
+  onEditEvent,
 }: {
   event: OrganizerEventDisplay;
   onManageEvent?: (event: OrganizerEventDisplay) => void;
+  onEditEvent?: (event: OrganizerEventDisplay) => void;
 }) {
   const posterUrl = mediaUrl(event.bannerMediaId) ?? undefined;
+
+  const handleAction = (key: string) => {
+    if (key === 'edit') {
+      onEditEvent?.(event);
+    } else {
+      onManageEvent?.(event);
+    }
+  };
 
   return (
     <article className="overflow-hidden rounded-xl bg-[#2d323f] shadow-sm">
@@ -164,7 +176,7 @@ function EventCard({
             <button
               key={key}
               type="button"
-              onClick={() => onManageEvent?.(event)}
+              onClick={() => handleAction(key)}
               className="flex flex-1 min-w-[92px] flex-col items-center gap-1 px-2 py-3 text-[11px] font-semibold text-[#9ca3af] transition hover:bg-[#383e4d] hover:text-white"
             >
               <Icon className="h-4 w-4" />
@@ -235,6 +247,7 @@ export default function MyEventsPage({
   onNavigateAccount,
   onLogout,
   onManageEvent,
+  onEditEvent,
 }: MyEventsPageProps) {
   const { events, loading, error, reload } = useOrganizerEvents();
   const [filters, setFilters] = useState<MyEventsFilters>({
@@ -288,7 +301,6 @@ export default function MyEventsPage({
       onNavigate={handleSidebarNav}
       onNavigateAccount={onNavigateAccount}
       onLogout={onLogout}
-      showRightRail
     >
       <div className="mx-auto max-w-4xl px-5 py-6 sm:px-7">
         {/* Search + Tabs */}
@@ -380,7 +392,12 @@ export default function MyEventsPage({
             </div>
           ) : (
             pageItems.map((event) => (
-              <EventCard key={event.id} event={event} onManageEvent={onManageEvent} />
+              <EventCard
+                key={event.id}
+                event={event}
+                onManageEvent={onManageEvent}
+                onEditEvent={onEditEvent}
+              />
             ))
           )}
         </section>
