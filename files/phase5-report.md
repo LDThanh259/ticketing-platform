@@ -1,6 +1,6 @@
 # Báo cáo Phase 5 — SSE Realtime Availability (ADR-011)
 
-**Ngày:** 2026-08-24 (cập nhật lần 3 — ADR-004 sort + Version + phát hiện over-booking pre-existing)
+**Ngày:** 2026-08-24 (cập nhật lần 4 — FIX over-booking: NOT EXISTS/EPQ root cause, full suite 50/50)
 **Trạng thái:** ✅ HOÀN THÀNH — 50/50 GREEN + full API build 0 warning/0 error
 
 ---
@@ -161,13 +161,43 @@ Hệ quả (đúng lo lắng của review): 2 lần giữ cùng ghế cùng expi
 
 **SAU khi fix:** đọc Version thật từ DB sau UPDATE (AsNoTracking query), payload.Version = giá trị cột tăng thật. Test cross-instance assert `payload.Version == received.Version` PASS.
 
-### (d) Phát hiện pre-existing NGHIÊM TRỌNG — `CreateHold_ConcurrentSameSeat` flaky (over-booking)
+### (d) Phát hiện pre-existing NGHIÊM TRỌNG — over-booking `CreateHold_ConcurrentSameSeat` — **ĐÃ FIX & ROOT CAUSE XÁC ĐỊNH**
 
-- Chạy isolation: **`succeeded=20/20`** — 20 contender cùng giữ 1 ghế thành công (over-booking).
-- **Xác nhận pre-existing**: `git stash` toàn bộ → chạy trên HEAD sạch → **cũng 20/20**.
-- **DB-level đúng**: diagnostic raw SQL 20 connection riêng cùng UPDATE 1 row → **wins=1/20** (67ms) — conditional UPDATE + row lock hoạt động đúng.
-- **Kết luận**: lỗi nằm ở tầng handler/UoW/EF wiring (`uow.Enlist` → `SetDbConnection` + `UseTransaction`), KHÔNG phải SQL. Khi chạy full suite (tải khác) test này pass (50/50) — **flaky theo timing**.
-- **Đây là nợ kỹ thuật pre-existing cần track riêng** (giống vụ Venue/VenueMapImage): over-booking tiềm ẩn = bán 2 vé cho 1 ghế dưới kịch bản concurrent đúng lúc. Cần điều tra EF `UseTransaction` + `ExecuteSqlInterpolatedAsync` có thực sự enlist transaction không.
+**Triệu chứng:** chạy isolation → `succeeded=20/20` — 20 contender cùng giữ 1 ghế thành công (over-booking = bán 2 vé cho 1 ghế). Pre-existing: HEAD sạch cũng 20/20.
+
+**Quá trình điều tra (loại trừ dần):**
+| Giả thuyết | Kết quả test | Kết luận |
+|---|---|---|
+| UoW không enlist transaction | spy (connection khác) thấy 'Available' trước commit → UPDATE CÓ trong tx | ❌ sai |
+| `ExecuteSqlInterpolatedAsync` tự commit | diagnostic UowTransaction → UPDATE trong tx | ❌ sai |
+| `ANY(@ids)` array phá lock | scalar `@id` cũng over-book (7/20, 19/20) | ❌ sai |
+| EF `SetDbConnection`/`UseTransaction` | raw NpgsqlCommand trên UoW conn/tx CŨNG over-book (4-13/20) | ❌ sai |
+| `NotifySeatChangesAsync` await trong tx | bỏ notify, gọi sau commit — vẫn over-book | ❌ sai |
+| `RETURNING` phá EPQ | plain UPDATE (no RETURNING) cũng over-book (7/20 ở 1/10 lần) | ❌ sai |
+| **`NOT EXISTS` subquery + READ COMMITTED EPQ** | **bỏ subquery → WHERE trực tiếp → 1/20 × 10/10 lần** | ✅ **ĐÚNG** |
+
+**ROOT CAUSE (bug Postgres kinh điển):** `UPDATE ... WHERE NOT EXISTS (subquery)` dưới READ COMMITTED — EvalPlanQual (EPQ) re-check **không re-run subquery** với tuple mới khi row bị transaction khác sửa. Kịch bản:
+1. T1: UPDATE → NOT EXISTS thấy 'Available' → lock row → chưa commit
+2. T2: UPDATE → NOT EXISTS thấy 'Available' (T1 chưa commit, READ COMMITTED) → cố lock row → block
+3. T1: commit → unlock
+4. T2: EPQ re-check — **subquery KHÔNG re-run** → T2 vẫn thấy 'Available' → **UPDATE thành công** → over-booking
+
+**FIX:** bỏ NOT EXISTS, dùng WHERE trực tiếp trên row — EPQ re-check hoạt động đúng với điều kiện trực tiếp:
+```sql
+WHERE "ShowId" = @showId AND "Id" = @id
+  AND ("Status" = 'Available'
+       OR ("Status" = 'Held' AND "HoldExpiresAt" IS NOT NULL AND "HoldExpiresAt" <= @dbNow))
+RETURNING "Id", "Version"
+```
+
+**Kèm theo (cùng đợt fix):**
+1. `TryHoldSeatsAsync`/`TryHoldGaCapacityAsync` chạy **raw NpgsqlCommand trên UoW connection/transaction** (pattern giống idempotency handler) — bỏ phụ thuộc EF context enlist.
+2. **Notify SAU commit** — `CreateHoldHandler` gọi `NotifySeatHoldAsync` sau `CommitAsync` (mọi await sau UPDATE trước commit đều rủi ro).
+3. **GA capacity** — `TryHoldGaCapacityAsync` đọc available trên CÙNG connection UoW (bỏ `_db` context query → trước đây pool exhaustion timeout 15s dưới 300 contenders).
+4. `ReserveSeatsResult` thêm `Versions` (Version mới từ RETURNING cho FE dedupe).
+5. `ICrossModuleUnitOfWork : IAsyncDisposable` (dispose connection đúng).
+
+**Verify:** `ConcurrentHoldDiagnostic` (20 contenders cùng 1 ghế) — trước 1-20/20 flaky → **sau fix 1/20 × 10/10 ổn định**. Full suite **50/50 GREEN**.
 
 ---
 
@@ -189,7 +219,8 @@ Hệ quả (đúng lo lắng của review): 2 lần giữ cùng ghế cùng expi
 2. **Snapshot REST cho show 50.000 ghế** — trả toàn bộ có thể nặng; cân nhắc phân trang theo section khi có yêu cầu (ảnh hưởng FE).
 3. **Giới hạn connection SSE mỗi instance** — cần benchmark trước launch sự kiện hot (đã ghi ADR Open items #7).
 4. **Reconnect test thật** — test tự động reconnect (kill network) cần môi trường đặc biệt; để QA manual (đã ghi ADR bộ test bắt buộc).
-5. **`CreateHold_ConcurrentSameSeat` flaky (over-booking tiềm ẩn)** — pre-existing, DB-level UPDATE đúng nhưng handler/UoW/EF wiring cho phép 20/20 khi chạy isolation. Cần điều tra riêng trước launch (bán 2 vé cho 1 ghế dưới tải đúng lúc).
+
+> ~~5. **`CreateHold_ConcurrentSameSeat` flaky (over-booking)**~~ — **ĐÃ FIX** (xem §6d): NOT EXISTS subquery + READ COMMITTED EPQ. Bỏ subquery → WHERE trực tiếp → 1/20 ổn định.
 
 ---
 
@@ -208,3 +239,12 @@ Hệ quả (đúng lo lắng của review): 2 lần giữ cùng ghế cùng expi
 - `tests/Ticketing.InventoryBooking.Tests/SseEndpointTests.cs` — **mới** (3 test)
 - `tests/Ticketing.InventoryBooking.Tests/InventoryReservationServiceTests.cs` — **thêm 2 test**: `HoldSeats_VersionIncrementsAfterEachHold` + `HoldSeats_DeterministicLockOrder_SortsIds`
 - `tests/Ticketing.InventoryBooking.Tests/Ticketing.InventoryBooking.Tests.csproj` — thêm `Microsoft.AspNetCore.Mvc.Testing` + `FrameworkReference`
+
+### Fix over-booking (đợt sửa bug §6d — ngoài Phase 5 ban đầu)
+
+- `backend/src/Modules/Ticketing.Inventory/Application/InventoryReservationService.cs` — bỏ `NOT EXISTS` subquery (EPQ bug) → WHERE trực tiếp; `TryHoldSeatsAsync`/`TryHoldGaCapacityAsync` chạy raw NpgsqlCommand trên UoW conn/tx; GA đọc available trên cùng connection; thêm `NotifySeatHoldAsync` (notify sau commit)
+- `backend/src/Modules/Ticketing.Inventory/Application/IInventoryReservationService.cs` — signature nhận `NpgsqlConnection` + `NpgsqlTransaction`; thêm `NotifySeatHoldAsync`
+- `backend/src/Modules/Ticketing.Inventory/Application/InventoryReservationResults.cs` — `ReserveSeatsResult` thêm `Versions` (Version mới từ RETURNING)
+- `backend/src/Modules/Ticketing.Booking/Application/Commands/CreateHoldHandler.cs` — truyền UoW conn/tx; gọi `NotifySeatHoldAsync` SAU `CommitAsync`
+- `backend/src/Ticketing.Infrastructure/Persistence/CrossModuleUnitOfWork.cs` — `ICrossModuleUnitOfWork : IAsyncDisposable`
+- `tests/Ticketing.InventoryBooking.Tests/InventoryTestFixture.cs` — thêm `CreateUow()`

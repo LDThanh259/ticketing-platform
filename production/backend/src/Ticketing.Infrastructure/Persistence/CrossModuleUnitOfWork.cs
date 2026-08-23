@@ -8,7 +8,7 @@ namespace Ticketing.Infrastructure.Persistence;
 /// Tạo connection + transaction duy nhất, enlist cả 2 DbContext vào cùng transaction.
 /// Lifetime: Scoped (1 transaction per request).
 /// </summary>
-public interface ICrossModuleUnitOfWork
+public interface ICrossModuleUnitOfWork : IAsyncDisposable
 {
     /// <summary>Mở connection + transaction, trả về DB now.</summary>
     Task<DateTime> BeginAsync(CancellationToken ct);
