@@ -1,8 +1,10 @@
-namespace Ticketing.Catalog.Application.IntegrationEvents;
+namespace Ticketing.Core.Contracts.IntegrationEvents;
 
 /// <summary>
 /// Integration event khi Event được publish — gộp toàn bộ TicketType con.
 /// Các module khác (Inventory, Notification) consume để khởi tạo tồn kho / thông báo.
+/// Đặt ở Core để cả Catalog (publisher) và Inventory (consumer) reference được
+/// mà không phải reference chéo module (phase0 decision: event contracts trong Core).
 /// </summary>
 public sealed record EventPublishedIntegrationEvent(
     Guid EventId,

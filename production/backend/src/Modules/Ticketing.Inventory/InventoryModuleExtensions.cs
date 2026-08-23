@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Ticketing.Infrastructure.Outbox;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Infrastructure.Persistence;
 
@@ -6,7 +7,7 @@ namespace Ticketing.Inventory;
 
 /// <summary>
 /// Composition root extension for the Inventory module.
-/// Module dependency: Ticketing.Core, Ticketing.Infrastructure.
+/// Module dependency: Ticketing.Core, Ticketing.Infrastructure, Ticketing.MapDefinition.
 ///
 /// Layer structure:
 ///   Api/           - Controllers, request/response DTOs (Phase 4-5)
@@ -39,6 +40,10 @@ public static class InventoryModuleExtensions
 
         services.AddScoped<IInventoryReservationService, InventoryReservationService>();
         services.AddScoped<IAvailabilityNotifier, NullAvailabilityNotifier>();
+
+        // Provisioning + consumer (ADR-010) — Scoped vì dùng DbContext + IInboxRepository
+        services.AddScoped<IInventoryProvisioningService, InventoryProvisioningService>();
+        services.AddScoped<IOutboxMessageConsumer, EventPublishedConsumer>();
 
         return services;
     }

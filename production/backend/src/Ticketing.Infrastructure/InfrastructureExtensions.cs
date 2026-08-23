@@ -45,7 +45,7 @@ public static class InfrastructureExtensions
             services.AddSingleton<IInboxRepository, PostgresInboxRepository>();
         }
 
-        services.AddSingleton<IOutboxPublisher, FakeOutboxPublisher>();
+        services.AddSingleton<IOutboxPublisher, RoutingOutboxPublisher>();
 
         // Cross-module transaction (ADR-006): shared NpgsqlConnection + transaction
         services.AddScoped<ICrossModuleUnitOfWork, CrossModuleUnitOfWork>();
