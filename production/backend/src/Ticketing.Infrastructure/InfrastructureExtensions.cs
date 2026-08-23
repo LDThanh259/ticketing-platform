@@ -4,6 +4,7 @@ using Ticketing.Infrastructure.Health;
 using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Infrastructure.Outbox;
+using Ticketing.Infrastructure.Persistence;
 using Ticketing.Infrastructure.RabbitMq;
 using Ticketing.Infrastructure.Services;
 using Ticketing.Infrastructure.Caching;
@@ -45,6 +46,9 @@ public static class InfrastructureExtensions
         }
 
         services.AddSingleton<IOutboxPublisher, FakeOutboxPublisher>();
+
+        // Cross-module transaction (ADR-006): shared NpgsqlConnection + transaction
+        services.AddScoped<ICrossModuleUnitOfWork, CrossModuleUnitOfWork>();
 
         // RabbitMQ (reusable across modules)
         services.Configure<RabbitMqOptions>(configuration.GetSection(RabbitMqOptions.SectionName));

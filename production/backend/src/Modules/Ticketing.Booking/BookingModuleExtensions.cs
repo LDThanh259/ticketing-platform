@@ -1,15 +1,18 @@
-﻿namespace Ticketing.Booking;
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Booking.Application.Commands;
+using Ticketing.Booking.Infrastructure.Persistence;
+
+namespace Ticketing.Booking;
 
 /// <summary>
 /// Composition root extension for the Booking module.
-/// Module dependency: Booking -> Inventory, Payment, Identity
+/// Module dependency: Booking -> Inventory (IInventoryReservationService), Catalog (ICatalogTicketTypeReader).
 ///
-/// Layer structure (to be populated as features are implemented):
+/// Layer structure:
 ///   Api/           - Controllers, request/response DTOs
 ///   Application/   - Use cases, commands, queries, handlers
 ///   Domain/        - Aggregates, entities, value objects, domain events
 ///   Infrastructure - Repositories, database access, external adapters
-///   Contracts/     - Public interfaces and integration events for other modules
 /// </summary>
 public static class BookingModuleExtensions
 {
@@ -17,7 +20,25 @@ public static class BookingModuleExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // Register module services here as features are implemented.
+        // Persistence — Postgres khi có connection string, InMemory fallback cho dev/test
+        var postgresConnection = configuration.GetConnectionString("Postgres");
+        var hasPostgres = !string.IsNullOrWhiteSpace(postgresConnection);
+
+        services.AddDbContext<BookingDbContext>(options =>
+        {
+            if (hasPostgres)
+            {
+                options.UseNpgsql(postgresConnection);
+            }
+            else
+            {
+                options.UseInMemoryDatabase("booking_inmemory");
+            }
+        });
+
+        // Application — command handlers
+        services.AddScoped<CreateHoldHandler>();
+
         return services;
     }
 }

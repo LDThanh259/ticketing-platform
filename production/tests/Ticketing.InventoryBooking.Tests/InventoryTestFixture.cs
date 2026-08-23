@@ -18,8 +18,8 @@ public sealed class InventoryTestFixture : IAsyncLifetime
     public const string TtVipId = "3f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a20";
 
     public string ConnectionString { get; private set; } =
-        (Environment.GetEnvironmentVariable("TICKETING_TEST_DB")
-        ?? "Host=localhost;Port=5432;Database=ticketing_test;Username=postgres;Password=postgres")
+        (Environment.GetEnvironmentVariable("TICKETING_INV_TEST_DB")
+        ?? "Host=localhost;Port=5432;Database=ticketing_inv_test;Username=postgres;Password=postgres")
         + ";Maximum Pool Size=50;Connection Idle Lifetime=60";
 
     public async Task InitializeAsync() => await ResetAsync();

@@ -401,7 +401,7 @@ public class CreateHoldHandler(
 }
 ```
 
-> ⚠️ **[GIẢ ĐỊNH — MỚI, CẦN CHỐT]** `ICatalogTicketTypeReader` (đọc `MinOrder`/`MaxOrder`, và ánh xạ `BucketId → TicketTypeId`) **chưa tồn tại ở đâu cả** — cần thiết kế thêm 1 interface in-process do Catalog expose, tương tự `IMapDefinitionReader`. Đây là 1 dependency mới phát sinh khi thêm validate min/max order, **chưa có trong Implementation Spec các bản trước** — phải làm rõ với Catalog trước khi code `CreateHoldHandler` thật.
+> ✅ **[ĐÃ CHỐT — 2026-08-23]** `ICatalogTicketTypeReader` đã implement: đặt ở **`Ticketing.Core/Contracts/`** (`ICatalogTicketTypeReader`, `TicketTypeValidationDto`) — KHÔNG phải namespace `Ticketing.Booking.Application.Contracts` như bản nháp, vì Catalog phải implement interface mà Booking consume → đặt ở Core tránh circular project reference (module graph: Booking → Catalog; Catalog → Core). Implementation `CatalogTicketTypeReader` trong `Ticketing.Catalog/Infrastructure/Services/`, đăng ký trong `AddCatalogModule`. DTO có `MinPerOrder`/`MaxPerOrder` nullable, `IsActive` (derived từ `Status == OnSale`), thêm `GetByShowAsync`. Map `BucketId → TicketTypeId` do Inventory đảm nhiệm (qua `InventoryBucket.TicketTypeId`), không phải Catalog.
 
 ---
 
