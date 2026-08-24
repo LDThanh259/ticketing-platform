@@ -1,7 +1,8 @@
 namespace Ticketing.Inventory.Realtime;
 
 /// <summary>
-/// Payload thay đổi tồn kho — phát qua SSE (Phase 5).
+/// Payload thay đổi tồn kho — phát qua realtime transport
+/// (PostgreSQL NOTIFY nội bộ → SignalR group availability:show:{showId}).
 /// TargetType: "Bucket" | "Seat".
 /// </summary>
 public sealed record AvailabilityChangedPayload(

@@ -1,21 +1,22 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Infrastructure.Persistence;
 using Ticketing.Inventory.Realtime;
 using Xunit;
+using static Ticketing.InventoryBooking.Tests.AvailabilityRealtimeTestFakes;
 
 namespace Ticketing.InventoryBooking.Tests;
 
 /// <summary>
-/// Phase 5 — integration test toàn chuỗi Postgres NOTIFY:
+/// Integration test toàn chuỗi Postgres NOTIFY → SignalR publisher (đề án §7):
 /// AvailabilityNotifier (trong transaction) → pg_notify → InventoryNotifyListener (LISTEN)
-/// → IAvailabilityBroadcaster → subscriber nhận payload.
+/// → IAvailabilityRealtimePublisher → SignalR group availability:show:{showId}.
 /// Xác nhận đúng ngữ nghĩa "NOTIFY chỉ deliver sau commit": notify trong transaction
-/// rồi rollback → subscriber KHÔNG nhận.
+/// rồi rollback → KHÔNG publish.
+/// Cần Postgres thật (TICKETING_INV_TEST_DB hoặc mặc định localhost:5432).
 /// </summary>
 public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
 {
@@ -55,19 +56,17 @@ public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
             .UseNpgsql(_connectionString).Options);
 
     [Fact]
-    public async Task Notify_AfterCommit_SubscriberReceives()
+    public async Task Notify_AfterCommit_PublisherReceives()
     {
-        var broadcaster = new InMemoryAvailabilityBroadcaster();
+        var publisher = new RecordingAvailabilityPublisher();
         var showId = Guid.NewGuid();
-        var reader = broadcaster.Subscribe(showId);
 
-        await StartListenerAsync(broadcaster);
+        await StartListenerAsync(publisher);
 
-        var dbNow = DateTime.UtcNow;
         var payload = new AvailabilityChangedPayload(
-            showId, "Bucket", Guid.NewGuid(), "Held", 99, dbNow.Ticks);
+            showId, "Bucket", Guid.NewGuid(), "Held", 99, 123456789);
 
-        // Notify trong transaction rồi COMMIT → subscriber nhận
+        // Notify trong transaction rồi COMMIT → publisher nhận
         await using (var db = CreateDb())
         {
             await using var tx = await db.Database.BeginTransactionAsync();
@@ -76,25 +75,23 @@ public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
             await tx.CommitAsync();
         }
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var received = await reader.ReadAsync(cts.Token);
-        Assert.Equal(payload.TargetId, received.TargetId);
+        var published = await publisher.WaitForAsync(
+            changes => changes.Any(c => c.TargetId == payload.TargetId),
+            TimeSpan.FromSeconds(10));
+        var received = published.Single(c => c.TargetId == payload.TargetId);
         Assert.Equal(payload.AvailableCount, received.AvailableCount);
+        Assert.Equal(payload.ShowId, received.ShowId);
     }
 
     [Fact]
-    public async Task Notify_ThenRollback_SubscriberDoesNotReceive()
+    public async Task Notify_ThenRollback_PublisherDoesNotReceive()
     {
-        var broadcaster = new InMemoryAvailabilityBroadcaster();
-        var showId = Guid.NewGuid();
-        var reader = broadcaster.Subscribe(showId);
-
-        await StartListenerAsync(broadcaster);
+        var publisher = new RecordingAvailabilityPublisher();
+        await StartListenerAsync(publisher);
 
         var payload = new AvailabilityChangedPayload(
-            showId, "Seat", Guid.NewGuid(), "Held", null, 1);
+            Guid.NewGuid(), "Seat", Guid.NewGuid(), "Held", null, 1);
 
-        // Notify trong transaction rồi ROLLBACK → NOTIFY không deliver → subscriber KHÔNG nhận
         await using (var db = CreateDb())
         {
             await using var tx = await db.Database.BeginTransactionAsync();
@@ -103,23 +100,26 @@ public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
             await tx.RollbackAsync();
         }
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
-        {
-            await reader.ReadAsync(cts.Token);
-        });
+        // Notify trong transaction rồi ROLLBACK → NOTIFY không deliver → KHÔNG publish
+        // thay đổi này cho bất kỳ ai.
+        //
+        // Lưu ý: các listener của test khác trong suite cùng LISTEN channel này
+        // (Postgres fan-out tới mọi session đang LISTEN), nên assert theo PAYLOAD RIÊNG
+        // của test thay vì assert publisher rỗng tuyệt đối — giống hành vi lọc theo
+        // ShowId của broadcaster cũ.
+        await Task.Delay(2000);
+        Assert.DoesNotContain(publisher.Snapshot, c => c.TargetId == payload.TargetId);
     }
 
     [Fact]
-    public async Task Chunk_SeatsExceedingNotifyLimit_StillDelivered()
+    public async Task Chunk_SeatsExceedingNotifyLimit_StillAllDelivered()
     {
-        var broadcaster = new InMemoryAvailabilityBroadcaster();
+        var publisher = new RecordingAvailabilityPublisher();
         var showId = Guid.NewGuid();
-        var reader = broadcaster.Subscribe(showId);
 
-        await StartListenerAsync(broadcaster);
+        await StartListenerAsync(publisher);
 
-        // 500 seats → payload JSON vượt 8000B → AvailabilityNotifier phải chunk thành nhiều NOTIFY
+        // 500 seats → payload JSON vượt 8000B NOTIFY → notifier phải chunk thành nhiều NOTIFY
         var changes = Enumerable.Range(0, 500)
             .Select(i => new AvailabilityChangedPayload(
                 showId, "Seat", Guid.NewGuid(), "Held", null, i))
@@ -133,37 +133,26 @@ public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
             await tx.CommitAsync();
         }
 
-        // Subscriber phải nhận đủ 500 payload (qua nhiều NOTIFY chunk)
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var received = new List<AvailabilityChangedPayload>();
-        while (received.Count < 500)
-        {
-            received.Add(await reader.ReadAsync(cts.Token));
-        }
+        var published = await publisher.WaitForAsync(
+            list => list.Count >= 500, TimeSpan.FromSeconds(15));
 
-        Assert.Equal(500, received.Count);
-        Assert.Equal(500, received.Select(r => r.TargetId).Distinct().Count());
+        Assert.Equal(500, published.Count);
+        Assert.Equal(500, published.Select(c => c.TargetId).Distinct().Count());
     }
 
     [Fact]
-    public async Task CrossInstance_NotifyFromInstanceA_SubscriberOnInstanceBReceives()
+    public async Task CrossInstance_NotifyFromInstanceA_InstanceBPublisherReceives()
     {
-        // Giả lập 2 instance API độc lập (spec §10): mỗi instance có listener + broadcaster riêng,
-        // KHÔNG share state, chỉ nối với nhau qua Postgres LISTEN/NOTIFY.
-        var broadcasterA = new InMemoryAvailabilityBroadcaster();
-        var broadcasterB = new InMemoryAvailabilityBroadcaster();
+        // Giả lập 2 instance API độc lập (đề án §3/§10): mỗi instance có listener + publisher
+        // riêng, KHÔNG share state, chỉ nối với nhau qua Postgres LISTEN/NOTIFY.
+        var publisherA = new RecordingAvailabilityPublisher();
+        var publisherB = new RecordingAvailabilityPublisher();
         var showId = Guid.NewGuid();
-        var readerOnB = broadcasterB.Subscribe(showId);
 
-        // Instance A: listener A
-        await StartListenerAsync(broadcasterA);
-        // Instance B: listener B (instance riêng — StartListenerAsync tạo listener mới với broadcasterB)
-        _listenerB = CreateListener(broadcasterB);
-        _listenerB_Cts = new CancellationTokenSource();
-        await _listenerB.StartAsync(_listenerB_Cts.Token);
+        await StartListenerAsync(publisherA);
+        StartListenerB(publisherB);
         await Task.Delay(1500); // đợi cả 2 listener LISTEN xong
 
-        // Giao dịch xảy ra ở "instance A" — ghi NOTIFY qua connection riêng của A
         var payload = new AvailabilityChangedPayload(
             showId, "Seat", Guid.NewGuid(), "Held", null, 7);
 
@@ -175,30 +164,26 @@ public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
             await tx.CommitAsync();
         }
 
-        // Client subscribe vào instance B phải nhận được update
-        // (dù giao dịch xảy ra ở A — đi qua Postgres, không phải in-process)
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var received = await readerOnB.ReadAsync(cts.Token);
-        Assert.Equal(payload.TargetId, received.TargetId);
-        Assert.Equal(payload.Version, received.Version);
+        // Instance B phải nhận được update dù giao dịch xảy ra ở A (qua Postgres,
+        // không in-process) — mỗi instance tự gửi cho SignalR connections của mình.
+        var publishedOnB = await publisherB.WaitForAsync(
+            changes => changes.Any(c => c.TargetId == payload.TargetId),
+            TimeSpan.FromSeconds(10));
+        Assert.Equal(payload.Version, publishedOnB.Single(c => c.TargetId == payload.TargetId).Version);
     }
 
     [Fact]
     public async Task CrossInstance_RollbackOnA_NoDeliveryToB()
     {
-        var broadcasterA = new InMemoryAvailabilityBroadcaster();
-        var broadcasterB = new InMemoryAvailabilityBroadcaster();
-        var showId = Guid.NewGuid();
-        var readerOnB = broadcasterB.Subscribe(showId);
+        var publisherA = new RecordingAvailabilityPublisher();
+        var publisherB = new RecordingAvailabilityPublisher();
 
-        await StartListenerAsync(broadcasterA);
-        _listenerB = CreateListener(broadcasterB);
-        _listenerB_Cts = new CancellationTokenSource();
-        await _listenerB.StartAsync(_listenerB_Cts.Token);
+        await StartListenerAsync(publisherA);
+        StartListenerB(publisherB);
         await Task.Delay(1500);
 
         var payload = new AvailabilityChangedPayload(
-            showId, "Seat", Guid.NewGuid(), "Held", null, 8);
+            Guid.NewGuid(), "Seat", Guid.NewGuid(), "Held", null, 8);
 
         await using (var db = CreateDb())
         {
@@ -208,14 +193,14 @@ public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
             await tx.RollbackAsync();
         }
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
-        {
-            await readerOnB.ReadAsync(cts.Token);
-        });
+        // Rollback ở A → không instance nào được publish thay đổi này.
+        // Assert theo TargetId riêng của test (channel NOTIFY được nhiều listener chia sẻ).
+        await Task.Delay(2000);
+        Assert.DoesNotContain(publisherA.Snapshot, c => c.TargetId == payload.TargetId);
+        Assert.DoesNotContain(publisherB.Snapshot, c => c.TargetId == payload.TargetId);
     }
 
-    private InventoryNotifyListener CreateListener(IAvailabilityBroadcaster broadcaster)
+    private InventoryNotifyListener CreateListener(RecordingAvailabilityPublisher publisher)
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -225,19 +210,26 @@ public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
             .Build();
 
         return new InventoryNotifyListener(
-            config, broadcaster, NullLogger<InventoryNotifyListener>.Instance);
+            config, publisher, NullLogger<InventoryNotifyListener>.Instance);
     }
 
-    private async Task StartListenerAsync(IAvailabilityBroadcaster broadcaster)
+    private async Task StartListenerAsync(RecordingAvailabilityPublisher publisher)
     {
         if (_listener is not null)
             return;
 
-        _listener = CreateListener(broadcaster);
+        _listener = CreateListener(publisher);
         _listenerCts = new CancellationTokenSource();
         await _listener.StartAsync(_listenerCts.Token);
 
         // Đợi listener thực sự LISTEN xong (open + LISTEN command) trước khi notify
         await Task.Delay(1500);
+    }
+
+    private void StartListenerB(RecordingAvailabilityPublisher publisher)
+    {
+        _listenerB = CreateListener(publisher);
+        _listenerB_Cts = new CancellationTokenSource();
+        _listenerB.StartAsync(_listenerB_Cts.Token).GetAwaiter().GetResult();
     }
 }

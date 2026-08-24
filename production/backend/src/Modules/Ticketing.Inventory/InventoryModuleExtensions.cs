@@ -13,11 +13,13 @@ namespace Ticketing.Inventory;
 /// Module dependency: Ticketing.Core, Ticketing.Infrastructure, Ticketing.MapDefinition.
 ///
 /// Layer structure:
-///   Api/           - Controllers, request/response DTOs (Phase 5)
+///   Api/           - Controllers, request/response DTOs, SignalR AvailabilityHub
 ///   Application/   - Use cases, commands, queries, handlers
 ///   Domain/        - Aggregates, entities, value objects, domain events
 ///   Infrastructure - Repositories, database access, external adapters
-///   Realtime/      - SSE payload contract, BackgroundService LISTEN (Phase 5)
+///   Realtime/      - Realtime availability contract: NOTIFY payload, listener,
+///                    SignalR publisher (trước đây là SSE — đã refactor theo đề án
+///                    "SSE → SignalR availability")
 /// </summary>
 public static class InventoryModuleExtensions
 {
@@ -43,7 +45,11 @@ public static class InventoryModuleExtensions
 
         services.AddScoped<IInventoryReservationService, InventoryReservationService>();
 
-        // Phase 5: realtime availability
+        // ------------------------------------------------------------------
+        // Realtime availability (Postgres NOTIFY → SignalR; SSE chỉ còn là
+        // transport legacy được nuôi song song trong cửa sổ migration).
+        // ------------------------------------------------------------------
+
         // Notifier: Scoped (dùng DbContext enlist). Nếu InMemory → NullNotifier (không Postgres → không NOTIFY).
         if (hasPostgres)
         {
@@ -54,9 +60,21 @@ public static class InventoryModuleExtensions
             services.AddScoped<IAvailabilityNotifier, NullAvailabilityNotifier>();
         }
 
-        // Broadcaster: Singleton — tra cứu SSE subscribers trong memory
+        // Broadcaster legacy: singleton — chỉ còn phục vụ SSE endpoint trong thời gian
+        // migration (fanout bên dưới). Bỏ registration này khi xóa SSE ở release cleanup.
         services.AddSingleton<IAvailabilityBroadcaster, InMemoryAvailabilityBroadcaster>();
-        // Listener: BackgroundService — LISTEN Postgres channel
+
+        // Publisher SignalR: singleton — IHubContext thread-safe, không giữ state theo connection.
+        services.AddSingleton<SignalRAvailabilityPublisher>();
+
+        // IAvailabilityRealtimePublisher mặc định là fanout SignalR + legacy SSE.
+        // Factory chạy lazy nên thiếu AddSignalR (test thuần DI) không lỗi lúc register.
+        services.AddSingleton<IAvailabilityRealtimePublisher>(sp => new FanoutAvailabilityRealtimePublisher(
+            sp.GetRequiredService<SignalRAvailabilityPublisher>(),
+            sp.GetService<IAvailabilityBroadcaster>()));
+
+        // Listener: BackgroundService — LISTEN Postgres channel, gọi publisher sau NOTIFY
+        // (tức luôn sau commit — NOTIFY không deliver trước commit). Chạy khi có Postgres.
         if (hasPostgres)
         {
             services.AddHostedService<InventoryNotifyListener>();
@@ -70,7 +88,9 @@ public static class InventoryModuleExtensions
     }
 
     /// <summary>
-    /// Mount SSE endpoint + snapshot REST. Gọi sau UseRouting() trong Program.cs.
+    /// Mount snapshot REST + SSE endpoint (legacy, migration window). Gọi sau UseRouting().
+    /// AvailabilityHub (/hubs/availability) được map riêng trong Ticketing.Api/Program.cs
+    /// cạnh /hubs/notifications — dùng chung SignalR infrastructure của composition root.
     /// </summary>
     public static IEndpointRouteBuilder MapInventoryEndpoints(this IEndpointRouteBuilder endpoints)
         => InventoryEndpoints.MapInventoryEndpoints(endpoints);

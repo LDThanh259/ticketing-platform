@@ -15,6 +15,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="9.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="9.0.2" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.3" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="9.0.3" />
     <PackageReference Include="Npgsql" Version="9.0.3" />
@@ -31,6 +32,7 @@
     <ProjectReference Include="..\..\backend\src\Modules\Ticketing.Inventory\Ticketing.Inventory.csproj" />
     <ProjectReference Include="..\..\backend\src\Modules\Ticketing.Booking\Ticketing.Booking.csproj" />
     <ProjectReference Include="..\..\backend\src\Modules\Ticketing.MapDefinition\Ticketing.MapDefinition.csproj" />
+    <ProjectReference Include="..\..\backend\src\Modules\Ticketing.Notification\Ticketing.Notification.csproj" />
   </ItemGroup>
 
 </Project>

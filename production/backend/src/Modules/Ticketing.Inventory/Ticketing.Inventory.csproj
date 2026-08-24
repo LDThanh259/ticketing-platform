@@ -13,6 +13,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Cho phép test project gọi internal (vd InventoryNotifyListener.PublishNotificationAsync). -->
+    <InternalsVisibleTo Include="Ticketing.InventoryBooking.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\Ticketing.Core\Ticketing.Core.csproj" />
     <ProjectReference Include="..\..\Ticketing.Infrastructure\Ticketing.Infrastructure.csproj" />
     <ProjectReference Include="..\Ticketing.MapDefinition\Ticketing.MapDefinition.csproj" />

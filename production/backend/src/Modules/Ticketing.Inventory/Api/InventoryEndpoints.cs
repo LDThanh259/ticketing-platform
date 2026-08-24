@@ -10,9 +10,12 @@ using Ticketing.Inventory.Realtime;
 namespace Ticketing.Inventory.Api;
 
 /// <summary>
-/// SSE endpoint realtime availability (ADR-011) + snapshot REST.
-/// Mount trong Program.cs qua extension method (không dùng controller — SSE cần
-/// quyền kiểm soát response stream đặc biệt).
+/// Realtime availability endpoints (ADR-011).
+/// - Snapshot REST: source cho initial load, reconnect và gap recovery (SignalR KHÔNG
+///   thay thế được — event realtime không durable/exactly-once, đề án §10).
+/// - SSE stream: transport LEGACY trong cửa sổ migration SignalR (đề án §4) — giữ chạy
+///   song song, đánh giá deprecated; xóa ở release cleanup khi frontend chuyển xong.
+/// Transport đích: AvailabilityHub tại /hubs/availability.
 /// </summary>
 public static class InventoryEndpoints
 {
@@ -20,7 +23,9 @@ public static class InventoryEndpoints
     {
         var group = endpoints.MapGroup("/api/inventory");
 
-        // Snapshot REST — trạng thái hiện tại của toàn bộ tồn kho show (đồng bộ lại khi SSE mất)
+        // Snapshot REST — trạng thái hiện tại của toàn bộ tồn kho show.
+        // FE dùng cho initial load, reconnect và gap recovery khi SignalR mất event
+        // (sequence gap / version lùi). snapshotVersion/serverTime hỗ trợ kiểm tra gap.
         group.MapGet("/shows/{showId}/availability", async (
             Guid showId,
             InventoryDbContext db,
@@ -52,12 +57,17 @@ public static class InventoryEndpoints
             return Results.Ok(new
             {
                 ShowId = showId,
+                // Version lớn nhất của seat rows — mốc so sánh với sequence/version trong event.
+                SnapshotVersion = seats.Count == 0 ? 0L : seats.Max(s => (long)s.Version),
+                ServerTime = DateTimeOffset.UtcNow,
                 Seats = seats,
                 Buckets = buckets
             });
         });
 
-        // SSE stream — giữ connection mở, đẩy "data: {...}\n\n" khi có thay đổi
+        // SSE stream — LEGACY trong cửa sổ migration SignalR (đề án §4: "Phase migration:
+        // SignalR + SSE cùng hoạt động"; deprecate sau ít nhất một release, KHÔNG xóa ngay).
+        // Được nuôi bởi FanoutAvailabilityRealtimePublisher; transport đích là AvailabilityHub.
         group.MapGet("/shows/{showId}/availability-stream", async (
             Guid showId,
             IAvailabilityBroadcaster broadcaster,
@@ -68,6 +78,9 @@ public static class InventoryEndpoints
             response.Headers.ContentType = "text/event-stream";
             response.Headers.CacheControl = "no-cache";
             response.Headers.Connection = "keep-alive";
+            response.Headers["Deprecation"] = "true";
+            response.Headers["Link"] =
+                "</hubs/availability>; rel=\"alternate\"; title=\"SignalR availability hub\"";
 
             var reader = broadcaster.Subscribe(showId);
 
