@@ -1,7 +1,9 @@
 # Báo cáo Phase 5 — SSE Realtime Availability (ADR-011)
 
-**Ngày:** 2026-08-24 (cập nhật lần 4 — FIX over-booking: NOT EXISTS/EPQ root cause, full suite 50/50)
-**Trạng thái:** ✅ HOÀN THÀNH — 50/50 GREEN + full API build 0 warning/0 error
+**Ngày:** 2026-08-24 (cập nhật lần 5 — review chặn: 3 câu hỏi về fix over-booking đã trả lời bằng thí nghiệm lặp lại)
+**Trạng thái:** ✅ HOÀN THÀNH — 50/50 GREEN + full API build 0 warning/0 error + **verify chặn 20/20 ReservedSeat + 20/20 GA + 5/5 MultiSeat + 5/5 handler (post-fix)**
+
+> ⚠️ **CẢNH BÁO TRẠNG THÁI WORKING TREE (quan trọng):** Fix over-booking **chỉ tồn tại ở commit HEAD `8cbee0c`**. Working tree hiện tại **đang chứa code PRE-FIX** (NOT EXISTS + ANY(ids) — bản Phase 2/`a16da03`, có over-booking 20/20) do các thay đổi chưa commit là **revert của fix** (`git diff HEAD` cho thấy 7 file bị đảo ngược). Mọi thí nghiệm "post-fix" trong report này chạy trên **worktree HEAD** (`.codex-scratch/postfix-wt`). **Trước khi deploy/bàn giao: phải khôi phục working tree về HEAD (`git checkout .` / `git reset --hard HEAD`) hoặc commit fix — nếu không, code chạy sẽ over-booking.**
 
 ---
 
@@ -201,6 +203,40 @@ RETURNING "Id", "Version"
 
 ---
 
+### (e) [Review chặn] Giải thích mâu thuẫn Phase 2 — vì sao test gốc 1000 contenders báo "đúng 1 thành công" nhưng diagnostic 20 contenders báo 20/20?
+
+**Tóm tắt:** KHÔNG có mâu thuẫn logic — có **bằng chứng thực nghiệm đầy đủ** rằng cả hai đều đúng, vì test gốc **FLAKY** (bắt được bug theo xác suất, không phải lúc nào cũng bắt).
+
+**Thí nghiệm lặp lại (Postgres thật, `ticketing_inv_test`):**
+
+| Code | Đường đi | Test | Kết quả |
+|---|---|---|---|
+| **PRE-FIX** (Phase 2 `1e0e0a6` = working tree, NOT EXISTS) | **Handler** (API thật, 20 contenders) | `CreateHold_ConcurrentSameSeat_OnlyOneSucceeds` | **20/20 × 5/5 runs FAIL** — mọi contender đều success = over-booking hoàn toàn |
+| **PRE-FIX** | Service trực tiếp (1000 contenders) | `ReservedSeat_NContenders` | **1/6 runs FAIL (10/1000)**, 5/6 runs PASS (1/1000) — **flaky** |
+| **POST-FIX** (HEAD `8cbee0c`) | Service trực tiếp (100/500/1000) | `ReservedSeat_NContenders` | **20/20 runs PASS** — đúng 1 success mọi mức |
+| **POST-FIX** | Handler (20 contenders) | `CreateHold_ConcurrentSameSeat_OnlyOneSucceeds` | **1/20 PASS** |
+| **POST-FIX** | GA (200/300 vs capacity 100) | `GaDemandExceedsCapacity` | **20/20 runs PASS** — 100/200, 100/300 |
+
+**Giải thích mâu thuẫn (3 khả năng của review → chốt khả năng nào):**
+
+1. **❌ Không phải khác code path.** Cả handler lẫn service trực tiếp đều over-book trên code pre-fix — handler thậm chí **nghiêm trọng hơn** (20/20 ổn định), vì 20 contender bắt đầu đồng bộ + cùng block trên 1 row lock → **tất cả** trúng cửa sổ EPQ. Idempotency/advisory lock (Phase 3) **KHÔNG che** bug ở tầng dưới.
+2. **✅ ĐÚNG MỘT PHẦN — test gốc có lỗi "độ nhạy":** `ReservedSeat_NContenders` (1000) chỉ bắt được bug **~17% số lần chạy** (1/6 FAIL). 1000 contender khởi động lệch pha → thường chỉ 1 thắng trước khi cửa sổ EPQ đóng; bug chỉ lộ khi ≥2 contender block trên row lock **đúng thời điểm**. Phase 2 "12/12 GREEN" là **may mắn của 1 lần chạy**, không phải bằng chứng đúng. **→ Toàn bộ 6 "Inventory concurrency tests" Phase 2 cần bị nghi ngờ về giá trị phòng thủ** (đúng như review lo ngại) — chúng vẫn đúng về mặt kỹ thuật nhưng KHÔNG đủ nhạy để bắt EPQ bug; chỉ test handler 20-contender (`CreateHold_ConcurrentSameSeat`) mới bắt ổn định.
+3. **❌ Không phải bug mới xuất hiện giữa Phase 2-5.** `a16da03` (Phase 5 initial, trước fix) có **cùng** `NOT EXISTS` + `ANY(ids)` — git xác nhận. "HEAD sạch cũng 20/20" trong report là chính xác (chỉ code pre-fix). Bug tồn tại từ Phase 2, không phải do Phase 3/4/5 gây ra.
+
+**Kết luận độ tin cậy lịch sử test:** Phase 2-4 "GREEN" **không chứng minh được không có over-booking** — nó chỉ chứng minh test chạy xong không fail. Bug tồn tại suốt Phase 2-4 trên code thật (handler 20/20 over-booking pre-fix, tái lập 5/5 lần). Phát hiện Phase 5 là có thật và nghiêm trọng; fix là cần thiết.
+
+### (f) [Review chặn] Kiến trúc fix: 1 statement mảng hay N statement riêng lẻ? All-or-nothing ở đâu?
+
+**Xác nhận cụ thể (không suy luận):**
+
+1. **Fix = N statement riêng lẻ** (KHÔNG còn 1 statement mảng): `foreach (var id in ids)` — mỗi ghế 1 `UPDATE ... WHERE "Id" = @id AND (...)` (HEAD `InventoryReservationService.cs` dòng 61-97). Điều này **lệch khỏi chữ ADR-004** ("1 câu UPDATE atomic trên toàn bộ danh sách seat") — nhưng **cùng tinh thần all-or-nothing** (ADR-004 ghi rõ "affected-row-count phải bằng đúng số lượng yêu cầu, thiếu thì rollback toàn bộ").
+2. **Rollback: CÓ, ở caller — không phải trong service.** Service trả `totalUpdated`/`success`; **`CreateHoldHandler`** (HEAD dòng 124-128): `if (!seatResult.Success) { await uow.RollbackAsync(ct); return Fail(...); }`. Vì N statement chạy **trong CÙNG 1 transaction UoW** (1 connection + 1 tx), rollback hủy cả ghế đã update trước đó — **không partial**. Test `MultiSeatSelection_OneSeatUnavailable_NoSeatsHeld` phiên bản HEAD gọi `uow.RollbackAsync` tường minh (dòng 150) và assert 2 ghế còn lại Available.
+3. **Test MultiSeat gốc sau fix: PASS 5/5 lần** (chạy riêng, không nằm chung "30 regression").
+
+**Ghi nhận rủi ro kiến trúc (đưa vào Open items):** N-statement + rollback phụ thuộc **caller gọi rollback đúng**. Mọi caller hiện tại (handler, test, expiry worker) đều rollback đúng; nhưng nếu tương lai có caller mới gọi `TryHoldSeatsAsync` mà quên rollback khi `!Success` → partial hold (2/3 ghế) có thể tồn tại trong transaction. **Đề xuất Phase sau:** cân nhắc quay lại 1-statement (WHERE trực tiếp trên row, `Id = ANY(@ids)` + điều kiện trực tiếp — KHÔNG NOT EXISTS) để all-or-nothing nằm trong chính statement, đúng chữ ADR-004, đồng thời tránh EPQ bug. (Spike gốc dùng đúng pattern này — `ConditionalUpdateUnitsToHeldAsync`: `WHERE id = ANY(@UnitIds) AND (status='AVAILABLE' OR ...)` không có subquery.)
+
+---
+
 ## 7. Checklist spec — đối chiếu
 
 | Mục | Trạng thái |
@@ -219,6 +255,7 @@ RETURNING "Id", "Version"
 2. **Snapshot REST cho show 50.000 ghế** — trả toàn bộ có thể nặng; cân nhắc phân trang theo section khi có yêu cầu (ảnh hưởng FE).
 3. **Giới hạn connection SSE mỗi instance** — cần benchmark trước launch sự kiện hot (đã ghi ADR Open items #7).
 4. **Reconnect test thật** — test tự động reconnect (kill network) cần môi trường đặc biệt; để QA manual (đã ghi ADR bộ test bắt buộc).
+5. **N-statement EPQ fix vs 1-statement ADR-004** — Fix hiện tại dùng `foreach` + N `UPDATE` riêng lẻ (mỗi ghế 1 statement) + rollback ở caller, thay vì 1 statement mảng (`ANY(@ids)`) + điều kiện trực tiếp trên row. Hoạt động đúng (test 20/20 + 20/20 GA + 5/5 MultiSeat + 5/5 handler), nhưng lệch chữ ADR-004 và tạo rủi ro partial hold nếu caller mới quên rollback. **Đề xuất Phase sau:** khôi phục 1-statement với `WHERE "Id" = ANY(@ids) AND ("Status" = 'Available' OR ...)` — giống hệt pattern spike gốc (`ConditionalUpdateUnitsToHeldAsync`), không NOT EXISTS, EPQ-safe.
 
 > ~~5. **`CreateHold_ConcurrentSameSeat` flaky (over-booking)**~~ — **ĐÃ FIX** (xem §6d): NOT EXISTS subquery + READ COMMITTED EPQ. Bỏ subquery → WHERE trực tiếp → 1/20 ổn định.
 
