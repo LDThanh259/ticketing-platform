@@ -2,14 +2,16 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Ticketing.Inventory;
 using Ticketing.Inventory.Application;
+using Ticketing.Inventory.Realtime;
 using Xunit;
 
 namespace Ticketing.InventoryBooking.Tests;
 
 /// <summary>
-/// Phase 5 — kiểm tra DI lifetimes (spec §6):
-/// - IAvailabilityBroadcaster phải là Singleton (nếu Scoped → SSE không bao giờ nhận message).
+/// Phase 5 — kiểm tra DI lifetimes (spec §6 + đề án refactor SignalR):
+/// - IAvailabilityBroadcaster phải là Singleton (nuôi SSE legacy trong migration window).
 /// - IAvailabilityNotifier phải là Scoped (dùng DbContext enlist — không thể Singleton).
+/// - IAvailabilityRealtimePublisher phải là Singleton (chỉ giữ IHubContext thread-safe).
 /// - Trong môi trường InMemory (không Postgres) → NullAvailabilityNotifier.
 /// - Trong môi trường Postgres → AvailabilityNotifier thật.
 /// </summary>
@@ -53,6 +55,26 @@ public class AvailabilityDiLifetimeTests
 
         var descriptor = services.First(d => d.ServiceType == typeof(IAvailabilityNotifier));
         Assert.Equal(typeof(AvailabilityNotifier), descriptor.ImplementationType);
+    }
+
+    [Fact]
+    public void Publisher_IsRegisteredAsSingleton()
+    {
+        var services = new ServiceCollection();
+        services.AddInventoryModule(ConfigWithoutPostgres());
+
+        var descriptor = services.First(d => d.ServiceType == typeof(IAvailabilityRealtimePublisher));
+        Assert.Equal(ServiceLifetime.Singleton, descriptor.Lifetime);
+    }
+
+    [Fact]
+    public void SignalRPublisher_IsRegisteredAsConcreteSingleton()
+    {
+        var services = new ServiceCollection();
+        services.AddInventoryModule(ConfigWithoutPostgres());
+
+        var descriptor = services.First(d => d.ServiceType == typeof(SignalRAvailabilityPublisher));
+        Assert.Equal(ServiceLifetime.Singleton, descriptor.Lifetime);
     }
 
     [Fact]

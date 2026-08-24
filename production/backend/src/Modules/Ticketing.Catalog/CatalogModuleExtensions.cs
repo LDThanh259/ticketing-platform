@@ -72,6 +72,10 @@ public static class CatalogModuleExtensions
         // Cross-module contracts (Booking → Catalog)
         services.AddScoped<ICatalogTicketTypeReader, CatalogTicketTypeReader>();
 
+        // Cross-module contracts (Inventory AvailabilityHub → Catalog): validate show
+        // trước khi cho connection SignalR vào group availability:show:{showId}
+        services.AddScoped<IShowAccessibilityChecker, CatalogShowAccessibilityChecker>();
+
         // Background worker: Show/TicketType status transitions
         services.AddHostedService<ShowStatusWorker>();
 

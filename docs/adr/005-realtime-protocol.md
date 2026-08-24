@@ -1,6 +1,16 @@
 # ADR-005: SSE là realtime transport mặc định cho customer availability
 
-**Trạng thái:** Proposed
+**Trạng thái:** Superseded (availability) — xem ghi chú migration bên dưới
+
+> **Ghi chú migration (2026-08):** Realtime availability đã chuyển từ SSE sang
+> **SignalR** (`AvailabilityHub` tại `/hubs/availability`, group
+> `availability:show:{showId}`) theo đề án `files/refactor-sse-to-signalr-availability.md`.
+> PostgreSQL NOTIFY vẫn là transport nội bộ giữa các API instance; snapshot REST
+> vẫn là baseline cho initial load/reconnect/gap recovery. SSE endpoint được giữ
+> song song trong cửa sổ migration (header `Deprecation: true`) và sẽ bị xóa ở
+> release cleanup. Notification vẫn dùng SignalR hub riêng `/hubs/notifications`.
+> Các phần còn lại của ADR này (one-way updates, snapshot recovery, heartbeat)
+> vẫn đúng về nguyên tắc.
 
 ## Context
 

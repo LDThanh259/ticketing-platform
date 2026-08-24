@@ -11,6 +11,7 @@ using Ticketing.Identity.Infrastructure.Persistence;
 using Ticketing.Infrastructure;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Inventory;
+using Ticketing.Inventory.Api.Hubs;
 using Ticketing.MapDefinition;
 using Ticketing.Media;
 using Ticketing.Catalog.Infrastructure.Persistence;
@@ -69,6 +70,13 @@ public class Program
 
         // Register Shared Infrastructure
         builder.Services.AddInfrastructure(builder.Configuration);
+
+        // SignalR — shared realtime infrastructure đăng ký một lần ở composition root
+        // (đề án refactor availability bước B): NotificationHub (/hubs/notifications) và
+        // AvailabilityHub (/hubs/availability) dùng chung runtime/auth/CORS nhưng KHÔNG
+        // dùng chung hub, group namespace hay event contract. AddSignalR là TryAdd nên
+        // registration trong AddNotificationModule không gây xung đột.
+        builder.Services.AddSignalR();
 
         // Register Independent Modules
         builder.Services.AddIdentityModule(builder.Configuration);
@@ -210,6 +218,10 @@ public class Program
         app.MapControllers();
         app.MapInventoryEndpoints();
         app.MapHub<NotificationHub>("/hubs/notifications");
+
+        // Availability realtime (SignalR) — cạnh notifications, group namespace riêng
+        // "availability:show:{showId}" (đề án refactor availability bước B.3).
+        app.MapHub<AvailabilityHub>("/hubs/availability");
 
         app.Run();
     }
