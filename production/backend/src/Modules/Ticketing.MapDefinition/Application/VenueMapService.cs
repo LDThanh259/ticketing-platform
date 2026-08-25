@@ -202,15 +202,30 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
                         r.Id,
                         r.RowLabel,
                         r.DisplayOrder,
-                        r.Seats.Count(x => x.IsActive)))
+                        r.Seats.Count(x => x.IsActive),
+                        r.Seats
+                            .OrderBy(s => NaturalKey(s.SeatNumber))
+                            .ThenBy(s => s.SeatNumber, StringComparer.Ordinal)
+                            .Select(s => new MapSeatDto(
+                                s.Id,
+                                s.SeatNumber,
+                                s.PositionX,
+                                s.PositionY,
+                                s.IsActive))
+                            .ToList()))
                     .ToList()))
             .ToList();
     }
 
     /// <summary>
     /// Đồng bộ rows/seats của section theo payload, tái sử dụng tối đa id cũ:
-    /// row match theo RowLabel; seat trong row match theo thứ tự (sau khi sort
-    /// SeatNumber tự nhiên) — thừa thì xóa, thiếu thì tạo mới.
+    /// row match theo RowLabel. Seat có 2 chế độ:
+    /// <list type="bullet">
+    /// <item><see cref="RowRequest.Seats"/> có mặt → đồng bộ CHI TIẾT theo danh sách:
+    /// match số ghế để giữ id, cập nhật vị trí/active, thêm mới, xóa phần thừa —
+    /// hỗ trợ tắt ghế và thêm ghế ngoài lưới.</item>
+    /// <item>Không có Seats → sinh lưới theo <see cref="RowRequest.SeatCount"/> như cũ.</item>
+    /// </list>
     /// </summary>
     private void ApplyRows(Section section, IReadOnlyList<RowRequest>? rowRequests)
     {
@@ -247,7 +262,15 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
             row.RowLabel = label;
             row.DisplayOrder = req.DisplayOrder;
 
-            SyncSeats(row, Math.Clamp(req.SeatCount, 0, MaxSeatsPerRow));
+            if (req.Seats is not null)
+            {
+                // Chế độ layout chi tiết (kể cả danh sách rỗng = xóa hết ghế của hàng)
+                SyncSeatsDetailed(row, req.Seats);
+            }
+            else
+            {
+                SyncSeats(row, Math.Clamp(req.SeatCount, 0, MaxSeatsPerRow));
+            }
         }
 
         // Rows không còn trong payload → xóa
@@ -297,6 +320,57 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
             }
         }
     }
+
+    /// <summary>
+    /// Đồng bộ ghế CHI TIẾT theo danh sách client gửi (chế độ layout tay):
+    /// match theo SeatNumber để giữ id, cập nhật vị trí/IsActive; thiếu thì tạo,
+    /// thừa (không còn trong payload) thì xóa — cho phép tắt ghế và thêm ghế
+    /// ngoài lưới chuẩn hàng×số lượng.
+    /// </summary>
+    private void SyncSeatsDetailed(Row row, IReadOnlyList<SeatRequest> requests)
+    {
+        var existingByNumber = row.Seats.ToDictionary(s => s.SeatNumber, StringComparer.Ordinal);
+        var seenNumbers = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var req in requests)
+        {
+            var number = req.SeatNumber.Trim();
+            if (number.Length == 0 || number.Length > 50)
+                throw new VenueMapValidationException($"Số ghế không hợp lệ ở hàng \"{row.RowLabel}\".");
+            if (!seenNumbers.Add(number))
+                throw new VenueMapValidationException($"Số ghế \"{number}\" bị trùng ở hàng \"{row.RowLabel}\".");
+
+            if (existingByNumber.TryGetValue(number, out var seat))
+            {
+                seat.PositionX = ClampCoordinate(req.PositionX);
+                seat.PositionY = ClampCoordinate(req.PositionY);
+                seat.IsActive = req.IsActive;
+            }
+            else
+            {
+                var created = new SeatDefinition
+                {
+                    Id = Guid.NewGuid(),
+                    RowId = row.Id,
+                    SeatNumber = number,
+                    PositionX = ClampCoordinate(req.PositionX),
+                    PositionY = ClampCoordinate(req.PositionY),
+                    IsActive = req.IsActive,
+                };
+                row.Seats.Add(created);
+                existingByNumber[number] = created;
+            }
+        }
+
+        foreach (var stale in row.Seats.Where(s => !seenNumbers.Contains(s.SeatNumber)).ToList())
+        {
+            row.Seats.Remove(stale);
+            db.SeatDefinitions.Remove(stale);
+        }
+    }
+
+    private static decimal? ClampCoordinate(decimal? value)
+        => value is null ? null : Math.Clamp(value.Value, -100_000, 100_000);
 
     private void RemoveSection(Section section)
     {
@@ -355,6 +429,29 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
                     if (r.SeatCount < 0 || r.SeatCount > MaxSeatsPerRow)
                         throw new VenueMapValidationException(
                             $"Hàng \"{r.RowLabel}\" trong \"{name}\" cần số ghế hợp lệ (0..{MaxSeatsPerRow}).");
+
+                    // Layout chi tiết: giới hạn số lượng + trùng số ghế + tọa độ hợp lệ
+                    if (r.Seats is { } seats)
+                    {
+                        if (seats.Count > MaxSeatsPerRow)
+                            throw new VenueMapValidationException(
+                                $"Hàng \"{r.RowLabel}\" trong \"{name}\" có quá nhiều ghế chi tiết (tối đa {MaxSeatsPerRow}).");
+                        var seenNumbers = new HashSet<string>(StringComparer.Ordinal);
+                        foreach (var seatReq in seats)
+                        {
+                            var number = seatReq.SeatNumber?.Trim() ?? string.Empty;
+                            if (number.Length == 0 || number.Length > 50)
+                                throw new VenueMapValidationException(
+                                    $"Hàng \"{r.RowLabel}\" trong \"{name}\" có số ghế không hợp lệ.");
+                            if (!seenNumbers.Add(number))
+                                throw new VenueMapValidationException(
+                                    $"Hàng \"{r.RowLabel}\" trong \"{name}\" bị trùng số ghế \"{number}\".");
+                            if (seatReq.PositionX is { } x && Math.Abs(x) > 100_000m ||
+                                seatReq.PositionY is { } y && Math.Abs(y) > 100_000m)
+                                throw new VenueMapValidationException(
+                                    $"Ghế \"{number}\" ở hàng \"{r.RowLabel}\" ({name}) có tọa độ không hợp lệ.");
+                        }
+                    }
                 }
             }
         }

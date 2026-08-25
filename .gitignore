@@ -46,3 +46,5 @@ local-nuget-feed
 
 # Agent scratch (build logs, diag dumps, probe scripts)
 .codex-scratch/
+
+*.tsbuildinfo

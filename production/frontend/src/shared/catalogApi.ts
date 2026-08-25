@@ -210,6 +210,20 @@ export const catalogApi = {
     });
   },
 
+  /** Cập nhật liên kết khu vực sơ đồ ghế và/hoặc capacity (chỉ khi sự kiện chưa publish) */
+  updateTicketType(id: string, request: {
+    /** true = áp dụng seatMapSectionId của payload (kể cả null để bỏ gắn → GA) */
+    seatMapSectionSpecified: boolean;
+    seatMapSectionId?: string;
+    capacity?: number;
+  }): Promise<TicketTypeDto> {
+    return apiFetch<TicketTypeDto>(`${BASE}/ticket-types/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    });
+  },
+
   /** Submit event → PendingReview → (auto) Published */
   submitEvent(id: string): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events/${id}/submit`, {

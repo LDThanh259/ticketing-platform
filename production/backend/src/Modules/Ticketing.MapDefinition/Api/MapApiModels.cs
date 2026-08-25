@@ -31,7 +31,18 @@ public sealed record RowRequest(
     [property: JsonPropertyName("rowLabel")] string RowLabel,
     [property: JsonPropertyName("displayOrder")] int DisplayOrder,
     /// <summary>Số ghế của hàng — backend sinh/tái sử dụng SeatDefinition theo số lượng này.</summary>
-    [property: JsonPropertyName("seatCount")] int SeatCount);
+    [property: JsonPropertyName("seatCount")] int SeatCount,
+    /// <summary>
+    /// Layout ghế chi tiết (tuỳ chọn). Khi có mặt → server đồng bộ theo ĐÚNG danh sách
+    /// này (cho phép tắt/bật ghế, thêm ghế ngoài lưới); <see cref="SeatCount"/> bị bỏ qua.
+    /// </summary>
+    [property: JsonPropertyName("seats")] IReadOnlyList<SeatRequest>? Seats = null);
+
+public sealed record SeatRequest(
+    [property: JsonPropertyName("seatNumber")] string SeatNumber,
+    [property: JsonPropertyName("positionX")] decimal? PositionX,
+    [property: JsonPropertyName("positionY")] decimal? PositionY,
+    [property: JsonPropertyName("isActive")] bool IsActive = true);
 
 // ============================================================
 // Response DTOs
@@ -60,7 +71,17 @@ public sealed record MapRowDto(
     [property: JsonPropertyName("id")] Guid Id,
     [property: JsonPropertyName("rowLabel")] string RowLabel,
     [property: JsonPropertyName("displayOrder")] int DisplayOrder,
-    [property: JsonPropertyName("seatCount")] int SeatCount);
+    /// <summary>Tổng ghế ACTIVE của hàng (ghế bị tắt không tính).</summary>
+    [property: JsonPropertyName("seatCount")] int SeatCount,
+    /// <summary>Layout ghế chi tiết — editor dùng để khôi phục ghế tắt/thêm ngoài lưới.</summary>
+    [property: JsonPropertyName("seats")] IReadOnlyList<MapSeatDto> Seats);
+
+public sealed record MapSeatDto(
+    [property: JsonPropertyName("id")] Guid Id,
+    [property: JsonPropertyName("seatNumber")] string SeatNumber,
+    [property: JsonPropertyName("positionX")] decimal? PositionX,
+    [property: JsonPropertyName("positionY")] decimal? PositionY,
+    [property: JsonPropertyName("isActive")] bool IsActive);
 
 /// <summary>
 /// Kết quả save — trả về DTO đầy đủ sau khi commit để client cập nhật

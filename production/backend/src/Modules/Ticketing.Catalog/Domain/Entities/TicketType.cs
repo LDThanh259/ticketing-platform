@@ -121,6 +121,38 @@ public class TicketType
     }
 
     /// <summary>
+    /// Gắn/bỏ liên kết khu vực sơ đồ ghế (Reserved Seating ↔ GA) — dùng bởi
+    /// Map Editor khi organizer liên kết khu vực với hạng vé ngay lúc vẽ sơ đồ.
+    /// Chỉ hợp lệ khi sự kiện còn Draft/PendingReview (handler kiểm tra).
+    /// </summary>
+    public void RelinkSeatMap(Guid? seatMapSectionId, DateTime? now = null)
+    {
+        if (Status == TicketTypeStatus.Closed)
+        {
+            throw new InvalidOperationException("Cannot relink seat map section on a closed ticket type.");
+        }
+
+        SeatMapSectionId = seatMapSectionId;
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+
+    /// <summary>
+    /// Điều chỉnh capacity khi sự kiện CHƯA xuất bản (Draft/PendingReview) —
+    /// phục vụ auto-validate số ghế khu vực ↔ capacity hạng vé sau khi chỉnh
+    /// sơ đồ (xóa/thêm ghế). Sau publish vẫn IMMUTABLE.
+    /// </summary>
+    public void SetCapacityBeforePublish(int capacity, DateTime? now = null)
+    {
+        if (capacity < 0)
+        {
+            throw new ArgumentException("Ticket type capacity cannot be negative.", nameof(capacity));
+        }
+
+        Capacity = capacity;
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+
+    /// <summary>
     /// Đánh dấu SoldOut khi Inventory báo hết chỗ (nhận qua event, Catalog không tự đếm).
     /// </summary>
     public void MarkSoldOut(DateTime? now = null)

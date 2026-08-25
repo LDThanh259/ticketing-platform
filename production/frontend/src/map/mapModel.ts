@@ -1,14 +1,29 @@
-import type { MapSectionDto, SaveVenueMapRequest } from '../shared/mapApi';
+import type { MapSectionDto, MapSeatDto, SaveVenueMapRequest } from '../shared/mapApi';
 
 // ============================================================
 // Editor-side zone model
 // ============================================================
+
+/** Một ghế trong layout chi tiết của hàng (chế độ chỉnh tay). */
+export interface EditorSeat {
+  /** Số ghế — duy nhất trong hàng */
+  n: string;
+  x: number;
+  y: number;
+  /** false = ghế bị tắt (không bán, không tính capacity) */
+  active: boolean;
+}
 
 export interface EditorZoneRow {
   /** id của Row trên backend (nếu đã lưu lần nào đó) — giữ stable identity */
   id?: string;
   label: string;
   seatCount: number;
+  /**
+   * Layout ghế chi tiết. Có mặt → zone dùng layout này thay vì lưới
+   * hàng×seatCount (cho phép tắt ghế / thêm ghế ngoài lưới).
+   */
+  seats?: EditorSeat[];
 }
 
 export interface EditorZone {
@@ -91,9 +106,58 @@ export function generateSeatPositions(
   });
 }
 
-/** Tổng số ghế seated của zone (dùng làm capacity hiển thị). */
-export function zoneSeatCapacity(zone: Pick<EditorZone, 'rows'>): number {
-  return zone.rows.reduce((sum, row) => sum + (Number.isFinite(row.seatCount) ? row.seatCount : 0), 0);
+/**
+ * Lưới ghế hiển thị của một zone seated: dùng layout tay nếu hàng có `seats`,
+ * hàng thiếu thì sinh lưới chuẩn từ bbox. Trả về theo đúng thứ tự rows.
+ */
+export function displaySeatRows(zone: EditorZone): { label: string; seats: EditorSeat[]; generated: boolean }[] {
+  if (zone.type !== 1 || zone.points.length < 6) return [];
+  const grid = new Map(
+    generateSeatPositions(zone.points, zone.rows).map((r) => [r.rowLabel, r.seats] as const),
+  );
+  return zone.rows.map((row, rowIndex) => {
+    if (row.seats && row.seats.length >= 0) {
+      return { label: row.label, seats: row.seats, generated: false };
+    }
+    const pts = grid.get(row.label)
+      ?? generateSeatPositions(zone.points, [{ label: row.label, seatCount: row.seatCount }])[0]?.seats
+      ?? [];
+    void rowIndex;
+    return {
+      label: row.label,
+      seats: pts.map((p, i) => ({ n: String(i + 1), x: p.x, y: p.y, active: true })),
+      generated: true,
+    };
+  });
+}
+
+/** Tổng số ghế ACTIVE của zone seated — layout tay chỉ đếm ghế đang bật. */
+export function zoneSeatCapacity(zone: Pick<EditorZone, 'rows' | 'type'>): number {
+  if (zone.type !== 1) return 0;
+  return zone.rows.reduce((sum, row) => {
+    if (row.seats) return sum + row.seats.filter((s) => s.active).length;
+    return sum + (Number.isFinite(row.seatCount) ? row.seatCount : 0);
+  }, 0);
+}
+
+/**
+ * "Materialize" layout ghế của zone: sinh seats cho các hàng chưa có
+ * (từ lưới chuẩn) — gọi trước khi chỉnh tay từng ghế để dữ liệu đầy đủ.
+ * Trả về mảng rows MỚI (immutable), chưa thay đổi state.
+ */
+export function materializeSeatLayout(zone: EditorZone): EditorZoneRow[] {
+  const displayed = displaySeatRows(zone);
+  return zone.rows.map((row, index) =>
+    row.seats ? row : { ...row, seats: displayed[index]?.seats ?? [] },
+  );
+}
+
+/** Số ghế tiếp theo khi thêm ghế ngoài lưới: max số nguyên hiện có + 1. */
+export function nextSeatNumber(row: EditorZoneRow): string {
+  const nums = (row.seats ?? [])
+    .map((s) => Number.parseInt(s.n, 10))
+    .filter((v) => Number.isFinite(v));
+  return String(nums.length > 0 ? Math.max(...nums) + 1 : (row.seats?.length ?? 0) + 1);
 }
 
 /** Capacity hiển thị theo loại zone: Ga → gaCapacity, Seated → tổng ghế. */
@@ -134,7 +198,20 @@ export function sectionToEditorZone(section: MapSectionDto): EditorZone {
     gaCapacity: section.gaCapacity ?? 0,
     rows:
       section.type === 1
-        ? section.rows.map((r) => ({ id: r.id, label: r.rowLabel, seatCount: r.seatCount }))
+        ? section.rows.map((r) => ({
+            id: r.id,
+            label: r.rowLabel,
+            seatCount: r.seatCount,
+            // Khôi phục layout tay (ghế tắt/thêm ngoài lưới) nếu backend trả về
+            seats: (r.seats ?? []).map(
+              (s: MapSeatDto): EditorSeat => ({
+                n: s.seatNumber,
+                x: s.positionX ?? 0,
+                y: s.positionY ?? 0,
+                active: s.isActive,
+              }),
+            ),
+          }))
         : [],
   };
 }
@@ -142,6 +219,11 @@ export function sectionToEditorZone(section: MapSectionDto): EditorZone {
 /** Làm tròn toạ độ tới 2 số thập phân để payload gọn và khớp decimal(18,4). */
 function roundPoints(points: number[]): number[] {
   return points.map((v) => Math.round(v * 100) / 100);
+}
+
+/** Xoay danh sách ghế một bước 90° CW trong khung cao H — dùng khi xoay ảnh nền. */
+export function rotateSeatsOnce(seats: EditorSeat[], frameHeight: number): EditorSeat[] {
+  return seats.map((s) => ({ ...s, x: frameHeight - s.y, y: s.x }));
 }
 
 export function editorZoneToRequest(zone: EditorZone): SaveVenueMapRequest['sections'][number] {
@@ -160,12 +242,29 @@ export function editorZoneToRequest(zone: EditorZone): SaveVenueMapRequest['sect
   return {
     ...base,
     gaCapacity: undefined,
-    rows: zone.rows.map((row, index) => ({
-      id: row.id,
-      rowLabel: row.label.trim() || defaultRowLabel(index),
-      displayOrder: index,
-      seatCount: Math.max(0, Math.floor(row.seatCount || 0)),
-    })),
+    rows: zone.rows.map((row, index) => {
+      const active = row.seats?.filter((s) => s.active).length
+        ?? Math.max(0, Math.floor(row.seatCount || 0));
+      const shared = {
+        id: row.id,
+        rowLabel: row.label.trim() || defaultRowLabel(index),
+        displayOrder: index,
+        seatCount: active,
+      };
+      if (row.seats) {
+        // Layout tay → gửi ĐẦY ĐỦ danh sách (kể cả ghế tắt) để server giữ nguyên ý đồ
+        return {
+          ...shared,
+          seats: row.seats.map((s) => ({
+            seatNumber: s.n,
+            positionX: Math.round(s.x * 100) / 100,
+            positionY: Math.round(s.y * 100) / 100,
+            isActive: s.active,
+          })),
+        };
+      }
+      return shared;
+    }),
   };
 }
 
