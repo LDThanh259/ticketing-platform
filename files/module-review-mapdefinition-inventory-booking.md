@@ -9,11 +9,11 @@
 
 | # | Mức | Phát hiện | Vị trí |
 |---|-----|-----------|--------|
-| F1 | 🔴 HIGH | **Thiếu expiry/release worker**: `ReleaseExpiredBatchAsync` 0 caller runtime → hold hết hạn không được quét dọn. Lưu ý tần suất: do cũng **không có cancel-hold API**, GA `HeldQuantity` rò rỉ ở **mọi** lần user bỏ giỏ giữa chừng (không chỉ khi hết hạn) | `InventoryModuleExtensions.cs` (chỉ đăng ký `InventoryNotifyListener`); grep toàn repo = 0 caller, đã loại trừ cả job-qua-chuỗi-cấu-hình |
-| F1b | 🔴 HIGH (blocker độc lập) | **Luồng chốt bán chưa được nối**: `MarkSoldAsync` 0 caller — nhánh Payment→Order→Inventory **chưa tồn tại**; kể cả hold được thanh toán ngay lập tức cũng không bao giờ chuyển `Sold`. Khác bản chất với F1: F1 là rò rỉ dần, F1b là *không thể hoàn tất giao dịch nào cả* | `IInventoryReservationService.cs:38`; toàn src = 0 caller (chỉ test gọi trực tiếp) |
-| F2 | 🔴 HIGH | **MapDefinition không có đường ghi dữ liệu** — đã verify: **không có seed script/runbook nào** (grep `map_sections` trong *.sql/*.ps1/*.sh = 0, chỉ DDL trong design spec). Đồng thời `InMemorySeatMapReader` đăng ký DI **vô điều kiện** (singleton, không env-guard) → là nguồn capacity *đang sống* của Catalog ở **mọi** environment kể cả prod, trong khi Inventory provision từ DB — 2 nguồn sự thật | `MapDefinitionModuleExtensions.cs:27-28`, `InMemorySeatMapReader.cs:18-29` |
-| F13 | 🟡 MED-HIGH | **Mâu thuẫn contract GA giữa Catalog và Inventory** (phát hiện thêm khi verify F2): Catalog comment *"SeatMapSectionId null = GA"* (`CreateTicketTypeCommandHandler.cs:12`) nhưng `EventPublishedConsumer` chỉ provision bucket khi `HasValue` — GA TicketType tạo đúng theo ngữ nghĩa Catalog sẽ **không bao giờ có bucket** → mọi GA hold fail `InventoryUnavailable` | `CreateTicketTypeCommandHandler.cs:12,47` vs `EventPublishedConsumer.cs:42-48,67-74` |
-| F3 | 🔴 HIGH (latent) | `ReleaseExpiredBatchAsync`: UPDATE không re-check điều kiện hết hạn trong WHERE (chỉ lọc ở SELECT riêng, non-atomic) → race clobber hold vừa tạo; notify dùng `ShowId` của dòng đầu tiên cho cả batch nhiều show | `InventoryReservationService.cs:198-236` |
+| F1 | 🔴 HIGH | **Thiếu expiry/release worker**: `ReleaseExpiredBatchAsync` 0 caller runtime → hold hết hạn không được quét dọn. Lưu ý tần suất: do cũng **không có cancel-hold API**, GA `HeldQuantity` rò rỉ ở **mọi** lần user bỏ giỏ giữa chừng (không chỉ khi hết hạn) — 🟡 *seat sweep ĐÃ WIRE (`HoldExpiryWorker`); GA release còn pending (cần `inventory_bucket_holds`)* | `InventoryModuleExtensions.cs`; grep toàn repo = 0 caller, đã loại trừ cả job-qua-chuỗi-cấu-hình |
+| F1b | 🔴 HIGH (blocker độc lập) | **Luồng chốt bán chưa được nối**: `MarkSoldAsync` 0 caller — nhánh Payment→Order→Inventory **chưa tồn tại**; kể cả hold được thanh toán ngay lập tức cũng không bao giờ chuyển `Sold`. Khác bản chất với F1: F1 là rò rỉ dần, F1b là *không thể hoàn tất giao dịch nào cả* — 🟡 *bản tối giản ĐÃ CÓ: `POST /internal/holds/{id}/confirm` + audit log; track đầy đủ Payment→Order vẫn pending* | `IInventoryReservationService.cs:38`; toàn src = 0 caller (chỉ test gọi trực tiếp) |
+| F2 | 🔴 HIGH | **MapDefinition không có đường ghi dữ liệu** — đã verify: **không có seed script/runbook nào** (grep `map_sections` trong *.sql/*.ps1/*.sh = 0, chỉ DDL trong design spec). Đồng thời `InMemorySeatMapReader` đăng ký DI **vô điều kiện** (singleton, không env-guard) → là nguồn capacity *đang sống* của Catalog ở **mọi** environment kể cả prod, trong khi Inventory provision từ DB — 2 nguồn sự thật — 🟡 *bước 1 ĐÃ FIX: `DbSeatMapReader` khi có Postgres; bước 2 (ingest) + bước 3 (cache) còn pending* | `MapDefinitionModuleExtensions.cs`, `InMemorySeatMapReader.cs:18-29` |
+| F13 | 🟡 MED-HIGH | **Mâu thuẫn contract GA giữa Catalog và Inventory** — ✅ ĐÃ VERIFY + FIX: mapper truyền thẳng field gốc (không phải lỗi mapping), contract đã có `Capacity` trên payload; consumer giờ provision bucket từ `tt.Capacity` khi `SeatMapSectionId == null` | `CreateTicketTypeCommandHandler.cs:12,47` vs `EventPublishedConsumer.cs:42-48,67-74`; fix + test trong commit này |
+| F3 | 🔴 HIGH (latent) | `ReleaseExpiredBatchAsync`: UPDATE không re-check điều kiện hết hạn trong WHERE (chỉ lọc ở SELECT riêng, non-atomic) → race clobber hold vừa tạo; notify dùng `ShowId` của dòng đầu tiên cho cả batch nhiều show — ✅ *ĐÃ FIX: single-statement UPDATE + SKIP LOCKED + RETURNING, notify gộp theo ShowId* | `InventoryReservationService.cs` (bản mới), chi tiết §4-F3 |
 | F4 | 🟡 MED | Replay idempotency trả `ExpiresAt` = hạn lưu record (24h) thay vì hạn hold (15 phút) | `CreateHoldHandler.cs:286` |
 | F5 | 🟡 MED | `RequestFingerprint` nullable trong DTO nhưng NOT NULL trong DB, insert `DBNull` → 500 nếu client gửi key mà thiếu fingerprint | `CreateHoldRequest.cs:18` vs `BookingDbContext.cs:103`, handler `:313` |
 | F6 | 🟡 MED | `RoutingOutboxPublisher` dispatch bằng `FirstOrDefault` — chỉ 1 consumer/event type; consumer thứ 2 bị bỏ im lặng | `RoutingOutboxPublisher.cs:21` |
@@ -218,6 +218,26 @@ Suite hiện tại: InventoryBooking 80/80, Media 26/26, root API 170/172 (2 pre
 
 ---
 
-## 8. Kết luận
+## 9. Trạng thái xử lý sau phản biện (cập nhật 2026-08-25)
 
-Ba module tạo thành một lõi giao dịch chắc tay: các quyết định khó (all-or-nothing hold, idempotency, cross-module transaction, NOTIFY semantics) đều được giải đúng và có test concurrency trên Postgres thật bảo vệ. Tuy nhiên **trạng thái hiện tại là "engine hoàn chỉnh nhưng chưa lắp vào xe"**: không có expiry/release worker (F1), luồng chốt bán chưa được nối (F1b), kho không có nguồn dữ liệu map (F2+F13). Bốn khoảng trống này là blocker nghiệp vụ thực sự — trong đó F1b thuộc track fulfillment riêng, cần thiết kế Payment→Order trước khi mở bán; F3 là quả bom nổ chậm nằm trong code sweep chưa từng chạy, phải fix đúng lúc sinh ra worker. Phần còn lại là gia cố. Khuyến nghị tập trung P0 theo thứ tự trên trước khi mở luồng đặt vé công khai.
+Thực hiện theo thứ tự triển khai đã thống nhất: **F13 → (kế tiếp: F1-GA schema) → F3+seat sweep ∥ F2 → F1b**.
+
+| Mục | Trạng thái | Chi tiết |
+|---|---|---|
+| **F13 verify** | ✅ | Mapper (`SubmitEventCommandHandler.PublishIntegrationEventAsync`) truyền thẳng `t.SeatMapSectionId` gốc — **không phải lỗi mapping**; `TicketTypePayload` đã mang sẵn `Capacity` cho mọi TT |
+| **F13 fix** | ✅ | `EventPublishedConsumer`: nhánh `SeatMapSectionId == null` → provision bucket GA trực tiếp từ `tt.Capacity` (không qua MapDefinition — tránh lách quy tắc "GA phải trỏ section Ga giả"); `Capacity <= 0` → skip + warning. 2 test mới: bucket tạo đúng capacity 100 / zero-capacity skip. Bảng contract "trường nào sinh ra gì" thêm vào `mapdefinition-design-spec.md` mục 0.1 |
+| **F3 fix** | ✅ | `ReleaseExpiredBatchAsync` viết lại thành **single-statement** `UPDATE … WHERE Held AND expired … RETURNING Id, ShowId, Version` với `FOR UPDATE SKIP LOCKED` trong subquery (multi-replica safe, pattern giống `ClaimPendingAsync`) — loại bỏ hoàn toàn khoảng hở SELECT→UPDATE và bug `FirstOrDefault()` ShowId |
+| **F1 phần seat sweep** | ✅ | `HoldExpiryWorker` (BackgroundService, interval 10s cấu hình được `Inventory:ExpirySweepIntervalSeconds`, batch 500/`Inventory:ExpirySweepBatchSize`, loop tới hết backlog, delay 50ms giữa batch). Chỉ chạy khi hasPostgres |
+| **F2 bước 1** | ✅ | `DbSeatMapReader` mới (Ga → `GaCapacity`, Seated → count seat active) + DI đổi: có Postgres → DB-backed (**xóa nguồn sự thật kép ngay lập tức**); InMemory chỉ còn cho dev/test thuần không DB. Catalog.Tests không ảnh hưởng (dùng fake riêng) |
+| **F1b bản tối giản** | ✅ | `POST /internal/holds/{holdId}/confirm` (`BookingInternalEndpoints`): `[Authorize]` + audit log actor, validate Active/chưa hết hạn (409 nếu sai), Held→Sold và Hold→Converted trong cùng UoW transaction, idempotent tự nhiên. Hardening TODO: policy Admin + rate-limit `/internal/*` |
+| **F1 phần GA release** | ⏳ Kế tiếp | `inventory_bucket_holds(HoldId, BucketId, Quantity, ExpiresAt)` + atomic pairing trong `TryHoldGaCapacityAsync` + sweep decrement — cần migration mới; ràng buộc thiết kế đã ghi ở §4-F1 |
+| **F2 bước 2** | ⏳ | Endpoint ingest map tối thiểu HOẶC script SQL + runbook ghi vào repo |
+| **F2 bước 3** | ⏳ Sau khi có API/editor | Cache-aside TTL ngắn / version column tại `DbSeatMapReader` |
+
+**Test sau thay đổi:** InventoryBooking **81/81** (thêm 1 test F13), root API **170/172** (2 fail pre-existing), backend build 0 warning/error.
+
+---
+
+## 8. Kết luận (cập nhật sau đợt fix đầu)
+
+Ba module tạo thành một lõi giao dịch chắc tay: các quyết định khó (all-or-nothing hold, idempotency, cross-module transaction, NOTIFY semantics) đều được giải đúng và có test concurrency trên Postgres thật bảo vệ. Đợt fix 2026-08-25 đã đóng F13, F3, seat sweep của F1, bước 1 của F2 và bản tối giản F1b (chi tiết §9) — **còn lại: GA release path (`inventory_bucket_holds`), ingest map (F2 bước 2-3), và track fulfillment đầy đủ (Payment→Order)** trước khi mở luồng đặt vé công khai.

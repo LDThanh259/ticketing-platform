@@ -4,6 +4,7 @@ using Npgsql;
 using Serilog;
 using Ticketing.Admission;
 using Ticketing.Booking;
+using Ticketing.Booking.Api;
 using Ticketing.Catalog;
 using Ticketing.Identity;
 using Ticketing.Identity.Infrastructure;
@@ -219,6 +220,11 @@ public class Program
 
         app.MapControllers();
         app.MapInventoryEndpoints();
+
+        // F1b bản tối giản: confirm hold nội bộ (chốt bán thủ công) trong lúc
+        // nhánh Payment→Order đầy đủ chưa có. [Authorize] + audit log.
+        app.MapBookingInternalEndpoints();
+
         app.MapHub<NotificationHub>("/hubs/notifications");
 
         // Availability realtime (SignalR) — cạnh notifications, group namespace riêng

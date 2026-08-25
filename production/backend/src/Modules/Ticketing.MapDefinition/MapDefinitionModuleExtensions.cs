@@ -22,11 +22,6 @@ public static class MapDefinitionModuleExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // Cross-module contract: Catalog đọc section capacity qua ISeatMapReader.
-        // MVP: InMemory store seed từ config; thay bằng DB-backed khi có schema thật.
-        services.AddSingleton<ISeatMapReader>(sp =>
-            new InMemorySeatMapReader(configuration));
-
         // Persistence — Postgres khi có connection string, InMemory fallback cho dev/test
         var postgresConnection = configuration.GetConnectionString("Postgres");
         var hasPostgres = !string.IsNullOrWhiteSpace(postgresConnection);
@@ -42,6 +37,20 @@ public static class MapDefinitionModuleExtensions
                 options.UseInMemoryDatabase("mapdefinition_inmemory");
             }
         });
+
+        // Cross-module contract: Catalog đọc section capacity qua ISeatMapReader.
+        // F2 fix (bước 1): khi có Postgres dùng DbSeatMapReader — NGUỒN SỰ THẬT DUY NHẤT
+        // là DB, trùng với nguồn Inventory provision (trước đây InMemory seed config tạo
+        // 2 nguồn sự thật lệch nhau). InMemory chỉ còn cho dev/test thuần không DB.
+        if (hasPostgres)
+        {
+            services.AddScoped<ISeatMapReader>(sp =>
+                new DbSeatMapReader(sp.GetRequiredService<MapDefinitionDbContext>()));
+        }
+        else
+        {
+            services.AddSingleton<ISeatMapReader>(new InMemorySeatMapReader(configuration));
+        }
 
         // Reader dùng bởi Inventory consumer (ADR-010) — Scoped vì dùng DbContext
         services.AddScoped<IMapDefinitionReader, MapDefinitionReader>();
