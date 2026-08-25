@@ -53,6 +53,51 @@ namespace Ticketing.Inventory.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Ticketing.Inventory.Domain.InventoryBucketHold", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid>("BucketId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("HoldId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Released")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BucketId")
+                        .HasFilter("\"Released\" = false");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasFilter("\"Released\" = false");
+
+                    b.HasIndex("HoldId", "BucketId")
+                        .IsUnique()
+                        .HasFilter("\"Released\" = false");
+
+                    b.ToTable("inventory_bucket_holds", null, t =>
+                        {
+                            t.HasCheckConstraint("chk_bucket_hold_quantity", "\"Quantity\" > 0");
+                        });
+                });
+
             modelBuilder.Entity("Ticketing.Inventory.Domain.InventoryUnit", b =>
                 {
                     b.Property<Guid>("Id")

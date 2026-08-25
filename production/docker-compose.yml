@@ -86,7 +86,9 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "5000:8080"
+      # Network-level restriction (F1b hardening): bind loopback — /internal/* chỉ với
+      # ai ở trên host; production: ingress/gateway phải chặn /internal/* từ ngoài VPC
+      - "127.0.0.1:5000:8080"
     volumes:
       - media-data:/app/App_Data/media     # media local storage sống sót qua restart
     healthcheck:

@@ -16,14 +16,18 @@ namespace Ticketing.Booking.Api;
 /// vận hành thủ công/thanh toán offline trong khi nhánh Payment→Order đầy đủ
 /// (ConvertHoldToOrderCommand + webhook consumer) chưa được xây.
 ///
-/// An toàn:
-///   - [Authorize]: bắt buộc đã đăng nhập; audit log ghi actor mỗi lần gọi.
+/// An toàn (đã hardening):
+///   - Policy "Admin" (RequireRole "admin" — đăng ký trong IdentityModuleExtensions):
+///     account thường KHÔNG gọi được.
+///   - Rate limit 2 lớp (Program.cs AddRateLimiter): 20 req/phút theo actor,
+///     120 req/giờ theo IP — dùng built-in ASP.NET Core RateLimiter.
+///   - Audit log đầy đủ: actor + IP nguồn + holdId + kết quả (endpoint tài chính).
+///   - Network-level (lớp ngoài cùng, cấu hình deployment): FE nginx trả 404 cho
+///     /internal/*; compose bind backend port vào loopback; production ingress phải
+///     chặn /internal/* từ bên ngoài VPC — không dựa hoàn toàn vào auth ở code.
 ///   - Idempotent tự nhiên: hold không ở trạng thái Active -> 409, không double-sell.
 ///   - Chuyển Held→Sold và Hold Active→Converted trong CÙNG transaction
 ///     xuyên module (ADR-006) — fail một nửa là rollback cả hai phía.
-///
-/// Hardening TODO (trước khi mở public flow): siết policy role Admin/internal,
-/// thêm rate-limit riêng cho route /internal/*.
 /// </summary>
 public static class BookingInternalEndpoints
 {
@@ -31,6 +35,7 @@ public static class BookingInternalEndpoints
     {
         app.MapPost("/internal/holds/{holdId:guid}/confirm", async Task<IResult> (
             Guid holdId,
+            HttpContext httpContext,
             ICrossModuleUnitOfWork uow,
             BookingDbContext bookingDb,
             InventoryDbContext inventoryDb,
@@ -46,6 +51,9 @@ public static class BookingInternalEndpoints
                     new { error = "unauthenticated" }, statusCode: StatusCodes.Status401Unauthorized);
             }
 
+            // Audit context — endpoint tài chính: ghi đủ actor + IP nguồn + holdId + kết quả
+            var sourceIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
             var dbNow = await uow.BeginAsync(ct);
             uow.Enlist(bookingDb);
             uow.Enlist(inventoryDb);
@@ -59,6 +67,9 @@ public static class BookingInternalEndpoints
                 if (hold is null)
                 {
                     await uow.RollbackAsync(ct);
+                    logger.LogWarning(
+                        "AUDIT hold-confirm: result=not_found hold={HoldId} actor={ActorId} ip={SourceIp}",
+                        holdId, actor, sourceIp);
                     return Results.Json(new { error = "hold_not_found", holdId },
                         statusCode: StatusCodes.Status404NotFound);
                 }
@@ -66,6 +77,9 @@ public static class BookingInternalEndpoints
                 if (hold.Status != HoldStatus.Active)
                 {
                     await uow.RollbackAsync(ct);
+                    logger.LogWarning(
+                        "AUDIT hold-confirm: result=not_active hold={HoldId} actor={ActorId} ip={SourceIp} status={Status}",
+                        holdId, actor, sourceIp, hold.Status.ToString());
                     return Results.Json(new { error = "hold_not_active", holdId, status = hold.Status.ToString() },
                         statusCode: StatusCodes.Status409Conflict);
                 }
@@ -74,12 +88,16 @@ public static class BookingInternalEndpoints
                 {
                     // Hold đã hết hạn — không confirm; worker sweep sẽ reclaim ghế.
                     await uow.RollbackAsync(ct);
+                    logger.LogWarning(
+                        "AUDIT hold-confirm: result=expired hold={HoldId} actor={ActorId} ip={SourceIp} expiresAt={ExpiresAt:O}",
+                        holdId, actor, sourceIp, hold.ExpiresAt);
                     return Results.Json(new { error = "hold_expired", holdId, expiresAt = hold.ExpiresAt },
                         statusCode: StatusCodes.Status409Conflict);
                 }
 
                 // Held→Sold trên inventory (notify đi kèm — NOTIFY transactional nên
-                // chỉ deliver khi transaction này commit).
+                // chỉ deliver khi transaction này commit). Bucket_hold tương ứng cũng
+                // được đánh dấu Released trong cùng SaveChanges (F1-GA fix).
                 await inventory.MarkSoldAsync(holdId, dbNow, ct);
 
                 hold.Status = HoldStatus.Converted;
@@ -87,10 +105,9 @@ public static class BookingInternalEndpoints
 
                 await uow.CommitAsync(ct);
 
-                // Audit log — ai chốt hold nào, lúc nào (yêu cầu của F1b bản tối giản)
                 logger.LogInformation(
-                    "AUDIT hold-confirm: hold={HoldId} actor={ActorId} items={ItemCount} at={At:O}",
-                    holdId, actor, hold.Items.Count, dbNow);
+                    "AUDIT hold-confirm: result=ok hold={HoldId} actor={ActorId} ip={SourceIp} items={ItemCount} at={At:O}",
+                    holdId, actor, sourceIp, hold.Items.Count, dbNow);
 
                 return Results.Ok(new { holdId, status = HoldStatus.Converted.ToString(), confirmedAt = dbNow });
             }
@@ -100,7 +117,9 @@ public static class BookingInternalEndpoints
                 throw;
             }
         })
-        .RequireAuthorization()
+        .RequireAuthorization("Admin")
+        .RequireRateLimiting("internal-confirm")
+        .RequireRateLimiting("internal-confirm-ip")
         .WithName("ConfirmHoldInternal")
         .WithTags("Internal");
 

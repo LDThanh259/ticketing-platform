@@ -38,9 +38,16 @@ public interface IInventoryReservationService
     Task MarkSoldAsync(Guid holdId, DateTime dbNow, CancellationToken ct);
 
     /// <summary>
-    /// Giải phóng hold hết hạn theo batch.
+    /// Giải phóng hold hết hạn theo batch (ghế — single-statement UPDATE + SKIP LOCKED).
     /// </summary>
     Task<int> ReleaseExpiredBatchAsync(int batchSize, DateTime dbNow, CancellationToken ct);
+
+    /// <summary>
+    /// F1-GA fix — giải phóng GA hold hết hạn theo batch: đánh dấu
+    /// inventory_bucket_holds.Released = true rồi decrement HeldQuantity gộp theo bucket.
+    /// Trả số ROW hold đã release (không phải số chỗ). Notify sau commit, gộp theo ShowId.
+    /// </summary>
+    Task<int> ReleaseExpiredGaBatchAsync(int batchSize, DateTime dbNow, CancellationToken ct);
 
     /// <summary>
     /// Gửi notification realtime SAU commit (bên ngoài transaction).
