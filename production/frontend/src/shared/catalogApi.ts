@@ -197,6 +197,19 @@ export const catalogApi = {
     });
   },
 
+  /**
+   * Cập nhật Venue hiện có (giữ nguyên venueId — quan trọng: sơ đồ ghế
+   * map_sections gắn theo CatalogVenueId, tạo venue mới sẽ làm mất sơ đồ).
+   * Yêu cầu permission catalog.events.update.
+   */
+  updateVenue(id: string, request: CreateVenueRequest): Promise<VenueDto> {
+    return apiFetch<VenueDto>(`${BASE}/venues/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    });
+  },
+
   /** Submit event → PendingReview → (auto) Published */
   submitEvent(id: string): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events/${id}/submit`, {

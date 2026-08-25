@@ -4,6 +4,7 @@ import type Konva from 'konva';
 import { MapPin, ZoomIn, ZoomOut, Maximize } from 'lucide-react';
 import { resolveMapImageUrl, type VenueMapDto, type MapSectionDto } from '../shared/mapApi';
 import { formatCurrency } from '../catalog/catalogUtils';
+import { rotatedSize } from './mapModel';
 
 // ============================================================
 // Types
@@ -97,11 +98,15 @@ export default function VenueSeatingMapView({
     };
   }, [map.mapImageUrl]);
 
+  const bgRotation = ((Math.round((map.mapImageRotation ?? 0) / 90) * 90) % 360 + 360) % 360;
+
   const canvasSize = useMemo(() => {
+    // Kích thước HIỆU QUẢ của khung vẽ sau xoay — tọa độ sections đã nằm
+    // trong hệ này (editor xoay sẵn polygon khi lưu).
     const width = bgImage?.width ?? 1200;
     const h = bgImage?.height ?? Math.round(height * 1.4);
-    return { width, height: h };
-  }, [bgImage, height]);
+    return rotatedSize(width, h, bgRotation);
+  }, [bgImage, height, bgRotation]);
 
   // ── Fit map vào container khi load xong / resize ──
   const fitToContainer = () => {
@@ -210,7 +215,26 @@ export default function VenueSeatingMapView({
         >
           <Layer listening={false}>
             {bgImage && (
-              <KonvaImage image={bgImage} width={canvasSize.width} height={canvasSize.height} opacity={0.92} />
+              (() => {
+                // Vẽ ảnh với góc xoay quanh tâm sao cho bounding box xoay
+                // khớp đúng khung [0..W']×[0..H'] mà sections đang dùng.
+                const rawW = bgImage.width;
+                const rawH = bgImage.height;
+                const eff = rotatedSize(rawW, rawH, bgRotation);
+                return (
+                  <KonvaImage
+                    image={bgImage}
+                    width={rawW}
+                    height={rawH}
+                    rotation={bgRotation}
+                    offsetX={rawW / 2}
+                    offsetY={rawH / 2}
+                    x={eff.width / 2}
+                    y={eff.height / 2}
+                    opacity={0.92}
+                  />
+                );
+              })()
             )}
           </Layer>
           <Layer>

@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Offline dev: chặn NU1900 (không lấy được vulnerability feed) biến thành lỗi build -->
+    <NuGetAudit>false</NuGetAudit>
     <RootNamespace>Ticketing.Identity</RootNamespace>
   </PropertyGroup>
 

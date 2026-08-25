@@ -66,6 +66,7 @@ public sealed class MapDefinitionDbContext : DbContext
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.CatalogVenueId).IsRequired();
             e.Property(x => x.MapImageUrl).IsRequired().HasMaxLength(1000);
+            e.Property(x => x.Rotation).IsRequired();
             e.Property(x => x.CreatedAt).IsRequired();
             e.HasIndex(x => x.CatalogVenueId);
         });

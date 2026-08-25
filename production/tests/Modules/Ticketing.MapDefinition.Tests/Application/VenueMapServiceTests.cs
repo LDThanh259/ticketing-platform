@@ -32,6 +32,7 @@ public sealed class VenueMapServiceTests : IDisposable
 
     private static SaveVenueMapRequest SampleRequest(Guid? seatedId = null) => new(
         MapImageUrl: "/api/media/00000000-0000-0000-0000-000000000001/download",
+        MapImageRotation: null,
         Sections:
         [
             new SectionRequest(
@@ -93,6 +94,7 @@ public sealed class VenueMapServiceTests : IDisposable
         var ga = first.Sections.Single(s => s.Type == 0);
         var request = new SaveVenueMapRequest(
             SampleRequest(seatedId: seatedBefore.Id).MapImageUrl,
+            null,
             [
                 new SectionRequest(
                     Id: seatedBefore.Id,
@@ -136,6 +138,7 @@ public sealed class VenueMapServiceTests : IDisposable
         // Payload chỉ còn GA → seated phải bị xóa
         var gaOnly = new SaveVenueMapRequest(
             MapImageUrl: "/api/media/00000000-0000-0000-0000-000000000001/download",
+            MapImageRotation: null,
             Sections:
             [
                 new SectionRequest(
@@ -162,7 +165,7 @@ public sealed class VenueMapServiceTests : IDisposable
     public async Task Save_DuplicateSectionName_ThrowsValidation()
     {
         var venueId = Guid.NewGuid();
-        var request = new SaveVenueMapRequest(null,
+        var request = new SaveVenueMapRequest(null, null,
         [
             new SectionRequest(null, "Zone A", 0, null, null, 100, null),
             new SectionRequest(null, "zone a", 1, [0, 0, 50, 0, 25, 40], "#fff", null,
@@ -179,7 +182,7 @@ public sealed class VenueMapServiceTests : IDisposable
     public async Task Save_InvalidGaOrType_ThrowsValidation(int type)
     {
         var venueId = Guid.NewGuid();
-        var request = new SaveVenueMapRequest(null,
+        var request = new SaveVenueMapRequest(null, null,
         [
             new SectionRequest(null, "Zone X", type, null, null, GaCapacity: null, Rows: null),
         ]);
@@ -192,7 +195,7 @@ public sealed class VenueMapServiceTests : IDisposable
     public async Task Save_BadPolygon_ThrowsValidation()
     {
         var venueId = Guid.NewGuid();
-        var request = new SaveVenueMapRequest(null,
+        var request = new SaveVenueMapRequest(null, null,
         [
             // 2 đỉnh = 4 giá trị → không đủ đa giác
             new SectionRequest(null, "Zone P", 0, new double[] { 1, 2, 3, 4 }, null, 10, null),
@@ -207,5 +210,55 @@ public sealed class VenueMapServiceTests : IDisposable
     {
         var map = await _service.GetVenueMapAsync(Guid.NewGuid());
         Assert.Null(map);
+    }
+
+    // ============================================================
+    // Rotation (xoay ảnh nền)
+    // ============================================================
+
+    [Theory]
+    [InlineData(90, 90)]
+    [InlineData(270, 270)]
+    [InlineData(200, 180)]   // làm tròn bội số 90
+    [InlineData(-90, 270)]   // normalize về dương
+    [InlineData(360, 0)]
+    public async Task Save_WithRotation_PersistsNormalizedValue(int input, int expected)
+    {
+        var venueId = Guid.NewGuid();
+        var request = SampleRequest() with { MapImageRotation = input };
+        await _service.SaveVenueMapAsync(venueId, request);
+
+        var map = await _service.GetVenueMapAsync(venueId);
+        Assert.NotNull(map);
+        Assert.Equal(expected, map!.MapImageRotation);
+    }
+
+    [Fact]
+    public async Task Save_RotationOnlyUpdate_KeepsImageUrlAndUpdatesRotation()
+    {
+        var venueId = Guid.NewGuid();
+        await _service.SaveVenueMapAsync(venueId, SampleRequest());
+
+        // Payload KHÔNG có mapImageUrl — chỉ đổi rotation
+        await _service.SaveVenueMapAsync(venueId, SampleRequest() with { MapImageUrl = null, MapImageRotation = 90 });
+
+        var map = await _service.GetVenueMapAsync(venueId);
+        Assert.NotNull(map);
+        Assert.Equal("/api/media/00000000-0000-0000-0000-000000000001/download", map!.MapImageUrl);
+        Assert.Equal(90, map.MapImageRotation);
+    }
+
+    [Fact]
+    public async Task Save_WithoutRotation_KeepsExistingRotation()
+    {
+        var venueId = Guid.NewGuid();
+        await _service.SaveVenueMapAsync(venueId, SampleRequest() with { MapImageRotation = 180 });
+
+        // Lưu lại không gửi rotation → giữ nguyên 180 (không reset về 0)
+        await _service.SaveVenueMapAsync(venueId, SampleRequest());
+
+        var map = await _service.GetVenueMapAsync(venueId);
+        Assert.NotNull(map);
+        Assert.Equal(180, map!.MapImageRotation);
     }
 }

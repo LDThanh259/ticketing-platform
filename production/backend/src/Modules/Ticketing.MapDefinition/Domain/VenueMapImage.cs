@@ -1,4 +1,4 @@
-﻿namespace Ticketing.MapDefinition.Domain;
+namespace Ticketing.MapDefinition.Domain;
 
 /// <summary>
 /// Bảng phụ lưu ảnh sơ đồ tổng thể của một venue — quyết định Phase 0:
@@ -14,6 +14,13 @@ public class VenueMapImage
 
     /// <summary>URL ảnh sơ đồ tổng thể (tái dùng cơ chế upload của Media module).</summary>
     public string MapImageUrl { get; set; } = default!;
+
+    /// <summary>
+    /// Góc xoay ảnh nền theo chiều kim đồng hồ (0 | 90 | 180 | 270).
+    /// Hệ tọa độ polygon/seat được lưu SAU khi xoay nên viewer chỉ cần
+    /// vẽ ảnh với rotation này mà không phải biến đổi tọa độ khu vực.
+    /// </summary>
+    public int Rotation { get; set; }
 
     public DateTime CreatedAt { get; set; }
 }

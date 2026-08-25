@@ -48,6 +48,27 @@ public class VenuesController : ControllerBase
     }
 
     /// <summary>
+    /// PUT /api/catalog/venues/{id} — cập nhật Venue hiện có.
+    /// Dùng khi organizer sửa thông tin địa điểm của sự kiện đã có venueId,
+    /// giữ nguyên Id để sơ đồ ghế (map_sections theo CatalogVenueId) không mất.
+    /// </summary>
+    [RequirePermission("catalog.events.update")]
+    [HttpPut("venues/{id:guid}")]
+    public async Task<ActionResult<ApiResponse<VenueDto>>> UpdateVenue(
+        Guid id,
+        [FromBody] UpdateVenueRequest request,
+        [FromServices] UpdateVenueCommandHandler handler,
+        CancellationToken ct)
+    {
+        var userId = _currentUser.UserId;
+        if (userId is null) return Unauthorized();
+
+        var venue = await handler.HandleAsync(new UpdateVenueCommand(
+            id, request.Name, request.Province, request.District, request.Ward, request.AddressDetail), ct);
+        return Ok(ApiResponse<VenueDto>.Ok(venue.ToDto(), "Venue updated."));
+    }
+
+    /// <summary>
     /// GET /api/catalog/venues/{id} — chi tiết Venue.
     /// Public: venue name/address is needed by the public event-detail page
     /// (guest visitors), so it must be reachable without authentication.
