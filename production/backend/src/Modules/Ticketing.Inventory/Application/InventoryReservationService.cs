@@ -113,21 +113,35 @@ public sealed class InventoryReservationService : IInventoryReservationService
             return new ReserveGaResult(false, 0);
 
         // Cùng pattern: raw command trên connection/transaction của UoW.
-        // UPDATE có điều kiện capacity trong WHERE — CHECK constraint chk_bucket_capacity backstop.
+        // F1-GA fix — ATOMIC PAIRING bằng 1 statement (CTE): UPDATE tăng HeldQuantity và
+        // INSERT row inventory_bucket_holds xảy ra cùng lúc — không thể lệch state giữa
+        // 2 lệnh (crash/timeout), đồng thời chỉ 1 round-trip trên hot row.
+        // Capacity check trong WHERE của UPDATE; CHECK constraint chk_bucket_capacity backstop.
         await using var cmd = connection.CreateCommand();
         if (transaction is not null)
             cmd.Transaction = transaction;
         cmd.CommandText = """
-            UPDATE "inventory_buckets"
-            SET "HeldQuantity" = "HeldQuantity" + @quantity
-            WHERE "Id" = @bucketId
-              AND "ShowId" = @showId
-              AND "SoldQuantity" + "HeldQuantity" + @quantity <= "SellableCapacity"
-            RETURNING "SellableCapacity" - "SoldQuantity" - "HeldQuantity"
+            WITH updated AS (
+                UPDATE "inventory_buckets"
+                SET "HeldQuantity" = "HeldQuantity" + @qty
+                WHERE "Id" = @bucketId
+                  AND "ShowId" = @showId
+                  AND "SellableCapacity" - "SoldQuantity" - "HeldQuantity" >= @qty
+                RETURNING "Id", "SellableCapacity" - "SoldQuantity" - "HeldQuantity" AS remaining
+            ), inserted AS (
+                INSERT INTO "inventory_bucket_holds"
+                    ("HoldId", "BucketId", "Quantity", "ExpiresAt", "Released", "CreatedAt")
+                SELECT @holdId, u."Id", @qty, @expiresAt, FALSE, now()
+                FROM updated u
+                RETURNING 1
+            )
+            SELECT u."remaining" FROM updated u;
             """;
-        cmd.Parameters.Add(new NpgsqlParameter("quantity", quantity));
+        cmd.Parameters.Add(new NpgsqlParameter("qty", quantity));
         cmd.Parameters.Add(new NpgsqlParameter("bucketId", bucketId));
         cmd.Parameters.Add(new NpgsqlParameter("showId", showId));
+        cmd.Parameters.Add(new NpgsqlParameter("holdId", holdId));
+        cmd.Parameters.Add(new NpgsqlParameter("expiresAt", expiresAt));
 
         if (connection.State != System.Data.ConnectionState.Open)
             await connection.OpenAsync(ct);
@@ -177,7 +191,28 @@ public sealed class InventoryReservationService : IInventoryReservationService
             .Where(u => u.ActiveHoldId == holdId && u.Status == InventoryUnitStatus.Held)
             .ToListAsync(ct);
 
-        if (units.Count == 0) return;
+        // F1-GA fix — đánh dấu các bucket_hold của hold này là Released TRƯỚC KHI hết hạn:
+        // nếu không, sweep sau này sẽ thấy row chưa released và decrement nhầm HeldQuantity
+        // của GA đã bán (lệch số liệu ngược hướng — bucket hiện available cao hơn thực tế).
+        // Đánh dấu trong CÙNG SaveChangesAsync với units -> cùng transaction, all-or-nothing.
+        // KHÔNG trừ HeldQuantity ở đây: số giữ đó sẽ chuyển thành SoldQuantity ở luồng payment.
+        var bucketHolds = await _db.InventoryBucketHolds
+            .Where(bh => bh.HoldId == holdId && !bh.Released)
+            .ToListAsync(ct);
+        foreach (var bh in bucketHolds)
+        {
+            bh.Released = true;
+        }
+
+        if (units.Count == 0)
+        {
+            // Không có ghế nhưng có thể vẫn còn bucket_hold (hold chỉ có GA) — vẫn lưu.
+            if (bucketHolds.Count > 0)
+            {
+                await _db.SaveChangesAsync(ct);
+            }
+            return;
+        }
 
         foreach (var unit in units)
         {
@@ -193,6 +228,85 @@ public sealed class InventoryReservationService : IInventoryReservationService
         var versions = units.ToDictionary(u => u.Id, u => (long)u.Version);
         await NotifySeatChangesAsync(units.Select(u => u.Id).ToArray(),
             units[0].ShowId, InventoryUnitStatus.Sold, null, versions, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<int> ReleaseExpiredGaBatchAsync(int batchSize, DateTime dbNow, CancellationToken ct)
+    {
+        // F1-GA fix — sweep 2 pha trong MỘT statement (CTE):
+        //   1. released: claim + đánh dấu Released=TRUE các row hết hạn
+        //      (FOR UPDATE SKIP LOCKED -> nhiều replica không double-release).
+        //   2. decremented: decrement HeldQuantity GỘP THEO bucket (SUM trước khi UPDATE) —
+        //      tránh chuỗi UPDATE liên tiếp trên cùng bucket trong 1 batch gây lock contention.
+        // Notify SAU khi statement tự commit, gộp theo ShowId (join từ inventory_buckets),
+        // AvailableCount = remaining sau decrement — đúng nguyên tắc seat sweep.
+        // Yêu cầu relational provider (raw SQL) — chỉ chạy trên Postgres.
+        if (batchSize <= 0) return 0;
+
+        var connection = (NpgsqlConnection)_db.Database.GetDbConnection();
+        if (connection.State != System.Data.ConnectionState.Open)
+            await connection.OpenAsync(ct);
+
+        var results = new List<(Guid BucketId, Guid ShowId, int Remaining)>();
+        var releasedRows = 0L;
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = """
+                WITH released AS (
+                    UPDATE "inventory_bucket_holds"
+                    SET "Released" = TRUE
+                    WHERE "Id" IN (
+                        SELECT s."Id"
+                        FROM "inventory_bucket_holds" AS s
+                        WHERE s."Released" = FALSE
+                          AND s."ExpiresAt" <= @dbNow
+                        ORDER BY s."ExpiresAt"
+                        LIMIT @batchSize
+                        FOR UPDATE SKIP LOCKED
+                    )
+                    RETURNING "BucketId", "Quantity"
+                ), agg AS (
+                    SELECT r."BucketId", SUM(r."Quantity") AS total_qty
+                    FROM released r
+                    GROUP BY r."BucketId"
+                ), decremented AS (
+                    UPDATE "inventory_buckets" AS b
+                    SET "HeldQuantity" = b."HeldQuantity" - agg.total_qty
+                    FROM agg
+                    WHERE b."Id" = agg."BucketId"
+                    -- RETURNING cua data-modifying statement dung ten cot tran (Postgres).
+                    -- inventory_buckets KHONG co cot Version (chi units co) — FE dedupe
+                    -- cho bucket dua tren AvailableCount.
+                    RETURNING "ShowId", "Id",
+                              "SellableCapacity" - "SoldQuantity" - "HeldQuantity" AS remaining
+                )
+                SELECT (SELECT COUNT(*) FROM released) AS released_rows,
+                       d."ShowId", d."Id", d."remaining"
+                FROM decremented d;
+                """;
+            cmd.Parameters.Add(new NpgsqlParameter("dbNow", dbNow));
+            cmd.Parameters.Add(new NpgsqlParameter("batchSize", batchSize));
+
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                releasedRows = reader.GetInt64(0);
+                results.Add((reader.GetGuid(2), reader.GetGuid(1), reader.GetInt32(3)));
+            }
+        }
+
+        if (results.Count == 0) return 0;
+
+        foreach (var group in results.GroupBy(r => r.ShowId))
+        {
+            foreach (var item in group)
+            {
+                await NotifyBucketChangeAsync(group.Key, item.BucketId, item.Remaining, ct);
+            }
+        }
+
+        // Trả số HOLD ROW đã release (đúng doc interface) — không phải số bucket decrement
+        return (int)releasedRows;
     }
 
     public async Task<int> ReleaseExpiredBatchAsync(int batchSize, DateTime dbNow, CancellationToken ct)

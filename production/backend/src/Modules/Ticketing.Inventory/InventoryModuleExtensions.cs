@@ -77,10 +77,13 @@ public static class InventoryModuleExtensions
         // (tức luôn sau commit — NOTIFY không deliver trước commit). Chạy khi có Postgres.
         // HoldExpiryWorker (F1 fix): quét hold hết hạn theo batch — trước đây method
         // ReleaseExpiredBatchAsync không có caller nào nên hold expired không được reclaim.
+        // GaHoldExpiryWorker (F1-GA fix): sweep riêng cho GA (config key tách biệt vì
+        // volume GA khác seat) — hoàn trả HeldQuantity qua inventory_bucket_holds.
         if (hasPostgres)
         {
             services.AddHostedService<InventoryNotifyListener>();
             services.AddHostedService<HoldExpiryWorker>();
+            services.AddHostedService<GaHoldExpiryWorker>();
         }
 
         // Provisioning + consumer (ADR-010) — Scoped vì dùng DbContext + IInboxRepository

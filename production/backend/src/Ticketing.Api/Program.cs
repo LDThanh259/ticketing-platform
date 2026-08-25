@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 using Npgsql;
@@ -95,6 +98,33 @@ public class Program
 
         // Hosted Services
         builder.Services.AddHostedService<OutboxWorker>();
+
+        // Rate limiter cho endpoint nội bộ nhạy cảm (F1b hardening):
+        //   - "internal-confirm": 20 req/phút theo actor (user) — lạm dụng bởi 1 tài khoản
+        //   - "internal-confirm-ip": 120 req/giờ theo IP — traffic bất thường khi credential bị lộ
+        builder.Services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddPolicy("internal-confirm", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    "u:" + (httpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                        ?? httpContext.Connection.RemoteIpAddress?.ToString() ?? "anon"),
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 20,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    }));
+            options.AddPolicy("internal-confirm-ip", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    "ip:" + (httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 120,
+                        Window = TimeSpan.FromHours(1),
+                        QueueLimit = 0
+                    }));
+        });
 
         // Swagger / OpenAPI
         builder.Services.AddEndpointsApiExplorer();
@@ -202,6 +232,7 @@ public class Program
 
         app.UseAuthentication();
         app.UseAuthorization();
+        app.UseRateLimiter();
 
         // Swagger UI — chỉ bật ở môi trường Development bằng mặc định; có thể ép
         // bật qua cấu hình "Swagger:Enabled".

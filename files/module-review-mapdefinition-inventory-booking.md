@@ -220,7 +220,7 @@ Suite hiện tại: InventoryBooking 80/80, Media 26/26, root API 170/172 (2 pre
 
 ## 9. Trạng thái xử lý sau phản biện (cập nhật 2026-08-25)
 
-Thực hiện theo thứ tự triển khai đã thống nhất: **F13 → (kế tiếp: F1-GA schema) → F3+seat sweep ∥ F2 → F1b**.
+Thực hiện theo thứ tự triển khai đã thống nhất (2 đợt): **F13 → F3+seat sweep ∥ F2.1 → F1b tối giản** (đợt 1) rồi **GA release path → khóa confirm endpoint → runbook seed map → MarkSold release bucket_hold** (đợt 2).
 
 | Mục | Trạng thái | Chi tiết |
 |---|---|---|
@@ -229,15 +229,18 @@ Thực hiện theo thứ tự triển khai đã thống nhất: **F13 → (kế 
 | **F3 fix** | ✅ | `ReleaseExpiredBatchAsync` viết lại thành **single-statement** `UPDATE … WHERE Held AND expired … RETURNING Id, ShowId, Version` với `FOR UPDATE SKIP LOCKED` trong subquery (multi-replica safe, pattern giống `ClaimPendingAsync`) — loại bỏ hoàn toàn khoảng hở SELECT→UPDATE và bug `FirstOrDefault()` ShowId |
 | **F1 phần seat sweep** | ✅ | `HoldExpiryWorker` (BackgroundService, interval 10s cấu hình được `Inventory:ExpirySweepIntervalSeconds`, batch 500/`Inventory:ExpirySweepBatchSize`, loop tới hết backlog, delay 50ms giữa batch). Chỉ chạy khi hasPostgres |
 | **F2 bước 1** | ✅ | `DbSeatMapReader` mới (Ga → `GaCapacity`, Seated → count seat active) + DI đổi: có Postgres → DB-backed (**xóa nguồn sự thật kép ngay lập tức**); InMemory chỉ còn cho dev/test thuần không DB. Catalog.Tests không ảnh hưởng (dùng fake riêng) |
-| **F1b bản tối giản** | ✅ | `POST /internal/holds/{holdId}/confirm` (`BookingInternalEndpoints`): `[Authorize]` + audit log actor, validate Active/chưa hết hạn (409 nếu sai), Held→Sold và Hold→Converted trong cùng UoW transaction, idempotent tự nhiên. Hardening TODO: policy Admin + rate-limit `/internal/*` |
-| **F1 phần GA release** | ⏳ Kế tiếp | `inventory_bucket_holds(HoldId, BucketId, Quantity, ExpiresAt)` + atomic pairing trong `TryHoldGaCapacityAsync` + sweep decrement — cần migration mới; ràng buộc thiết kế đã ghi ở §4-F1 |
-| **F2 bước 2** | ⏳ | Endpoint ingest map tối thiểu HOẶC script SQL + runbook ghi vào repo |
-| **F2 bước 3** | ⏳ Sau khi có API/editor | Cache-aside TTL ngắn / version column tại `DbSeatMapReader` |
+| **F1b bản tối giản** | ✅ | `POST /internal/holds/{holdId}/confirm` (`BookingInternalEndpoints`): validate Active/chưa hết hạn (409 nếu sai), Held→Sold và Hold→Converted trong cùng UoW transaction, idempotent tự nhiên |
+| **F1 phần GA release** (Ưu tiên 1) | ✅ Đợt 2 | Bảng `inventory_bucket_holds` (entity + migration `AddInventoryBucketHolds`: partial index `Released=false` + unique `(HoldId,BucketId)` khi active + CHECK quantity>0); **pairing CTE 1 statement** trong `TryHoldGaCapacityAsync` (UPDATE tăng HeldQuantity + INSERT row cùng lúc — không thể lệch state, 1 round-trip trên hot row); sweep **CTE 3 pha** mark-released → decrement gộp theo bucket → notify gộp ShowId, `FOR UPDATE SKIP LOCKED` multi-replica safe; worker riêng `GaHoldExpiryWorker` (config tách: `Inventory:GaSweepIntervalSeconds` / `Inventory:GaSweepBatchSize`). 4 test bắt buộc đủ: expire→hoàn trả đúng + idempotent; sold-trước-hết-hạn→không trừ nhầm; 2 replica song song không double-decrement; capacity vẫn chặn khi pairing active |
+| **P4 — MarkSold release bucket_hold** (phát sinh từ P1) | ✅ Đợt 2 | Gap đúng như phản biện cảnh báo: `MarkSoldAsync` giờ đánh dấu `Released=true` cho bucket_hold của hold **trong cùng SaveChanges với units** — sweep sau đó không decrement nhầm quantity đã bán; test cover cả case hold-only-GA (0 units) |
+| **P2 — Khóa confirm endpoint** (song song P1) | ✅ Đợt 2 | Policy `Admin` (`RequireRole("admin")`, policy có sẵn trong Identity) thay vì authenticated chung; rate limit 2 lớp built-in `AddRateLimiter` — 20 req/phút theo actor + 120 req/giờ theo IP; audit log đủ actor+IP+holdId+kết quả ở mọi nhánh; network-level: FE nginx trả 404 `/internal/*`, compose bind backend `127.0.0.1:5000`, production ingress chặn từ ngoài VPC (ghi trong compose + docker-setup) |
+| **F2 bước 2 (chọn hướng runbook)** (Ưu tiên 3) | ✅ Đợt 2 | Theo tiêu chí timeline launch sớm: `docs/runbooks/seed-map-data.md` + `scripts/seed-map-data.sample.sql` — thứ tự section→rows→seats, cách lấy CatalogVenueId, query verify, rollback, và release-note bắt buộc "TicketType seated sẽ fail tới khi nạp map data". API CRUD để lộ trình (khi đó làm luôn F2 bước 3) |
+| **F2 bước 3 (cache invalidation)** | ⏳ Sau API ingest | Version column trên `map_sections` + cache key `(sectionId, version)` + TTL 60s bảo hiểm phụ — thiết kế đã ghi sẵn tại `DbSeatMapReader` |
+| **Track fulfillment đầy đủ** (Ưu tiên 6) | ⏳ Thiết kế song song | ConvertHoldToOrderCommand + chốt webhook vs polling Payment (quyết định trước khi code vì ảnh hưởng thiết kế idempotency riêng) + state machine LATE_SUCCESS_REFUND_PENDING (open item #3) |
 
-**Test sau thay đổi:** InventoryBooking **81/81** (thêm 1 test F13), root API **170/172** (2 fail pre-existing), backend build 0 warning/error.
+**Test sau 2 đợt thay đổi:** InventoryBooking **85/85** (+1 test F13, +4 test GA release), root API **170/172** (2 fail pre-existing), backend build 0 warning/error.
 
 ---
 
-## 8. Kết luận (cập nhật sau đợt fix đầu)
+## 8. Kết luận (cập nhật sau đợt fix thứ hai)
 
-Ba module tạo thành một lõi giao dịch chắc tay: các quyết định khó (all-or-nothing hold, idempotency, cross-module transaction, NOTIFY semantics) đều được giải đúng và có test concurrency trên Postgres thật bảo vệ. Đợt fix 2026-08-25 đã đóng F13, F3, seat sweep của F1, bước 1 của F2 và bản tối giản F1b (chi tiết §9) — **còn lại: GA release path (`inventory_bucket_holds`), ingest map (F2 bước 2-3), và track fulfillment đầy đủ (Payment→Order)** trước khi mở luồng đặt vé công khai.
+Ba module tạo thành một lõi giao dịch chắc tay: các quyết định khó (all-or-nothing hold, idempotency, cross-module transaction, NOTIFY semantics) đều được giải đúng và có test concurrency trên Postgres thật bảo vệ. Sau 2 đợt fix: **đã đóng hoàn toàn F13, F3, F1 (cả seat lẫn GA release path), khóa được confirm endpoint, và có đường nạp map data bằng runbook**. Còn lại để mở public flow: API ingest MapDefinition (+ cache invalidation đi kèm — F2.2/2.3), và track fulfillment đầy đủ Payment→Order thay cho endpoint nội bộ thủ công.

@@ -96,6 +96,9 @@ healthy (curl `/health/live`). Migrations chạy trong quá trình boot API.
 
 ## Đã biết / chưa bao gồm
 
+- **Endpoint nội bộ `/internal/*`** (vd confirm hold): FE nginx trả 404, backend port bind
+  `127.0.0.1` trên host — production ingress/gateway **phải** chặn `/internal/*` từ ngoài
+  VPC (auth Admin + rate-limit chỉ là lớp trong).
 - **Keycloak** không nằm trong compose (dev hiện dùng OIDC ngoài + dev accounts); thêm service
   `keycloak` + realm import nếu muốn all-in-one.
 - **MinIO** chưa đưa vào — media dùng local storage; bật sau bằng profile compose nếu cần.
