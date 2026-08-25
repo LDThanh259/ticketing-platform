@@ -1,11 +1,32 @@
+# Build context là repo gốc (cả BE và FE) — loại mọi thứ không cần để context nhỏ
 .git
 .gitignore
 .dockerignore
-bin/
-obj/
+
+# Node
 node_modules/
 dist/
+
+# .NET
+bin/
+obj/
 build/
+**/App_Data/
+**/logs/
+
+# Scratch / docs / non-build folders
+.codex-scratch/
+.codex*
+docs/
+files/
+spikes/
+poC/
+production/tests/
+
+# IDE / OS / misc
 .vs/
 .vscode/
+.idea/
+.DS_Store
 *.log
+*.user

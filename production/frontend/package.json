@@ -16,6 +16,12 @@
   },
   "dependencies": {
     "@microsoft/signalr": "^8.0.29",
+    "@tiptap/extension-color": "^2.27.2",
+    "@tiptap/extension-text-align": "^2.27.2",
+    "@tiptap/extension-text-style": "^2.27.2",
+    "@tiptap/extension-underline": "^2.27.2",
+    "@tiptap/react": "^2.27.2",
+    "@tiptap/starter-kit": "^2.27.2",
     "@vitejs/plugin-react": "^4.3.3",
     "konva": "^9.3.22",
     "lucide-react": "^1.31.0",
