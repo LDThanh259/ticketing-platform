@@ -1,0 +1,91 @@
+import { apiFetch } from './apiClient.v2';
+import { ApiError } from './auth';
+
+// ============================================================
+// Types khớp backend Ticketing.MapDefinition (Api/MapApiModels.cs)
+// ============================================================
+
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
+
+/** Backend SectionType: 0 = Ga (General Admission), 1 = Seated */
+export type MapSectionTypeNumber = 0 | 1;
+
+/** Hàng ghế trong section seated — client chỉ cần số ghế, backend sinh SeatDefinition. */
+export interface MapRowDto {
+  id: string;
+  rowLabel: string;
+  displayOrder: number;
+  seatCount: number;
+}
+
+export interface MapSectionDto {
+  id: string;
+  name: string;
+  /** 0 = Ga, 1 = Seated */
+  type: MapSectionTypeNumber;
+  /** Polygon phẳng [x1,y1,x2,y2,...] theo hệ tọa độ canvas ảnh nền */
+  points?: number[];
+  color?: string;
+  gaCapacity?: number;
+  /** Tổng ghế active — với Seated = tổng seatCount của các hàng */
+  seatCount: number;
+  rows: MapRowDto[];
+}
+
+export interface VenueMapDto {
+  venueId: string;
+  /** URL ảnh nền (đường dẫn tương đối /api/media/... hoặc URL tuyệt đối) */
+  mapImageUrl?: string;
+  updatedAt?: string;
+  sections: MapSectionDto[];
+}
+
+export interface SaveVenueMapRequest {
+  mapImageUrl?: string;
+  sections: {
+    id?: string;
+    name: string;
+    type: MapSectionTypeNumber;
+    points?: number[];
+    color?: string;
+    gaCapacity?: number;
+    rows?: { id?: string; rowLabel: string; displayOrder: number; seatCount: number }[];
+  }[];
+}
+
+// ============================================================
+// Client
+// ============================================================
+
+const BASE = '/api/map';
+
+export const mapApi = {
+  /**
+   * Public: đọc sơ đồ theo venue. Trả null khi venue chưa có sơ đồ (404)
+   * để caller render fallback thay vì báo lỗi.
+   */
+  async getVenueMap(venueId: string, signal?: AbortSignal): Promise<VenueMapDto | null> {
+    try {
+      return await apiFetch<VenueMapDto>(`${BASE}/venues/${venueId}`, { signal });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return null;
+      throw err;
+    }
+  },
+
+  /** Organizer: lưu toàn bộ sơ đồ (replace-all). Cần permission catalog.events.update. */
+  saveVenueMap(venueId: string, request: SaveVenueMapRequest): Promise<{ venueId: string; sections: MapSectionDto[] }> {
+    return apiFetch(`${BASE}/venues/${venueId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    });
+  },
+};
+
+/** Resolve URL ảnh sơ đồ: path tương đối → absolute bằng VITE_API_BASE_URL. */
+export function resolveMapImageUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  if (/^https?:\/\//i.test(url) || url.startsWith('data:') || url.startsWith('blob:')) return url;
+  return `${apiBaseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
+}

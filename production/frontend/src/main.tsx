@@ -25,6 +25,7 @@ import { ProtectedRoute } from './shared/ProtectedRoute';
 import { ScrollToTop } from './components/scroll/ScrollToTop';
 
 const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
+const MapEditorPage = lazy(() => import('./map/MapEditorPage'));
 
 /**
  * Site navigation. Rendered by the root <Header />. Child pages never render
@@ -93,6 +94,18 @@ function App() {
 
       <Route path="/my-events" element={<ProtectedRoute area="my-events" />}>
         <Route index element={<MyEventsPage />} />
+      </Route>
+
+      {/* Organizer map editor — cài đặt sơ đồ chỗ ngồi của sự kiện */}
+      <Route path="/my-events/:eventId/map" element={<ProtectedRoute area="my-events" />}>
+        <Route
+          index
+          element={
+            <Suspense fallback={<div className="flex h-screen items-center justify-center bg-[#111419]"><main className="page">Đang tải trình soạn sơ đồ...</main></div>}>
+              <MapEditorPage />
+            </Suspense>
+          }
+        />
       </Route>
 
       <Route path="/map" element={<ProtectedRoute area="map" />}>

@@ -42,6 +42,8 @@ export interface MyEventsPageProps {
   onManageEvent?: (event: OrganizerEventDisplay) => void;
   /** Callback khi click "Chỉnh sửa" → mở wizard edit */
   onEditEvent?: (event: OrganizerEventDisplay) => void;
+  /** Callback khi click "Sơ đồ ghế" → mở map editor */
+  onSetupSeats?: (event: OrganizerEventDisplay) => void;
 }
 
 /**
@@ -111,16 +113,20 @@ function EventCard({
   event,
   onManageEvent,
   onEditEvent,
+  onSetupSeats,
 }: {
   event: OrganizerEventDisplay;
   onManageEvent?: (event: OrganizerEventDisplay) => void;
   onEditEvent?: (event: OrganizerEventDisplay) => void;
+  onSetupSeats?: (event: OrganizerEventDisplay) => void;
 }) {
   const posterUrl = mediaUrl(event.bannerMediaId) ?? undefined;
 
   const handleAction = (key: string) => {
     if (key === 'edit') {
       onEditEvent?.(event);
+    } else if (key === 'seats') {
+      onSetupSeats?.(event);
     } else {
       onManageEvent?.(event);
     }
@@ -256,6 +262,7 @@ export default function MyEventsPage({
   onLogout,
   onManageEvent,
   onEditEvent,
+  onSetupSeats,
 }: MyEventsPageProps) {
   const navigate = useNavigate();
   const { logout: authLogout } = useAuth();
@@ -271,11 +278,16 @@ export default function MyEventsPage({
   const defaultNavigateAccount = () => navigate('/admin');
   const defaultLogout = () => { void authLogout().then(() => navigate('/')); };
   const defaultEditEvent = (event: OrganizerEventDisplay) => navigate(`/edit/${event.id}`);
+  // "Sơ đồ ghế" → map editor của sự kiện (trang editor tự xử lý khi event
+  // online/chưa có venue bằng thông báo thân thiện)
+  const defaultSetupSeats = (event: OrganizerEventDisplay) =>
+    navigate(`/my-events/${event.id}/map`);
 
   const handleCreateEvent = onCreateEvent ?? defaultCreate;
   const handleNavigateAccount = onNavigateAccount ?? defaultNavigateAccount;
   const handleLogout = onLogout ?? defaultLogout;
   const handleEditEvent = onEditEvent ?? defaultEditEvent;
+  const handleSetupSeats = onSetupSeats ?? defaultSetupSeats;
 
   // Lọc
   const filtered = useMemo(() => {
@@ -415,6 +427,7 @@ export default function MyEventsPage({
                 event={event}
                 onManageEvent={onManageEvent}
                 onEditEvent={handleEditEvent}
+                onSetupSeats={handleSetupSeats}
               />
             ))
           )}
