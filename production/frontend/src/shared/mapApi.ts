@@ -11,11 +11,31 @@ const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
 export type MapSectionTypeNumber = 0 | 1;
 
 /** Hàng ghế trong section seated — client chỉ cần số ghế, backend sinh SeatDefinition. */
+/** Ghế trong layout chi tiết của hàng — positionX/Y null = chưa đặt vị trí tùy chỉnh. */
+export interface MapSeatDto {
+  id: string;
+  seatNumber: string;
+  positionX?: number | null;
+  positionY?: number | null;
+  isActive: boolean;
+}
+
+/** Payload tạo ghế chi tiết khi lưu (chế độ layout tay). */
+export interface SeatRequestDto {
+  seatNumber: string;
+  positionX?: number | null;
+  positionY?: number | null;
+  isActive?: boolean;
+}
+
 export interface MapRowDto {
   id: string;
   rowLabel: string;
   displayOrder: number;
+  /** Tổng ghế ACTIVE của hàng */
   seatCount: number;
+  /** Layout chi tiết — có thể chứa ghế bị tắt/thêm ngoài lưới */
+  seats?: MapSeatDto[];
 }
 
 export interface MapSectionDto {
@@ -45,15 +65,22 @@ export interface VenueMapDto {
 export interface SaveVenueMapRequest {
   mapImageUrl?: string;
   mapImageRotation?: number;
-  sections: {
+  sections: Array<{
     id?: string;
     name: string;
     type: MapSectionTypeNumber;
     points?: number[];
     color?: string;
     gaCapacity?: number;
-    rows?: { id?: string; rowLabel: string; displayOrder: number; seatCount: number }[];
-  }[];
+    rows?: Array<{
+      id?: string;
+      rowLabel: string;
+      displayOrder: number;
+      seatCount: number;
+      /** Layout chi tiết — khi có mặt server đồng bộ đúng danh sách này, bỏ qua seatCount */
+      seats?: SeatRequestDto[];
+    }>;
+  }>;
 }
 
 // ============================================================

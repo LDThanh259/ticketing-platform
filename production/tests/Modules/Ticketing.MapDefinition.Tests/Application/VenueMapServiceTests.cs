@@ -261,4 +261,127 @@ public sealed class VenueMapServiceTests : IDisposable
         Assert.NotNull(map);
         Assert.Equal(180, map!.MapImageRotation);
     }
+
+    // ============================================================
+    // Layout ghế chi tiết (tắt ghế / thêm ghế ngoài lưới)
+    // ============================================================
+
+    /// <summary>Row A gửi 5 ghế chi tiết: ghế 3 bị TẮT, thêm ghế "5A" ngoài lưới.</summary>
+    private static SaveVenueMapRequest DetailedSeatsRequest(Guid? seatedId = null) => new(
+        MapImageUrl: null,
+        MapImageRotation: null,
+        Sections:
+        [
+            new SectionRequest(
+                Id: seatedId,
+                Name: "Khán đài A",
+                Type: 1,
+                Points: [10, 10, 210, 10, 210, 110, 10, 110],
+                Color: "#3b82f6",
+                GaCapacity: null,
+                Rows:
+                [
+                    new RowRequest(
+                        Id: null,
+                        RowLabel: "A",
+                        DisplayOrder: 0,
+                        SeatCount: 0,
+                        Seats:
+                        [
+                            new SeatRequest("1", 100, 100),
+                            new SeatRequest("2", 120, 100),
+                            new SeatRequest("3", 140, 100, IsActive: false), // tắt ghế
+                            new SeatRequest("4", 160, 100),
+                            new SeatRequest("5A", 250, 130),                 // ngoài lưới
+                        ]),
+                ]),
+        ]);
+
+    [Fact]
+    public async Task Save_DetailedSeats_PersistsActiveToggleAndExtraSeat()
+    {
+        var venueId = Guid.NewGuid();
+        await _service.SaveVenueMapAsync(venueId, DetailedSeatsRequest());
+
+        var map = await _service.GetVenueMapAsync(venueId);
+        Assert.NotNull(map);
+        var row = map!.Sections.Single().Rows.Single(r => r.RowLabel == "A");
+
+        Assert.Equal(5, row.Seats.Count);          // tổng definition
+        Assert.Equal(4, row.SeatCount);            // chỉ đếm ghế ACTIVE (ghế 3 bị tắt)
+
+        var offSeat = row.Seats.Single(s => s.SeatNumber == "3");
+        Assert.False(offSeat.IsActive);
+
+        var extra = row.Seats.Single(s => s.SeatNumber == "5A");
+        Assert.True(extra.IsActive);
+        Assert.Equal(250m, extra.PositionX);
+        Assert.Equal(130m, extra.PositionY);
+    }
+
+    [Fact]
+    public async Task Save_DetailedSeatsAgain_ReusesIdsAndAppliesChanges()
+    {
+        var venueId = Guid.NewGuid();
+        await _service.SaveVenueMapAsync(venueId, DetailedSeatsRequest());
+        var firstSection = (await _service.GetVenueMapAsync(venueId))!.Sections.Single();
+        var firstRow = firstSection.Rows.Single();
+
+        // Lần 2: bật lại ghế 3, xóa ghế "5A"
+        var second = DetailedSeatsRequest() with
+        {
+            Sections =
+            [
+                new SectionRequest(
+                    Id: firstSection.Id,
+                    Name: "Khán đài A",
+                    Type: 1,
+                    Points: [10, 10, 210, 10, 210, 110, 10, 110],
+                    Color: "#3b82f6",
+                    GaCapacity: null,
+                    Rows:
+                    [
+                        new RowRequest(
+                            Id: firstRow.Id,
+                            RowLabel: "A",
+                            DisplayOrder: 0,
+                            SeatCount: 0,
+                            Seats:
+                            [
+                                new SeatRequest("1", 100, 100),
+                                new SeatRequest("2", 120, 100),
+                                new SeatRequest("3", 140, 100),   // bật lại
+                                new SeatRequest("4", 160, 100),
+                            ]),
+                    ]),
+            ],
+        };
+        await _service.SaveVenueMapAsync(venueId, second);
+
+        var map = await _service.GetVenueMapAsync(venueId);
+        Assert.NotNull(map);
+        var row = map!.Sections.Single().Rows.Single();
+        Assert.Equal(4, row.Seats.Count);   // "5A" đã bị xóa
+        Assert.All(row.Seats, s => Assert.True(s.IsActive));
+    }
+
+    [Fact]
+    public async Task Save_DuplicateDetailedSeatNumbers_ThrowsValidation()
+    {
+        var venueId = Guid.NewGuid();
+        var request = new SaveVenueMapRequest(null, null,
+        [
+            new SectionRequest(null, "Z", 1, [0, 0, 50, 0, 25, 40], "#fff", null,
+            [
+                new RowRequest(null, "A", 0, 0,
+                [
+                    new SeatRequest("1", null, null),
+                    new SeatRequest("1", null, null), // trùng số
+                ]),
+            ]),
+        ]);
+
+        await Assert.ThrowsAsync<VenueMapValidationException>(
+            () => _service.SaveVenueMapAsync(venueId, request));
+    }
 }

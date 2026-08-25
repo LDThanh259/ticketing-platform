@@ -94,6 +94,21 @@ public sealed record CreateTicketTypeRequest
     public DateTime SaleEndAt { get; init; }
 }
 
+/// <summary>
+/// PUT /api/catalog/ticket-types/{id} — gắn/bỏ khu vực sơ đồ ghế và/hoặc
+/// điều chỉnh capacity khi sự kiện chưa xuất bản (luồng Map Editor liên kết
+/// khu vực ↔ hạng vé). null = giữ nguyên giá trị cũ.
+/// </summary>
+public sealed record UpdateTicketTypeRequest
+{
+    public Guid? SeatMapSectionId { get; init; }
+
+    /// <summary>true = áp dụng SeatMapSectionId của payload (kể cả khi null để bỏ gắn).</summary>
+    public bool SeatMapSectionSpecified { get; init; }
+
+    public int? Capacity { get; init; }
+}
+
 /// <summary>POST /api/catalog/venues</summary>
 public sealed record CreateVenueRequest
 {

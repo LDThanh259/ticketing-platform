@@ -55,6 +55,28 @@ public class TicketTypesController : ControllerBase
     }
 
     /// <summary>
+    /// PUT /api/catalog/ticket-types/{id} — cập nhật liên kết khu vực sơ đồ ghế
+    /// và/hoặc capacity khi sự kiện chưa xuất bản (dùng bởi Map Editor).
+    /// </summary>
+    [RequirePermission("catalog.tickettypes.manage")]
+    [HttpPut("ticket-types/{id:guid}")]
+    public async Task<ActionResult<ApiResponse<TicketTypeDto>>> UpdateTicketType(
+        Guid id,
+        [FromBody] UpdateTicketTypeRequest request,
+        [FromServices] UpdateTicketTypeCommandHandler handler,
+        CancellationToken ct)
+    {
+        var userId = _currentUser.UserId;
+        if (userId is null) return Unauthorized();
+
+        var ticketType = await handler.HandleAsync(new UpdateTicketTypeCommand(
+            id, userId.Value,
+            request.SeatMapSectionId, request.SeatMapSectionSpecified,
+            request.Capacity), ct);
+        return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(), "Ticket type updated."));
+    }
+
+    /// <summary>
     /// POST /api/catalog/ticket-types/{id}/close — đóng bán sớm.
     /// </summary>
     [RequirePermission("catalog.tickettypes.manage")]

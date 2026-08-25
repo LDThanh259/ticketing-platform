@@ -6,12 +6,15 @@ import {
   Hand,
   ImagePlus,
   Loader2,
+  MapPin,
   MousePointer2,
   PenTool,
   Plus,
   RotateCw,
   Save,
+  SquarePlus,
   Trash2,
+  Unlink,
   Upload,
   ZoomIn,
   ZoomOut,
@@ -31,11 +34,15 @@ import {
   PRESET_COLORS,
   buildExportPayload,
   defaultRowLabel,
+  displaySeatRows,
   editorZoneToRequest,
+  materializeSeatLayout,
   nextClientId,
+  nextSeatNumber,
   polygonBBox,
   rotatedSize,
   rotatePointsOnce,
+  rotateSeatsOnce,
   sectionToEditorZone,
   zoneSeatCapacity,
   type EditorZone,
@@ -50,7 +57,15 @@ const ZOOM_MAX = 6;
 const CANVAS_FALLBACK_WIDTH = 1200;
 const CANVAS_FALLBACK_HEIGHT = 800;
 
-type Tool = 'select' | 'draw' | 'pan';
+type Tool = 'select' | 'draw' | 'pan' | 'addSeat';
+
+/** Hạng vé của sự kiện (từ getMyEvent) — dùng để liên kết khu vực ↔ hạng vé ngay trong editor. */
+interface EventTicketLink {
+  id: string;
+  name: string;
+  capacity: number;
+  seatMapSectionId?: string;
+}
 
 interface AnchorDragState {
   clientId: string;
@@ -82,6 +97,10 @@ export default function MapEditorPage() {
   const [eventTitle, setEventTitle] = useState('');
   const [venueId, setVenueId] = useState<string | null>(null);
   const [venueName, setVenueName] = useState('');
+  /** Hạng vé của sự kiện — nguồn cho liên kết khu vực ↔ hạng vé trong editor. */
+  const [eventTickets, setEventTickets] = useState<EventTicketLink[]>([]);
+  /** Thay đổi liên kết chờ lưu: ticketId → sectionId | undefined (bỏ gắn) */
+  const pendingRelinksRef = useRef<Map<string, string | undefined>>(new Map());
 
   // ── Map state ──
   const [zones, setZones] = useState<EditorZone[]>([]);
@@ -130,6 +149,17 @@ export default function MapEditorPage() {
         const ev = await catalogApi.getMyEvent(eventId);
         if (cancelled) return;
         setEventTitle(ev.title);
+        setEventTickets(
+          (ev.shows ?? []).flatMap((s) =>
+            (s.ticketTypes ?? []).map((t) => ({
+              id: t.id,
+              name: t.name,
+              capacity: Number(t.capacity) || 0,
+              seatMapSectionId: t.seatMapSectionId ?? undefined,
+            })),
+          ),
+        );
+        pendingRelinksRef.current.clear();
 
         if (!ev.venueId) {
           setLoadError(
@@ -290,18 +320,104 @@ export default function MapEditorPage() {
    */
   const rotateBackground = useCallback(() => {
     cancelDrawing();
-    setTool((t) => (t === 'draw' ? 'select' : t));
+    setTool((t) => (t === 'draw' || t === 'addSeat' ? 'select' : t));
     const prevH = bgImageObj ? bgImageObj.height : CANVAS_FALLBACK_HEIGHT;
     setZones((zs) =>
       zs.map((z) => ({
         ...z,
         points: z.points.length >= 6 ? rotatePointsOnce(z.points, prevH) : z.points,
+        // Ghế layout tay xoay cùng hệ tọa độ để giữ vị trí tương đối
+        rows: z.rows.map((row) =>
+          row.seats ? { ...row, seats: rotateSeatsOnce(row.seats, prevH) } : row,
+        ),
       })),
     );
     setBgRotation((r) => (r + 90) % 360);
     setSelectedClientId(null);
     setDirty(true);
   }, [bgImageObj, cancelDrawing]);
+
+  /** Bật/tắt (xóa/khôi phục) một ghế — tự materialize layout trước khi sửa. */
+  const toggleSeat = useCallback(
+    (clientId: string, rowLabel: string, seatNumber: string) => {
+      setZones((zs) =>
+        zs.map((z) => {
+          if (z.clientId !== clientId || z.type !== 1) return z;
+          const rows = materializeSeatLayout(z);
+          return {
+            ...z,
+            rows: rows.map((row) =>
+              row.label === rowLabel && row.seats
+                ? {
+                    ...row,
+                    seats: row.seats.map((s) =>
+                      s.n === seatNumber ? { ...s, active: !s.active } : s,
+                    ),
+                  }
+                : row,
+            ),
+          };
+        }),
+      );
+      setDirty(true);
+    },
+    [],
+  );
+
+  /** Thêm ghế ngoài lưới vào hàng gần điểm click nhất (chế độ addSeat). */
+  const addSeatAtPointer = useCallback(
+    (pos: { x: number; y: number }) => {
+      if (!selectedZone || selectedZone.type !== 1) return;
+      const rows = materializeSeatLayout(selectedZone);
+      const displayed = displaySeatRows({ ...selectedZone, rows });
+
+      // Chọn hàng có "tâm ghế" gần điểm click nhất
+      let bestIndex = 0;
+      let bestDistance = Number.POSITIVE_INFINITY;
+      displayed.forEach((row, index) => {
+        const centerY =
+          row.seats.length > 0
+            ? row.seats.reduce((sum, s) => sum + s.y, 0) / row.seats.length
+            : pos.y;
+        const distance = Math.abs(centerY - pos.y);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestIndex = index;
+        }
+      });
+
+      setZones((zs) =>
+        zs.map((z) => {
+          if (z.clientId !== selectedZone.clientId) return z;
+          return {
+            ...z,
+            rows: rows.map((row, index) => {
+              if (index !== bestIndex) return row;
+              const seats = [...(row.seats ?? [])];
+              seats.push({
+                n: nextSeatNumber(row),
+                x: Math.round(pos.x * 100) / 100,
+                y: Math.round(pos.y * 100) / 100,
+                active: true,
+              });
+              return { ...row, seats };
+            }),
+          };
+        }),
+      );
+      setDirty(true);
+    },
+    [selectedZone],
+  );
+
+  /** Cập nhật liên kết hạng vé ↔ khu vực trong state chờ (lưu cùng lúc với sơ đồ). */
+  const relinkTicket = useCallback((ticketId: string, sectionId: string | undefined) => {
+    pendingRelinksRef.current.set(ticketId, sectionId);
+    setEventTickets((ts) =>
+      ts.map((t) => (t.id === ticketId ? { ...t, seatMapSectionId: sectionId } : t)),
+    );
+    setDirty(true);
+  }, []);
 
   // ============================================================
   // Rows editor helpers
@@ -356,6 +472,18 @@ export default function MapEditorPage() {
   // Save / Export / Import
   // ============================================================
 
+  /**
+   * Áp dụng pendingRelinks lên danh sách ticket hiện hành để tính toán
+   * (state eventTickets đã optimistic, hàm này dùng cho validation).
+   */
+  const effectiveSectionOf = useCallback(
+    (ticket: EventTicketLink): string | undefined =>
+      pendingRelinksRef.current.has(ticket.id)
+        ? pendingRelinksRef.current.get(ticket.id)
+        : ticket.seatMapSectionId,
+    [],
+  );
+
   const saveMap = useCallback(async () => {
     if (!venueId) return;
     if (zones.length === 0 && !bgImageUrl) {
@@ -369,6 +497,23 @@ export default function MapEditorPage() {
       return;
     }
 
+    // ===== AUTO-VALIDATE: tổng capacity hạng vé gắn khu vực ≤ sức chứa khu vực =====
+    const capacityIssues: string[] = [];
+    for (const zone of zones) {
+      const zoneCap = zone.type === 0 ? Math.max(0, Math.floor(zone.gaCapacity || 0)) : zoneSeatCapacity(zone);
+      const linked = eventTickets.filter((t) => effectiveSectionOf(t) === zone.id);
+      const ticketsCap = linked.reduce((sum, t) => sum + t.capacity, 0);
+      if (ticketsCap > zoneCap) {
+        capacityIssues.push(
+          `"${zone.name}": hạng vé cần ${ticketsCap.toLocaleString('vi-VN')} chỗ nhưng khu vực chỉ có ${zoneCap.toLocaleString('vi-VN')}`,
+        );
+      }
+    }
+    if (capacityIssues.length > 0) {
+      toast.error(['Không thể lưu — số vé vượt sức chứa khu vực:', ...capacityIssues].join('\n'));
+      return;
+    }
+
     setSaving(true);
     try {
       const payload: SaveVenueMapRequest = {
@@ -377,19 +522,39 @@ export default function MapEditorPage() {
         sections: zones.map(editorZoneToRequest),
       };
       await mapApi.saveVenueMap(venueId, payload);
-      // Reload để đồng bộ section/row id do server cấp (stable identity)
+
+      // Persist các thay đổi liên kết khu vực ↔ hạng vé (PUT từng hạng vé)
+      const relinkFailures: string[] = [];
+      for (const [ticketId, seatMapSectionId] of pendingRelinksRef.current) {
+        try {
+          await catalogApi.updateTicketType(ticketId, {
+            seatMapSectionSpecified: true,
+            seatMapSectionId,
+          });
+        } catch {
+          const name = eventTickets.find((t) => t.id === ticketId)?.name ?? ticketId;
+          relinkFailures.push(name);
+        }
+      }
+      pendingRelinksRef.current.clear();
+
+      // Reload để đồng bộ section/row/seat id do server cấp (stable identity)
       const refreshed = await mapApi.getVenueMap(venueId);
       setZones(refreshed?.sections.map(sectionToEditorZone) ?? []);
       setBgRotation(((refreshed?.mapImageRotation ?? bgRotation) % 360 + 360) % 360);
       setSelectedClientId(null);
       setDirty(false);
-      toast.success('Đã lưu sơ đồ chỗ ngồi!');
+      if (relinkFailures.length > 0) {
+        toast.info(`Đã lưu sơ đồ nhưng không cập nhật được hạng vé: ${relinkFailures.join(', ')}`);
+      } else {
+        toast.success('Đã lưu sơ đồ chỗ ngồi!');
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Lưu sơ đồ thất bại!');
     } finally {
       setSaving(false);
     }
-  }, [venueId, zones, bgImageUrl, bgRotation, toast]);
+  }, [venueId, zones, bgImageUrl, bgRotation, eventTickets, effectiveSectionOf, toast]);
 
   const exportJson = useCallback(() => {
     const json = JSON.stringify(buildExportPayload(bgImageUrl, bgRotation, zones), null, 2);
@@ -416,7 +581,16 @@ export default function MapEditorPage() {
           points: s.points ? [...s.points] : [],
           color: s.color ?? PRESET_COLORS[0],
           gaCapacity: s.gaCapacity ?? 0,
-          rows: (s.rows ?? []).map((r) => ({ label: r.rowLabel, seatCount: r.seatCount })),
+          rows: (s.rows ?? []).map((r) => ({
+            label: r.rowLabel,
+            seatCount: r.seatCount,
+            seats: (r.seats ?? []).map((st) => ({
+              n: st.seatNumber,
+              x: st.positionX ?? 0,
+              y: st.positionY ?? 0,
+              active: st.isActive ?? true,
+            })),
+          })),
         })));
         if (data.mapImageUrl) setBgImageUrl(data.mapImageUrl);
         if (typeof data.mapImageRotation === 'number') {
@@ -451,6 +625,12 @@ export default function MapEditorPage() {
     if (tool === 'draw') {
       const pos = getRelativePointer();
       if (pos) setTempPoints((pts) => [...pts, pos.x, pos.y]);
+      return;
+    }
+
+    if (tool === 'addSeat') {
+      const pos = getRelativePointer();
+      if (pos) addSeatAtPointer(pos);
       return;
     }
 
@@ -535,6 +715,7 @@ export default function MapEditorPage() {
           break;
         case 'Escape':
           if (tempPoints.length > 0) cancelDrawing();
+          else if (tool === 'addSeat') setTool('select');
           else {
             setSelectedClientId(null);
             setPreviewMode(false);
@@ -757,7 +938,9 @@ export default function MapEditorPage() {
             <span className="ml-auto hidden text-[11px] text-[#4b5563] lg:inline">
               {tool === 'draw'
                 ? 'Click để thêm đỉnh · Enter hoàn tất · Esc hủy'
-                : 'Cuộn để zoom · kéo để di chuyển khi ở chế độ Di chuyển'}
+                : tool === 'addSeat'
+                  ? `Click để thêm ghế vào "${selectedZone?.name ?? ''}" · Esc thoát`
+                  : 'Cuộn để zoom · kéo để di chuyển khi ở chế độ Di chuyển'}
             </span>
           </div>
         )}
@@ -778,7 +961,7 @@ export default function MapEditorPage() {
             {/* Canvas */}
             <div
               ref={containerRef}
-              className={`relative min-h-[420px] flex-1 ${tool === 'pan' ? 'cursor-grab' : tool === 'draw' ? 'cursor-crosshair' : ''}`}
+              className={`relative min-h-[420px] flex-1 ${tool === 'pan' ? 'cursor-grab' : tool === 'draw' ? 'cursor-crosshair' : tool === 'addSeat' ? 'cursor-cell' : ''}`}
               style={{ backgroundColor: '#14181f' }}
             >
               <Stage
@@ -882,6 +1065,42 @@ export default function MapEditorPage() {
                     ))}
                 </Layer>
 
+                {/* Seat grid — lưới ghế theo cấu hình hàng × số lượng. Chọn zone
+                    (chế độ Chọn) để click bật/tắt từng ghế; dùng "Thêm ghế" để
+                    đặt ghế ngoài lưới vào hàng gần nhất. */}
+                <Layer>
+                  {zones.flatMap((zone) => {
+                    if (zone.type !== 1) return [];
+                    const interactive =
+                      zone.clientId === selectedClientId && tool === 'select' && !previewMode;
+                    return displaySeatRows(zone).flatMap((row) =>
+                      row.seats.map((seat) => (
+                        <Circle
+                          key={`${zone.clientId}:${row.label}:${seat.n}`}
+                          x={seat.x}
+                          y={seat.y}
+                          radius={3.4}
+                          fill={seat.active ? '#e5e7eb' : '#374151'}
+                          stroke={interactive && seat.active ? zone.color : undefined}
+                          strokeWidth={1}
+                          opacity={
+                            selectedClientId === null || zone.clientId === selectedClientId ? 0.95 : 0.55
+                          }
+                          listening={interactive}
+                          onClick={(e) => {
+                            e.cancelBubble = true;
+                            toggleSeat(zone.clientId, row.label, seat.n);
+                          }}
+                          onTap={(e) => {
+                            e.cancelBubble = true;
+                            toggleSeat(zone.clientId, row.label, seat.n);
+                          }}
+                        />
+                      )),
+                    );
+                  })}
+                </Layer>
+
                 {/* Draw overlay */}
                 <Layer listening={false}>
                   {tempPoints.length > 0 && (
@@ -981,6 +1200,11 @@ export default function MapEditorPage() {
                 onPatchRow={patchRow}
                 onRemoveRow={removeRow}
                 onDelete={() => selectedZone && deleteZone(selectedZone.clientId)}
+                tickets={eventTickets}
+                effectiveSectionOf={effectiveSectionOf}
+                onRelinkTicket={relinkTicket}
+                addSeatActive={tool === 'addSeat'}
+                onToggleAddSeat={() => setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))}
               />
 
               <ZoneListCard
@@ -1095,6 +1319,11 @@ function ZoneFormCard({
   onPatchRow,
   onRemoveRow,
   onDelete,
+  tickets = [],
+  effectiveSectionOf,
+  onRelinkTicket,
+  addSeatActive = false,
+  onToggleAddSeat,
 }: {
   zone: EditorZone | null;
   onPatch: (patch: Partial<EditorZone>) => void;
@@ -1102,6 +1331,12 @@ function ZoneFormCard({
   onPatchRow: (index: number, patch: Partial<EditorZone['rows'][number]>) => void;
   onRemoveRow: (index: number) => void;
   onDelete: () => void;
+  /** Hạng vé sự kiện (đã áp pending relinks ở parent) — nguồn liên kết khu vực */
+  tickets?: EventTicketLink[];
+  effectiveSectionOf?: (ticket: EventTicketLink) => string | undefined;
+  onRelinkTicket?: (ticketId: string, sectionId: string | undefined) => void;
+  addSeatActive?: boolean;
+  onToggleAddSeat?: () => void;
 }) {
   if (!zone) {
     return (
@@ -1112,6 +1347,13 @@ function ZoneFormCard({
       </section>
     );
   }
+
+  // ===== Liên kết khu vực ↔ hạng vé + auto-validate capacity =====
+  const linkedTickets = tickets.filter((t) => effectiveSectionOf?.(t) === zone.id);
+  const availableTickets = tickets.filter((t) => effectiveSectionOf?.(t) !== zone.id);
+  const linkedCapacity = linkedTickets.reduce((sum, t) => sum + t.capacity, 0);
+  const zoneCap = zone.type === 0 ? Math.max(0, Math.floor(zone.gaCapacity || 0)) : zoneSeatCapacity(zone);
+  const overBy = linkedCapacity - zoneCap;
 
   return (
     <section className="mb-4 rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
@@ -1214,6 +1456,96 @@ function ZoneFormCard({
             ))}
           </div>
         </>
+      )}
+
+      {/* ===== Ghế lẻ: thêm ngoài lưới / tắt-bật bằng click trên canvas ===== */}
+      {zone.type === 1 && (
+        <div className="mt-3 rounded-lg border border-[#1f2937] bg-[#14181f] p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#6b7280]">Ghế lẻ</span>
+            {onToggleAddSeat && (
+              <button
+                type="button"
+                onClick={onToggleAddSeat}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-bold transition ${
+                  addSeatActive
+                    ? 'bg-[#22c55e] text-black'
+                    : 'text-[#9ca3af] hover:bg-[#262c38] hover:text-white'
+                }`}
+              >
+                <SquarePlus className="h-3 w-3" /> {addSeatActive ? 'Đang thêm… (Esc)' : 'Thêm ghế'}
+              </button>
+            )}
+          </div>
+          <p className="mt-1 text-[10px] leading-relaxed text-[#6b7280]">
+            Click lên ghế để <strong className="text-[#9ca3af]">tắt/bật</strong> (ghế xám = ngừng bán).
+            &quot;Thêm ghế&quot; đặt ghế mới tại điểm click, vào hàng gần nhất.
+          </p>
+        </div>
+      )}
+
+      {/* ===== Liên kết khu vực ↔ hạng vé ===== */}
+      {(onRelinkTicket || tickets.length > 0) && (
+        <div className="mt-3 rounded-lg border border-[#38bdf8]/25 bg-[#38bdf8]/5 p-2.5">
+          <label className="mb-1.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#7dd3fc]">
+            <MapPin className="h-3 w-3" /> Liên kết hạng vé
+          </label>
+
+          {linkedTickets.length > 0 ? (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {linkedTickets.map((ticket) => (
+                <span
+                  key={ticket.id}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#38bdf8]/40 bg-[#0c0f12] px-2 py-0.5 text-[10px] font-bold text-[#e2e8f0]"
+                >
+                  {ticket.name}
+                  <span className="font-normal text-[#7dd3fc]">{ticket.capacity} vé</span>
+                  {effectiveSectionOf && onRelinkTicket && (
+                    <button
+                      type="button"
+                      aria-label={`Bỏ liên kết ${ticket.name}`}
+                      onClick={() => onRelinkTicket(ticket.id, undefined)}
+                      className="text-[#64748b] transition hover:text-red-400"
+                    >
+                      <Unlink className="h-3 w-3" />
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="mb-2 text-[10px] leading-relaxed text-[#64748b]">
+              Chưa gắn hạng vé nào — khu vực sẽ không hiện giá trên trang sự kiện.
+            </p>
+          )}
+
+          {availableTickets.length > 0 && onRelinkTicket && (
+            <select
+              value=""
+              onChange={(e) => {
+                if (e.target.value) onRelinkTicket(e.target.value, zone.id ?? undefined);
+              }}
+              className="w-full rounded-md border border-[#1f2937] bg-[#0c0f12] px-2 py-1.5 text-[11px] text-white outline-none focus:border-[#38bdf8] [color-scheme:dark]"
+            >
+              <option value="">＋ Gắn hạng vé với khu vực này…</option>
+              {availableTickets.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} · {t.capacity} vé
+                </option>
+              ))}
+            </select>
+          )}
+
+          <p
+            className={`mt-1.5 text-[10px] font-bold ${
+              overBy > 0 ? 'text-red-400' : linkedCapacity > 0 ? 'text-emerald-400' : 'text-[#64748b]'
+            }`}
+          >
+            {overBy > 0
+              ? `⚠ Vượt ${overBy.toLocaleString('vi-VN')} chỗ — giảm capacity hạng vé hoặc thêm ghế/hàng rồi lưu lại`
+              : `Sức chứa ${zoneCap.toLocaleString('vi-VN')} · hạng vé cần ${linkedCapacity.toLocaleString('vi-VN')}${linkedCapacity > 0 ? ' ✓' : ''}`}
+          </p>
+        </div>
       )}
 
       <label className="mb-1 mt-3 block text-[10px] font-bold uppercase text-[#6b7280]">Màu</label>
