@@ -173,8 +173,51 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
     }
 
     [Fact]
-    public async Task Handle_TicketTypeWithoutSection_SkipsProvisioning()
+    public async Task Handle_TicketTypeWithoutSection_ProvisionsGaBucketFromPayloadCapacity()
     {
+        // F13 fix: TT không có seat map (GA/online theo ngữ nghĩa Catalog) phải được
+        // provision bucket GA trực tiếp từ Capacity của payload — trước đây bị skip
+        // khiến mọi hold trên TT này fail InventoryUnavailable.
+        var inbox = new InMemoryInboxRepository();
+        var consumer = CreateConsumer(inbox);
+        var gaTicketTypeId = Guid.NewGuid();
+
+        var evt = CreateEvent() with
+        {
+            TicketTypes =
+            [
+                new TicketTypePayload(
+                    TicketTypeId: gaTicketTypeId,
+                    ShowId: Guid.Parse(MapDefinitionTestFixture.ShowId),
+                    Name: "Online Only",
+                    Price: 50_000,
+                    Capacity: 100,
+                    MinPerOrder: 1,
+                    MaxPerOrder: 10,
+                    SeatMapSectionId: null, // GA/online — không có seat map
+                    SaleStartAt: DateTime.UtcNow.AddDays(-1),
+                    SaleEndAt: DateTime.UtcNow.AddDays(30))
+            ]
+        };
+
+        await consumer.HandleAsync(
+            CreateMessage(Guid.NewGuid(), evt), CancellationToken.None);
+
+        // Không sinh InventoryUnit (không có ghế), NHƯNG bucket GA được tạo đúng capacity
+        var count = await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId));
+        Assert.Equal(0, count);
+
+        var bucket = await db.GetBucketAsync(
+            Guid.Parse(MapDefinitionTestFixture.ShowId),
+            gaTicketTypeId);
+        Assert.NotNull(bucket);
+        Assert.Equal(100, bucket!.SellableCapacity);
+    }
+
+    [Fact]
+    public async Task Handle_TicketTypeWithoutSection_ZeroCapacity_SkipsProvisioning()
+    {
+        // Capacity <= 0 là dữ liệu bất thường — skip thay vì tạo bucket rỗng vô nghĩa
         var inbox = new InMemoryInboxRepository();
         var consumer = CreateConsumer(inbox);
 
@@ -185,12 +228,12 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
                 new TicketTypePayload(
                     TicketTypeId: Guid.NewGuid(),
                     ShowId: Guid.Parse(MapDefinitionTestFixture.ShowId),
-                    Name: "Online Only",
+                    Name: "Broken Zero Capacity",
                     Price: 50_000,
-                    Capacity: 100,
+                    Capacity: 0,
                     MinPerOrder: 1,
                     MaxPerOrder: 10,
-                    SeatMapSectionId: null, // online, không cần ghế
+                    SeatMapSectionId: null,
                     SaleStartAt: DateTime.UtcNow.AddDays(-1),
                     SaleEndAt: DateTime.UtcNow.AddDays(30))
             ]
@@ -199,8 +242,10 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
         await consumer.HandleAsync(
             CreateMessage(Guid.NewGuid(), evt), CancellationToken.None);
 
-        var count = await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId));
-        Assert.Equal(0, count);
+        await using var inv = db.CreateInventoryDb();
+        var bucketCount = await inv.InventoryBuckets
+            .CountAsync(b => b.ShowId == Guid.Parse(MapDefinitionTestFixture.ShowId));
+        Assert.Equal(0, bucketCount);
     }
 
     [Fact]

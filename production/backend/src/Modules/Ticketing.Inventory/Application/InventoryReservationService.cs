@@ -197,43 +197,69 @@ public sealed class InventoryReservationService : IInventoryReservationService
 
     public async Task<int> ReleaseExpiredBatchAsync(int batchSize, DateTime dbNow, CancellationToken ct)
     {
-        var expiredIds = await _db.InventoryUnits
-            .Where(u => u.Status == InventoryUnitStatus.Held
-                && u.HoldExpiresAt != null && u.HoldExpiresAt <= dbNow)
-            .OrderBy(u => u.HoldExpiresAt)
-            .Take(batchSize)
-            .Select(u => u.Id)
-            .ToListAsync(ct);
+        // F3 fix — SINGLE-STATEMENT conditional UPDATE (pattern TryHoldSeatsAsync):
+        //   - WHERE re-check "Held + hết hạn" ngay trên row trong cùng statement ->
+        //     không còn khoảng hở SELECT->UPDATE để hold mới chiếm ghế giữa chừng
+        //     (trước đây SELECT ids rồi ExecuteUpdate theo Ids là 2 bước non-atomic).
+        //   - FOR UPDATE SKIP LOCKED trong subquery -> nhiều worker replica chạy song
+        //     song không double-release (pattern giống OutboxRepository.ClaimPendingAsync).
+        //   - RETURNING Id/ShowId/Version -> notify gộp đúng theo ShowId sau khi UPDATE
+        //     tự commit (không còn bug FirstOrDefault() lấy ShowId dòng đầu cho cả batch).
+        // Lưu ý: method này yêu cầu relational provider (raw SQL) — chỉ chạy trên Postgres.
+        if (batchSize <= 0) return 0;
 
-        if (expiredIds.Count == 0) return 0;
+        var connection = (NpgsqlConnection)_db.Database.GetDbConnection();
+        if (connection.State != System.Data.ConnectionState.Open)
+            await connection.OpenAsync(ct);
 
-        // Lấy ShowId trước khi update (để notify)
-        var showIds = await _db.InventoryUnits
-            .Where(u => expiredIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.ShowId })
-            .ToListAsync(ct);
+        var released = new List<(Guid Id, Guid ShowId, long Version)>();
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = """
+                UPDATE "inventory_units" AS u
+                SET "Status" = 'Available',
+                    "ActiveHoldId" = NULL,
+                    "HoldExpiresAt" = NULL,
+                    "Version" = u."Version" + 1
+                WHERE u."Id" IN (
+                    SELECT s."Id"
+                    FROM "inventory_units" AS s
+                    WHERE s."Status" = 'Held'
+                      AND s."HoldExpiresAt" IS NOT NULL
+                      AND s."HoldExpiresAt" <= @dbNow
+                    ORDER BY s."HoldExpiresAt"
+                    LIMIT @batchSize
+                    FOR UPDATE SKIP LOCKED
+                )
+                RETURNING u."Id", u."ShowId", u."Version"
+                """;
+            cmd.Parameters.Add(new NpgsqlParameter("dbNow", dbNow));
+            cmd.Parameters.Add(new NpgsqlParameter("batchSize", batchSize));
 
-        var updated = await _db.InventoryUnits
-            .Where(u => expiredIds.Contains(u.Id))
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(u => u.Status, InventoryUnitStatus.Available)
-                .SetProperty(u => u.ActiveHoldId, (Guid?)null)
-                .SetProperty(u => u.HoldExpiresAt, (DateTime?)null)
-                .SetProperty(u => u.Version, u => u.Version + 1),
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                released.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetInt64(2)));
+            }
+        }
+
+        if (released.Count == 0) return 0;
+
+        // Notify SAU khi UPDATE đã commit (autocommit) — gộp theo ShowId để listener
+        // trên mỗi show nhận đúng event của show mình.
+        foreach (var group in released.GroupBy(r => r.ShowId))
+        {
+            var versions = group.ToDictionary(g => g.Id, g => g.Version);
+            await NotifySeatChangesAsync(
+                group.Select(g => g.Id).ToList(),
+                group.Key,
+                InventoryUnitStatus.Available,
+                null,
+                versions,
                 ct);
+        }
 
-        // Version mới của các row vừa release (ExecuteUpdateAsync không track) —
-        // query lại để payload notify có Version đúng cho FE dedupe.
-        var releasedVersions = await _db.InventoryUnits
-            .AsNoTracking()
-            .Where(u => expiredIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.Version })
-            .ToDictionaryAsync(x => x.Id, x => (long)x.Version, ct);
-
-        await NotifySeatChangesAsync(expiredIds, showIds.FirstOrDefault()?.ShowId ?? Guid.Empty,
-            InventoryUnitStatus.Available, null, releasedVersions, ct);
-
-        return updated;
+        return released.Count;
     }
 
     public async Task NotifySeatHoldAsync(

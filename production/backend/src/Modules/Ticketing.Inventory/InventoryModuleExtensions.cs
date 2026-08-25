@@ -75,9 +75,12 @@ public static class InventoryModuleExtensions
 
         // Listener: BackgroundService — LISTEN Postgres channel, gọi publisher sau NOTIFY
         // (tức luôn sau commit — NOTIFY không deliver trước commit). Chạy khi có Postgres.
+        // HoldExpiryWorker (F1 fix): quét hold hết hạn theo batch — trước đây method
+        // ReleaseExpiredBatchAsync không có caller nào nên hold expired không được reclaim.
         if (hasPostgres)
         {
             services.AddHostedService<InventoryNotifyListener>();
+            services.AddHostedService<HoldExpiryWorker>();
         }
 
         // Provisioning + consumer (ADR-010) — Scoped vì dùng DbContext + IInboxRepository

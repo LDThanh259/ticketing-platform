@@ -38,12 +38,26 @@ public sealed class EventPublishedConsumer(
 
         foreach (var tt in evt.TicketTypes)
         {
-            // Không có section map → không sinh inventory (vd vé online/không cần ghế)
+            // F13 fix: SeatMapSectionId = null là TicketType GA/online theo đúng ngữ nghĩa
+            // Catalog ("null = GA", GA vốn không có seat map thật). Trước đây nhánh này bị
+            // skip -> bucket không bao giờ được provision -> mọi GA hold fail
+            // InventoryUnavailable. Fix: tạo bucket trực tiếp từ Capacity của payload,
+            // không đi qua MapDefinition ở nhánh này.
             if (!tt.SeatMapSectionId.HasValue)
             {
-                logger.LogDebug(
-                    "TicketType {TicketTypeId} has no SeatMapSectionId; skipping provisioning.",
-                    tt.TicketTypeId);
+                if (tt.Capacity <= 0)
+                {
+                    logger.LogWarning(
+                        "TicketType {TicketTypeId} has no seat map and Capacity={Capacity}; skipping provisioning.",
+                        tt.TicketTypeId, tt.Capacity);
+                    continue;
+                }
+
+                var gaBucketId = await provisioning.ProvisionGaBucketAsync(
+                    tt.ShowId, tt.TicketTypeId, tt.Capacity, ct);
+                logger.LogInformation(
+                    "Provisioned GA bucket {BucketId} for Show {ShowId} TicketType {TicketTypeId} capacity {Capacity} (no seat map).",
+                    gaBucketId, tt.ShowId, tt.TicketTypeId, tt.Capacity);
                 continue;
             }
 

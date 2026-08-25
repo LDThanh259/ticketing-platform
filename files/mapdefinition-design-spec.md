@@ -9,6 +9,28 @@
 
 ---
 
+## 0.1. Bảng contract "trường nào sinh ra gì" (F13 — chốt 2026-08-25)
+
+> Bổ sung sau review: phát hiện mâu thuẫn giữa ngữ nghĩa Catalog và hành vi consumer
+> khiến bucket GA không bao giờ được provision cho TicketType không gán section.
+> Đã fix trong `EventPublishedConsumer` + test `Handle_TicketTypeWithoutSection_ProvisionsGaBucketFromPayloadCapacity`.
+
+Nguồn sự thật: `EventPublishedIntegrationEvent.TicketTypes[]` (`Ticketing.Core/Contracts/IntegrationEvents/CatalogIntegrationEvents.cs`), mapper truyền thẳng field gốc từ Catalog (`SubmitEventCommandHandler.PublishIntegrationEventAsync`) — không có lớp mapping trung gian đổi dữ liệu.
+
+| Trường trên TicketTypePayload | SeatMapSectionId != null, section Seated | SeatMapSectionId != null, section Ga | **SeatMapSectionId == null (GA/online)** |
+|---|---|---|---|
+| Ai sinh inventory? | `ProvisionSeatsAsync` — 1 InventoryUnit / seat active | `ProvisionGaBucketAsync` — bucket theo `layout.GaCapacity` | `ProvisionGaBucketAsync` — bucket theo **`tt.Capacity` của payload** (fix F13) |
+| Cần MapDefinition? | Có (danh sách ghế) | Có (đọc GaCapacity) | **Không** |
+| Capacity nào là chuẩn? | Số ghế active của section (Catalog đã validate TT.Capacity ≤ số ghế lúc tạo) | `Section.GaCapacity` | `TicketTypePayload.Capacity` |
+
+**Quy ước bắt buộc ghi vào mọi tài liệu liên quan:**
+1. TicketType GA/online **không bắt buộc** phải gán `SeatMapSectionId`; khi null, capacity nguồn sự thật là `Capacity` của chính TicketType tại thời điểm publish (snapshot trong event).
+2. TicketType seated **phải** có `SeatMapSectionId` trỏ section `Seated` tồn tại; section missing → consumer skip + warning (không fail message).
+3. `Capacity <= 0` mà không có section → skip provisioning + warning (dữ liệu bất thường).
+4. Unique index phía Inventory: `(ShowId, SeatDefinitionId)` cho unit, `TicketTypeId` cho bucket — replay/consumer chạy lại không sinh trùng.
+
+---
+
 ## ADR-010: Ranh giới MapDefinition/Inventory và cơ chế Instantiate
 
 **Quyết định:** MapDefinition sở hữu toàn bộ dữ liệu định nghĩa tĩnh (Venue/Section/Row/SeatDefinition). Inventory **không gọi trực tiếp** MapDefinition tại thời điểm Catalog submit event. Thay vào đó:
