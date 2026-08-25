@@ -55,9 +55,12 @@ public sealed class CsrfMiddleware
             return;
         }
 
-        // Exempt health and auth endpoints
+        // Exempt health and auth endpoints.
+        // /hubs (SignalR negotiate + WS handshake) cũng phải miễn: browser client không
+        // gửi được custom header X-XSRF-TOKEN cho negotiate/websocket, bảo vệ thực nằm ở
+        // [Authorize] trên hub + cookie SameSite (đề án availability SignalR).
         var path = context.Request.Path.Value ?? string.Empty;
-        if (path.StartsWith("/health") || path.StartsWith("/auth") || path.StartsWith("/api/v1/session"))
+        if (path.StartsWith("/health") || path.StartsWith("/auth") || path.StartsWith("/api/v1/session") || path.StartsWith("/hubs"))
         {
             await _next(context);
             return;

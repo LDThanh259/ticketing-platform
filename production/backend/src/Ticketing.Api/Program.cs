@@ -12,7 +12,9 @@ using Ticketing.Infrastructure;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Inventory;
 using Ticketing.Inventory.Api.Hubs;
+using Ticketing.Inventory.Infrastructure.Persistence;
 using Ticketing.MapDefinition;
+using Ticketing.MapDefinition.Infrastructure.Persistence;
 using Ticketing.Media;
 using Ticketing.Catalog.Infrastructure.Persistence;
 using Ticketing.Media.Infrastructure.Persistence;
@@ -267,6 +269,21 @@ public class Program
         if (catalogDb is not null)
         {
             await catalogDb.Database.MigrateAsync(cancellationToken);
+        }
+
+        // Inventory + MapDefinition: có migrations riêng nhưng trước đây bị thiếu trong
+        // bootstrap -> container với DB sạch không có bảng inventory_units/buckets
+        // (snapshot availability 500, holds fail). Migrate cùng lúc với các module khác.
+        var inventoryDb = scope.ServiceProvider.GetService<InventoryDbContext>();
+        if (inventoryDb is not null)
+        {
+            await inventoryDb.Database.MigrateAsync(cancellationToken);
+        }
+
+        var mapDefinitionDb = scope.ServiceProvider.GetService<MapDefinitionDbContext>();
+        if (mapDefinitionDb is not null)
+        {
+            await mapDefinitionDb.Database.MigrateAsync(cancellationToken);
         }
 
         await EnsureInboxOutboxTablesAsync(app.Configuration, cancellationToken);
