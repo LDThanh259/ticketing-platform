@@ -218,7 +218,7 @@ Suite hiện tại: InventoryBooking 80/80, Media 26/26, root API 170/172 (2 pre
 
 ---
 
-## 9. Trạng thái xử lý sau phản biện (cập nhật 2026-08-25)
+## 8. Trạng thái xử lý sau phản biện (cập nhật 2026-08-25)
 
 Thực hiện theo thứ tự triển khai đã thống nhất (2 đợt): **F13 → F3+seat sweep ∥ F2.1 → F1b tối giản** (đợt 1) rồi **GA release path → khóa confirm endpoint → runbook seed map → MarkSold release bucket_hold** (đợt 2).
 
@@ -241,6 +241,6 @@ Thực hiện theo thứ tự triển khai đã thống nhất (2 đợt): **F13
 
 ---
 
-## 8. Kết luận (cập nhật sau đợt fix thứ hai)
+## 9. Kết luận (cập nhật sau đợt fix thứ hai)
 
 Ba module tạo thành một lõi giao dịch chắc tay: các quyết định khó (all-or-nothing hold, idempotency, cross-module transaction, NOTIFY semantics) đều được giải đúng và có test concurrency trên Postgres thật bảo vệ. Sau 2 đợt fix: **đã đóng hoàn toàn F13, F3, F1 (cả seat lẫn GA release path), khóa được confirm endpoint, và có đường nạp map data bằng runbook**. Còn lại để mở public flow: API ingest MapDefinition (+ cache invalidation đi kèm — F2.2/2.3), và track fulfillment đầy đủ Payment→Order thay cho endpoint nội bộ thủ công.
