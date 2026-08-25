@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { Calendar, Plus, Trash2, Edit3, X, GripVertical, ChevronDown, ChevronUp, MoreVertical, Ticket, Image as ImageIcon, Loader2 } from 'lucide-react';
+import { Calendar, Plus, Trash2, Edit3, X, GripVertical, ChevronDown, ChevronUp, MoreVertical, Ticket, Image as ImageIcon, Loader2, MapPin } from 'lucide-react';
+import type { MapSectionDto } from '../shared/mapApi';
 
 export interface TicketTypeData {
   id: string; // client-side temp id
@@ -12,6 +13,11 @@ export interface TicketTypeData {
   saleEndAt: string;
   description?: string;
   image?: string;
+  /**
+   * Khu vực trên sơ đồ ghế (map_sections.id) — Reserved Seating.
+   * Bỏ trống = vé GA thuần (không hiển thị trên sơ đồ).
+   */
+  seatMapSectionId?: string;
 }
 
 export interface ShowData {
@@ -27,9 +33,16 @@ interface StepScheduleProps {
   /** Upload hình ảnh vé qua Media API — trả về mediaId để lưu vào ticketForm.image */
   onUploadTicketImage?: (file: File) => Promise<string>;
   uploadingTicket?: boolean;
+  /**
+   * Danh sách khu vực sơ đồ ghế của venue (GET /api/map/venues/{venueId}).
+   * Có dữ liệu → form vé hiện dropdown "Khu vực sơ đồ ghế" để gán
+   * hạng vé với khu vực (Reserved Seating); rỗng → hiện gợi ý tạo sơ đồ trước.
+   */
+  mapSections?: MapSectionDto[];
 }
 
-export default function StepSchedule({ shows, onChange, onUploadTicketImage, uploadingTicket }: StepScheduleProps) {
+export default function StepSchedule({ shows, onChange, onUploadTicketImage, uploadingTicket, mapSections = [] }: StepScheduleProps) {
+  const sectionNameById = new Map(mapSections.map((s) => [s.id, s.name] as const));
   // Collapsible state for each show card
   const [expandedShows, setExpandedShows] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
@@ -56,6 +69,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
     saleEndAt: '',
     description: '',
     image: '',
+    seatMapSectionId: '',
   });
   const [isFree, setIsFree] = useState(false);
 
@@ -113,6 +127,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
       saleEndAt: defaultEnd,
       description: '',
       image: '',
+      seatMapSectionId: '',
     });
     setIsTicketModalOpen(true);
   };
@@ -133,6 +148,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
       saleEndAt: ticket.saleEndAt,
       description: ticket.description || '',
       image: ticket.image || '',
+      seatMapSectionId: ticket.seatMapSectionId ?? '',
     });
     setIsTicketModalOpen(true);
   };
@@ -173,7 +189,12 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
       shows.map((s) => {
         if (s.id === targetShowIdForTicket) {
           let updatedTickets: TicketTypeData[];
-          const finalTicket = { ...ticketForm, price: priceValue };
+          const finalTicket = {
+            ...ticketForm,
+            price: priceValue,
+            // Chuẩn hoá: chuỗi rỗng = không gắn khu vực
+            seatMapSectionId: ticketForm.seatMapSectionId || undefined,
+          };
           if (editingTicketId) {
             updatedTickets = s.ticketTypes.map((t) =>
               t.id === editingTicketId ? { ...t, ...finalTicket } : t
@@ -330,6 +351,12 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                                 <span className="text-[10px] text-muted font-semibold bg-[#14181f] px-2 py-0.5 rounded border border-[#1f2937]">
                                   {ticket.price === 0 ? 'Miễn phí' : `${ticket.price.toLocaleString('vi-VN')} đ`} • {ticket.capacity} vé
                                 </span>
+                                {ticket.seatMapSectionId && (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#38bdf8] bg-[#38bdf8]/10 px-2 py-0.5 rounded border border-[#38bdf8]/30">
+                                    <MapPin className="h-3 w-3" />
+                                    {sectionNameById.get(ticket.seatMapSectionId) ?? 'Khu vực'}
+                                  </span>
+                                )}
                               </div>
                               <div className="flex items-center gap-2">
                                 <button
@@ -473,6 +500,44 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                     className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-xs text-white outline-none focus:border-[#00b156]"
                   />
                 </div>
+              </div>
+
+              {/* Row 2.5: Gắn khu vực sơ đồ ghế (Reserved Seating) */}
+              <div>
+                <label className="mb-2 block text-xs font-bold text-white">
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5 text-[#38bdf8]" /> Khu vực sơ đồ ghế
+                  </span>
+                  <span className="ml-2 text-[10px] font-normal text-muted">(tuỳ chọn — để trống nếu là vé tự do)</span>
+                </label>
+                {mapSections.length > 0 ? (
+                  <>
+                    <select
+                      value={ticketForm.seatMapSectionId ?? ''}
+                      onChange={(e) => setTicketForm({ ...ticketForm, seatMapSectionId: e.target.value })}
+                      className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] [color-scheme:dark]"
+                    >
+                      <option value="">— Không gắn (vé tự do / GA) —</option>
+                      {mapSections.map((section) => {
+                        const cap = section.type === 0 ? section.gaCapacity : section.seatCount;
+                        return (
+                          <option key={section.id} value={section.id}>
+                            {section.name} · {section.type === 0 ? 'Tự do' : 'Ghế cố định'}{cap != null ? ` · ${cap.toLocaleString('vi-VN')} chỗ` : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <p className="mt-1.5 text-[10px] leading-relaxed text-muted">
+                      Gắn khu vực để khách chọn chỗ theo sơ đồ ở trang sự kiện. Tổng số lượng vé nên khớp sức chứa khu vực — backend sẽ từ chối nếu vượt.
+                    </p>
+                  </>
+                ) : (
+                  <p className="rounded-lg border border-dashed border-[#1f2937] bg-[#0c0f12]/40 px-4 py-3 text-[10px] leading-relaxed text-muted">
+                    Sự kiện chưa có sơ đồ ghế. Hãy bấm <strong className="text-white">Lưu nháp</strong>, mở
+                    trang <strong className="text-white">Sự kiện của tôi → Sơ đồ ghế</strong> để vẽ sơ đồ, rồi quay lại đây —
+                    các khu vực sẽ hiện ra để gắn với hạng vé.
+                  </p>
+                )}
               </div>
 
               {/* Row 3: Thời gian bắt đầu và kết thúc bán vé */}

@@ -6,6 +6,7 @@ import {
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../shared/auth';
 import { catalogApi, uploadMediaFile } from '../shared/catalogApi';
+import { mapApi, type MapSectionDto } from '../shared/mapApi';
 import OrganizerLayout from '../organizer/OrganizerLayout';
 import type { OrganizerNavItem } from '../organizer/OrganizerLayout';
 import { mediaUrl } from '../catalog/catalogUtils';
@@ -68,6 +69,8 @@ export default function CreateEventPage() {
    * mất sơ đồ đã thiết lập ở trang Map Editor.
    */
   const [existingVenueId, setExistingVenueId] = useState<string | undefined>(undefined);
+  /** Khu vực sơ đồ ghế của venue — để gắn hạng vé với khu vực ở Step 2. */
+  const [mapSections, setMapSections] = useState<MapSectionDto[]>([]);
 
   // Step data
   const [basic, setBasic] = useState<BasicInfoData>({
@@ -162,9 +165,18 @@ export default function CreateEventPage() {
             saleEndAt: toDatetimeLocal(ticket.saleEndAt),
             description: ticket.description ?? '',
             image: ticket.imageMediaId ?? '',
+            seatMapSectionId: ticket.seatMapSectionId ?? undefined,
           })) as TicketTypeData[],
         }));
         setShows(showsData);
+
+        // Khu vực sơ đồ ghế của venue (best-effort) cho dropdown gắn hạng vé
+        try {
+          const map = dto.venueId ? await mapApi.getVenueMap(dto.venueId.toString()) : null;
+          if (!cancelled) setMapSections(map?.sections ?? []);
+        } catch {
+          if (!cancelled) setMapSections([]);
+        }
 
         // ── Step 3: Settings ──
         setSettings({
@@ -327,6 +339,7 @@ export default function CreateEventPage() {
             });
             for (const ticket of show.ticketTypes) {
               await catalogApi.createTicketType(createdShow.id, {
+                seatMapSectionId: ticket.seatMapSectionId || undefined,
                 name: ticket.name,
                 price: ticket.price,
                 capacity: ticket.capacity,
@@ -555,6 +568,7 @@ export default function CreateEventPage() {
             onChange={(newShows) => setShows(newShows)}
             onUploadTicketImage={handleUploadTicketImage}
             uploadingTicket={uploadingTicket}
+            mapSections={mapSections}
           />
         )}
         {step === 2 && (
