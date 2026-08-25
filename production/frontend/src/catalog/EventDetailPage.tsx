@@ -9,7 +9,9 @@ import {
   User,
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { catalogApi, type CatalogEventDto, type VenueDto } from '../shared/catalogApi';
+import { catalogApi, type CatalogEventDto, type TicketTypeDto, type VenueDto } from '../shared/catalogApi';
+import { mapApi, type VenueMapDto } from '../shared/mapApi';
+import VenueSeatingMapView, { type SectionTicketInfo } from '../map/VenueSeatingMapView';
 import { formatCurrency, mediaUrl } from '../catalog/catalogUtils';
 import { LoadingState } from '../components/ui/LoadingState';
 
@@ -45,6 +47,9 @@ export default function EventDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [descExpanded, setDescExpanded] = useState(false);
   const [selectedShowId, setSelectedShowId] = useState<string | null>(null);
+  /** Sơ đồ chỗ ngồi của venue (best-effort — ẩn khi venue chưa có sơ đồ) */
+  const [venueMap, setVenueMap] = useState<VenueMapDto | null>(null);
+  const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
   const ticketSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -64,6 +69,15 @@ export default function EventDetailPage() {
           catalogApi.getVenue(ev.venueId, abort.signal).then(setVenue).catch(() => {
             // best-effort
           });
+          // Sơ đồ chỗ ngồi — 404 = venue chưa có sơ đồ → giữ null (không báo lỗi)
+          mapApi
+            .getVenueMap(ev.venueId.toString(), abort.signal)
+            .then((map) => {
+              if (!abort.signal.aborted) setVenueMap(map);
+            })
+            .catch(() => {
+              // best-effort
+            });
         }
       })
       .catch((err: unknown) => {
@@ -74,6 +88,22 @@ export default function EventDetailPage() {
 
     return () => abort.abort();
   }, [eventId]);
+
+  // Nhóm ticket types theo seatMapSectionId để hiển thị giá trên sơ đồ
+  const ticketsBySection = useMemo(() => {
+    const grouped: Record<string, SectionTicketInfo[]> = {};
+    for (const show of event?.shows ?? []) {
+      for (const ticket of show.ticketTypes ?? [] as TicketTypeDto[]) {
+        if (!ticket.seatMapSectionId) continue;
+        (grouped[ticket.seatMapSectionId] ??= []).push({
+          name: ticket.name,
+          price: Number(ticket.price) || 0,
+          status: ticket.status,
+        });
+      }
+    }
+    return grouped;
+  }, [event]);
 
   const scrollToTickets = () => {
     ticketSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -343,6 +373,21 @@ export default function EventDetailPage() {
         )}
 
         {/* ============================================================
+            Sơ đồ chỗ ngồi — hiển thị khi venue đã có sơ đồ do BTC công bố
+        ============================================================ */}
+        {venueMap && venueMap.sections.length > 0 && (
+          <section className="mt-6">
+            <VenueSeatingMapView
+              map={venueMap}
+              ticketsBySection={ticketsBySection}
+              selectedSectionId={selectedSectionId}
+              onSelectSection={setSelectedSectionId}
+              height={420}
+            />
+          </section>
+        )}
+
+        {/* ============================================================
             GIAO DIỆN 2: TicketSelectorList — khung chọn hạng vé
         ============================================================ */}
         <div ref={ticketSectionRef} className="mt-8 scroll-mt-4">
@@ -393,25 +438,44 @@ export default function EventDetailPage() {
                 </p>
               </div>
             ) : (
-              showTickets.map((ticket) => (
-                <button
-                  key={ticket.id}
-                  type="button"
-                  className="group flex w-full items-center justify-between rounded-lg bg-[#2d323f] px-4 py-4 text-left transition hover:border hover:border-accent/50 hover:bg-[#333947]"
-                >
-                  <span className="text-sm font-bold uppercase tracking-wide text-white">
-                    {ticket.name}
-                    {ticket.status === 2 && (
-                      <span className="ml-2 rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-bold text-red-400">
-                        Hết vé
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-sm font-bold text-accent">
-                    {formatCurrency(ticket.price)}
-                  </span>
-                </button>
-              ))
+              showTickets.map((ticket) => {
+                const sectionMatched =
+                  selectedSectionId !== null &&
+                  ticket.seatMapSectionId === selectedSectionId;
+                const dimmed =
+                  selectedSectionId !== null && !sectionMatched;
+                return (
+                  <button
+                    key={ticket.id}
+                    type="button"
+                    onClick={() => setSelectedSectionId(ticket.seatMapSectionId ?? null)}
+                    className={`group flex w-full items-center justify-between rounded-lg px-4 py-4 text-left transition hover:bg-[#333947] ${
+                      sectionMatched
+                        ? 'border border-accent/60 bg-[#333947]'
+                        : dimmed
+                          ? 'bg-[#2d323f] opacity-40'
+                          : 'bg-[#2d323f]'
+                    }`}
+                  >
+                    <span className="text-sm font-bold uppercase tracking-wide text-white">
+                      {ticket.name}
+                      {ticket.status === 2 && (
+                        <span className="ml-2 rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-bold text-red-400">
+                          Hết vé
+                        </span>
+                      )}
+                      {sectionMatched && (
+                        <span className="ml-2 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
+                          Khu vực đã chọn
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-sm font-bold text-accent">
+                      {formatCurrency(ticket.price)}
+                    </span>
+                  </button>
+                );
+              })
             )}
           </div>
         </div>

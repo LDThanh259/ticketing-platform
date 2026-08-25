@@ -162,6 +162,7 @@ public class Program
                     "Shows" => "Catalog - Shows",
                     "TicketTypes" => "Catalog - Ticket Types",
                     "Venues" => "Catalog - Venues",
+                    "VenueMaps" => "Map - Venue Maps",
                     "Notifications" => "Notification - Core",
                     "NotificationQuery" => "Notification - Query",
                     "Templates" => "Notification - Templates",

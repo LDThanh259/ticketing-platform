@@ -1,0 +1,351 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Image as KonvaImage, Layer, Line, Stage } from 'react-konva';
+import type Konva from 'konva';
+import { MapPin, ZoomIn, ZoomOut, Maximize } from 'lucide-react';
+import { resolveMapImageUrl, type VenueMapDto, type MapSectionDto } from '../shared/mapApi';
+import { formatCurrency } from '../catalog/catalogUtils';
+
+// ============================================================
+// Types
+// ============================================================
+
+/** Thông tin giá vé hiển thị cho 1 section (từ ticket types tham chiếu section). */
+export interface SectionTicketInfo {
+  name: string;
+  price: number;
+  /** TicketTypeStatus: 0=Scheduled 1=OnSale 2=SoldOut 3=Closed */
+  status?: number;
+}
+
+export interface VenueSeatingMapViewProps {
+  map: VenueMapDto;
+  /** ticket types theo seatMapSectionId — dùng để hiển thị giá trên tooltip/legend */
+  ticketsBySection?: Record<string, SectionTicketInfo[]>;
+  height?: number;
+  selectedSectionId?: string | null;
+  onSelectSection?: (sectionId: string | null) => void;
+}
+
+interface TooltipState {
+  section: MapSectionDto;
+  x: number;
+  y: number;
+}
+
+const ZOOM_MIN = 0.15;
+const ZOOM_MAX = 6;
+
+// ============================================================
+// Component
+// ============================================================
+
+/**
+ * Viewer sơ đồ chỗ ngồi (customer-facing): vẽ ảnh nền + các polygon section
+ * bằng Konva (ADR-007). Chỉ đọc — zoom/pan bằng wheel + drag, hover hiện
+ * tooltip tên/sức chứa/giá, click chọn section (callback cho parent).
+ * Legend chips bên dưới đóng vai trò accessible alternative cho canvas.
+ */
+export default function VenueSeatingMapView({
+  map,
+  ticketsBySection = {},
+  height = 420,
+  selectedSectionId = null,
+  onSelectSection,
+}: VenueSeatingMapViewProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState(800);
+  const [bgImage, setBgImage] = useState<HTMLImageElement | null>(null);
+  const [scale, setScale] = useState(1);
+  const [stagePos, setStagePos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+  const stageRef = useRef<Konva.Stage>(null);
+
+  // ── Đo container để fit-to-width ──
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    setContainerWidth(el.clientWidth || 800);
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.contentRect.width > 0) setContainerWidth(entry.contentRect.width);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // ── Load ảnh nền ──
+  useEffect(() => {
+    const url = resolveMapImageUrl(map.mapImageUrl);
+    if (!url) {
+      setBgImage(null);
+      return;
+    }
+    let cancelled = false;
+    const img = new window.Image();
+    // Không đặt crossOrigin: ảnh chỉ được vẽ lên canvas (không đọc pixel),
+    // để tránh fail khi media endpoint không trả CORS header.
+    img.src = url;
+    img.onload = () => {
+      if (!cancelled) setBgImage(img);
+    };
+    img.onerror = () => {
+      if (!cancelled) setBgImage(null);
+    };
+    return () => {
+      cancelled = true;
+    };
+  }, [map.mapImageUrl]);
+
+  const canvasSize = useMemo(() => {
+    const width = bgImage?.width ?? 1200;
+    const h = bgImage?.height ?? Math.round(height * 1.4);
+    return { width, height: h };
+  }, [bgImage, height]);
+
+  // ── Fit map vào container khi load xong / resize ──
+  const fitToContainer = () => {
+    if (!containerRef.current) return;
+    const cw = containerRef.current.clientWidth || 800;
+    const ch = height;
+    const s = Math.min((cw - 24) / canvasSize.width, (ch - 24) / canvasSize.height, 1);
+    setScale(Math.max(ZOOM_MIN, s));
+    setStagePos({
+      x: (cw - canvasSize.width * s) / 2,
+      y: (ch - canvasSize.height * s) / 2,
+    });
+  };
+
+  useEffect(() => {
+    fitToContainer();
+  }, [canvasSize.width, canvasSize.height, containerWidth, height]);
+
+  // ── Wheel zoom (giữ điểm dưới con trỏ đứng yên — giống PoC) ──
+  const handleWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
+    e.evt.preventDefault();
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const oldScale = scale;
+    const pointer = stage.getPointerPosition();
+    if (!pointer) return;
+
+    const mousePointTo = {
+      x: (pointer.x - stagePos.x) / oldScale,
+      y: (pointer.y - stagePos.y) / oldScale,
+    };
+
+    const direction = e.evt.deltaY > 0 ? -1 : 1;
+    const newScale = direction > 0 ? oldScale * 1.1 : oldScale / 1.1;
+    const clamped = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, newScale));
+
+    setScale(clamped);
+    setStagePos({
+      x: pointer.x - mousePointTo.x * clamped,
+      y: pointer.y - mousePointTo.y * clamped,
+    });
+  };
+
+  const sectionsWithGeometry = map.sections.filter((s) => (s.points?.length ?? 0) >= 6);
+
+  return (
+    <div className="rounded-2xl border border-border bg-surface">
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
+        <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-ink">
+          <MapPin className="h-4 w-4 text-accent" />
+          Sơ đồ chỗ ngồi
+        </h3>
+        <div className="flex items-center gap-1.5 text-[11px] text-muted">
+          <span className="hidden sm:inline">{Math.round(scale * 100)}%</span>
+          <button
+            type="button"
+            aria-label="Thu nhỏ"
+            onClick={() => setScale((s) => Math.max(ZOOM_MIN, s / 1.2))}
+            className="grid h-7 w-7 place-items-center rounded-md border border-border text-muted transition hover:text-accent"
+          >
+            <ZoomOut className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Phóng to"
+            onClick={() => setScale((s) => Math.min(ZOOM_MAX, s * 1.2))}
+            className="grid h-7 w-7 place-items-center rounded-md border border-border text-muted transition hover:text-accent"
+          >
+            <ZoomIn className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Vừa khung hình"
+            onClick={fitToContainer}
+            className="grid h-7 w-7 place-items-center rounded-md border border-border text-muted transition hover:text-accent"
+          >
+            <Maximize className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Canvas */}
+      <div
+        ref={containerRef}
+        className="relative w-full overflow-hidden rounded-b-2xl bg-[#14181f]"
+        style={{ height }}
+      >
+        <Stage
+          ref={stageRef}
+          width={containerWidth}
+          height={height}
+          scaleX={scale}
+          scaleY={scale}
+          x={stagePos.x}
+          y={stagePos.y}
+          draggable
+          onDragEnd={(e) => setStagePos({ x: e.target.x(), y: e.target.y() })}
+          onWheel={handleWheel}
+          onMouseLeave={() => setTooltip(null)}
+          onClick={(e) => {
+            // Click vùng trống → bỏ chọn
+            if (e.target === e.target.getStage()) onSelectSection?.(null);
+          }}
+        >
+          <Layer listening={false}>
+            {bgImage && (
+              <KonvaImage image={bgImage} width={canvasSize.width} height={canvasSize.height} opacity={0.92} />
+            )}
+          </Layer>
+          <Layer>
+            {sectionsWithGeometry.map((section) => {
+              const isSelected = section.id === selectedSectionId;
+              const soldOut =
+                (ticketsBySection[section.id]?.every((t) => t.status === 2) ?? false) &&
+                (ticketsBySection[section.id]?.length ?? 0) > 0;
+              const baseFill = hexToRgba(section.color ?? '#3b82f6', isSelected ? 0.62 : 0.38);
+              return (
+                <Line
+                  key={section.id}
+                  points={section.points}
+                  closed
+                  fill={soldOut && !isSelected ? 'rgba(100,116,139,0.35)' : baseFill}
+                  stroke={isSelected ? '#ffffff' : section.color ?? '#3b82f6'}
+                  strokeWidth={isSelected ? 3.5 : 2}
+                  shadowColor={isSelected ? section.color ?? '#3b82f6' : undefined}
+                  shadowBlur={isSelected ? 14 : 0}
+                  onClick={(e) => {
+                    e.cancelBubble = true;
+                    onSelectSection?.(section.id);
+                  }}
+                  onTap={(e) => {
+                    e.cancelBubble = true;
+                    onSelectSection?.(section.id);
+                  }}
+                  onMouseEnter={(e) => {
+                    const stage = e.target.getStage();
+                    if (stage) stage.container().style.cursor = 'pointer';
+                    const pos = stage?.getPointerPosition();
+                    if (pos) setTooltip({ section, x: pos.x, y: pos.y });
+                  }}
+                  onMouseMove={(e) => {
+                    const stage = e.target.getStage();
+                    const pos = stage?.getPointerPosition();
+                    if (pos) setTooltip((prev) => (prev ? { ...prev, x: pos.x, y: pos.y } : prev));
+                  }}
+                  onMouseLeave={(e) => {
+                    const stage = e.target.getStage();
+                    if (stage) stage.container().style.cursor = 'grab';
+                    setTooltip(null);
+                  }}
+                />
+              );
+            })}
+          </Layer>
+        </Stage>
+
+        {/* Tooltip */}
+        {tooltip && (
+          <TooltipCard tooltip={tooltip} tickets={ticketsBySection[tooltip.section.id]} />
+        )}
+
+        {map.sections.length === 0 && (
+          <p className="absolute inset-0 grid place-items-center px-6 text-center text-xs text-muted">
+            Sơ đồ sự kiện chưa được ban tổ chức công bố.
+          </p>
+        )}
+      </div>
+
+      {/* Legend — accessible alternative của canvas */}
+      {map.sections.length > 0 && (
+        <div className="flex flex-wrap gap-2 border-t border-border px-4 py-3">
+          {map.sections.map((section) => {
+            const tickets = ticketsBySection[section.id] ?? [];
+            const minPrice = tickets.length > 0 ? Math.min(...tickets.map((t) => t.price)) : null;
+            const soldOut = tickets.length > 0 && tickets.every((t) => t.status === 2);
+            return (
+              <button
+                key={section.id}
+                type="button"
+                aria-pressed={selectedSectionId === section.id}
+                onClick={() => onSelectSection?.(selectedSectionId === section.id ? null : section.id)}
+                className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition ${
+                  selectedSectionId === section.id
+                    ? 'border-accent bg-accent/10 text-accent'
+                    : 'border-border bg-base text-muted hover:border-accent/40 hover:text-ink'
+                }`}
+              >
+                <span
+                  aria-hidden
+                  className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: section.color ?? '#3b82f6' }}
+                />
+                {section.name}
+                <span className="font-normal opacity-75">
+                  {minPrice !== null ? `· ${formatCurrency(minPrice)}` : ''}
+                  {soldOut ? ' · Hết vé' : ''}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TooltipCard({ tooltip, tickets }: { tooltip: TooltipState; tickets?: SectionTicketInfo[] }) {
+  const capacity = tooltip.section.type === 0 ? tooltip.section.gaCapacity : tooltip.section.seatCount;
+  const minPrice = tickets && tickets.length > 0 ? Math.min(...tickets.map((t) => t.price)) : null;
+  const soldOut = tickets && tickets.length > 0 && tickets.every((t) => t.status === 2);
+
+  return (
+    <div
+      role="status"
+      className="pointer-events-none absolute z-10 max-w-[220px] rounded-lg border border-border bg-black/90 px-3 py-2 shadow-xl"
+      style={{
+        left: Math.min(tooltip.x + 12, (tooltip.x + 240)),
+        top: Math.max(tooltip.y - 60, 8),
+      }}
+    >
+      <p className="text-xs font-bold text-white">{tooltip.section.name}</p>
+      <p className="mt-0.5 text-[11px] text-gray-300">
+        {tooltip.section.type === 0 ? 'Khu vực tự do' : 'Ghế cố định'}
+        {capacity != null ? ` · ${capacity.toLocaleString('vi-VN')} chỗ` : ''}
+      </p>
+      {minPrice !== null && (
+        <p className={`mt-0.5 text-[11px] font-bold ${soldOut ? 'text-red-400' : 'text-emerald-400'}`}>
+          {soldOut ? 'Hết vé' : `Từ ${formatCurrency(minPrice)}`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function hexToRgba(hex: string, alpha = 0.4): string {
+  let value = hex.replace('#', '');
+  if (value.length === 3) {
+    value = value.split('').map((c) => c + c).join('');
+  }
+  const r = parseInt(value.substring(0, 2), 16);
+  const g = parseInt(value.substring(2, 4), 16);
+  const b = parseInt(value.substring(4, 6), 16);
+  if ([r, g, b].some(Number.isNaN)) return `rgba(59,130,246,${alpha})`;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}

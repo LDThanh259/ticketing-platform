@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Ticketing.MapDefinition.Application;
 using Ticketing.MapDefinition.Application.Abstractions;
 using Ticketing.MapDefinition.Infrastructure.Persistence;
 using Ticketing.MapDefinition.Infrastructure.Services;
@@ -54,6 +55,9 @@ public static class MapDefinitionModuleExtensions
 
         // Reader dùng bởi Inventory consumer (ADR-010) — Scoped vì dùng DbContext
         services.AddScoped<IMapDefinitionReader, MapDefinitionReader>();
+
+        // Map Editor / customer viewer application service
+        services.AddScoped<VenueMapService>();
 
         return services;
     }

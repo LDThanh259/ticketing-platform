@@ -1,0 +1,386 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Ticketing.MapDefinition.Api;
+using Ticketing.MapDefinition.Domain;
+using Ticketing.MapDefinition.Infrastructure.Persistence;
+
+namespace Ticketing.MapDefinition.Application;
+
+/// <summary>
+/// Application service cho view cài đặt sơ đồ (Map Editor):
+///   - <see cref="GetVenueMapAsync"/>: đọc map config của venue (ảnh nền + sections + rows)
+///     dùng bởi cả organizer editor lẫn customer viewer.
+///   - <see cref="SaveVenueMapAsync"/>: lưu replace-all kiểu PoC MapEditor, nhưng giữ
+///     STABLE ID: section khớp theo Id (hoặc tên), row khớp theo RowLabel, seat tái sử
+///     dụng theo vị trí trong row — vì Catalog TicketType và Inventory đã tham chiếu
+///     các id này, không được phát sinh lại tùy tiện.
+///
+/// Ngữ nghĩa capacity sau khi save (khớp DbSeatMapReader):
+///   - Ga     -> GaCapacity
+///   - Seated -> số SeatDefinition IsActive thuộc section
+/// </summary>
+public sealed class VenueMapService(MapDefinitionDbContext db)
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    // Giới hạn hợp lý cho MVP — chống payload lỗi/khổng lồ.
+    private const int MaxSections = 100;
+    private const int MaxRowsPerSection = 200;
+    private const int MaxSeatsPerRow = 200;
+
+    public async Task<VenueMapDto?> GetVenueMapAsync(Guid venueId, CancellationToken ct = default)
+    {
+        var imageUrl = await db.VenueMapImages
+            .AsNoTracking()
+            .Where(i => i.CatalogVenueId == venueId)
+            .OrderByDescending(i => i.CreatedAt)
+            .Select(i => (string?)i.MapImageUrl)
+            .FirstOrDefaultAsync(ct);
+
+        var sectionIds = await db.Sections
+            .AsNoTracking()
+            .Where(s => s.CatalogVenueId == venueId)
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+
+        if (sectionIds.Count == 0 && imageUrl is null)
+            return null;
+
+        var sections = await LoadSectionsAsync(sectionIds, ct);
+        return new VenueMapDto(venueId, imageUrl, null, sections);
+    }
+
+    public async Task<SaveVenueMapResult> SaveVenueMapAsync(
+        Guid venueId, SaveVenueMapRequest request, CancellationToken ct = default)
+    {
+        Validate(request);
+
+        var requestSections = request.Sections ?? [];
+
+        // ===== 1. Ảnh nền (VenueMapImage) =====
+        if (!string.IsNullOrWhiteSpace(request.MapImageUrl))
+        {
+            var current = await db.VenueMapImages
+                .Where(i => i.CatalogVenueId == venueId)
+                .OrderByDescending(i => i.CreatedAt)
+                .FirstOrDefaultAsync(ct);
+
+            if (current is null)
+            {
+                db.VenueMapImages.Add(new VenueMapImage
+                {
+                    Id = Guid.NewGuid(),
+                    CatalogVenueId = venueId,
+                    MapImageUrl = request.MapImageUrl.Trim(),
+                    CreatedAt = DateTime.UtcNow,
+                });
+            }
+            else if (!string.Equals(current.MapImageUrl, request.MapImageUrl.Trim(), StringComparison.Ordinal))
+            {
+                current.MapImageUrl = request.MapImageUrl.Trim();
+                current.CreatedAt = DateTime.UtcNow;
+            }
+        }
+
+        // ===== 2. Sections hiện có =====
+        var existingSections = await db.Sections
+            .Where(s => s.CatalogVenueId == venueId)
+            .Include(s => s.Rows)
+            .ThenInclude(r => r.Seats)
+            .ToListAsync(ct);
+
+        // Xóa section không còn trong payload
+        var keepIds = requestSections.Where(s => s.Id.HasValue).Select(s => s.Id!.Value).ToHashSet();
+        foreach (var stale in existingSections.Where(s => !keepIds.Contains(s.Id)).ToList())
+        {
+            RemoveSection(stale);
+        }
+
+        // ===== 3. Upsert từng section =====
+        foreach (var req in requestSections)
+        {
+            // Client gửi id → chỉ match theo id (id lạ = tạo section mới, không
+            // hijack section khác); không có id (vd import JSON) → match theo tên.
+            var existing = req.Id.HasValue
+                ? existingSections.FirstOrDefault(s => s.Id == req.Id!.Value)
+                : existingSections.FirstOrDefault(s =>
+                    string.Equals(s.Name, req.Name?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase));
+
+            var type = (SectionType)req.Type;
+
+            if (existing is null)
+            {
+                var section = new Section
+                {
+                    Id = Guid.NewGuid(),
+                    CatalogVenueId = venueId,
+                    Name = req.Name!.Trim(),
+                    Type = type,
+                    PolygonPointsJson = SerializePoints(req.Points),
+                    Color = NormalizeColor(req.Color),
+                    GaCapacity = type == SectionType.Ga ? req.GaCapacity : null,
+                };
+                ApplyRows(section, req.Rows);
+                db.Sections.Add(section);
+                existingSections.Add(section);
+            }
+            else
+            {
+                existing.Name = req.Name!.Trim();
+                existing.Type = type;
+                existing.PolygonPointsJson = SerializePoints(req.Points);
+                existing.Color = NormalizeColor(req.Color);
+                existing.GaCapacity = type == SectionType.Ga ? req.GaCapacity : null;
+                ApplyRows(existing, req.Rows);
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        // Trả về DTO với id mới nhất
+        var resultSections = await LoadSectionsAsync(
+            existingSections.Select(s => s.Id).ToList(), ct);
+        return new SaveVenueMapResult(venueId, resultSections);
+    }
+
+    // ============================================================
+    // Helpers
+    // ============================================================
+
+    private async Task<List<MapSectionDto>> LoadSectionsAsync(List<Guid> sectionIds, CancellationToken ct)
+    {
+        if (sectionIds.Count == 0) return [];
+
+        var sections = await db.Sections
+            .AsNoTracking()
+            .Where(s => sectionIds.Contains(s.Id))
+            .Include(s => s.Rows)
+            .ThenInclude(r => r.Seats)
+            .ToListAsync(ct);
+
+        return sections
+            .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(s => new MapSectionDto(
+                s.Id,
+                s.Name,
+                (int)s.Type,
+                DeserializePoints(s.PolygonPointsJson),
+                s.Color,
+                s.GaCapacity,
+                s.Rows.SelectMany(r => r.Seats).Count(x => x.IsActive),
+                s.Rows
+                    .OrderBy(r => r.DisplayOrder)
+                    .ThenBy(r => r.RowLabel, StringComparer.OrdinalIgnoreCase)
+                    .Select(r => new MapRowDto(
+                        r.Id,
+                        r.RowLabel,
+                        r.DisplayOrder,
+                        r.Seats.Count(x => x.IsActive)))
+                    .ToList()))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Đồng bộ rows/seats của section theo payload, tái sử dụng tối đa id cũ:
+    /// row match theo RowLabel; seat trong row match theo thứ tự (sau khi sort
+    /// SeatNumber tự nhiên) — thừa thì xóa, thiếu thì tạo mới.
+    /// </summary>
+    private void ApplyRows(Section section, IReadOnlyList<RowRequest>? rowRequests)
+    {
+        var requests = rowRequests ?? [];
+        if (section.Type == SectionType.Ga || requests.Count == 0)
+        {
+            // GA không dùng rows/seats — dọn sạch để capacity chỉ đọc từ GaCapacity.
+            foreach (var row in section.Rows.ToList()) RemoveRow(row);
+            section.Rows.Clear();
+            return;
+        }
+
+        var usedRowIds = new HashSet<Guid>();
+
+        for (var i = 0; i < requests.Count; i++)
+        {
+            var req = requests[i];
+            var label = req.RowLabel!.Trim();
+
+            var row = section.Rows.FirstOrDefault(r =>
+                    string.Equals(r.RowLabel, label, StringComparison.OrdinalIgnoreCase)
+                    && usedRowIds.Add(r.Id))
+                ?? (req.Id.HasValue
+                    ? section.Rows.FirstOrDefault(r => r.Id == req.Id!.Value && usedRowIds.Add(r.Id))
+                    : null);
+
+            if (row is null)
+            {
+                row = new Row { Id = Guid.NewGuid(), SectionId = section.Id };
+                section.Rows.Add(row);
+            }
+            _ = usedRowIds.Add(row.Id);
+
+            row.RowLabel = label;
+            row.DisplayOrder = req.DisplayOrder;
+
+            SyncSeats(row, Math.Clamp(req.SeatCount, 0, MaxSeatsPerRow));
+        }
+
+        // Rows không còn trong payload → xóa
+        var keepLabels = requests.Select(r => r.RowLabel!.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var stale in section.Rows.Where(r => !keepLabels.Contains(r.RowLabel)).ToList())
+        {
+            RemoveRow(stale);
+            section.Rows.Remove(stale);
+        }
+    }
+
+    private void SyncSeats(Row row, int targetCount)
+    {
+        var existing = row.Seats
+            .OrderBy(s => NaturalKey(s.SeatNumber))
+            .ThenBy(s => s.SeatNumber, StringComparer.Ordinal)
+            .ToList();
+
+        // Reuse id theo index
+        for (var i = 0; i < Math.Min(existing.Count, targetCount); i++)
+        {
+            existing[i].IsActive = true;
+            existing[i].SeatNumber = FormatSeatNumber(i + 1);
+        }
+
+        if (existing.Count > targetCount)
+        {
+            foreach (var extra in existing.Skip(targetCount))
+            {
+                row.Seats.Remove(extra);
+                db.SeatDefinitions.Remove(extra);
+            }
+        }
+        else if (existing.Count < targetCount)
+        {
+            for (var i = existing.Count; i < targetCount; i++)
+            {
+                row.Seats.Add(new SeatDefinition
+                {
+                    Id = Guid.NewGuid(),
+                    RowId = row.Id,
+                    SeatNumber = FormatSeatNumber(i + 1),
+                    PositionX = null,
+                    PositionY = null,
+                    IsActive = true,
+                });
+            }
+        }
+    }
+
+    private void RemoveSection(Section section)
+    {
+        foreach (var row in section.Rows.ToList()) RemoveRow(row);
+        db.Sections.Remove(section);
+    }
+
+    private void RemoveRow(Row row)
+    {
+        foreach (var seat in row.Seats.ToList()) db.SeatDefinitions.Remove(seat);
+        db.Rows.Remove(row);
+    }
+
+    private static void Validate(SaveVenueMapRequest request)
+    {
+        if (request?.Sections is null || request.Sections.Count == 0)
+            throw new VenueMapValidationException("Sơ đồ phải có ít nhất một khu vực (section).");
+
+        if (request.Sections.Count > MaxSections)
+            throw new VenueMapValidationException($"Số section vượt giới hạn {MaxSections}.");
+
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var s in request.Sections)
+        {
+            var name = s.Name?.Trim();
+            if (string.IsNullOrWhiteSpace(name))
+                throw new VenueMapValidationException("Mỗi khu vực cần có tên.");
+            if (name.Length > 200)
+                throw new VenueMapValidationException("Tên khu vực tối đa 200 ký tự.");
+            if (!seenNames.Add(name))
+                throw new VenueMapValidationException($"Tên khu vực bị trùng: \"{name}\".");
+
+            if (s.Type is not ((int)SectionType.Ga) and not ((int)SectionType.Seated))
+                throw new VenueMapValidationException($"Loại khu vực không hợp lệ cho \"{name}\".");
+
+            ValidatePoints(name, s.Points);
+
+            if (s.Type == (int)SectionType.Ga)
+            {
+                if (s.GaCapacity is null || s.GaCapacity < 0 || s.GaCapacity > 100_000)
+                    throw new VenueMapValidationException(
+                        $"Khu vực \"{name}\" loại GA cần sức chứa hợp lệ (0..100000).");
+            }
+            else
+            {
+                var rows = s.Rows ?? [];
+                if (rows.Count > MaxRowsPerSection)
+                    throw new VenueMapValidationException(
+                        $"Khu vực \"{name}\" có quá nhiều hàng (tối đa {MaxRowsPerSection}).");
+                foreach (var r in rows)
+                {
+                    if (string.IsNullOrWhiteSpace(r.RowLabel))
+                        throw new VenueMapValidationException($"Khu vực \"{name}\" có hàng thiếu nhãn (row label).");
+                    if (r.RowLabel!.Trim().Length > 50)
+                        throw new VenueMapValidationException($"Nhãn hàng trong \"{name}\" tối đa 50 ký tự.");
+                    if (r.SeatCount < 0 || r.SeatCount > MaxSeatsPerRow)
+                        throw new VenueMapValidationException(
+                            $"Hàng \"{r.RowLabel}\" trong \"{name}\" cần số ghế hợp lệ (0..{MaxSeatsPerRow}).");
+                }
+            }
+        }
+    }
+
+    private static void ValidatePoints(string name, double[]? points)
+    {
+        if (points is null || points.Length == 0)
+            return; // polygon optional (GA zone có thể chỉ là metadata)
+
+        if (points.Length % 2 != 0 || points.Length < 6)
+            throw new VenueMapValidationException(
+                $"Polygon của \"{name}\" phải có ít nhất 3 đỉnh (mảng [x1,y1,x2,y2,...]).");
+
+        for (var i = 0; i < points.Length; i++)
+        {
+            if (!double.IsFinite(points[i]) || Math.Abs(points[i]) > 100_000)
+                throw new VenueMapValidationException($"Tọa độ polygon của \"{name}\" không hợp lệ.");
+        }
+    }
+
+    private static string? SerializePoints(double[]? points)
+        => points is null || points.Length == 0 ? null : JsonSerializer.Serialize(points, JsonOptions);
+
+    private static double[]? DeserializePoints(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<double[]>(json, JsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? NormalizeColor(string? color)
+    {
+        var trimmed = color?.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed)) return null;
+        return trimmed.Length <= 32 ? trimmed : trimmed[..32];
+    }
+
+    private static string FormatSeatNumber(int oneBased) => oneBased.ToString();
+
+    /// <summary>"A12" → (12, "A") để sort ghế đúng thứ tự tự nhiên.</summary>
+    private static (int Number, string Prefix) NaturalKey(string seatNumber)
+    {
+        var digits = new string(seatNumber.TakeWhile(char.IsDigit).ToArray());
+        return int.TryParse(digits, out var n) ? (n, seatNumber[digits.Length..]) : (int.MaxValue, seatNumber);
+    }
+}
+
+/// <summary>Lỗi validate payload sơ đồ — controller map thành 422.</summary>
+public sealed class VenueMapValidationException(string message) : Exception(message);

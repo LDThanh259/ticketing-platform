@@ -1,36 +1,40 @@
 # Ticketing.MapDefinition
 
-Module định nghĩa sơ đồ chỗ ngồi (seat map) cho venue: section, capacity theo section.
+Module định nghĩa sơ đồ chỗ ngồi (seat map) cho venue: section, capacity theo section,
+kèm ảnh mặt bằng (VenueMapImage) và polygon hiển thị trên bản đồ.
 
 ## Kiến trúc
 
 ```
-Application/Abstractions/   ISeatMapReader — contract đọc section capacity
-Infrastructure/Services/    InMemorySeatMapReader — triển khai InMemory từ config
+Api/Controllers/            VenueMapsController — GET public + PUT organizer
+Api/                        Request/response DTOs (MapApiModels)
+Application/Abstractions/   ISeatMapReader, IMapDefinitionReader
+Application/VenueMapService — save/load sơ đồ theo venue (Map Editor)
+Domain/                     Section, Row, SeatDefinition, VenueMapImage
+Infrastructure/Services/    DbSeatMapReader, MapDefinitionReader, InMemorySeatMapReader
 MapDefinitionModuleExtensions.cs
 ```
 
 ## Vai trò & dependency
 
-- Không có upstream dependency.
-- Là dependency của **Catalog**: khi tạo `TicketType` loại Reserved Seating (`SeatMapSectionId`), Catalog đọc capacity của section qua `ISeatMapReader` để validate capacity.
-
-## Triển khai hiện tại
-
-- **MVP**: `InMemorySeatMapReader` — đọc capacity từ config section `MapDefinition:SectionCapacities`:
-
-```json
-"MapDefinition": {
-  "SectionCapacities": {
-    "A": 100,
-    "B": 80,
-    "VIP": 40
-  }
-}
-```
-
-- Khi có schema thật, thay bằng DB-backed reader (cùng interface `ISeatMapReader`).
+- Upstream: **Ticketing.Identity** (chỉ dùng `[RequirePermission]` cho API organizer),
+  Ticketing.Core / Ticketing.Infrastructure.
+- Là dependency của **Catalog**: khi tạo `TicketType` loại Reserved Seating
+  (`SeatMapSectionId`), Catalog đọc capacity của section qua `ISeatMapReader`.
 
 ## Endpoints
 
-Chưa có controller — module chỉ cung cấp contract nội bộ cho các module khác.
+| Method | Path | Auth | Mô tả |
+|---|---|---|---|
+| GET | `/api/map/venues/{venueId}` | Anonymous | Đọc sơ đồ venue (ảnh nền + sections + rows). 404 nếu chưa có. |
+| PUT | `/api/map/venues/{venueId}` | `catalog.events.update` | Lưu toàn bộ sơ đồ (replace-all), giữ stable id cho section/row/seat. |
+
+Frontend tương ứng: Organizer Map Editor (`/my-events/:eventId/map`) và customer
+viewer (`VenueSeatingMapView` nhúng trong trang chi tiết sự kiện).
+
+## Triển khai hiện tại
+
+- Persistence: Postgres khi có connection string, InMemory fallback cho dev/test.
+- Ngữ nghĩa capacity: Ga → `GaCapacity`; Seated → số `SeatDefinition` IsActive.
+- Save là replace-all kiểu PoC MapEditor nhưng tái sử dụng id cũ (section match theo
+  Id/tên, row theo RowLabel, seat theo vị trí) vì Catalog/Inventory đã tham chiếu.
