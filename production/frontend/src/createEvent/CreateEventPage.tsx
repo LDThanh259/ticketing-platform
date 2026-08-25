@@ -61,6 +61,13 @@ export default function CreateEventPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [savingDraft, setSavingDraft] = useState(false);
   const [createdId, setCreatedId] = useState<string | null>(null);
+  /**
+   * VenueId hiện có của sự kiện đang sửa (hoặc venue vừa tạo trong phiên).
+   * BẮT BUỘC tái dùng khi lưu: sơ đồ ghế (map_sections) gắn theo CatalogVenueId,
+   * nếu tạo venue mới mỗi lần submit thì event sẽ trỏ sang venue trắng và
+   * mất sơ đồ đã thiết lập ở trang Map Editor.
+   */
+  const [existingVenueId, setExistingVenueId] = useState<string | undefined>(undefined);
 
   // Step data
   const [basic, setBasic] = useState<BasicInfoData>({
@@ -113,6 +120,10 @@ export default function CreateEventPage() {
         }
 
         if (cancelled) return;
+
+        // Ghi nhớ venue hiện có để các lần Lưu/Gửi duyệt sau TÁI SỬ DỤNG
+        // thay vì tạo venue mới (nguyên nhân làm mất sơ đồ ghế).
+        setExistingVenueId(dto.venueId?.toString());
 
         // ── Step 1: Basic info ──
         setBasic({
@@ -251,14 +262,25 @@ export default function CreateEventPage() {
       try {
         let venueId: string | undefined;
         if (basic.mode === 'Offline' && basic.venueName.trim()) {
-          const createdVenue = await catalogApi.createVenue({
+          const venuePayload = {
             name: basic.venueName.trim(),
             province: basic.province || undefined,
             district: basic.district || undefined,
             ward: basic.ward || undefined,
             addressDetail: basic.addressDetail || undefined,
-          });
-          venueId = createdVenue.id;
+          };
+          if (existingVenueId) {
+            // Sự kiện đã có venue → CẬP NHẬT venue đó, giữ nguyên venueId
+            // để sơ đồ ghế theo CatalogVenueId không bị "mất".
+            const updated = await catalogApi.updateVenue(existingVenueId, venuePayload);
+            venueId = updated.id;
+          } else {
+            const createdVenue = await catalogApi.createVenue(venuePayload);
+            venueId = createdVenue.id;
+            setExistingVenueId(createdVenue.id);
+          }
+        } else if (basic.mode !== 'Offline') {
+          setExistingVenueId(undefined);
         }
 
         const startTimes = shows.map((s) => new Date(s.startAt).getTime()).filter(Boolean);
@@ -340,7 +362,7 @@ export default function CreateEventPage() {
         setSavingDraft(false);
       }
     },
-    [isAuthenticated, login, basic, shows, settings, bank, editingEventId]
+    [isAuthenticated, login, basic, shows, settings, bank, editingEventId, existingVenueId]
   );
 
   const handleSubmit = useCallback(() => saveEvent(true), [saveEvent]);

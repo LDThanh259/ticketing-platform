@@ -30,12 +30,15 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
 
     public async Task<VenueMapDto?> GetVenueMapAsync(Guid venueId, CancellationToken ct = default)
     {
-        var imageUrl = await db.VenueMapImages
+        var image = await db.VenueMapImages
             .AsNoTracking()
             .Where(i => i.CatalogVenueId == venueId)
             .OrderByDescending(i => i.CreatedAt)
-            .Select(i => (string?)i.MapImageUrl)
+            .Select(i => new { i.MapImageUrl, i.Rotation })
             .FirstOrDefaultAsync(ct);
+
+        var imageUrl = image?.MapImageUrl;
+        var rotation = image?.Rotation ?? 0;
 
         var sectionIds = await db.Sections
             .AsNoTracking()
@@ -47,7 +50,7 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
             return null;
 
         var sections = await LoadSectionsAsync(sectionIds, ct);
-        return new VenueMapDto(venueId, imageUrl, null, sections);
+        return new VenueMapDto(venueId, imageUrl, rotation, null, sections);
     }
 
     public async Task<SaveVenueMapResult> SaveVenueMapAsync(
@@ -57,13 +60,17 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
 
         var requestSections = request.Sections ?? [];
 
-        // ===== 1. Ảnh nền (VenueMapImage) =====
+        // ===== 1. Ảnh nền (VenueMapImage) — gồm cả góc xoay =====
+        // MapImageRotation == null nghĩa là "không đổi" (client cũ/import JSON).
+        var hasRotation = request.MapImageRotation.HasValue;
+        var rotation = NormalizeRotation(request.MapImageRotation);
         if (!string.IsNullOrWhiteSpace(request.MapImageUrl))
         {
             var current = await db.VenueMapImages
                 .Where(i => i.CatalogVenueId == venueId)
                 .OrderByDescending(i => i.CreatedAt)
                 .FirstOrDefaultAsync(ct);
+            var url = request.MapImageUrl.Trim();
 
             if (current is null)
             {
@@ -71,13 +78,33 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
                 {
                     Id = Guid.NewGuid(),
                     CatalogVenueId = venueId,
-                    MapImageUrl = request.MapImageUrl.Trim(),
+                    MapImageUrl = url,
+                    Rotation = rotation,
                     CreatedAt = DateTime.UtcNow,
                 });
             }
-            else if (!string.Equals(current.MapImageUrl, request.MapImageUrl.Trim(), StringComparison.Ordinal))
+            else
             {
-                current.MapImageUrl = request.MapImageUrl.Trim();
+                var urlChanged = !string.Equals(current.MapImageUrl, url, StringComparison.Ordinal);
+                var rotationChanged = hasRotation && current.Rotation != rotation;
+                if (urlChanged || rotationChanged)
+                {
+                    current.MapImageUrl = url;
+                    if (hasRotation) current.Rotation = rotation;
+                    current.CreatedAt = DateTime.UtcNow;
+                }
+            }
+        }
+        else if (request.MapImageRotation.HasValue)
+        {
+            // Chỉ đổi góc xoay, giữ nguyên ảnh hiện có.
+            var current = await db.VenueMapImages
+                .Where(i => i.CatalogVenueId == venueId)
+                .OrderByDescending(i => i.CreatedAt)
+                .FirstOrDefaultAsync(ct);
+            if (current is not null && current.Rotation != rotation)
+            {
+                current.Rotation = rotation;
                 current.CreatedAt = DateTime.UtcNow;
             }
         }
@@ -370,6 +397,15 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
         var trimmed = color?.Trim();
         if (string.IsNullOrWhiteSpace(trimmed)) return null;
         return trimmed.Length <= 32 ? trimmed : trimmed[..32];
+    }
+
+    /// <summary>Chuẩn hoá góc xoay về {0, 90, 180, 270}: đưa về [0;360) rồi làm tròn bội số 90.</summary>
+    private static int NormalizeRotation(int? degrees)
+    {
+        if (degrees is null) return 0;
+        var normalized = ((degrees.Value % 360) + 360) % 360;
+        var steps = (int)Math.Round(normalized / 90.0, MidpointRounding.AwayFromZero);
+        return (steps % 4) * 90;
     }
 
     private static string FormatSeatNumber(int oneBased) => oneBased.ToString();

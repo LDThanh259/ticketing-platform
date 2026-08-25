@@ -36,12 +36,15 @@ export interface VenueMapDto {
   venueId: string;
   /** URL ảnh nền (đường dẫn tương đối /api/media/... hoặc URL tuyệt đối) */
   mapImageUrl?: string;
+  /** Góc xoay ảnh nền (0|90|180|270) — tọa độ sections đã nằm trong hệ sau xoay */
+  mapImageRotation?: number;
   updatedAt?: string;
   sections: MapSectionDto[];
 }
 
 export interface SaveVenueMapRequest {
   mapImageUrl?: string;
+  mapImageRotation?: number;
   sections: {
     id?: string;
     name: string;

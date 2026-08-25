@@ -109,7 +109,7 @@ var expectedColumns = new Dictionary<string, string[]>
     ["map_sections"] = ["Id", "CatalogVenueId", "Type", "GaCapacity"],
     ["map_rows"] = ["Id", "SectionId", "RowLabel"],
     ["map_seat_definitions"] = ["Id", "RowId", "SeatNumber", "IsActive"],
-    ["map_venue_images"] = ["Id", "CatalogVenueId", "MapImageUrl"],
+    ["map_venue_images"] = ["Id", "CatalogVenueId", "MapImageUrl", "Rotation"],
     ["media_assets"] = ["Id", "StorageKey", "ContentType"],
 };
 
@@ -279,10 +279,10 @@ await Exec("Khu Đô Thị Phú Mỹ Hưng", $"""
 
 Console.WriteLine("\n== MapDefinition (ảnh nền + sections + rows + seats) ==");
 await Exec("map bg v1/v2/v3", $"""
-    INSERT INTO map_venue_images ("Id","CatalogVenueId","MapImageUrl","CreatedAt") VALUES
-    ('{MapImg1}', '{Venue1}', '/api/media/{MediaMap1}/download', now()),
-    ('{MapImg2}', '{Venue2}', '/api/media/{MediaMap2}/download', now()),
-    ('{MapImg3}', '{Venue3}', '/api/media/{MediaMap3}/download', now());
+    INSERT INTO map_venue_images ("Id","CatalogVenueId","MapImageUrl","Rotation","CreatedAt") VALUES
+    ('{MapImg1}', '{Venue1}', '/api/media/{MediaMap1}/download', 0, now()),
+    ('{MapImg2}', '{Venue2}', '/api/media/{MediaMap2}/download', 0, now()),
+    ('{MapImg3}', '{Venue3}', '/api/media/{MediaMap3}/download', 0, now());
     """);
 
 // Sections: polygon khớp bố cục ảnh nền 1200x800 (sân khấu trên cùng).

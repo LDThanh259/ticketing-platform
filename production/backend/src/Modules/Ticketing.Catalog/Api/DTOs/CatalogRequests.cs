@@ -103,3 +103,13 @@ public sealed record CreateVenueRequest
     public string? Ward { get; init; }
     public string? AddressDetail { get; init; }
 }
+
+/// <summary>PUT /api/catalog/venues/{id}</summary>
+public sealed record UpdateVenueRequest
+{
+    public required string Name { get; init; }
+    public string? Province { get; init; }
+    public string? District { get; init; }
+    public string? Ward { get; init; }
+    public string? AddressDetail { get; init; }
+}

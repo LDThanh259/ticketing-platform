@@ -13,6 +13,8 @@ namespace Ticketing.MapDefinition.Api;
 /// </summary>
 public sealed record SaveVenueMapRequest(
     [property: JsonPropertyName("mapImageUrl")] string? MapImageUrl,
+    /// <summary>Góc xoay ảnh nền (0|90|180|270) — client đã xoay sẵn tọa độ polygon.</summary>
+    [property: JsonPropertyName("mapImageRotation")] int? MapImageRotation,
     [property: JsonPropertyName("sections")] IReadOnlyList<SectionRequest> Sections);
 
 public sealed record SectionRequest(
@@ -38,6 +40,8 @@ public sealed record RowRequest(
 public sealed record VenueMapDto(
     [property: JsonPropertyName("venueId")] Guid VenueId,
     [property: JsonPropertyName("mapImageUrl")] string? MapImageUrl,
+    /// <summary>Góc xoay ảnh nền (0|90|180|270) — viewer vẽ ảnh với góc này.</summary>
+    [property: JsonPropertyName("mapImageRotation")] int MapImageRotation,
     [property: JsonPropertyName("updatedAt")] DateTime? UpdatedAt,
     [property: JsonPropertyName("sections")] IReadOnlyList<MapSectionDto> Sections);
 

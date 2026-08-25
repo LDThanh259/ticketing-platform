@@ -170,6 +170,37 @@ export function editorZoneToRequest(zone: EditorZone): SaveVenueMapRequest['sect
 }
 
 // ============================================================
+// Xoay ảnh nền (0/90/180/270)
+// ============================================================
+
+/**
+ * Xoay mảng điểm phẳng [x,y,...] một bước 90° theo chiều kim đồng hồ
+ * trong khung có chiều cao H: (x, y) → (H − y, x).
+ *
+ * Khi organizer xoay ảnh nền, ta xoay CẢ polygon để vị trí tương đối
+ * giữa khu vực và ảnh không đổi; hệ tọa độ canvas mới có kích thước
+ * hoán đổi (W' = H, H' = W khi lẻ 90°/270°).
+ */
+export function rotatePointsOnce(points: number[], frameHeight: number): number[] {
+  const out = new Array<number>(points.length);
+  for (let i = 0; i < points.length; i += 2) {
+    out[i] = frameHeight - points[i + 1];
+    out[i + 1] = points[i];
+  }
+  return out;
+}
+
+/** Kích thước canvas SAU xoay: lẻ 90°/270° thì hoán đổi W/H. */
+export function rotatedSize(
+  width: number,
+  height: number,
+  rotationDegrees: number,
+): { width: number; height: number } {
+  const rot = ((Math.round(rotationDegrees / 90) * 90) % 360 + 360) % 360;
+  return rot === 90 || rot === 270 ? { width: height, height: width } : { width, height };
+}
+
+// ============================================================
 // Export/import JSON (giống PoC MapEditor)
 // ============================================================
 
@@ -177,17 +208,20 @@ export interface MapExportFile {
   schemaVersion: 1;
   exportedAt: string;
   mapImageUrl?: string;
+  mapImageRotation?: number;
   sections: SaveVenueMapRequest['sections'];
 }
 
 export function buildExportPayload(
   mapImageUrl: string | undefined,
+  mapImageRotation: number,
   zones: EditorZone[],
 ): MapExportFile {
   return {
     schemaVersion: 1,
     exportedAt: new Date().toISOString(),
     mapImageUrl,
+    mapImageRotation,
     sections: zones.map(editorZoneToRequest),
   };
 }

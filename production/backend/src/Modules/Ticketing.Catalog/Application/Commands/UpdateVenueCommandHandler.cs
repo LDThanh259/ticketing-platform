@@ -1,0 +1,50 @@
+using Ticketing.Catalog.Application.Abstractions;
+using Ticketing.Core.Exceptions;
+using Ticketing.Core.Resources;
+
+namespace Ticketing.Catalog.Application.Commands;
+
+/// <summary>
+/// Cập nhật Venue (đổi tên/địa chỉ địa điểm hiện có).
+/// Quan trọng: khi organizer chỉnh sửa sự kiện, frontend PHẢI tái dùng venueId
+/// cũ (qua endpoint này) thay vì tạo venue mới — nếu không, sơ đồ ghế đã lưu
+/// theo venueId cũ sẽ "mất" khỏi trang chi tiết.
+/// </summary>
+public sealed record UpdateVenueCommand(
+    Guid Id,
+    string Name,
+    string? Province,
+    string? District,
+    string? Ward,
+    string? AddressDetail);
+
+public sealed class UpdateVenueCommandHandler
+{
+    private readonly ICatalogRepository _repository;
+    private readonly ILogger<UpdateVenueCommandHandler> _logger;
+
+    public UpdateVenueCommandHandler(
+        ICatalogRepository repository,
+        ILogger<UpdateVenueCommandHandler> logger)
+    {
+        _repository = repository;
+        _logger = logger;
+    }
+
+    public async Task<Domain.Entities.Venue> HandleAsync(UpdateVenueCommand command, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(command.Name))
+        {
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "Venue name is required.");
+        }
+
+        var venue = await _repository.GetVenueByIdAsync(command.Id, ct)
+            ?? throw new NotFoundException(BusinessErrorCodes.NotFound, $"Venue {command.Id} không tồn tại.");
+
+        venue.Update(command.Name.Trim(), command.Province, command.District, command.Ward, command.AddressDetail);
+        await _repository.SaveChangesAsync(ct);
+
+        _logger.LogInformation("Catalog venue {VenueId} updated.", venue.Id);
+        return venue;
+    }
+}

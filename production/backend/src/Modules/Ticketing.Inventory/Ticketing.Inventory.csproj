@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Offline dev: chặn NU1900 (không lấy được vulnerability feed) biến thành lỗi build -->
+    <NuGetAudit>false</NuGetAudit>
     <RootNamespace>Ticketing.Inventory</RootNamespace>
   </PropertyGroup>
 
@@ -13,7 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Cho phép test project gọi internal (vd InventoryNotifyListener.PublishNotificationAsync). -->
+    <!-- Cho phÃ©p test project gá»i internal (vd InventoryNotifyListener.PublishNotificationAsync). -->
     <InternalsVisibleTo Include="Ticketing.InventoryBooking.Tests" />
   </ItemGroup>
 

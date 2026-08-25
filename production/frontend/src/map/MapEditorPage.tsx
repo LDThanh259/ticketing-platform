@@ -9,6 +9,7 @@ import {
   MousePointer2,
   PenTool,
   Plus,
+  RotateCw,
   Save,
   Trash2,
   Upload,
@@ -33,6 +34,8 @@ import {
   editorZoneToRequest,
   nextClientId,
   polygonBBox,
+  rotatedSize,
+  rotatePointsOnce,
   sectionToEditorZone,
   zoneSeatCapacity,
   type EditorZone,
@@ -83,6 +86,8 @@ export default function MapEditorPage() {
   // ── Map state ──
   const [zones, setZones] = useState<EditorZone[]>([]);
   const [bgImageUrl, setBgImageUrl] = useState<string | undefined>(undefined);
+  /** Góc xoay ảnh nền (0|90|180|270) — tọa độ zones đã nằm trong hệ SAU xoay. */
+  const [bgRotation, setBgRotation] = useState(0);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>('select');
   const [dirty, setDirty] = useState(false);
@@ -149,6 +154,7 @@ export default function MapEditorPage() {
         if (map) {
           setZones(map.sections.map(sectionToEditorZone));
           setBgImageUrl(map.mapImageUrl ?? undefined);
+          setBgRotation(((map.mapImageRotation ?? 0) % 360 + 360) % 360);
         }
         setDirty(false);
       } catch (err) {
@@ -206,11 +212,12 @@ export default function MapEditorPage() {
   }, [bgImageUrl]);
 
   const canvasSize = useMemo(() => {
+    // Kích thước HIỆU QUẢ sau xoay: lẻ 90°/270° thì hoán đổi W/H.
     if (bgImageObj) {
-      return { width: bgImageObj.width, height: bgImageObj.height };
+      return rotatedSize(bgImageObj.width, bgImageObj.height, bgRotation);
     }
-    return { width: CANVAS_FALLBACK_WIDTH, height: CANVAS_FALLBACK_HEIGHT };
-  }, [bgImageObj]);
+    return rotatedSize(CANVAS_FALLBACK_WIDTH, CANVAS_FALLBACK_HEIGHT, bgRotation);
+  }, [bgImageObj, bgRotation]);
 
   const fitToScreen = useCallback(() => {
     const cw = containerSize.width;
@@ -275,6 +282,26 @@ export default function MapEditorPage() {
     setTempPoints([]);
     setCursorPos(null);
   }, []);
+
+  /**
+   * Xoay ảnh nền thêm 90° theo chiều kim đồng hồ. Xoay CẢ polygon của zones
+   * quanh khung vẽ để vị trí tương đối giữa khu vực và ảnh giữ nguyên;
+   * hệ tọa độ mới có kích thước hoán đổi (90°/270°).
+   */
+  const rotateBackground = useCallback(() => {
+    cancelDrawing();
+    setTool((t) => (t === 'draw' ? 'select' : t));
+    const prevH = bgImageObj ? bgImageObj.height : CANVAS_FALLBACK_HEIGHT;
+    setZones((zs) =>
+      zs.map((z) => ({
+        ...z,
+        points: z.points.length >= 6 ? rotatePointsOnce(z.points, prevH) : z.points,
+      })),
+    );
+    setBgRotation((r) => (r + 90) % 360);
+    setSelectedClientId(null);
+    setDirty(true);
+  }, [bgImageObj, cancelDrawing]);
 
   // ============================================================
   // Rows editor helpers
@@ -346,12 +373,14 @@ export default function MapEditorPage() {
     try {
       const payload: SaveVenueMapRequest = {
         mapImageUrl: bgImageUrl,
+        mapImageRotation: bgRotation,
         sections: zones.map(editorZoneToRequest),
       };
       await mapApi.saveVenueMap(venueId, payload);
       // Reload để đồng bộ section/row id do server cấp (stable identity)
       const refreshed = await mapApi.getVenueMap(venueId);
       setZones(refreshed?.sections.map(sectionToEditorZone) ?? []);
+      setBgRotation(((refreshed?.mapImageRotation ?? bgRotation) % 360 + 360) % 360);
       setSelectedClientId(null);
       setDirty(false);
       toast.success('Đã lưu sơ đồ chỗ ngồi!');
@@ -360,10 +389,10 @@ export default function MapEditorPage() {
     } finally {
       setSaving(false);
     }
-  }, [venueId, zones, bgImageUrl, toast]);
+  }, [venueId, zones, bgImageUrl, bgRotation, toast]);
 
   const exportJson = useCallback(() => {
-    const json = JSON.stringify(buildExportPayload(bgImageUrl, zones), null, 2);
+    const json = JSON.stringify(buildExportPayload(bgImageUrl, bgRotation, zones), null, 2);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -372,7 +401,7 @@ export default function MapEditorPage() {
     a.click();
     URL.revokeObjectURL(url);
     toast.success('Đã xuất file JSON');
-  }, [bgImageUrl, zones, venueId, toast]);
+  }, [bgImageUrl, bgRotation, zones, venueId, toast]);
 
   const importJson = useCallback(
     async (file: File) => {
@@ -390,6 +419,9 @@ export default function MapEditorPage() {
           rows: (s.rows ?? []).map((r) => ({ label: r.rowLabel, seatCount: r.seatCount })),
         })));
         if (data.mapImageUrl) setBgImageUrl(data.mapImageUrl);
+        if (typeof data.mapImageRotation === 'number') {
+          setBgRotation(((data.mapImageRotation % 360) + 360) % 360);
+        }
         setSelectedClientId(null);
         setDirty(true);
         toast.success('Đã nhập dữ liệu từ file JSON');
@@ -714,6 +746,13 @@ export default function MapEditorPage() {
               className="grid h-8 w-8 place-items-center rounded-md text-[#9ca3af] transition hover:bg-[#2d323f] hover:text-white">
               <Maximize className="h-4 w-4" />
             </button>
+            {bgImageObj && (
+              <button type="button" aria-label={`Xoay ảnh nền (${bgRotation}° → ${(bgRotation + 90) % 360}°)`}
+                onClick={rotateBackground} title={`Xoay ảnh nền 90° (hiện tại ${bgRotation}°)`}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-bold text-[#9ca3af] transition hover:bg-[#2d323f] hover:text-white">
+                <RotateCw className="h-4 w-4" /> {bgRotation}°
+              </button>
+            )}
 
             <span className="ml-auto hidden text-[11px] text-[#4b5563] lg:inline">
               {tool === 'draw'
@@ -729,6 +768,7 @@ export default function MapEditorPage() {
             <PreviewPanel
               venueName={venueName}
               bgImageUrl={bgImageUrl}
+              bgRotation={bgRotation}
               zones={zones}
               onExit={() => setPreviewMode(false)}
             />
@@ -759,12 +799,26 @@ export default function MapEditorPage() {
                 {/* Background */}
                 <Layer listening={false}>
                   {bgImageObj ? (
-                    <KonvaImage
-                      image={bgImageObj}
-                      data-role="bg-image"
-                      width={canvasSize.width}
-                      height={canvasSize.height}
-                    />
+                    (() => {
+                      // Vẽ ảnh với góc xoay quanh tâm; tâm được đặt sao cho
+                      // bounding box xoay khớp [0..W']×[0..H'] của canvas.
+                      const rawW = bgImageObj.width;
+                      const rawH = bgImageObj.height;
+                      const eff = rotatedSize(rawW, rawH, bgRotation);
+                      return (
+                        <KonvaImage
+                          image={bgImageObj}
+                          data-role="bg-image"
+                          width={rawW}
+                          height={rawH}
+                          rotation={bgRotation}
+                          offsetX={rawW / 2}
+                          offsetY={rawH / 2}
+                          x={eff.width / 2}
+                          y={eff.height / 2}
+                        />
+                      );
+                    })()
                   ) : (
                     <>
                       <Line points={[0, 24, canvasSize.width, 24]} stroke="#1f2937" strokeWidth={1} />
@@ -899,9 +953,12 @@ export default function MapEditorPage() {
               <BackgroundCard
                 bgImageUrl={bgImageUrl}
                 uploading={uploadingBg}
+                bgRotation={bgRotation}
+                onRotate={rotateBackground}
                 onPick={() => fileInputRef.current?.click()}
                 onRemove={() => {
                   setBgImageUrl(undefined);
+                  setBgRotation(0);
                   setDirty(true);
                 }}
               />
@@ -961,11 +1018,15 @@ function KonvaStagePlaceholder({ width }: { width: number }) {
 function BackgroundCard({
   bgImageUrl,
   uploading,
+  bgRotation,
+  onRotate,
   onPick,
   onRemove,
 }: {
   bgImageUrl?: string;
   uploading: boolean;
+  bgRotation?: number;
+  onRotate?: () => void;
   onPick: () => void;
   onRemove: () => void;
 }) {
@@ -990,6 +1051,19 @@ function BackgroundCard({
               className="inline-flex items-center gap-1 text-[11px] font-bold text-red-400 transition hover:text-red-300"
             >
               <Trash2 className="h-3.5 w-3.5" /> Gỡ ảnh
+            </button>
+          </div>
+          <div className="border-t border-[#1f2937] px-3 py-2">
+            <button
+              type="button"
+              onClick={onRotate}
+              title="Xoay ảnh nền 90° theo chiều kim đồng hồ — các khu vực vẽ sẵn xoay theo ảnh"
+              className="flex w-full items-center justify-between text-[11px] font-bold text-[#9ca3af] transition hover:text-white"
+            >
+              <span className="inline-flex items-center gap-1">
+                <RotateCw className="h-3.5 w-3.5" /> Xoay ảnh nền
+              </span>
+              <span className="rounded bg-[#262c38] px-1.5 py-0.5 text-[10px] tabular-nums">{bgRotation ?? 0}°</span>
             </button>
           </div>
         </div>
@@ -1255,11 +1329,13 @@ function ZoneListCard({
 function PreviewPanel({
   venueName,
   bgImageUrl,
+  bgRotation,
   zones,
   onExit,
 }: {
   venueName: string;
   bgImageUrl?: string;
+  bgRotation: number;
   zones: EditorZone[];
   onExit: () => void;
 }) {
@@ -1267,6 +1343,7 @@ function PreviewPanel({
     () => ({
       venueId: 'preview',
       mapImageUrl: bgImageUrl,
+      mapImageRotation: bgRotation,
       sections: zones.map((z) => ({
         id: z.id ?? z.clientId,
         name: z.name,
@@ -1278,7 +1355,7 @@ function PreviewPanel({
         rows: z.rows.map((r, i) => ({ id: r.id ?? `row-${i}`, rowLabel: r.label, displayOrder: i, seatCount: r.seatCount })),
       })),
     }),
-    [bgImageUrl, zones],
+    [bgImageUrl, bgRotation, zones],
   );
 
   return (

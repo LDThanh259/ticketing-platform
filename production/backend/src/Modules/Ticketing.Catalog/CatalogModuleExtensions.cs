@@ -63,6 +63,7 @@ public static class CatalogModuleExtensions
         services.AddScoped<CreateTicketTypeCommandHandler>();
         services.AddScoped<CloseTicketTypeCommandHandler>();
         services.AddScoped<CreateVenueCommandHandler>();
+        services.AddScoped<UpdateVenueCommandHandler>();
 
         // Application — queries
         services.AddScoped<PublicEventQueries>();
