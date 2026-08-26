@@ -75,6 +75,12 @@ public class VenueMapsController : ControllerBase
                 venueId, result.Sections.Count, userId);
             return Ok(ApiResponse<SaveVenueMapResult>.Ok(result, "Đã lưu sơ đồ chỗ ngồi."));
         }
+        catch (VenueMapVersionConflictException ex)
+        {
+            // Optimistic concurrency: version lệch → 409, không ghi gì cả.
+            return Conflict(ApiResponse<SaveVenueMapResult>.Fail(
+                BusinessErrorCodes.Conflict, ex.Message));
+        }
         catch (VenueMapValidationException ex)
         {
             return UnprocessableEntity(ApiResponse<SaveVenueMapResult>.Fail(
