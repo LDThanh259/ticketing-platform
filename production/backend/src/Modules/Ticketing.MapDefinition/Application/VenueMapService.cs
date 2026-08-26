@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using Ticketing.MapDefinition.Api;
 using Ticketing.MapDefinition.Domain;
 using Ticketing.MapDefinition.Infrastructure.Persistence;
+using Ticketing.MapDefinition.Application.Abstractions;
+using System.Linq;
 
 namespace Ticketing.MapDefinition.Application;
 
@@ -19,9 +21,12 @@ namespace Ticketing.MapDefinition.Application;
 ///   - Ga     -> GaCapacity
 ///   - Seated -> số SeatDefinition IsActive thuộc section
 /// </summary>
-public sealed class VenueMapService(MapDefinitionDbContext db)
+public sealed class VenueMapService(
+    MapDefinitionDbContext db,
+    IInventoryLookupPort inventoryLookupPort)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly IInventoryLookupPort _inventoryLookupPort = inventoryLookupPort;
 
     // Giới hạn hợp lý cho MVP — chống payload lỗi/khổng lồ.
     private const int MaxSections = 100;
@@ -34,11 +39,12 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
             .AsNoTracking()
             .Where(i => i.CatalogVenueId == venueId)
             .OrderByDescending(i => i.CreatedAt)
-            .Select(i => new { i.MapImageUrl, i.Rotation })
+            .Select(i => new { i.MapImageUrl, i.Rotation, i.Version })
             .FirstOrDefaultAsync(ct);
 
         var imageUrl = image?.MapImageUrl;
         var rotation = image?.Rotation ?? 0;
+        var version = image?.Version;
 
         var sectionIds = await db.Sections
             .AsNoTracking()
@@ -50,7 +56,7 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
             return null;
 
         var sections = await LoadSectionsAsync(sectionIds, ct);
-        return new VenueMapDto(venueId, imageUrl, rotation, null, sections);
+        return new VenueMapDto(venueId, imageUrl, rotation, version, null, sections);
     }
 
     public async Task<SaveVenueMapResult> SaveVenueMapAsync(
@@ -58,54 +64,72 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
     {
         Validate(request);
 
+        // ===== Concurrency Control =====
+        var expectedVersion = request.MapImageVersion?.Trim();
+        if (!string.IsNullOrWhiteSpace(expectedVersion))
+        {
+            var current = await db.VenueMapImages
+                .Where(i => i.CatalogVenueId == venueId)
+                .OrderByDescending(i => i.CreatedAt)
+                .Select(i => i.Version)
+                .FirstOrDefaultAsync(ct);
+            
+            if (current is not null && current != expectedVersion)
+            {
+                throw new VenueMapVersionConflictException(
+                    "Phiên bản sơ đồ đã thay đổi. Vui lòng tải lại sơ đồ mới nhất trước khi lưu."
+                );
+            }
+        }
+
         var requestSections = request.Sections ?? [];
 
         // ===== 1. Ảnh nền (VenueMapImage) — gồm cả góc xoay =====
         // MapImageRotation == null nghĩa là "không đổi" (client cũ/import JSON).
+        // Luôn get-or-create row ảnh nền để version tồn tại cho mọi map (kể cả
+        // map chỉ có sections, không có ảnh) — nền tảng cho optimistic concurrency.
         var hasRotation = request.MapImageRotation.HasValue;
         var rotation = NormalizeRotation(request.MapImageRotation);
-        if (!string.IsNullOrWhiteSpace(request.MapImageUrl))
-        {
-            var current = await db.VenueMapImages
-                .Where(i => i.CatalogVenueId == venueId)
-                .OrderByDescending(i => i.CreatedAt)
-                .FirstOrDefaultAsync(ct);
-            var url = request.MapImageUrl.Trim();
+        var imageVersion = Guid.NewGuid().ToString(); // New version for new or updated image
 
-            if (current is null)
-            {
-                db.VenueMapImages.Add(new VenueMapImage
-                {
-                    Id = Guid.NewGuid(),
-                    CatalogVenueId = venueId,
-                    MapImageUrl = url,
-                    Rotation = rotation,
-                    CreatedAt = DateTime.UtcNow,
-                });
-            }
-            else
-            {
-                var urlChanged = !string.Equals(current.MapImageUrl, url, StringComparison.Ordinal);
-                var rotationChanged = hasRotation && current.Rotation != rotation;
-                if (urlChanged || rotationChanged)
-                {
-                    current.MapImageUrl = url;
-                    if (hasRotation) current.Rotation = rotation;
-                    current.CreatedAt = DateTime.UtcNow;
-                }
-            }
-        }
-        else if (request.MapImageRotation.HasValue)
+        var imageRow = await db.VenueMapImages
+            .Where(i => i.CatalogVenueId == venueId)
+            .OrderByDescending(i => i.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+
+        if (imageRow is null)
         {
-            // Chỉ đổi góc xoay, giữ nguyên ảnh hiện có.
-            var current = await db.VenueMapImages
-                .Where(i => i.CatalogVenueId == venueId)
-                .OrderByDescending(i => i.CreatedAt)
-                .FirstOrDefaultAsync(ct);
-            if (current is not null && current.Rotation != rotation)
+            imageRow = new VenueMapImage
             {
-                current.Rotation = rotation;
-                current.CreatedAt = DateTime.UtcNow;
+                Id = Guid.NewGuid(),
+                CatalogVenueId = venueId,
+                MapImageUrl = request.MapImageUrl?.Trim() ?? string.Empty,
+                Rotation = rotation,
+                Version = imageVersion,
+                CreatedAt = DateTime.UtcNow,
+            };
+            db.VenueMapImages.Add(imageRow);
+        }
+        else
+        {
+            var urlChanged = !string.IsNullOrWhiteSpace(request.MapImageUrl)
+                && !string.Equals(imageRow.MapImageUrl, request.MapImageUrl.Trim(), StringComparison.Ordinal);
+            var rotationChanged = hasRotation && imageRow.Rotation != rotation;
+            var anyChange = urlChanged || rotationChanged;
+
+            if (anyChange)
+            {
+                if (urlChanged) imageRow.MapImageUrl = request.MapImageUrl!.Trim();
+                if (rotationChanged) imageRow.Rotation = rotation;
+                imageRow.Version = imageVersion;
+                imageRow.CreatedAt = DateTime.UtcNow;
+            }
+            else if (requestSections.Count > 0)
+            {
+                // Sections thay đổi nhưng ảnh không đổi — vẫn bump version để
+                // concurrency guard có hiệu lực trên mọi thay đổi cấu trúc map.
+                imageRow.Version = imageVersion;
+                imageRow.CreatedAt = DateTime.UtcNow;
             }
         }
 
@@ -120,7 +144,11 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
         var keepIds = requestSections.Where(s => s.Id.HasValue).Select(s => s.Id!.Value).ToHashSet();
         foreach (var stale in existingSections.Where(s => !keepIds.Contains(s.Id)).ToList())
         {
-            RemoveSection(stale);
+            await RemoveSectionAsync(stale, ct);
+            // Phải gỡ khỏi danh sách đang track — nếu không, upsert theo tên (payload
+            // không có id) sẽ match nhầm vào entity đã bị đánh dấu Deleted và không
+            // tái tạo lại section (replace-all no-id sau lần lưu đầu mất hết section).
+            existingSections.Remove(stale);
         }
 
         // ===== 3. Upsert từng section =====
@@ -147,7 +175,7 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
                     Color = NormalizeColor(req.Color),
                     GaCapacity = type == SectionType.Ga ? req.GaCapacity : null,
                 };
-                ApplyRows(section, req.Rows);
+                await ApplyRowsAsync(section, req.Rows, ct);
                 db.Sections.Add(section);
                 existingSections.Add(section);
             }
@@ -158,16 +186,22 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
                 existing.PolygonPointsJson = SerializePoints(req.Points);
                 existing.Color = NormalizeColor(req.Color);
                 existing.GaCapacity = type == SectionType.Ga ? req.GaCapacity : null;
-                ApplyRows(existing, req.Rows);
+                await ApplyRowsAsync(existing, req.Rows, ct);
             }
         }
 
         await db.SaveChangesAsync(ct);
 
-        // Trả về DTO với id mới nhất
+        // Trả về DTO với id mới nhất + version mới (client lưu lại cho lần save kế)
         var resultSections = await LoadSectionsAsync(
             existingSections.Select(s => s.Id).ToList(), ct);
-        return new SaveVenueMapResult(venueId, resultSections);
+        var savedVersion = await db.VenueMapImages
+            .AsNoTracking()
+            .Where(i => i.CatalogVenueId == venueId)
+            .OrderByDescending(i => i.CreatedAt)
+            .Select(i => i.Version)
+            .FirstOrDefaultAsync(ct);
+        return new SaveVenueMapResult(venueId, savedVersion, resultSections);
     }
 
     // ============================================================
@@ -217,6 +251,41 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
             .ToList();
     }
 
+    // ===== GUARD BEFORE DELETING SECTIONS/ROWS =====
+    /// <summary>
+    /// Kiểm tra các ghế dự kiến bị xóa/tắt có đang bị Inventory (đơn hàng/giữ chỗ)
+    /// tham chiếu hay không. Có → chặn toàn bộ save với danh sách seatNumber cụ thể.
+    /// </summary>
+    private async Task GuardReservedSeatsAsync(
+        IReadOnlyCollection<SeatDefinition> seatsToCheck,
+        CancellationToken ct)
+    {
+        if (seatsToCheck.Count == 0) return;
+
+        var reserved = await _inventoryLookupPort
+            .GetSeatIdsWithActiveHoldsOrOrdersAsync(seatsToCheck.Select(s => s.Id), ct);
+
+        if (reserved.Count > 0)
+        {
+            var numbers = seatsToCheck
+                .Where(s => reserved.Contains(s.Id))
+                .Select(s => s.SeatNumber)
+                .OrderBy(n => n, StringComparer.Ordinal)
+                .ToList();
+            throw new VenueMapValidationException(
+                $"Không thể xóa/tắt {reserved.Count} ghế đang có đơn hàng/giữ chỗ hoạt động: " +
+                string.Join(", ", numbers) +
+                ". Vui lòng hủy giao dịch liên quan trước khi lưu sơ đồ.");
+        }
+    }
+
+    /// <summary>Gom toàn bộ ghế dự kiến bị xóa của section (kể cả ghế trong rows sắp xóa).</summary>
+    private async Task GuardSectionDeletionAsync(Section section, CancellationToken ct)
+    {
+        var seats = section.Rows.SelectMany(r => r.Seats).ToList();
+        await GuardReservedSeatsAsync(seats, ct);
+    }
+
     /// <summary>
     /// Đồng bộ rows/seats của section theo payload, tái sử dụng tối đa id cũ:
     /// row match theo RowLabel. Seat có 2 chế độ:
@@ -227,13 +296,16 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
     /// <item>Không có Seats → sinh lưới theo <see cref="RowRequest.SeatCount"/> như cũ.</item>
     /// </list>
     /// </summary>
-    private void ApplyRows(Section section, IReadOnlyList<RowRequest>? rowRequests)
+    private async Task ApplyRowsAsync(Section section, IReadOnlyList<RowRequest>? rowRequests, CancellationToken ct)
     {
         var requests = rowRequests ?? [];
         if (section.Type == SectionType.Ga || requests.Count == 0)
         {
             // GA không dùng rows/seats — dọn sạch để capacity chỉ đọc từ GaCapacity.
-            foreach (var row in section.Rows.ToList()) RemoveRow(row);
+            foreach (var row in section.Rows.ToList())
+            {
+                await RemoveRowAsync(row, ct);
+            }
             section.Rows.Clear();
             return;
         }
@@ -265,11 +337,11 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
             if (req.Seats is not null)
             {
                 // Chế độ layout chi tiết (kể cả danh sách rỗng = xóa hết ghế của hàng)
-                SyncSeatsDetailed(row, req.Seats);
+                await SyncSeatsDetailedAsync(row, req.Seats, ct);
             }
             else
             {
-                SyncSeats(row, Math.Clamp(req.SeatCount, 0, MaxSeatsPerRow));
+                await SyncSeatsAsync(row, Math.Clamp(req.SeatCount, 0, MaxSeatsPerRow), ct);
             }
         }
 
@@ -277,12 +349,12 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
         var keepLabels = requests.Select(r => r.RowLabel!.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var stale in section.Rows.Where(r => !keepLabels.Contains(r.RowLabel)).ToList())
         {
-            RemoveRow(stale);
+            await RemoveRowAsync(stale, ct);
             section.Rows.Remove(stale);
         }
     }
 
-    private void SyncSeats(Row row, int targetCount)
+    private async Task SyncSeatsAsync(Row row, int targetCount, CancellationToken ct)
     {
         var existing = row.Seats
             .OrderBy(s => NaturalKey(s.SeatNumber))
@@ -298,7 +370,10 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
 
         if (existing.Count > targetCount)
         {
-            foreach (var extra in existing.Skip(targetCount))
+            // Các ghế bị cắt giảm do giảm seatCount — cần guard trước khi xóa
+            var extras = existing.Skip(targetCount).ToList();
+            await GuardReservedSeatsAsync(extras, ct);
+            foreach (var extra in extras)
             {
                 row.Seats.Remove(extra);
                 db.SeatDefinitions.Remove(extra);
@@ -327,7 +402,7 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
     /// thừa (không còn trong payload) thì xóa — cho phép tắt ghế và thêm ghế
     /// ngoài lưới chuẩn hàng×số lượng.
     /// </summary>
-    private void SyncSeatsDetailed(Row row, IReadOnlyList<SeatRequest> requests)
+    private async Task SyncSeatsDetailedAsync(Row row, IReadOnlyList<SeatRequest> requests, CancellationToken ct)
     {
         var existingByNumber = row.Seats.ToDictionary(s => s.SeatNumber, StringComparer.Ordinal);
         var seenNumbers = new HashSet<string>(StringComparer.Ordinal);
@@ -362,7 +437,26 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
             }
         }
 
-        foreach (var stale in row.Seats.Where(s => !seenNumbers.Contains(s.SeatNumber)).ToList())
+        // ===== GUARD BEFORE REMOVING SEATS =====
+        // Ghế không còn trong payload (bị xóa hẳn) hoặc đang bật → tắt (IsActive
+        // true → false) đều có thể ảnh hưởng Inventory — chặn nếu có giao dịch.
+        var seatsToDelete = row.Seats
+            .Where(s => !seenNumbers.Contains(s.SeatNumber))
+            .ToList();
+        await GuardReservedSeatsAsync(seatsToDelete, ct);
+
+        // Ghế đang bật bị chuyển thành tắt cũng cần guard (đổi trạng thái bán được)
+        var seatsBeingDisabled = row.Seats
+            .Where(s => seenNumbers.Contains(s.SeatNumber) && s.IsActive)
+            .Join(
+                requests.Where(r => !r.IsActive),
+                s => s.SeatNumber,
+                r => r.SeatNumber.Trim(),
+                (s, _) => s)
+            .ToList();
+        await GuardReservedSeatsAsync(seatsBeingDisabled, ct);
+
+        foreach (var stale in seatsToDelete)
         {
             row.Seats.Remove(stale);
             db.SeatDefinitions.Remove(stale);
@@ -372,14 +466,23 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
     private static decimal? ClampCoordinate(decimal? value)
         => value is null ? null : Math.Clamp(value.Value, -100_000, 100_000);
 
-    private void RemoveSection(Section section)
+    private async Task RemoveSectionAsync(Section section, CancellationToken ct)
     {
-        foreach (var row in section.Rows.ToList()) RemoveRow(row);
+        // Guard trước khi xóa cả section — nếu có ghế thuộc section đang bị giao dịch giữ, chặn.
+        await GuardSectionDeletionAsync(section, ct);
+
+        foreach (var row in section.Rows.ToList())
+        {
+            await RemoveRowAsync(row, ct);
+        }
         db.Sections.Remove(section);
     }
 
-    private void RemoveRow(Row row)
+    private async Task RemoveRowAsync(Row row, CancellationToken ct)
     {
+        // Guard trước khi xóa row — các ghế trong row có thể đang bị giao dịch tham chiếu.
+        await GuardReservedSeatsAsync(row.Seats.ToList(), ct);
+
         foreach (var seat in row.Seats.ToList()) db.SeatDefinitions.Remove(seat);
         db.Rows.Remove(row);
     }
@@ -517,3 +620,9 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
 
 /// <summary>Lỗi validate payload sơ đồ — controller map thành 422.</summary>
 public sealed class VenueMapValidationException(string message) : Exception(message);
+
+/// <summary>
+/// Lỗi xung đột phiên bản (optimistic concurrency) — controller map thành 409,
+/// frontend hiện hộp thoại "tải lại sơ đồ mới nhất".
+/// </summary>
+public sealed class VenueMapVersionConflictException(string message) : Exception(message);
