@@ -14,7 +14,7 @@ public sealed record AuthenticationStrengthEvidence(
 ///
 /// Principal được dựng từ TOKEN DO SERVER VALIDATE:
 ///   - BFF session: SessionService.GetPrincipalFromSession đọc claim từ
-///     id_token/access_token mà server nhận từ token endpoint Keycloak (lưu phía
+///     id_token/access_token mà server nhận từ token endpoint (lưu phía
 ///     server, browser chỉ giữ opaque session secret);
 ///   - Bearer JWT: JwtBearer validate chữ ký/issuer/audience/lifetime trước khi
 ///     claim được đưa vào principal.

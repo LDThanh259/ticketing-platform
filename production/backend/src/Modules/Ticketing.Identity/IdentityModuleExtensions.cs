@@ -306,7 +306,7 @@ public static class IdentityModuleExtensions
         // Session OIDC HTTP client
         services.AddHttpClient("oidc", client =>
         {
-            client.BaseAddress = new Uri(jwt.Authority.TrimEnd('/') + "/");
+            client.BaseAddress = new Uri(authServer.Issuer.TrimEnd('/') + "/");
             client.DefaultRequestHeaders.Accept.Add(
                 new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
         });
