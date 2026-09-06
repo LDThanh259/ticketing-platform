@@ -47,4 +47,7 @@ local-nuget-feed
 # Agent scratch (build logs, diag dumps, probe scripts)
 .codex-scratch/
 
+# Project-local agent skills (ponytail) - not committed to VCS
+.agents/skills/
+
 *.tsbuildinfo

@@ -2,7 +2,7 @@
 
 > **Vai trò tài liệu:** Mô tả phạm vi nghiệp vụ mục tiêu (product capability map). Đây chưa phải tập use case chi tiết hay cam kết toàn bộ tính năng sẽ nằm trong MVP.
 
-Các PoC Map Editor và Preview Booking chỉ kiểm chứng hai lát cắt nhỏ của phạm vi này. Xem bản đồ tài liệu tại [`README.md`](README.md) và quyết định SPA-first tại [`architecture/rendering-strategy.md`](architecture/rendering-strategy.md).
+Các PoC Map Editor và Preview Booking chỉ kiểm chứng hai lát cắt nhỏ của phạm vi này. Xem bản đồ tài liệu tại [`README.md`](README.md) và quyết định SPA-first tại [`00-tong-quan/kien-truc-tong-the.md`](00-tong-quan/kien-truc-tong-the.md).
 
 ---
 
