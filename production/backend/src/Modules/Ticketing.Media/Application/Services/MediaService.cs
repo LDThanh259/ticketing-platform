@@ -75,8 +75,8 @@ public sealed class MediaService : IMediaService
         if (detected is not null && !string.Equals(detected, command.ContentType, StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogWarning(
-                "Content-type mismatch for {Key}: declared {Declared}, detected {Detected}. Rejecting.",
-                key, command.ContentType, detected);
+                "Content-type mismatch for media {MediaId}: declared {Declared}, detected {Detected}. Rejecting.",
+                asset.Id, command.ContentType, detected);
             throw new ValidationException(
                 message: $"Declared content type '{command.ContentType}' does not match actual content '{detected}'.");
         }
@@ -99,6 +99,8 @@ public sealed class MediaService : IMediaService
 
     public async Task<UploadIntentResult> CreateUploadIntentAsync(UploadIntentCommand command, CancellationToken ct = default)
     {
+        if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
+            throw new UnauthorizedException();
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
 
@@ -107,7 +109,7 @@ public sealed class MediaService : IMediaService
 
         var uploadUrl = await _storageProvider.GetPresignedUploadUrlAsync(
             key, TimeSpan.FromMinutes(_options.MinIO.PresignedUrlExpiryMinutes), ct)
-            ?? BuildInternalUploadEndpoint(key);
+            ?? throw new InvalidOperationException("Storage upload URL is unavailable.");
 
         var asset = MediaAsset.New(
             command.OwnerModule,
@@ -363,9 +365,6 @@ public sealed class MediaService : IMediaService
         "video/webm" => ".webm",
         _ => ".bin"
     };
-
-    private string BuildInternalUploadEndpoint(string key)
-        => $"/api/media/internal-upload/{Uri.EscapeDataString(key)}";
 
     private static string? SniffContentType(Stream stream)
     {

@@ -75,6 +75,9 @@ public sealed class FakeMediaRepository : IMediaRepository
     public Task<MediaAsset?> GetByIdAsync(Guid id, CancellationToken ct = default)
         => Task.FromResult(Assets.TryGetValue(id, out var a) ? a : null);
 
+    public Task<MediaAsset?> GetByStorageKeyAsync(string key, CancellationToken ct = default)
+        => Task.FromResult(Assets.Values.FirstOrDefault(a => a.StorageKey == key));
+
     public Task UpdateAsync(MediaAsset asset, CancellationToken ct = default)
     {
         Assets[asset.Id] = asset;

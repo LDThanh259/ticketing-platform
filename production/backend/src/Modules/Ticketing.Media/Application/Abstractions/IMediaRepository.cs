@@ -9,6 +9,7 @@ public interface IMediaRepository
 {
     Task AddAsync(MediaAsset asset, CancellationToken ct = default);
     Task<MediaAsset?> GetByIdAsync(Guid id, CancellationToken ct = default);
+    Task<MediaAsset?> GetByStorageKeyAsync(string key, CancellationToken ct = default);
     Task UpdateAsync(MediaAsset asset, CancellationToken ct = default);
     Task<PagedResult<MediaAsset>> GetAllAsync(int page, int pageSize, string? module, string? status, CancellationToken ct = default);
 }

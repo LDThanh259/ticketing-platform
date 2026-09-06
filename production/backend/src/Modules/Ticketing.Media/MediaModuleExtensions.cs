@@ -24,6 +24,8 @@ public static class MediaModuleExtensions
     {
         // Options
         services.AddMediaOptions(configuration);
+        services.AddDataProtection();
+        services.AddSingleton<LocalStorageUrlSigner>();
 
         // Persistence — Postgres khi có connection string, InMemory fallback cho dev/test
         var postgresConnection = configuration.GetConnectionString("Postgres");
