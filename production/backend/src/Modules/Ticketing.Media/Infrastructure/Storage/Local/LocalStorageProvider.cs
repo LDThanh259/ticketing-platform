@@ -208,30 +208,112 @@ public sealed class LocalStorageProvider : IStorageProvider, IChunkedStorageProv
 
     internal string ResolvePath(string key)
     {
-        // Keys use '/' on every OS. Reject encoded input rather than decode it twice.
-        if (string.IsNullOrWhiteSpace(key) || key.Length > 1024 ||
-            Path.IsPathRooted(key) || key.Any(c => char.IsControl(c) || "\\:%<>\"|?*".Contains(c)) ||
-            key.Split('/').Any(p => p.Length == 0 || p is "." or ".." || p.EndsWith('.') || p.EndsWith(' ')))
-            throw new ValidationException(message: "Invalid storage key.");
+        // Keys must be non-empty and within reasonable length.
+        if (string.IsNullOrWhiteSpace(key))
+            throw new ValidationException(message: "Invalid storage key: key is empty.");
+        if (key.Length > 1024)
+            throw new ValidationException(message: "Invalid storage key: key exceeds maximum length.");
 
-        var path = Path.GetFullPath(Path.Combine(_resolvedRoot, key.Replace('/', Path.DirectorySeparatorChar)));
+        // Reject absolute paths - keys are relative paths within the storage root.
+        if (Path.IsPathRooted(key))
+            throw new ValidationException(message: "Invalid storage key: absolute paths are not allowed.");
+
+        // Reject parent directory traversal attempts, including URL-encoded variants.
+        if (ContainsTraversal(key))
+            throw new ValidationException(message: "Invalid storage key: path traversal not allowed.");
+
+        // Reject control characters and invalid filesystem characters.
+        // Include Windows-specific invalid chars and reserved characters.
+        if (key.Any(c => char.IsControl(c) || "\\:%<>\"|?*".Contains(c)))
+            throw new ValidationException(message: "Invalid storage key: contains invalid characters.");
+
+        // Validate each path component.
+        // Reject empty components (//), current directory (.), parent directory (..),
+        // and components ending with '.' or space (Windows reserved names).
+        foreach (var part in key.Split('/'))
+        {
+            if (part.Length == 0)
+                throw new ValidationException(message: "Invalid storage key: empty path component.");
+            if (part is "." or "..")
+                throw new ValidationException(message: "Invalid storage key: path traversal not allowed.");
+            if (part.EndsWith('.') || part.EndsWith(' '))
+                throw new ValidationException(message: "Invalid storage key: invalid path component.");
+        }
+
+        // Normalize the path and verify it stays within the storage root.
+        var normalizedKey = key.Replace('/', Path.DirectorySeparatorChar);
+        var path = Path.GetFullPath(Path.Combine(_resolvedRoot, normalizedKey));
+
+        // Build the canonical boundary path for comparison.
         var boundary = Path.EndsInDirectorySeparator(_resolvedRoot)
             ? _resolvedRoot : _resolvedRoot + Path.DirectorySeparatorChar;
-        if (!path.StartsWith(boundary, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-            throw new ValidationException(message: "Invalid storage key.");
 
-        // Check root ancestors too; GetFullPath alone does not resolve filesystem links.
+        // Use OS-appropriate comparison: case-sensitive on Unix, case-insensitive on Windows.
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        if (!path.StartsWith(boundary, comparison))
+            throw new ValidationException(message: "Invalid storage key: path escapes storage root.");
+
+        // Check for symlinks/junctions in the path ancestry.
+        // GetFullPath alone does not resolve symbolic links, so we must
+        // explicitly check each ancestor directory for reparse points.
         for (var current = path; current is not null; current = Path.GetDirectoryName(current))
         {
             try
             {
-                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                var attrs = File.GetAttributes(current);
+                if ((attrs & FileAttributes.ReparsePoint) != 0)
                     throw new ValidationException(message: "Storage links are not allowed.");
             }
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }
         }
         return path;
+    }
+
+    /// <summary>
+    /// Checks for path traversal sequences in the key, including URL-encoded variants
+    /// that might bypass simple string checks. Keys are not URL-decoded, so we check
+    /// for encoded sequences that would resolve to traversal after decoding.
+    /// </summary>
+    private static bool ContainsTraversal(string key)
+    {
+        // Check for literal .. sequences
+        if (key.Contains("..")) return true;
+
+        // Check for common URL-encoded traversal sequences.
+        // These would resolve to .., /, or \ after URL decoding.
+        // We check before any decoding happens to prevent bypass.
+        var lower = key.ToLowerInvariant();
+
+        // URL-encoded: %2e%2e (..), %2e%2e%2f (../), %2e%2e%5c (..\\)
+        // Double-encoded: %252e%252e (..)
+        // %c0%ae (overlong UTF-8 encoding of .)
+        // Various mixed case encodings
+        var encodedPatterns = new[]
+        {
+            "%2e%2e", "%2E%2E", "%2e%2E", "%2E%2e",           // URL-encoded ..
+            "%252e%252e", "%252E%25E", "%252e%25E", "%25E%252e", // Double-encoded
+            "%c0%ae", "%c0%AE", "%C0%ae", "%C0%AE",           // Overlong UTF-8 .
+            "%e0%40%ae",                                        // Overlong UTF-8 .
+            "..%2f", "..%5c",                                   // Mixed encoding
+            "%2e%2e/", "%2e%2e\\",                             // Encoded with separator
+        };
+
+        foreach (var pattern in encodedPatterns)
+        {
+            if (lower.Contains(pattern.ToLowerInvariant()))
+                return true;
+        }
+
+        // Check for backslash variations that could be path separators
+        // on some platforms.
+        if (key.Contains('\\'))
+            return true;
+
+        return false;
     }
 
     private string PartDirectory(string key, string uploadId)
