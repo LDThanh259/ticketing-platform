@@ -21,7 +21,8 @@ public sealed class CreateHoldHandler(
     IInventoryReservationService inventory,
     ICatalogTicketTypeReader catalogReader,
     BookingDbContext bookingDb,
-    InventoryDbContext inventoryDb)
+    InventoryDbContext inventoryDb,
+    ILogger<CreateHoldHandler> logger)
 {
     /// <summary>Thời gian giữ chỗ mặc định (phút).</summary>
     public static readonly TimeSpan DefaultHoldTtl = TimeSpan.FromMinutes(15);
@@ -96,6 +97,10 @@ public sealed class CreateHoldHandler(
         uow.Enlist(bookingDb);
         uow.Enlist(inventoryDb);
 
+        var holdId = Guid.NewGuid();
+        DateTime expiresAt;
+        ReserveSeatsResult? seatResult = null;
+
         try
         {
             // 5. Idempotency check (ADR-008) — trong cùng transaction, FOR UPDATE lock
@@ -107,14 +112,17 @@ public sealed class CreateHoldHandler(
                     actorId, keyHash, request.RequestFingerprint, dbNow, ct);
 
                 if (idemResult is not null)
-                    return idemResult; // replay / conflict / processing — không tạo Hold mới
+                {
+                    // replay / conflict / processing — không tạo Hold mới.
+                    // Đóng transaction rõ ràng thay vì trông cậy dispose (NEN_TANG-005).
+                    await uow.RollbackAsync(ct);
+                    return idemResult;
+                }
             }
 
-            var holdId = Guid.NewGuid();
-            var expiresAt = dbNow.Add(DefaultHoldTtl);
+            expiresAt = dbNow.Add(DefaultHoldTtl);
 
             // 6. Giữ ghế — all-or-nothing
-            ReserveSeatsResult? seatResult = null;
             if (seatIds.Count > 0)
             {
                 var conn = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
@@ -189,22 +197,34 @@ public sealed class CreateHoldHandler(
             }
 
             await uow.CommitAsync(ct);
-
-            // 10. Notify realtime SAU commit (bên ngoài transaction).
-            // Không gọi notifier trong transaction — await sau UPDATE trước commit
-            // phá row-lock serialization (over-booking 20/20).
-            if (seatResult?.Success == true && seatResult.Versions is { } versions)
-            {
-                await inventory.NotifySeatHoldAsync(request.ShowId, seatResult.Versions, expiresAt, ct);
-            }
-
-            return CreateHoldResult.Ok(holdId, expiresAt);
         }
         catch
         {
+            // NEN_TANG-005: rollback chỉ có hiệu lực khi transaction còn hoạt động;
+            // nếu lỗi xảy ra SAU commit (vd notification), rollback là no-op.
             await uow.RollbackAsync(ct);
             throw;
         }
+
+        // 10. Notify realtime SAU commit, NGOÀI try/catch transaction (NEN_TANG-005).
+        // Không gọi notifier trong transaction — await sau UPDATE trước commit
+        // phá row-lock serialization (over-booking 20/20). Lỗi notify là best-effort:
+        // hold đã commit, không được biến request thành lỗi.
+        if (seatResult?.Success == true && seatResult.Versions is { } versions)
+        {
+            try
+            {
+                await inventory.NotifySeatHoldAsync(request.ShowId, versions, expiresAt, ct);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex,
+                    "Seat-hold notification failed after commit for hold {HoldId} (show {ShowId}); availability will resync.",
+                    holdId, request.ShowId);
+            }
+        }
+
+        return CreateHoldResult.Ok(holdId, expiresAt);
     }
 
     // ------------------------------------------------------------------
