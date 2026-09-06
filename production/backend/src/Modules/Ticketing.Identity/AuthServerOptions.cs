@@ -5,5 +5,6 @@ public sealed class AuthServerOptions
     public string Issuer { get; set; } = "http://localhost:5000/";
     public string? SigningCertificatePath { get; set; }
     public string? SigningCertificatePassword { get; set; }
+    public string? DataProtectionKeyPath { get; set; }
     public string? MachineClientSecret { get; set; }
 }
