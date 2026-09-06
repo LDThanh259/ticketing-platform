@@ -19,6 +19,7 @@ Các feature có nhãn **CHƯA TRIỂN KHAI** hoặc **TRIỂN KHAI DỞ DANG/TH
 - Bắt đầu tại [kiến trúc tổng thể](00-tong-quan/kien-truc-tong-the.md).
 - Tra cứu trạng thái theo ID tại [báo cáo rà soát tổng hợp](00-tong-quan/bao-cao-ra-soat-tong-hop.md).
 - Giao việc theo [184 work package](00-tong-quan/goi-viec.md).
+- Theo dõi thứ tự triển khai toàn project tại [kế hoạch triển khai](00-tong-quan/ke-hoach-trien-khai-toan-project.md); MEDIA-007/008 là mốc lập kế hoạch hiện tại.
 - Xem cột/fk/index của model snapshot tại [schema dữ liệu production](00-tong-quan/schema-du-lieu-production.md).
 - Khi cần biết vì sao kết luận thay đổi, đọc [đối chiếu báo cáo cũ](00-tong-quan/doi-chieu-bao-cao-cu.md).
 - Quy trình phát hành chung nằm ở [runbook vận hành](00-tong-quan/van-hanh-chung.md).
