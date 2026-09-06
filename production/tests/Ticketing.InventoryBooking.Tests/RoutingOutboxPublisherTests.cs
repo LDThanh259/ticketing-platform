@@ -26,6 +26,7 @@ public class RoutingOutboxPublisherTests
         PublishedAt: null,
         Attempts: 0,
         NextAttemptAt: DateTimeOffset.UtcNow,
+        LeaseUntil: null,
         LastError: null);
 
     private sealed class RecordingConsumer(string eventType, Action<OutboxMessage> onHandle) : IOutboxMessageConsumer
