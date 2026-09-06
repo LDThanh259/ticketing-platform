@@ -43,6 +43,10 @@ public class Program
                 .ReadFrom.Configuration(context.Configuration)
                 .ReadFrom.Services(services)
                 .Enrich.FromLogContext()
+                // Framework request/exception logs can contain signed transfer URLs.
+                .Filter.ByExcluding(e => e.Properties.Any(p =>
+                    (p.Key is "RequestPath" or "Path" or "RequestUri") &&
+                    p.Value.ToString().Contains("/api/media/internal-", StringComparison.OrdinalIgnoreCase)))
                 .Enrich.WithMachineName()
                 .Enrich.WithThreadId());
 

@@ -1,6 +1,5 @@
 using Minio;
 using Minio.DataModel.Args;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Ticketing.Media.Options;
 using Ticketing.Media.Application.Abstractions;
@@ -21,11 +20,11 @@ public sealed class MinioStorageProvider : IStorageProvider, IChunkedStorageProv
     private readonly MinioOptions _options;
     private readonly LocalStorageProvider _localFallback;
 
-    public MinioStorageProvider(IMinioClient client, IOptions<MediaModuleOptions> options)
+    public MinioStorageProvider(IMinioClient client, IOptions<MediaModuleOptions> options, LocalStorageUrlSigner signer)
     {
         _client = client;
         _options = options.Value.MinIO;
-        _localFallback = new LocalStorageProvider(options, NullLogger<LocalStorageProvider>.Instance);
+        _localFallback = new LocalStorageProvider(options, signer);
     }
 
     public bool SupportsPresignedUrl => true;

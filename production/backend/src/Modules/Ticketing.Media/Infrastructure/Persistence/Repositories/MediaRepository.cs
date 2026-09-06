@@ -34,6 +34,9 @@ public sealed class MediaRepository : IMediaRepository, IUploadSessionRepository
         await _db.SaveChangesAsync(ct);
     }
 
+    public Task<MediaAsset?> GetByStorageKeyAsync(string key, CancellationToken ct = default)
+        => _db.MediaAssets.FirstOrDefaultAsync(a => a.StorageKey == key, ct);
+
     public async Task<PagedResult<MediaAsset>> GetAllAsync(
         int page,
         int pageSize,
