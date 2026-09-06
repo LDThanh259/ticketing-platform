@@ -23,6 +23,18 @@ public sealed class AccountController(IAccountService accounts, IConfiguration c
     public Task<IActionResult> ResendConfirmation(ResendConfirmationRequest request, CancellationToken cancellationToken) =>
         ToResult(accounts.ResendConfirmationAsync(request, cancellationToken));
 
+    [HttpPost("forgot-password")]
+    public Task<IActionResult> ForgotPassword(ForgotPasswordRequest request, CancellationToken cancellationToken) =>
+        ToResult(accounts.ForgotPasswordAsync(request, cancellationToken));
+
+    [HttpPost("reset-password")]
+    public Task<IActionResult> ResetPassword(ResetPasswordRequest request, CancellationToken cancellationToken) =>
+        ToResult(accounts.ResetPasswordAsync(request, cancellationToken));
+
+    [HttpPost("change-password")]
+    public Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken cancellationToken) =>
+        ToResult(accounts.ChangePasswordAsync(request, cancellationToken));
+
     private async Task<IActionResult> ToResult(Task<AccountActionResult> task)
     {
         var result = await task;

@@ -13,16 +13,24 @@ public interface IAccountService
     Task<AccountActionResult> RegisterAsync(RegisterAccountRequest request, CancellationToken cancellationToken = default);
     Task<AccountActionResult> ResendConfirmationAsync(ResendConfirmationRequest request, CancellationToken cancellationToken = default);
     Task<AccountActionResult> ConfirmEmailAsync(ConfirmEmailRequest request, CancellationToken cancellationToken = default);
+    Task<AccountActionResult> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default);
+    Task<AccountActionResult> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default);
+    Task<AccountActionResult> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default);
 }
 
 public sealed record RegisterAccountRequest(string Email, string Password, string? DisplayName, string TermsVersion);
 public sealed record ResendConfirmationRequest(string Email);
 public sealed record ConfirmEmailRequest(Guid UserId, string Token);
+public sealed record ForgotPasswordRequest(string Email);
+public sealed record ResetPasswordRequest(Guid UserId, string Token, string NewPassword);
+public sealed record ChangePasswordRequest(Guid UserId, string CurrentPassword, string NewPassword);
 public sealed record AccountActionResult(int Status, int Code, string Message);
 
 public sealed class AccountService(
     UserManager<ApplicationUser> users,
-    AuthDbContext db) : IAccountService
+    AuthDbContext db,
+    ISessionStore sessions,
+    IAuditLogService audit) : IAccountService
 {
     private const string Accepted = "Account action accepted.";
     private const string Invalid = "Email confirmation token is invalid.";
@@ -117,6 +125,60 @@ public sealed class AccountService(
         return new AccountActionResult(StatusCodes.Status200OK, 0, "Email confirmed.");
     }
 
+    public async Task<AccountActionResult> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default)
+    {
+        if (!string.IsNullOrWhiteSpace(request.Email))
+        {
+            var normalizedEmail = users.NormalizeEmail(request.Email.Trim());
+            var user = await users.Users.SingleOrDefaultAsync(u => u.NormalizedEmail == normalizedEmail, cancellationToken);
+            if (user is not null && user.EmailConfirmed)
+            {
+                await EnqueuePasswordResetAsync(user, cancellationToken);
+            }
+        }
+
+        return AcceptedResult();
+    }
+
+    public async Task<AccountActionResult> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default)
+    {
+        var user = await users.FindByIdAsync(request.UserId.ToString());
+        if (user is null || string.IsNullOrWhiteSpace(request.Token))
+        {
+            return InvalidResetResult();
+        }
+
+        var result = await users.ResetPasswordAsync(user, request.Token, request.NewPassword);
+        if (!result.Succeeded)
+        {
+            return result.Errors.Any(e => e.Code.Contains("Password", StringComparison.OrdinalIgnoreCase))
+                ? Validation(result)
+                : InvalidResetResult();
+        }
+
+        await AfterPasswordChangeAsync(user.Id, "password.reset", cancellationToken);
+        return new AccountActionResult(StatusCodes.Status200OK, 0, "Password reset.");
+    }
+
+    public async Task<AccountActionResult> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default)
+    {
+        var user = await users.FindByIdAsync(request.UserId.ToString());
+        if (user is null)
+        {
+            return InvalidResetResult();
+        }
+
+        var result = await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
+        if (!result.Succeeded)
+        {
+            return Validation(result);
+        }
+
+        await users.UpdateSecurityStampAsync(user);
+        await AfterPasswordChangeAsync(user.Id, "password.change", cancellationToken);
+        return new AccountActionResult(StatusCodes.Status200OK, 0, "Password changed.");
+    }
+
     private Task CreatePublicUserAsync(Guid id, string email, string? displayName, CancellationToken cancellationToken) =>
         db.Database.ExecuteSqlInterpolatedAsync(
             $"""
@@ -155,6 +217,31 @@ public sealed class AccountService(
             cancellationToken);
     }
 
+    private async Task EnqueuePasswordResetAsync(ApplicationUser user, CancellationToken cancellationToken)
+    {
+        var token = await users.GeneratePasswordResetTokenAsync(user);
+        var payload = JsonSerializer.Serialize(new
+        {
+            userId = user.Id,
+            email = user.Email,
+            token,
+            purpose = "password_reset"
+        });
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO outbox_events (id, event_type, payload_json, status, retry_count, created_at)
+            VALUES ({Guid.NewGuid()}, 'identity.password_reset_requested', {payload}, 'pending', 0, now());
+            """,
+            cancellationToken);
+    }
+
+    private async Task AfterPasswordChangeAsync(Guid userId, string action, CancellationToken cancellationToken)
+    {
+        await sessions.RevokeAllForUserAsync(userId, cancellationToken);
+        await audit.WriteAsync(AuditLogEntry.ForUser(userId, action, userId), cancellationToken);
+    }
+
     private static string DisplayName(string email, string? displayName)
     {
         if (!string.IsNullOrWhiteSpace(displayName))
@@ -171,16 +258,27 @@ public sealed class AccountService(
 
     private static AccountActionResult InvalidResult() =>
         new(StatusCodes.Status400BadRequest, BusinessErrorCodes.AccountConfirmationInvalid, Invalid);
+
+    private static AccountActionResult InvalidResetResult() =>
+        new(StatusCodes.Status400BadRequest, BusinessErrorCodes.PasswordResetInvalid, "Password reset token is invalid.");
+
+    private static AccountActionResult Validation(IdentityResult result) =>
+        new(StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError, string.Join("; ", result.Errors.Select(e => e.Description)));
 }
 
 public sealed class InMemoryAccountService(
     InMemoryUserStore store,
     InMemoryRbacStore rbac,
-    IUserRoleService userRoles) : IAccountService
+    IUserRoleService userRoles,
+    ISessionStore sessions,
+    IAuditLogService audit) : IAccountService
 {
     private sealed record Confirmation(Guid UserId, DateTime ExpiresAt, bool Used);
+    private sealed record Reset(Guid UserId, DateTime ExpiresAt, bool Used);
 
     private readonly ConcurrentDictionary<string, Confirmation> _tokens = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Reset> _resetTokens = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<Guid, string> _passwords = new();
     private readonly object _registerLock = new();
     public ConcurrentBag<object> Outbox { get; } = [];
 
@@ -216,6 +314,7 @@ public sealed class InMemoryAccountService(
             await userRoles.AssignAsync(user.Id, customer.Id, null, null, cancellationToken);
         }
 
+        _passwords[user.Id] = request.Password;
         Enqueue(user.Id, email);
         return Accepted();
     }
@@ -250,10 +349,67 @@ public sealed class InMemoryAccountService(
         return Task.FromResult(new AccountActionResult(StatusCodes.Status200OK, 0, "Email confirmed."));
     }
 
+    public Task<AccountActionResult> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default)
+    {
+        if (!string.IsNullOrWhiteSpace(request.Email))
+        {
+            var email = Normalize(request.Email);
+            var user = store.Users.Values.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase));
+            if (user is not null && user.Status == "active")
+            {
+                EnqueuePasswordReset(user.Id, email);
+            }
+        }
+
+        return Task.FromResult(Accepted());
+    }
+
+    public async Task<AccountActionResult> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default)
+    {
+        if (!_resetTokens.TryGetValue(request.Token, out var token)
+            || token.UserId != request.UserId
+            || token.Used
+            || token.ExpiresAt <= DateTime.UtcNow)
+        {
+            return InvalidReset();
+        }
+
+        if (!StrongEnough(request.NewPassword))
+        {
+            return new AccountActionResult(StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError, "Password is too weak.");
+        }
+
+        _resetTokens[request.Token] = token with { Used = true };
+        _passwords[request.UserId] = request.NewPassword;
+        await AfterPasswordChangeAsync(request.UserId, "password.reset", cancellationToken);
+        return new AccountActionResult(StatusCodes.Status200OK, 0, "Password reset.");
+    }
+
+    public async Task<AccountActionResult> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default)
+    {
+        if (!_passwords.TryGetValue(request.UserId, out var current)
+            || current != request.CurrentPassword
+            || !StrongEnough(request.NewPassword))
+        {
+            return new AccountActionResult(StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError, "Password change failed.");
+        }
+
+        _passwords[request.UserId] = request.NewPassword;
+        await AfterPasswordChangeAsync(request.UserId, "password.change", cancellationToken);
+        return new AccountActionResult(StatusCodes.Status200OK, 0, "Password changed.");
+    }
+
     internal string IssueExpiredToken(Guid userId)
     {
         var token = Guid.NewGuid().ToString("n");
         _tokens[token] = new Confirmation(userId, DateTime.UtcNow.AddSeconds(-1), false);
+        return token;
+    }
+
+    internal string IssueExpiredResetToken(Guid userId)
+    {
+        var token = Guid.NewGuid().ToString("n");
+        _resetTokens[token] = new Reset(userId, DateTime.UtcNow.AddSeconds(-1), false);
         return token;
     }
 
@@ -263,6 +419,22 @@ public sealed class InMemoryAccountService(
         _tokens[token] = new Confirmation(userId, DateTime.UtcNow.AddHours(24), false);
         Outbox.Add(new { userId, email, token, purpose = "email_confirmation" });
     }
+
+    private void EnqueuePasswordReset(Guid userId, string email)
+    {
+        var token = Guid.NewGuid().ToString("n");
+        _resetTokens[token] = new Reset(userId, DateTime.UtcNow.AddHours(1), false);
+        Outbox.Add(new { userId, email, token, purpose = "password_reset" });
+    }
+
+    private async Task AfterPasswordChangeAsync(Guid userId, string action, CancellationToken cancellationToken)
+    {
+        await sessions.RevokeAllForUserAsync(userId, cancellationToken);
+        await audit.WriteAsync(AuditLogEntry.ForUser(userId, action, userId), cancellationToken);
+    }
+
+    private static bool StrongEnough(string password) =>
+        password.Length >= 8 && password.Any(char.IsDigit) && password.Any(c => !char.IsLetterOrDigit(c));
 
     private static string Normalize(string email) => email.Trim().ToLowerInvariant();
 
@@ -282,4 +454,7 @@ public sealed class InMemoryAccountService(
 
     private static AccountActionResult Invalid() =>
         new(StatusCodes.Status400BadRequest, BusinessErrorCodes.AccountConfirmationInvalid, "Email confirmation token is invalid.");
+
+    private static AccountActionResult InvalidReset() =>
+        new(StatusCodes.Status400BadRequest, BusinessErrorCodes.PasswordResetInvalid, "Password reset token is invalid.");
 }

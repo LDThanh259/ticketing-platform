@@ -204,7 +204,12 @@ public static class IdentityModuleExtensions
                 sp.GetRequiredService<InMemoryUserStore>(),
                 sp.GetRequiredService<IUserRoleService>(),
                 identityOptions));
-            services.AddSingleton<IAccountService, InMemoryAccountService>();
+            services.AddSingleton<IAccountService>(sp => new InMemoryAccountService(
+                sp.GetRequiredService<InMemoryUserStore>(),
+                sp.GetRequiredService<InMemoryRbacStore>(),
+                sp.GetRequiredService<IUserRoleService>(),
+                sp.GetRequiredService<ISessionStore>(),
+                sp.GetRequiredService<IAuditLogService>()));
             services.AddSingleton<ILegacySessionInvalidationJob>(sp => new InMemoryLegacySessionInvalidationJob(
                 sp.GetRequiredService<InMemorySessionStore>(),
                 sp.GetRequiredService<ICutoverStateStore>(),
@@ -244,6 +249,14 @@ public static class IdentityModuleExtensions
             services.AddIdentityCore<ApplicationUser>(options =>
                 {
                     options.SignIn.RequireConfirmedEmail = true;
+                    options.Password.RequiredLength = 8;
+                    options.Password.RequireDigit = true;
+                    options.Password.RequireNonAlphanumeric = true;
+                    options.Password.RequireUppercase = false;
+                    options.Password.RequireLowercase = false;
+                    options.Lockout.AllowedForNewUsers = true;
+                    options.Lockout.MaxFailedAccessAttempts = 5;
+                    options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
                     options.Tokens.EmailConfirmationTokenProvider = TokenOptions.DefaultEmailProvider;
                 })
                 .AddRoles<ApplicationRole>()
