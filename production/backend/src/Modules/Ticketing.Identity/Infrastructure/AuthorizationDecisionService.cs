@@ -37,7 +37,7 @@ public sealed class AuthorizationDecisionService : IAuthorizationDecisionService
     private readonly IOrgAuthorizationService _orgAuthorization;
     private readonly IReadOnlySet<string> _globalOverrides;
 
-    public AuthorizationDecisionService(IPermissionCache cache, IOrgAuthorizationService orgAuthorization, IdentityOptions options)
+    public AuthorizationDecisionService(IPermissionCache cache, IOrgAuthorizationService orgAuthorization, TicketingIdentityOptions options)
     {
         _cache = cache;
         _orgAuthorization = orgAuthorization;

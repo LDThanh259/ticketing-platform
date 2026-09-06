@@ -139,7 +139,7 @@ public class BootstrapAdminTests
         var seeder = new InMemoryIdentitySeeder(rbac, roles, permissions);
         seeder.SeedAsync().GetAwaiter().GetResult();
         var userRoles = new InMemoryUserRoleService(rbac);
-        var options = new IdentityOptions { BootstrapAdminEmail = withEmail ? "admin@example.com" : null };
+        var options = new TicketingIdentityOptions { BootstrapAdminEmail = withEmail ? "admin@example.com" : null };
         var bootstrap = new InMemoryBootstrapAdminService(rbac, users, userRoles, options);
         return (rbac, users, userRoles, bootstrap);
     }
@@ -213,7 +213,7 @@ public class CutoverTests
 
         var state = new InMemoryCutoverStateStore();
         var job = new InMemoryLegacySessionInvalidationJob(
-            sessions, state, new IdentityOptions { InvalidateLegacySessionsOnStartup = true });
+            sessions, state, new TicketingIdentityOptions { InvalidateLegacySessionsOnStartup = true });
 
         await job.RunAsync();
 
@@ -233,7 +233,7 @@ public class CutoverTests
         var sessions = new InMemorySessionStore();
         await sessions.SaveAsync(new SessionData { SessionId = "guest-1", GuestId = Guid.NewGuid(), AuthStrength = "guest", ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) });
         var state = new InMemoryCutoverStateStore();
-        var job = new InMemoryLegacySessionInvalidationJob(sessions, state, new IdentityOptions());
+        var job = new InMemoryLegacySessionInvalidationJob(sessions, state, new TicketingIdentityOptions());
 
         await job.RunAsync();
 

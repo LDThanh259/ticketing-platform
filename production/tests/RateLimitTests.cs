@@ -27,7 +27,7 @@ public class RateLimitTests : IClassFixture<WebApplicationFactory<Program>>
         WebApplicationFactory<Program> baseFactory,
         params (string Key, string Value)[] overrides)
     {
-        // IdentityOptions được bind sớm trong Program.Main, nên phải override qua
+        // TicketingIdentityOptions được bind sớm trong Program.Main, nên phải override qua
         // env var (giống pattern ManualJsonFormatting) chứ không phải AddInMemoryCollection.
         var envKeys = overrides.Select(o => o.Key.Replace(":", "__")).ToArray();
         try
@@ -190,7 +190,7 @@ public class RateLimitTests : IClassFixture<WebApplicationFactory<Program>>
 
         var middleware = new IdentityRateLimitMiddleware(
             ctx => behavior(ctx),
-            new IdentityOptions(),
+            new TicketingIdentityOptions(),
             NullLogger<IdentityRateLimitMiddleware>.Instance);
 
         // 4 failures liên tiếp → chưa đủ ngưỡng 5.
@@ -232,7 +232,7 @@ public class RateLimitTests : IClassFixture<WebApplicationFactory<Program>>
     [Fact]
     public async Task Callback_BlockExpires_AllowsRequestsAgain()
     {
-        var options = new IdentityOptions
+        var options = new TicketingIdentityOptions
         {
             RateLimit = new RateLimitOptions
             {
@@ -272,7 +272,7 @@ public class RateLimitTests : IClassFixture<WebApplicationFactory<Program>>
     [Fact]
     public async Task Callback_BlockKey_UsesIpAndStateComposition()
     {
-        var options = new IdentityOptions
+        var options = new TicketingIdentityOptions
         {
             RateLimit = new RateLimitOptions
             {

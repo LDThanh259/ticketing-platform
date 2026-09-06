@@ -62,7 +62,7 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
         IRoleService roles,
         IUserRoleService userRoles,
         IUserPermissionService userPermissions,
-        IdentityOptions options)
+        TicketingIdentityOptions options)
         : this(roles, userRoles, userPermissions, options, null, null)
     {
     }
@@ -71,7 +71,7 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
         IRoleService roles,
         IUserRoleService userRoles,
         IUserPermissionService userPermissions,
-        IdentityOptions options,
+        TicketingIdentityOptions options,
         ICacheStore? cacheStore,
         IKeyedLockProvider? lockProvider)
     {
