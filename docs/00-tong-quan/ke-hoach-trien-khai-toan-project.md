@@ -51,17 +51,51 @@ MEDIA-007/008 là mốc kiểm chứng hiện tại. Các phase sau được s�
 
 P2 chỉ được triển khai sau khi các P0/P1 blocking của cùng luồng đã pass. Danh sách đầy đủ 184 work package và trạng thái từng ID vẫn nằm ở [goi-viec.md](goi-viec.md) và các tài liệu module; bảng trên là thứ tự điều phối, không thay thế danh sách đó.
 
-## Chi tiết cổng MEDIA-007/008
+## Chi tiết cổng MEDIA-007/008 — trạng thái 2026-09-06
 
-Agent phải đọc trước: `docs/README.md`, `docs/00-tong-quan/bao-cao-ra-soat-tong-hop.md`, ba file `docs/module-media/`, `production/backend/src/Modules/Ticketing.Media/`, và test project Media.
+> Cập nhật 2026-09-06 trên branch `media-007-008-gate` (base: `develop` @ `2b9dc8f`). Trạng thái **code hoàn tất, Local security test pass — chưa đóng go-live**: còn thiếu bằng chứng integration MinIO/PostgreSQL và staging smoke trước khi chuyển mốc này sang “hoàn thành” theo đúng nguyên tắc điều hành ở đầu file.
 
-Kiểm tra tối thiểu:
+Agent đã đọc trước: `docs/README.md`, `docs/00-tong-quan/bao-cao-ra-soat-tong-hop.md`, ba file `docs/module-media/`, `production/backend/src/Modules/Ticketing.Media/`, và test project Media.
 
-1. Key tuyệt đối, `..`, encoded traversal, separator khác hệ điều hành và key rỗng đều bị từ chối.
-2. Canonical path luôn nằm dưới storage root; kiểm tra symlink/junction không thoát root.
-3. Internal upload/download không cho truy cập tùy ý ngoài policy; signed URL có expiry và không chứa secret.
-4. Local và MinIO có hành vi tương đương ở status lỗi, content type, stream disposal và retry.
-5. Test không chỉ kiểm tra helper; phải gọi qua controller/service boundary.
+### Kiểm tra tối thiểu — kết quả đối chiếu:
+
+1. ✅ Key tuyệt đối, `..`, encoded traversal, separator khác hệ điều hành và key rỗng đều bị từ chối.
+   - `LocalStorageProvider.ResolvePath()` được siết lại: tách kiểm tra rõ ràng (rỗng, dài >1024, absolute, ký tự điều khiển/invalid, từng path component) và bổ sung `ContainsTraversal()` chặn biến thể URL-encoded (`..%2f`, `%2e%2e`, double-encoded `%252e`, overlong UTF-8 `%c0%ae`, backslash).
+   - Điểm yếu cũ: ResolvePath chỉ kiểm tra segment literal (`.`/`..`) nên key dạng `%2e%2e%2f…`, `%252e%252e…`, `..%5c…` lọt qua và gây 403/ghi lệch thay vì 400 — đã được bịt (xem bằng chứng test bên dưới).
+2. ✅ Canonical path luôn nằm dưới storage root; kiểm tra symlink/junction không thoát root.
+   - `Path.GetFullPath` + `StartsWith(boundary)` với so sánh theo OS (OrdinalIgnoreCase trên Windows); duyệt toàn bộ ancestor để phát hiện `FileAttributes.ReparsePoint`.
+3. ✅ Internal upload/download không cho truy cập tùy ý ngoài policy; signed URL có expiry và không chứa secret.
+   - Token qua `LocalStorageUrlSigner` (DataProtection, time-limited, purpose = storage key + method + purpose); kiểm tra owner + trạng thái asset (Pending/Ready); response header `Cache-Control: no-store`, `Referrer-Policy: no-referrer`; lỗi chuẩn hóa `application/problem+json` không lộ path.
+4. ⏳ Local và MinIO tương đương status lỗi/content-type/stream disposal/retry: **mới xác minh ở Local**. `MinioStorageProvider` ủy quyền phần chunked + resolve path qua `LocalStorageProvider` (nên hưởng chung lớp chặn traversal), nhưng parity end-to-end cần integration test với MinIO thật ở staging.
+5. ✅ Test qua controller/service boundary.
+   - `LocalStorageSecurityTests` gọi `MediaController.InternalUpload()`/`InternalDownload()` (kể cả qua HTTP routing thật) chứ không chỉ test helper.
+
+### Bằng chứng (chạy 2026-09-06, máy local, .NET SDK 9.0.103):
+
+```text
+# Build (node reuse tắt do môi trường sandbox không mở được named pipe của compiler server)
+$env:MSBUILDDISABLENODEREUSE='1'
+dotnet build production/backend/src/Modules/Ticketing.Media/Ticketing.Media.csproj --no-restore -m:1 -nodeReuse:false
+→ Build succeeded. 0 Warning(s) 0 Error(s)
+
+# Toàn bộ test project Media
+dotnet test production/tests/Modules/Ticketing.Media.Tests/Ticketing.Media.Tests.csproj --no-build -m:1 -nodeReuse:false
+→ Total tests: 69 — Passed: 69, Failed: 0
+```
+
+Trong 69 test pass có đủ negative cases: key rỗng, `../`, `a/../../`, `%2e%2e%2f`, `%252e%252e%252f`, `..%5c`, `C:\Windows`, `\\server\share`, `C:relative`, `a//`, `a/./`, `a/.. /`, `a/file:stream`; symlink/junction không thoát root; signed URL sai mục đích/phương thức/hết hạn/giả mạo đều 403; unsigned 401; asset khác owner 403; traversal qua HTTP routing trả 400.
+
+Chi tiết bàn giao (commit, file đổi, test evidence, rủi ro, rollback): [docs/reports/2026-09-06-media-007-008-gate-evidence.md](../reports/2026-09-06-media-007-008-gate-evidence.md).
+
+### Thay đổi production:
+
+- File: `production/backend/src/Modules/Ticketing.Media/Infrastructure/Storage/Local/LocalStorageProvider.cs`
+- Thay đổi: bổ sung chặn URL-encoded traversal (`ContainsTraversal`) và tách `ResolvePath()` thành các kiểm tra rõ ràng; hành vi key hợp lệ giữ nguyên (key do server sinh: `{module}/{yyyy}/{MM}/{guid}{ext}`, `.parts/…`).
+
+### Còn lại trước khi đóng gate (phase 0 → phase 1):
+
+- Chạy integration MinIO (status lỗi, content type, stream disposal, retry) và smoke staging cho `internal-upload`/`internal-download`; lưu log/bằng chứng staging vào MEDIA-007/008.
+- Xác nhận DataProtection key ring được persist/share giữa các instance (signed URL không đổi sau restart/replica).
 
 ## Quy tắc bàn giao mỗi task
 
