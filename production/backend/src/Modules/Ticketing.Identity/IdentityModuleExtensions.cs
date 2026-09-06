@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
@@ -95,6 +96,8 @@ public static class IdentityModuleExtensions
                 }
 
                 var aspNetCore = options.UseAspNetCore();
+                aspNetCore.EnableAuthorizationEndpointPassthrough()
+                    .EnableLogoutEndpointPassthrough();
                 if (isDevelopment)
                 {
                     aspNetCore.DisableTransportSecurityRequirement();
@@ -149,6 +152,16 @@ public static class IdentityModuleExtensions
                         return Task.CompletedTask;
                     }
                 };
+            })
+            .AddCookie("ticketing_auth", options =>
+            {
+                options.Cookie.Name = "ticketing_auth";
+                options.Cookie.HttpOnly = true;
+                options.Cookie.SameSite = SameSiteMode.Lax;
+                options.Cookie.SecurePolicy = isDevelopment ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+                options.LoginPath = "/auth/login";
+                options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
+                options.SlidingExpiration = true;
             });
 
         // Authorization policies

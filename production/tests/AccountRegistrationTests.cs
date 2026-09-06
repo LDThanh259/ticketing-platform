@@ -182,6 +182,24 @@ public sealed class AccountRegistrationTests
         Assert.Contains(ctx.Audit.Entries, e => e.Action == "password.change" && e.MetadataJson is null);
     }
 
+    [Fact]
+    public async Task Login_RequiresConfirmedActiveAccountAndCorrectPassword()
+    {
+        var ctx = await TestContext.CreateAsync();
+        await ctx.Accounts.RegisterAsync(new RegisterAccountRequest("login@example.com", "P@ssw0rd!", null, "terms"));
+        var user = Assert.Single(ctx.Users.Users.Values);
+
+        var pending = await ctx.Accounts.LoginAsync(new LoginAccountRequest("login@example.com", "P@ssw0rd!", "/connect/authorize"));
+        await ctx.Accounts.ConfirmEmailAsync(new ConfirmEmailRequest(user.Id, ReadToken(ctx.Accounts.Outbox, "email_confirmation")));
+        var wrong = await ctx.Accounts.LoginAsync(new LoginAccountRequest("login@example.com", "bad", "/connect/authorize"));
+        var ok = await ctx.Accounts.LoginAsync(new LoginAccountRequest("LOGIN@example.com", "P@ssw0rd!", "/connect/authorize"));
+
+        Assert.Equal(BusinessErrorCodes.LoginFailed, pending.Code);
+        Assert.Equal(BusinessErrorCodes.LoginFailed, wrong.Code);
+        Assert.Equal(StatusCodes.Status200OK, ok.Status);
+        Assert.Equal(user.Id, ok.UserId);
+    }
+
     private static string ReadToken(IEnumerable<object> outbox, string purpose) =>
         ReadProperty(outbox.Single(e => ReadPurpose(e) == purpose), "token");
 

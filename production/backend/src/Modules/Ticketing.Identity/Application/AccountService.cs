@@ -16,6 +16,7 @@ public interface IAccountService
     Task<AccountActionResult> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default);
     Task<AccountActionResult> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default);
     Task<AccountActionResult> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default);
+    Task<AccountLoginResult> LoginAsync(LoginAccountRequest request, CancellationToken cancellationToken = default);
 }
 
 public sealed record RegisterAccountRequest(string Email, string Password, string? DisplayName, string TermsVersion);
@@ -24,7 +25,9 @@ public sealed record ConfirmEmailRequest(Guid UserId, string Token);
 public sealed record ForgotPasswordRequest(string Email);
 public sealed record ResetPasswordRequest(Guid UserId, string Token, string NewPassword);
 public sealed record ChangePasswordRequest(Guid UserId, string CurrentPassword, string NewPassword);
+public sealed record LoginAccountRequest(string Email, string Password, string ContinueUrl = "/");
 public sealed record AccountActionResult(int Status, int Code, string Message);
+public sealed record AccountLoginResult(int Status, int Code, string Message, Guid? UserId = null, string? Email = null, string ContinueUrl = "/");
 
 public sealed class AccountService(
     UserManager<ApplicationUser> users,
@@ -179,6 +182,25 @@ public sealed class AccountService(
         return new AccountActionResult(StatusCodes.Status200OK, 0, "Password changed.");
     }
 
+    public async Task<AccountLoginResult> LoginAsync(LoginAccountRequest request, CancellationToken cancellationToken = default)
+    {
+        var normalizedEmail = users.NormalizeEmail(request.Email.Trim());
+        var user = await users.Users.SingleOrDefaultAsync(u => u.NormalizedEmail == normalizedEmail, cancellationToken);
+        if (user is null || !user.EmailConfirmed || await users.IsLockedOutAsync(user))
+        {
+            return LoginFailed();
+        }
+
+        if (!await users.CheckPasswordAsync(user, request.Password))
+        {
+            await users.AccessFailedAsync(user);
+            return LoginFailed();
+        }
+
+        await users.ResetAccessFailedCountAsync(user);
+        return new AccountLoginResult(StatusCodes.Status200OK, 0, "Login accepted.", user.Id, user.Email, request.ContinueUrl);
+    }
+
     private Task CreatePublicUserAsync(Guid id, string email, string? displayName, CancellationToken cancellationToken) =>
         db.Database.ExecuteSqlInterpolatedAsync(
             $"""
@@ -264,6 +286,9 @@ public sealed class AccountService(
 
     private static AccountActionResult Validation(IdentityResult result) =>
         new(StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError, string.Join("; ", result.Errors.Select(e => e.Description)));
+
+    private static AccountLoginResult LoginFailed() =>
+        new(StatusCodes.Status401Unauthorized, BusinessErrorCodes.LoginFailed, "Login failed.");
 }
 
 public sealed class InMemoryAccountService(
@@ -397,6 +422,18 @@ public sealed class InMemoryAccountService(
         _passwords[request.UserId] = request.NewPassword;
         await AfterPasswordChangeAsync(request.UserId, "password.change", cancellationToken);
         return new AccountActionResult(StatusCodes.Status200OK, 0, "Password changed.");
+    }
+
+    public Task<AccountLoginResult> LoginAsync(LoginAccountRequest request, CancellationToken cancellationToken = default)
+    {
+        var email = Normalize(request.Email);
+        var user = store.Users.Values.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase));
+        if (user is null || user.Status != "active" || !_passwords.TryGetValue(user.Id, out var password) || password != request.Password)
+        {
+            return Task.FromResult(new AccountLoginResult(StatusCodes.Status401Unauthorized, BusinessErrorCodes.LoginFailed, "Login failed."));
+        }
+
+        return Task.FromResult(new AccountLoginResult(StatusCodes.Status200OK, 0, "Login accepted.", user.Id, user.Email, request.ContinueUrl));
     }
 
     internal string IssueExpiredToken(Guid userId)
