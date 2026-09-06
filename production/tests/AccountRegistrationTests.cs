@@ -200,6 +200,73 @@ public sealed class AccountRegistrationTests
         Assert.Equal(user.Id, ok.UserId);
     }
 
+    [Fact]
+    public async Task MfaSetupConfirmAndLoginChallenge_IsSingleUse()
+    {
+        var ctx = await TestContext.CreateAsync();
+        await ctx.Accounts.RegisterAsync(new RegisterAccountRequest("mfa@example.com", "P@ssw0rd!", null, "terms"));
+        var user = Assert.Single(ctx.Users.Users.Values);
+        await ctx.Accounts.ConfirmEmailAsync(new ConfirmEmailRequest(user.Id, ReadToken(ctx.Accounts.Outbox, "email_confirmation")));
+
+        var setup = await ctx.Accounts.SetupMfaAsync(user.Id);
+        var wrongConfirm = await ctx.Accounts.ConfirmMfaAsync(user.Id, "000000");
+        var confirm = await ctx.Accounts.ConfirmMfaAsync(user.Id, ctx.Accounts.CurrentMfaCode(user.Id));
+
+        Assert.Equal(StatusCodes.Status200OK, setup.Status);
+        Assert.StartsWith("otpauth://totp/", setup.AuthenticatorUri);
+        Assert.Equal(BusinessErrorCodes.ValidationError, wrongConfirm.Code);
+        Assert.Equal(StatusCodes.Status200OK, confirm.Status);
+        Assert.Equal(10, confirm.RecoveryCodes!.Count);
+
+        var pending = await ctx.Accounts.LoginAsync(new LoginAccountRequest("mfa@example.com", "P@ssw0rd!", "/connect/authorize"));
+        Assert.True(pending.RequiresMfa);
+        Assert.Null(pending.UserId);
+
+        var bad = await ctx.Accounts.VerifyLoginMfaAsync(new VerifyLoginMfaRequest(pending.MfaChallengeId!, "111111"));
+        var replay = await ctx.Accounts.VerifyLoginMfaAsync(new VerifyLoginMfaRequest(pending.MfaChallengeId!, ctx.Accounts.CurrentMfaCode(user.Id)));
+
+        Assert.Equal(BusinessErrorCodes.LoginFailed, bad.Code);
+        Assert.Equal(BusinessErrorCodes.LoginFailed, replay.Code);
+
+        pending = await ctx.Accounts.LoginAsync(new LoginAccountRequest("mfa@example.com", "P@ssw0rd!", "/connect/authorize"));
+        var ok = await ctx.Accounts.VerifyLoginMfaAsync(new VerifyLoginMfaRequest(pending.MfaChallengeId!, ctx.Accounts.CurrentMfaCode(user.Id)));
+
+        Assert.Equal(StatusCodes.Status200OK, ok.Status);
+        Assert.Equal(user.Id, ok.UserId);
+    }
+
+    [Fact]
+    public async Task RecoveryCodes_AreOneTime_AndManagementRequiresStrongAuth()
+    {
+        var ctx = await TestContext.CreateAsync();
+        await ctx.Accounts.RegisterAsync(new RegisterAccountRequest("recovery@example.com", "P@ssw0rd!", null, "terms"));
+        var user = Assert.Single(ctx.Users.Users.Values);
+        await ctx.Accounts.ConfirmEmailAsync(new ConfirmEmailRequest(user.Id, ReadToken(ctx.Accounts.Outbox, "email_confirmation")));
+        await ctx.Accounts.SetupMfaAsync(user.Id);
+        var confirm = await ctx.Accounts.ConfirmMfaAsync(user.Id, ctx.Accounts.CurrentMfaCode(user.Id));
+        var recoveryCode = confirm.RecoveryCodes!.First();
+
+        var deniedDisable = await ctx.Accounts.DisableMfaAsync(user.Id, recentStrongAuth: false);
+        var deniedRegenerate = await ctx.Accounts.RegenerateRecoveryCodesAsync(user.Id, recentStrongAuth: false);
+
+        Assert.Equal(StatusCodes.Status403Forbidden, deniedDisable.Status);
+        Assert.Equal(StatusCodes.Status403Forbidden, deniedRegenerate.Status);
+
+        var pending = await ctx.Accounts.LoginAsync(new LoginAccountRequest("recovery@example.com", "P@ssw0rd!", "/"));
+        var ok = await ctx.Accounts.VerifyLoginMfaAsync(new VerifyLoginMfaRequest(pending.MfaChallengeId!, recoveryCode));
+        pending = await ctx.Accounts.LoginAsync(new LoginAccountRequest("recovery@example.com", "P@ssw0rd!", "/"));
+        var reused = await ctx.Accounts.VerifyLoginMfaAsync(new VerifyLoginMfaRequest(pending.MfaChallengeId!, recoveryCode));
+
+        Assert.Equal(StatusCodes.Status200OK, ok.Status);
+        Assert.Equal(BusinessErrorCodes.LoginFailed, reused.Code);
+
+        var regenerated = await ctx.Accounts.RegenerateRecoveryCodesAsync(user.Id, recentStrongAuth: true);
+        var disabled = await ctx.Accounts.DisableMfaAsync(user.Id, recentStrongAuth: true);
+
+        Assert.Equal(10, regenerated.RecoveryCodes!.Count);
+        Assert.Equal(StatusCodes.Status200OK, disabled.Status);
+    }
+
     private static string ReadToken(IEnumerable<object> outbox, string purpose) =>
         ReadProperty(outbox.Single(e => ReadPurpose(e) == purpose), "token");
 

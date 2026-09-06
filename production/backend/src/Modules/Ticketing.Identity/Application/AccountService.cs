@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Core.Resources;
@@ -17,6 +19,11 @@ public interface IAccountService
     Task<AccountActionResult> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default);
     Task<AccountActionResult> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default);
     Task<AccountLoginResult> LoginAsync(LoginAccountRequest request, CancellationToken cancellationToken = default);
+    Task<MfaSetupResult> SetupMfaAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<MfaRecoveryCodesResult> ConfirmMfaAsync(Guid userId, string code, CancellationToken cancellationToken = default);
+    Task<AccountLoginResult> VerifyLoginMfaAsync(VerifyLoginMfaRequest request, CancellationToken cancellationToken = default);
+    Task<AccountActionResult> DisableMfaAsync(Guid userId, bool recentStrongAuth, CancellationToken cancellationToken = default);
+    Task<MfaRecoveryCodesResult> RegenerateRecoveryCodesAsync(Guid userId, bool recentStrongAuth, CancellationToken cancellationToken = default);
 }
 
 public sealed record RegisterAccountRequest(string Email, string Password, string? DisplayName, string TermsVersion);
@@ -26,13 +33,40 @@ public sealed record ForgotPasswordRequest(string Email);
 public sealed record ResetPasswordRequest(Guid UserId, string Token, string NewPassword);
 public sealed record ChangePasswordRequest(Guid UserId, string CurrentPassword, string NewPassword);
 public sealed record LoginAccountRequest(string Email, string Password, string ContinueUrl = "/");
+public sealed record VerifyLoginMfaRequest(string ChallengeId, string Code);
 public sealed record AccountActionResult(int Status, int Code, string Message);
-public sealed record AccountLoginResult(int Status, int Code, string Message, Guid? UserId = null, string? Email = null, string ContinueUrl = "/");
+public sealed record AccountLoginResult(int Status, int Code, string Message, Guid? UserId = null, string? Email = null, string ContinueUrl = "/", bool RequiresMfa = false, string? MfaChallengeId = null);
+public sealed record MfaSetupResult(int Status, int Code, string Message, string? SharedKey = null, string? AuthenticatorUri = null);
+public sealed record MfaRecoveryCodesResult(int Status, int Code, string Message, IReadOnlyList<string>? RecoveryCodes = null);
+
+public sealed class MfaChallengeStore
+{
+    private sealed record Challenge(Guid UserId, string Email, string ContinueUrl, DateTimeOffset ExpiresAt);
+    private readonly ConcurrentDictionary<string, Challenge> _challenges = new(StringComparer.Ordinal);
+
+    public string Create(Guid userId, string email, string continueUrl)
+    {
+        var id = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        _challenges[id] = new Challenge(userId, email, continueUrl, DateTimeOffset.UtcNow.AddMinutes(5));
+        return id;
+    }
+
+    public (Guid UserId, string Email, string ContinueUrl)? Redeem(string id)
+    {
+        if (!_challenges.TryRemove(id, out var challenge) || challenge.ExpiresAt <= DateTimeOffset.UtcNow)
+        {
+            return null;
+        }
+
+        return (challenge.UserId, challenge.Email, challenge.ContinueUrl);
+    }
+}
 
 public sealed class AccountService(
     UserManager<ApplicationUser> users,
     AuthDbContext db,
     ISessionStore sessions,
+    MfaChallengeStore mfaChallenges,
     IAuditLogService audit) : IAccountService
 {
     private const string Accepted = "Account action accepted.";
@@ -198,7 +232,98 @@ public sealed class AccountService(
         }
 
         await users.ResetAccessFailedCountAsync(user);
+        if (await users.GetTwoFactorEnabledAsync(user))
+        {
+            var challengeId = mfaChallenges.Create(user.Id, user.Email ?? request.Email, request.ContinueUrl);
+            return new AccountLoginResult(StatusCodes.Status202Accepted, 0, "MFA required.", ContinueUrl: request.ContinueUrl, RequiresMfa: true, MfaChallengeId: challengeId);
+        }
+
         return new AccountLoginResult(StatusCodes.Status200OK, 0, "Login accepted.", user.Id, user.Email, request.ContinueUrl);
+    }
+
+    public async Task<MfaSetupResult> SetupMfaAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var user = await users.FindByIdAsync(userId.ToString());
+        if (user is null)
+        {
+            return MfaValidation();
+        }
+
+        await users.ResetAuthenticatorKeyAsync(user);
+        var key = await users.GetAuthenticatorKeyAsync(user);
+        var email = Uri.EscapeDataString(user.Email ?? user.UserName ?? user.Id.ToString());
+        var issuer = Uri.EscapeDataString("Ticketing");
+        var uri = $"otpauth://totp/{issuer}:{email}?secret={key}&issuer={issuer}&digits=6";
+        return new MfaSetupResult(StatusCodes.Status200OK, 0, "MFA setup created.", key, uri);
+    }
+
+    public async Task<MfaRecoveryCodesResult> ConfirmMfaAsync(Guid userId, string code, CancellationToken cancellationToken = default)
+    {
+        var user = await users.FindByIdAsync(userId.ToString());
+        if (user is null || !await users.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, code))
+        {
+            return MfaRecoveryValidation();
+        }
+
+        await users.SetTwoFactorEnabledAsync(user, true);
+        var codes = (await users.GenerateNewTwoFactorRecoveryCodesAsync(user, 10) ?? []).ToArray();
+        await audit.WriteAsync(AuditLogEntry.ForUser(user.Id, "mfa.enable", user.Id), cancellationToken);
+        return new MfaRecoveryCodesResult(StatusCodes.Status200OK, 0, "MFA enabled.", codes);
+    }
+
+    public async Task<AccountLoginResult> VerifyLoginMfaAsync(VerifyLoginMfaRequest request, CancellationToken cancellationToken = default)
+    {
+        var challenge = mfaChallenges.Redeem(request.ChallengeId);
+        if (challenge is null)
+        {
+            return LoginFailed();
+        }
+
+        var user = await users.FindByIdAsync(challenge.Value.UserId.ToString());
+        if (user is null)
+        {
+            return LoginFailed();
+        }
+
+        var ok = await users.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, request.Code);
+        if (!ok)
+        {
+            ok = (await users.RedeemTwoFactorRecoveryCodeAsync(user, request.Code)).Succeeded;
+        }
+        if (!ok)
+        {
+            return LoginFailed();
+        }
+
+        await audit.WriteAsync(AuditLogEntry.ForUser(user.Id, "mfa.login", user.Id), cancellationToken);
+        return new AccountLoginResult(StatusCodes.Status200OK, 0, "Login accepted.", user.Id, challenge.Value.Email, challenge.Value.ContinueUrl);
+    }
+
+    public async Task<AccountActionResult> DisableMfaAsync(Guid userId, bool recentStrongAuth, CancellationToken cancellationToken = default)
+    {
+        var user = await users.FindByIdAsync(userId.ToString());
+        if (user is null || !recentStrongAuth)
+        {
+            return new AccountActionResult(StatusCodes.Status403Forbidden, BusinessErrorCodes.Forbidden, "MFA verification required.");
+        }
+
+        await users.SetTwoFactorEnabledAsync(user, false);
+        await users.ResetAuthenticatorKeyAsync(user);
+        await audit.WriteAsync(AuditLogEntry.ForUser(user.Id, "mfa.disable", user.Id), cancellationToken);
+        return new AccountActionResult(StatusCodes.Status200OK, 0, "MFA disabled.");
+    }
+
+    public async Task<MfaRecoveryCodesResult> RegenerateRecoveryCodesAsync(Guid userId, bool recentStrongAuth, CancellationToken cancellationToken = default)
+    {
+        var user = await users.FindByIdAsync(userId.ToString());
+        if (user is null || !recentStrongAuth || !await users.GetTwoFactorEnabledAsync(user))
+        {
+            return new MfaRecoveryCodesResult(StatusCodes.Status403Forbidden, BusinessErrorCodes.Forbidden, "MFA verification required.");
+        }
+
+        var codes = (await users.GenerateNewTwoFactorRecoveryCodesAsync(user, 10) ?? []).ToArray();
+        await audit.WriteAsync(AuditLogEntry.ForUser(user.Id, "mfa.recovery_codes.regenerate", user.Id), cancellationToken);
+        return new MfaRecoveryCodesResult(StatusCodes.Status200OK, 0, "Recovery codes regenerated.", codes);
     }
 
     private Task CreatePublicUserAsync(Guid id, string email, string? displayName, CancellationToken cancellationToken) =>
@@ -289,6 +414,12 @@ public sealed class AccountService(
 
     private static AccountLoginResult LoginFailed() =>
         new(StatusCodes.Status401Unauthorized, BusinessErrorCodes.LoginFailed, "Login failed.");
+
+    private static MfaSetupResult MfaValidation() =>
+        new(StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError, "MFA verification failed.");
+
+    private static MfaRecoveryCodesResult MfaRecoveryValidation() =>
+        new(StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError, "MFA verification failed.");
 }
 
 public sealed class InMemoryAccountService(
@@ -303,7 +434,10 @@ public sealed class InMemoryAccountService(
 
     private readonly ConcurrentDictionary<string, Confirmation> _tokens = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Reset> _resetTokens = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<Guid, string> _mfaSecrets = new();
+    private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<string, byte>> _recoveryCodes = new();
     private readonly ConcurrentDictionary<Guid, string> _passwords = new();
+    private readonly MfaChallengeStore _mfaChallenges = new();
     private readonly object _registerLock = new();
     public ConcurrentBag<object> Outbox { get; } = [];
 
@@ -433,7 +567,83 @@ public sealed class InMemoryAccountService(
             return Task.FromResult(new AccountLoginResult(StatusCodes.Status401Unauthorized, BusinessErrorCodes.LoginFailed, "Login failed."));
         }
 
+        if (_mfaSecrets.ContainsKey(user.Id))
+        {
+            var challengeId = _mfaChallenges.Create(user.Id, user.Email ?? email, request.ContinueUrl);
+            return Task.FromResult(new AccountLoginResult(StatusCodes.Status202Accepted, 0, "MFA required.", ContinueUrl: request.ContinueUrl, RequiresMfa: true, MfaChallengeId: challengeId));
+        }
+
         return Task.FromResult(new AccountLoginResult(StatusCodes.Status200OK, 0, "Login accepted.", user.Id, user.Email, request.ContinueUrl));
+    }
+
+    public Task<MfaSetupResult> SetupMfaAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        if (!store.Users.ContainsKey(userId))
+        {
+            return Task.FromResult(new MfaSetupResult(StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError, "MFA verification failed."));
+        }
+
+        var secret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(20)).TrimEnd('=');
+        _mfaSecrets[userId] = secret;
+        return Task.FromResult(new MfaSetupResult(
+            StatusCodes.Status200OK,
+            0,
+            "MFA setup created.",
+            secret,
+            $"otpauth://totp/Ticketing:{userId}?secret={Uri.EscapeDataString(secret)}&issuer=Ticketing&digits=6"));
+    }
+
+    public Task<MfaRecoveryCodesResult> ConfirmMfaAsync(Guid userId, string code, CancellationToken cancellationToken = default)
+    {
+        if (!_mfaSecrets.TryGetValue(userId, out var secret) || code != CurrentTotpCode(secret))
+        {
+            return Task.FromResult(new MfaRecoveryCodesResult(StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError, "MFA verification failed."));
+        }
+
+        var codes = Enumerable.Range(0, 10).Select(_ => Guid.NewGuid().ToString("n")[..10]).ToArray();
+        _recoveryCodes[userId] = new ConcurrentDictionary<string, byte>(codes.Select(c => new KeyValuePair<string, byte>(c, 0)));
+        return Task.FromResult(new MfaRecoveryCodesResult(StatusCodes.Status200OK, 0, "MFA enabled.", codes));
+    }
+
+    public Task<AccountLoginResult> VerifyLoginMfaAsync(VerifyLoginMfaRequest request, CancellationToken cancellationToken = default)
+    {
+        var challenge = _mfaChallenges.Redeem(request.ChallengeId);
+        if (challenge is null || !_mfaSecrets.TryGetValue(challenge.Value.UserId, out var secret))
+        {
+            return Task.FromResult(new AccountLoginResult(StatusCodes.Status401Unauthorized, BusinessErrorCodes.LoginFailed, "Login failed."));
+        }
+
+        var recoveryOk = _recoveryCodes.TryGetValue(challenge.Value.UserId, out var codes) && codes.TryRemove(request.Code, out _);
+        if (request.Code != CurrentTotpCode(secret) && !recoveryOk)
+        {
+            return Task.FromResult(new AccountLoginResult(StatusCodes.Status401Unauthorized, BusinessErrorCodes.LoginFailed, "Login failed."));
+        }
+
+        return Task.FromResult(new AccountLoginResult(StatusCodes.Status200OK, 0, "Login accepted.", challenge.Value.UserId, challenge.Value.Email, challenge.Value.ContinueUrl));
+    }
+
+    public Task<AccountActionResult> DisableMfaAsync(Guid userId, bool recentStrongAuth, CancellationToken cancellationToken = default)
+    {
+        if (!recentStrongAuth)
+        {
+            return Task.FromResult(new AccountActionResult(StatusCodes.Status403Forbidden, BusinessErrorCodes.Forbidden, "MFA verification required."));
+        }
+
+        _mfaSecrets.TryRemove(userId, out _);
+        _recoveryCodes.TryRemove(userId, out _);
+        return Task.FromResult(new AccountActionResult(StatusCodes.Status200OK, 0, "MFA disabled."));
+    }
+
+    public Task<MfaRecoveryCodesResult> RegenerateRecoveryCodesAsync(Guid userId, bool recentStrongAuth, CancellationToken cancellationToken = default)
+    {
+        if (!recentStrongAuth || !_mfaSecrets.ContainsKey(userId))
+        {
+            return Task.FromResult(new MfaRecoveryCodesResult(StatusCodes.Status403Forbidden, BusinessErrorCodes.Forbidden, "MFA verification required."));
+        }
+
+        var codes = Enumerable.Range(0, 10).Select(_ => Guid.NewGuid().ToString("n")[..10]).ToArray();
+        _recoveryCodes[userId] = new ConcurrentDictionary<string, byte>(codes.Select(c => new KeyValuePair<string, byte>(c, 0)));
+        return Task.FromResult(new MfaRecoveryCodesResult(StatusCodes.Status200OK, 0, "Recovery codes regenerated.", codes));
     }
 
     internal string IssueExpiredToken(Guid userId)
@@ -449,6 +659,8 @@ public sealed class InMemoryAccountService(
         _resetTokens[token] = new Reset(userId, DateTime.UtcNow.AddSeconds(-1), false);
         return token;
     }
+
+    internal string CurrentMfaCode(Guid userId) => CurrentTotpCode(_mfaSecrets[userId]);
 
     private void Enqueue(Guid userId, string email)
     {
@@ -494,4 +706,11 @@ public sealed class InMemoryAccountService(
 
     private static AccountActionResult InvalidReset() =>
         new(StatusCodes.Status400BadRequest, BusinessErrorCodes.PasswordResetInvalid, "Password reset token is invalid.");
+
+    private static string CurrentTotpCode(string secret)
+    {
+        var window = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30;
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(secret + ":" + window));
+        return (BitConverter.ToUInt32(bytes, 0) % 1_000_000).ToString("D6");
+    }
 }

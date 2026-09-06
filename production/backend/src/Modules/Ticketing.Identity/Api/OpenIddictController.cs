@@ -30,6 +30,11 @@ public sealed class OpenIddictController : ControllerBase
             OpenIddictConstants.Claims.Role);
         identity.SetClaim(OpenIddictConstants.Claims.Subject, subject);
         identity.SetClaim(OpenIddictConstants.Claims.Email, result.Principal.FindFirstValue(ClaimTypes.Email));
+        identity.SetClaim("acr", result.Principal.FindFirstValue("acr"));
+        foreach (var amr in result.Principal.FindAll("amr"))
+        {
+            identity.AddClaim(new Claim("amr", amr.Value));
+        }
         identity.SetScopes(request.GetScopes());
         identity.SetResources("ticketing-api");
 
