@@ -357,6 +357,14 @@ public class Program
         CancellationToken cancellationToken)
     {
         var manager = services.GetRequiredService<IOpenIddictApplicationManager>();
+        foreach (var descriptor in BuildOpenIddictApplicationDescriptors(configuration))
+        {
+            await CreateIfMissingAsync(manager, descriptor, cancellationToken);
+        }
+    }
+
+    internal static OpenIddictApplicationDescriptor[] BuildOpenIddictApplicationDescriptors(IConfiguration configuration)
+    {
         var bff = new OpenIddictApplicationDescriptor
         {
             ClientId = "ticketing-bff",
@@ -378,8 +386,6 @@ public class Program
             OpenIddictConstants.Permissions.Prefixes.Scope + "ticketing-api"]);
         bff.Requirements.Add(OpenIddictConstants.Requirements.Features.ProofKeyForCodeExchange);
 
-        await CreateIfMissingAsync(manager, bff, cancellationToken);
-
         var machine = new OpenIddictApplicationDescriptor
         {
             ClientId = "ticketing-machine-test",
@@ -390,18 +396,34 @@ public class Program
             OpenIddictConstants.Permissions.Endpoints.Token,
             OpenIddictConstants.Permissions.GrantTypes.ClientCredentials,
             OpenIddictConstants.Permissions.Prefixes.Scope + "ticketing-api"]);
-        await CreateIfMissingAsync(manager, machine, cancellationToken);
+
+        return [bff, machine];
     }
 
     private static async Task CreateIfMissingAsync(
         IOpenIddictApplicationManager manager,
         OpenIddictApplicationDescriptor descriptor,
         CancellationToken cancellationToken)
+        => await CreateIfMissingAsync(
+            descriptor.ClientId!,
+            clientId => manager.FindByClientIdAsync(clientId, cancellationToken),
+            () => manager.CreateAsync(descriptor, cancellationToken).AsTask(),
+            cancellationToken);
+
+    internal static async Task<bool> CreateIfMissingAsync(
+        string clientId,
+        Func<string, ValueTask<object?>> findByClientId,
+        Func<Task> create,
+        CancellationToken cancellationToken)
     {
-        if (await manager.FindByClientIdAsync(descriptor.ClientId!, cancellationToken) is null)
+        cancellationToken.ThrowIfCancellationRequested();
+        if (await findByClientId(clientId) is not null)
         {
-            await manager.CreateAsync(descriptor, cancellationToken);
+            return false;
         }
+
+        await create();
+        return true;
     }
 
     private static async Task EnsureInboxOutboxTablesAsync(

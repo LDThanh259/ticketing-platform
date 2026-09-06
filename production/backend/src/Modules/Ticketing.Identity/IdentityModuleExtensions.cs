@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
+using System.IO;
 using System.Security.Cryptography.X509Certificates;
 using Ticketing.Identity.Application;
 using Ticketing.Identity.Domain;
@@ -40,7 +42,20 @@ public static class IdentityModuleExtensions
             throw new InvalidOperationException("AuthServer:Issuer must be an absolute URI.");
         }
 
+        var isDevelopment = string.Equals(environmentName, "Development", StringComparison.OrdinalIgnoreCase);
+        if (!isDevelopment && issuer.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new InvalidOperationException("AuthServer:Issuer must use HTTPS outside Development.");
+        }
+
+        if (!isDevelopment && string.IsNullOrWhiteSpace(authServer.DataProtectionKeyPath))
+        {
+            throw new InvalidOperationException("AuthServer:DataProtectionKeyPath is required outside Development.");
+        }
+
         services.AddSingleton(authServer);
+        services.AddHealthChecks()
+            .AddCheck<AuthServerReadinessCheck>("auth-server-config-ready");
         services.AddOpenIddict()
             .AddServer(options =>
             {
@@ -54,7 +69,7 @@ public static class IdentityModuleExtensions
                     .AllowClientCredentialsFlow()
                     .RequireProofKeyForCodeExchange();
 
-                if (environmentName == "Development")
+                if (isDevelopment)
                 {
                     options.AddDevelopmentEncryptionCertificate()
                         .AddDevelopmentSigningCertificate();
@@ -75,7 +90,7 @@ public static class IdentityModuleExtensions
                 }
 
                 var aspNetCore = options.UseAspNetCore();
-                if (environmentName == "Development")
+                if (isDevelopment)
                 {
                     aspNetCore.DisableTransportSecurityRequirement();
                 }
@@ -246,7 +261,11 @@ public static class IdentityModuleExtensions
         services.AddSingleton<SessionService>();
 
         // Data protection (needed by SessionStore and OIDC state codec)
-        services.AddDataProtection();
+        var dataProtection = services.AddDataProtection();
+        if (!isDevelopment)
+        {
+            dataProtection.PersistKeysToFileSystem(new DirectoryInfo(authServer.DataProtectionKeyPath!));
+        }
 
         return services;
     }
