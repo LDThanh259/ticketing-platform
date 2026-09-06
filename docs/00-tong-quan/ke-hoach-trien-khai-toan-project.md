@@ -1,0 +1,99 @@
+# Kế hoạch triển khai production toàn project
+
+Ngày lập: 2026-09-06  
+Phạm vi: chỉ mã nguồn trong `production/`  
+Mốc lập kế hoạch: hoàn tất triển khai MEDIA-007 và MEDIA-008 tại commit `8a44a9440188228aaf817451e792a72d62f34f52` trên nhánh `media-007-008`. Đây là mốc đầu vào, không giới hạn phạm vi kế hoạch vào Media.
+
+## Nguyên tắc điều hành
+
+- MEDIA-007 và MEDIA-008 chỉ được chuyển sang “hoàn thành” sau khi có bằng chứng độc lập: build, test bảo mật, test tích hợp storage Local/MinIO và kiểm tra path traversal/symlink/signed URL.
+- `develop` là branch chính để tích hợp task. Trước mỗi task phải chuyển về `develop`, pull thay đổi mới nhất rồi mới tạo branch task từ đó; không tạo branch từ `main`, branch task khác hoặc working tree chưa đồng bộ.
+- Mỗi task làm trên một branch riêng theo quy ước `<task-id>-<short-name>`, không thêm tiền tố `codex/`. Không trộn thay đổi Map Editor chưa nghiệm thu vào các task Media.
+- Trước khi tạo branch phải kiểm tra working tree và commit base; nếu có thay đổi chưa commit thì dừng và báo rõ, không tự ý stash, reset hoặc bỏ thay đổi của người khác.
+- Một task chỉ được đóng khi acceptance pass, migration đã review SQL, log/metrics cần thiết đã có và tài liệu task ghi commit/bằng chứng.
+- Không cập nhật trạng thái SSOT thành production-ready chỉ dựa trên báo cáo do cùng commit tạo ra.
+
+## Quy trình tìm tài liệu cho từng task
+
+Tra cứu theo thứ tự sau để giảm bỏ sót và tránh dùng nhầm tài liệu cũ:
+
+1. Tìm đúng task ID trong `docs/00-tong-quan/bao-cao-ra-soat-tong-hop.md` và `docs/00-tong-quan/goi-viec.md` bằng `rg -n "TASK-ID" docs`.
+2. Mở đủ ba tài liệu của module: `docs/module-<module>/01-nghiep-vu.md`, `02-ky-thuat.md`, `03-trien-khai.md`. Đọc mục cùng task ID, dependency, error code, migration, acceptance và rollback.
+3. Từ các liên kết source trong mục task, kiểm tra trực tiếp `production/`; dùng `rg -n "Class|Method|Route|ErrorCode" production/<module>` để tìm caller/callee và mọi implementation thay vì chỉ đọc file được dẫn.
+4. Đối chiếu schema tại `docs/00-tong-quan/schema-du-lieu-production.md` và model snapshot/migration hiện tại trước khi đổi database.
+5. Tìm ADR, security, testing và NFR được task liên kết. Nếu tài liệu mâu thuẫn, ưu tiên contract task + mã nguồn `production/` hiện tại, ghi lại mâu thuẫn trong báo cáo.
+6. Không dùng `docs/archive/` làm đặc tả triển khai. Chỉ dùng file archive để truy vết quyết định và phải ghi rõ đó là nguồn lịch sử.
+7. Ghi commit base, ngày đọc tài liệu và các file nguồn đã kiểm tra vào báo cáo task để lần sau có thể tái lập việc tra cứu.
+
+### Bộ file tối thiểu phải cung cấp cho agent
+
+Mỗi prompt phải nêu task ID, đường dẫn ba tài liệu module, báo cáo tổng hợp, schema nếu có database, ADR/security/testing liên quan và danh sách thư mục `production/` cần kiểm tra. Không gửi toàn bộ repository nếu task chỉ thuộc một module; agent vẫn phải tìm caller/callee cross-module trước khi sửa.
+
+## Thứ tự bắt buộc theo luồng nghiệp vụ
+
+MEDIA-007/008 là mốc kiểm chứng hiện tại. Các phase sau được sắp theo luồng bán vé và dependency; mỗi dòng có thể chứa nhiều work package.
+
+| Thứ tự | Luồng/nhóm | Task chính | Phụ thuộc | Cổng hoàn thành |
+|---:|---|---|---|---|
+| 0 | Cổng Media hiện tại | MEDIA-007, MEDIA-008 | `production/` Media và tài liệu module | Security + integration Local/MinIO pass |
+| 1 | Nền tảng giao dịch | NEN_TANG-001..010, VAN_HANH-002 | Không | Transaction, outbox, error, CSRF/session và boot DB pass |
+| 2 | Danh tính và quyền | IDENTITY-001..042, đặc biệt IDENTITY-042 | Phase 1 | Cross-tenant, privileged MFA, 401/403 và session tests pass |
+| 3 | Nội dung Media bổ trợ | MEDIA-001..006, MEDIA-009..014, MEDIA-016 | Phase 0–2 | Ownership, upload lifecycle, chunk resume, cleanup và admin policy pass |
+| 4 | Catalog và publish | CATALOG-001..020, ưu tiên CATALOG-002, 004, 009, 010, 015, 017 | Phase 1–3 | Venue/event scope, public DTO, draft/review, publish/outbox atomic pass |
+| 5 | Cấu hình sơ đồ chỗ | MAPDEFINITION-001..004 | Phase 2 + Catalog | Map read/write scope; published map immutable; migration/rollback pass |
+| 6 | Tồn kho và provisioning | INVENTORY-001..012 | Phase 1, 4, 5 | Seat/GA provisioning, mark sold, retry/quarantine và concurrency pass |
+| 7 | Giữ chỗ và đơn hàng | BOOKING-001..008 | Phase 6 | Hold, idempotency, expiry, public API, order/checkout và pricing snapshot pass |
+| 8 | Thanh toán | PAYMENT-001..005 | Phase 7 | Create payment, IPN verify, late payment/refund/reconciliation pass |
+| 9 | Phát hành và kiểm vé | TICKETING-001..003, ADMISSION-001..003 | Phase 7–8 | Paid → ticket → QR → atomic check-in pass |
+| 10 | Transcode và thông báo | MEDIA-015, MEDIA-017; NOTIFICATION-001..028 | Phase 1–4, 8–9 theo event | Worker retry/DLQ, template, email/push và không gửi trùng pass |
+| 11 | Frontend theo journey | FRONTEND-001..026 | API của phase 2–10 | E2E khám phá → mua → thanh toán → nhận vé → check-in pass |
+| 12 | Go-live và vận hành | VAN_HANH-001, 003..006; NFR/security regression | Tất cả phase trước | Staging smoke, backup/restore, rollback drill và monitoring pass |
+
+P2 chỉ được triển khai sau khi các P0/P1 blocking của cùng luồng đã pass. Danh sách đầy đủ 184 work package và trạng thái từng ID vẫn nằm ở [goi-viec.md](goi-viec.md) và các tài liệu module; bảng trên là thứ tự điều phối, không thay thế danh sách đó.
+
+## Chi tiết cổng MEDIA-007/008
+
+Agent phải đọc trước: `docs/README.md`, `docs/00-tong-quan/bao-cao-ra-soat-tong-hop.md`, ba file `docs/module-media/`, `production/backend/src/Modules/Ticketing.Media/`, và test project Media.
+
+Kiểm tra tối thiểu:
+
+1. Key tuyệt đối, `..`, encoded traversal, separator khác hệ điều hành và key rỗng đều bị từ chối.
+2. Canonical path luôn nằm dưới storage root; kiểm tra symlink/junction không thoát root.
+3. Internal upload/download không cho truy cập tùy ý ngoài policy; signed URL có expiry và không chứa secret.
+4. Local và MinIO có hành vi tương đương ở status lỗi, content type, stream disposal và retry.
+5. Test không chỉ kiểm tra helper; phải gọi qua controller/service boundary.
+
+## Quy tắc bàn giao mỗi task
+
+Bàn giao gồm: task ID, branch/commit, file production đã đổi, migration/SQL nếu có, test command và kết quả, request/response mẫu, rủi ro còn lại, rollback, và cập nhật trạng thái tài liệu. Nếu chưa có test runtime phù hợp, giữ trạng thái “TRIỂN KHAI DỞ DANG/THIẾU SÓT”.
+
+## Prompt dùng cho agent
+
+```text
+Triển khai [TASK-ID] cho ticketing-platform.
+
+Phạm vi bắt buộc:
+- Chỉ sửa mã nguồn trong production/; chỉ sửa docs khi cần ghi bằng chứng của task.
+- Branch chính là develop. Trước khi làm: `git switch develop` rồi `git pull --ff-only`; kiểm tra working tree sạch và ghi commit base, sau đó tạo branch `[task-id]-[short-name]` từ develop.
+- Không dùng main, branch task khác hoặc commit chưa nghiệm thu làm base; không tự ý stash/reset/checkout bỏ thay đổi cục bộ.
+- Đọc trước docs/README.md, docs/00-tong-quan/bao-cao-ra-soat-tong-hop.md,
+  docs/module-[module]/01-nghiep-vu.md, 02-ky-thuat.md, 03-trien-khai.md
+  và các file production được dẫn trong task.
+- Không coi báo cáo lịch sử hoặc code chưa test là bằng chứng hoàn thành.
+- Không phụ thuộc vào Map Editor commit chưa nghiệm thu.
+- Tìm tài liệu bằng task ID trong `docs/00-tong-quan/bao-cao-ra-soat-tong-hop.md` và `goi-viec.md`; đọc đủ ba file module, schema/ADR/security/testing liên quan; không dùng `docs/archive/` làm đặc tả.
+
+Yêu cầu:
+1. Nêu commit base từ develop, contract hiện tại, rủi ro và dependency của [TASK-ID].
+2. Đối chiếu caller/callee và xác định file production tối thiểu cần sửa.
+3. Implement root cause, giữ tương thích contract khi tài liệu yêu cầu.
+4. Bổ sung test có ý nghĩa ở boundary; với security phải có negative cases.
+5. Chạy build/test/integration phù hợp và lưu lệnh + kết quả.
+6. Kiểm tra migration, rollback, logging, quyền và dữ liệu nhạy cảm.
+7. Chỉ báo “hoàn thành” khi acceptance pass; nếu chưa, ghi rõ blocker và trạng thái dở dang.
+8. Trả báo cáo gồm commit, file đổi, test evidence, rủi ro và đề xuất task kế tiếp.
+```
+
+## Tiêu chí đổi thứ tự
+
+Chỉ đổi thứ tự khi có bằng chứng dependency mới từ source hoặc khi một P0/security issue cần chặn go-live. Mọi thay đổi thứ tự phải ghi vào file này cùng ngày, lý do và task bị ảnh hưởng.
