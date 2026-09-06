@@ -3,9 +3,9 @@
 - Ngày: 2026-09-06
 - Branch: `identity-042-privileged-mfa` (base: `develop` @ `8c425b8`)
 - Task: IDENTITY-042 — phase 2 (Danh tính và quyền), P0
-- Trạng thái: **code + test pass local — CHƯA đóng go-live**: còn thiếu realm policy Keycloak
-  (nằm ngoài code hoặc phải cấu hình trong `infra/keycloak`), smoke staging với IdP thật, và áp
-  policy cho endpoint review/refund khi Catalog/Payment phase tạo chúng (endpoint chưa tồn tại).
+- Trạng thái: **code + test pass local; phần ops realm import/ép MFA đã xác minh trên Keycloak 26 —
+  CHƯA đóng go-live do BLOCKER claim** (Keycloak 26 stock không phát amr/acr phân biệt OTP —
+  xem mục "Yêu cầu 3").
 
 ## Contract và quyết định
 
@@ -116,22 +116,49 @@ Các case đã test (24/24):
   strong; so sánh case-insensitive; override VerifiedAcrValues theo môi trường); merge acr/amr từ
   access token khi id_token thiếu; id_token không bị access token ghi đè.
 
-## Yêu cầu 3 — Keycloak realm policy (chưa làm trong repo, ghi rõ)
+## Yêu cầu 3 — Keycloak realm policy (đã làm phần import + phát hiện blocker claim)
 
-`infra/keycloak/realm-export.json` (realm `ticket-dev`, import qua
-`infra/docker/docker-compose.keycloak.yml`) hiện CHƯA có MFA: realm chỉ có role customer/organizer/
-admin và client `ticketing-spa` mapper roles/audience; không có conditional flow/OTP/required action
-MFA, không có mapper `acr`. Cần cấu hình ở ops/Keycloak (đề xuất):
-1. Browser flow: thêm conditional subflow "OTP for privileged" — điều kiện "user role" trùng
-   `admin`/`support`/`org_owner` → yêu cầu OTP (hoặc WebAuthn). Non-privileged không bị step-up.
-2. Đảm bảo ID token/access token chứa claim `amr` (Keycloak tự thêm method như `pwd`+`otp`/
-   `webauthn` sau conditional OTP) và `acr` tương ứng (mặc định API công nhận `phr`; realm dùng
-   giá trị khác thì thêm vào `Identity:Mfa:VerifiedAcrValues`).
-3. Required action `CONFIGURE_TOTP`/WebAuthn cho user đặc quyền; policy session ngắn cho privileged
-   portal theo docs/security §3 (khuyến nghị vận hành, ngoài phạm vi code này).
-4. Verify: đăng nhập user `admin1` không OTP → token thiếu amr mfa → admin endpoint trả 403;
-   sau khi enroll OTP + login → token có `amr` chứa `otp` → endpoint 200. Test thủ công này phải
-   chạy ở staging trước khi đóng go-live.
+`infra/keycloak/realm-export.json` (realm `ticket-dev`, import qua `infra/docker/docker-compose.keycloak.yml`) đã được bổ sung **required action `CONFIGURE_TOTP` cho user đặc quyền `admin1`** (user `organizer1`/`testuser` giữ nguyên — tài khoản thường không bị ép). Flow conditional OTP **không cần thêm**: Keycloak 26 tạo sẵn trong browser flow `forms → "Browser - Conditional OTP" (CONDITIONAL) → "Condition - user configured" (conditional-user-configured) → OTP Form (auth-otp-form)` — user có OTP sẽ bị hỏi OTP ở mọi lần login.
+
+### Bằng chứng (chạy Keycloak 26.0 bằng Docker, realm import sạch)
+
+```text
+# Import realm từ file đã sửa — "Realm 'ticket-dev' imported" (không lỗi)
+docker logs: INFO Realm 'ticket-dev' imported / Import finished successfully
+
+# admin1 có required action; flow conditional OTP tồn tại
+GET /admin/realms/ticket-dev/users?username=admin1&exact=true -> requiredActions=["CONFIGURE_TOTP"]
+GET /admin/realms/ticket-dev/authentication/flows/forms/executions
+  -> Username Password Form (REQUIRED)
+  -> Browser - Conditional OTP (CONDITIONAL)
+     -> Condition - user configured (conditional-user-configured, REQUIRED)
+     -> OTP Form (auth-otp-form, REQUIRED)
+
+# E2E login (Authorization Code + PKCE, client ticketing-spa):
+# 1) admin1 chỉ nhập password -> bị chặn: redirect tới login-actions/required-action?execution=CONFIGURE_TOTP
+#    (không có token nào được cấp — MFA enrollment bắt buộc trước khi vào)
+# 2) Hoàn tất enroll TOTP trong flow -> token được cấp (roles=admin)
+# 3) Login steady-state password -> OTP form hiện ra -> nhập code -> token được cấp
+```
+
+### BLOCKER (phát hiện bằng thực nghiệm, không phải suy diễn)
+
+Keycloak 26.0 **kể cả khi gắn protocol mapper AMR (`oidc-amr-mapper`) và ACR (`oidc-acr-mapper`) vào client `ticketing-spa` vẫn KHÔNG phát claim phân biệt MFA**:
+
+```text
+Login admin1 bằng password + OTP : access amr=[], acr="1"
+Login customer bằng password only : access amr=[], acr="1"
+```
+
+→ `amr` luôn rỗng và `acr` luôn `"1"` (mức mặc định). Policy API hiện tại (acr trong `["phr"]` HOẶC amr chứa `mfa/otp/webauthn`) sẽ **không bao giờ pass** nếu bật `Identity:Mfa:Enabled=true` với realm stock Keycloak 26 này — admin bị khoá toàn bộ. Vì vậy **chưa thể đóng go-live** và cần quyết định (xem mục "Quyết định đang chờ" dưới đây).
+
+### Tùy chọn đang chờ quyết định (ảnh hưởng bảo mật, không tự chọn)
+
+- **(A) IdP-enforced at-login**: coi việc realm ép OTP lúc login (required action + conditional OTP) là đủ — đổi cơ chế policy (vd mốc "MFA tại login" ghi vào session) và chỉ cần khi role thăng cấp giữa phiên thì cưỡng chế re-login. Yếu hơn vì không có bằng chứng per-request, nhưng không cần IdP custom.
+- **(B) Làm mapper/LoA riêng** để token phát claim phân biệt (chứng minh user vừa qua OTP) — giữ đúng mô hình claim-based hiện tại; cần phát triển Keycloak (SPI/script mapper/LoA) và verify riêng; giữ `Enabled=false` cho tới khi xong.
+- **(C)** Giữ nguyên code claim-based + `Identity:Mfa:Enabled=true` chỉ ở môi trường đã có mapper (blocked cho tới khi (B) xong).
+
+Khuyến nghị sơ bộ: **(B)** là đúng hướng cho mục tiêu "không bao giờ tin client + bằng chứng per-request"; tạm thời giữ `Enabled=false` ở môi trường dev (đã có sẵn switch rollback), không bật ở production tới khi có mapper được xác minh.
 
 ## Audit/log
 
@@ -143,23 +170,21 @@ MFA, không có mapper `acr`. Cần cấu hình ở ops/Keycloak (đề xuất):
 
 ## Rủi ro còn lại / việc chưa đủ bằng chứng
 
-1. **Realm policy Keycloak chưa cấu hình** — khi `Enabled=true` và realm chưa ép MFA, admin sẽ bị
-   chặn toàn bộ endpoint admin (đúng ý đồ feature nhưng phải đưa realm policy lên trước khi bật
-   ở production; rollback nhanh bằng `Identity:Mfa:Enabled=false`).
-2. **Smoke staging với Keycloak thật chưa chạy** (sandbox không có IdP/DB): chỉ có bằng chứng
-   WebApplicationFactory (in-memory) + build.
+1. **Blocker claim (xem mục "Yêu cầu 3")**: realm `ticket-dev` đã ép enroll OTP cho admin1 (import
+   xác minh), nhưng Keycloak 26 stock không phát amr/acr phân biệt dù có gắn mapper AMR/ACR → chưa
+   thể bật `Identity:Mfa:Enabled=true` an toàn ở môi trường có Keycloak; chờ quyết định A/B/C.
+2. **Smoke staging với Keycloak thật chưa chạy** (mới xác minh trên Keycloak container cục bộ:
+   import, forced CONFIGURE_TOTP, login OTP; chưa chạy qua ingress/nginx production và chưa đo).
 3. **Endpoint review/refund chưa tồn tại trong code** (CATALOG-017 approve/reject; refund ở
    Payment phase) → chưa áp được policy lên chúng; seed key `catalog.events.approve.global` /
    `refund.approve` đã sẵn sàng. Task Catalog/Payment sau phải thêm `[Authorize(Policy="PrivilegedMfa")]`.
-4. **Giá trị acr/amr mặc định giả định realm chuẩn Keycloak** (`phr`, `otp`...) — phải đối chiếu với
-   realm thật và ghi override qua `Identity:Mfa`.
-5. **Lỗi pre-existing trên base (không phải do task này, đã tái lập tại 8c425b8):**
+4. **Lỗi pre-existing trên base (không phải do task này, đã tái lập tại 8c425b8):**
    - `SeedCatalogTests.AdminRole_HasAllGlobalPermissions`, `IdentitySeederTests.InMemorySeeder_...` —
      expectation seed cũ không khớp SeedCatalog hiện tại (27 vs 34) → cần task dọn test seed.
    - `OutboxLeaseTests.Postgres_ClaimUsesAtomicLease_...`, `Postgres_WriteOnSharedTransaction_...` —
      integration cần PostgreSQL; khi không mở được DB test tự "pass" bằng early-return, khi chạm DB
      dev (localhost:5432) fail vì dữ liệu còn sót trong bảng dùng chung.
-6. UI chưa có gợi ý step-up (frontend đọc `authStrength` của `/api/v1/session` hiện chỉ là
+5. UI chưa có gợi ý step-up (frontend đọc `authStrength` của `/api/v1/session` hiện chỉ là
    "oidc") — đề xuất bổ sung trường trạng thái MFA khi làm FRONTEND phase.
 
 ## Cập nhật tài liệu kèm theo
