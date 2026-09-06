@@ -13,6 +13,7 @@ using Ticketing.Catalog;
 using Ticketing.Identity;
 using Ticketing.Identity.Infrastructure;
 using Ticketing.Identity.Infrastructure.Persistence;
+using OpenIddict.Abstractions;
 using Ticketing.Infrastructure;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Inventory;
@@ -90,7 +91,7 @@ public class Program
         builder.Services.AddSignalR();
 
         // Register Independent Modules
-        builder.Services.AddIdentityModule(builder.Configuration);
+        builder.Services.AddIdentityModule(builder.Configuration, builder.Environment.EnvironmentName);
         builder.Services.AddNotificationModule(builder.Configuration);
         builder.Services.AddCatalogModule(builder.Configuration);
         builder.Services.AddMapDefinitionModule(builder.Configuration);
@@ -296,6 +297,13 @@ public class Program
             await identityDb.Database.MigrateAsync(cancellationToken);
         }
 
+        var authDb = scope.ServiceProvider.GetService<global::Ticketing.Identity.Infrastructure.Persistence.Auth.AuthDbContext>();
+        if (authDb is not null)
+        {
+            await authDb.Database.MigrateAsync(cancellationToken);
+            await SeedOpenIddictApplicationsAsync(scope.ServiceProvider, app.Configuration, cancellationToken);
+        }
+
         var notificationDb = scope.ServiceProvider.GetService<NotificationDbContext>();
         if (notificationDb is not null)
         {
@@ -341,6 +349,59 @@ public class Program
         }
 
         await EnsureInboxOutboxTablesAsync(app.Configuration, cancellationToken);
+    }
+
+    private static async Task SeedOpenIddictApplicationsAsync(
+        IServiceProvider services,
+        IConfiguration configuration,
+        CancellationToken cancellationToken)
+    {
+        var manager = services.GetRequiredService<IOpenIddictApplicationManager>();
+        var bff = new OpenIddictApplicationDescriptor
+        {
+            ClientId = "ticketing-bff",
+            ClientSecret = configuration["AuthServer:BffClientSecret"],
+            DisplayName = "Ticketing BFF",
+            ConsentType = OpenIddictConstants.ConsentTypes.Explicit
+        };
+        bff.RedirectUris.Add(new Uri("http://localhost:5173/auth/callback"));
+        bff.RedirectUris.Add(new Uri("http://localhost:5174/auth/callback"));
+        bff.Permissions.UnionWith([
+            OpenIddictConstants.Permissions.Endpoints.Authorization,
+            OpenIddictConstants.Permissions.Endpoints.Token,
+            OpenIddictConstants.Permissions.Endpoints.Logout,
+            OpenIddictConstants.Permissions.GrantTypes.AuthorizationCode,
+            OpenIddictConstants.Permissions.GrantTypes.RefreshToken,
+            OpenIddictConstants.Permissions.ResponseTypes.Code,
+            OpenIddictConstants.Permissions.Scopes.Email,
+            OpenIddictConstants.Permissions.Scopes.Profile,
+            OpenIddictConstants.Permissions.Prefixes.Scope + "ticketing-api"]);
+        bff.Requirements.Add(OpenIddictConstants.Requirements.Features.ProofKeyForCodeExchange);
+
+        await CreateIfMissingAsync(manager, bff, cancellationToken);
+
+        var machine = new OpenIddictApplicationDescriptor
+        {
+            ClientId = "ticketing-machine-test",
+            ClientSecret = configuration["AuthServer:MachineClientSecret"] ?? "development-only-machine-secret",
+            DisplayName = "Ticketing machine test client"
+        };
+        machine.Permissions.UnionWith([
+            OpenIddictConstants.Permissions.Endpoints.Token,
+            OpenIddictConstants.Permissions.GrantTypes.ClientCredentials,
+            OpenIddictConstants.Permissions.Prefixes.Scope + "ticketing-api"]);
+        await CreateIfMissingAsync(manager, machine, cancellationToken);
+    }
+
+    private static async Task CreateIfMissingAsync(
+        IOpenIddictApplicationManager manager,
+        OpenIddictApplicationDescriptor descriptor,
+        CancellationToken cancellationToken)
+    {
+        if (await manager.FindByClientIdAsync(descriptor.ClientId!, cancellationToken) is null)
+        {
+            await manager.CreateAsync(descriptor, cancellationToken);
+        }
     }
 
     private static async Task EnsureInboxOutboxTablesAsync(

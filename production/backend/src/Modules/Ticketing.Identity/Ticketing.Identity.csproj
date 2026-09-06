@@ -17,6 +17,7 @@
     <PackageReference Include="Microsoft.AspNetCore.DataProtection" Version="9.0.3" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.3" />
     <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="5.4.0" />
+    <PackageReference Include="OpenIddict.Server.AspNetCore" Version="5.4.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.3">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

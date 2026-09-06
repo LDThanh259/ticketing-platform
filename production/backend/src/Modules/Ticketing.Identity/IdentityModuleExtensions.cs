@@ -2,6 +2,9 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using OpenIddict.Abstractions;
+using OpenIddict.Server.AspNetCore;
+using System.Security.Cryptography.X509Certificates;
 using Ticketing.Identity.Application;
 using Ticketing.Identity.Domain;
 using Ticketing.Identity.Infrastructure;
@@ -22,13 +25,61 @@ public static class IdentityModuleExtensions
     /// </summary>
     public static IServiceCollection AddIdentityModule(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        string environmentName = "Production")
     {
         // Config POCOs
         var jwt = configuration.GetSection("Jwt").Get<JwtOptions>() ?? new JwtOptions();
         jwt.Validate();
         services.AddSingleton(jwt);
         services.AddSingleton(configuration.GetSection("Auth").Get<AuthOptions>() ?? new AuthOptions());
+
+        var authServer = configuration.GetSection("AuthServer").Get<AuthServerOptions>() ?? new AuthServerOptions();
+        if (!Uri.TryCreate(authServer.Issuer, UriKind.Absolute, out var issuer))
+        {
+            throw new InvalidOperationException("AuthServer:Issuer must be an absolute URI.");
+        }
+
+        services.AddSingleton(authServer);
+        services.AddOpenIddict()
+            .AddServer(options =>
+            {
+                options.SetIssuer(issuer)
+                    .SetAuthorizationEndpointUris("/connect/authorize")
+                    .SetTokenEndpointUris("/connect/token")
+                    .SetRevocationEndpointUris("/connect/revocation")
+                    .SetLogoutEndpointUris("/connect/logout")
+                    .AllowAuthorizationCodeFlow()
+                    .AllowRefreshTokenFlow()
+                    .AllowClientCredentialsFlow()
+                    .RequireProofKeyForCodeExchange();
+
+                if (environmentName == "Development")
+                {
+                    options.AddDevelopmentEncryptionCertificate()
+                        .AddDevelopmentSigningCertificate();
+                }
+                else
+                {
+                    if (string.IsNullOrWhiteSpace(authServer.SigningCertificatePath))
+                    {
+                        throw new InvalidOperationException("AuthServer:SigningCertificatePath is required outside Development.");
+                    }
+
+                    var certificate = X509CertificateLoader.LoadPkcs12FromFile(
+                        authServer.SigningCertificatePath,
+                        authServer.SigningCertificatePassword,
+                        X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.EphemeralKeySet);
+                    options.AddEncryptionCertificate(certificate)
+                        .AddSigningCertificate(certificate);
+                }
+
+                var aspNetCore = options.UseAspNetCore();
+                if (environmentName == "Development")
+                {
+                    aspNetCore.DisableTransportSecurityRequirement();
+                }
+            });
 
         // Identity options — bind sớm một lần cho guard + các nhánh dùng chung.
         var identityOptions = configuration.GetSection("Identity").Get<TicketingIdentityOptions>() ?? new TicketingIdentityOptions();
@@ -158,6 +209,9 @@ public static class IdentityModuleExtensions
                 db.UseNpgsql(postgresConnection);
                 db.UseOpenIddict<Guid>();
             });
+            services.AddOpenIddict()
+                .AddCore(options => options.UseEntityFrameworkCore()
+                    .UseDbContext<AuthDbContext>());
             services.AddSingleton<ICutoverStateStore, PostgresCutoverStateStore>();
             services.AddSingleton<IIdentitySeeder, PostgresIdentitySeeder>();
             services.AddSingleton<IBootstrapAdminService>(sp => new PostgresBootstrapAdminService(configuration, identityOptions));
