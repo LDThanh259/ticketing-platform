@@ -3,9 +3,9 @@
 - Ngày: 2026-09-06
 - Branch: `identity-042-privileged-mfa` (base: `develop` @ `8c425b8`)
 - Task: IDENTITY-042 — phase 2 (Danh tính và quyền), P0
-- Trạng thái: **code + test pass local; phần ops realm import/ép MFA đã xác minh trên Keycloak 26 —
-  CHƯA đóng go-live do BLOCKER claim** (Keycloak 26 stock không phát amr/acr phân biệt OTP —
-  xem mục "Yêu cầu 3").
+- Trạng thái: **code + test pass local; mapper IdP custom đã phát `amr=["pwd","otp"]` sau login OTP và
+  đã xác minh end-to-end trên Keycloak 26.0 (Docker) — CHƯA đóng go-live**: còn smoke staging thật,
+  bật/giữ `Identity:Mfa` ở môi trường có mapper, ops gán required action MFA cho user đặc quyền thật.
 
 ## Contract và quyết định
 
@@ -116,49 +116,61 @@ Các case đã test (24/24):
   strong; so sánh case-insensitive; override VerifiedAcrValues theo môi trường); merge acr/amr từ
   access token khi id_token thiếu; id_token không bị access token ghi đè.
 
-## Yêu cầu 3 — Keycloak realm policy (đã làm phần import + phát hiện blocker claim)
+## Yêu cầu 3 — Keycloak realm policy (đã triển khai + xác minh; gồm custom AMR mapper)
 
-`infra/keycloak/realm-export.json` (realm `ticket-dev`, import qua `infra/docker/docker-compose.keycloak.yml`) đã được bổ sung **required action `CONFIGURE_TOTP` cho user đặc quyền `admin1`** (user `organizer1`/`testuser` giữ nguyên — tài khoản thường không bị ép). Flow conditional OTP **không cần thêm**: Keycloak 26 tạo sẵn trong browser flow `forms → "Browser - Conditional OTP" (CONDITIONAL) → "Condition - user configured" (conditional-user-configured) → OTP Form (auth-otp-form)` — user có OTP sẽ bị hỏi OTP ở mọi lần login.
+`infra/keycloak/realm-export.json` (realm `ticket-dev`) đã được bổ sung:
+- **required action `CONFIGURE_TOTP`** cho user đặc quyền `admin1` (`organizer1`/`testuser` giữ nguyên —
+  tài khoản thường không bị ép). Flow conditional OTP **không cần dựng thêm**: Keycloak 26 có sẵn
+  `forms → "Browser - Conditional OTP" (CONDITIONAL) → "Condition - user configured" (conditional-user-configured)
+  → OTP Form (auth-otp-form)` — user có OTP sẽ bị hỏi OTP ở mọi lần login.
+- **Custom protocol mapper `ticket-mfa-amr-mapper`** gắn vào client `ticketing-spa` (source +
+  build script tại `infra/keycloak/extensions/ticket-mfa-amr-mapper/`, jar đích
+  `infra/keycloak/providers/ticket-mfa.jar`; `infra/docker/docker-compose.keycloak.yml` mount
+  `../keycloak/providers`). Chạy `build.ps1` trước khi start Keycloak (realm import tham chiếu mapper
+  này nên thiếu jar sẽ fail-fast thay vì chạy realm không có bằng chứng MFA).
 
-### Bằng chứng (chạy Keycloak 26.0 bằng Docker, realm import sạch)
+### Vì sao cần mapper riêng (phát hiện bằng thực nghiệm)
+
+Keycloak 26.0 gắn AMR/ACR mapper built-in (`oidc-amr-mapper`/`oidc-acr-mapper`) vào client vẫn cho
+`amr=[], acr="1"` cho CẢ login password+OTP lẫn password-only. Tra bytecode cho thấy
+`AmrProtocolMapper` đọc user-session note `authenticators-completed` theo định dạng cũ, nhưng KC26
+thực tế lưu note dạng JSON map `executionId -> epoch` → mapper built-in luôn parse rỗng. Mapper mới
+duyệt cây authentication flow của realm (qua `realm.getAuthenticationExecutionsStream`) để ánh xạ
+từng execution-id trong note về provider rồi phát `amr` (`pwd`/`otp`/`webauthn`).
+
+### Bằng chứng end-to-end (Keycloak 26.0 Docker, realm import từ file trong repo)
 
 ```text
-# Import realm từ file đã sửa — "Realm 'ticket-dev' imported" (không lỗi)
+# Import realm (mapper trong realm file) — thành công
 docker logs: INFO Realm 'ticket-dev' imported / Import finished successfully
+docker logs: ticket-mfa-amr-mapper (ticketing.keycloak.mfa.TicketMfaAmrProtocolMapper) is implementing the internal SPI protocol-mapper
 
-# admin1 có required action; flow conditional OTP tồn tại
-GET /admin/realms/ticket-dev/users?username=admin1&exact=true -> requiredActions=["CONFIGURE_TOTP"]
-GET /admin/realms/ticket-dev/authentication/flows/forms/executions
-  -> Username Password Form (REQUIRED)
-  -> Browser - Conditional OTP (CONDITIONAL)
-     -> Condition - user configured (conditional-user-configured, REQUIRED)
-     -> OTP Form (auth-otp-form, REQUIRED)
-
-# E2E login (Authorization Code + PKCE, client ticketing-spa):
 # 1) admin1 chỉ nhập password -> bị chặn: redirect tới login-actions/required-action?execution=CONFIGURE_TOTP
 #    (không có token nào được cấp — MFA enrollment bắt buộc trước khi vào)
 # 2) Hoàn tất enroll TOTP trong flow -> token được cấp (roles=admin)
-# 3) Login steady-state password -> OTP form hiện ra -> nhập code -> token được cấp
+# 3) Login steady-state password -> OTP form -> nhập code -> token:
+#    ACCESS amr=["pwd","otp"]   roles=["organizer","admin","customer"]
+#    ID     amr=["pwd","otp"]
+# 4) Login customer (testuser, password only):
+#    ACCESS amr=["pwd"]  roles=["customer"]   (không có otp → policy PrivilegedMfa sẽ chặn endpoint admin)
 ```
 
-### BLOCKER (phát hiện bằng thực nghiệm, không phải suy diễn)
+→ Khớp mapping mặc định của API (`Identity:Mfa:MfaAmrValues = [mfa, otp, webauthn]`): phiên admin
+qua OTP có `amr` chứa `otp` → pass; phiên password-only không có `otp` → 403. Không cần đổi code
+API hay mapping mặc định; `Identity:Mfa:Enabled=true` mặc định giờ an toàn ở môi trường có mapper.
+Lưu ý vận hành: mỗi môi trường phải gán required action MFA cho user đặc quyền thật
+(support/org_owner theo môi trường) — realm import chỉ mẫu hoá admin1.
 
-Keycloak 26.0 **kể cả khi gắn protocol mapper AMR (`oidc-amr-mapper`) và ACR (`oidc-acr-mapper`) vào client `ticketing-spa` vẫn KHÔNG phát claim phân biệt MFA**:
+## File ops đã đổi (commit ops — cùng branch)
 
-```text
-Login admin1 bằng password + OTP : access amr=[], acr="1"
-Login customer bằng password only : access amr=[], acr="1"
-```
-
-→ `amr` luôn rỗng và `acr` luôn `"1"` (mức mặc định). Policy API hiện tại (acr trong `["phr"]` HOẶC amr chứa `mfa/otp/webauthn`) sẽ **không bao giờ pass** nếu bật `Identity:Mfa:Enabled=true` với realm stock Keycloak 26 này — admin bị khoá toàn bộ. Vì vậy **chưa thể đóng go-live** và cần quyết định (xem mục "Quyết định đang chờ" dưới đây).
-
-### Tùy chọn đang chờ quyết định (ảnh hưởng bảo mật, không tự chọn)
-
-- **(A) IdP-enforced at-login**: coi việc realm ép OTP lúc login (required action + conditional OTP) là đủ — đổi cơ chế policy (vd mốc "MFA tại login" ghi vào session) và chỉ cần khi role thăng cấp giữa phiên thì cưỡng chế re-login. Yếu hơn vì không có bằng chứng per-request, nhưng không cần IdP custom.
-- **(B) Làm mapper/LoA riêng** để token phát claim phân biệt (chứng minh user vừa qua OTP) — giữ đúng mô hình claim-based hiện tại; cần phát triển Keycloak (SPI/script mapper/LoA) và verify riêng; giữ `Enabled=false` cho tới khi xong.
-- **(C)** Giữ nguyên code claim-based + `Identity:Mfa:Enabled=true` chỉ ở môi trường đã có mapper (blocked cho tới khi (B) xong).
-
-Khuyến nghị sơ bộ: **(B)** là đúng hướng cho mục tiêu "không bao giờ tin client + bằng chứng per-request"; tạm thời giữ `Enabled=false` ở môi trường dev (đã có sẵn switch rollback), không bật ở production tới khi có mapper được xác minh.
+| File | Thay đổi |
+|---|---|
+| `infra/keycloak/realm-export.json` | admin1 `requiredActions=["CONFIGURE_TOTP"]`; client `ticketing-spa` thêm protocol mapper `ticket-mfa-amr-mapper` |
+| `infra/keycloak/extensions/ticket-mfa-amr-mapper/src/ticketing/keycloak/mfa/TicketMfaAmrProtocolMapper.java` (mới) | Mapper phát `amr` từ note `authenticators-completed` (executionId→epoch) → provider qua flow tree |
+| `infra/keycloak/extensions/ticket-mfa-amr-mapper/src/META-INF/services/org.keycloak.protocol.ProtocolMapper` (mới) | Đăng ký provider |
+| `infra/keycloak/extensions/ticket-mfa-amr-mapper/build.ps1` + `README.md` (mới) | Build jar từ image Keycloak 26 + hướng dẫn triển khai/verify |
+| `infra/keycloak/providers/.gitkeep` (mới) | Giữ thư mục mount providers (jar là build artifact, không commit) |
+| `infra/docker/docker-compose.keycloak.yml` | Mount `../keycloak/providers:/opt/keycloak/providers` |
 
 ## Audit/log
 
@@ -170,11 +182,13 @@ Khuyến nghị sơ bộ: **(B)** là đúng hướng cho mục tiêu "không ba
 
 ## Rủi ro còn lại / việc chưa đủ bằng chứng
 
-1. **Blocker claim (xem mục "Yêu cầu 3")**: realm `ticket-dev` đã ép enroll OTP cho admin1 (import
-   xác minh), nhưng Keycloak 26 stock không phát amr/acr phân biệt dù có gắn mapper AMR/ACR → chưa
-   thể bật `Identity:Mfa:Enabled=true` an toàn ở môi trường có Keycloak; chờ quyết định A/B/C.
-2. **Smoke staging với Keycloak thật chưa chạy** (mới xác minh trên Keycloak container cục bộ:
-   import, forced CONFIGURE_TOTP, login OTP; chưa chạy qua ingress/nginx production và chưa đo).
+1. **Smoke staging với Keycloak/API thật chưa chạy** — mới xác minh trên Keycloak 26 container cục bộ
+   (import, forced CONFIGURE_TOTP, login OTP, claim amr) + 24/24 test API in-memory. Chưa chạy qua
+   ingress/nginx production và chưa chạy app + realm cùng lúc ở staging (policy `PrivilegedMfa`
+   fail-closed: phải đảm bảo realm có mapper + user đặc quyền đã enroll trước khi bật).
+2. **Ops theo môi trường thật**: realm import chỉ mẫu hoá `admin1`; staging/production phải gán
+   required action MFA cho từng user đặc quyền (admin/support/org_owner) và build/deloy
+   `ticket-mfa.jar` trước khi start Keycloak (nếu thiếu jar, realm import tham chiếu mapper sẽ fail).
 3. **Endpoint review/refund chưa tồn tại trong code** (CATALOG-017 approve/reject; refund ở
    Payment phase) → chưa áp được policy lên chúng; seed key `catalog.events.approve.global` /
    `refund.approve` đã sẵn sàng. Task Catalog/Payment sau phải thêm `[Authorize(Policy="PrivilegedMfa")]`.
@@ -190,9 +204,9 @@ Khuyến nghị sơ bộ: **(B)** là đúng hướng cho mục tiêu "không ba
 ## Cập nhật tài liệu kèm theo
 
 - `docs/00-tong-quan/bao-cao-ra-soat-tong-hop.md`: dòng IDENTITY-042 → TRIỂN KHAI DỞ DANG/THIẾU SÓT
-  (code + test local pass; còn realm policy Keycloak + smoke staging).
+  (code + mapper IdP verified local; còn smoke staging + ops user đặc quyền thật).
 
 ## Đề xuất task kế tiếp
 
-- Cấu hình realm Keycloak MFA (ops/infra) + smoke staging IDENTITY-042, hoặc sang CATALOG-017
-  (approve/reject endpoint) để hoàn tất mặt "review" của policy đặc quyền.
+- Smoke staging IDENTITY-042: app + realm (có mapper) chạy cùng nhau → admin login OTP gọi
+  endpoint admin 200 / không OTP 403; đồng thời dọn 2 test seed pre-existing để CI sạch.
