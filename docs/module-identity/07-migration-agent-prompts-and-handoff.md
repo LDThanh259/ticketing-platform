@@ -4,6 +4,8 @@
 
 Chọn một task trong [05-migration-work-packages.md](05-migration-work-packages.md), thay các placeholder trong prompt dưới đây và giao đúng một task cho một agent. Không giao cả migration cho một agent/PR.
 
+Contract authentication đích đã chốt tại [ADR-011](../adr/011-aspnet-identity-openiddict-auth-contract.md). Agent `IDENTITY-MIG-002..016` phải dùng ADR này làm nguồn quyết định cho issuer, endpoint, grant, cookie, TTL, canonical user ID, forced reset, TOTP MVP, error code và rollback window.
+
 ## 1A. Master prompt — giao một agent triển khai toàn bộ migration
 
 Prompt dưới đây dùng khi muốn một agent điều phối và triển khai toàn bộ migration. Agent phải thực hiện tuần tự theo wave, tạo checkpoint/report sau mỗi gate và không tự coi việc compile là hoàn thành migration.

@@ -2,6 +2,8 @@
 
 > Runbook này được hoàn thiện dần bởi `IDENTITY-MIG-013` và `015`. Các lệnh có `AuthDbContext` chỉ chạy sau khi context/migration của `IDENTITY-MIG-002` đã merge. Không chạy production chỉ dựa trên tài liệu này nếu chưa có evidence staging cùng image digest.
 
+Contract deployment cho issuer, endpoint, cookie, TTL và rollback window nằm tại [ADR-011](../adr/011-aspnet-identity-openiddict-auth-contract.md).
+
 ## 1. Điều kiện trước deploy
 
 - `IDENTITY-MIG-001..014` đã merge và report evidence được liên kết.
@@ -24,10 +26,12 @@
 | `AuthServer__BffClientId` | `ticketing-bff` |
 | `AuthServer__BffClientSecret` | Chỉ backend biết |
 | `AuthServer__AllowedRedirectUris__0` | Exact public `/auth/callback` |
-| `AuthServer__AccessTokenMinutes` | Giá trị ADR |
-| `AuthServer__RefreshTokenDays` | Giá trị ADR |
-| `AuthServer__AuthorizationCodeMinutes` | Giá trị ADR |
-| `AuthServer__CookieMinutes` | Giá trị ADR |
+| `AuthServer__AccessTokenMinutes` | `10` |
+| `AuthServer__RefreshTokenDays` | `14` |
+| `AuthServer__AuthorizationCodeMinutes` | `5` |
+| `AuthServer__CookieMinutes` | `30` |
+| `AuthServer__PrivilegedCookieMinutes` | `15` |
+| `AuthServer__RollbackGraceDays` | `7` |
 | `Authentication__Provider` | `Keycloak`, `Dual`, hoặc `OpenIddict` |
 | `DataProtection__KeyPath/KeyStore` | Persistent/shared/encrypted |
 | `Identity__RequireConfirmedEmail` | `true` ở production |
@@ -105,7 +109,7 @@ Các threshold phải là số cụ thể trước change window; không dùng c
 2. Backup + final reconciliation.
 3. Chuyển frontend login và BFF client sang OpenIddict.
 4. Chuyển provider mode từ `Dual` sang `OpenIddict` theo canary percentage.
-5. Ngừng phát token Keycloak mới; vẫn giữ runtime rollback trong grace window.
+5. Ngừng phát token Keycloak mới; vẫn giữ runtime rollback trong grace window 7 ngày theo ADR-011.
 6. Queue forced-reset campaign theo batch; support theo dõi delivery/failure.
 7. Ghi image digest, config revision, active `kid`, DB migration và timestamp cutover.
 
