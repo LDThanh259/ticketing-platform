@@ -73,13 +73,13 @@ public class LargeMediaUploadController : ControllerBase
         var session = await _sessionRepository.GetSessionByIdAsync(sessionId, HttpContext.RequestAborted);
         if (session is null)
         {
-            return NotFound(ApiProblem.Result(HttpContext, 404, BusinessErrorCodes.NotFound));
+            return ApiProblem.Result(HttpContext, 404, BusinessErrorCodes.NotFound);
         }
 
         var asset = await _mediaRepository.GetByIdAsync(session.MediaAssetId, HttpContext.RequestAborted);
         if (asset is null)
         {
-            return NotFound(ApiProblem.Result(HttpContext, 404, BusinessErrorCodes.NotFound));
+            return ApiProblem.Result(HttpContext, 404, BusinessErrorCodes.NotFound);
         }
 
         await using var stream = Request.Body;

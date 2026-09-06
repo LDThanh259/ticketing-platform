@@ -128,7 +128,7 @@ public class MediaController : ControllerBase
         var stream = await _mediaService.OpenAssetStreamAsync(id, HttpContext.RequestAborted);
         if (stream is null)
         {
-            return NotFound(ApiProblem.Result(HttpContext, 404, BusinessErrorCodes.NotFound));
+            return ApiProblem.Result(HttpContext, 404, BusinessErrorCodes.NotFound);
         }
 
         var asset = await _mediaService.GetAssetAsync(id, HttpContext.RequestAborted);
