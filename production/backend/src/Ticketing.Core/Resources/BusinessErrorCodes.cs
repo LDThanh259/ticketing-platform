@@ -29,6 +29,7 @@ public static class BusinessErrorCodes
     public const int UserBlocked = 2007;
     public const int AccountActionAccepted = 2008;
     public const int AccountConfirmationInvalid = 2009;
+    public const int PasswordResetInvalid = 2010;
 
     // ==========================================
     // 3000 - 3999: Catalog Module

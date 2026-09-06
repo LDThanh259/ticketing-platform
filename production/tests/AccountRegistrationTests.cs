@@ -60,7 +60,7 @@ public sealed class AccountRegistrationTests
         var ctx = await TestContext.CreateAsync();
         await ctx.Accounts.RegisterAsync(new RegisterAccountRequest("c@example.com", "P@ssw0rd!", null, "terms"));
         var user = Assert.Single(ctx.Users.Users.Values);
-        var token = ReadToken(Assert.Single(ctx.Accounts.Outbox));
+        var token = ReadToken(ctx.Accounts.Outbox, "email_confirmation");
 
         var ok = await ctx.Accounts.ConfirmEmailAsync(new ConfirmEmailRequest(user.Id, token));
         var replay = await ctx.Accounts.ConfirmEmailAsync(new ConfirmEmailRequest(user.Id, token));
@@ -96,22 +96,118 @@ public sealed class AccountRegistrationTests
         Assert.Empty(ctx.Accounts.Outbox);
     }
 
-    private static string ReadToken(object outboxEvent) =>
-        (string)outboxEvent.GetType().GetProperty("token", BindingFlags.Instance | BindingFlags.Public)!.GetValue(outboxEvent)!;
+    [Fact]
+    public async Task ForgotPassword_IsNeutralAndEnqueuesOnlyForActiveAccount()
+    {
+        var ctx = await TestContext.CreateAsync();
+        await ctx.Accounts.RegisterAsync(new RegisterAccountRequest("e@example.com", "P@ssw0rd!", null, "terms"));
+
+        var pending = await ctx.Accounts.ForgotPasswordAsync(new ForgotPasswordRequest("e@example.com"));
+        var unknown = await ctx.Accounts.ForgotPasswordAsync(new ForgotPasswordRequest("missing@example.com"));
+
+        Assert.Equal(StatusCodes.Status202Accepted, pending.Status);
+        Assert.Equal(StatusCodes.Status202Accepted, unknown.Status);
+        Assert.DoesNotContain(ctx.Accounts.Outbox, e => ReadPurpose(e) == "password_reset");
+
+        var user = Assert.Single(ctx.Users.Users.Values);
+        await ctx.Accounts.ConfirmEmailAsync(new ConfirmEmailRequest(user.Id, ReadToken(ctx.Accounts.Outbox, "email_confirmation")));
+        await ctx.Accounts.ForgotPasswordAsync(new ForgotPasswordRequest("E@example.com"));
+
+        Assert.Contains(ctx.Accounts.Outbox, e => ReadPurpose(e) == "password_reset");
+    }
+
+    [Fact]
+    public async Task ResetPassword_IsSingleUseAndRevokesSessions()
+    {
+        var ctx = await TestContext.CreateAsync();
+        await ctx.Accounts.RegisterAsync(new RegisterAccountRequest("f@example.com", "P@ssw0rd!", null, "terms"));
+        var user = Assert.Single(ctx.Users.Users.Values);
+        await ctx.Accounts.ConfirmEmailAsync(new ConfirmEmailRequest(user.Id, ReadToken(ctx.Accounts.Outbox, "email_confirmation")));
+        await ctx.Sessions.SaveAsync(new SessionData
+        {
+            SessionId = "session-1",
+            UserId = user.Id,
+            AuthStrength = "oidc",
+            ExpiresAt = DateTimeOffset.UtcNow.AddHours(1)
+        });
+        await ctx.Accounts.ForgotPasswordAsync(new ForgotPasswordRequest("f@example.com"));
+        var token = ReadToken(ctx.Accounts.Outbox, "password_reset");
+
+        var ok = await ctx.Accounts.ResetPasswordAsync(new ResetPasswordRequest(user.Id, token, "N3wpass!"));
+        var replay = await ctx.Accounts.ResetPasswordAsync(new ResetPasswordRequest(user.Id, token, "N3wpass!"));
+
+        Assert.Equal(StatusCodes.Status200OK, ok.Status);
+        Assert.Equal(BusinessErrorCodes.PasswordResetInvalid, replay.Code);
+        Assert.Null(await ctx.Sessions.GetAsync("session-1"));
+        Assert.Contains(ctx.Audit.Entries, e => e.Action == "password.reset" && e.MetadataJson is null);
+    }
+
+    [Fact]
+    public async Task ResetPassword_RejectsExpiredTokenAndWeakPassword()
+    {
+        var ctx = await TestContext.CreateAsync();
+        await ctx.Accounts.RegisterAsync(new RegisterAccountRequest("g@example.com", "P@ssw0rd!", null, "terms"));
+        var user = Assert.Single(ctx.Users.Users.Values);
+        var expired = ctx.Accounts.IssueExpiredResetToken(user.Id);
+
+        var expiredResult = await ctx.Accounts.ResetPasswordAsync(new ResetPasswordRequest(user.Id, expired, "N3wpass!"));
+        await ctx.Accounts.ConfirmEmailAsync(new ConfirmEmailRequest(user.Id, ReadToken(ctx.Accounts.Outbox, "email_confirmation")));
+        await ctx.Accounts.ForgotPasswordAsync(new ForgotPasswordRequest("g@example.com"));
+        var weak = await ctx.Accounts.ResetPasswordAsync(new ResetPasswordRequest(user.Id, ReadToken(ctx.Accounts.Outbox, "password_reset"), "weak"));
+
+        Assert.Equal(BusinessErrorCodes.PasswordResetInvalid, expiredResult.Code);
+        Assert.Equal(BusinessErrorCodes.ValidationError, weak.Code);
+    }
+
+    [Fact]
+    public async Task ChangePassword_RequiresCurrentPasswordAndRevokesSessions()
+    {
+        var ctx = await TestContext.CreateAsync();
+        await ctx.Accounts.RegisterAsync(new RegisterAccountRequest("h@example.com", "P@ssw0rd!", null, "terms"));
+        var user = Assert.Single(ctx.Users.Users.Values);
+        await ctx.Sessions.SaveAsync(new SessionData
+        {
+            SessionId = "session-2",
+            UserId = user.Id,
+            AuthStrength = "oidc",
+            ExpiresAt = DateTimeOffset.UtcNow.AddHours(1)
+        });
+
+        var wrong = await ctx.Accounts.ChangePasswordAsync(new ChangePasswordRequest(user.Id, "bad", "N3wpass!"));
+        var ok = await ctx.Accounts.ChangePasswordAsync(new ChangePasswordRequest(user.Id, "P@ssw0rd!", "N3wpass!"));
+
+        Assert.Equal(BusinessErrorCodes.ValidationError, wrong.Code);
+        Assert.Equal(StatusCodes.Status200OK, ok.Status);
+        Assert.Null(await ctx.Sessions.GetAsync("session-2"));
+        Assert.Contains(ctx.Audit.Entries, e => e.Action == "password.change" && e.MetadataJson is null);
+    }
+
+    private static string ReadToken(IEnumerable<object> outbox, string purpose) =>
+        ReadProperty(outbox.Single(e => ReadPurpose(e) == purpose), "token");
+
+    private static string ReadPurpose(object outboxEvent) =>
+        ReadProperty(outboxEvent, "purpose");
+
+    private static string ReadProperty(object outboxEvent, string name) =>
+        (string)outboxEvent.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)!.GetValue(outboxEvent)!;
 
     private sealed record TestContext(
         InMemoryAccountService Accounts,
         InMemoryUserStore Users,
-        InMemoryRbacStore Rbac)
+        InMemoryRbacStore Rbac,
+        InMemorySessionStore Sessions,
+        InMemoryAuditLogService Audit)
     {
         public static async Task<TestContext> CreateAsync()
         {
             var rbac = new InMemoryRbacStore();
             var users = new InMemoryUserStore(rbac);
+            var sessions = new InMemorySessionStore();
+            var audit = new InMemoryAuditLogService();
             var roles = new InMemoryRoleService(rbac);
             var userRoles = new InMemoryUserRoleService(rbac);
             await roles.CreateAsync(new CreateRoleRequest("customer", null, "global"));
-            return new TestContext(new InMemoryAccountService(users, rbac, userRoles), users, rbac);
+            return new TestContext(new InMemoryAccountService(users, rbac, userRoles, sessions, audit), users, rbac, sessions, audit);
         }
     }
 }
