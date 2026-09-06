@@ -212,6 +212,16 @@
   4. Cập nhật OpenAPI/runbook; gắn bằng chứng CI/staging và đóng gate go-live.
 - **Hoàn thành khi:** code review pass; migration/rollback được review nếu có; test phù hợp chạy trên PostgreSQL/dependency thật; không còn P0 trong phạm vi; liên kết log/bằng chứng staging vào IDENTITY-042.
 
+<a id="wp-identity-mig"></a>
+## WP-IDENTITY-MIG — Migration Keycloak sang ASP.NET Identity + OpenIddict
+
+- **Module:** Identity + Frontend + Operations.
+- **Ưu tiên / độ phức tạp:** P0 / XL, bắt buộc chia task.
+- **Phạm vi:** [kiến trúc](../module-identity/04-migrate-keycloak-to-aspnet-identity-openiddict.md), [16 work packages](../module-identity/05-migration-work-packages.md), [runbook](../module-identity/06-migration-deployment-runbook.md), [prompt/bàn giao agent](../module-identity/07-migration-agent-prompts-and-handoff.md).
+- **Kết quả cần đạt:** Custom register/login/reset-password/TOTP UI; OpenIddict issuer/JWKS/token; giữ BFF session/RBAC/user ID; import + forced reset; canary/rollback; hết runtime dependency Keycloak sau grace window.
+- **Công việc:** Thực hiện tuần tự `IDENTITY-MIG-001..016` theo dependency graph; mỗi ID là một branch/agent/report riêng, không giao toàn bộ WP cho một agent.
+- **Hoàn thành khi:** chỉ sau `IDENTITY-MIG-016`; production single issuer OpenIddict, regression/security/reconciliation pass, rollback đã diễn tập và Keycloak secret/runtime đã thu hồi theo retention.
+
 <a id="wp-inventory-005"></a>
 ## WP-INVENTORY-005 — Chốt bán inventory
 

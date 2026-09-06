@@ -11,6 +11,10 @@ Mọi mô tả hiện trạng, trạng thái triển khai, contract, rủi ro v�
    - `01-nghiep-vu.md`: BRD, actor, pre-condition, main/exception flow, rule, input/output và đối chiếu source.
    - `02-ky-thuat.md`: endpoint/schema/JSON mẫu/mã lỗi, chữ ký hàm, luồng xử lý, dependency, auth, transaction, hiệu năng và todo.
    - `03-trien-khai.md`: runtime, env mẫu, build, migration, local/staging/production, smoke, CI/CD, rollback và go-live gate.
+   - `module-identity/04-migrate-keycloak-to-aspnet-identity-openiddict.md`: kế hoạch thay Keycloak bằng ASP.NET Core Identity + OpenIddict, custom registration/login/MFA UI, data migration, cutover và rollback.
+   - `module-identity/05-migration-work-packages.md`: backlog `IDENTITY-MIG-*` có dependency, file ownership, acceptance và Definition of Done để giao từng agent.
+   - `module-identity/06-migration-deployment-runbook.md`: runbook build, migration, canary, cutover, rollback và decommission.
+   - `module-identity/07-migration-agent-prompts-and-handoff.md`: prompt chuẩn, mẫu báo cáo và checklist review cho từng agent.
 
 Các feature có nhãn **CHƯA TRIỂN KHAI** hoặc **TRIỂN KHAI DỞ DANG/THIẾU SÓT** không được xem là production-ready. Tài liệu không có bằng chứng runtime mới nhất cũng không được suy diễn thành “đã triển khai đầy đủ”.
 
