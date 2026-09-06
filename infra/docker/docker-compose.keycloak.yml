@@ -20,6 +20,9 @@ services:
       - "8080:8080"
     volumes:
       - ../keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+      # IDENTITY-042: custom AMR mapper — build trước khi start bằng
+      # infra/keycloak/extensions/ticket-mfa-amr-mapper/build.ps1
+      - ../keycloak/providers:/opt/keycloak/providers:ro
     depends_on:
       keycloak-db:
         condition: service_healthy

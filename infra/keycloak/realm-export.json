@@ -74,6 +74,15 @@
             "id.token.claim": "true",
             "access.token.claim": "true"
           }
+        },
+        {
+          "name": "ticket-mfa-amr",
+          "protocol": "openid-connect",
+          "protocolMapper": "ticket-mfa-amr-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "true"
+          }
         }
       ]
     },
