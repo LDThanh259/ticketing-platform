@@ -15,7 +15,13 @@ public sealed record SaveVenueMapRequest(
     [property: JsonPropertyName("mapImageUrl")] string? MapImageUrl,
     /// <summary>Góc xoay ảnh nền (0|90|180|270) — client đã xoay sẵn tọa độ polygon.</summary>
     [property: JsonPropertyName("mapImageRotation")] int? MapImageRotation,
-    [property: JsonPropertyName("sections")] IReadOnlyList<SectionRequest> Sections);
+    [property: JsonPropertyName("sections")] IReadOnlyList<SectionRequest> Sections,
+    /// <summary>
+    /// Phiên bản của sơ đồ mà client đang chỉnh sửa (trả từ GET/đợt save trước).
+    /// Lệch với version hiện tại → 409 chống ghi đè lẫn nhau. null = client cũ
+    /// không gửi → bỏ qua kiểm tra (tương thích ngược).
+    /// </summary>
+    [property: JsonPropertyName("mapImageVersion")] string? MapImageVersion = null);
 
 public sealed record SectionRequest(
     [property: JsonPropertyName("id")] Guid? Id,
@@ -53,6 +59,8 @@ public sealed record VenueMapDto(
     [property: JsonPropertyName("mapImageUrl")] string? MapImageUrl,
     /// <summary>Góc xoay ảnh nền (0|90|180|270) — viewer vẽ ảnh với góc này.</summary>
     [property: JsonPropertyName("mapImageRotation")] int MapImageRotation,
+    /// <summary>Phiên bản hiện tại của sơ đồ — client gửi lại khi lưu để chống ghi đè.</summary>
+    [property: JsonPropertyName("mapVersion")] string? MapVersion,
     [property: JsonPropertyName("updatedAt")] DateTime? UpdatedAt,
     [property: JsonPropertyName("sections")] IReadOnlyList<MapSectionDto> Sections);
 
@@ -89,4 +97,6 @@ public sealed record MapSeatDto(
 /// </summary>
 public sealed record SaveVenueMapResult(
     [property: JsonPropertyName("venueId")] Guid VenueId,
+    /// <summary>Phiên bản mới sau save — client lưu lại để dùng cho lần save kế tiếp.</summary>
+    [property: JsonPropertyName("mapVersion")] string? MapVersion,
     [property: JsonPropertyName("sections")] IReadOnlyList<MapSectionDto> Sections);
