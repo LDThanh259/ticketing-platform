@@ -16,11 +16,27 @@ public sealed record OutboxMessage(
     DateTimeOffset? PublishedAt,
     int Attempts,
     DateTimeOffset NextAttemptAt,
+    DateTimeOffset? LeaseUntil,
     string? LastError);
 
 public interface IOutboxRepository
 {
     Task WriteAsync(string aggregateType, string aggregateId, string eventType, object payload, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ghi outbox message trong cùng connection/transaction của aggregate caller —
+    /// đảm bảo message chỉ tồn tại khi thay đổi nghiệp vụ được commit (transaction outbox, ADR-006).
+    /// Không sở hữu vòng đời connection/transaction; caller phải commit.
+    /// </summary>
+    Task WriteAsync(
+        string aggregateType,
+        string aggregateId,
+        string eventType,
+        object payload,
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<OutboxMessage>> ClaimPendingAsync(int limit, CancellationToken cancellationToken = default);
     Task MarkPublishedAsync(Guid id, CancellationToken cancellationToken = default);
     Task MarkFailedAsync(Guid id, string error, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default);
@@ -32,12 +48,27 @@ public interface IOutboxPublisher
     Task PublishAsync(OutboxMessage message, CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// In-memory outbox dùng cho dev/test không có PostgreSQL.
+/// Claim mô phỏng lease giống Postgres (message đang lease không được claim lại cho tới khi hết hạn)
+/// để test worker đơn tiến trình và 2 worker không double-claim.
+/// </summary>
 public sealed class InMemoryOutboxRepository : IOutboxRepository
 {
     private readonly ConcurrentDictionary<Guid, OutboxMessage> _messages = new();
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly TimeSpan _lease;
+    private readonly Func<DateTimeOffset> _clock;
+
+    public InMemoryOutboxRepository(TimeSpan? lease = null, Func<DateTimeOffset>? clock = null)
+    {
+        _lease = lease ?? TimeSpan.FromSeconds(30);
+        _clock = clock ?? (() => DateTimeOffset.UtcNow);
+    }
 
     public Task WriteAsync(string aggregateType, string aggregateId, string eventType, object payload, CancellationToken cancellationToken = default)
     {
+        var now = _clock();
         var id = Guid.NewGuid();
         var message = new OutboxMessage(
             id,
@@ -45,37 +76,58 @@ public sealed class InMemoryOutboxRepository : IOutboxRepository
             aggregateId,
             eventType,
             JsonSerializer.Serialize(payload),
-            DateTimeOffset.UtcNow,
+            now,
             null,
             0,
-            DateTimeOffset.UtcNow,
+            now,
+            null,
             null);
         _messages[id] = message;
         return Task.CompletedTask;
     }
 
-    public Task<IReadOnlyList<OutboxMessage>> ClaimPendingAsync(int limit, CancellationToken cancellationToken = default)
+    public Task WriteAsync(
+        string aggregateType,
+        string aggregateId,
+        string eventType,
+        object payload,
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        CancellationToken cancellationToken = default)
+        => WriteAsync(aggregateType, aggregateId, eventType, payload, cancellationToken);
+
+    public async Task<IReadOnlyList<OutboxMessage>> ClaimPendingAsync(int limit, CancellationToken cancellationToken = default)
     {
-        var now = DateTimeOffset.UtcNow;
-        var pending = _messages.Values
-            .Where(m => m.PublishedAt is null && m.NextAttemptAt <= now)
-            .OrderBy(m => m.NextAttemptAt)
-            .Take(limit)
-            .Select(m =>
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var now = _clock();
+            var claimed = new List<OutboxMessage>();
+            foreach (var id in _messages.Keys.OrderBy(id => _messages[id].NextAttemptAt))
             {
-                var claimed = m with { Attempts = m.Attempts + 1 };
-                _messages[m.Id] = claimed;
-                return claimed;
-            })
-            .ToList();
-        return Task.FromResult<IReadOnlyList<OutboxMessage>>(pending);
+                if (claimed.Count >= limit) break;
+                var message = _messages[id];
+                if (message.PublishedAt is not null || message.NextAttemptAt > now) continue;
+                if (message.LeaseUntil is not null && message.LeaseUntil > now) continue;
+
+                var leased = message with { Attempts = message.Attempts + 1, LeaseUntil = now + _lease };
+                _messages[id] = leased;
+                claimed.Add(leased);
+            }
+
+            return claimed;
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     public Task MarkPublishedAsync(Guid id, CancellationToken cancellationToken = default)
     {
         if (_messages.TryGetValue(id, out var message))
         {
-            _messages[id] = message with { PublishedAt = DateTimeOffset.UtcNow, LastError = null };
+            _messages[id] = message with { PublishedAt = _clock(), LeaseUntil = null, LastError = null };
         }
 
         return Task.CompletedTask;
@@ -85,7 +137,7 @@ public sealed class InMemoryOutboxRepository : IOutboxRepository
     {
         if (_messages.TryGetValue(id, out var message))
         {
-            _messages[id] = message with { LastError = error, NextAttemptAt = nextAttemptAt };
+            _messages[id] = message with { LastError = error, NextAttemptAt = nextAttemptAt, LeaseUntil = null };
         }
 
         return Task.CompletedTask;
@@ -95,21 +147,57 @@ public sealed class InMemoryOutboxRepository : IOutboxRepository
         Task.FromResult(_messages.Values.LongCount(m => m.PublishedAt is null));
 }
 
-public sealed class PostgresOutboxRepository(IConfiguration configuration) : IOutboxRepository
+public sealed class PostgresOutboxRepository : IOutboxRepository
 {
+    private const string InsertSql = """
+        INSERT INTO outbox_messages (
+            id, aggregate_type, aggregate_id, event_type, payload_json,
+            occurred_at, published_at, attempts, next_attempt_at, last_error)
+        VALUES (
+            @id, @aggregate_type, @aggregate_id, @event_type, @payload_json::jsonb,
+            now(), NULL, 0, now(), NULL);
+        """;
+
+    private readonly IConfiguration _configuration;
+    private readonly double _leaseSeconds;
+
+    public PostgresOutboxRepository(IConfiguration configuration)
+    {
+        _configuration = configuration;
+        _leaseSeconds = configuration.GetValue<double>("Outbox:LeaseSeconds", 30);
+    }
+
     public async Task WriteAsync(string aggregateType, string aggregateId, string eventType, object payload, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(cancellationToken);
-        await using var cmd = new NpgsqlCommand(
-            """
-            INSERT INTO outbox_messages (
-                id, aggregate_type, aggregate_id, event_type, payload_json,
-                occurred_at, published_at, attempts, next_attempt_at, last_error)
-            VALUES (
-                @id, @aggregate_type, @aggregate_id, @event_type, @payload_json::jsonb,
-                now(), NULL, 0, now(), NULL);
-            """,
-            connection);
+        await WriteCoreAsync(aggregateType, aggregateId, eventType, payload, connection, transaction: null, cancellationToken);
+    }
+
+    public async Task WriteAsync(
+        string aggregateType,
+        string aggregateId,
+        string eventType,
+        object payload,
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        CancellationToken cancellationToken = default)
+    {
+        if (connection is null)
+            throw new ArgumentNullException(nameof(connection));
+
+        await WriteCoreAsync(aggregateType, aggregateId, eventType, payload, connection, transaction, cancellationToken);
+    }
+
+    private static async Task WriteCoreAsync(
+        string aggregateType,
+        string aggregateId,
+        string eventType,
+        object payload,
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        CancellationToken cancellationToken)
+    {
+        await using var cmd = new NpgsqlCommand(InsertSql, connection, transaction);
         cmd.Parameters.AddWithValue("id", Guid.NewGuid());
         cmd.Parameters.AddWithValue("aggregate_type", aggregateType);
         cmd.Parameters.AddWithValue("aggregate_id", aggregateId);
@@ -129,20 +217,23 @@ public sealed class PostgresOutboxRepository(IConfiguration configuration) : IOu
                 FROM outbox_messages
                 WHERE published_at IS NULL
                   AND next_attempt_at <= now()
+                  AND (lease_until IS NULL OR lease_until < now())
                 ORDER BY next_attempt_at
                 FOR UPDATE SKIP LOCKED
                 LIMIT @limit
             )
             UPDATE outbox_messages m
-            SET attempts = m.attempts + 1
+            SET attempts = m.attempts + 1,
+                lease_until = now() + make_interval(secs => @lease_seconds)
             FROM cte
             WHERE m.id = cte.id
             RETURNING m.id, m.aggregate_type, m.aggregate_id, m.event_type, m.payload_json::text,
-                      m.occurred_at, m.published_at, m.attempts, m.next_attempt_at, m.last_error;
+                      m.occurred_at, m.published_at, m.attempts, m.next_attempt_at, m.lease_until, m.last_error;
             """,
             connection,
             tx);
         cmd.Parameters.AddWithValue("limit", limit);
+        cmd.Parameters.AddWithValue("lease_seconds", _leaseSeconds);
 
         var results = new List<OutboxMessage>();
         await using (var reader = await cmd.ExecuteReaderAsync(cancellationToken))
@@ -163,7 +254,7 @@ public sealed class PostgresOutboxRepository(IConfiguration configuration) : IOu
         await using var cmd = new NpgsqlCommand(
             """
             UPDATE outbox_messages
-            SET published_at = now(), last_error = NULL
+            SET published_at = now(), last_error = NULL, lease_until = NULL
             WHERE id = @id;
             """,
             connection);
@@ -177,7 +268,7 @@ public sealed class PostgresOutboxRepository(IConfiguration configuration) : IOu
         await using var cmd = new NpgsqlCommand(
             """
             UPDATE outbox_messages
-            SET last_error = @error, next_attempt_at = @next_attempt_at
+            SET last_error = @error, next_attempt_at = @next_attempt_at, lease_until = NULL
             WHERE id = @id;
             """,
             connection);
@@ -199,7 +290,7 @@ public sealed class PostgresOutboxRepository(IConfiguration configuration) : IOu
 
     private async Task<NpgsqlConnection> OpenAsync(CancellationToken cancellationToken)
     {
-        var cs = configuration.GetConnectionString("Postgres");
+        var cs = _configuration.GetConnectionString("Postgres");
         if (string.IsNullOrWhiteSpace(cs))
         {
             throw new InvalidOperationException("ConnectionStrings:Postgres is required for PostgresOutboxRepository.");
@@ -221,7 +312,8 @@ public sealed class PostgresOutboxRepository(IConfiguration configuration) : IOu
             reader.IsDBNull(6) ? null : new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(6), DateTimeKind.Utc)),
             reader.GetInt32(7),
             new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(8), DateTimeKind.Utc)),
-            reader.IsDBNull(9) ? null : reader.GetString(9));
+            reader.IsDBNull(9) ? null : new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(9), DateTimeKind.Utc)),
+            reader.IsDBNull(10) ? null : reader.GetString(10));
 }
 
 public static class OutboxMetrics
