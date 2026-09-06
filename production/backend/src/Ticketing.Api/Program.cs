@@ -8,6 +8,7 @@ using Serilog;
 using Ticketing.Admission;
 using Ticketing.Booking;
 using Ticketing.Booking.Api;
+using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Catalog;
 using Ticketing.Identity;
 using Ticketing.Identity.Infrastructure;
@@ -326,6 +327,17 @@ public class Program
         if (mapDefinitionDb is not null)
         {
             await mapDefinitionDb.Database.MigrateAsync(cancellationToken);
+        }
+
+        // Booking (VAN_HANH-002): trước đây bị bỏ sót trong bootstrap nên DB sạch
+        // thiếu schema booking_* (holds/hold_items/booking_idempotency_records/orders...)
+        // dù migration InitialBookingSchema đã tồn tại. Clean deploy giờ có đủ schema.
+        // Booking chỉ dùng UUID mềm tham chiếu sang module khác nên migrate độc lập;
+        // chạy sau các module chính để tránh thứ tự phụ thuộc không mong muốn.
+        var bookingDb = scope.ServiceProvider.GetService<BookingDbContext>();
+        if (bookingDb is not null)
+        {
+            await bookingDb.Database.MigrateAsync(cancellationToken);
         }
 
         await EnsureInboxOutboxTablesAsync(app.Configuration, cancellationToken);
