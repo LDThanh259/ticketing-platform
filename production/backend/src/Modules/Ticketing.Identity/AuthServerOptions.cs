@@ -7,4 +7,5 @@ public sealed class AuthServerOptions
     public string? SigningCertificatePassword { get; set; }
     public string? DataProtectionKeyPath { get; set; }
     public string? MachineClientSecret { get; set; }
+    public string BearerMode { get; set; } = "Dual";
 }

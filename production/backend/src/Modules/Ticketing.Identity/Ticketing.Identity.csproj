@@ -11,6 +11,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Ticketing.Api.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="9.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="9.0.0" />
     <PackageReference Include="Npgsql" Version="9.0.3" />
@@ -18,6 +22,8 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.3" />
     <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="5.4.0" />
     <PackageReference Include="OpenIddict.Server.AspNetCore" Version="5.4.0" />
+    <PackageReference Include="OpenIddict.Validation.AspNetCore" Version="5.4.0" />
+    <PackageReference Include="OpenIddict.Validation.ServerIntegration" Version="5.4.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.3">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

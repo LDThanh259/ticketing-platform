@@ -1,10 +1,14 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
+using OpenIddict.Validation.AspNetCore;
+using System.Security.Claims;
+using System.IdentityModel.Tokens.Jwt;
 using System.IO;
 using System.Security.Cryptography.X509Certificates;
 using Ticketing.Identity.Application;
@@ -111,27 +115,38 @@ public static class IdentityModuleExtensions
         var mfaOptions = configuration.GetSection("Identity:Mfa").Get<MfaOptions>() ?? new MfaOptions();
         services.AddSingleton(mfaOptions);
 
-        // Authentication: real JWT/OIDC validation. A token that fails issuer,
-        // audience, signature (JWKS) or lifetime checks is rejected with 401 —
-        // there is no scaffold fallback that fabricates an identity.
+        services.AddOpenIddict()
+            .AddValidation(options =>
+            {
+                options.UseLocalServer();
+                options.UseAspNetCore();
+            });
+
+        // Authentication: "Bearer" remains the default, but only routes to a
+        // concrete issuer scheme. Unknown issuers fail closed in the selected handler.
         services.AddAuthentication("Bearer")
-            .AddJwtBearer("Bearer", options =>
+            .AddPolicyScheme("Bearer", "Bearer", options =>
+            {
+                options.ForwardDefaultSelector = context => SelectBearerScheme(
+                    context.Request.Headers.Authorization.ToString(),
+                    jwt.Authority,
+                    authServer.Issuer,
+                    authServer.BearerMode);
+            })
+            .AddJwtBearer("KeycloakBearer", options =>
             {
                 options.Authority = jwt.Authority;
                 options.Audience = jwt.Audience;
                 options.RequireHttpsMetadata = jwt.RequireHttpsMetadata;
                 options.MapInboundClaims = false;
-                options.TokenValidationParameters = new TokenValidationParameters
+                options.TokenValidationParameters = BuildBearerTokenValidationParameters(jwt.Authority, jwt.Audience);
+                options.Events = new JwtBearerEvents
                 {
-                    ValidateIssuer = true,
-                    ValidIssuer = jwt.Authority,
-                    ValidateAudience = true,
-                    ValidAudience = jwt.Audience,
-                    ValidateIssuerSigningKey = true,
-                    ValidateLifetime = true,
-                    ClockSkew = TimeSpan.FromSeconds(30),
-                    NameClaimType = "preferred_username",
-                    RoleClaimType = "roles"
+                    OnTokenValidated = context =>
+                    {
+                        NormalizeBearerClaims(context.Principal);
+                        return Task.CompletedTask;
+                    }
                 };
             });
 
@@ -268,5 +283,91 @@ public static class IdentityModuleExtensions
         }
 
         return services;
+    }
+
+    internal static string SelectBearerScheme(
+        string? authorization,
+        string keycloakIssuer,
+        string openIddictIssuer,
+        string mode)
+    {
+        var normalizedMode = mode.Trim();
+        if (string.Equals(normalizedMode, "Keycloak", StringComparison.OrdinalIgnoreCase))
+        {
+            return "KeycloakBearer";
+        }
+
+        if (string.Equals(normalizedMode, "OpenIddict", StringComparison.OrdinalIgnoreCase))
+        {
+            return OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme;
+        }
+
+        var issuer = TryReadIssuer(authorization);
+        return SameIssuer(issuer, openIddictIssuer)
+            ? OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme
+            : "KeycloakBearer";
+    }
+
+    internal static TokenValidationParameters BuildBearerTokenValidationParameters(string issuer, string audience) => new()
+    {
+        ValidateIssuer = true,
+        ValidIssuer = issuer,
+        ValidateAudience = true,
+        ValidAudience = audience,
+        ValidateIssuerSigningKey = true,
+        ValidateLifetime = true,
+        ClockSkew = TimeSpan.FromSeconds(30),
+        NameClaimType = "preferred_username",
+        RoleClaimType = "roles"
+    };
+
+    internal static void NormalizeBearerClaims(ClaimsPrincipal? principal)
+    {
+        if (principal?.Identity is not ClaimsIdentity identity || !identity.IsAuthenticated)
+        {
+            return;
+        }
+
+        foreach (var role in principal.FindAll(ClaimTypes.Role).Select(c => c.Value).ToArray())
+        {
+            if (!principal.HasClaim("roles", role))
+            {
+                identity.AddClaim(new Claim("roles", role));
+            }
+        }
+
+        var clientId = principal.FindFirst("client_id")?.Value
+            ?? principal.FindFirst("azp")?.Value;
+        if (principal.FindFirst("sub") is null && !string.IsNullOrWhiteSpace(clientId))
+        {
+            identity.AddClaim(new Claim("sub", clientId));
+        }
+
+        if (principal.FindFirst("auth_strength") is null)
+        {
+            identity.AddClaim(new Claim("auth_strength", string.IsNullOrWhiteSpace(clientId) ? "bearer" : "client_credentials"));
+        }
+    }
+
+    private static string? TryReadIssuer(string? authorization)
+    {
+        const string prefix = "Bearer ";
+        if (string.IsNullOrWhiteSpace(authorization)
+            || !authorization.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var token = authorization[prefix.Length..].Trim();
+        return new JwtSecurityTokenHandler().CanReadToken(token)
+            ? new JwtSecurityTokenHandler().ReadJwtToken(token).Issuer
+            : null;
+    }
+
+    private static bool SameIssuer(string? left, string right)
+    {
+        static string Normalize(string value) => value.TrimEnd('/');
+        return !string.IsNullOrWhiteSpace(left)
+            && string.Equals(Normalize(left), Normalize(right), StringComparison.Ordinal);
     }
 }
