@@ -25,7 +25,7 @@ public class LocalStorageProviderTests : IDisposable
         };
         _provider = new LocalStorageProvider(
             Microsoft.Extensions.Options.Options.Create(options),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<LocalStorageProvider>.Instance);
+            new LocalStorageUrlSigner(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()));
     }
 
     [Fact]
@@ -35,7 +35,7 @@ public class LocalStorageProviderTests : IDisposable
         var bytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4 };
 
         await _provider.SaveAsync(key, new MemoryStream(bytes), "image/png", CancellationToken.None);
-        var loaded = await _provider.GetAsync(key, CancellationToken.None);
+        await using var loaded = await _provider.GetAsync(key, CancellationToken.None);
 
         using var ms = new MemoryStream();
         await loaded.CopyToAsync(ms);
@@ -90,7 +90,7 @@ public class LocalStorageProviderTests : IDisposable
         Assert.Equal(key, resultKey);
 
         // Verify merged content
-        var stream = await _provider.GetAsync(key, CancellationToken.None);
+        await using var stream = await _provider.GetAsync(key, CancellationToken.None);
         using var ms = new MemoryStream();
         await stream.CopyToAsync(ms);
         Assert.Equal(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 }, ms.ToArray());

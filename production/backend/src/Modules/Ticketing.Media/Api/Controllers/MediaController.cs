@@ -4,6 +4,7 @@ using Ticketing.Media.Application.Dtos;
 using Ticketing.Media.Application.Services;
 using Ticketing.Media.Domain.Enums;
 using Ticketing.Infrastructure.Middleware;
+using Ticketing.Media.Infrastructure.Storage.Local;
 
 namespace Ticketing.Media.Api.Controllers;
 
@@ -18,17 +19,23 @@ public class MediaController : ControllerBase
     private readonly IStorageProvider _storageProvider;
     private readonly ICurrentUserContext _currentUser;
     private readonly ILogger<MediaController> _logger;
+    private readonly IMediaRepository _repository;
+    private readonly LocalStorageUrlSigner _signer;
 
     public MediaController(
         IMediaService mediaService,
         IStorageProvider storageProvider,
         ICurrentUserContext currentUser,
-        ILogger<MediaController> logger)
+        ILogger<MediaController> logger,
+        IMediaRepository repository,
+        LocalStorageUrlSigner signer)
     {
         _mediaService = mediaService;
         _storageProvider = storageProvider;
         _currentUser = currentUser;
         _logger = logger;
+        _repository = repository;
+        _signer = signer;
     }
 
     /// <summary>
@@ -141,23 +148,55 @@ public class MediaController : ControllerBase
     /// <summary>
     /// PUT /api/media/internal-upload/{key} — internal upload endpoint cho Local storage provider.
     /// Client PUT raw bytes vào URL này (presigned URL fallback).
+    /// Requires the signed token query parameter and an authenticated asset owner; Pending assets only.
     /// </summary>
     [HttpPut("internal-upload/{**key}")]
     [RequestSizeLimit(100 * 1024 * 1024)] // 100MB
-    public async Task<ActionResult> InternalUpload(string key)
-    {
-        await using var stream = Request.Body;
-        await _storageProvider.SaveAsync(key, stream, HttpContext.Request.ContentType ?? "application/octet-stream", HttpContext.RequestAborted);
-        return Ok(ApiResponse<bool>.Ok(true));
-    }
+    public Task<ActionResult> InternalUpload(string key, [FromQuery] string? token = null)
+        => InternalTransfer(key, token, "upload");
 
     /// <summary>
     /// GET /api/media/internal-download/{key} — internal download endpoint cho Local storage provider.
+    /// Requires the signed token query parameter and an authenticated asset owner; Ready assets only.
     /// </summary>
     [HttpGet("internal-download/{**key}")]
-    public async Task<ActionResult> InternalDownload(string key)
+    public Task<ActionResult> InternalDownload(string key, [FromQuery] string? token = null)
+        => InternalTransfer(key, token, "download");
+
+    private async Task<ActionResult> InternalTransfer(string key, string? token, string purpose)
     {
-        var stream = await _storageProvider.GetAsync(key, HttpContext.RequestAborted);
-        return File(stream, "application/octet-stream");
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers["Referrer-Policy"] = "no-referrer";
+        try
+        {
+            if (!_currentUser.IsAuthenticated || _currentUser.UserId is null || string.IsNullOrEmpty(token))
+                return TransferError(401);
+            if (_storageProvider is not LocalStorageProvider local) return TransferError(404);
+            local.ResolvePath(key);
+            if (!_signer.Validate(token, key, purpose, Request.Method)) return TransferError(403);
+
+            var asset = await _repository.GetByStorageKeyAsync(key, HttpContext.RequestAborted);
+            if (asset is null || asset.Status == MediaStatus.Deleted ||
+                !string.Equals(asset.StorageProvider, "Local", StringComparison.OrdinalIgnoreCase))
+                return TransferError(404);
+            if (asset.CreatedBy != _currentUser.UserId) return TransferError(403);
+            if (purpose == "upload")
+            {
+                if (asset.Status != MediaStatus.Pending) return TransferError(403);
+                await _storageProvider.SaveAsync(key, Request.Body, asset.ContentType, HttpContext.RequestAborted);
+                return Ok(ApiResponse<bool>.Ok(true));
+            }
+            if (asset.Status != MediaStatus.Ready) return TransferError(404);
+            return File(await _storageProvider.GetAsync(key, HttpContext.RequestAborted), "application/octet-stream");
+        }
+        catch (ValidationException) { return TransferError(400); }
+        catch (ArgumentException) { return TransferError(400); }
+        catch (FileNotFoundException) { return TransferError(404); }
+        catch (DirectoryNotFoundException) { return TransferError(404); }
+        catch (UnauthorizedAccessException) { return TransferError(403); }
+        catch (IOException) { return TransferError(500); }
     }
+
+    private ActionResult TransferError(int status)
+        => ApiProblem.Result(HttpContext, status, ApiProblem.CodeForStatus(status));
 }
