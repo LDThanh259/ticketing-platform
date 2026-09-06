@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Ticketing.Booking.Application.Commands;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
@@ -56,7 +57,8 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
             new InventoryReservationService(inv, new NullAvailabilityNotifier()),
             CreateReader(),
             bk,
-            inv);
+            inv,
+            NullLogger<CreateHoldHandler>.Instance);
 
     [Fact]
     public async Task CreateHold_SeatsAndGa_Succeeds()
