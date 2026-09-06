@@ -39,6 +39,11 @@ public static class IdentityModuleExtensions
 
         services.AddSingleton(identityOptions);
 
+        // MFA policy options (IDENTITY-042) — "Identity:Mfa". Bound sớm một lần
+        // để policy handler + startup guard dùng chung.
+        var mfaOptions = configuration.GetSection("Identity:Mfa").Get<MfaOptions>() ?? new MfaOptions();
+        services.AddSingleton(mfaOptions);
+
         // Authentication: real JWT/OIDC validation. A token that fails issuer,
         // audience, signature (JWKS) or lifetime checks is rejected with 401 —
         // there is no scaffold fallback that fabricates an identity.
@@ -71,9 +76,14 @@ public static class IdentityModuleExtensions
             options.AddPolicy("Admin", policy => policy.RequireRole("admin"));
             options.AddPolicy("OrgMember", policy => policy.Requirements.Add(new OrgMemberRequirement()));
             options.AddPolicy("RequirePermission", policy => policy.Requirements.Add(new PermissionRequirement()));
+            // IDENTITY-042: endpoint đặc quyền yêu cầu phiên xác thực MẠNH (MFA).
+            // Bằng chứng acr/amr chỉ đọc từ token do server validate (session BFF
+            // hoặc bearer JWT đã kiểm chữ ký) — handler không bao giờ tin client.
+            options.AddPolicy("PrivilegedMfa", policy => policy.Requirements.Add(new PrivilegedMfaRequirement()));
         });
         services.AddSingleton<IAuthorizationHandler, OrgMemberHandler>();
         services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
+        services.AddSingleton<IAuthorizationHandler, PrivilegedMfaAuthorizationHandler>();
 
         // Infrastructure
         var postgresConnection = configuration.GetConnectionString("Postgres");
