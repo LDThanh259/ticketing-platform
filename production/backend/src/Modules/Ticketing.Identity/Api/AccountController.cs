@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Core.Models.Responses;
 using Ticketing.Identity.Application;
@@ -35,6 +37,34 @@ public sealed class AccountController(IAccountService accounts, IConfiguration c
     public Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken cancellationToken) =>
         ToResult(accounts.ChangePasswordAsync(request, cancellationToken));
 
+    [HttpPost("login")]
+    public async Task<IActionResult> Login(LoginAccountRequest request, CancellationToken cancellationToken)
+    {
+        if (!IsRelativeUrl(request.ContinueUrl))
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError, "continueUrl is invalid.");
+        }
+
+        var result = await accounts.LoginAsync(request, cancellationToken);
+        if (result.Status >= 400 || result.UserId is null)
+        {
+            return ApiProblem.Result(HttpContext, result.Status, result.Code, result.Message);
+        }
+
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim("sub", result.UserId.Value.ToString()),
+            new Claim(ClaimTypes.Email, result.Email ?? request.Email),
+            new Claim("auth_strength", "password")
+        ], "ticketing_auth"));
+        await HttpContext.SignInAsync("ticketing_auth", principal, new AuthenticationProperties
+        {
+            IsPersistent = false,
+            ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(30)
+        });
+
+        return StatusCode(StatusCodes.Status200OK, ApiResponse<object>.Ok(new { continueUrl = result.ContinueUrl }, result.Message));
+    }
+
     private async Task<IActionResult> ToResult(Task<AccountActionResult> task)
     {
         var result = await task;
@@ -51,4 +81,7 @@ public sealed class AccountController(IAccountService accounts, IConfiguration c
 
         return StatusCode(result.Status, response);
     }
+
+    private static bool IsRelativeUrl(string url) =>
+        !string.IsNullOrWhiteSpace(url) && url.StartsWith('/') && !url.StartsWith("//");
 }
