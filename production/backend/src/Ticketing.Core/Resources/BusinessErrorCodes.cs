@@ -27,6 +27,8 @@ public static class BusinessErrorCodes
     public const int CsrfInvalid = 2005;
     public const int UserLocked = 2006;
     public const int UserBlocked = 2007;
+    public const int AccountActionAccepted = 2008;
+    public const int AccountConfirmationInvalid = 2009;
 
     // ==========================================
     // 3000 - 3999: Catalog Module

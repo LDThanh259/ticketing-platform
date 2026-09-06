@@ -1,0 +1,285 @@
+using System.Text.Json;
+using System.Collections.Concurrent;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Core.Resources;
+using Ticketing.Identity.Infrastructure;
+using Ticketing.Identity.Infrastructure.Persistence.Auth;
+
+namespace Ticketing.Identity.Application;
+
+public interface IAccountService
+{
+    Task<AccountActionResult> RegisterAsync(RegisterAccountRequest request, CancellationToken cancellationToken = default);
+    Task<AccountActionResult> ResendConfirmationAsync(ResendConfirmationRequest request, CancellationToken cancellationToken = default);
+    Task<AccountActionResult> ConfirmEmailAsync(ConfirmEmailRequest request, CancellationToken cancellationToken = default);
+}
+
+public sealed record RegisterAccountRequest(string Email, string Password, string? DisplayName, string TermsVersion);
+public sealed record ResendConfirmationRequest(string Email);
+public sealed record ConfirmEmailRequest(Guid UserId, string Token);
+public sealed record AccountActionResult(int Status, int Code, string Message);
+
+public sealed class AccountService(
+    UserManager<ApplicationUser> users,
+    AuthDbContext db) : IAccountService
+{
+    private const string Accepted = "Account action accepted.";
+    private const string Invalid = "Email confirmation token is invalid.";
+
+    public async Task<AccountActionResult> RegisterAsync(RegisterAccountRequest request, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.Email)
+            || string.IsNullOrWhiteSpace(request.Password)
+            || string.IsNullOrWhiteSpace(request.TermsVersion))
+        {
+            return new AccountActionResult(StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError, "Email, password and termsVersion are required.");
+        }
+
+        var email = request.Email.Trim();
+        var normalizedEmail = users.NormalizeEmail(email);
+        if (await users.Users.AnyAsync(u => u.NormalizedEmail == normalizedEmail, cancellationToken))
+        {
+            return AcceptedResult();
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            UserName = email,
+            NormalizedUserName = users.NormalizeName(email),
+            Email = email,
+            NormalizedEmail = normalizedEmail,
+            EmailConfirmed = false,
+            LockoutEnabled = true,
+            PasswordResetRequired = false,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+
+        var result = await users.CreateAsync(user, request.Password);
+        if (!result.Succeeded)
+        {
+            if (result.Errors.Any(e => e.Code.Contains("Duplicate", StringComparison.OrdinalIgnoreCase)))
+            {
+                return AcceptedResult();
+            }
+
+            return new AccountActionResult(
+                StatusCodes.Status400BadRequest,
+                BusinessErrorCodes.ValidationError,
+                string.Join("; ", result.Errors.Select(e => e.Description)));
+        }
+
+        await CreatePublicUserAsync(user.Id, email, request.DisplayName, cancellationToken);
+        await AssignCustomerRoleIfPresentAsync(user.Id, cancellationToken);
+        await EnqueueConfirmationAsync(user, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return AcceptedResult();
+    }
+
+    public async Task<AccountActionResult> ResendConfirmationAsync(ResendConfirmationRequest request, CancellationToken cancellationToken = default)
+    {
+        if (!string.IsNullOrWhiteSpace(request.Email))
+        {
+            var normalizedEmail = users.NormalizeEmail(request.Email.Trim());
+            var user = await users.Users.SingleOrDefaultAsync(u => u.NormalizedEmail == normalizedEmail, cancellationToken);
+            if (user is not null && !user.EmailConfirmed)
+            {
+                await EnqueueConfirmationAsync(user, cancellationToken);
+            }
+        }
+
+        return AcceptedResult();
+    }
+
+    public async Task<AccountActionResult> ConfirmEmailAsync(ConfirmEmailRequest request, CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var user = await users.FindByIdAsync(request.UserId.ToString());
+        if (user is null || user.EmailConfirmed || string.IsNullOrWhiteSpace(request.Token))
+        {
+            return InvalidResult();
+        }
+
+        var result = await users.ConfirmEmailAsync(user, request.Token);
+        if (!result.Succeeded)
+        {
+            return InvalidResult();
+        }
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE users SET status = 'active', updated_at = now() WHERE id = {user.Id};",
+            cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new AccountActionResult(StatusCodes.Status200OK, 0, "Email confirmed.");
+    }
+
+    private Task CreatePublicUserAsync(Guid id, string email, string? displayName, CancellationToken cancellationToken) =>
+        db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO users (id, external_subject, email, display_name, status, created_at, updated_at)
+            VALUES ({id}, {id.ToString()}, {email.ToLowerInvariant()}, {DisplayName(email, displayName)}, 'pending', now(), now());
+            """,
+            cancellationToken);
+
+    private Task AssignCustomerRoleIfPresentAsync(Guid userId, CancellationToken cancellationToken) =>
+        db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO user_roles (id, user_id, role_id, org_id, assigned_by, assigned_at, row_version)
+            SELECT gen_random_uuid(), {userId}, r.id, NULL, NULL, now(), 1
+            FROM roles r
+            WHERE r.name = 'customer' AND r.scope = 'global'
+            ON CONFLICT DO NOTHING;
+            """,
+            cancellationToken);
+
+    private async Task EnqueueConfirmationAsync(ApplicationUser user, CancellationToken cancellationToken)
+    {
+        var token = await users.GenerateEmailConfirmationTokenAsync(user);
+        var payload = JsonSerializer.Serialize(new
+        {
+            userId = user.Id,
+            email = user.Email,
+            token,
+            purpose = "email_confirmation"
+        });
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO outbox_events (id, event_type, payload_json, status, retry_count, created_at)
+            VALUES ({Guid.NewGuid()}, 'identity.email_confirmation_requested', {payload}, 'pending', 0, now());
+            """,
+            cancellationToken);
+    }
+
+    private static string DisplayName(string email, string? displayName)
+    {
+        if (!string.IsNullOrWhiteSpace(displayName))
+        {
+            return displayName.Trim();
+        }
+
+        var at = email.IndexOf('@');
+        return at > 0 ? email[..at] : email;
+    }
+
+    private static AccountActionResult AcceptedResult() =>
+        new(StatusCodes.Status202Accepted, BusinessErrorCodes.AccountActionAccepted, Accepted);
+
+    private static AccountActionResult InvalidResult() =>
+        new(StatusCodes.Status400BadRequest, BusinessErrorCodes.AccountConfirmationInvalid, Invalid);
+}
+
+public sealed class InMemoryAccountService(
+    InMemoryUserStore store,
+    InMemoryRbacStore rbac,
+    IUserRoleService userRoles) : IAccountService
+{
+    private sealed record Confirmation(Guid UserId, DateTime ExpiresAt, bool Used);
+
+    private readonly ConcurrentDictionary<string, Confirmation> _tokens = new(StringComparer.Ordinal);
+    private readonly object _registerLock = new();
+    public ConcurrentBag<object> Outbox { get; } = [];
+
+    public async Task<AccountActionResult> RegisterAsync(RegisterAccountRequest request, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.Email)
+            || string.IsNullOrWhiteSpace(request.Password)
+            || string.IsNullOrWhiteSpace(request.TermsVersion))
+        {
+            return new AccountActionResult(StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError, "Email, password and termsVersion are required.");
+        }
+
+        var email = Normalize(request.Email);
+        InMemoryUserStore.UserRow? user;
+        lock (_registerLock)
+        {
+            if (store.Users.Values.Any(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase)))
+            {
+                return Accepted();
+            }
+
+            user = store.Seed(
+                Guid.NewGuid(),
+                status: "pending",
+                externalSubject: email,
+                email: email,
+                displayName: DisplayName(email, request.DisplayName));
+        }
+
+        var customer = rbac.Roles.Values.FirstOrDefault(r => r.Name == "customer" && r.Scope == "global");
+        if (customer is not null)
+        {
+            await userRoles.AssignAsync(user.Id, customer.Id, null, null, cancellationToken);
+        }
+
+        Enqueue(user.Id, email);
+        return Accepted();
+    }
+
+    public Task<AccountActionResult> ResendConfirmationAsync(ResendConfirmationRequest request, CancellationToken cancellationToken = default)
+    {
+        if (!string.IsNullOrWhiteSpace(request.Email))
+        {
+            var email = Normalize(request.Email);
+            var user = store.Users.Values.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase));
+            if (user is not null && user.Status == "pending")
+            {
+                Enqueue(user.Id, email);
+            }
+        }
+
+        return Task.FromResult(Accepted());
+    }
+
+    public Task<AccountActionResult> ConfirmEmailAsync(ConfirmEmailRequest request, CancellationToken cancellationToken = default)
+    {
+        if (!_tokens.TryGetValue(request.Token, out var token)
+            || token.UserId != request.UserId
+            || token.Used
+            || token.ExpiresAt <= DateTime.UtcNow)
+        {
+            return Task.FromResult(Invalid());
+        }
+
+        _tokens[request.Token] = token with { Used = true };
+        store.Update(request.UserId, user => user with { Status = "active" });
+        return Task.FromResult(new AccountActionResult(StatusCodes.Status200OK, 0, "Email confirmed."));
+    }
+
+    internal string IssueExpiredToken(Guid userId)
+    {
+        var token = Guid.NewGuid().ToString("n");
+        _tokens[token] = new Confirmation(userId, DateTime.UtcNow.AddSeconds(-1), false);
+        return token;
+    }
+
+    private void Enqueue(Guid userId, string email)
+    {
+        var token = Guid.NewGuid().ToString("n");
+        _tokens[token] = new Confirmation(userId, DateTime.UtcNow.AddHours(24), false);
+        Outbox.Add(new { userId, email, token, purpose = "email_confirmation" });
+    }
+
+    private static string Normalize(string email) => email.Trim().ToLowerInvariant();
+
+    private static string DisplayName(string email, string? displayName)
+    {
+        if (!string.IsNullOrWhiteSpace(displayName))
+        {
+            return displayName.Trim();
+        }
+
+        var at = email.IndexOf('@');
+        return at > 0 ? email[..at] : email;
+    }
+
+    private static AccountActionResult Accepted() =>
+        new(StatusCodes.Status202Accepted, BusinessErrorCodes.AccountActionAccepted, "Account action accepted.");
+
+    private static AccountActionResult Invalid() =>
+        new(StatusCodes.Status400BadRequest, BusinessErrorCodes.AccountConfirmationInvalid, "Email confirmation token is invalid.");
+}

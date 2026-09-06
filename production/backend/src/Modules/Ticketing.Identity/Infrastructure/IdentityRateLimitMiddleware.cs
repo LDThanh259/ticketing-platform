@@ -54,11 +54,12 @@ public sealed class IdentityRateLimitMiddleware
     {
         var path = context.Request.Path.Value ?? string.Empty;
         var isLogin = path.StartsWith("/auth/login", StringComparison.OrdinalIgnoreCase);
+        var isAccount = path.StartsWith("/api/v1/account", StringComparison.OrdinalIgnoreCase);
         var isCallback = path.StartsWith("/auth/callback", StringComparison.OrdinalIgnoreCase);
         var isRefresh = path.StartsWith("/api/v1/session/refresh", StringComparison.OrdinalIgnoreCase);
         var isAdmin = IsAdminPath(path);
 
-        if (!isLogin && !isCallback && !isRefresh && !isAdmin)
+        if (!isLogin && !isAccount && !isCallback && !isRefresh && !isAdmin)
         {
             await _next(context);
             return;
@@ -80,7 +81,7 @@ public sealed class IdentityRateLimitMiddleware
         }
 
         // 2) Fixed-window rate limit theo IP / actor.
-        if (isLogin && !(await ConsumeAsync($"login:{ip}", _options.RateLimit.LoginLimitPerMinute, window)))
+        if ((isLogin || isAccount) && !(await ConsumeAsync($"login:{ip}", _options.RateLimit.LoginLimitPerMinute, window)))
         {
             await RejectAsync(context);
             return;

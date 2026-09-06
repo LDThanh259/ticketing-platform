@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
@@ -203,6 +204,7 @@ public static class IdentityModuleExtensions
                 sp.GetRequiredService<InMemoryUserStore>(),
                 sp.GetRequiredService<IUserRoleService>(),
                 identityOptions));
+            services.AddSingleton<IAccountService, InMemoryAccountService>();
             services.AddSingleton<ILegacySessionInvalidationJob>(sp => new InMemoryLegacySessionInvalidationJob(
                 sp.GetRequiredService<InMemorySessionStore>(),
                 sp.GetRequiredService<ICutoverStateStore>(),
@@ -239,6 +241,17 @@ public static class IdentityModuleExtensions
                 db.UseNpgsql(postgresConnection);
                 db.UseOpenIddict<Guid>();
             });
+            services.AddIdentityCore<ApplicationUser>(options =>
+                {
+                    options.SignIn.RequireConfirmedEmail = true;
+                    options.Tokens.EmailConfirmationTokenProvider = TokenOptions.DefaultEmailProvider;
+                })
+                .AddRoles<ApplicationRole>()
+                .AddEntityFrameworkStores<AuthDbContext>()
+                .AddDefaultTokenProviders();
+            services.Configure<DataProtectionTokenProviderOptions>(options =>
+                options.TokenLifespan = TimeSpan.FromHours(24));
+            services.AddScoped<IAccountService, AccountService>();
             services.AddOpenIddict()
                 .AddCore(options => options.UseEntityFrameworkCore()
                     .UseDbContext<AuthDbContext>());
