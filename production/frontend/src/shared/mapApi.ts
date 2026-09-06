@@ -58,6 +58,8 @@ export interface VenueMapDto {
   mapImageUrl?: string;
   /** Góc xoay ảnh nền (0|90|180|270) — tọa độ sections đã nằm trong hệ sau xoay */
   mapImageRotation?: number;
+  /** Phiên bản hiện tại của sơ đồ — gửi lại khi lưu để chống ghi đè (optimistic concurrency) */
+  mapVersion?: string;
   updatedAt?: string;
   sections: MapSectionDto[];
 }
@@ -81,6 +83,8 @@ export interface SaveVenueMapRequest {
       seats?: SeatRequestDto[];
     }>;
   }>;
+  /** Version của sơ đồ đang chỉnh sửa — server trả 409 nếu lệch với bản mới nhất */
+  mapImageVersion?: string;
 }
 
 // ============================================================
@@ -104,7 +108,11 @@ export const mapApi = {
   },
 
   /** Organizer: lưu toàn bộ sơ đồ (replace-all). Cần permission catalog.events.update. */
-  saveVenueMap(venueId: string, request: SaveVenueMapRequest): Promise<{ venueId: string; sections: MapSectionDto[] }> {
+  saveVenueMap(venueId: string, request: SaveVenueMapRequest): Promise<{
+    venueId: string;
+    mapVersion?: string;
+    sections: MapSectionDto[];
+  }> {
     return apiFetch(`${BASE}/venues/${venueId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },

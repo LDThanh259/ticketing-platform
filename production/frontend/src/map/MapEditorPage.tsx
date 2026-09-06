@@ -33,6 +33,7 @@ import VenueSeatingMapView from './VenueSeatingMapView';
 import {
   PRESET_COLORS,
   buildExportPayload,
+  countSeatsInsidePolygon,
   defaultRowLabel,
   displaySeatRows,
   editorZoneToRequest,
@@ -107,6 +108,8 @@ export default function MapEditorPage() {
   const [bgImageUrl, setBgImageUrl] = useState<string | undefined>(undefined);
   /** Góc xoay ảnh nền (0|90|180|270) — tọa độ zones đã nằm trong hệ SAU xoay. */
   const [bgRotation, setBgRotation] = useState(0);
+  /** Version sơ đồ (optimistic concurrency) — trả từ GET/save, gửi lại khi PUT. */
+  const [mapVersion, setMapVersion] = useState<string | undefined>(undefined);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>('select');
   const [dirty, setDirty] = useState(false);
@@ -185,6 +188,7 @@ export default function MapEditorPage() {
           setZones(map.sections.map(sectionToEditorZone));
           setBgImageUrl(map.mapImageUrl ?? undefined);
           setBgRotation(((map.mapImageRotation ?? 0) % 360 + 360) % 360);
+          setMapVersion(map.mapVersion ?? undefined);
         }
         setDirty(false);
       } catch (err) {
@@ -371,15 +375,24 @@ export default function MapEditorPage() {
       const rows = materializeSeatLayout(selectedZone);
       const displayed = displaySeatRows({ ...selectedZone, rows });
 
-      // Chọn hàng có "tâm ghế" gần điểm click nhất
+      // Chọn hàng gần điểm click nhất. Ưu tiên khoảng cách tới GHẾ gần nhất trong
+      // hàng (đoạn thẳng nối các ghế — chính xác cho hàng cong/chéo); hàng chưa có
+      // ghế thì fallback về khoảng cách tới "tâm Y" của hàng.
       let bestIndex = 0;
       let bestDistance = Number.POSITIVE_INFINITY;
       displayed.forEach((row, index) => {
-        const centerY =
-          row.seats.length > 0
-            ? row.seats.reduce((sum, s) => sum + s.y, 0) / row.seats.length
-            : pos.y;
-        const distance = Math.abs(centerY - pos.y);
+        let distance: number;
+        if (row.seats.length > 0) {
+          distance = Math.min(
+            ...row.seats.map(
+              (s) => Math.hypot(s.x - pos.x, s.y - pos.y),
+            ),
+          );
+        } else {
+          const centerY =
+            row.seats.reduce((sum, s) => sum + s.y, 0) / Math.max(1, row.seats.length);
+          distance = Math.abs(centerY - pos.y);
+        }
         if (distance < bestDistance) {
           bestDistance = distance;
           bestIndex = index;
@@ -520,8 +533,10 @@ export default function MapEditorPage() {
         mapImageUrl: bgImageUrl,
         mapImageRotation: bgRotation,
         sections: zones.map(editorZoneToRequest),
+        // Optimistic concurrency: gửi version đang chỉnh sửa, server trả 409 nếu lệch
+        mapImageVersion: mapVersion,
       };
-      await mapApi.saveVenueMap(venueId, payload);
+      const saved = await mapApi.saveVenueMap(venueId, payload);
 
       // Persist các thay đổi liên kết khu vực ↔ hạng vé (PUT từng hạng vé)
       const relinkFailures: string[] = [];
@@ -542,6 +557,7 @@ export default function MapEditorPage() {
       const refreshed = await mapApi.getVenueMap(venueId);
       setZones(refreshed?.sections.map(sectionToEditorZone) ?? []);
       setBgRotation(((refreshed?.mapImageRotation ?? bgRotation) % 360 + 360) % 360);
+      setMapVersion(saved.mapVersion ?? refreshed?.mapVersion ?? undefined);
       setSelectedClientId(null);
       setDirty(false);
       if (relinkFailures.length > 0) {
@@ -550,11 +566,31 @@ export default function MapEditorPage() {
         toast.success('Đã lưu sơ đồ chỗ ngồi!');
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Lưu sơ đồ thất bại!');
+      // Version conflict: ai đó vừa lưu sơ đồ mới hơn — không ghi đè, cho tải lại
+      const conflict = err instanceof Error && err.message.includes('Phiên bản sơ đồ đã thay đổi');
+      if (conflict) {
+        const reload = window.confirm(
+          'Ai đó vừa cập nhật sơ đồ này trong lúc bạn chỉnh sửa. ' +
+            'Tải lại sơ đồ mới nhất sẽ làm mất các thay đổi chưa lưu của bạn. Tiếp tục?',
+        );
+        if (reload) {
+          const refreshed = await mapApi.getVenueMap(venueId);
+          if (refreshed) {
+            setZones(refreshed.sections.map(sectionToEditorZone));
+            setBgImageUrl(refreshed.mapImageUrl ?? undefined);
+            setBgRotation(((refreshed.mapImageRotation ?? 0) % 360 + 360) % 360);
+            setMapVersion(refreshed.mapVersion ?? undefined);
+            setSelectedClientId(null);
+            setDirty(false);
+          }
+        }
+      } else {
+        toast.error(err instanceof Error ? err.message : 'Lưu sơ đồ thất bại!');
+      }
     } finally {
       setSaving(false);
     }
-  }, [venueId, zones, bgImageUrl, bgRotation, eventTickets, effectiveSectionOf, toast]);
+  }, [venueId, zones, bgImageUrl, bgRotation, mapVersion, eventTickets, effectiveSectionOf, toast]);
 
   const exportJson = useCallback(() => {
     const json = JSON.stringify(buildExportPayload(bgImageUrl, bgRotation, zones), null, 2);
@@ -1087,6 +1123,10 @@ export default function MapEditorPage() {
                             selectedClientId === null || zone.clientId === selectedClientId ? 0.95 : 0.55
                           }
                           listening={interactive}
+                          // Vùng bắt sự kiện click rộng hơn bán kính hiển thị rất nhiều
+                          // (hitStrokeWidth ~ 12px màn hình bất kể zoom) — ghế nhỏ vẫn
+                          // bấm trúng dễ dàng ở mức zoom thấp (xem C.3).
+                          hitStrokeWidth={12}
                           onClick={(e) => {
                             e.cancelBubble = true;
                             toggleSeat(zone.clientId, row.label, seat.n);
@@ -1354,6 +1394,33 @@ function ZoneFormCard({
   const linkedCapacity = linkedTickets.reduce((sum, t) => sum + t.capacity, 0);
   const zoneCap = zone.type === 0 ? Math.max(0, Math.floor(zone.gaCapacity || 0)) : zoneSeatCapacity(zone);
   const overBy = linkedCapacity - zoneCap;
+  /** Số chỗ còn dư chưa gắn hạng vé nào — không bán được, cảnh báo mềm (không chặn). */
+  const unassigned = Math.max(0, zoneCap - linkedCapacity);
+
+  /**
+   * Chặn giảm seatCount khi hàng đang có layout tay (row.seats) và số ghế active
+   * lớn hơn giá trị mới — cảnh báo để organizer không mất layout tay vô tình.
+   */
+  const patchRowWithWarning = (index: number, patch: Partial<EditorZone['rows'][number]>) => {
+    const row = zone.rows[index];
+    const nextSeatCount = patch.seatCount;
+    const isReducing =
+      typeof nextSeatCount === 'number' &&
+      row?.seats &&
+      row.seats.filter((s) => s.active).length > nextSeatCount;
+    if (isReducing && row.seats) {
+      const lost = row.seats
+        .filter((s) => s.active)
+        .slice(nextSeatCount as number)
+        .map((s) => s.n);
+      const ok = window.confirm(
+        `Giảm số ghế của hàng "${row.label}" xuống ${nextSeatCount} sẽ tắt/xóa ${lost.length} ghế đang bật: ` +
+          `${lost.join(', ')}. Layout tay của các ghế này sẽ bị mất khi lưu. Tiếp tục?`,
+      );
+      if (!ok) return;
+    }
+    onPatchRow(index, patch);
+  };
 
   return (
     <section className="mb-4 rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
@@ -1441,7 +1508,7 @@ function ZoneFormCard({
                   min={0}
                   max={200}
                   value={row.seatCount}
-                  onChange={(e) => onPatchRow(index, { seatCount: Math.max(0, Math.min(200, Number(e.target.value) || 0)) })}
+                  onChange={(e) => patchRowWithWarning(index, { seatCount: Math.max(0, Math.min(200, Number(e.target.value) || 0)) })}
                   className="w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-2 py-1.5 text-xs text-white outline-none focus:border-[#22c55e]"
                 />
                 <button
@@ -1455,6 +1522,21 @@ function ZoneFormCard({
               </div>
             ))}
           </div>
+
+          {/* Cảnh báo hình dạng: lưới sinh theo polygon thực (point-in-polygon) có thể
+              đặt ít ghế hơn seatCount — hướng organizer sang thêm ghế bằng tay. */}
+          {zone.points.length >= 6 && (() => {
+            const fit = countSeatsInsidePolygon(zone.points, zone.rows);
+            const shortfalls = fit.filter((f) => f.actual < f.expected);
+            if (shortfalls.length === 0) return null;
+            return (
+              <p className="mt-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-[10px] leading-relaxed text-amber-300">
+                ⚠ Hình dạng khu vực chỉ đặt được{' '}
+                {shortfalls.map((f) => `${f.label}: ${f.actual}/${f.expected}`).join(', ')} ghế.
+                Phần còn lại cần dùng &quot;Thêm ghế&quot; để đặt bằng tay.
+              </p>
+            );
+          })()}
         </>
       )}
 
@@ -1538,13 +1620,29 @@ function ZoneFormCard({
 
           <p
             className={`mt-1.5 text-[10px] font-bold ${
-              overBy > 0 ? 'text-red-400' : linkedCapacity > 0 ? 'text-emerald-400' : 'text-[#64748b]'
+              overBy > 0
+                ? 'text-red-400'
+                : linkedCapacity > 0 && unassigned === 0
+                  ? 'text-emerald-400'
+                  : 'text-amber-400'
             }`}
           >
             {overBy > 0
               ? `⚠ Vượt ${overBy.toLocaleString('vi-VN')} chỗ — giảm capacity hạng vé hoặc thêm ghế/hàng rồi lưu lại`
-              : `Sức chứa ${zoneCap.toLocaleString('vi-VN')} · hạng vé cần ${linkedCapacity.toLocaleString('vi-VN')}${linkedCapacity > 0 ? ' ✓' : ''}`}
+              : linkedCapacity === 0
+                ? `Sức chứa ${zoneCap.toLocaleString('vi-VN')} · chưa gắn hạng vé nào — khu vực sẽ không bán được`
+                : unassigned > 0
+                  ? `ℹ️ Còn ${unassigned.toLocaleString('vi-VN')} chỗ chưa gắn hạng vé — sẽ không bán được`
+                  : `Sức chứa ${zoneCap.toLocaleString('vi-VN')} · hạng vé cần ${linkedCapacity.toLocaleString('vi-VN')} ✓`}
           </p>
+
+          {/* C.5 — validate mềm khuyến nghị 1 khu vực : 1 hạng vé (không chặn) */}
+          {linkedTickets.length > 2 && (
+            <p className="mt-1.5 rounded-md border border-sky-500/20 bg-sky-500/5 px-2 py-1.5 text-[10px] leading-relaxed text-sky-300">
+              💡 Khuyến nghị: khu vực này đang gắn {linkedTickets.length} hạng vé. Nên cấu hình
+              1 khu vực tương ứng 1 hạng vé để dễ quản lý và hiển thị rõ ràng cho khách hàng.
+            </p>
+          )}
         </div>
       )}
 

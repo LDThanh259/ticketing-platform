@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Image as KonvaImage, Layer, Line, Stage } from 'react-konva';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Circle, Image as KonvaImage, Layer, Line, Stage, Text as KonvaText } from 'react-konva';
 import type Konva from 'konva';
 import { MapPin, ZoomIn, ZoomOut, Maximize } from 'lucide-react';
 import { resolveMapImageUrl, type VenueMapDto, type MapSectionDto } from '../shared/mapApi';
@@ -281,6 +281,40 @@ export default function VenueSeatingMapView({
                 />
               );
             })}
+
+            {/* ===== Lớp ghế cho khu vực Seated đang được chọn (B.3 — xem trước
+                hình dạng/vị trí ghế, KHÔNG phản ánh trạng thái bán thời gian thực).
+                Vẽ thẳng trong cùng Layer (sau các polygon) — Konva yêu cầu Layer
+                là con trực tiếp của Stage. ===== */}
+            {selectedSectionId &&
+              sectionsWithGeometry.map((section) => {
+                if (section.id !== selectedSectionId || section.type !== 1) return null;
+                const seats = section.rows.flatMap((r) => r.seats ?? []);
+                if (seats.length === 0) return null;
+                return (
+                  <Fragment key={`seats-${section.id}`}>
+                    {seats.map((seat) => (
+                      <Circle
+                        key={`${section.id}:${seat.seatNumber}`}
+                        x={seat.positionX ?? 0}
+                        y={seat.positionY ?? 0}
+                        radius={2.6}
+                        fill={seat.isActive ? '#ffffff' : '#64748b'}
+                        opacity={seat.isActive ? 0.85 : 0.35}
+                        listening={false}
+                      />
+                    ))}
+                    <KonvaText
+                      x={section.points?.[0] ?? 0}
+                      y={(section.points?.[1] ?? 0) - 6}
+                      text={`Sơ đồ minh họa vị trí ghế (${seats.length} ghế) — số ghế còn trống xác nhận ở bước thanh toán`}
+                      fontSize={10}
+                      fill="#94a3b8"
+                      listening={false}
+                    />
+                  </Fragment>
+                );
+              })}
           </Layer>
         </Stage>
 
