@@ -22,7 +22,7 @@ public sealed class SessionData
 public sealed class SessionService
 {
     private readonly IHttpClientFactory _httpClientFactory;
-    private readonly JwtOptions _jwtOptions;
+    private readonly AuthServerOptions _authServerOptions;
     private readonly ISessionStore _sessionStore;
     private readonly IUserProvisioningService _userProvisioning;
     private readonly IUserStatusService _userStatus;
@@ -31,7 +31,7 @@ public sealed class SessionService
 
     public SessionService(
         IHttpClientFactory httpClientFactory,
-        JwtOptions jwtOptions,
+        AuthServerOptions authServerOptions,
         ISessionStore sessionStore,
         IUserProvisioningService userProvisioning,
         IUserStatusService userStatus,
@@ -39,7 +39,7 @@ public sealed class SessionService
         ILogger<SessionService> logger)
     {
         _httpClientFactory = httpClientFactory;
-        _jwtOptions = jwtOptions;
+        _authServerOptions = authServerOptions;
         _sessionStore = sessionStore;
         _userProvisioning = userProvisioning;
         _userStatus = userStatus;
@@ -56,30 +56,28 @@ public sealed class SessionService
         CancellationToken cancellationToken = default)
     {
         var client = _httpClientFactory.CreateClient("oidc");
-        var clientId = string.IsNullOrWhiteSpace(_jwtOptions.ClientId) ? "spa" : _jwtOptions.ClientId!;
+        var metadata = await GetOpenIdMetadataAsync(client, cancellationToken);
 
         var form = new Dictionary<string, string>
         {
             ["grant_type"] = "authorization_code",
             ["code"] = code,
             ["redirect_uri"] = redirectUri,
-            ["client_id"] = clientId,
+            ["client_id"] = BffClientId,
             ["code_verifier"] = codeVerifier
         };
 
-        if (!string.IsNullOrEmpty(_jwtOptions.ClientSecret))
+        if (!string.IsNullOrEmpty(_authServerOptions.BffClientSecret))
         {
-            form["client_secret"] = _jwtOptions.ClientSecret;
+            form["client_secret"] = _authServerOptions.BffClientSecret;
         }
 
-        var res = await client.PostAsync("protocol/openid-connect/token", new FormUrlEncodedContent(form), cancellationToken);
+        var res = await client.PostAsync(metadata.TokenEndpoint, new FormUrlEncodedContent(form), cancellationToken);
         if (!res.IsSuccessStatusCode)
         {
-            var errorBody = await res.Content.ReadAsStringAsync(cancellationToken);
             _logger.LogWarning(
-                "OIDC token exchange failed. Status={StatusCode}, Body={Body}",
-                (int)res.StatusCode,
-                errorBody);
+                "OIDC token exchange failed. Status={StatusCode}",
+                (int)res.StatusCode);
             res.EnsureSuccessStatusCode();
         }
         var json = await res.Content.ReadAsStringAsync(cancellationToken);
@@ -91,9 +89,11 @@ public sealed class SessionService
         var id = root.TryGetProperty("id_token", out var idt) ? idt.GetString() : null;
         var expiresIn = root.TryGetProperty("expires_in", out var ei) ? ei.GetInt32() : 300;
 
-        if (!string.IsNullOrEmpty(_jwtOptions.ClientId) && !string.IsNullOrEmpty(_jwtOptions.ClientSecret) && !string.IsNullOrEmpty(access))
+        if (!string.IsNullOrEmpty(_authServerOptions.BffClientSecret)
+            && !string.IsNullOrEmpty(access)
+            && !string.IsNullOrEmpty(metadata.IntrospectionEndpoint))
         {
-            await EnsureTokenActiveAsync(client, access, cancellationToken);
+            await EnsureTokenActiveAsync(client, metadata.IntrospectionEndpoint, access, cancellationToken);
         }
 
         var subject = TryReadSubject(id ?? access)
@@ -177,19 +177,19 @@ public sealed class SessionService
         }
 
         var client = _httpClientFactory.CreateClient("oidc");
-        var clientId = string.IsNullOrWhiteSpace(_jwtOptions.ClientId) ? "spa" : _jwtOptions.ClientId!;
+        var metadata = await GetOpenIdMetadataAsync(client, cancellationToken);
         var form = new Dictionary<string, string>
         {
             ["grant_type"] = "refresh_token",
             ["refresh_token"] = data.RefreshToken,
-            ["client_id"] = clientId
+            ["client_id"] = BffClientId
         };
-        if (!string.IsNullOrEmpty(_jwtOptions.ClientSecret))
+        if (!string.IsNullOrEmpty(_authServerOptions.BffClientSecret))
         {
-            form["client_secret"] = _jwtOptions.ClientSecret;
+            form["client_secret"] = _authServerOptions.BffClientSecret;
         }
 
-        var res = await client.PostAsync("protocol/openid-connect/token", new FormUrlEncodedContent(form), cancellationToken);
+        var res = await client.PostAsync(metadata.TokenEndpoint, new FormUrlEncodedContent(form), cancellationToken);
         if (!res.IsSuccessStatusCode)
         {
             return null;
@@ -232,21 +232,24 @@ public sealed class SessionService
         if (!string.IsNullOrEmpty(data.RefreshToken))
         {
             var client = _httpClientFactory.CreateClient("oidc");
-            var clientId = string.IsNullOrWhiteSpace(_jwtOptions.ClientId) ? "spa" : _jwtOptions.ClientId!;
-            var form = new Dictionary<string, string>
-            {
-                ["token"] = data.RefreshToken,
-                ["token_type_hint"] = "refresh_token",
-                ["client_id"] = clientId
-            };
-            if (!string.IsNullOrEmpty(_jwtOptions.ClientSecret))
-            {
-                form["client_secret"] = _jwtOptions.ClientSecret;
-            }
-
             try
             {
-                await client.PostAsync("protocol/openid-connect/revoke", new FormUrlEncodedContent(form), cancellationToken);
+                var metadata = await GetOpenIdMetadataAsync(client, cancellationToken);
+                if (!string.IsNullOrEmpty(metadata.RevocationEndpoint))
+                {
+                    var form = new Dictionary<string, string>
+                    {
+                        ["token"] = data.RefreshToken,
+                        ["token_type_hint"] = "refresh_token",
+                        ["client_id"] = BffClientId
+                    };
+                    if (!string.IsNullOrEmpty(_authServerOptions.BffClientSecret))
+                    {
+                        form["client_secret"] = _authServerOptions.BffClientSecret;
+                    }
+
+                    await client.PostAsync(metadata.RevocationEndpoint, new FormUrlEncodedContent(form), cancellationToken);
+                }
             }
             catch
             {
@@ -364,9 +367,9 @@ public sealed class SessionService
 
             // IDENTITY-042: khi principal được dựng từ id_token mà id_token thiếu
             // claim xác thực mạnh (acr/amr), bổ sung từ access_token cùng session.
-            // Cả hai token đều do SERVER nhận từ token endpoint Keycloak (BFF) nên
-            // claim vẫn là nguồn server — access token chỉ được dùng để điền acr/amr
-            // còn thiếu, không thay đổi các claim khác đã lấy từ id_token.
+            // Cả hai token đều do SERVER nhận từ token endpoint (BFF), nên claim
+            // vẫn là nguồn server — access token chỉ được dùng để điền acr/amr còn
+            // thiếu, không thay đổi các claim khác đã lấy từ id_token.
             if (session.IdToken is not null && session.AccessToken is not null)
             {
                 MergeMissingStrongAuthClaims(claims, session.AccessToken);
@@ -431,17 +434,34 @@ public sealed class SessionService
         }
     }
 
-    private async Task EnsureTokenActiveAsync(HttpClient client, string access, CancellationToken cancellationToken)
+    private string BffClientId =>
+        string.IsNullOrWhiteSpace(_authServerOptions.BffClientId) ? "ticketing-bff" : _authServerOptions.BffClientId;
+
+    private async Task<OpenIdMetadata> GetOpenIdMetadataAsync(HttpClient client, CancellationToken cancellationToken)
+    {
+        using var response = await client.GetAsync(".well-known/openid-configuration", cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        var root = doc.RootElement;
+        return new OpenIdMetadata(
+            root.GetProperty("token_endpoint").GetString()
+                ?? throw new InvalidOperationException("OIDC metadata is missing token_endpoint."),
+            root.TryGetProperty("revocation_endpoint", out var revoke) ? revoke.GetString() : null,
+            root.TryGetProperty("introspection_endpoint", out var introspect) ? introspect.GetString() : null);
+    }
+
+    private async Task EnsureTokenActiveAsync(HttpClient client, string introspectionEndpoint, string access, CancellationToken cancellationToken)
     {
         var introspectForm = new Dictionary<string, string>
         {
             ["token"] = access,
             ["token_type_hint"] = "access_token",
-            ["client_id"] = _jwtOptions.ClientId!,
-            ["client_secret"] = _jwtOptions.ClientSecret!
+            ["client_id"] = BffClientId,
+            ["client_secret"] = _authServerOptions.BffClientSecret!
         };
 
-        var introspect = await client.PostAsync("protocol/openid-connect/token/introspect", new FormUrlEncodedContent(introspectForm), cancellationToken);
+        var introspect = await client.PostAsync(introspectionEndpoint, new FormUrlEncodedContent(introspectForm), cancellationToken);
         if (!introspect.IsSuccessStatusCode)
         {
             throw new InvalidOperationException("Introspection endpoint responded with failure");
@@ -455,6 +475,8 @@ public sealed class SessionService
             throw new InvalidOperationException("Introspection failed: token not active");
         }
     }
+
+    private sealed record OpenIdMetadata(string TokenEndpoint, string? RevocationEndpoint, string? IntrospectionEndpoint);
 
     private static string? TryReadSubject(string? jwt) => TryReadClaim(jwt, "sub");
 

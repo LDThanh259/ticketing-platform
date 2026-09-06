@@ -172,6 +172,7 @@ public class AuthenticationStrengthTests
             .ConfigurePrimaryHttpMessageHandler(() => new FakeHandler("{}"))
             .ConfigureHttpClient(c => c.BaseAddress = new Uri("http://localhost/"));
         services.AddSingleton(new JwtOptions { Authority = "http://localhost/realms/test", Audience = "ticketing-api", RequireHttpsMetadata = false });
+        services.AddSingleton(new AuthServerOptions { Issuer = "http://localhost/", BffClientSecret = "bff-secret" });
         services.AddSingleton<ISessionStore, InMemorySessionStore>();
         services.AddSingleton<IUserProvisioningService, InMemoryUserProvisioningService>();
         services.AddSingleton<IUserStatusService, InMemoryUserStatusService>();

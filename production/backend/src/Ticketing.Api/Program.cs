@@ -367,7 +367,7 @@ public class Program
     {
         var bff = new OpenIddictApplicationDescriptor
         {
-            ClientId = "ticketing-bff",
+            ClientId = configuration["AuthServer:BffClientId"] ?? "ticketing-bff",
             ClientSecret = configuration["AuthServer:BffClientSecret"],
             DisplayName = "Ticketing BFF",
             ConsentType = OpenIddictConstants.ConsentTypes.Explicit
