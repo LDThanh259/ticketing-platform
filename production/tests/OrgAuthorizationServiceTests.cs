@@ -20,8 +20,8 @@ public class OrgAuthorizationServiceTests
         _permissions = new InMemoryPermissionService(_store);
         _userRoles = new InMemoryUserRoleService(_store, new Lazy<IPermissionCache>(() => _cache!));
         _userPermissions = new InMemoryUserPermissionService(_store, new Lazy<IPermissionCache>(() => _cache!));
-        _cache = new TwoLayerPermissionCache(_roles, _userRoles, _userPermissions, new IdentityOptions());
-        _decisions = new AuthorizationDecisionService(_cache, _orgAuth, new IdentityOptions());
+        _cache = new TwoLayerPermissionCache(_roles, _userRoles, _userPermissions, new TicketingIdentityOptions());
+        _decisions = new AuthorizationDecisionService(_cache, _orgAuth, new TicketingIdentityOptions());
     }
 
     [Fact]

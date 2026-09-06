@@ -17,7 +17,7 @@ public class PermissionCacheTests
         _permissions = new InMemoryPermissionService(_store);
         _userRoles = new InMemoryUserRoleService(_store, new Lazy<IPermissionCache>(() => _cache!));
         _userPermissions = new InMemoryUserPermissionService(_store, new Lazy<IPermissionCache>(() => _cache!));
-        _cache = new TwoLayerPermissionCache(_roles, _userRoles, _userPermissions, new IdentityOptions());
+        _cache = new TwoLayerPermissionCache(_roles, _userRoles, _userPermissions, new TicketingIdentityOptions());
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public class PermissionCacheTests
     public async Task CacheHit_DoesNotRebuildUserOverrides()
     {
         var countingPermissions = new CountingUserPermissionService(_userPermissions);
-        var cache = new TwoLayerPermissionCache(_roles, _userRoles, countingPermissions, new IdentityOptions());
+        var cache = new TwoLayerPermissionCache(_roles, _userRoles, countingPermissions, new TicketingIdentityOptions());
         var user = NewUser();
 
         _ = await cache.GetUserPermissionSetAsync(user, null);
@@ -138,7 +138,7 @@ public class PermissionCacheTests
     public async Task InvalidateUser_ForcesRebuildOnNextRead()
     {
         var countingPermissions = new CountingUserPermissionService(_userPermissions);
-        var cache = new TwoLayerPermissionCache(_roles, _userRoles, countingPermissions, new IdentityOptions());
+        var cache = new TwoLayerPermissionCache(_roles, _userRoles, countingPermissions, new TicketingIdentityOptions());
         var user = NewUser();
 
         _ = await cache.GetUserPermissionSetAsync(user, null);
@@ -156,7 +156,7 @@ public class PermissionCacheTests
             _roles,
             _userRoles,
             countingPermissions,
-            new IdentityOptions { CacheTtlSeconds = 1 });
+            new TicketingIdentityOptions { CacheTtlSeconds = 1 });
         var user = NewUser();
 
         _ = await cache.GetUserPermissionSetAsync(user, null);
@@ -176,7 +176,7 @@ public class PermissionCacheTests
         await _userRoles.AssignAsync(user, role.Id, null, null);
 
         var delayedRoles = new DelayedRoleService(_roles, TimeSpan.FromMilliseconds(50));
-        var cache = new TwoLayerPermissionCache(delayedRoles, _userRoles, _userPermissions, new IdentityOptions());
+        var cache = new TwoLayerPermissionCache(delayedRoles, _userRoles, _userPermissions, new TicketingIdentityOptions());
         var tasks = Enumerable.Range(0, 20)
             .Select(_ => cache.GetUserPermissionSetAsync(user, null))
             .ToArray();

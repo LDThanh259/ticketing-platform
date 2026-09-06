@@ -11,7 +11,7 @@ Domain/         OrgMemberRequirement + OrgMemberHandler (policy OrgMember)
 Infrastructure/ SessionStore, UserAdminService, RoleService, PermissionService,
                 PermissionCache (2 lớp), RbacGuard, IdentitySeeder, BootstrapAdmin,
                 CutoverStateStore, Postgres/InMemory backends, Persistence/IdentityDbContext
-AuthOptions.cs  / IdentityOptions.cs / JwtOptions.cs / RateLimitOptions.cs
+AuthOptions.cs  / TicketingIdentityOptions.cs / JwtOptions.cs / RateLimitOptions.cs
 RequirePermissionAttribute.cs
 SessionAuthenticationMiddleware.cs
 ```

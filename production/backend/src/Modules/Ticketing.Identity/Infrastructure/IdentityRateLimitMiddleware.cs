@@ -21,7 +21,7 @@ namespace Ticketing.Identity.Infrastructure;
 public sealed class IdentityRateLimitMiddleware
 {
     private readonly RequestDelegate _next;
-    private readonly IdentityOptions _options;
+    private readonly TicketingIdentityOptions _options;
     private readonly ILogger<IdentityRateLimitMiddleware> _logger;
     private readonly IFixedWindowRateLimiter _rateLimiter;
     private readonly ITemporaryBlockStore _blockStore;
@@ -29,7 +29,7 @@ public sealed class IdentityRateLimitMiddleware
 
     public IdentityRateLimitMiddleware(
         RequestDelegate next,
-        IdentityOptions options,
+        TicketingIdentityOptions options,
         ILogger<IdentityRateLimitMiddleware> logger)
         : this(next, options, logger, null, null)
     {
@@ -37,7 +37,7 @@ public sealed class IdentityRateLimitMiddleware
 
     public IdentityRateLimitMiddleware(
         RequestDelegate next,
-        IdentityOptions options,
+        TicketingIdentityOptions options,
         ILogger<IdentityRateLimitMiddleware> logger,
         IFixedWindowRateLimiter? rateLimiter,
         ITemporaryBlockStore? blockStore)

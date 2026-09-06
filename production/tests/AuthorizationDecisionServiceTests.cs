@@ -174,9 +174,9 @@ public class AuthorizationDecisionServiceTests
     }
 
     private AuthorizationDecisionService NewDecisions(params string[] overrides) => new(
-        new TwoLayerPermissionCache(_roles, _userRoles, _userPermissions, new IdentityOptions()),
+        new TwoLayerPermissionCache(_roles, _userRoles, _userPermissions, new TicketingIdentityOptions()),
         _orgAuth,
-        new IdentityOptions { GlobalPermissionOverrides = overrides });
+        new TicketingIdentityOptions { GlobalPermissionOverrides = overrides });
 
     private sealed class FakeOrgAuth : IOrgAuthorizationService
     {

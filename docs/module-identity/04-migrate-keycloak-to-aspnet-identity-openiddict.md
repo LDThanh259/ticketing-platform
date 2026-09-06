@@ -146,7 +146,7 @@ auth.openiddict_tokens
 
 Không dùng role của ASP.NET Identity làm nguồn authorization nghiệp vụ. Nếu `auth.roles` được giữ để framework hoạt động, bảng này không thay thế các bảng role/permission hiện tại của Ticketing.Identity.
 
-Repo đang có `Ticketing.Identity.IdentityOptions`, trùng tên với `Microsoft.AspNetCore.Identity.IdentityOptions`. Khi triển khai phải đổi tên options hiện tại thành `TicketingIdentityOptions` hoặc luôn dùng namespace đầy đủ; ưu tiên đổi tên để tránh bind/config nhầm.
+Repo trước MIG-002 có `Ticketing.Identity.IdentityOptions`, trùng tên với `Microsoft.AspNetCore.Identity.IdentityOptions`. Khi triển khai phải đổi tên options hiện tại thành `TicketingIdentityOptions` hoặc luôn dùng namespace đầy đủ; ưu tiên đổi tên để tránh bind/config nhầm.
 
 ### 5.2 Liên kết user local
 

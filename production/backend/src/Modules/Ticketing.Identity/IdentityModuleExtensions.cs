@@ -6,6 +6,7 @@ using Ticketing.Identity.Application;
 using Ticketing.Identity.Domain;
 using Ticketing.Identity.Infrastructure;
 using Ticketing.Identity.Infrastructure.Persistence;
+using Ticketing.Identity.Infrastructure.Persistence.Auth;
 using Ticketing.Infrastructure.Auditing;
 
 namespace Ticketing.Identity;
@@ -30,7 +31,7 @@ public static class IdentityModuleExtensions
         services.AddSingleton(configuration.GetSection("Auth").Get<AuthOptions>() ?? new AuthOptions());
 
         // Identity options — bind sớm một lần cho guard + các nhánh dùng chung.
-        var identityOptions = configuration.GetSection("Identity").Get<IdentityOptions>() ?? new IdentityOptions();
+        var identityOptions = configuration.GetSection("Identity").Get<TicketingIdentityOptions>() ?? new TicketingIdentityOptions();
         if (!identityOptions.RequireValidJwt)
         {
             throw new InvalidOperationException(
@@ -152,6 +153,11 @@ public static class IdentityModuleExtensions
                 new Lazy<IPermissionCache>(() => sp.GetRequiredService<IPermissionCache>()),
                 sp.GetRequiredService<IAuditLogService>()));
             services.AddDbContext<IdentityDbContext>(db => db.UseNpgsql(postgresConnection));
+            services.AddDbContext<AuthDbContext>(db =>
+            {
+                db.UseNpgsql(postgresConnection);
+                db.UseOpenIddict<Guid>();
+            });
             services.AddSingleton<ICutoverStateStore, PostgresCutoverStateStore>();
             services.AddSingleton<IIdentitySeeder, PostgresIdentitySeeder>();
             services.AddSingleton<IBootstrapAdminService>(sp => new PostgresBootstrapAdminService(configuration, identityOptions));
@@ -164,12 +170,12 @@ public static class IdentityModuleExtensions
 
         // Permission decision: cache 2 lớp (role snapshot theo permission_version +
         // user permission set có invalidation) → Bước A gom / Bước B quyết định.
-        // (IdentityOptions đã được đăng ký ở đầu AddIdentityModule.)
+        // (TicketingIdentityOptions đã được đăng ký ở đầu AddIdentityModule.)
         services.AddSingleton<IPermissionCache>(sp => new TwoLayerPermissionCache(
             sp.GetRequiredService<IRoleService>(),
             sp.GetRequiredService<IUserRoleService>(),
             sp.GetRequiredService<IUserPermissionService>(),
-            sp.GetRequiredService<IdentityOptions>(),
+            sp.GetRequiredService<TicketingIdentityOptions>(),
             sp.GetService<Ticketing.Infrastructure.Caching.ICacheStore>(),
             sp.GetService<Ticketing.Infrastructure.Caching.IKeyedLockProvider>()));
         services.AddSingleton<IAuthorizationDecisionService, AuthorizationDecisionService>();

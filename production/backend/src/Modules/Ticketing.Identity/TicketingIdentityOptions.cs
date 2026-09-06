@@ -1,7 +1,7 @@
 namespace Ticketing.Identity;
 
 /// <summary>Identity module options, section "Identity".</summary>
-public sealed class IdentityOptions
+public sealed class TicketingIdentityOptions
 {
     /// <summary>
     /// TTL fallback (giây) cho permission cache lớp 2. Mặc định 120s (2 phút).
