@@ -114,9 +114,9 @@ public class NotificationsController : ControllerBase
         var result = await _notificationService.CancelScheduledNotificationAsync(scheduleId, userId);
         if (!result)
         {
-            return NotFound(ApiProblem.Result(
+            return ApiProblem.Result(
                 HttpContext, StatusCodes.Status404NotFound,
-                BusinessErrorCodes.NotFound, "Scheduled notification not found"));
+                BusinessErrorCodes.NotFound, "Scheduled notification not found");
         }
 
         return Ok(ApiResponse<bool>.Ok(true, "Scheduled notification cancelled"));
@@ -174,8 +174,8 @@ public class NotificationsController : ControllerBase
         }
         catch (NotFoundException ex)
         {
-            return NotFound(ApiProblem.Result(
-                HttpContext, ex.StatusCode, ex.ErrorCode, ex.Message));
+            return ApiProblem.Result(
+                HttpContext, ex.StatusCode, ex.ErrorCode, ex.Message);
         }
     }
 
