@@ -300,7 +300,9 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
         // Session phải dùng đúng ActorId mà SeedAdminActorAsync đã gán permission,
         // vì principal `sub` = session.UserId được dùng để lookup permission.
-        var secret = await TestSessionFactory.CreateOidcSessionAsync(factory, ActorId);
+        // IDENTITY-042: endpoint admin yêu cầu MFA → session phải có bằng chứng
+        // acr/amr (id_token do server lưu, ở đây giả lập claim như token Keycloak).
+        var secret = await TestSessionFactory.CreateMfaOidcSessionAsync(factory, ActorId, roles: ["admin"]);
         var xsrf = await FetchXsrfTokenAsync(client);
         client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}; XSRF-TOKEN={xsrf}");
         client.DefaultRequestHeaders.Add("X-XSRF-TOKEN", xsrf);
