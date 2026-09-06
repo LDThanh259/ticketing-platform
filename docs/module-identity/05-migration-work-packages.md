@@ -1,6 +1,6 @@
 # Work packages — Migration Keycloak sang ASP.NET Identity + OpenIddict
 
-> Trạng thái: **PLANNED**. Đây là backlog thực thi của [kiến trúc migration](04-migrate-keycloak-to-aspnet-identity-openiddict.md), không phải bằng chứng tính năng đã triển khai. Mỗi task phải được làm trên branch/worktree riêng từ `develop` mới nhất và chỉ task có dependency đã merge mới được bắt đầu.
+> Trạng thái: **PLANNED**. Đây là backlog thực thi của [kiến trúc migration](04-migrate-keycloak-to-aspnet-identity-openiddict.md), không phải bằng chứng tính năng đã triển khai. Mỗi task phải được làm trên branch/worktree riêng từ `develop` mới nhất và chỉ task có dependency đã merge mới được bắt đầu. Contract authentication đích đã chốt tại [ADR-011](../adr/011-aspnet-identity-openiddict-auth-contract.md).
 
 ## 1. Outcome
 
@@ -56,7 +56,7 @@ Không merge `IDENTITY-MIG-005` và `007` đồng thời nếu cả hai cùng s�
   3. Chốt client `ticketing-bff` confidential + PKCE và policy machine clients.
   4. Chốt error codes account/MFA, cookie names/options và lifetime cụ thể theo môi trường.
   5. Ghi rõ phần nào thay thế ADR-002 và điều kiện quay lại Keycloak.
-- **Acceptance:** ADR không còn lựa chọn A/B chưa quyết định; mọi task sau liên kết tới cùng contract.
+- **Acceptance:** ADR không còn lựa chọn A/B chưa quyết định; mọi task sau liên kết tới cùng contract [ADR-011](../adr/011-aspnet-identity-openiddict-auth-contract.md).
 - **Ngoài phạm vi:** NuGet, schema, endpoint code.
 
 <a id="identity-mig-002"></a>

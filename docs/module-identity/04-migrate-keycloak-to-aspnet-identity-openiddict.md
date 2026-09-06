@@ -17,6 +17,8 @@ Ticketing.Identity vẫn giữ session BFF, RBAC/permission theo organization, a
 
 Mục tiêu chính là cho phép frontend dùng UI riêng của sản phẩm bán vé mà không phụ thuộc giao diện Keycloak, nhưng vẫn giữ chuẩn OIDC/OAuth và cơ chế bearer JWT cho API client.
 
+Contract đích đã được chốt tại [ADR-011: ASP.NET Identity + OpenIddict authentication contract](../adr/011-aspnet-identity-openiddict-auth-contract.md). Nếu có mâu thuẫn, ADR-011 là nguồn quyết định cho issuer, endpoint, grant, cookie, TTL, user mapping, MFA MVP, error code và rollback window.
+
 ## 2. Phạm vi không làm
 
 - Không tự viết JWT format, JWKS endpoint hoặc OAuth protocol.
@@ -82,6 +84,27 @@ Machine-to-machine dùng client credentials với client secret/certificate riê
 | từng machine integration | confidential | client credentials | không redirect URI; scope nhỏ nhất cần thiết |
 
 Client secret của `ticketing-bff` chỉ tồn tại ở backend secret store. Không dùng lại tên/secret `ticketing-spa` nếu client thực tế là confidential BFF.
+
+### 3.3 Contract chốt bởi IDENTITY-MIG-001
+
+| Mục | Giá trị |
+|---|---|
+| Production issuer | `https://auth.ticketing.<production-domain>` qua `AuthServer:Issuer`; HTTPS public bất biến |
+| Local issuer | `http://localhost:5000` hoặc origin API local tương ứng; Development only |
+| Discovery/JWKS | `/.well-known/openid-configuration`, `/.well-known/jwks` |
+| Protocol endpoints | `/connect/authorize`, `/connect/token`, `/connect/revocation`, `/connect/logout` |
+| Client BFF | `ticketing-bff`, confidential, authorization code + refresh token, PKCE S256 bắt buộc |
+| Machine clients | confidential per integration, client credentials only, least-privilege scope |
+| Audience | `ticketing-api` |
+| Token format | access token JWT ký bất đối xứng qua OpenIddict; refresh token server-side |
+| Canonical user ID | `public.users.id = auth.users.id = sub` UUID; legacy Keycloak subject giữ riêng |
+| Cookie | `ticketing_auth`, `ticketing_session`, transient `oidc_login`, `XSRF-TOKEN` |
+| TTL | auth code 5 phút; access token 10 phút; refresh token 14 ngày; login state/MFA challenge 5-10 phút theo ADR |
+| Password migration | forced reset; không import password hash Keycloak |
+| MFA MVP | TOTP + recovery code; WebAuthn/passkey ngoài phạm vi migration này |
+| Rollback | provider mode `Keycloak`/`Dual`/`OpenIddict`; grace window 7 ngày sau cutover |
+
+Chi tiết cookie options, step-up window, lockout, error code và CSRF exemption nằm trong ADR-011.
 
 ## 4. Mapping thành phần hiện tại
 
@@ -330,10 +353,10 @@ Trước khi cutover phải chứng minh:
 AuthServer:Issuer
 AuthServer:SigningCertificate
 AuthServer:EncryptionCertificate
-AuthServer:AccessTokenMinutes
-AuthServer:RefreshTokenDays
-AuthServer:AuthorizationCodeMinutes
-AuthServer:CookieMinutes
+AuthServer:AccessTokenMinutes=10
+AuthServer:RefreshTokenDays=14
+AuthServer:AuthorizationCodeMinutes=5
+AuthServer:CookieMinutes=30
 AuthServer:AllowedRedirectUris
 Identity:RequireConfirmedEmail
 Identity:Password:*
