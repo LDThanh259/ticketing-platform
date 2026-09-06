@@ -1,15 +1,18 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Core.Models.Responses;
+using Ticketing.Core.Resources;
 using Ticketing.Identity.Application;
+using Ticketing.Identity.Infrastructure;
 using Ticketing.Infrastructure.Middleware;
 
 namespace Ticketing.Identity.Api;
 
 [ApiController]
 [Route("api/v1/account")]
-public sealed class AccountController(IAccountService accounts, IConfiguration config) : ControllerBase
+public sealed class AccountController(IAccountService accounts, IConfiguration config, MfaOptions mfaOptions) : ControllerBase
 {
     private readonly bool _manualJson = config.GetValue<bool>("ManualJsonFormatting", false);
 
@@ -51,18 +54,115 @@ public sealed class AccountController(IAccountService accounts, IConfiguration c
             return ApiProblem.Result(HttpContext, result.Status, result.Code, result.Message);
         }
 
-        var principal = new ClaimsPrincipal(new ClaimsIdentity([
-            new Claim("sub", result.UserId.Value.ToString()),
-            new Claim(ClaimTypes.Email, result.Email ?? request.Email),
-            new Claim("auth_strength", "password")
-        ], "ticketing_auth"));
+        if (result.RequiresMfa)
+        {
+            return StatusCode(StatusCodes.Status202Accepted, ApiResponse<object>.Ok(new
+            {
+                mfaRequired = true,
+                challengeId = result.MfaChallengeId,
+                continueUrl = result.ContinueUrl
+            }, result.Message));
+        }
+
+        await SignInAccountAsync(result, request.Email, mfa: false);
+        return StatusCode(StatusCodes.Status200OK, ApiResponse<object>.Ok(new { continueUrl = result.ContinueUrl }, result.Message));
+    }
+
+    [HttpPost("login/mfa")]
+    public async Task<IActionResult> VerifyLoginMfa(VerifyLoginMfaRequest request, CancellationToken cancellationToken)
+    {
+        var result = await accounts.VerifyLoginMfaAsync(request, cancellationToken);
+        if (result.Status >= 400 || result.UserId is null)
+        {
+            return ApiProblem.Result(HttpContext, result.Status, result.Code, result.Message);
+        }
+
+        await SignInAccountAsync(result, result.Email ?? "", mfa: true);
+        return StatusCode(StatusCodes.Status200OK, ApiResponse<object>.Ok(new { continueUrl = result.ContinueUrl }, result.Message));
+    }
+
+    [Authorize]
+    [HttpPost("mfa/setup")]
+    public async Task<IActionResult> SetupMfa(CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null)
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, BusinessErrorCodes.Unauthorized);
+        }
+
+        var result = await accounts.SetupMfaAsync(userId.Value, cancellationToken);
+        if (result.Status >= 400)
+        {
+            return ApiProblem.Result(HttpContext, result.Status, result.Code, result.Message);
+        }
+
+        return Ok(ApiResponse<object>.Ok(new { sharedKey = result.SharedKey, authenticatorUri = result.AuthenticatorUri }, result.Message));
+    }
+
+    [Authorize]
+    [HttpPost("mfa/confirm")]
+    public async Task<IActionResult> ConfirmMfa(ConfirmMfaRequest request, CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null)
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, BusinessErrorCodes.Unauthorized);
+        }
+
+        var result = await accounts.ConfirmMfaAsync(userId.Value, request.Code, cancellationToken);
+        return MfaCodesResult(result);
+    }
+
+    [Authorize]
+    [HttpPost("mfa/disable")]
+    public Task<IActionResult> DisableMfa(CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null)
+        {
+            return Task.FromResult<IActionResult>(ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, BusinessErrorCodes.Unauthorized));
+        }
+
+        return ToResult(accounts.DisableMfaAsync(userId.Value, HasStrongAuth(), cancellationToken));
+    }
+
+    [Authorize]
+    [HttpPost("mfa/recovery-codes/regenerate")]
+    public async Task<IActionResult> RegenerateRecoveryCodes(CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null)
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, BusinessErrorCodes.Unauthorized);
+        }
+
+        var result = await accounts.RegenerateRecoveryCodesAsync(userId.Value, HasStrongAuth(), cancellationToken);
+        return MfaCodesResult(result);
+    }
+
+    private async Task SignInAccountAsync(AccountLoginResult result, string fallbackEmail, bool mfa)
+    {
+        var userId = result.UserId ?? throw new InvalidOperationException("Cannot sign in without user id.");
+        var claims = new List<Claim>
+        {
+            new Claim("sub", userId.ToString()),
+            new Claim(ClaimTypes.Email, result.Email ?? fallbackEmail),
+            new Claim("auth_strength", mfa ? "mfa" : "password"),
+            new Claim("amr", "pwd")
+        };
+        if (mfa)
+        {
+            claims.Add(new Claim("acr", "phr"));
+            claims.Add(new Claim("amr", "otp"));
+        }
+
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "ticketing_auth"));
         await HttpContext.SignInAsync("ticketing_auth", principal, new AuthenticationProperties
         {
             IsPersistent = false,
             ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(30)
         });
-
-        return StatusCode(StatusCodes.Status200OK, ApiResponse<object>.Ok(new { continueUrl = result.ContinueUrl }, result.Message));
     }
 
     private async Task<IActionResult> ToResult(Task<AccountActionResult> task)
@@ -84,4 +184,22 @@ public sealed class AccountController(IAccountService accounts, IConfiguration c
 
     private static bool IsRelativeUrl(string url) =>
         !string.IsNullOrWhiteSpace(url) && url.StartsWith('/') && !url.StartsWith("//");
+
+    private Guid? CurrentUserId() =>
+        Guid.TryParse(User.FindFirstValue("sub"), out var id) ? id : null;
+
+    private bool HasStrongAuth() =>
+        AuthenticationStrengthEvaluator.Evaluate(User, mfaOptions).IsStrong;
+
+    private IActionResult MfaCodesResult(MfaRecoveryCodesResult result)
+    {
+        if (result.Status >= 400)
+        {
+            return ApiProblem.Result(HttpContext, result.Status, result.Code, result.Message);
+        }
+
+        return StatusCode(result.Status, ApiResponse<object>.Ok(new { recoveryCodes = result.RecoveryCodes }, result.Message));
+    }
 }
+
+public sealed record ConfirmMfaRequest(string Code);

@@ -180,6 +180,7 @@ public static class IdentityModuleExtensions
         services.AddSingleton<IAuthorizationHandler, OrgMemberHandler>();
         services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
         services.AddSingleton<IAuthorizationHandler, PrivilegedMfaAuthorizationHandler>();
+        services.AddSingleton<MfaChallengeStore>();
 
         // Infrastructure
         var postgresConnection = configuration.GetConnectionString("Postgres");
