@@ -82,8 +82,6 @@ export function polygonBBox(points: number[]): BBox {
 /**
  * Sinh vị trí ghế dạng lưới bên trong bounding box của polygon:
  * mỗi hàng là một đường ngang, ghế chia đều theo chiều rộng.
- * Sau đó LỌC point-in-polygon (ray casting) để loại các ghế nằm NGOÀI
- * polygon thực tế (polygon chéo/không đều) — không để lưới tràn ra ngoài.
  * Đây chỉ là tọa độ hiển thị (PositionX/Y trong SeatDefinition).
  */
 export function generateSeatPositions(
@@ -103,41 +101,9 @@ export function generateSeatPositions(
     const seats = Array.from({ length: row.seatCount }, (_, seatIndex) => ({
       x: row.seatCount === 1 ? bbox.minX + width / 2 : bbox.minX + insetX + (usableWidth * seatIndex) / (row.seatCount - 1),
       y,
-    })).filter((s) => isPointInPolygon(s.x, s.y, points));
+    }));
     return { rowLabel: row.label, seats };
   });
-}
-
-/**
- * Point-in-polygon (ray casting) — chuẩn, hoạt động với polygon lồi/lõm bất kỳ.
- * Trả true nếu điểm (x, y) nằm TRONG hoặc TRÊN biên polygon [x1,y1,x2,y2,...].
- */
-export function isPointInPolygon(x: number, y: number, points: number[]): boolean {
-  if (points.length < 6) return false;
-  let inside = false;
-  for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2) {
-    const xi = points[i];
-    const yi = points[i + 1];
-    const xj = points[j];
-    const yj = points[j + 1];
-    const intersect =
-      yi > y !== yj > y &&
-      x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
-
-/** Số ghế thực tế có thể đặt trong polygon (lưới sau lọc) — để cảnh báo khi bị lọc mất. */
-export function countSeatsInsidePolygon(
-  points: number[],
-  rows: { label: string; seatCount: number }[],
-): { label: string; expected: number; actual: number }[] {
-  return generateSeatPositions(points, rows).map((r) => ({
-    label: r.rowLabel,
-    expected: rows.find((x) => x.label === r.rowLabel)?.seatCount ?? 0,
-    actual: r.seats.length,
-  }));
 }
 
 /**
