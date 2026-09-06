@@ -10,6 +10,12 @@ public interface IOutboxMessageConsumer
     /// <summary>Event type mà consumer này xử lý (vd "catalog.event.published").</summary>
     string EventType { get; }
 
-    /// <summary>Xử lý message. Đã có inbox dedup bên trong nếu cần.</summary>
+    /// <summary>
+    /// Tên consumer unique làm khóa inbox dedup (vd "inventory:event-published").
+    /// Nhiều consumer có thể cùng EventType nhưng phải khác ConsumerName.
+    /// </summary>
+    string ConsumerName { get; }
+
+    /// <summary>Xử lý message. Idempotency được đảm bảo bởi publisher qua inbox (ConsumerName, messageId).</summary>
     Task HandleAsync(OutboxMessage message, CancellationToken ct);
 }
