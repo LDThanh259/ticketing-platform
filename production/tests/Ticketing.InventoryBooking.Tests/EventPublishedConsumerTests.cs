@@ -34,6 +34,7 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
         PublishedAt: null,
         Attempts: 0,
         NextAttemptAt: DateTimeOffset.UtcNow,
+        LeaseUntil: null,
         LastError: null);
 
     private EventPublishedConsumer CreateConsumer(InMemoryInboxRepository inbox) =>

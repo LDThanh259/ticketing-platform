@@ -23,6 +23,8 @@ public sealed class EventPublishedConsumer(
 
     public string EventType => CatalogEventTypes.EventPublished;
 
+    string IOutboxMessageConsumer.ConsumerName => ConsumerName;
+
     public async Task HandleAsync(OutboxMessage message, CancellationToken ct)
     {
         var messageId = message.Id.ToString("n");
