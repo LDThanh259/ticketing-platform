@@ -362,11 +362,72 @@ public sealed class SessionService
                 }
             }
 
+            // IDENTITY-042: khi principal được dựng từ id_token mà id_token thiếu
+            // claim xác thực mạnh (acr/amr), bổ sung từ access_token cùng session.
+            // Cả hai token đều do SERVER nhận từ token endpoint Keycloak (BFF) nên
+            // claim vẫn là nguồn server — access token chỉ được dùng để điền acr/amr
+            // còn thiếu, không thay đổi các claim khác đã lấy từ id_token.
+            if (session.IdToken is not null && session.AccessToken is not null)
+            {
+                MergeMissingStrongAuthClaims(claims, session.AccessToken);
+            }
+
             return new ClaimsPrincipal(new ClaimsIdentity(claims, "Session"));
         }
         catch
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Đọc `acr`/`amr` từ access token (payload base64url, chỉ đọc — không kiểm chữ
+    /// ký tại đây vì token đã được server nhận từ token endpoint/refresh hợp lệ) và
+    /// thêm claim còn thiếu. Không bao giờ chạy với dữ liệu do client tự gửi.
+    /// </summary>
+    private static void MergeMissingStrongAuthClaims(List<Claim> claims, string accessToken)
+    {
+        try
+        {
+            var parts = accessToken.Split('.');
+            if (parts.Length < 2)
+            {
+                return;
+            }
+
+            var payload = parts[1].Replace('-', '+').Replace('_', '/');
+            switch (payload.Length % 4)
+            {
+                case 2: payload += "=="; break;
+                case 3: payload += "="; break;
+            }
+
+            using var doc = JsonDocument.Parse(Convert.FromBase64String(payload));
+            var root = doc.RootElement;
+
+            if (!claims.Any(c => c.Type == "acr")
+                && root.TryGetProperty("acr", out var acr)
+                && acr.ValueKind == JsonValueKind.String)
+            {
+                claims.Add(new Claim("acr", acr.GetString()!));
+            }
+
+            if (!claims.Any(c => c.Type == "amr")
+                && root.TryGetProperty("amr", out var amr)
+                && amr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in amr.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.String)
+                    {
+                        claims.Add(new Claim("amr", item.GetString()!));
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Access token không parse được — giữ nguyên claim từ id_token.
         }
     }
 

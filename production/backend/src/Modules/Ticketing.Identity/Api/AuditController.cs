@@ -8,6 +8,7 @@ namespace Ticketing.Identity.Api;
 
 [ApiController]
 [Authorize(Policy = "RequirePermission")]
+[Authorize(Policy = "PrivilegedMfa")]
 [Route("/api/v1/identity")]
 public class AuditController : ControllerBase
 {
