@@ -47,7 +47,28 @@ public class SeedCatalogTests
     public void AdminRole_HasAllGlobalPermissions()
     {
         var globalKeys = SeedCatalog.Permissions.Where(p => p.Scope == "global").Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(globalKeys, SeedCatalog.PermissionKeysForRole("admin").ToHashSet(StringComparer.Ordinal));
+        // Admin nhận TOÀN BỘ global keys (identity 7 + catalog 2). Ngoài ra theo
+        // chú thích trong SeedCatalog, admin còn được gán các catalog org-scope keys
+        // (create/update/publish/cancel/read.own/shows/tickettypes) vì assignment
+        // org_id = null làm chúng có hiệu lực toàn cục cho role admin.
+        var expected = new[]
+        {
+            "identity.users.read.global", "identity.users.update.global",
+            "identity.users.lock.global", "identity.users.ban.global",
+            "identity.roles.manage.global", "identity.permissions.manage.global",
+            "identity.audit.read.global",
+            "catalog.events.read.admin", "catalog.events.approve.global",
+            "catalog.events.create", "catalog.events.update",
+            "catalog.events.publish", "catalog.events.cancel",
+            "catalog.events.read.own", "catalog.shows.manage",
+            "catalog.tickettypes.manage"
+        };
+        Assert.True(expected.ToHashSet(StringComparer.Ordinal)
+            .SetEquals(SeedCatalog.PermissionKeysForRole("admin")), "admin role permission set mismatch");
+        foreach (var g in globalKeys)
+        {
+            Assert.Contains(g, SeedCatalog.PermissionKeysForRole("admin"));
+        }
     }
 
     [Fact]
@@ -102,8 +123,8 @@ public class IdentitySeederTests
         Assert.Equal(7, store.Roles.Count);
         Assert.Equal(21, store.Permissions.Count); // 12 identity + 9 catalog
         Assert.Equal(7, store.Roles.Values.Count(r => r.IsSystem));
-        // admin 9 + support 3 + org_owner 12 + org_admin 2 + org_staff 1 = 27
-        Assert.Equal(27, store.RolePermissions.Values.Sum(set => set.Count));
+        // admin 16 + support 3 + organizer 7 + org_owner 5 + org_admin 2 + org_staff 1 = 34
+        Assert.Equal(34, store.RolePermissions.Values.Sum(set => set.Count));
     }
 }
 
