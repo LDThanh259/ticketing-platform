@@ -37,7 +37,7 @@ MEDIA-007/008 là mốc kiểm chứng hiện tại. Các phase sau được s�
 |---:|---|---|---|---|
 | 0 | Cổng Media hiện tại | MEDIA-007, MEDIA-008 | `production/` Media và tài liệu module | Security + integration Local/MinIO pass |
 | 1 | Nền tảng giao dịch | NEN_TANG-001..010, VAN_HANH-002 | Không | Transaction, outbox, error, CSRF/session và boot DB pass |
-| 2 | Danh tính và quyền | IDENTITY-001..042, đặc biệt IDENTITY-042 | Phase 1 | Cross-tenant, privileged MFA, 401/403 và session tests pass |
+| 2 | Danh tính và quyền | IDENTITY-001..042; [WP-IDENTITY-MIG](goi-viec.md#wp-identity-mig) chỉ chạy khi ADR migration được duyệt | Phase 1 | Cross-tenant, privileged MFA, 401/403, session tests và các gate `IDENTITY-MIG-001..016` pass |
 | 3 | Nội dung Media bổ trợ | MEDIA-001..006, MEDIA-009..014, MEDIA-016 | Phase 0–2 | Ownership, upload lifecycle, chunk resume, cleanup và admin policy pass |
 | 4 | Catalog và publish | CATALOG-001..020, ưu tiên CATALOG-002, 004, 009, 010, 015, 017 | Phase 1–3 | Venue/event scope, public DTO, draft/review, publish/outbox atomic pass |
 | 5 | Cấu hình sơ đồ chỗ | MAPDEFINITION-001..004 | Phase 2 + Catalog | Map read/write scope; published map immutable; migration/rollback pass |
