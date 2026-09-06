@@ -1,3 +1,4 @@
+using Npgsql;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Options;
 using Ticketing.Infrastructure.Outbox;
@@ -66,6 +67,16 @@ public sealed class FakeOutboxRepository : IOutboxRepository
         Written.Add((aggregateType, aggregateId, eventType, payload));
         return Task.CompletedTask;
     }
+
+    public Task WriteAsync(
+        string aggregateType,
+        string aggregateId,
+        string eventType,
+        object payload,
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        CancellationToken ct = default)
+        => WriteAsync(aggregateType, aggregateId, eventType, payload, ct);
 
     public Task<IReadOnlyList<OutboxMessage>> ClaimPendingAsync(int limit, CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<OutboxMessage>>(Array.Empty<OutboxMessage>());
