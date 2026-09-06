@@ -3,43 +3,83 @@ using Ticketing.Infrastructure.Inbox;
 namespace Ticketing.Infrastructure.Outbox;
 
 /// <summary>
-/// Publisher dispatch outbox message tới consumer đã đăng ký (theo EventType).
-/// Thay thế FakeOutboxPublisher: nếu có consumer cho event type → gọi;
-/// nếu không → fallback hành vi fake cũ (log + đánh dấu inbox processed).
-/// Mỗi message resolve consumer trong scope mới (consumer dùng DbContext — Scoped).
+/// Publisher dispatch outbox message tới MỌI consumer đăng ký cho EventType
+/// (một event type có thể có nhiều consumer cross-module).
+/// Dedup tập trung theo (ConsumerName, messageId) qua inbox — replay sau crash
+/// hoặc khi một consumer lỗi sẽ KHÔNG lặp side effect của consumer đã thành công.
+/// Không consumer nào:
+///   - event test/dev (prefix "demo.") → fallback fake idempotent (log + mark inbox);
+///   - event khác → ném OutboxConsumerMissingException để worker retry/quarantine
+///     (event không được âm thầm đánh dấu published).
+/// Mỗi message dispatch trong một scope mới (consumer dùng DbContext — Scoped).
 /// </summary>
 public sealed class RoutingOutboxPublisher(
     IServiceScopeFactory scopeFactory,
     IInboxRepository inbox,
     ILogger<RoutingOutboxPublisher> logger) : IOutboxPublisher
 {
+    /// <summary>Consumer giả cho event demo/test chưa có consumer thật.</summary>
+    private const string DemoFallbackConsumer = "fake-publisher";
+
     public async Task PublishAsync(OutboxMessage message, CancellationToken ct = default)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        var consumers = scope.ServiceProvider.GetServices<IOutboxMessageConsumer>();
+        var consumers = scope.ServiceProvider.GetServices<IOutboxMessageConsumer>()
+            .Where(c => c.EventType == message.EventType)
+            .ToList();
 
-        var consumer = consumers.FirstOrDefault(c => c.EventType == message.EventType);
-        if (consumer is not null)
+        if (consumers.Count == 0)
         {
+            await HandleNoConsumerAsync(message, ct);
+            return;
+        }
+
+        var messageId = message.Id.ToString("n");
+        foreach (var consumer in consumers)
+        {
+            var alreadyProcessed = await inbox.IsProcessedAsync(consumer.ConsumerName, messageId, ct);
+            if (alreadyProcessed)
+            {
+                logger.LogInformation(
+                    "Outbox {EventType} already processed by {Consumer}; skipping.",
+                    message.EventType, consumer.ConsumerName);
+                continue;
+            }
+
             logger.LogInformation(
                 "Dispatching outbox {EventType} to consumer {Consumer}",
-                message.EventType, consumer.GetType().Name);
+                message.EventType, consumer.ConsumerName);
             await consumer.HandleAsync(message, ct);
-            return;
-        }
 
-        // Fallback: không consumer nào — hành vi fake cũ (idempotent, chỉ log + đánh dấu)
-        var alreadyProcessed = await inbox.IsProcessedAsync("fake-publisher", message.Id.ToString("n"), ct);
-        if (alreadyProcessed)
+            // Chỉ đánh dấu processed SAU khi consumer thành công — lỗi sẽ để
+            // worker retry, consumer đó chạy lại từ đầu (idempotent theo inbox).
+            await inbox.MarkProcessedAsync(consumer.ConsumerName, messageId, null, ct);
+        }
+    }
+
+    private async Task HandleNoConsumerAsync(OutboxMessage message, CancellationToken ct)
+    {
+        if (message.EventType.StartsWith("demo.", StringComparison.Ordinal))
         {
-            logger.LogInformation("Outbox message {MessageId} already processed; skipping.", message.Id);
+            // Event test/dev (OutboxController, dev seeds) — giữ hành vi fake cũ: idempotent.
+            var messageId = message.Id.ToString("n");
+            if (await inbox.IsProcessedAsync(DemoFallbackConsumer, messageId, ct))
+            {
+                logger.LogInformation("Demo outbox message {MessageId} already processed; skipping.", message.Id);
+                return;
+            }
+
+            logger.LogInformation(
+                "Publishing demo outbox event {EventType} for {AggregateType}/{AggregateId}",
+                message.EventType, message.AggregateType, message.AggregateId);
+            await inbox.MarkProcessedAsync(DemoFallbackConsumer, messageId, message.PayloadJson, ct);
             return;
         }
 
-        logger.LogInformation(
-            "Publishing fake outbox event {EventType} for {AggregateType}/{AggregateId}",
+        // Event nghiệp vụ không có consumer: không được âm thầm drop.
+        logger.LogWarning(
+            "No consumer registered for outbox event {EventType} (aggregate {AggregateType}/{AggregateId}); failing message for retry/quarantine.",
             message.EventType, message.AggregateType, message.AggregateId);
-
-        await inbox.MarkProcessedAsync("fake-publisher", message.Id.ToString("n"), message.PayloadJson, ct);
+        throw new OutboxConsumerMissingException(message.EventType);
     }
 }
