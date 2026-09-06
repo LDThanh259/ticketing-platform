@@ -356,8 +356,12 @@ public class Program
                 published_at timestamp with time zone,
                 attempts integer NOT NULL DEFAULT 0,
                 next_attempt_at timestamp with time zone NOT NULL DEFAULT now(),
+                lease_until timestamp with time zone,
                 last_error text
             );
+
+            -- Upgrade cho DB đã tồn tại trước khi có cột lease (idempotent).
+            ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS lease_until timestamp with time zone;
 
             CREATE INDEX IF NOT EXISTS outbox_messages_pending_idx
                 ON outbox_messages (next_attempt_at)
