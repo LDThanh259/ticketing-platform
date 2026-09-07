@@ -34,6 +34,11 @@ Contract deployment cho issuer, endpoint, cookie, TTL và rollback window nằm 
 | `AuthServer__RollbackGraceDays` | `7` |
 | `Authentication__Provider` | `Keycloak`, `Dual`, hoặc `OpenIddict` |
 | `DataProtection__KeyPath/KeyStore` | Persistent/shared/encrypted |
+| `AuthServer__PreviousSigningCertificatePath` | Optional — signing certificate cũ trong rotation window (MIG-013) |
+| `AuthServer__PreviousSigningCertificatePassword` | Optional — password cert cũ (MIG-013) |
+| `Identity__TokenCleanup__Enabled` | Cleanup token/authorization hết hạn (mặc định true) |
+| `Identity__TokenCleanup__IntervalMinutes` | Chu kỳ cleanup (mặc định 60) |
+| `Identity__TokenCleanup__BatchSize` | Batch delete (mặc định 500) |
 | `Identity__RequireConfirmedEmail` | `true` ở production |
 
 Startup production phải fail nếu issuer không HTTPS, key/certificate thiếu, redirect URI không exact hoặc Data Protection store không persistent/shared.

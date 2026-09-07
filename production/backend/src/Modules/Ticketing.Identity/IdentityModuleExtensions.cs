@@ -89,6 +89,21 @@ public static class IdentityModuleExtensions
                         throw new InvalidOperationException("AuthServer:SigningCertificatePath is required outside Development.");
                     }
 
+                    // IDENTITY-MIG-013 — key rotation overlap. OpenIddict ký token mới
+                    // bằng signing credential có NotAfter xa nhất (xem tài liệu OpenIddict);
+                    // JWKS expose cả old+new nên token cũ vẫn được chấp nhận tới hết TTL.
+                    // Ops phải đảm bảo certificate MỚI có NotAfter xa hơn certificate cũ.
+                    // Encryption đăng ký cả hai để vẫn giải mã được dữ liệu ký bằng key cũ.
+                    if (!string.IsNullOrWhiteSpace(authServer.PreviousSigningCertificatePath))
+                    {
+                        var previousCertificate = X509CertificateLoader.LoadPkcs12FromFile(
+                            authServer.PreviousSigningCertificatePath,
+                            authServer.PreviousSigningCertificatePassword,
+                            X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.EphemeralKeySet);
+                        options.AddEncryptionCertificate(previousCertificate)
+                            .AddSigningCertificate(previousCertificate);
+                    }
+
                     var certificate = X509CertificateLoader.LoadPkcs12FromFile(
                         authServer.SigningCertificatePath,
                         authServer.SigningCertificatePassword,
@@ -305,6 +320,15 @@ public static class IdentityModuleExtensions
             {
                 services.AddHostedService<KeycloakImportWorker>();
             }
+
+            // IDENTITY-MIG-013 — cleanup OpenIddict token/authorization hết hạn theo batch.
+            var cleanupOptions = configuration.GetSection("Identity:TokenCleanup").Get<TokenCleanupOptions>()
+                ?? new TokenCleanupOptions();
+            services.AddSingleton(cleanupOptions);
+            if (cleanupOptions.IsEnabled)
+            {
+                services.AddHostedService<OpenIddictTokenCleanupWorker>();
+            }
         }
 
         // Permission decision: cache 2 lớp (role snapshot theo permission_version +
@@ -332,6 +356,9 @@ public static class IdentityModuleExtensions
 
         // Data protection (needed by SessionStore and OIDC state codec)
         var dataProtection = services.AddDataProtection();
+        // IDENTITY-MIG-013: app name cố định để mọi replica dùng chung key ring
+        // (mặc định là content root — khác nhau giữa replica nếu không set).
+        dataProtection.SetApplicationName("ticketing-platform");
         if (!isDevelopment)
         {
             dataProtection.PersistKeysToFileSystem(new DirectoryInfo(authServer.DataProtectionKeyPath!));

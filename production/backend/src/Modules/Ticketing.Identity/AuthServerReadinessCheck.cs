@@ -31,6 +31,22 @@ public sealed class AuthServerReadinessCheck(
             return Task.FromResult(HealthCheckResult.Unhealthy("AuthServer Data Protection key path is not configured."));
         }
 
+        if (!environment.IsDevelopment()
+            && !string.IsNullOrWhiteSpace(options.DataProtectionKeyPath)
+            && !Directory.Exists(options.DataProtectionKeyPath))
+        {
+            return Task.FromResult(HealthCheckResult.Unhealthy(
+                $"AuthServer Data Protection key directory does not exist: {options.DataProtectionKeyPath}"));
+        }
+
+        if (!environment.IsDevelopment()
+            && !string.IsNullOrWhiteSpace(options.SigningCertificatePath)
+            && !File.Exists(options.SigningCertificatePath))
+        {
+            return Task.FromResult(HealthCheckResult.Unhealthy(
+                $"AuthServer signing certificate file is missing: {options.SigningCertificatePath}"));
+        }
+
         return Task.FromResult(HealthCheckResult.Healthy());
     }
 }
