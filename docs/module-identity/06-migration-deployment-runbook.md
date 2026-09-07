@@ -32,7 +32,7 @@ Contract deployment cho issuer, endpoint, cookie, TTL và rollback window nằm 
 | `AuthServer__CookieMinutes` | `30` |
 | `AuthServer__PrivilegedCookieMinutes` | `15` |
 | `AuthServer__RollbackGraceDays` | `7` |
-| `Authentication__Provider` | `Keycloak`, `Dual`, hoặc `OpenIddict` |
+| `AuthServer__BearerMode` | Knob routing thật trong code (`SelectBearerScheme`): `Keycloak` \| `Dual` \| `OpenIddict` — dùng cho canary/cutover/rollback (biến cũ `Authentication__Provider` KHÔNG được code bind; không dùng) |
 | `DataProtection__KeyPath/KeyStore` | Persistent/shared/encrypted |
 | `AuthServer__PreviousSigningCertificatePath` | Optional — signing certificate cũ trong rotation window (MIG-013) |
 | `AuthServer__PreviousSigningCertificatePassword` | Optional — password cert cũ (MIG-013) |
@@ -163,3 +163,17 @@ reconciliation counts
 rollback result hoặc lý do không rollback
 owner/approver
 ```
+
+## 12. Checklist canary/cutover — IDENTITY-MIG-015 (repo-managed, điền khi chạy staging)
+
+Checklist này là phần "deployment config/scripts được repo quản lý" của task 015. Mỗi bước ghi evidence (lệnh, output sanitized, kết quả) vào Evidence record §11. Bỏ trống = chưa chạy → KHÔNG được tính là pass.
+
+1. **Preflight**: backup Postgres + restore-check; issuer HTTPS + signing/encryption + Data Protection shared volume đủ; `AuthServer:BearerMode=Dual`; email sandbox/sender sẵn sàng; Keycloak read-only còn hoạt động.
+2. **Deploy image digest** lên staging; `GET /health/ready` = ready; JWKS chứa active kid; không key/secret trong log.
+3. **Import dry-run**: file export đã che PII → `Identity:KeycloakImport:Mode=DryRun`; đối chiếu counts (source/valid/unique/mapped/duplicate/invalid/missing) = kế hoạch, mismatch = 0 → Write theo batch; reconcile `auth.users`/`public.users` counts + digest.
+4. **Forced-reset campaign (batch)**: outbox reset queued/sent/failed có số liệu; (lưu ý: email sender/consumer `identity.*` hiện CHƯA có trong repo — gap MIG-005/012 — cần nối trước khi chạy campaign thật).
+5. **Canary login group**: login → auth-server cookie → authorize/code + PKCE → callback → `ticketing_session`; session/JWKS/logout hoạt động; MFA TOTP/recovery & privileged `403/200` đúng.
+6. **Smoke protocol**: code replay/refresh reuse/revoke fail đúng; issuer mix-up 401; token cũ key cũ valid tới TTL, token mới kid mới (xem key rotation 013).
+7. **Two replica**: session/token/DP keys/cert dùng chung giữa replica; restart giữ session hợp lệ.
+8. **Rollback drill thật trên staging**: chuyển `AuthServer:BearerMode=Keycloak`, confirm không duplicate/mất user; quay lại `Dual`; ghi rollback time trong budget.
+9. **Threshold đo**: login success/failure, callback error, refresh/revoke, 401/403, MFA failure, email latency, DB locks, token cleanup backlog, JWKS/key age — ghi snapshot + alert rule đạt (xem report 013).
