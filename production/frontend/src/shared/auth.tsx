@@ -1,4 +1,9 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
+import { ApiError } from './apiTypes';
+import { apiFetch, apiBaseUrl } from './apiClient.v2';
+
+// Re-exported for consumers that historically imported these from './auth'.
+export { ApiError, type ApiProblemDetails } from './apiTypes';
 
 export interface UserSessionData {
   authenticated: boolean;
@@ -9,29 +14,6 @@ export interface UserSessionData {
   permissions?: string[];
   expiresAt?: string;
   guest?: { id?: string; expiresAt?: string };
-}
-
-export interface ApiProblemDetails {
-  type?: string;
-  title?: string;
-  status?: number;
-  detail?: string;
-  code?: string;
-  correlationId?: string;
-  instance?: string;
-}
-
-export class ApiError extends Error {
-  readonly status: number;
-  readonly problem?: ApiProblemDetails;
-  readonly retryAfterSeconds?: number;
-
-  constructor(status: number, message: string, problem?: ApiProblemDetails, retryAfterSeconds?: number) {
-    super(message);
-    this.status = status;
-    this.problem = problem;
-    this.retryAfterSeconds = retryAfterSeconds;
-  }
 }
 
 interface AuthState {
@@ -48,12 +30,13 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null);
 
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
-
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<UserSessionData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [rateLimited, setRateLimited] = useState<{ isRateLimited: boolean; retryAfterSeconds?: number }>({
+  const [rateLimited, setRateLimited] = useState<{
+    isRateLimited: boolean;
+    retryAfterSeconds?: number;
+  }>({
     isRateLimited: false,
   });
 
@@ -90,7 +73,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => controller.abort();
   }, [fetchSession]);
 
-  // Silent refresh timer
+  /**
+   * Kick off the custom account login: send the user to the SPA /auth page.
+   * The credentials form there performs the JSON login + OIDC session dance.
+   */
+  const login = useCallback(() => {
+    const { pathname, search } = window.location;
+    const current = `${pathname}${search}`;
+    window.location.assign(
+      current && current !== '/' ? `/auth?redirect=${encodeURIComponent(current)}` : '/auth'
+    );
+  }, []);
+
+  /**
+   * Logout: server revokes the session and clears the auth/CSRF cookies.
+   * Uses the shared client so the mutating POST carries the CSRF header
+   * required by the account hardening contract (MIG-010).
+   */
+  const logout = useCallback(async () => {
+    try {
+      await apiFetch('/auth/logout', { method: 'POST' });
+    } catch {
+      // Server may already consider the session gone; local state must still reset.
+    }
+    setSession({ authenticated: false, authStrength: 'guest' });
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      await apiFetch('/api/v1/session/refresh', { method: 'POST' });
+      await fetchSession();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 429) {
+          const retryAfterSeconds = err.retryAfterSeconds ?? 60;
+          setRateLimited({ isRateLimited: true, retryAfterSeconds });
+          return;
+        }
+        if (err.status === 401) {
+          // Session revoked/expired server-side — the cookie is already gone.
+          setSession({ authenticated: false, authStrength: 'guest' });
+          return;
+        }
+      }
+      // Network/transient failure: keep the current session; the timer retries.
+    }
+  }, [fetchSession]);
+
+  // Silent refresh timer: rotate the BFF session shortly before it expires.
   useEffect(() => {
     if (!session?.authenticated || !session?.expiresAt) return;
 
@@ -98,58 +128,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const nowMs = Date.now();
     const refreshDelayMs = Math.max(5000, expiresAtMs - nowMs - 60000); // 60s before expiry
 
-    const timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`${apiBaseUrl}/api/v1/session/refresh`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { Accept: 'application/json' },
-        });
-        if (res.ok) {
-          await fetchSession();
-        } else if (res.status === 401) {
-          setSession({ authenticated: false, authStrength: 'guest' });
-        }
-      } catch {
-        // ignore network error
-      }
+    const timer = setTimeout(() => {
+      void refresh();
     }, refreshDelayMs);
 
     return () => clearTimeout(timer);
-  }, [session, fetchSession]);
-
-  const login = useCallback(() => {
-    const returnUrl = encodeURIComponent(window.location.href);
-    window.location.href = `${apiBaseUrl}/auth/login?returnUrl=${returnUrl}`;
-  }, []);
-
-  const logout = useCallback(async () => {
-    try {
-      await fetch(`${apiBaseUrl}/auth/logout`, { method: 'POST', credentials: 'include' });
-    } catch {
-      // ignore
-    }
-    setSession({ authenticated: false, authStrength: 'guest' });
-  }, []);
-
-  const refresh = useCallback(async () => {
-    try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/session/refresh`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { Accept: 'application/json' },
-      });
-      if (res.status === 429) {
-        const retryHeader = res.headers.get('Retry-After');
-        const retryAfter = retryHeader ? parseInt(retryHeader, 10) : 60;
-        setRateLimited({ isRateLimited: true, retryAfterSeconds: retryAfter });
-        return;
-      }
-      await fetchSession();
-    } catch {
-      setSession({ authenticated: false, authStrength: 'guest' });
-    }
-  }, [fetchSession]);
+  }, [session, refresh]);
 
   const hasPermission = useCallback(
     (permissionKey: string): boolean => {
@@ -157,7 +141,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (session.roles?.includes('admin')) return true;
       return session.permissions?.includes(permissionKey) ?? false;
     },
-    [session],
+    [session]
   );
 
   const hasRole = useCallback(
@@ -165,7 +149,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!session?.authenticated) return false;
       return session.roles?.includes(roleName) ?? false;
     },
-    [session],
+    [session]
   );
 
   const value = useMemo<AuthState>(
@@ -180,7 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       hasPermission,
       hasRole,
     }),
-    [session, isLoading, rateLimited, login, logout, refresh, hasPermission, hasRole],
+    [session, isLoading, rateLimited, login, logout, refresh, hasPermission, hasRole]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
