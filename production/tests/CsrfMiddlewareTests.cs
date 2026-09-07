@@ -13,7 +13,7 @@ public class CsrfMiddlewareTests : IClassFixture<WebApplicationFactory<Program>>
     public CsrfMiddlewareTests(WebApplicationFactory<Program> factory)
     {
         System.Environment.SetEnvironmentVariable("ManualJsonFormatting", "true");
-        _factory = factory;
+        _factory = factory.UseInMemoryIdentity();
     }
 
     [Fact]
@@ -55,6 +55,81 @@ public class CsrfMiddlewareTests : IClassFixture<WebApplicationFactory<Program>>
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
         Assert.Contains("queued", body);
+    }
+
+    [Fact]
+    public async Task SafeRequest_IssuesXsrfCookieAtRootPath()
+    {
+        var client = _factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/session");
+
+        Assert.Contains(response.Headers.GetValues("Set-Cookie"), c =>
+            c.StartsWith("XSRF-TOKEN=", StringComparison.OrdinalIgnoreCase)
+            && c.Contains("path=/", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task AuthLogout_IsNotCsrfExempt()
+    {
+        var client = _factory.CreateClient();
+
+        var response = await client.PostAsync("/auth/logout", null);
+
+        using var problem = await ProblemDetailsAssert.ReadAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal(BusinessErrorCodes.ValidationError, problem.RootElement.GetProperty("code").GetInt32());
+    }
+
+    [Fact]
+    public async Task AuthCallback_RemainsProtocolExempt()
+    {
+        var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var response = await client.GetAsync("/auth/callback?code=x&state=y");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AccountMutation_Rejects_MissingCsrf()
+    {
+        var client = _factory.CreateClient();
+
+        var response = await client.PostAsync(
+            "/api/v1/account/register",
+            new StringContent("{\"email\":\"a@example.com\",\"password\":\"P@ssw0rd!\",\"termsVersion\":\"terms\"}", Encoding.UTF8, "application/json"));
+
+        using var problem = await ProblemDetailsAssert.ReadAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal(BusinessErrorCodes.ValidationError, problem.RootElement.GetProperty("code").GetInt32());
+    }
+
+    [Fact]
+    public async Task FormPost_Rejects_UntrustedReferer()
+    {
+        var client = _factory.CreateClient();
+        using var request = CreateOutboxRequest("good-token", "good-token");
+        request.Headers.TryAddWithoutValidation("Referer", "https://evil.example/form");
+        request.Content = new FormUrlEncodedContent([new KeyValuePair<string, string>("eventType", "test.event")]);
+
+        var response = await client.SendAsync(request);
+
+        using var problem = await ProblemDetailsAssert.ReadAsync(response, HttpStatusCode.Forbidden);
+        Assert.Equal(BusinessErrorCodes.Forbidden, problem.RootElement.GetProperty("code").GetInt32());
+    }
+
+    [Fact]
+    public async Task CorsPreflight_IsHandledBeforeCsrf()
+    {
+        var client = _factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Options, "/api/v1/account/register");
+        request.Headers.TryAddWithoutValidation("Origin", "http://localhost:5173");
+        request.Headers.TryAddWithoutValidation("Access-Control-Request-Method", "POST");
+        request.Headers.TryAddWithoutValidation("Access-Control-Request-Headers", "content-type,x-xsrf-token");
+
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.True(response.Headers.Contains("Access-Control-Allow-Origin"));
     }
 
     private static HttpRequestMessage CreateOutboxRequest(string? cookieToken, string? headerToken, string? origin = null)

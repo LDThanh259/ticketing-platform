@@ -13,7 +13,7 @@ public class ProblemDetailsContractTests : IClassFixture<WebApplicationFactory<P
     public ProblemDetailsContractTests(WebApplicationFactory<Program> factory)
     {
         System.Environment.SetEnvironmentVariable("ManualJsonFormatting", "true");
-        _factory = factory;
+        _factory = factory.UseInMemoryIdentity();
     }
 
     [Fact]
