@@ -64,7 +64,7 @@ Test mới: `AuthServerKeyRotationTests` (đăng ký old+new → 2 signing + 2 e
 2. Rotation chưa chạy thử hai replica staging (cần MIG-015 canary) — unit đã chứng minh 2 credentials đăng ký; JWKS 2-kid và restart/two-replica cần staging evidence (ghi ở 014/015 gate).
 3. Encryption vẫn fallback dùng chung PFX với signing khi chưa cấu hình cert encryption riêng — nâng cấp sau nếu ops muốn tách.
 4. Không bổ sung index `ExpirationDate` (cần migration Auth mới + run Postgres-gated) — cleanup dùng `OrderBy(Id)` batch; khi bảng lớn cần index.
-5. Cleanup dùng EF/SQL thay vì `PruneAsync` manager (không thấy API khả dụng) — model-test bảo vệ mapping EF.
+5. Cleanup ban đầu dùng EF/SQL custom; được chuyển sang `IOpenIddictTokenManager/IOpenIddictAuthorizationManager.PruneAsync` chuẩn OpenIddict 5.4 trong follow-up `fix(identity): use openiddict manager prune` (xử lý đúng token Status=invalid không ExpirationDate + authorization invalid/ad-hoc, batch tối ưu).
 
 ## Rollback
 
