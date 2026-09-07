@@ -51,6 +51,12 @@ public sealed class AccountController(IAccountService accounts, IConfiguration c
         var result = await accounts.LoginAsync(request, cancellationToken);
         if (result.Status >= 400 || result.UserId is null)
         {
+            // Metric cho ops alert — không log PII/credential (xem IdentityMetrics).
+            if (result.Status == StatusCodes.Status401Unauthorized || result.Code == BusinessErrorCodes.LoginFailed)
+            {
+                IdentityMetrics.LoginFailures.Add(1);
+            }
+
             return ApiProblem.Result(HttpContext, result.Status, result.Code, result.Message);
         }
 
@@ -74,6 +80,11 @@ public sealed class AccountController(IAccountService accounts, IConfiguration c
         var result = await accounts.VerifyLoginMfaAsync(request, cancellationToken);
         if (result.Status >= 400 || result.UserId is null)
         {
+            if (result.Status == StatusCodes.Status401Unauthorized || result.Code == BusinessErrorCodes.LoginFailed)
+            {
+                IdentityMetrics.LoginFailures.Add(1);
+            }
+
             return ApiProblem.Result(HttpContext, result.Status, result.Code, result.Message);
         }
 

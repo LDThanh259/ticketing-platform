@@ -52,6 +52,33 @@ public sealed class AuthDbContextModelTests
         Assert.Equal(tableName, entity.GetTableName());
     }
 
+    /// <summary>Bảo vệ mapping EF mà OpenIddictTokenCleanupWorker (MIG-013) phụ thuộc.</summary>
+    [Fact]
+    public void OpenIddictTokenEntity_HasExpirationDateAndAuthorizationId()
+    {
+        using var db = CreateContext();
+        var token = db.Model.FindEntityType(typeof(OpenIddictEntityFrameworkCoreToken<Guid>))!;
+
+        var expiration = token.FindProperty("ExpirationDate");
+        Assert.NotNull(expiration);
+        Assert.Contains("timestamp", expiration!.GetColumnType());
+
+        var authorizationId = token.FindProperty("AuthorizationId");
+        Assert.NotNull(authorizationId);
+        Assert.Equal(typeof(Guid?), authorizationId!.ClrType);
+    }
+
+    /// <summary>Authorization không có expiration (model EF) — cleanup dùng cột CreationDate + orphan token.</summary>
+    [Fact]
+    public void OpenIddictAuthorizationEntity_HasCreationDateOnly()
+    {
+        using var db = CreateContext();
+        var authorization = db.Model.FindEntityType(typeof(OpenIddictEntityFrameworkCoreAuthorization<Guid>))!;
+
+        Assert.NotNull(authorization.FindProperty("CreationDate"));
+        Assert.Null(authorization.FindProperty("ExpirationDate"));
+    }
+
     private static AuthDbContext CreateContext()
     {
         var options = new DbContextOptionsBuilder<AuthDbContext>()
