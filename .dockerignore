@@ -1,22 +1,44 @@
-# Build context là repo gốc (cả BE và FE) — loại mọi thứ không cần để context nhỏ
+# Ticketing Platform — Docker build-context exclusions.
+# Context gốc = repository root (production/backend/Dockerfile và
+# production/frontend/Dockerfile COPY theo đường dẫn từ đây).
+# Dùng mẫu "**/..." để chắc chắn khớp ở mọi cấp thư mục.
+
+# VCS / CI / agent scratch
 .git
 .gitignore
 .dockerignore
-
-# Node
-node_modules/
-dist/
-
-# .NET
-bin/
-obj/
-build/
-**/App_Data/
-**/logs/
-
-# Scratch / docs / non-build folders
+.github/
 .codex-scratch/
 .codex*
+.agents/
+
+# Node / frontend build
+**/node_modules/
+**/dist/
+**/.vite/
+**/.cache/
+**/coverage/
+
+# .NET build artifacts & diagnostics
+**/bin/
+**/obj/
+**/TestResults/
+**/*.trx
+**/tmp-efbuild/
+production/backend/*.log
+production/backend/*.diag.log
+
+# Logs / runtime data (image tự tạo thư mục logs/App_Data khi cần)
+**/logs/
+**/App_Data/
+
+# Local env file thật (chứa VITE_* local của dev — không cho lọt vào image build;
+# nếu lọt, Vite sẽ build sai VITE_API_BASE_URL). .env.example vẫn giữ trong context.
+**/.env
+**/.env.local
+**/.env.*.local
+
+# Thư mục không tham gia build image (docs, spikes, tests, sample)
 docs/
 files/
 spikes/
@@ -28,5 +50,13 @@ production/tests/
 .vscode/
 .idea/
 .DS_Store
-*.log
+Thumbs.db
+desktop.ini
 *.user
+*.suo
+*.pem
+*.pfx
+
+# Package caches / feed local
+local-nuget-feed/
+.npm-cache/
