@@ -193,6 +193,11 @@ public sealed class AccountService(
                 : InvalidResetResult();
         }
 
+        // IDENTITY-MIG-012: kết thúc forced-reset campaign — user đã tự đặt mật
+        // khẩu mới nên không còn bị đánh dấu bắt buộc reset.
+        user.PasswordResetRequired = false;
+        await db.SaveChangesAsync(cancellationToken);
+
         await AfterPasswordChangeAsync(user.Id, "password.reset", cancellationToken);
         return new AccountActionResult(StatusCodes.Status200OK, 0, "Password reset.");
     }

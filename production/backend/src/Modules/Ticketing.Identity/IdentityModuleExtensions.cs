@@ -14,8 +14,10 @@ using System.IdentityModel.Tokens.Jwt;
 using System.IO;
 using System.Security.Cryptography.X509Certificates;
 using Ticketing.Identity.Application;
+using Ticketing.Identity.Application.Import;
 using Ticketing.Identity.Domain;
 using Ticketing.Identity.Infrastructure;
+using Ticketing.Identity.Infrastructure.Import;
 using Ticketing.Identity.Infrastructure.Persistence;
 using Ticketing.Identity.Infrastructure.Persistence.Auth;
 using Ticketing.Infrastructure.Auditing;
@@ -290,6 +292,19 @@ public static class IdentityModuleExtensions
                 sp.GetRequiredService<ICutoverStateStore>(),
                 identityOptions));
             services.AddHostedService<IdentityBootstrapWorker>();
+
+            // IDENTITY-MIG-012 — Keycloak user import + forced-reset campaign.
+            // Chỉ đăng ký ở nhánh Postgres; worker chạy một lần khi FilePath được cấu hình.
+            var importOptions = configuration.GetSection("Identity:KeycloakImport").Get<KeycloakImportOptions>()
+                ?? new KeycloakImportOptions();
+            services.AddSingleton(importOptions);
+            services.AddScoped<IKeycloakUserImportStore, PostgresKeycloakUserImportStore>();
+            services.AddScoped<IKeycloakUserResetTokenGenerator, UserManagerKeycloakResetTokenGenerator>();
+            services.AddScoped<IKeycloakUserImportService, KeycloakUserImportService>();
+            if (importOptions.IsEnabled)
+            {
+                services.AddHostedService<KeycloakImportWorker>();
+            }
         }
 
         // Permission decision: cache 2 lớp (role snapshot theo permission_version +
