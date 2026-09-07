@@ -1,6 +1,14 @@
 import React, { Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom/client';
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+  Outlet,
+  useNavigate,
+  useSearchParams,
+} from 'react-router-dom';
 import { ErrorBoundary } from './shared/ErrorBoundary';
 import { AuthProvider } from './shared/auth';
 import { ToastProvider } from './components/ui/Toast';
@@ -21,6 +29,13 @@ import CreateEventPage from './createEvent/CreateEventPage';
 import MyEventsPage from './organizer/MyEventsPage';
 import { AdminLayout } from './layouts/admin';
 import { AuthPage } from './auth/AuthPage';
+import {
+  ConfirmEmailPage,
+  ForgotPasswordPage,
+  ResendConfirmationPage,
+  ResetPasswordPage,
+} from './auth/AccountFlows';
+import { AccountSecurityPage } from './auth/AccountSecurityPage';
 import { ProtectedRoute } from './shared/ProtectedRoute';
 import { ScrollToTop } from './components/scroll/ScrollToTop';
 
@@ -85,6 +100,18 @@ function App() {
         {/* <Route path="/catalog" element={<CatalogPage />} /> */}
         <Route path="/event/:id" element={<EventDetailPage />} />
         <Route path="/auth" element={<AuthPageWithRedirect />} />
+        <Route path="/auth/confirm-email" element={<ConfirmEmailPage />} />
+        <Route path="/auth/resend-confirmation" element={<ResendConfirmationPage />} />
+        <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
+        <Route
+          path="/account/security"
+          element={
+            <ProtectedRoute redirectTo="/account/security">
+              <AccountSecurityPage />
+            </ProtectedRoute>
+          }
+        />
       </Route>
 
       {/* ── Protected routes — own chrome, no public header/footer ── */}
@@ -101,7 +128,13 @@ function App() {
         <Route
           index
           element={
-            <Suspense fallback={<div className="flex h-screen items-center justify-center bg-[#111419]"><main className="page">Đang tải trình soạn sơ đồ...</main></div>}>
+            <Suspense
+              fallback={
+                <div className="flex h-screen items-center justify-center bg-[#111419]">
+                  <main className="page">Đang tải trình soạn sơ đồ...</main>
+                </div>
+              }
+            >
               <MapEditorPage />
             </Suspense>
           }

@@ -1,6 +1,6 @@
-import { ApiError, type ApiProblemDetails } from './auth';
+import { ApiError, type ApiProblemDetails } from './apiTypes';
 
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
+export const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
 
 export interface ApiResponseEnvelope<T> {
   success?: boolean;
@@ -29,10 +29,7 @@ function readCsrfToken(): string | undefined {
   return match ? decodeURIComponent(match[1]) : undefined;
 }
 
-export async function apiFetch<T>(
-  path: string,
-  options: RequestInit = {},
-): Promise<T> {
+export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'X-Correlation-ID': getCorrelationId(),
@@ -83,7 +80,8 @@ export async function apiFetch<T>(
       // ignore JSON parse error
     }
 
-    const message = problem?.detail ?? problem?.title ?? `Request failed with status ${response.status}`;
+    const message =
+      problem?.detail ?? problem?.title ?? `Request failed with status ${response.status}`;
     throw new ApiError(response.status, message, problem, retryAfterSeconds);
   }
 

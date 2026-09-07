@@ -12,9 +12,9 @@ const trustPoints = [
     detail: 'Quyền truy cập quản trị, sơ đồ ghế và vận hành được kiểm soát tập trung.',
   },
   {
-    label: 'OIDC',
-    title: 'Keycloak + PKCE',
-    detail: 'Đăng nhập tập trung bằng luồng Authorization Code qua Identity module.',
+    label: 'MFA',
+    title: 'Xác thực hai bước',
+    detail: 'Hỗ trợ TOTP và mã khôi phục cho tài khoản cần xác thực mạnh.',
   },
 ];
 
@@ -23,8 +23,7 @@ export interface AuthBrandPanelProps {
 }
 
 export function AuthBrandPanel({ context }: AuthBrandPanelProps) {
-  const title =
-    context === 'map' ? 'Đăng nhập để xem sơ đồ ghế' : 'Đăng nhập để quản trị vận hành';
+  const title = context === 'map' ? 'Đăng nhập để xem sơ đồ ghế' : 'Đăng nhập để quản trị vận hành';
   const subtitle =
     context === 'map'
       ? 'Xác thực tài khoản nội bộ để xem và thao tác với sơ đồ ghế sự kiện.'

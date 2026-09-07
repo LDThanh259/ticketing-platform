@@ -12,7 +12,9 @@
     "format": "prettier --write \"src/**/*.{ts,tsx,css,md,json}\"",
     "check-format": "prettier --check \"src/**/*.{ts,tsx,css,md,json}\"",
     "generate:api": "openapi-typescript ../../docs/api/openapi.yaml -o src/shared/api.generated.ts",
-    "check:api": "npm run generate:api && git diff --exit-code -- src/shared/api.generated.ts"
+    "check:api": "npm run generate:api && git diff --exit-code -- src/shared/api.generated.ts",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@microsoft/signalr": "^8.0.29",
@@ -33,6 +35,9 @@
     "vite": "^5.4.10"
   },
   "devDependencies": {
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@typescript-eslint/eslint-plugin": "^6.10.0",
@@ -41,10 +46,12 @@
     "eslint": "^8.57.0",
     "eslint-config-prettier": "^9.0.0",
     "eslint-plugin-react": "^7.33.2",
+    "jsdom": "^25.0.1",
     "openapi-typescript": "^7.4.4",
     "postcss": "^8.5.26",
     "prettier": "^3.3.3",
     "tailwindcss": "^3.4.19",
-    "typescript": "^5.6.3"
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.9"
   }
 }
