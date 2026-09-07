@@ -35,6 +35,7 @@ Các tài liệu sau không phải SSOT hiện trạng, nhưng vẫn giữ làm 
 - [ADR](adr/README.md), [security](security/authentication-authorization.md), [threat model](security/threat-model.md), [test strategy](testing/test-strategy.md), [NFR](requirements/non-functional.md).
 - [MVP scope](product/mvp-scope.md), [decision backlog](product/decision-backlog.md), [use cases](use_case.md).
 - [observability](operations/observability.md) và [OpenAPI machine-readable](api/openapi.yaml). OpenAPI vẫn ở vị trí cũ vì script `generate:api` của frontend đang tham chiếu đường dẫn này; phải đối chiếu nó với contract trong module trước khi dùng.
+- [Docker local development](docker-local-development.md) — cách chạy toàn bộ stack bằng `production/docker-compose.yml` (URL, credential local, xử lý lỗi).
 
 ## Tài liệu đã archive
 

@@ -71,7 +71,8 @@ public static class IdentityModuleExtensions
                     .SetAuthorizationEndpointUris("/connect/authorize")
                     .SetTokenEndpointUris("/connect/token")
                     .SetRevocationEndpointUris("/connect/revocation")
-                    .SetLogoutEndpointUris("/connect/logout")
+                    // OpenIddict 6.0: "logout" endpoint đổi tên thành end-session
+                    .SetEndSessionEndpointUris("/connect/logout")
                     .AllowAuthorizationCodeFlow()
                     .AllowRefreshTokenFlow()
                     .AllowClientCredentialsFlow()
@@ -114,7 +115,7 @@ public static class IdentityModuleExtensions
 
                 var aspNetCore = options.UseAspNetCore();
                 aspNetCore.EnableAuthorizationEndpointPassthrough()
-                    .EnableLogoutEndpointPassthrough();
+                    .EnableEndSessionEndpointPassthrough();
                 if (isDevelopment)
                 {
                     aspNetCore.DisableTransportSecurityRequirement();
@@ -298,7 +299,12 @@ public static class IdentityModuleExtensions
             services.AddScoped<IAccountService, AccountService>();
             services.AddOpenIddict()
                 .AddCore(options => options.UseEntityFrameworkCore()
-                    .UseDbContext<AuthDbContext>());
+                    .UseDbContext<AuthDbContext>()
+                    // AuthDbContext + migrations dùng entity OpenIddict key Guid
+                    // (UseOpenIddict<Guid>). Bắt buộc ReplaceDefaultEntities để store
+                    // resolve đúng DbSet<OpenIddict...<Guid>> — nếu thiếu, seed app
+                    // trên DB sạch crash "Cannot create a DbSet ... not included in the model".
+                    .ReplaceDefaultEntities<Guid>());
             services.AddSingleton<ICutoverStateStore, PostgresCutoverStateStore>();
             services.AddSingleton<IIdentitySeeder, PostgresIdentitySeeder>();
             services.AddSingleton<IBootstrapAdminService>(sp => new PostgresBootstrapAdminService(configuration, identityOptions));

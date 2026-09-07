@@ -48,44 +48,25 @@ production/
 
 ## 🐘 Cấu hình Chạy Với Database Thật (PostgreSQL + Keycloak)
 
-### 1. Khởi động PostgreSQL & Keycloak bằng Docker
+### 1. Khởi động toàn bộ stack bằng Docker
 
-Tạo file `docker-compose.yml` (hoặc chạy trực tiếp Docker container):
+Dùng stack local duy nhất [`production/docker-compose.yml`](../../production/docker-compose.yml)
+(postgres + rabbitmq + backend + frontend) — hướng dẫn chi tiết ở
+[`docs/docker-local-development.md`](../../docs/docker-local-development.md):
 
-```yaml
-version: '3.8'
-
-services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: ticketing-postgres
-    environment:
-      POSTGRES_DB: ticketing_dev
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgrespassword
-    ports:
-      - "5432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-
-  keycloak:
-    image: quay.io/keycloak/keycloak:24.0.1
-    container_name: ticketing-keycloak
-    command: start-dev
-    environment:
-      KEYCLOAK_ADMIN: admin
-      KEYCLOAK_ADMIN_PASSWORD: admin
-    ports:
-      - "8080:8080"
-
-volumes:
-  pgdata:
-```
-
-Chạy lệnh để khởi động dịch vụ:
 ```bash
-docker-compose up -d
+# từ repository root
+docker compose -f production/docker-compose.yml up -d --build
 ```
+
+- API: <http://localhost:5000> (Swagger `/swagger`, health `/health/live`, `/health/ready`).
+- Postgres bind ra host `localhost:5433` (db `ticketing_dev`, user/pass `postgres`/`postgres`).
+- Keycloak **không nằm** trong stack mặc định (auth local chạy bằng OpenIddict nhúng).
+  Khi cần Keycloak (OIDC ngoài / admin console), chạy riêng:
+  `docker compose -f infra/docker/docker-compose.keycloak.yml up -d` — backend đã trỏ
+  `Jwt__Authority` về `http://host.docker.internal:8080/realms/ticket-dev` (biến `JWT_AUTHORITY`).
+- Muốn chạy backend bằng `dotnet run` trên host (không dùng container backend): xem
+  §10 trong docs Docker — Postgres trên host ở port `5433`.
 
 ---
 

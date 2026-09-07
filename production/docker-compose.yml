@@ -1,18 +1,37 @@
-# Ticketing Platform — full stack local: Postgres + RabbitMQ + API + Frontend
+# =============================================================================
+# Ticketing Platform — Docker Compose local/development (stack duy nhất).
 #
-# Dùng:
-#   docker compose up -d --build          # build + chạy toàn bộ
-#   docker compose logs -f backend        # theo dõi API
-#   docker compose down -v                # xóa cả dữ liệu volume
+# Khởi động toàn bộ hệ thống (build + up):
+#   docker compose -f production/docker-compose.yml up -d --build
 #
-# Frontend:  http://localhost:3000   (nginx proxy /api, /hubs, /auth -> backend)
-# API:       http://localhost:5000   (swagger tại /swagger)
-# Health:    GET /health/live, /health/ready
-# RabbitMQ UI: http://localhost:15672 (ticketing/ticketing)
+# Log / health / stop:
+#   docker compose -f production/docker-compose.yml logs -f backend
+#   docker compose -f production/docker-compose.yml ps
+#   docker compose -f production/docker-compose.yml down          # giữ volume
+#   docker compose -f production/docker-compose.yml down -v       # xóa cả dữ liệu
 #
-# Keycloak KHÔNG nằm trong stack này — nếu chạy Keycloak trên host, JWT authority
-# mặc định đã trỏ http://host.docker.internal:8080/realms/ticket-dev; override qua
-# biến môi trường JWT_AUTHORITY khi cần.
+# Mọi giá trị có thể override bằng file production/.env (copy từ
+# production/.env.example) hoặc environment variables của shell.
+#
+# Các service:
+#   postgres  : database chính (mọi module, migrations chạy lúc backend start)
+#   rabbitmq  : messaging (outbox → broker; publisher tự disable nếu broker chưa sẵn sàng)
+#   backend   : Ticketing API (ASP.NET Core 9) — migrations + seed + swagger
+#   frontend  : Nginx serve static + reverse proxy /api /hubs /auth /health → backend
+#
+# Keycloak/MinIO KHÔNG nằm trong stack mặc định (xem bên dưới & docs):
+#   - Auth/OIDC local chạy bằng OpenIddict nhúng trong backend (AuthServer),
+#     Keycloak chỉ cần cho luồng OIDC ngoài / legacy Keycloak user import.
+#     Muốn chạy kèm Keycloak: docker compose -f infra/docker/docker-compose.keycloak.yml up -d
+#     rồi đặt JWT_AUTHORITY (mặc định đã trỏ host.docker.internal:8080).
+#   - Media mặc định dùng Local storage (volume media-data). Muốn MinIO: dùng
+#     infra/docker/docker-compose.integration.yml (đã gồm MinIO) hoặc tự thêm.
+#
+# URL sau khi up (mặc định, bind loopback 127.0.0.1):
+#   Frontend : http://localhost:3000
+#   API      : http://localhost:5000   (Swagger: /swagger; health: /health/live, /health/ready)
+#   RabbitMQ : http://localhost:15672  (ticketing / ticketing)
+# =============================================================================
 
 name: ticketing-platform
 
@@ -20,30 +39,35 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: ticketing-postgres
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: ticketing_dev
+      POSTGRES_DB: ${POSTGRES_DB:-ticketing_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      # Host Postgres thường đã chiếm 5432 -> map 5433; override: POSTGRES_HOST_PORT=5432
-      - "${POSTGRES_HOST_PORT:-5433}:5432"
+      # Chỉ bind loopback — không expose database ra mạng ngoài.
+      # Host thường đã dùng 5432 → mặc định 5433; override POSTGRES_HOST_PORT.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d ticketing_dev"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 12
+      start_period: 10s
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     container_name: ticketing-rabbitmq
+    restart: unless-stopped
     environment:
-      RABBITMQ_DEFAULT_USER: ticketing
-      RABBITMQ_DEFAULT_PASS: ticketing
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-ticketing}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-ticketing}
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      # Loopback: AMQP (cho tool host nếu cần) + Management UI.
+      - "127.0.0.1:${RABBITMQ_HOST_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MGMT_PORT:-15672}:15672"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
@@ -51,11 +75,13 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
+      start_period: 20s
 
   backend:
     build:
-      context: ..                     # repo root — Dockerfile COPY path tính từ đây
+      context: ..                       # repo root — Dockerfile COPY tính từ đây
       dockerfile: production/backend/Dockerfile
+    image: ticketing-api:local
     container_name: ticketing-api
     depends_on:
       postgres:
@@ -65,51 +91,62 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=ticketing_dev;Username=postgres;Password=postgres;Include Error Detail=true"
+
+      # PostgreSQL — migrations apply khi backend start (Migrations__ApplyOnStartup)
+      ConnectionStrings__Postgres: "${POSTGRES_CONNECTION_STRING:-Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing_dev};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true}"
       Migrations__ApplyOnStartup: "true"
 
-      # FE nginx phục vụ ở :3000; giữ thêm port dev Vite để chạy FE ngoài compose
-      Cors__AllowedOrigins__0: http://localhost:3000
+      # AuthServer nhúng (OpenIddict) — issuer phải là URL host truy cập backend
+      AuthServer__Issuer: "http://localhost:${BACKEND_HOST_PORT:-5000}/"
+
+      # CORS: FE container (nginx) + Vite dev chạy ngoài compose
+      Cors__AllowedOrigins__0: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
       Cors__AllowedOrigins__1: http://localhost:5173
       Cors__AllowedOrigins__2: http://localhost:5174
 
-      # RabbitMQ — publisher/consumer graceful-disable nếu broker chưa sẵn sàng
+      # RabbitMQ — graceful disable nếu broker chưa sẵn sàng
       RabbitMq__Enabled: "true"
       RabbitMq__HostName: rabbitmq
       RabbitMq__Port: "5672"
-      RabbitMq__UserName: ticketing
-      RabbitMq__Password: ticketing
+      RabbitMq__UserName: ${RABBITMQ_USER:-ticketing}
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-ticketing}
 
-      # JWT/OIDC — Keycloak chạy trên host (nếu có); không có Keycloak thì app vẫn boot
+      # JWT/OIDC ngoài (Keycloak). Không có Keycloak chạy thì app vẫn boot và
+      # vẫn nhận token do AuthServer nhúng cấp (BearerMode=Dual).
       Jwt__Authority: ${JWT_AUTHORITY:-http://host.docker.internal:8080/realms/ticket-dev}
       Jwt__RequireHttpsMetadata: "false"
+
+      # Media — local storage (volume media-data); đổi Media__StorageProvider=MinIO
+      # nếu dùng object storage.
+      Media__StorageProvider: Local
+      Media__Local__RootPath: /app/App_Data/media
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      # Network-level restriction (F1b hardening): bind loopback — /internal/* chỉ với
-      # ai ở trên host; production: ingress/gateway phải chặn /internal/* từ ngoài VPC
-      - "127.0.0.1:5000:8080"
+      # Loopback: /internal/* chỉ truy cập từ host (F1b hardening).
+      - "127.0.0.1:${BACKEND_HOST_PORT:-5000}:8080"
     volumes:
-      - media-data:/app/App_Data/media     # media local storage sống sót qua restart
+      - media-data:/app/App_Data/media     # media local sống sót qua restart
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/live || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health/live || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12
-      start_period: 30s
+      start_period: 40s
 
   frontend:
     build:
       context: ..
       dockerfile: production/frontend/Dockerfile
       args:
-        VITE_API_BASE_URL: ""             # same-origin -> nginx proxy, không CORS
+        VITE_API_BASE_URL: ""             # same-origin → nginx proxy, không CORS
+    image: ticketing-frontend:local
     container_name: ticketing-frontend
     depends_on:
       backend:
         condition: service_healthy
     ports:
-      - "3000:80"
+      - "127.0.0.1:${FRONTEND_HOST_PORT:-3000}:80"
 
 volumes:
   pgdata:
