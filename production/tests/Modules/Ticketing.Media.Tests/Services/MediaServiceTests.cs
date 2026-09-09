@@ -213,6 +213,17 @@ public class MediaServiceTests
     }
 
     [Fact]
+    public async Task Delete_OtherOwnerIsForbiddenAndDoesNotWriteOutbox()
+    {
+        var svc = CreateService();
+        var asset = MediaAsset.New("Catalog", null, "a.pdf", "application/pdf", 1, MediaKind.Document, "Local", "cat/delete.pdf", Guid.NewGuid());
+        _mediaRepo.Assets[asset.Id] = asset;
+        await Assert.ThrowsAsync<ForbiddenException>(() => svc.DeleteAsync(asset.Id));
+        Assert.Equal(MediaStatus.Pending, asset.Status);
+        Assert.Empty(_outbox.Written);
+    }
+
+    [Fact]
     public async Task InitiateChunkedUpload_SmallFile_Throws()
     {
         var svc = CreateService();
