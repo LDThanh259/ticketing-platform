@@ -128,6 +128,23 @@ public class MediaServiceTests
     }
 
     [Fact]
+    public async Task CreateUploadIntent_RejectsPathLikeFileName()
+    {
+        var svc = CreateService();
+        _storage.PresignedUploadUrl = "https://storage/upload";
+
+        await Assert.ThrowsAsync<ValidationException>(() => svc.CreateUploadIntentAsync(new UploadIntentCommand
+        {
+            OwnerModule = "Catalog",
+            FileName = "../escape.pdf",
+            ContentType = "application/pdf",
+            SizeBytes = 3
+        }));
+
+        Assert.Empty(_mediaRepo.Assets);
+    }
+
+    [Fact]
     public async Task ConfirmPresignedUpload_Image_MarksReadyAndAddsVariant()
     {
         var svc = CreateService();
