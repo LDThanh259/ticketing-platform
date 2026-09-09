@@ -50,8 +50,10 @@ public sealed class MediaService : IMediaService
 
     public async Task<MediaAsset> CreateDirectUploadAsync(DirectUploadCommand command, CancellationToken ct = default)
     {
+        EnsureAuthenticated();
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
+        ValidateUploadMetadata(command.OwnerModule, command.FileName);
 
         var key = BuildStorageKey(command.OwnerModule, command.FileName, command.ContentType);
         var asset = MediaAsset.New(
@@ -77,6 +79,7 @@ public sealed class MediaService : IMediaService
             _logger.LogWarning(
                 "Content-type mismatch for media {MediaId}: declared {Declared}, detected {Detected}. Rejecting.",
                 asset.Id, command.ContentType, detected);
+            await _storageProvider.DeleteAsync(key, ct);
             throw new ValidationException(
                 message: $"Declared content type '{command.ContentType}' does not match actual content '{detected}'.");
         }
@@ -99,10 +102,10 @@ public sealed class MediaService : IMediaService
 
     public async Task<UploadIntentResult> CreateUploadIntentAsync(UploadIntentCommand command, CancellationToken ct = default)
     {
-        if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
-            throw new UnauthorizedException();
+        EnsureAuthenticated();
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
+        ValidateUploadMetadata(command.OwnerModule, command.FileName);
 
         var key = BuildStorageKey(command.OwnerModule, command.FileName, command.ContentType);
         var strategy = ResolveStrategy(command.SizeBytes);
@@ -133,11 +136,19 @@ public sealed class MediaService : IMediaService
 
     public async Task<MediaAsset> ConfirmPresignedUploadAsync(Guid mediaId, CancellationToken ct = default)
     {
+        EnsureAuthenticated();
         var asset = await _mediaRepository.GetByIdAsync(mediaId, ct)
             ?? throw new NotFoundException(message: $"Media asset {mediaId} not found.");
+        EnsureOwner(asset);
 
         // Xác minh object đã tồn tại (size/checksum) + resize sync nếu ảnh.
         await using var stream = await _storageProvider.GetAsync(asset.StorageKey, ct);
+        if (stream.CanSeek && stream.Length != asset.SizeBytes)
+        {
+            asset.MarkFailed();
+            await _mediaRepository.UpdateAsync(asset, ct);
+            throw new ValidationException(message: "Uploaded object size does not match metadata.");
+        }
         if (asset.Kind == MediaKind.Image)
         {
             await GenerateThumbnailAsync(asset, stream, asset.ContentType, ct);
@@ -149,7 +160,15 @@ public sealed class MediaService : IMediaService
     }
 
     public Task<MediaAsset?> GetAssetAsync(Guid id, CancellationToken ct = default)
-        => _mediaRepository.GetByIdAsync(id, ct);
+        => GetAssetForCurrentUserAsync(id, ct);
+
+    private async Task<MediaAsset?> GetAssetForCurrentUserAsync(Guid id, CancellationToken ct)
+    {
+        EnsureAuthenticated();
+        var asset = await _mediaRepository.GetByIdAsync(id, ct);
+        if (asset is not null) EnsureOwner(asset);
+        return asset;
+    }
 
     public async Task<Stream?> OpenAssetStreamAsync(Guid id, CancellationToken ct = default)
     {
@@ -158,14 +177,18 @@ public sealed class MediaService : IMediaService
         {
             return null;
         }
+        EnsureAuthenticated();
+        EnsureOwner(asset);
 
         return await _storageProvider.GetAsync(asset.StorageKey, ct);
     }
 
     public async Task<MediaUploadSession> InitiateChunkedUploadAsync(InitChunkedUploadCommand command, CancellationToken ct = default)
     {
+        EnsureAuthenticated();
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
+        ValidateUploadMetadata(command.OwnerModule, command.FileName);
         if (command.SizeBytes <= _options.PresignedSingleMaxBytes)
         {
             throw new ValidationException(message: "Chunked upload requires size over the presigned threshold.");
@@ -211,12 +234,14 @@ public sealed class MediaService : IMediaService
 
         var asset = await _mediaRepository.GetByIdAsync(session.MediaAssetId, ct)
             ?? throw new NotFoundException(message: $"Media asset {session.MediaAssetId} not found.");
+        EnsureOwner(asset);
 
         return await chunked.GetPartUploadUrlAsync(asset.StorageKey, session.UploadId, partNumber, ct);
     }
 
     public async Task<MediaUploadSession> CompleteChunkedUploadAsync(Guid sessionId, CancellationToken ct = default)
     {
+        EnsureAuthenticated();
         var session = await _sessionRepository.GetSessionByIdAsync(sessionId, ct)
             ?? throw new NotFoundException(message: $"Upload session {sessionId} not found.");
 
@@ -234,9 +259,15 @@ public sealed class MediaService : IMediaService
 
         var asset = await _mediaRepository.GetByIdAsync(session.MediaAssetId, ct)
             ?? throw new NotFoundException(message: $"Media asset {session.MediaAssetId} not found.");
+        EnsureOwner(asset);
 
         // Nối các part đã upload → hoàn tất object trên storage.
         var parts = await _sessionRepository.GetPartsAsync(session.Id, ct);
+        if (parts.Count != session.TotalParts || parts.Select(p => p.PartNumber).Distinct().Count() != session.TotalParts ||
+            parts.Select(p => p.PartNumber).OrderBy(n => n).SequenceEqual(Enumerable.Range(1, session.TotalParts)) == false ||
+            parts.Any(p => p.SizeBytes <= 0))
+            throw new ValidationException(message: "All upload parts must be present and valid before completion.");
+
         var etags = parts.OrderBy(p => p.PartNumber)
             .Select(p => new PartETag { PartNumber = p.PartNumber, ETag = p.ETag ?? string.Empty })
             .ToList();
@@ -264,6 +295,7 @@ public sealed class MediaService : IMediaService
 
     public async Task AbortChunkedUploadAsync(Guid sessionId, CancellationToken ct = default)
     {
+        EnsureAuthenticated();
         var session = await _sessionRepository.GetSessionByIdAsync(sessionId, ct)
             ?? throw new NotFoundException(message: $"Upload session {sessionId} not found.");
 
@@ -277,6 +309,7 @@ public sealed class MediaService : IMediaService
             var asset = await _mediaRepository.GetByIdAsync(session.MediaAssetId, ct);
             if (asset is not null)
             {
+                EnsureOwner(asset);
                 await chunked.AbortMultipartUploadAsync(asset.StorageKey, session.UploadId, ct);
             }
         }
@@ -287,8 +320,10 @@ public sealed class MediaService : IMediaService
 
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
     {
+        EnsureAuthenticated();
         var asset = await _mediaRepository.GetByIdAsync(id, ct)
             ?? throw new NotFoundException(message: $"Media asset {id} not found.");
+        EnsureOwner(asset);
 
         if (asset.Status == MediaStatus.Deleted)
         {
@@ -326,6 +361,29 @@ public sealed class MediaService : IMediaService
         {
             throw new ValidationException(message: $"Content type '{contentType}' is not allowed.");
         }
+    }
+
+    private void EnsureAuthenticated()
+    {
+        if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
+            throw new UnauthorizedException();
+    }
+
+    private void EnsureOwner(MediaAsset asset)
+    {
+        if (asset.CreatedBy.HasValue && asset.CreatedBy != _currentUser.UserId &&
+            !_currentUser.HasPermission("media.assets.read.global"))
+            throw new ForbiddenException(message: "Media asset is outside the current user scope.");
+    }
+
+    private static void ValidateUploadMetadata(string ownerModule, string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(ownerModule) || ownerModule.Length > 64 ||
+            ownerModule.Any(char.IsControl) || ownerModule.Contains('/') || ownerModule.Contains('\\'))
+            throw new ValidationException(message: "Owner module is invalid.");
+        if (string.IsNullOrWhiteSpace(fileName) || fileName.Length > 512 ||
+            Path.GetFileName(fileName) != fileName || fileName.Any(char.IsControl))
+            throw new ValidationException(message: "File name is invalid.");
     }
 
     private void ValidateSize(long sizeBytes)
