@@ -167,7 +167,7 @@ public class MediaServiceTests
     public async Task ConfirmPresignedUpload_MismatchedObjectMarksFailed()
     {
         var svc = CreateService();
-        var bytes = new byte[] { 1, 2, 3, 4 };
+        var bytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
         var key = "catalog/2026/08/mismatch.pdf";
         await _storage.SaveAsync(key, new MemoryStream(bytes), "application/pdf", CancellationToken.None);
         var asset = MediaAsset.New("Catalog", null, "document.pdf", "application/pdf", bytes.Length, MediaKind.Document, "Local", key, _currentUser.UserId);
