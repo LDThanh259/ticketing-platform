@@ -157,6 +157,14 @@ public sealed class FakeUploadSessionRepository : IUploadSessionRepository
         => Task.FromResult(Sessions.Values
             .Where(s => s.Status == UploadSessionStatus.InProgress && s.ExpiresAt < now)
             .ToList());
+
+    public Task<bool> TryClaimExpiredSessionAsync(Guid sessionId, DateTime now, CancellationToken ct = default)
+    {
+        if (!Sessions.TryGetValue(sessionId, out var session) || session.Status != UploadSessionStatus.InProgress || session.ExpiresAt >= now)
+            return Task.FromResult(false);
+        session.MarkExpired();
+        return Task.FromResult(true);
+    }
 }
 
 /// <summary>Fake IStorageProvider ghi object vào Dictionary.</summary>
