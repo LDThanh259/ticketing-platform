@@ -149,6 +149,13 @@ public sealed class MediaService : IMediaService
             await _mediaRepository.UpdateAsync(asset, ct);
             throw new ValidationException(message: "Uploaded object size does not match metadata.");
         }
+        var detected = SniffContentType(stream);
+        if (detected is not null && !string.Equals(detected, asset.ContentType, StringComparison.OrdinalIgnoreCase))
+        {
+            asset.MarkFailed();
+            await _mediaRepository.UpdateAsync(asset, ct);
+            throw new ValidationException(message: "Uploaded object content type does not match metadata.");
+        }
         if (asset.Kind == MediaKind.Image)
         {
             await GenerateThumbnailAsync(asset, stream, asset.ContentType, ct);
