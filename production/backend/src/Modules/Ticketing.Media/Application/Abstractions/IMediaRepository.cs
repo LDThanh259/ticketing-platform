@@ -25,4 +25,5 @@ public interface IUploadSessionRepository
     Task AddPartAsync(MediaUploadPart part, CancellationToken ct = default);
     Task<List<MediaUploadPart>> GetPartsAsync(Guid sessionId, CancellationToken ct = default);
     Task<List<MediaUploadSession>> GetExpiredSessionsAsync(DateTime now, CancellationToken ct = default);
+    Task<bool> TryClaimExpiredSessionAsync(Guid sessionId, DateTime now, CancellationToken ct = default);
 }
