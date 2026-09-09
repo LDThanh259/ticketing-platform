@@ -276,4 +276,19 @@ public class MediaServiceTests
         Assert.Equal(MediaStatus.Ready, asset.Status);
         Assert.Empty(_rabbit.Published);
     }
+
+    [Fact]
+    public async Task CompleteChunkedUpload_MissingPartIsRejected()
+    {
+        var svc = CreateService();
+        var asset = MediaAsset.New("Catalog", null, "big.pdf", "application/pdf", 16 * 1024 * 1024, MediaKind.Document, "Local", "cat/big.pdf", _currentUser.UserId);
+        _mediaRepo.Assets[asset.Id] = asset;
+        var session = MediaUploadSession.New(asset.Id, "upload-missing", _options.ChunkSizeBytes, 2, DateTime.UtcNow.AddHours(1));
+        _sessionRepo.Sessions[session.Id] = session;
+        await _sessionRepo.AddPartAsync(MediaUploadPart.New(session.Id, 1, "etag-1", _options.ChunkSizeBytes));
+
+        await Assert.ThrowsAsync<ValidationException>(() => svc.CompleteChunkedUploadAsync(session.Id));
+        Assert.Equal(UploadSessionStatus.InProgress, session.Status);
+        Assert.Equal(MediaStatus.Pending, asset.Status);
+    }
 }
