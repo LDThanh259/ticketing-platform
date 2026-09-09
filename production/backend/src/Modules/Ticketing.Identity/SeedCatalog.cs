@@ -39,6 +39,9 @@ public static class SeedCatalog
         new SeedPermission("identity.audit.read.global", "identity", "global", "Read global audit log."),
         new SeedPermission("identity.audit.read.org", "identity", "organization", "Read audit log of own organization."),
 
+        // ============ Media module ============
+        new SeedPermission("media.assets.read.global", "media", "global", "Read and moderate any media asset."),
+
         // ============ Catalog module ============
         new SeedPermission("catalog.events.create", "catalog", "organization", "Create draft events."),
         new SeedPermission("catalog.events.update", "catalog", "organization", "Update own draft events."),
@@ -64,6 +67,7 @@ public static class SeedCatalog
                 "identity.roles.manage.global",
                 "identity.permissions.manage.global",
                 "identity.audit.read.global",
+                "media.assets.read.global",
                 // Catalog: admin can manage all events (org permissions are effective
                 // globally for the admin role via user_roles.org_id = null assignments).
                 "catalog.events.create",
