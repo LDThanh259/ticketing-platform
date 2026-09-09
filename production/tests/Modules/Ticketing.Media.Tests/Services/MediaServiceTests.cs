@@ -194,6 +194,15 @@ public class MediaServiceTests
     }
 
     [Fact]
+    public async Task GetAsset_OtherOwnerIsForbidden()
+    {
+        var svc = CreateService();
+        var asset = MediaAsset.New("Catalog", null, "a.pdf", "application/pdf", 1, MediaKind.Document, "Local", "cat/a.pdf", Guid.NewGuid());
+        _mediaRepo.Assets[asset.Id] = asset;
+        await Assert.ThrowsAsync<ForbiddenException>(() => svc.GetAssetAsync(asset.Id));
+    }
+
+    [Fact]
     public async Task InitiateChunkedUpload_SmallFile_Throws()
     {
         var svc = CreateService();
