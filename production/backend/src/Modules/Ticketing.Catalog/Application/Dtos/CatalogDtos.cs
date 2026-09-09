@@ -73,6 +73,53 @@ public sealed record EventDto
     public List<ShowDto> Shows { get; init; } = new();
 }
 
+public sealed record PublicTicketTypeDto
+{
+    public Guid Id { get; init; }
+    public string Name { get; init; } = null!;
+    public decimal Price { get; init; }
+    public int Capacity { get; init; }
+    public int MinPerOrder { get; init; }
+    public int MaxPerOrder { get; init; }
+    public string? Description { get; init; }
+    public Guid? ImageMediaId { get; init; }
+    public DateTime SaleStartAt { get; init; }
+    public DateTime SaleEndAt { get; init; }
+    public TicketTypeStatus Status { get; init; }
+}
+
+public sealed record PublicShowDto
+{
+    public Guid Id { get; init; }
+    public DateTime StartAt { get; init; }
+    public DateTime EndAt { get; init; }
+    public ShowStatus Status { get; init; }
+    public List<PublicTicketTypeDto> TicketTypes { get; init; } = new();
+}
+
+public sealed record PublicEventDto
+{
+    public Guid Id { get; init; }
+    public string Title { get; init; } = null!;
+    public string? Description { get; init; }
+    public string? Category { get; init; }
+    public EventMode Mode { get; init; }
+    public Guid? VenueId { get; init; }
+    public Guid? BannerMediaId { get; init; }
+    public Guid? BannerMobileMediaId { get; init; }
+    public string? DeliveryMode { get; init; }
+    public string? RefundPolicy { get; init; }
+    public string? SupportContactName { get; init; }
+    public string? SupportContactPhone { get; init; }
+    public string? OrganizerName { get; init; }
+    public string? OrganizerInfo { get; init; }
+    public Guid? OrganizerLogoMediaId { get; init; }
+    public DateTime StartAt { get; init; }
+    public DateTime EndAt { get; init; }
+    public EventStatus Status { get; init; }
+    public List<PublicShowDto> Shows { get; init; } = new();
+}
+
 /// <summary>
 /// DTO một Venue cho response API.
 /// </summary>

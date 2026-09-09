@@ -284,6 +284,17 @@ public class Event
         UpdatedAt = utcNow;
     }
 
+    public void RejectReview(string reason, DateTime? now = null)
+    {
+        if (Status != EventStatus.PendingReview)
+            throw new InvalidOperationException($"Cannot reject event in status {Status}.");
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new ArgumentException("Review rejection reason is required.", nameof(reason));
+        Status = EventStatus.Draft;
+        CancelReason = reason.Trim();
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+
     /// <summary>
     /// Hủy Event — hợp lệ từ Draft | PendingReview | Published.
     /// </summary>

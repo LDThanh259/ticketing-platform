@@ -115,7 +115,7 @@ public sealed class ShowStatusWorker : BackgroundService
             }
         }
 
-        if (toOngoing.Count > 0 || toCompleted.Count > 0 || toOnSale.Count > 0 || toClosed.Count > 0)
+        if (toOngoing.Count > 0 || toCompleted.Count > 0 || toOnSale.Count > 0 || toClosed.Count > 0 || db.ChangeTracker.HasChanges())
         {
             await db.SaveChangesAsync(ct);
             _logger.LogInformation(

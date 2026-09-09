@@ -238,6 +238,9 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("OrganizerId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("AddressDetail")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -266,6 +269,8 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(100)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OrganizerId");
 
                     b.ToTable("venues", (string)null);
                 });

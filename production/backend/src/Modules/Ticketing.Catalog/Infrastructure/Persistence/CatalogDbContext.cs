@@ -27,6 +27,7 @@ public sealed class CatalogDbContext : DbContext
             e.ToTable("events");
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.OrganizerId);
             e.Property(x => x.Title).IsRequired().HasMaxLength(300);
             e.Property(x => x.Description).HasMaxLength(4000);
             e.Property(x => x.Category).HasMaxLength(100);

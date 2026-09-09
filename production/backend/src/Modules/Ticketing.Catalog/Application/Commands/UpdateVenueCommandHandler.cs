@@ -12,6 +12,7 @@ namespace Ticketing.Catalog.Application.Commands;
 /// </summary>
 public sealed record UpdateVenueCommand(
     Guid Id,
+    Guid OrganizerId,
     string Name,
     string? Province,
     string? District,
@@ -40,6 +41,9 @@ public sealed class UpdateVenueCommandHandler
 
         var venue = await _repository.GetVenueByIdAsync(command.Id, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.NotFound, $"Venue {command.Id} không tồn tại.");
+
+        if (venue.OrganizerId != command.OrganizerId)
+            throw new NotFoundException(BusinessErrorCodes.NotFound, $"Venue {command.Id} không tồn tại.");
 
         venue.Update(command.Name.Trim(), command.Province, command.District, command.Ward, command.AddressDetail);
         await _repository.SaveChangesAsync(ct);

@@ -7,6 +7,7 @@ namespace Ticketing.Catalog.Domain.Entities;
 public class Venue
 {
     public Guid Id { get; private set; }
+    public Guid? OrganizerId { get; private set; }
     public string Name { get; private set; } = null!;
     public string? Province { get; private set; }
     public string? District { get; private set; }
@@ -22,12 +23,14 @@ public class Venue
         string? province,
         string? district,
         string? ward,
-        string? addressDetail)
+        string? addressDetail,
+        Guid organizerId = default)
     {
         var now = DateTime.UtcNow;
         return new Venue
         {
             Id = Guid.NewGuid(),
+            OrganizerId = organizerId,
             Name = name,
             Province = province,
             District = district,

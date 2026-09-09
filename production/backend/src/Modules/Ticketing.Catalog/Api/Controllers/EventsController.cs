@@ -38,12 +38,12 @@ public class EventsController : ControllerBase
     /// </summary>
     [AllowAnonymous]
     [HttpGet("events")]
-    public async Task<ActionResult<ApiResponse<List<EventDto>>>> GetPublicEvents(
+    public async Task<ActionResult<ApiResponse<List<PublicEventDto>>>> GetPublicEvents(
         [FromServices] PublicEventQueries queries,
         CancellationToken ct)
     {
         var events = await queries.GetPublicEventsAsync(ct);
-        return Ok(ApiResponse<List<EventDto>>.Ok(events));
+        return Ok(ApiResponse<List<PublicEventDto>>.Ok(events));
     }
 
     /// <summary>
@@ -51,13 +51,13 @@ public class EventsController : ControllerBase
     /// </summary>
     [AllowAnonymous]
     [HttpGet("events/{id:guid}")]
-    public async Task<ActionResult<ApiResponse<EventDto>>> GetPublicEvent(
+    public async Task<ActionResult<ApiResponse<PublicEventDto>>> GetPublicEvent(
         Guid id,
         [FromServices] PublicEventQueries queries,
         CancellationToken ct)
     {
         var eventDto = await queries.GetPublicEventAsync(id, ct);
-        return Ok(ApiResponse<EventDto>.Ok(eventDto));
+        return Ok(ApiResponse<PublicEventDto>.Ok(eventDto));
     }
 
     // ==========================================
@@ -168,6 +168,19 @@ public class EventsController : ControllerBase
 
         var eventAggregate = await handler.HandleAsync(new SubmitEventCommand(id, userId.Value), ct);
         return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), "Event submitted."));
+    }
+
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.approve.global")]
+    [HttpPost("events/{id:guid}/review")]
+    public async Task<ActionResult<ApiResponse<EventDto>>> ReviewEvent(
+        Guid id,
+        [FromBody] ReviewEventRequest request,
+        [FromServices] ReviewEventCommandHandler handler,
+        CancellationToken ct)
+    {
+        var eventAggregate = await handler.HandleAsync(new ReviewEventCommand(id, request.Approve, request.Reason), ct);
+        return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), request.Approve ? "Event approved." : "Event rejected."));
     }
 
     /// <summary>

@@ -48,7 +48,7 @@ public sealed class UpdateEventCommandHandler
         if (command.Mode == Domain.Enums.EventMode.Offline && command.VenueId is not null)
         {
             var venue = await _repository.GetVenueByIdAsync(command.VenueId.Value, ct);
-            if (venue is null)
+            if (venue is null || venue.OrganizerId != organizerId)
             {
                 throw new ValidationException(
                     BusinessErrorCodes.VenueNotFound,
