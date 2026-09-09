@@ -1,10 +1,15 @@
 using System;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Ticketing.Catalog.Infrastructure.Persistence;
 
 #nullable disable
 
 namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations;
 
+[DbContext(typeof(CatalogDbContext))]
+[Migration("20260910090000_AddVenueOrganizerScope")]
 public partial class AddVenueOrganizerScope : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)

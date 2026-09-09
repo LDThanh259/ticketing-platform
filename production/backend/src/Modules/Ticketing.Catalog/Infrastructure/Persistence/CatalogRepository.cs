@@ -65,6 +65,9 @@ public sealed class CatalogRepository : ICatalogRepository
     public async Task<List<Event>> GetPublicEventsAsync(CancellationToken ct = default)
         => await _db.Events
             .AsNoTracking()
+            .AsSplitQuery()
+            .Include(e => e.Shows)
+            .ThenInclude(s => s.TicketTypes)
             .Where(e => e.Status == EventStatus.Published || e.Status == EventStatus.Completed)
             .OrderByDescending(e => e.StartAt)
             .ToListAsync(ct);

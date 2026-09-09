@@ -129,4 +129,4 @@ public sealed record UpdateVenueRequest
     public string? AddressDetail { get; init; }
 }
 
-public sealed record ReviewEventRequest(bool Approve, string? Reason);
+public sealed record ReviewEventRequest(bool Approve, string? Reason, DateTime? ExpectedUpdatedAt = null);
