@@ -243,7 +243,7 @@ public sealed class MediaService : IMediaService
             ?? throw new NotFoundException(message: $"Media asset {session.MediaAssetId} not found.");
         EnsureOwner(asset);
 
-        return await chunked.GetPartUploadUrlAsync(asset.StorageKey, session.UploadId, partNumber, ct);
+        return await chunked.GetPartUploadUrlAsync(asset.StorageKey, session.UploadId, partNumber, session.Id, ct);
     }
 
     public async Task<MediaUploadSession> GetUploadSessionAsync(Guid sessionId, CancellationToken ct = default)

@@ -291,4 +291,18 @@ public class MediaServiceTests
         Assert.Equal(UploadSessionStatus.InProgress, session.Status);
         Assert.Equal(MediaStatus.Pending, asset.Status);
     }
+
+    [Fact]
+    public async Task GetPartUploadUrl_UsesPublicSessionIdRoute()
+    {
+        var svc = CreateService();
+        var asset = MediaAsset.New("Catalog", null, "big.pdf", "application/pdf", 16 * 1024 * 1024, MediaKind.Document, "Local", "cat/url.pdf", _currentUser.UserId);
+        _mediaRepo.Assets[asset.Id] = asset;
+        var session = MediaUploadSession.New(asset.Id, "upload-url", _options.ChunkSizeBytes, 2, DateTime.UtcNow.AddHours(1));
+        _sessionRepo.Sessions[session.Id] = session;
+
+        var result = await svc.GetPartUploadUrlAsync(session.Id, 1);
+
+        Assert.Equal($"/api/media/large-upload/{session.Id}/parts/1", result.UploadUrl);
+    }
 }

@@ -91,12 +91,12 @@ public sealed class LocalStorageProvider : IStorageProvider, IChunkedStorageProv
         return Task.FromResult(uploadId);
     }
 
-    public Task<PartUploadInfo> GetPartUploadUrlAsync(string key, string uploadId, int partNumber, CancellationToken ct)
+    public Task<PartUploadInfo> GetPartUploadUrlAsync(string key, string uploadId, int partNumber, Guid sessionId, CancellationToken ct)
         => Task.FromResult(new PartUploadInfo
         {
             UploadId = uploadId,
             PartNumber = partNumber,
-            UploadUrl = $"/api/media/large-upload/{uploadId}/parts/{partNumber}"
+            UploadUrl = $"/api/media/large-upload/{sessionId}/parts/{partNumber}"
         });
 
     public async Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, CancellationToken ct)

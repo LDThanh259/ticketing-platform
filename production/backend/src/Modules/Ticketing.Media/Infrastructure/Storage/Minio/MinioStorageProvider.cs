@@ -84,8 +84,8 @@ public sealed class MinioStorageProvider : IStorageProvider, IChunkedStorageProv
     public Task<string> InitiateMultipartUploadAsync(string key, string contentType, CancellationToken ct)
         => _localFallback.InitiateMultipartUploadAsync(key, contentType, ct);
 
-    public Task<PartUploadInfo> GetPartUploadUrlAsync(string key, string uploadId, int partNumber, CancellationToken ct)
-        => _localFallback.GetPartUploadUrlAsync(key, uploadId, partNumber, ct);
+    public Task<PartUploadInfo> GetPartUploadUrlAsync(string key, string uploadId, int partNumber, Guid sessionId, CancellationToken ct)
+        => _localFallback.GetPartUploadUrlAsync(key, uploadId, partNumber, sessionId, ct);
 
     public Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, CancellationToken ct)
         => _localFallback.UploadPartAsync(key, uploadId, partNumber, content, ct);
