@@ -246,6 +246,17 @@ public sealed class MediaService : IMediaService
         return await chunked.GetPartUploadUrlAsync(asset.StorageKey, session.UploadId, partNumber, ct);
     }
 
+    public async Task<MediaUploadSession> GetUploadSessionAsync(Guid sessionId, CancellationToken ct = default)
+    {
+        EnsureAuthenticated();
+        var session = await _sessionRepository.GetSessionByIdAsync(sessionId, ct)
+            ?? throw new NotFoundException(message: $"Upload session {sessionId} not found.");
+        var asset = await _mediaRepository.GetByIdAsync(session.MediaAssetId, ct)
+            ?? throw new NotFoundException(message: "Media asset not found.");
+        EnsureOwner(asset);
+        return session;
+    }
+
     public async Task<MediaUploadSession> CompleteChunkedUploadAsync(Guid sessionId, CancellationToken ct = default)
     {
         EnsureAuthenticated();
@@ -272,7 +283,9 @@ public sealed class MediaService : IMediaService
         var parts = await _sessionRepository.GetPartsAsync(session.Id, ct);
         if (parts.Count != session.TotalParts || parts.Select(p => p.PartNumber).Distinct().Count() != session.TotalParts ||
             parts.Select(p => p.PartNumber).OrderBy(n => n).SequenceEqual(Enumerable.Range(1, session.TotalParts)) == false ||
-            parts.Any(p => p.SizeBytes <= 0))
+            parts.Any(p => p.SizeBytes <= 0) ||
+            parts.Take(session.TotalParts - 1).Any(p => p.SizeBytes != session.ChunkSizeBytes) ||
+            parts.Sum(p => p.SizeBytes) != asset.SizeBytes)
             throw new ValidationException(message: "All upload parts must be present and valid before completion.");
 
         var etags = parts.OrderBy(p => p.PartNumber)
