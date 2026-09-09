@@ -34,6 +34,8 @@ public interface IMediaService
         int partNumber,
         CancellationToken cancellationToken = default);
 
+    Task<MediaUploadSession> GetUploadSessionAsync(Guid sessionId, CancellationToken cancellationToken = default);
+
     Task<MediaUploadSession> CompleteChunkedUploadAsync(
         Guid sessionId,
         CancellationToken cancellationToken = default);

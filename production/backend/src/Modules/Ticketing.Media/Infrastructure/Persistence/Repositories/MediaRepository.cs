@@ -88,6 +88,12 @@ public sealed class MediaRepository : IMediaRepository, IUploadSessionRepository
 
     public async Task AddPartAsync(MediaUploadPart part, CancellationToken ct = default)
     {
+        var existing = await _db.UploadParts.FirstOrDefaultAsync(p =>
+            p.UploadSessionId == part.UploadSessionId && p.PartNumber == part.PartNumber, ct);
+        if (existing is not null)
+        {
+            _db.UploadParts.Remove(existing);
+        }
         await _db.UploadParts.AddAsync(part, ct);
         await _db.SaveChangesAsync(ct);
     }

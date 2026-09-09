@@ -242,7 +242,7 @@ public class MediaServiceTests
     public async Task CompleteChunkedUpload_Video_PublishesTranscodeRequest()
     {
         var svc = CreateService();
-        var asset = MediaAsset.New("Catalog", null, "movie.mp4", "video/mp4", 200 * 1024 * 1024, MediaKind.Video, "Local", "cat/2026/08/movie.mp4");
+        var asset = MediaAsset.New("Catalog", null, "movie.mp4", "video/mp4", 200 * 1024 * 1024, MediaKind.Video, "Local", "cat/2026/08/movie.mp4", _currentUser.UserId);
         _mediaRepo.Assets[asset.Id] = asset;
 
         var session = MediaUploadSession.New(asset.Id, "upload-1", _options.ChunkSizeBytes, 25, DateTime.UtcNow.AddHours(24));
@@ -262,7 +262,7 @@ public class MediaServiceTests
     public async Task CompleteChunkedUpload_Document_MarksReady()
     {
         var svc = CreateService();
-        var asset = MediaAsset.New("Catalog", null, "big.pdf", "application/pdf", 150 * 1024 * 1024, MediaKind.Document, "Local", "cat/2026/08/big.pdf");
+        var asset = MediaAsset.New("Catalog", null, "big.pdf", "application/pdf", 152 * 1024 * 1024, MediaKind.Document, "Local", "cat/2026/08/big.pdf", _currentUser.UserId);
         _mediaRepo.Assets[asset.Id] = asset;
 
         var session = MediaUploadSession.New(asset.Id, "upload-2", _options.ChunkSizeBytes, 19, DateTime.UtcNow.AddHours(24));

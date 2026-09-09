@@ -143,6 +143,7 @@ public sealed class FakeUploadSessionRepository : IUploadSessionRepository
             Parts[part.UploadSessionId] = list;
         }
 
+        list.RemoveAll(p => p.PartNumber == part.PartNumber);
         list.Add(part);
         return Task.CompletedTask;
     }
