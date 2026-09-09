@@ -112,4 +112,10 @@ public sealed class MediaRepository : IMediaRepository, IUploadSessionRepository
             .Where(s => s.Status == UploadSessionStatus.InProgress && s.ExpiresAt < now)
             .ToListAsync(ct);
     }
+
+    public Task<bool> TryClaimExpiredSessionAsync(Guid sessionId, DateTime now, CancellationToken ct = default)
+        => _db.UploadSessions
+            .Where(s => s.Id == sessionId && s.Status == UploadSessionStatus.InProgress && s.ExpiresAt < now)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.Status, UploadSessionStatus.Expired), ct)
+            .ContinueWith(t => t.Result > 0, ct);
 }
