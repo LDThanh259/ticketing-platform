@@ -7,7 +7,7 @@ using Ticketing.Infrastructure.Outbox;
 
 namespace Ticketing.Catalog.Application.Commands;
 
-public sealed record ReviewEventCommand(Guid EventId, bool Approve, string? Reason);
+public sealed record ReviewEventCommand(Guid EventId, bool Approve, string? Reason, DateTime? ExpectedUpdatedAt);
 
 public sealed class ReviewEventCommandHandler
 {
@@ -24,6 +24,8 @@ public sealed class ReviewEventCommandHandler
     {
         var aggregate = await _repository.GetEventByIdAsync(command.EventId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, "Event not found.");
+        if (command.ExpectedUpdatedAt is { } expected && aggregate.UpdatedAt != expected.ToUniversalTime())
+            throw new ConflictException(BusinessErrorCodes.EventNotPublishable, "Event changed; reload before reviewing.");
         try
         {
             if (command.Approve) aggregate.Approve();

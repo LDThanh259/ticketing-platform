@@ -59,6 +59,7 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.District).HasMaxLength(100);
             e.Property(x => x.Ward).HasMaxLength(100);
             e.Property(x => x.AddressDetail).HasMaxLength(500);
+            e.HasIndex(x => x.OrganizerId);
         });
 
         modelBuilder.Entity<Show>(e =>

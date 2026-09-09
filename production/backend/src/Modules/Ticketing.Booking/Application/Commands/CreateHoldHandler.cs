@@ -65,23 +65,26 @@ public sealed class CreateHoldHandler(
         if (allTicketTypeIds.Length > 0)
         {
             var ticketTypes = await catalogReader.GetBatchByIdsAsync(allTicketTypeIds, ct);
+            var now = DateTime.UtcNow;
 
             // Validate từng ghế theo MinPerOrder/MaxPerOrder của TicketType
             foreach (var seatId in seatIds)
             {
                 var ttId = seatTicketTypeIds[seatId];
-                if (!ticketTypes.TryGetValue(ttId, out var tt) || !tt.IsActive)
+                if (!ticketTypes.TryGetValue(ttId, out var tt) || !tt.IsActive || !WithinSaleWindow(tt, now))
                     return CreateHoldResult.Fail(BookingErrorCode.TicketTypeNotActive, $"TicketType {ttId} not active");
                 // Mỗi ghế = 1 vé — nằm trong Min/Max mặc định (1..N); nếu MaxPerOrder < số ghế request → reject
-                if (tt.MaxPerOrder is not null && seatIds.Count > tt.MaxPerOrder.Value)
+                var seatCountForType = seatTicketTypeIds.Values.Count(id => id == ttId);
+                if (tt.MaxPerOrder is not null && seatCountForType > tt.MaxPerOrder.Value)
                     return CreateHoldResult.Fail(BookingErrorCode.OrderQuantityOutOfRange, "Seat count exceeds MaxPerOrder");
             }
 
             // Validate GA theo MinPerOrder/MaxPerOrder
             foreach (var ga in mergedGaItems)
             {
-                var ttId = gaTicketTypeIds[ga.BucketId];
-                if (!ticketTypes.TryGetValue(ttId, out var tt) || !tt.IsActive)
+                if (!gaTicketTypeIds.TryGetValue(ga.BucketId, out var ttId)
+                    || !ticketTypes.TryGetValue(ttId, out var tt)
+                    || !tt.IsActive || !WithinSaleWindow(tt, now))
                     return CreateHoldResult.Fail(BookingErrorCode.TicketTypeNotActive, $"TicketType {ttId} not active");
 
                 var min = tt.MinPerOrder ?? 1;
@@ -226,6 +229,10 @@ public sealed class CreateHoldHandler(
 
         return CreateHoldResult.Ok(holdId, expiresAt);
     }
+
+    private static bool WithinSaleWindow(TicketTypeValidationDto tt, DateTime now) =>
+        (!tt.SalesStartAt.HasValue || now >= tt.SalesStartAt.Value.ToUniversalTime())
+        && (!tt.SalesEndAt.HasValue || now < tt.SalesEndAt.Value.ToUniversalTime());
 
     // ------------------------------------------------------------------
     // Idempotency (ADR-008) — chạy trên shared connection/transaction của UoW

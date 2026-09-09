@@ -21,7 +21,7 @@ public class SeedCatalogTests
     public void Permissions_ContainExpectedKeys()
     {
         var keys = SeedCatalog.Permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(21, keys.Count); // 12 identity + 9 catalog
+        Assert.Equal(22, keys.Count); // 12 identity + 1 media + 9 catalog
         foreach (var expected in new[]
                  {
                      "identity.users.read.global", "identity.users.read.org",
@@ -58,6 +58,7 @@ public class SeedCatalogTests
             "identity.roles.manage.global", "identity.permissions.manage.global",
             "identity.audit.read.global",
             "catalog.events.read.admin", "catalog.events.approve.global",
+            "media.assets.read.global",
             "catalog.events.create", "catalog.events.update",
             "catalog.events.publish", "catalog.events.cancel",
             "catalog.events.read.own", "catalog.shows.manage",
@@ -121,10 +122,10 @@ public class IdentitySeederTests
         await seeder.SeedAsync(); // lần 2 phải là no-op
 
         Assert.Equal(7, store.Roles.Count);
-        Assert.Equal(21, store.Permissions.Count); // 12 identity + 9 catalog
+        Assert.Equal(22, store.Permissions.Count); // 12 identity + 1 media + 9 catalog
         Assert.Equal(7, store.Roles.Values.Count(r => r.IsSystem));
-        // admin 16 + support 3 + organizer 7 + org_owner 5 + org_admin 2 + org_staff 1 = 34
-        Assert.Equal(34, store.RolePermissions.Values.Sum(set => set.Count));
+        // admin 17 + support 3 + organizer 7 + org_owner 5 + org_admin 2 + org_staff 1 = 35
+        Assert.Equal(35, store.RolePermissions.Values.Sum(set => set.Count));
     }
 }
 
