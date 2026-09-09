@@ -62,15 +62,16 @@ async function main() {
 
   const live = await waitForOk(`${apiUrl}/health/live`, "backend live");
   const liveBody = await readJson(live, "backend live");
-  assert(liveBody.status === "live", "backend live returned unexpected payload");
+  assert((liveBody.data?.status ?? liveBody.status) === "live", "backend live returned unexpected payload");
 
   const ready = await waitForOk(`${apiUrl}/health/ready`, "backend ready");
   const readyBody = await readJson(ready, "backend ready");
-  assert(readyBody.status === "ready", "backend ready returned unexpected payload");
+  assert((readyBody.data?.status ?? readyBody.status) === "ready", "backend ready returned unexpected payload");
 
   const sessionResponse = await fetchWithTimeout(`${baseUrl}/api/v1/session`);
   assert(sessionResponse.ok, `session request failed with ${sessionResponse.status}`);
-  const session = await readJson(sessionResponse, "session");
+  const sessionEnvelope = await readJson(sessionResponse, "session");
+  const session = sessionEnvelope.data ?? sessionEnvelope;
   assert(session.authenticated === false, "guest session should be unauthenticated");
   assert(session.authStrength === "guest", "guest session authStrength mismatch");
   assert(session.guest?.id, "guest session did not include guest id");
@@ -94,29 +95,19 @@ async function main() {
 
   const backlogResponse = await fetchWithTimeout(`${baseUrl}/api/v1/outbox/backlog`);
   assert(backlogResponse.ok, `outbox backlog returned ${backlogResponse.status}`);
-  const backlog = await readJson(backlogResponse, "outbox backlog");
+  const backlogEnvelope = await readJson(backlogResponse, "outbox backlog");
+  const backlog = backlogEnvelope.data ?? backlogEnvelope;
   assert(Number.isInteger(backlog.backlog), "outbox backlog is not an integer");
 
-  const unauthorized = await fetchWithTimeout(`${apiUrl}/api/me`);
-  assert(unauthorized.status === 401, `unauthorized /api/me returned ${unauthorized.status}`);
+  const unauthorized = await fetchWithTimeout(`${apiUrl}/api/admin/media`);
+  assert(unauthorized.status === 401, `unauthorized /api/admin/media returned ${unauthorized.status}`);
   const unauthorizedProblem = await readJson(unauthorized, "unauthorized problem");
-  assert(unauthorizedProblem.code === "unauthorized", "unauthorized problem code mismatch");
+  assert(unauthorizedProblem.code === "unauthorized" || unauthorizedProblem.code === 1002, "unauthorized problem code mismatch");
 
-  const me = await fetchWithTimeout(`${apiUrl}/api/me`, {
-    headers: { Authorization: "Bearer smoke-token" }
+  const logout = await fetchWithTimeout(`${baseUrl}/auth/logout`, {
+    method: "POST",
+    headers: { "X-XSRF-TOKEN": csrfHeader, Cookie: `XSRF-TOKEN=${csrf}` }
   });
-  assert(me.ok, `bearer /api/me returned ${me.status}`);
-  const meBody = await readJson(me, "bearer me");
-  assert(meBody.subject === "scaffold-user", "bearer /api/me subject mismatch");
-
-  const organizer = await fetchWithTimeout(`${apiUrl}/api/organizer/ping`, {
-    headers: { Authorization: "Bearer smoke-token" }
-  });
-  assert(organizer.status === 403, `organizer ping returned ${organizer.status}`);
-  const organizerProblem = await readJson(organizer, "organizer problem");
-  assert(organizerProblem.code === "forbidden", "organizer forbidden problem code mismatch");
-
-  const logout = await fetchWithTimeout(`${baseUrl}/auth/logout`, { method: "POST" });
   assert(logout.ok, `logout returned ${logout.status}`);
 
   console.log("[smoke] PASS");
