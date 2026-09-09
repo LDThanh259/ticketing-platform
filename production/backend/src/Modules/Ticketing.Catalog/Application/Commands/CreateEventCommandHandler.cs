@@ -53,6 +53,10 @@ public sealed class CreateEventCommandHandler
                 BusinessErrorCodes.VenueNotFound,
                 $"Venue {command.VenueId} does not exist.");
         }
+        if (venue is not null && venue.OrganizerId != command.OrganizerId)
+        {
+            throw new NotFoundException(BusinessErrorCodes.VenueNotFound, $"Venue {command.VenueId} does not exist.");
+        }
 
         Event eventAggregate;
         try
