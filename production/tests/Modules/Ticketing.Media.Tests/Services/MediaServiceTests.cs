@@ -186,6 +186,8 @@ public class MediaServiceTests
 
         var session = MediaUploadSession.New(asset.Id, "upload-1", _options.ChunkSizeBytes, 25, DateTime.UtcNow.AddHours(24));
         _sessionRepo.Sessions[session.Id] = session;
+        for (var partNumber = 1; partNumber <= session.TotalParts; partNumber++)
+            await _sessionRepo.AddPartAsync(MediaUploadPart.New(session.Id, partNumber, $"etag-{partNumber}", _options.ChunkSizeBytes));
 
         var result = await svc.CompleteChunkedUploadAsync(session.Id);
 
@@ -204,6 +206,8 @@ public class MediaServiceTests
 
         var session = MediaUploadSession.New(asset.Id, "upload-2", _options.ChunkSizeBytes, 19, DateTime.UtcNow.AddHours(24));
         _sessionRepo.Sessions[session.Id] = session;
+        for (var partNumber = 1; partNumber <= session.TotalParts; partNumber++)
+            await _sessionRepo.AddPartAsync(MediaUploadPart.New(session.Id, partNumber, $"etag-{partNumber}", _options.ChunkSizeBytes));
 
         var result = await svc.CompleteChunkedUploadAsync(session.Id);
 
