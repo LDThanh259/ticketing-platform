@@ -4,6 +4,7 @@ using Ticketing.Catalog.Options;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
 using Ticketing.Infrastructure.Outbox;
+using Npgsql;
 
 namespace Ticketing.Catalog.Application.Commands;
 
@@ -50,11 +51,14 @@ public sealed class SubmitEventCommandHandler
             throw new ConflictException(BusinessErrorCodes.EventNotPublishable, ex.Message);
         }
 
-        await _repository.SaveChangesAsync(ct);
-
         if (eventAggregate.Status == Domain.Enums.EventStatus.Published)
         {
-            await PublishIntegrationEventAsync(eventAggregate, ct);
+            await _repository.CommitWithOutboxAsync(
+                (connection, transaction) => PublishIntegrationEventAsync(eventAggregate, connection, transaction, ct), ct);
+        }
+        else
+        {
+            await _repository.SaveChangesAsync(ct);
         }
 
         _logger.LogInformation(
@@ -63,7 +67,7 @@ public sealed class SubmitEventCommandHandler
         return eventAggregate;
     }
 
-    private async Task PublishIntegrationEventAsync(Event eventAggregate, CancellationToken ct)
+    private async Task PublishIntegrationEventAsync(Event eventAggregate, NpgsqlConnection? connection, NpgsqlTransaction? transaction, CancellationToken ct)
     {
         var payload = new EventPublishedIntegrationEvent(
             eventAggregate.Id,
@@ -88,11 +92,18 @@ public sealed class SubmitEventCommandHandler
                 .ToList(),
             DateTimeOffset.UtcNow);
 
+        if (connection is null)
+        {
+            await _outbox.WriteAsync(
+                "event", eventAggregate.Id.ToString(), CatalogEventTypes.EventPublished, payload, ct);
+            return;
+        }
+
         await _outbox.WriteAsync(
             "event",
             eventAggregate.Id.ToString(),
             CatalogEventTypes.EventPublished,
-            payload,
+            payload, connection, transaction,
             ct);
     }
 }

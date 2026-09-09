@@ -67,6 +67,16 @@ public sealed class UpdateTicketTypeCommandHandler
         // ===== Validate theo khu vực đích =====
         if (targetSectionId is { } sectionId)
         {
+            var sectionVenueId = await _seatMapReader.GetSectionVenueIdAsync(sectionId, ct);
+            if (eventAggregate.VenueId is not null && sectionVenueId != eventAggregate.VenueId)
+                throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
+                    $"Khu vực {sectionId} không thuộc venue của event.");
+
+            var currentShow = eventAggregate.Shows.First(s => s.TicketTypes.Any(t => t.Id == ticketType.Id));
+            if (currentShow.TicketTypes.Any(t => t.Id != ticketType.Id && t.SeatMapSectionId == sectionId))
+                throw new ConflictException(BusinessErrorCodes.ShowNotEditable,
+                    "A show can only have one ticket type per seat-map section.");
+
             var sectionCapacity = await _seatMapReader.GetSectionCapacityAsync(sectionId, ct);
             if (sectionCapacity is null)
             {
@@ -76,8 +86,7 @@ public sealed class UpdateTicketTypeCommandHandler
             }
 
             // Tổng capacity mọi hạng vé KHÁC đang gắn cùng khu vực
-            var othersCapacity = eventAggregate.Shows
-                .SelectMany(s => s.TicketTypes)
+            var othersCapacity = currentShow.TicketTypes
                 .Where(t => t.Id != ticketType.Id && t.SeatMapSectionId == sectionId)
                 .Sum(t => t.Capacity);
 

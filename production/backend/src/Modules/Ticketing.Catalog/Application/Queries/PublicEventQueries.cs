@@ -14,13 +14,13 @@ public sealed class PublicEventQueries
 
     public PublicEventQueries(ICatalogRepository repository) => _repository = repository;
 
-    public async Task<List<EventDto>> GetPublicEventsAsync(CancellationToken ct = default)
+    public async Task<List<PublicEventDto>> GetPublicEventsAsync(CancellationToken ct = default)
     {
         var events = await _repository.GetPublicEventsAsync(ct);
-        return events.Select(e => e.ToDto()).ToList();
+        return events.Select(e => e.ToPublicDto()).ToList();
     }
 
-    public async Task<EventDto> GetPublicEventAsync(Guid eventId, CancellationToken ct = default)
+    public async Task<PublicEventDto> GetPublicEventAsync(Guid eventId, CancellationToken ct = default)
     {
         var eventAggregate = await _repository.GetEventByIdAsync(eventId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {eventId} not found.");
@@ -30,6 +30,6 @@ public sealed class PublicEventQueries
             throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {eventId} is not public.");
         }
 
-        return eventAggregate.ToDto();
+        return eventAggregate.ToPublicDto();
     }
 }

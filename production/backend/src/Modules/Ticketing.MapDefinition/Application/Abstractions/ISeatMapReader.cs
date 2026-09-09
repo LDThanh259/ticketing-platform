@@ -15,4 +15,7 @@ public interface ISeatMapReader
     /// hoặc chưa được định nghĩa capacity (map chưa publish).
     /// </summary>
     Task<int?> GetSectionCapacityAsync(Guid sectionId, CancellationToken cancellationToken = default);
+
+    Task<Guid?> GetSectionVenueIdAsync(Guid sectionId, CancellationToken cancellationToken = default)
+        => Task.FromResult<Guid?>(null);
 }

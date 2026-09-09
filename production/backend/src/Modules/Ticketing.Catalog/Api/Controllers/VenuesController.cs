@@ -43,7 +43,7 @@ public class VenuesController : ControllerBase
         if (userId is null) return Unauthorized();
 
         var venue = await handler.HandleAsync(new CreateVenueCommand(
-            request.Name, request.Province, request.District, request.Ward, request.AddressDetail), ct);
+            request.Name, request.Province, request.District, request.Ward, request.AddressDetail, userId.Value), ct);
         return Ok(ApiResponse<VenueDto>.Ok(venue.ToDto(), "Venue created."));
     }
 
@@ -64,7 +64,7 @@ public class VenuesController : ControllerBase
         if (userId is null) return Unauthorized();
 
         var venue = await handler.HandleAsync(new UpdateVenueCommand(
-            id, request.Name, request.Province, request.District, request.Ward, request.AddressDetail), ct);
+            id, userId.Value, request.Name, request.Province, request.District, request.Ward, request.AddressDetail), ct);
         return Ok(ApiResponse<VenueDto>.Ok(venue.ToDto(), "Venue updated."));
     }
 

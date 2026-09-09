@@ -63,7 +63,9 @@ public sealed class CatalogTicketTypeReader : ICatalogTicketTypeReader
             Price: tt.Price,
             MinPerOrder: tt.MinPerOrder,
             MaxPerOrder: tt.MaxPerOrder,
-            IsActive: tt.Status == TicketTypeStatus.OnSale,
+            IsActive: tt.Status == TicketTypeStatus.OnSale
+                && DateTime.UtcNow >= tt.SaleStartAt
+                && DateTime.UtcNow < tt.SaleEndAt,
             SalesStartAt: tt.SaleStartAt,
             SalesEndAt: tt.SaleEndAt);
 }
