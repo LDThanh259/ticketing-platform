@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using System.Text.Json;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Queries;
@@ -56,6 +57,9 @@ public class CatalogFlowIntegrationTests
 
     private static SubmitEventCommandHandler SubmitEvent(CatalogTestHarness h)
         => new(h.Repository, h.Outbox, h.Options, NullLogger<SubmitEventCommandHandler>.Instance);
+
+    private static ReviewEventCommandHandler ReviewEvent(CatalogTestHarness h)
+        => new(h.Repository, h.Outbox);
 
     private static CancelEventCommandHandler CancelEvent(CatalogTestHarness h)
         => new(h.Repository, h.Outbox, NullLogger<CancelEventCommandHandler>.Instance);
@@ -351,6 +355,29 @@ public class CatalogFlowIntegrationTests
     }
 
     [Fact]
+    public async Task ManualReview_ApprovePublishes_AndRejectRequiresReason()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+        h.Options.AutoApproveEvents = false;
+        var pending = await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA));
+
+        var approved = await ReviewEvent(h).HandleAsync(
+            new ReviewEventCommand(eventId, Approve: true, Reason: null, ExpectedUpdatedAt: pending.UpdatedAt));
+        Assert.Equal(EventStatus.Published, approved.Status);
+        Assert.Single(h.Outbox.Written, x => x.EventType == "catalog.event.published");
+
+        var (h2, eventId2, _, _, _) = await BuildPublishableEventAsync();
+        h2.Options.AutoApproveEvents = false;
+        await SubmitEvent(h2).HandleAsync(new SubmitEventCommand(eventId2, OrganizerA));
+        await Assert.ThrowsAsync<ValidationException>(() => ReviewEvent(h2).HandleAsync(
+            new ReviewEventCommand(eventId2, Approve: false, Reason: "", ExpectedUpdatedAt: null)));
+        var rejected = await ReviewEvent(h2).HandleAsync(
+            new ReviewEventCommand(eventId2, Approve: false, Reason: "Missing tax document", ExpectedUpdatedAt: null));
+        Assert.Equal(EventStatus.Draft, rejected.Status);
+        Assert.Empty(h2.Outbox.Written);
+    }
+
+    [Fact]
     public async Task Submit_AlreadyPublished_Conflicts()
     {
         var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
@@ -393,6 +420,26 @@ public class CatalogFlowIntegrationTests
         var pub = await PublicQueries(h).GetPublicEventAsync(eventId);
         Assert.Equal(EventStatus.Published, pub.Status);
         Assert.Contains(await PublicQueries(h).GetPublicEventsAsync(), e => e.Id == eventId);
+    }
+
+    [Fact]
+    public async Task PublicQueries_UseWhitelistDto_WithoutPrivateFields()
+    {
+        var h = NewHarness();
+        var banner = h.Banner();
+        var ev = await CreateEvent(h).HandleAsync(new CreateEventCommand(
+            "Private data check", "desc", "Music", EventMode.Online, null, banner,
+            null, null, null, null, null, null, "Bank", "123456", "Holder", "Branch",
+            null, null, null, OrganizerA, EvStart, EvEnd));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2)));
+        await CreateTicketType(h).HandleAsync(NewGaCommand(show.Id, OrganizerA));
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(ev.Id, OrganizerA));
+
+        var json = JsonSerializer.Serialize(await PublicQueries(h).GetPublicEventAsync(ev.Id));
+        Assert.DoesNotContain("bankName", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("bankAccount", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("organizerId", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("updatedAt", json, StringComparison.OrdinalIgnoreCase);
     }
 
     // ======================= 7. Cancel & Close (outbox integration events) =======================

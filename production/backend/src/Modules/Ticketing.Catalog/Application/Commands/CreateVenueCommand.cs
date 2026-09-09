@@ -5,4 +5,5 @@ public sealed record CreateVenueCommand(
     string? Province,
     string? District,
     string? Ward,
-    string? AddressDetail);
+    string? AddressDetail,
+    Guid OrganizerId);

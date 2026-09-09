@@ -44,9 +44,20 @@ public sealed class CreateTicketTypeCommandHandler
         var show = eventAggregate.Shows.FirstOrDefault(s => s.Id == command.ShowId)
             ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, $"Show {command.ShowId} not found.");
 
+        if (eventAggregate.Status != Domain.Enums.EventStatus.Draft)
+            throw new ConflictException(BusinessErrorCodes.ShowNotEditable, "Ticket types can only be added while the event is Draft.");
+
+        if (command.SeatMapSectionId is { } existingSection && show.TicketTypes.Any(t => t.SeatMapSectionId == existingSection))
+            throw new ConflictException(BusinessErrorCodes.ShowNotEditable, "A show can only have one ticket type per seat-map section.");
+
         // Reserved Seating: validate capacity theo section capacity của MapDefinition.
         if (command.SeatMapSectionId is { } sectionId)
         {
+            var sectionVenueId = await _seatMapReader.GetSectionVenueIdAsync(sectionId, ct);
+            if (eventAggregate.VenueId is not null && sectionVenueId != eventAggregate.VenueId)
+                throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
+                    $"Seat map section {sectionId} does not belong to the event venue.");
+
             var sectionCapacity = await _seatMapReader.GetSectionCapacityAsync(sectionId, ct);
             if (sectionCapacity is null)
             {

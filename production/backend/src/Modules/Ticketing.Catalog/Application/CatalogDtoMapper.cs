@@ -79,4 +79,26 @@ public static class CatalogDtoMapper
         Ward = venue.Ward,
         AddressDetail = venue.AddressDetail
     };
+
+    public static PublicEventDto ToPublicDto(this Event e) => new()
+    {
+        Id = e.Id, Title = e.Title, Description = e.Description, Category = e.Category,
+        Mode = e.Mode, VenueId = e.VenueId, BannerMediaId = e.BannerMediaId,
+        BannerMobileMediaId = e.BannerMobileMediaId, DeliveryMode = e.DeliveryMode,
+        RefundPolicy = e.RefundPolicy, SupportContactName = e.SupportContactName,
+        SupportContactPhone = e.SupportContactPhone, OrganizerName = e.OrganizerName,
+        OrganizerInfo = e.OrganizerInfo, OrganizerLogoMediaId = e.OrganizerLogoMediaId,
+        StartAt = e.StartAt, EndAt = e.EndAt, Status = e.Status,
+        Shows = e.Shows.Select(s => new PublicShowDto
+        {
+            Id = s.Id, StartAt = s.StartAt, EndAt = s.EndAt, Status = s.Status,
+            TicketTypes = s.TicketTypes.Select(t => new PublicTicketTypeDto
+            {
+                Id = t.Id, Name = t.Name, Price = t.Price, Capacity = t.Capacity,
+                MinPerOrder = t.MinPerOrder, MaxPerOrder = t.MaxPerOrder,
+                Description = t.Description, ImageMediaId = t.ImageMediaId,
+                SaleStartAt = t.SaleStartAt, SaleEndAt = t.SaleEndAt, Status = t.Status
+            }).ToList()
+        }).ToList()
+    };
 }

@@ -57,6 +57,7 @@ public static class CatalogModuleExtensions
         services.AddScoped<CreateEventCommandHandler>();
         services.AddScoped<UpdateEventCommandHandler>();
         services.AddScoped<SubmitEventCommandHandler>();
+        services.AddScoped<ReviewEventCommandHandler>();
         services.AddScoped<CancelEventCommandHandler>();
         services.AddScoped<CreateShowCommandHandler>();
         services.AddScoped<CancelShowCommandHandler>();

@@ -1,5 +1,6 @@
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
+using Npgsql;
 
 namespace Ticketing.Catalog.Application.Abstractions;
 
@@ -21,6 +22,7 @@ public interface ICatalogRepository
     Task<List<Event>> GetPublicEventsAsync(CancellationToken ct = default);
     Task AddEventAsync(Event eventAggregate, CancellationToken ct = default);
     Task SaveChangesAsync(CancellationToken ct = default);
+    Task CommitWithOutboxAsync(Func<NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox, CancellationToken ct = default);
 }
 
 public static class CatalogRepositoryFilters

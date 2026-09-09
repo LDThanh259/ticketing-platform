@@ -33,7 +33,8 @@ public sealed class CreateVenueCommandHandler
             command.Province,
             command.District,
             command.Ward,
-            command.AddressDetail);
+            command.AddressDetail,
+            command.OrganizerId);
 
         await _repository.AddVenueAsync(venue, ct);
         _logger.LogInformation("Catalog venue {VenueId} created.", venue.Id);
