@@ -164,6 +164,20 @@ public class MediaServiceTests
     }
 
     [Fact]
+    public async Task ConfirmPresignedUpload_MismatchedObjectMarksFailed()
+    {
+        var svc = CreateService();
+        var bytes = Encoding.UTF8.GetBytes("not a pdf");
+        var key = "catalog/2026/08/mismatch.pdf";
+        await _storage.SaveAsync(key, new MemoryStream(bytes), "application/pdf", CancellationToken.None);
+        var asset = MediaAsset.New("Catalog", null, "document.pdf", "application/pdf", bytes.Length, MediaKind.Document, "Local", key, _currentUser.UserId);
+        _mediaRepo.Assets[asset.Id] = asset;
+
+        await Assert.ThrowsAsync<ValidationException>(() => svc.ConfirmPresignedUploadAsync(asset.Id));
+        Assert.Equal(MediaStatus.Failed, asset.Status);
+    }
+
+    [Fact]
     public async Task DeleteAsync_SoftDeletesAndWritesOutbox()
     {
         var svc = CreateService();
