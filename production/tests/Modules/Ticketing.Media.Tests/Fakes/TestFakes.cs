@@ -213,8 +213,8 @@ public sealed class FakeStorageProvider : IStorageProvider, IChunkedStorageProvi
     public Task<string> InitiateMultipartUploadAsync(string key, string contentType, CancellationToken ct)
         => Task.FromResult(UploadId!);
 
-    public Task<PartUploadInfo> GetPartUploadUrlAsync(string key, string uploadId, int partNumber, CancellationToken ct)
-        => Task.FromResult(new PartUploadInfo { UploadId = uploadId, PartNumber = partNumber, UploadUrl = PresignedUploadUrl });
+    public Task<PartUploadInfo> GetPartUploadUrlAsync(string key, string uploadId, int partNumber, Guid sessionId, CancellationToken ct)
+        => Task.FromResult(new PartUploadInfo { UploadId = uploadId, PartNumber = partNumber, UploadUrl = $"/api/media/large-upload/{sessionId}/parts/{partNumber}" });
 
     public Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, CancellationToken ct)
     {
