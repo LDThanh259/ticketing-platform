@@ -67,9 +67,10 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:8080
+      AuthServer__Issuer: http://localhost:8080/
       ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=ticketing;Username=ticketing;Password=ticketing
       Migrations__ApplyOnStartup: "true"
-      Cors__AllowedOrigins__0: http://localhost:8081
+      Cors__AllowedOrigins__0: http://localhost:5173
       Outbox__Enabled: "false"
       Jwt__Authority: http://keycloak:8080/realms/ticket-dev
       Jwt__Audience: ticketing-api
@@ -79,7 +80,7 @@ services:
       Media__MinIO__AccessKey: minioadmin
       Media__MinIO__SecretKey: minioadmin
       Media__MinIO__BucketName: ticketing-media
-      Media__Local__RootPath: /data/media
+      Media__Local__RootPath: /app/App_Data/media
       RabbitMq__Enabled: "true"
       RabbitMq__HostName: rabbitmq
       RabbitMq__Port: "5672"
@@ -87,6 +88,8 @@ services:
       RabbitMq__Password: guest
     ports:
       - "8080:8080"
+    volumes:
+      - integration-media-temp:/app/App_Data/media
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health/live || exit 1"]
       interval: 10s
@@ -108,7 +111,7 @@ services:
       context: ../..
       dockerfile: production/frontend/Dockerfile
     ports:
-      - "8081:80"
+      - "5173:80"
     depends_on:
       backend:
         condition: service_healthy
@@ -116,4 +119,5 @@ services:
 volumes:
   integration-pgdata:
   integration-minio-data:
+  integration-media-temp:
 
