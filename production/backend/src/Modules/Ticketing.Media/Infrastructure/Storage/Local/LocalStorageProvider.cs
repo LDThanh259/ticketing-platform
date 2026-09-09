@@ -96,7 +96,7 @@ public sealed class LocalStorageProvider : IStorageProvider, IChunkedStorageProv
         {
             UploadId = uploadId,
             PartNumber = partNumber,
-            UploadUrl = $"/api/media/chunked/{uploadId}/parts/{partNumber}"
+            UploadUrl = $"/api/media/large-upload/{uploadId}/parts/{partNumber}"
         });
 
     public async Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, CancellationToken ct)
