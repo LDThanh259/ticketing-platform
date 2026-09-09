@@ -356,12 +356,29 @@ public class Program
         IConfiguration configuration,
         CancellationToken cancellationToken)
     {
+        var scopes = services.GetRequiredService<IOpenIddictScopeManager>();
+        foreach (var descriptor in BuildOpenIddictScopeDescriptors())
+        {
+            if (await scopes.FindByNameAsync(descriptor.Name!, cancellationToken) is null)
+            {
+                await scopes.CreateAsync(descriptor, cancellationToken);
+            }
+        }
+
         var manager = services.GetRequiredService<IOpenIddictApplicationManager>();
         foreach (var descriptor in BuildOpenIddictApplicationDescriptors(configuration))
         {
             await CreateIfMissingAsync(manager, descriptor, cancellationToken);
         }
     }
+
+    internal static OpenIddictScopeDescriptor[] BuildOpenIddictScopeDescriptors() =>
+    [
+        new() { Name = OpenIddictConstants.Scopes.OpenId, DisplayName = "OpenID" },
+        new() { Name = OpenIddictConstants.Scopes.Profile, DisplayName = "Profile" },
+        new() { Name = OpenIddictConstants.Scopes.Email, DisplayName = "Email" },
+        new() { Name = "ticketing-api", DisplayName = "Ticketing API", Resources = { "ticketing-api" } }
+    ];
 
     internal static OpenIddictApplicationDescriptor[] BuildOpenIddictApplicationDescriptors(IConfiguration configuration)
     {
