@@ -1,6 +1,6 @@
 # Catalog — nghiệp vụ
 
-> Phạm vi: chỉ đối chiếu mã nguồn trong `production/` tại commit `ebf425424117de0351df03be4ae81bc877f469ce`. Tài liệu ngoài production chỉ là nguồn yêu cầu hoặc lịch sử. Không có build/test/runtime được chạy trong đợt audit tĩnh này.
+> Phạm vi: đối chiếu mã nguồn trong `production/` và acceptance evidence tại commit `02f8e40`. Tài liệu audit tĩnh trước đó được giữ lại để truy vết; trạng thái hiện tại nằm ở các dòng “Trạng thái hiện tại” và report Phase 4.
 
 ## Mục tiêu và ranh giới
 
@@ -10,11 +10,13 @@
 
 **Phụ thuộc:** Identity, Media reader, MapDefinition reader, Core và Infrastructure; Inventory nhận catalog.event.published; frontend đọc Catalog.
 
-**Rủi ro chi phối:** Public DTO chứa thông tin ngân hàng; lưu publish không atomic với outbox; chưa có approve thủ công.
+**Rủi ro đã xử lý:** Public DTO dùng whitelist; publish/outbox dùng transaction chung; manual review có approve/reject, optimistic guard và permission gate.
 
 **Kết luận production-ready:** Chức năng `CATALOG-001..020` đã có implementation và acceptance evidence trong production. Go-live vẫn cần staging smoke/rollback drill theo cổng vận hành; trạng thái đó không phủ nhận việc hoàn tất phạm vi chức năng Phase 4.
 
-> **Cập nhật acceptance 2026-09-10:** Bảng trạng thái hiện tại bên dưới supersedes kết luận audit tĩnh cũ trong từng mục. Evidence: [báo cáo Phase 4 đầy đủ](../reports/2026-09-10-CATALOG-001-020.md), API 264/264 pass, Catalog flow tests, PostgreSQL migration acceptance và runtime permission smoke `CATALOG-017` (401/403/200).
+> **Cập nhật acceptance 2026-09-10:** Bảng trạng thái hiện tại bên dưới supersedes kết luận audit tĩnh cũ trong từng mục. Evidence: [báo cáo Phase 4 đầy đủ](../reports/2026-09-10-CATALOG-001-020.md), API 267/267 pass, Catalog flow tests, PostgreSQL migration acceptance và runtime permission smoke `CATALOG-017` (401/403/200).
+>
+> Các đoạn “Đối chiếu nguồn” giữ lại nội dung audit lịch sử để truy vết; câu chữ “audit tĩnh...” trong các đoạn đó không phải trạng thái hiện tại. Trạng thái hiện tại là dòng **Trạng thái hiện tại** của từng mục và ma trận acceptance ở report liên kết.
 
 ## Danh mục chức năng
 
@@ -44,7 +46,7 @@
 <a id="CATALOG-001"></a>
 ## CATALOG-001 — Tạo địa điểm
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần tạo địa điểm để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -60,7 +62,7 @@
 
 **Ngoại lệ và quy tắc**
 
-- Name không rỗng theo nghiệp vụ; province/district/ward/addressDetail tùy chọn; venue chưa có owner model hoàn chỉnh.
+- Name không rỗng theo nghiệp vụ; province/district/ward/addressDetail tùy chọn; venue có `OrganizerId` nullable và owner scope được kiểm tra ở create/update/event attachment.
 - 401 khi chưa có phiên hợp lệ; 403 khi thiếu quyền hoặc scope.
 - 400/422 cho payload không hợp lệ theo contract.
 - Có đường xử lý trong mã nguồn; chưa có kết quả thực thi lại tại snapshot audit để xác nhận đủ happy path, lỗi và edge case.
@@ -80,7 +82,7 @@ Thành công trả envelope chứa [VenueDto](02-ky-thuat.md#schema-venuedto), [
 <a id="CATALOG-002"></a>
 ## CATALOG-002 — Sửa địa điểm
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần sửa địa điểm để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -116,7 +118,7 @@ Thành công trả envelope chứa [VenueDto](02-ky-thuat.md#schema-venuedto), [
 <a id="CATALOG-003"></a>
 ## CATALOG-003 — Xem địa điểm
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần xem địa điểm để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -148,7 +150,7 @@ Thành công trả envelope chứa [VenueDto](02-ky-thuat.md#schema-venuedto), [
 <a id="CATALOG-004"></a>
 ## CATALOG-004 — Tạo hạng vé
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần tạo hạng vé để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -185,7 +187,7 @@ Thành công trả envelope chứa [TicketTypeDto](02-ky-thuat.md#schema-tickett
 <a id="CATALOG-005"></a>
 ## CATALOG-005 — Liên kết hạng vé với khu vực và sửa capacity
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần liên kết hạng vé với khu vực và sửa capacity để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -222,7 +224,7 @@ Thành công trả envelope chứa [TicketTypeDto](02-ky-thuat.md#schema-tickett
 <a id="CATALOG-006"></a>
 ## CATALOG-006 — Đóng bán hạng vé
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần đóng bán hạng vé để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -257,7 +259,7 @@ Thành công trả envelope chứa [TicketTypeDto](02-ky-thuat.md#schema-tickett
 <a id="CATALOG-007"></a>
 ## CATALOG-007 — Tạo suất diễn
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần tạo suất diễn để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -293,7 +295,7 @@ Thành công trả envelope chứa [ShowDto](02-ky-thuat.md#schema-showdto), [Ap
 <a id="CATALOG-008"></a>
 ## CATALOG-008 — Hủy suất diễn
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần hủy suất diễn để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -329,7 +331,7 @@ Thành công trả envelope chứa [ShowDto](02-ky-thuat.md#schema-showdto), [Ap
 <a id="CATALOG-009"></a>
 ## CATALOG-009 — Liệt kê sự kiện công khai
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần liệt kê sự kiện công khai để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -361,7 +363,7 @@ Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [
 <a id="CATALOG-010"></a>
 ## CATALOG-010 — Xem sự kiện công khai
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần xem sự kiện công khai để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -393,7 +395,7 @@ Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [
 <a id="CATALOG-011"></a>
 ## CATALOG-011 — Liệt kê sự kiện của organizer
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần liệt kê sự kiện của organizer để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -426,7 +428,7 @@ Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [
 <a id="CATALOG-012"></a>
 ## CATALOG-012 — Xem bản nháp của organizer
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần xem bản nháp của organizer để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -459,7 +461,7 @@ Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [
 <a id="CATALOG-013"></a>
 ## CATALOG-013 — Tạo sự kiện nháp
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần tạo sự kiện nháp để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -496,7 +498,7 @@ Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [
 <a id="CATALOG-014"></a>
 ## CATALOG-014 — Sửa sự kiện nháp
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần sửa sự kiện nháp để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -533,7 +535,7 @@ Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [
 <a id="CATALOG-015"></a>
 ## CATALOG-015 — Gửi duyệt và tự động publish
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần gửi duyệt và tự động publish để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -571,7 +573,7 @@ Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [
 <a id="CATALOG-016"></a>
 ## CATALOG-016 — Hủy sự kiện
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần hủy sự kiện để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -607,7 +609,7 @@ Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [
 <a id="CATALOG-017"></a>
 ## CATALOG-017 — Duyệt hoặc từ chối event thủ công
 
-**Trạng thái:** [CHƯA TRIỂN KHAI].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — runtime smoke evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần duyệt hoặc từ chối event thủ công để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -640,7 +642,7 @@ decision:Approve|Reject; reason:string 1..1000 cho Reject; expectedVersion:strin
 <a id="CATALOG-018"></a>
 ## CATALOG-018 — Tự cập nhật trạng thái suất diễn
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần tự cập nhật trạng thái suất diễn để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -674,7 +676,7 @@ Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 <a id="CATALOG-019"></a>
 ## CATALOG-019 — Đóng/mở bán hạng vé theo thời gian
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần đóng/mở bán hạng vé theo thời gian để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
@@ -706,7 +708,7 @@ Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 <a id="CATALOG-020"></a>
 ## CATALOG-020 — Hoàn tất event khi mọi show kết thúc
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái hiện tại:** [ĐÃ TRIỂN KHAI — acceptance evidence].
 
 **User story.** Với vai trò khách và ban tổ chức, tôi cần hoàn tất event khi mọi show kết thúc để quản lý địa điểm, sự kiện, suất diễn và hạng vé; công bố danh mục.
 
