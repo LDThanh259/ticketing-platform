@@ -5,4 +5,5 @@ public interface IMapDefinitionVenueScope
 {
     Task<Guid?> GetVenueOwnerIdAsync(Guid venueId, CancellationToken ct = default);
     Task<bool> HasPublishedEventAsync(Guid venueId, CancellationToken ct = default);
+    Task<bool> HasTicketTypeReferenceAsync(Guid sectionId, CancellationToken ct = default);
 }

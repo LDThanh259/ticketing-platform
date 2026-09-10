@@ -120,22 +120,33 @@ public sealed class VenueMapService(MapDefinitionDbContext db, IMapDefinitionVen
             .ThenInclude(r => r.Seats)
             .ToListAsync(ct);
 
-        // Xóa section không còn trong payload
-        var keepIds = requestSections.Where(s => s.Id.HasValue).Select(s => s.Id!.Value).ToHashSet();
+        // Resolve first so import payloads without IDs can retain stable IDs by name.
+        var resolvedSections = requestSections.Select(req => new
+        {
+            Request = req,
+            Existing = req.Id.HasValue
+                ? existingSections.FirstOrDefault(s => s.Id == req.Id.Value)
+                : existingSections.FirstOrDefault(s =>
+                    string.Equals(s.Name, req.Name?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase))
+        }).ToList();
+
+        // Xóa section không còn trong payload, nhưng không để dangling Catalog references.
+        var keepIds = resolvedSections.Where(x => x.Existing is not null).Select(x => x.Existing!.Id).ToHashSet();
         foreach (var stale in existingSections.Where(s => !keepIds.Contains(s.Id)).ToList())
         {
+            if (scope is not null && await scope.HasTicketTypeReferenceAsync(stale.Id, ct))
+                throw new ConflictException(BusinessErrorCodes.Conflict,
+                    $"Không thể xóa section {stale.Id} vì đang được TicketType tham chiếu.");
             RemoveSection(stale);
         }
 
         // ===== 3. Upsert từng section =====
-        foreach (var req in requestSections)
+        foreach (var item in resolvedSections)
         {
+            var req = item.Request;
             // Client gửi id → chỉ match theo id (id lạ = tạo section mới, không
             // hijack section khác); không có id (vd import JSON) → match theo tên.
-            var existing = req.Id.HasValue
-                ? existingSections.FirstOrDefault(s => s.Id == req.Id!.Value)
-                : existingSections.FirstOrDefault(s =>
-                    string.Equals(s.Name, req.Name?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase));
+            var existing = item.Existing;
 
             var type = (SectionType)req.Type;
 
