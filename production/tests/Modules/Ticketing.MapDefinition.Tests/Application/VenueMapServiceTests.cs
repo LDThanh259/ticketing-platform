@@ -457,11 +457,37 @@ public sealed class VenueMapServiceTests : IDisposable
     {
         public bool Published { get; set; }
         public HashSet<Guid> ReferencedSections { get; } = [];
+        public Dictionary<Guid, int> MaxCapacities { get; } = [];
         public Task<Guid?> GetVenueOwnerIdAsync(Guid venueId, CancellationToken ct = default)
             => Task.FromResult<Guid?>(owner);
         public Task<bool> HasPublishedEventAsync(Guid venueId, CancellationToken ct = default)
             => Task.FromResult(Published);
         public Task<bool> HasTicketTypeReferenceAsync(Guid sectionId, CancellationToken ct = default)
             => Task.FromResult(ReferencedSections.Contains(sectionId));
+        public Task<int?> GetMaxTicketTypeCapacityAsync(Guid sectionId, CancellationToken ct = default)
+            => Task.FromResult(MaxCapacities.TryGetValue(sectionId, out var capacity) ? capacity : (int?)null);
+    }
+
+    [Fact]
+    public async Task Save_CannotReduceCapacityBelowReferencedTicketType()
+    {
+        var venueId = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        var scope = new FakeVenueScope(owner);
+        var service = new VenueMapService(_db, scope);
+        var first = await service.SaveVenueMapAsync(venueId, SampleRequest(), owner);
+        var seated = first.Sections.Single(s => s.Type == 1);
+        scope.MaxCapacities[seated.Id] = seated.SeatCount;
+
+        var reduced = SampleRequest(seated.Id) with
+        {
+            Sections = [SampleRequest(seated.Id).Sections[0] with
+            {
+                Rows = [new RowRequest(null, "A", 0, 1)]
+            }]
+        };
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.SaveVenueMapAsync(venueId, reduced, owner));
     }
 }
