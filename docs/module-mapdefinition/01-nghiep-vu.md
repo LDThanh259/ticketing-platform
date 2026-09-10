@@ -18,10 +18,10 @@
 
 | ID | Chức năng | Ưu tiên | Trạng thái nguồn |
 |---|---|---:|---|
-| [MAPDEFINITION-001](#MAPDEFINITION-001) | Đọc sơ đồ venue | P2 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [MAPDEFINITION-002](#MAPDEFINITION-002) | Lưu sơ đồ venue | P0 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [MAPDEFINITION-003](#MAPDEFINITION-003) | Đọc capacity cho Catalog | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [MAPDEFINITION-004](#MAPDEFINITION-004) | Version sơ đồ bất biến cho published show | P0 | CHƯA TRIỂN KHAI |
+| [MAPDEFINITION-001](#MAPDEFINITION-001) | Đọc sơ đồ venue | P2 | ĐÃ TRIỂN KHAI CODE; chờ staging acceptance |
+| [MAPDEFINITION-002](#MAPDEFINITION-002) | Lưu sơ đồ venue | P0 | ĐÃ TRIỂN KHAI CODE; chờ staging acceptance |
+| [MAPDEFINITION-003](#MAPDEFINITION-003) | Đọc capacity cho Catalog | P1 | ĐÃ TRIỂN KHAI CODE; chờ staging acceptance |
+| [MAPDEFINITION-004](#MAPDEFINITION-004) | Version sơ đồ bất biến cho published show | P0 | ĐÃ TRIỂN KHAI GUARD; chưa có snapshot version |
 
 <a id="MAPDEFINITION-001"></a>
 ## MAPDEFINITION-001 — Đọc sơ đồ venue
@@ -81,7 +81,7 @@ Thành công trả envelope chứa [VenueMapDto](02-ky-thuat.md#schema-venuemapd
 - 1..100sections; name1..200 không trùng; seated<=200rows, mỗi row<=200seats; RowLabel<=50; SeatNumber1..50 duy nhất trong row; GA capacity0..100000; points rỗng hoặc>=3đỉnh, chẵn và finite, |tọa độ|<=100000; rotation normalize0/90/180/270.
 - 401 khi chưa có phiên hợp lệ; 403 khi thiếu quyền hoặc scope.
 - 400/422 cho payload không hợp lệ theo contract.
-- SaveVenueMapAsync chỉ nhận venueId/payload; chưa kiểm tra ownership hoặc published version; replace-all có thể xóa định nghĩa đang được tham chiếu.
+- PUT kiểm tra owner qua Catalog scope contract và trả 404/403; venue đã có event Published bị chặn 409. Quy tắc hiện tại là immutable guard, chưa tạo snapshot version.
 
 **Dữ liệu vào**
 
@@ -148,7 +148,7 @@ Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 **Ngoại lệ và quy tắc**
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- Current map chỉ theo venue và save replace-all; không có map version/show reference immutable.
+- Chưa có MapVersion/Show.MapVersionId; thay vào đó PUT bị khóa sau khi venue có event Published. Snapshot version là phần mở rộng cần làm trước khi cần chỉnh map sau publish.
 
 **Dữ liệu vào**
 

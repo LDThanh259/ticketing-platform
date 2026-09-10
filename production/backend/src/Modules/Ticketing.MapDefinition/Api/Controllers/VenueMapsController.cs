@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Core.Abstractions;
+using Ticketing.Core.Exceptions;
 using Ticketing.Core.Models.Responses;
 using Ticketing.Core.Resources;
 using Ticketing.Identity;
@@ -69,7 +71,7 @@ public class VenueMapsController : ControllerBase
 
         try
         {
-            var result = await service.SaveVenueMapAsync(venueId, request, ct);
+            var result = await service.SaveVenueMapAsync(venueId, request, userId.Value, ct);
             _logger.LogInformation(
                 "Venue map saved. Venue={VenueId} Sections={Sections} Actor={UserId}",
                 venueId, result.Sections.Count, userId);
@@ -79,6 +81,19 @@ public class VenueMapsController : ControllerBase
         {
             return UnprocessableEntity(ApiResponse<SaveVenueMapResult>.Fail(
                 BusinessErrorCodes.ValidationError, ex.Message));
+        }
+        catch (NotFoundException ex)
+        {
+            return NotFound(ApiResponse<SaveVenueMapResult>.Fail(ex.ErrorCode, "Venue không tồn tại."));
+        }
+        catch (ForbiddenException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden,
+                ApiResponse<SaveVenueMapResult>.Fail(ex.ErrorCode, "Không đủ quyền với venue."));
+        }
+        catch (ConflictException ex)
+        {
+            return Conflict(ApiResponse<SaveVenueMapResult>.Fail(ex.ErrorCode, ex.Message));
         }
     }
 }

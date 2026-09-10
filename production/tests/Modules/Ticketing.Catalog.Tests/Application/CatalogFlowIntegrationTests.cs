@@ -256,6 +256,20 @@ public class CatalogFlowIntegrationTests
         Assert.Empty(h.Outbox.Written);
     }
 
+    [Fact]
+    public async Task CreateTicketType_OnlineEvent_RejectsSectionBelongingToVenue()
+    {
+        var h = NewHarness();
+        h.SeatMap.SeedSection(SectionA1, capacity: 100, venueId: Guid.NewGuid());
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2)));
+
+        var ex = await Assert.ThrowsAsync<ValidationException>(() =>
+            CreateTicketType(h).HandleAsync(NewReservedCommand(show.Id, OrganizerA, SectionA1, 10)));
+
+        Assert.Equal(BusinessErrorCodes.SeatMapSectionNotFound, ex.ErrorCode);
+    }
+
     // ======================= 4. Phân quyền cross-organizer (403) =======================
 
     [Fact]

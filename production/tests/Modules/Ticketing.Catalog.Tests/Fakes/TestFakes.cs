@@ -43,11 +43,19 @@ public sealed class StubMediaReader : IMediaReader
 public sealed class StubSeatMapReader : ISeatMapReader
 {
     private readonly Dictionary<Guid, int> _capacities = new();
+    private readonly Dictionary<Guid, Guid> _venues = new();
 
-    public void SeedSection(Guid sectionId, int capacity) => _capacities[sectionId] = capacity;
+    public void SeedSection(Guid sectionId, int capacity, Guid? venueId = null)
+    {
+        _capacities[sectionId] = capacity;
+        if (venueId is { } id) _venues[sectionId] = id;
+    }
 
     public Task<int?> GetSectionCapacityAsync(Guid sectionId, CancellationToken cancellationToken = default)
         => Task.FromResult(_capacities.TryGetValue(sectionId, out var capacity) ? capacity : (int?)null);
+
+    public Task<Guid?> GetSectionVenueIdAsync(Guid sectionId, CancellationToken cancellationToken = default)
+        => Task.FromResult(_venues.TryGetValue(sectionId, out var venueId) ? venueId : (Guid?)null);
 }
 
 /// <summary>

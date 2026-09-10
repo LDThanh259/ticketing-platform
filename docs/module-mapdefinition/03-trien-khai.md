@@ -50,10 +50,10 @@ Smoke bắt buộc: GET/PUT venue map với GA, seated, ảnh nền và stable I
 
 | ID | Smoke tối thiểu | Gate trước go-live | Rollback chức năng |
 |---|---|---|---|
-| <a id="MAPDEFINITION-001"></a>[MAPDEFINITION-001](02-ky-thuat.md#MAPDEFINITION-001) | GET /api/map/venues/{venueId:guid}: happy path, auth, validation, retry/concurrency | Smoke và contract check pass | khôi phục phiên bản map trước; production hiện chưa có version nên phải backup bảng trước thay đổi |
-| <a id="MAPDEFINITION-002"></a>[MAPDEFINITION-002](02-ky-thuat.md#MAPDEFINITION-002) | PUT /api/map/venues/{venueId:guid}: happy path, auth, validation, retry/concurrency | Đóng thiếu sót P0; test integration PostgreSQL và security pass | khôi phục phiên bản map trước; production hiện chưa có version nên phải backup bảng trước thay đổi |
-| <a id="MAPDEFINITION-003"></a>[MAPDEFINITION-003](02-ky-thuat.md#MAPDEFINITION-003) | Đọc capacity cho Catalog: happy path, auth, validation, retry/concurrency | Acceptance và regression luồng phụ thuộc pass | khôi phục phiên bản map trước; production hiện chưa có version nên phải backup bảng trước thay đổi |
-| <a id="MAPDEFINITION-004"></a>[MAPDEFINITION-004](02-ky-thuat.md#MAPDEFINITION-004) | POST /api/map/venues/{venueId}/versions: happy path, auth, validation, retry/concurrency | Đóng thiếu sót P0; test integration PostgreSQL và security pass | Giữ feature flag/route tắt; không tạo dữ liệu mới |
+| <a id="MAPDEFINITION-001"></a>[MAPDEFINITION-001](02-ky-thuat.md#MAPDEFINITION-001) | GET happy path và 404 map rỗng | Unit/API pass; staging smoke còn cần chạy | Không rollback code; 404 giữ nguyên |
+| <a id="MAPDEFINITION-002"></a>[MAPDEFINITION-002](02-ky-thuat.md#MAPDEFINITION-002) | PUT owner/foreign owner/payload/published guard | Build + unit/API pass; staging PostgreSQL/security còn cần chạy | Backup bảng map trước migration/deploy; revert image nếu cần |
+| <a id="MAPDEFINITION-003"></a>[MAPDEFINITION-003](02-ky-thuat.md#MAPDEFINITION-003) | Catalog đọc capacity DB và section venue scope | API regression pass; PostgreSQL acceptance còn cần chạy | Revert image; không cache nên không cần invalidate |
+| <a id="MAPDEFINITION-004"></a>[MAPDEFINITION-004](02-ky-thuat.md#MAPDEFINITION-004) | PUT trên venue đã Published trả 409 | Guard + regression pass; snapshot version chưa nằm trong scope này | Tắt write route/revert image; không tạo dữ liệu version mới |
 
 ## Rollback và go-live
 

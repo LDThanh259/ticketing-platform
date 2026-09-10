@@ -196,7 +196,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 - 401 khi chưa có phiên hợp lệ; 403 khi thiếu quyền hoặc scope.
 - 400/422 cho payload không hợp lệ theo contract.
 - 1..100sections; name1..200 không trùng; seated<=200rows, mỗi row<=200seats; RowLabel<=50; SeatNumber1..50 duy nhất trong row; GA capacity0..100000; points rỗng hoặc>=3đỉnh, chẵn và finite, |tọa độ|<=100000; rotation normalize0/90/180/270.
-- SaveVenueMapAsync chỉ nhận venueId/payload; chưa kiểm tra ownership hoặc published version; replace-all có thể xóa định nghĩa đang được tham chiếu.
+- Service nhận actorId cho write, gọi IMapDefinitionVenueScope (Catalog) để kiểm tra venue owner và published event; sai scope trả 404/403, map đã dùng bởi event Published trả 409.
 
 ### Gọi chéo, transaction, hiệu năng
 
@@ -334,7 +334,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Lỗi và edge case
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- Current map chỉ theo venue và save replace-all; không có map version/show reference immutable.
+- Chưa có MapVersion/Show.MapVersionId; policy hiện tại là immutable guard sau Published. Không có migration mới trong Phase này.
 
 ### Gọi chéo, transaction, hiệu năng
 
