@@ -148,6 +148,17 @@ public sealed class VenueMapService(MapDefinitionDbContext db, IMapDefinitionVen
             // hijack section khác); không có id (vd import JSON) → match theo tên.
             var existing = item.Existing;
 
+            if (existing is not null && scope is not null)
+            {
+                var referencedCapacity = await scope.GetMaxTicketTypeCapacityAsync(existing.Id, ct);
+                if (referencedCapacity is { } requiredCapacity &&
+                    RequestedCapacity(req) < requiredCapacity)
+                {
+                    throw new ConflictException(BusinessErrorCodes.Conflict,
+                        $"Không thể giảm sức chứa section {existing.Id} xuống dưới capacity TicketType đang tham chiếu ({requiredCapacity}).");
+                }
+            }
+
             var type = (SectionType)req.Type;
 
             if (existing is null)
@@ -498,6 +509,13 @@ public sealed class VenueMapService(MapDefinitionDbContext db, IMapDefinitionVen
             }
         }
     }
+
+    private static int RequestedCapacity(SectionRequest section)
+        => section.Type == (int)SectionType.Ga
+            ? section.GaCapacity ?? 0
+            : (section.Rows ?? []).Sum(row => row.Seats is { } seats
+                ? seats.Count(seat => seat.IsActive)
+                : row.SeatCount);
 
     private static void ValidatePoints(string name, double[]? points)
     {

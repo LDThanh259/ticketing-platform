@@ -19,4 +19,11 @@ public sealed class CatalogMapDefinitionVenueScope(CatalogDbContext db) : IMapDe
 
     public Task<bool> HasTicketTypeReferenceAsync(Guid sectionId, CancellationToken ct = default)
         => db.TicketTypes.AsNoTracking().AnyAsync(t => t.SeatMapSectionId == sectionId, ct);
+
+    public Task<int?> GetMaxTicketTypeCapacityAsync(Guid sectionId, CancellationToken ct = default)
+        => db.TicketTypes.AsNoTracking()
+            .Where(t => t.SeatMapSectionId == sectionId)
+            .OrderByDescending(t => t.Capacity)
+            .Select(t => (int?)t.Capacity)
+            .FirstOrDefaultAsync(ct);
 }
