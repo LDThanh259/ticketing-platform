@@ -12,32 +12,34 @@
 
 **Rủi ro chi phối:** Public DTO chứa thông tin ngân hàng; lưu publish không atomic với outbox; chưa có approve thủ công.
 
-**Kết luận production-ready:** Chưa. Nhóm này còn 6 chức năng P0 và 1 chức năng chưa triển khai; phải đóng các gate trong tài liệu triển khai và gắn bằng chứng runtime hiện tại trước go-live.
+**Kết luận production-ready:** Chức năng `CATALOG-001..020` đã có implementation và acceptance evidence trong production. Go-live vẫn cần staging smoke/rollback drill theo cổng vận hành; trạng thái đó không phủ nhận việc hoàn tất phạm vi chức năng Phase 4.
+
+> **Cập nhật acceptance 2026-09-10:** Bảng trạng thái hiện tại bên dưới supersedes kết luận audit tĩnh cũ trong từng mục. Evidence: [báo cáo Phase 4 đầy đủ](../reports/2026-09-10-CATALOG-001-020.md), API 264/264 pass, Catalog flow tests, PostgreSQL migration acceptance và runtime permission smoke `CATALOG-017` (401/403/200).
 
 ## Danh mục chức năng
 
 | ID | Chức năng | Ưu tiên | Trạng thái nguồn |
 |---|---|---:|---|
-| [CATALOG-001](#CATALOG-001) | Tạo địa điểm | P2 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-002](#CATALOG-002) | Sửa địa điểm | P0 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-003](#CATALOG-003) | Xem địa điểm | P2 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-004](#CATALOG-004) | Tạo hạng vé | P0 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-005](#CATALOG-005) | Liên kết hạng vé với khu vực và sửa capacity | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-006](#CATALOG-006) | Đóng bán hạng vé | P2 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-007](#CATALOG-007) | Tạo suất diễn | P2 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-008](#CATALOG-008) | Hủy suất diễn | P2 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-009](#CATALOG-009) | Liệt kê sự kiện công khai | P0 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-010](#CATALOG-010) | Xem sự kiện công khai | P0 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-011](#CATALOG-011) | Liệt kê sự kiện của organizer | P2 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-012](#CATALOG-012) | Xem bản nháp của organizer | P2 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-013](#CATALOG-013) | Tạo sự kiện nháp | P2 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-014](#CATALOG-014) | Sửa sự kiện nháp | P2 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-015](#CATALOG-015) | Gửi duyệt và tự động publish | P0 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-016](#CATALOG-016) | Hủy sự kiện | P2 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-017](#CATALOG-017) | Duyệt hoặc từ chối event thủ công | P0 | CHƯA TRIỂN KHAI |
-| [CATALOG-018](#CATALOG-018) | Tự cập nhật trạng thái suất diễn | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-019](#CATALOG-019) | Đóng/mở bán hạng vé theo thời gian | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [CATALOG-020](#CATALOG-020) | Hoàn tất event khi mọi show kết thúc | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| [CATALOG-001](#CATALOG-001) | Tạo địa điểm | P2 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-002](#CATALOG-002) | Sửa địa điểm | P0 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-003](#CATALOG-003) | Xem địa điểm | P2 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-004](#CATALOG-004) | Tạo hạng vé | P0 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-005](#CATALOG-005) | Liên kết hạng vé với khu vực và sửa capacity | P1 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-006](#CATALOG-006) | Đóng bán hạng vé | P2 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-007](#CATALOG-007) | Tạo suất diễn | P2 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-008](#CATALOG-008) | Hủy suất diễn | P2 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-009](#CATALOG-009) | Liệt kê sự kiện công khai | P0 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-010](#CATALOG-010) | Xem sự kiện công khai | P0 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-011](#CATALOG-011) | Liệt kê sự kiện của organizer | P2 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-012](#CATALOG-012) | Xem bản nháp của organizer | P2 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-013](#CATALOG-013) | Tạo sự kiện nháp | P2 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-014](#CATALOG-014) | Sửa sự kiện nháp | P2 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-015](#CATALOG-015) | Gửi duyệt và tự động publish | P0 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-016](#CATALOG-016) | Hủy sự kiện | P2 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-017](#CATALOG-017) | Duyệt hoặc từ chối event thủ công | P0 | ĐÃ TRIỂN KHAI — runtime smoke |
+| [CATALOG-018](#CATALOG-018) | Tự cập nhật trạng thái suất diễn | P1 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-019](#CATALOG-019) | Đóng/mở bán hạng vé theo thời gian | P1 | ĐÃ TRIỂN KHAI — acceptance |
+| [CATALOG-020](#CATALOG-020) | Hoàn tất event khi mọi show kết thúc | P1 | ĐÃ TRIỂN KHAI — acceptance |
 
 <a id="CATALOG-001"></a>
 ## CATALOG-001 — Tạo địa điểm
