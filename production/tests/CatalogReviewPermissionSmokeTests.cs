@@ -68,6 +68,32 @@ public sealed class CatalogReviewPermissionSmokeTests : IClassFixture<WebApplica
     }
 
     [Fact]
+    public async Task ReviewEndpoint_WithGlobalPermissionButWithoutMfa_Returns403()
+    {
+        var factory = _factory.UseInMemoryIdentity();
+        await SeedPermissionAsync(factory, "catalog.events.approve.global");
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+        var secret = await TestSessionFactory.CreateSessionWithIdTokenAsync(factory, ActorId,
+            new Dictionary<string, object?>
+            {
+                ["sub"] = ActorId.ToString(),
+                ["preferred_username"] = "joe",
+                ["roles"] = new[] { "admin" }
+            });
+        var csrfResponse = await client.GetAsync("/api/v1/session");
+        var cookie = csrfResponse.Headers.GetValues("Set-Cookie")
+            .Select(value => value.Split(';')[0])
+            .First(value => value.StartsWith("XSRF-TOKEN=", StringComparison.OrdinalIgnoreCase));
+        var csrf = Uri.UnescapeDataString(cookie["XSRF-TOKEN=".Length..]);
+        client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}; XSRF-TOKEN={csrf}");
+        client.DefaultRequestHeaders.Add("X-XSRF-TOKEN", csrf);
+
+        var response = await client.PostAsJsonAsync($"/api/catalog/events/{Guid.NewGuid()}/review", new { approve = true });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
     public async Task ReviewEndpoint_RejectRequiresReason_AndReturnsDraft()
     {
         var factory = _factory.UseInMemoryIdentity();

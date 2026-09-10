@@ -73,6 +73,8 @@ public static class IdentityModuleExtensions
                     .SetRevocationEndpointUris("/connect/revocation")
                     // OpenIddict 6.0: "logout" endpoint đổi tên thành end-session
                     .SetEndSessionEndpointUris("/connect/logout")
+                    .SetAccessTokenLifetime(TimeSpan.FromMinutes(10))
+                    .SetRefreshTokenLifetime(TimeSpan.FromDays(14))
                     .AllowAuthorizationCodeFlow()
                     .AllowRefreshTokenFlow()
                     .AllowClientCredentialsFlow()

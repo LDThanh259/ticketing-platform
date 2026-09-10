@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Notification.Api.Hubs;
 using Ticketing.Notification.Api.Services;
+using Ticketing.Infrastructure.Outbox;
+using Ticketing.Notification.Application;
 using Ticketing.Notification.Application.Interfaces;
 using Ticketing.Notification.Application.Services;
 using Ticketing.Notification.Infrastructure.Email;
@@ -63,6 +65,8 @@ public static class NotificationModuleExtensions
         services.AddScoped<IUserPreferenceService, UserPreferenceService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<NotificationDataSeeder>();
+        services.AddScoped<IOutboxMessageConsumer, IdentityAccountEmailConsumer>();
+        services.AddScoped<IOutboxMessageConsumer, IdentityPasswordResetEmailConsumer>();
 
         // Background services
         services.AddHostedService<NotificationInitializer>();
