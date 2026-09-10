@@ -41,6 +41,14 @@ Regressions local hiện tại: API suite 272/272; staging canary/protocol E2E c
 - 015 không thể DONE tới khi chạy trên staging thật với checklist §12 điền đủ + evidence §11; phần còn thiếu không phải lỗi code đã biết mà là environment/dependency email.
 - 016 (production cutover + decommission) phụ thuộc 015 pass + grace window — CHƯA sẵn sàng, chỉ được kết luận bởi task 016 theo 05 §6.
 
+## PostgreSQL verification — 2026-09-10
+
+- Container `docker-postgres-1` đang chạy và healthcheck báo `healthy`; kết nối TCP `localhost:5432` có phản hồi.
+- EF idempotent SQL generation: PASS cho `IdentityDbContext`, `MapDefinitionDbContext` và `CatalogDbContext`.
+- Migration apply: BLOCKED. Với credential runtime của container (`ticketing/ticketing`, database `ticketing`), PostgreSQL trả `42501: could not open file ... Read-only file system` ngay khi đọc migration history; không migration nào được đánh dấu đã apply.
+- Không reset volume, không đổi password và không tạo dữ liệu mới. Cần xử lý read-only volume/daemon rồi chạy lại forward migration và schema query.
+- Email sandbox chưa có: chưa thực hiện forced-reset/confirmation delivery smoke; gate email vẫn OPEN.
+
 ## Rollback
 
 - Phần repo-managed hiện chỉ là docs — revert nếu cần, không ảnh hưởng runtime.
