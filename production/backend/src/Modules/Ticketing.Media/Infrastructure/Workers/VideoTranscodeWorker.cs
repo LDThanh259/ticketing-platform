@@ -48,11 +48,28 @@ public sealed class VideoTranscodeWorker : BackgroundService
         var channel = await connection.CreateChannelAsync(cancellationToken: stoppingToken);
 
         await channel.QueueDeclareAsync(
+            queue: MediaQueues.VideoTranscodeRetry,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            arguments: new Dictionary<string, object?>
+            {
+                ["x-message-ttl"] = 60_000,
+                ["x-dead-letter-exchange"] = "",
+                ["x-dead-letter-routing-key"] = MediaQueues.VideoTranscode
+            },
+            cancellationToken: stoppingToken);
+
+        await channel.QueueDeclareAsync(
             queue: MediaQueues.VideoTranscode,
             durable: true,
             exclusive: false,
             autoDelete: false,
-            arguments: null,
+            arguments: new Dictionary<string, object?>
+            {
+                ["x-dead-letter-exchange"] = "",
+                ["x-dead-letter-routing-key"] = MediaQueues.VideoTranscodeRetry
+            },
             cancellationToken: stoppingToken);
 
         var consumer = new AsyncEventingBasicConsumer(channel);
@@ -104,7 +121,7 @@ public sealed class VideoTranscodeWorker : BackgroundService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to transcode video; nacking without requeue.");
+            _logger.LogError(ex, "Failed to transcode video; dead-lettering to retry queue.");
             await channel.BasicNackAsync(ea.DeliveryTag, false, requeue: false, cancellationToken);
         }
     }

@@ -1,4 +1,5 @@
 using Ticketing.Media.Domain.Entities;
+using Npgsql;
 
 namespace Ticketing.Media.Application.Abstractions;
 
@@ -11,6 +12,7 @@ public interface IMediaRepository
     Task<MediaAsset?> GetByIdAsync(Guid id, CancellationToken ct = default);
     Task<MediaAsset?> GetByStorageKeyAsync(string key, CancellationToken ct = default);
     Task UpdateAsync(MediaAsset asset, CancellationToken ct = default);
+    Task CommitWithOutboxAsync(Func<NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox, CancellationToken ct = default);
     Task<PagedResult<MediaAsset>> GetAllAsync(int page, int pageSize, string? module, string? status, CancellationToken ct = default);
 }
 

@@ -4,6 +4,8 @@ using Ticketing.Media.Application.Dtos;
 using Ticketing.Media.Application.Services;
 using Ticketing.Media.Domain.Entities;
 using Ticketing.Media.Domain.Enums;
+using Ticketing.Media.Infrastructure.RabbitMq.Messages;
+using Ticketing.Media.Infrastructure.Workers;
 using Ticketing.Media.Options;
 using Ticketing.Media.Tests.Fakes;
 using Xunit;
@@ -188,6 +190,8 @@ public class MediaServiceTests
 
         Assert.Equal(MediaStatus.Deleted, asset.Status);
         Assert.NotNull(asset.DeletedAt);
+        Assert.Equal(0, _mediaRepo.UpdateCount);
+        Assert.Equal(1, _mediaRepo.CommitWithOutboxCount);
         var evt = Assert.Single(_outbox.Written);
         Assert.Equal("media.deleted", evt.EventType);
         Assert.Equal(asset.Id.ToString(), evt.AggregateId);
@@ -304,5 +308,27 @@ public class MediaServiceTests
         var result = await svc.GetPartUploadUrlAsync(session.Id, 1);
 
         Assert.Equal($"/api/media/large-upload/{session.Id}/parts/1", result.UploadUrl);
+    }
+
+    [Fact]
+    public async Task TranscodeAsync_WhenFfmpegUnavailable_DoesNotMarkReady()
+    {
+        _options.Transcode.FfmpegPath = "ffmpeg-not-installed-for-test";
+        var asset = MediaAsset.New("Catalog", null, "movie.mp4", "video/mp4", 10, MediaKind.Video, "Local", "cat/movie.mp4", _currentUser.UserId);
+        asset.MarkUploaded(null);
+        _mediaRepo.Assets[asset.Id] = asset;
+        _storage.Objects[asset.StorageKey] = [0, 1, 2];
+        var service = new MediaTranscodeService(
+            _storage,
+            _mediaRepo,
+            _outbox,
+            Microsoft.Extensions.Options.Options.Create(_options),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<MediaTranscodeService>.Instance);
+
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            service.TranscodeAsync(new VideoTranscodeRequest(asset.Id, asset.StorageKey, asset.ContentType, asset.SizeBytes)));
+
+        Assert.Equal(MediaStatus.Processing, asset.Status);
+        Assert.Empty(_outbox.Written);
     }
 }

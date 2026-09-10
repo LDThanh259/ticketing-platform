@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 using Ticketing.Core.Models.Paging;
 using Ticketing.Media.Application.Abstractions;
 using Ticketing.Media.Domain.Entities;
@@ -32,6 +34,31 @@ public sealed class MediaRepository : IMediaRepository, IUploadSessionRepository
     {
         _db.MediaAssets.Update(asset);
         await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task CommitWithOutboxAsync(Func<NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox, CancellationToken ct = default)
+    {
+        if (!_db.Database.IsRelational())
+        {
+            await _db.SaveChangesAsync(ct);
+            await writeOutbox(null, null);
+            return;
+        }
+
+        await _db.Database.OpenConnectionAsync(ct);
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+            var connection = (NpgsqlConnection)_db.Database.GetDbConnection();
+            await writeOutbox(connection, (NpgsqlTransaction)transaction.GetDbTransaction());
+            await transaction.CommitAsync(ct);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(ct);
+            throw;
+        }
     }
 
     public Task<MediaAsset?> GetByStorageKeyAsync(string key, CancellationToken ct = default)

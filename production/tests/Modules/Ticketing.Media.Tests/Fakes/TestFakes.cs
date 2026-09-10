@@ -76,6 +76,8 @@ public sealed class FakeRabbitMqPublisher : IRabbitMqMessagePublisher
 public sealed class FakeMediaRepository : IMediaRepository
 {
     public Dictionary<Guid, MediaAsset> Assets { get; } = new();
+    public int UpdateCount { get; private set; }
+    public int CommitWithOutboxCount { get; private set; }
 
     public Task AddAsync(MediaAsset asset, CancellationToken ct = default)
     {
@@ -91,8 +93,15 @@ public sealed class FakeMediaRepository : IMediaRepository
 
     public Task UpdateAsync(MediaAsset asset, CancellationToken ct = default)
     {
+        UpdateCount++;
         Assets[asset.Id] = asset;
         return Task.CompletedTask;
+    }
+
+    public async Task CommitWithOutboxAsync(Func<NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox, CancellationToken ct = default)
+    {
+        CommitWithOutboxCount++;
+        await writeOutbox(null, null);
     }
 
     public Task<PagedResult<MediaAsset>> GetAllAsync(int page, int pageSize, string? module, string? status, CancellationToken ct = default)
