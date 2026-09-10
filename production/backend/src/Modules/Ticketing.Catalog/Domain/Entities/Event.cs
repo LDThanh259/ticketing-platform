@@ -258,6 +258,8 @@ public class Event
             throw new InvalidOperationException("Every ticket type must declare capacity greater than zero before review.");
         }
 
+        EnsureVenueMapVersions();
+
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
         Status = EventStatus.PendingReview;
         UpdatedAt = utcNow;
@@ -277,6 +279,8 @@ public class Event
         {
             throw new InvalidOperationException($"Cannot approve event in status {Status}.");
         }
+
+        EnsureVenueMapVersions();
 
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
         Status = EventStatus.Published;
@@ -330,5 +334,11 @@ public class Event
         {
             throw new InvalidOperationException($"Event can only be modified in Draft, current status is {Status}.");
         }
+    }
+
+    private void EnsureVenueMapVersions()
+    {
+        if (Mode == EventMode.Offline && _shows.Any(show => show.MapVersionId is null))
+            throw new InvalidOperationException("Every offline show requires a map version before publish.");
     }
 }

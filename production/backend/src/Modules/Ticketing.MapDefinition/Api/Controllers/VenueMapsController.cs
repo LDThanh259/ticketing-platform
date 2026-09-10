@@ -108,7 +108,7 @@ public class VenueMapsController : ControllerBase
         if (userId is null) return Unauthorized();
         try
         {
-            var version = await service.CreateMapVersionAsync(venueId, userId.Value, ct);
+            var version = await service.CreateMapVersionAsync(venueId, userId.Value, request.ResourceId, ct);
             return StatusCode(StatusCodes.Status201Created, ApiResponse<MapVersionView>.Ok(version));
         }
         catch (NotFoundException ex) { return NotFound(ApiResponse<MapVersionView>.Fail(ex.ErrorCode, ex.Message)); }

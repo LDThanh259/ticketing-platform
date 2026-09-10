@@ -497,7 +497,7 @@ public sealed class VenueMapServiceTests : IDisposable
         var venueId = Guid.NewGuid();
         await _service.SaveVenueMapAsync(venueId, SampleRequest());
 
-        var version = await _service.CreateMapVersionAsync(venueId, Guid.NewGuid());
+        var version = await _service.CreateMapVersionAsync(venueId, Guid.NewGuid(), Guid.NewGuid());
 
         Assert.Equal(venueId, version.VenueId);
         Assert.Equal(1, version.VersionNumber);

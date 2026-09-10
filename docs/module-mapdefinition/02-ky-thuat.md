@@ -315,7 +315,7 @@ Response thành công minh họa:
 
 ### Request
 
-venueId UUID; expectedVersion string concurrency token; actor server.
+venueId UUID; `resourceId` UUID bắt buộc làm idempotency key; actor lấy từ server session.
 
 ### Response
 
