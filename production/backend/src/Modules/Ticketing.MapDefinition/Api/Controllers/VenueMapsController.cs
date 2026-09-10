@@ -96,4 +96,23 @@ public class VenueMapsController : ControllerBase
             return Conflict(ApiResponse<SaveVenueMapResult>.Fail(ex.ErrorCode, ex.Message));
         }
     }
+
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.update")]
+    [HttpPost("venues/{venueId:guid}/versions")]
+    public async Task<ActionResult<ApiResponse<MapVersionView>>> CreateVersion(
+        Guid venueId, [FromBody] CreateMapVersionRequest request,
+        [FromServices] VenueMapService service, CancellationToken ct)
+    {
+        var userId = _currentUser.UserId;
+        if (userId is null) return Unauthorized();
+        try
+        {
+            var version = await service.CreateMapVersionAsync(venueId, userId.Value, ct);
+            return StatusCode(StatusCodes.Status201Created, ApiResponse<MapVersionView>.Ok(version));
+        }
+        catch (NotFoundException ex) { return NotFound(ApiResponse<MapVersionView>.Fail(ex.ErrorCode, ex.Message)); }
+        catch (ForbiddenException ex) { return StatusCode(403, ApiResponse<MapVersionView>.Fail(ex.ErrorCode, ex.Message)); }
+        catch (ConflictException ex) { return Conflict(ApiResponse<MapVersionView>.Fail(ex.ErrorCode, ex.Message)); }
+    }
 }

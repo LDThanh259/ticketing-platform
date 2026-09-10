@@ -69,8 +69,10 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.EventId).IsRequired();
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.MapVersionId);
             e.HasIndex(x => x.EventId);
             e.HasIndex(x => new { x.EventId, x.StartAt });
+            e.HasIndex(x => x.MapVersionId);
 
             e.HasOne<Event>()
                 .WithMany(ev => ev.Shows)

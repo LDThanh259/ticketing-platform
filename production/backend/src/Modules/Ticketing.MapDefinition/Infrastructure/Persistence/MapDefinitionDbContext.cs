@@ -11,6 +11,7 @@ public sealed class MapDefinitionDbContext : DbContext
     public DbSet<Row> Rows => Set<Row>();
     public DbSet<SeatDefinition> SeatDefinitions => Set<SeatDefinition>();
     public DbSet<VenueMapImage> VenueMapImages => Set<VenueMapImage>();
+    public DbSet<MapVersion> MapVersions => Set<MapVersion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -69,6 +70,19 @@ public sealed class MapDefinitionDbContext : DbContext
             e.Property(x => x.Rotation).IsRequired();
             e.Property(x => x.CreatedAt).IsRequired();
             e.HasIndex(x => x.CatalogVenueId);
+        });
+
+        modelBuilder.Entity<MapVersion>(e =>
+        {
+            e.ToTable("map_versions");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.CatalogVenueId).IsRequired();
+            e.Property(x => x.VersionNumber).IsRequired();
+            e.Property(x => x.SchemaVersion).IsRequired();
+            e.Property(x => x.SnapshotJson).IsRequired().HasColumnType("jsonb");
+            e.Property(x => x.CreatedAt).IsRequired();
+            e.HasIndex(x => new { x.CatalogVenueId, x.VersionNumber }).IsUnique();
         });
     }
 }

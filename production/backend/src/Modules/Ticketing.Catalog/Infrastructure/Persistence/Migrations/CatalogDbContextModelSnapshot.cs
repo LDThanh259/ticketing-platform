@@ -151,6 +151,9 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("EventId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("MapVersionId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("StartAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -165,6 +168,8 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("EventId");
+
+                    b.HasIndex("MapVersionId");
 
                     b.HasIndex("EventId", "StartAt");
 

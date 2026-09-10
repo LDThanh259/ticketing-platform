@@ -90,3 +90,5 @@ public sealed record MapSeatDto(
 public sealed record SaveVenueMapResult(
     [property: JsonPropertyName("venueId")] Guid VenueId,
     [property: JsonPropertyName("sections")] IReadOnlyList<MapSectionDto> Sections);
+
+public sealed record CreateMapVersionRequest([property: JsonPropertyName("resourceId")] Guid? ResourceId);

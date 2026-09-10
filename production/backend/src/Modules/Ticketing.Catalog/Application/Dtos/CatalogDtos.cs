@@ -33,6 +33,7 @@ public sealed record ShowDto
     public DateTime StartAt { get; init; }
     public DateTime EndAt { get; init; }
     public ShowStatus Status { get; init; }
+    public Guid? MapVersionId { get; init; }
     public DateTime CreatedAt { get; init; }
     public List<TicketTypeDto> TicketTypes { get; init; } = new();
 }

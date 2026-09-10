@@ -306,11 +306,11 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | CHƯA TRIỂN KHAI |
+| Trạng thái | ĐÃ TRIỂN KHAI CODE; CHỜ STAGING |
 | HTTP/event/job | POST /api/map/venues/{venueId}/versions |
 | Auth | Đề xuất: authenticated và owner/tenant scope trừ khi đặc tả nghiệp vụ nói public. |
-| Điểm vào | [MapDefinitionModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.MapDefinition/MapDefinitionModuleExtensions.cs:1) — `Task<MapVersionView> PublishMapVersionAsync(Guid venueId, Guid actorId, string expectedVersion, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất) |
-| Chữ ký | `Task<MapVersionView> PublishMapVersionAsync(Guid venueId, Guid actorId, string expectedVersion, CancellationToken ct)` — đề xuất |
+| Điểm vào | [VenueMapsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.MapDefinition/Api/Controllers/VenueMapsController.cs) — `POST /api/map/venues/{venueId:guid}/versions` |
+| Chữ ký | `Task<MapVersionView> CreateMapVersionAsync(Guid venueId, Guid actorId, CancellationToken ct)` |
 | Schema liên quan | Không có DTO C# nhận diện tự động; xem bảng input/output cụ thể. |
 
 ### Request
@@ -334,7 +334,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Lỗi và edge case
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- Chưa có MapVersion/Show.MapVersionId; policy hiện tại là immutable guard sau Published. Không có migration mới trong Phase này.
+- MapDefinition lưu snapshot immutable trong `map_versions`; Catalog lưu `shows.MapVersionId` và chỉ cho gắn version cùng venue khi event còn Draft/PendingReview. PUT current map vẫn bị khóa sau Published.
 
 ### Gọi chéo, transaction, hiệu năng
 

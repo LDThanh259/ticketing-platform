@@ -13,6 +13,7 @@ public class Show
     public DateTime StartAt { get; private set; }
     public DateTime EndAt { get; private set; }
     public ShowStatus Status { get; private set; }
+    public Guid? MapVersionId { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
 
@@ -91,6 +92,14 @@ public class Show
         _ticketTypes.Add(ticketType);
         UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
         return ticketType;
+    }
+
+    public void AssignMapVersion(Guid mapVersionId, DateTime? now = null)
+    {
+        if (Status is ShowStatus.Cancelled or ShowStatus.Completed)
+            throw new InvalidOperationException("Cannot assign a map version to a closed show.");
+        MapVersionId = mapVersionId;
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
     }
 
     /// <summary>
