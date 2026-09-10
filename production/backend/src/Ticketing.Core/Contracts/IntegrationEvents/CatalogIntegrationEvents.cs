@@ -17,6 +17,16 @@ public sealed record EventPublishedIntegrationEvent(
     DateTimeOffset OccurredAt);
 
 /// <summary>
+/// Integration event khi manual review reject Event.
+/// </summary>
+public sealed record EventRejectedIntegrationEvent(
+    Guid EventId,
+    Guid OrganizerId,
+    Guid ReviewerId,
+    string Reason,
+    DateTimeOffset OccurredAt);
+
+/// <summary>
 /// Integration event khi Event bị cancel — Booking/Inventory/Notification phản ứng.
 /// </summary>
 public sealed record EventCancelledIntegrationEvent(

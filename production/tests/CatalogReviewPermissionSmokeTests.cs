@@ -67,6 +67,29 @@ public sealed class CatalogReviewPermissionSmokeTests : IClassFixture<WebApplica
         Assert.Equal((int)EventStatus.Published, data.GetProperty("status").GetInt32());
     }
 
+    [Fact]
+    public async Task ReviewEndpoint_RejectRequiresReason_AndReturnsDraft()
+    {
+        var factory = _factory.UseInMemoryIdentity();
+        await SeedPermissionAsync(factory, "catalog.events.approve.global");
+        var eventId = await SeedPendingEventAsync(factory);
+        var client = await CreateSessionClientAsync(factory);
+
+        var missingReason = await client.PostAsJsonAsync($"/api/catalog/events/{eventId}/review", new { approve = false, reason = "" });
+        Assert.Equal(HttpStatusCode.BadRequest, missingReason.StatusCode);
+
+        var rejected = await client.PostAsJsonAsync(
+            $"/api/catalog/events/{eventId}/review",
+            new { approve = false, reason = "Missing tax document" });
+
+        Assert.Equal(HttpStatusCode.OK, rejected.StatusCode);
+        using var document = JsonDocument.Parse(await rejected.Content.ReadAsStringAsync());
+        var data = document.RootElement.TryGetProperty("data", out var lower)
+            ? lower
+            : document.RootElement.GetProperty("Data");
+        Assert.Equal((int)EventStatus.Draft, data.GetProperty("status").GetInt32());
+    }
+
     private static async Task<Guid> SeedPendingEventAsync(WebApplicationFactory<Program> factory)
     {
         using var scope = factory.Services.CreateScope();

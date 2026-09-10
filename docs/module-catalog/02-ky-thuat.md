@@ -1,6 +1,6 @@
 # Catalog — kỹ thuật
 
-> Đây là đặc tả kỹ thuật và kết quả acceptance cho mã nguồn `production/`. Các bảng trạng thái hiện tại và [report Phase 4](../reports/2026-09-10-CATALOG-001-020.md) là nguồn sự thật; các câu “đề xuất” hoặc mô tả audit tĩnh còn sót trong từng mục chỉ là lịch sử truy vết.
+> Đây là đặc tả kỹ thuật và kết quả acceptance cho mã nguồn `production/`. Các bảng trạng thái hiện tại và [report Phase 4](../reports/2026-09-10-CATALOG-001-020.md) là nguồn sự thật; các ghi chú cũ còn cần giữ đã được viết lại thành traceability.
 
 ## Kiến trúc module
 
@@ -1742,7 +1742,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Lỗi và edge case
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- AutoApproveEvents=false đưa PendingReview nhưng không có endpoint approve/reject.
+- AutoApproveEvents=false đưa PendingReview; endpoint review xử lý approve/reject với permission `catalog.events.approve.global`.
 
 ### Gọi chéo, transaction, hiệu năng
 
@@ -1854,7 +1854,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Lỗi và edge case
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- Worker poll60giây và dùng app time, không đủ để khóa sale window chính xác; handler hold chưa so SalesStartAt/SalesEndAt.
+- Worker phục vụ chuyển trạng thái hiển thị; Booking/Hold chặn trực tiếp `SalesStartAt`/`SalesEndAt` khi tạo hold, nên không phụ thuộc tick worker.
 
 ### Gọi chéo, transaction, hiệu năng
 
@@ -1865,7 +1865,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 
 ### Việc cần làm cụ thể
 
-Giữ worker phục vụ hiển thị; validate sale window theo DBtime trong hold/order; test khoảng đúng saleEnd không được giữ mới và tick bị trì hoãn.
+Giữ worker phục vụ hiển thị; Booking/Hold validate sale window khi tạo hold. Nếu cần go-live tuyệt đối theo DB clock, bổ sung acceptance riêng cho clock-skew ở Booking.
 
 <a id="CATALOG-020"></a>
 ## CATALOG-020 — Hoàn tất event khi mọi show kết thúc
@@ -1910,7 +1910,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Lỗi và edge case
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- SaveChangesAsync chỉ chạy nếu toOngoing/toCompleted/toOnSale/toClosed có phần tử; event chỉ MarkCompleted trong tick riêng có thể không được lưu.
+- `ShowStatusWorker` lưu khi có transition hoặc `ChangeTracker.HasChanges()`, nên event completed ở tick riêng vẫn được persist.
 
 ### Gọi chéo, transaction, hiệu năng
 

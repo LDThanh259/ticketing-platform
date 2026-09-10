@@ -179,7 +179,10 @@ public class EventsController : ControllerBase
         [FromServices] ReviewEventCommandHandler handler,
         CancellationToken ct)
     {
-        var eventAggregate = await handler.HandleAsync(new ReviewEventCommand(id, request.Approve, request.Reason, request.ExpectedUpdatedAt), ct);
+        var userId = _currentUser.UserId;
+        if (userId is null) return Unauthorized();
+
+        var eventAggregate = await handler.HandleAsync(new ReviewEventCommand(id, request.Approve, request.Reason, request.ExpectedUpdatedAt, userId.Value), ct);
         return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), request.Approve ? "Event approved." : "Event rejected."));
     }
 

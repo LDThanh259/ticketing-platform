@@ -1,6 +1,7 @@
 using Npgsql;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Options;
+using Ticketing.Identity.Infrastructure;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.MapDefinition.Application.Abstractions;
 using Ticketing.Media.Application.Abstractions;
@@ -98,6 +99,7 @@ public sealed class CatalogTestHarness
     public StubMediaReader Media { get; } = new();
     public StubSeatMapReader SeatMap { get; } = new();
     public FakeOutboxRepository Outbox { get; } = new();
+    public InMemoryAuditLogService Audit { get; } = new();
     public CatalogOptions Options { get; set; } = new();
 
     public CatalogTestHarness(ICatalogRepository repository) => Repository = repository;
