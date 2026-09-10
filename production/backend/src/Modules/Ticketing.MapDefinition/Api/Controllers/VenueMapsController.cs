@@ -111,6 +111,11 @@ public class VenueMapsController : ControllerBase
             var version = await service.CreateMapVersionAsync(venueId, userId.Value, request.ResourceId, ct);
             return StatusCode(StatusCodes.Status201Created, ApiResponse<MapVersionView>.Ok(version));
         }
+        catch (VenueMapValidationException ex)
+        {
+            return UnprocessableEntity(ApiResponse<MapVersionView>.Fail(
+                BusinessErrorCodes.ValidationError, ex.Message));
+        }
         catch (NotFoundException ex) { return NotFound(ApiResponse<MapVersionView>.Fail(ex.ErrorCode, ex.Message)); }
         catch (ForbiddenException ex) { return StatusCode(403, ApiResponse<MapVersionView>.Fail(ex.ErrorCode, ex.Message)); }
         catch (ConflictException ex) { return Conflict(ApiResponse<MapVersionView>.Fail(ex.ErrorCode, ex.Message)); }
