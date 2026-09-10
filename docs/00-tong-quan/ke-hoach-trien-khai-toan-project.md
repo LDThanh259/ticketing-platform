@@ -36,10 +36,10 @@ MEDIA-007/008 là mốc kiểm chứng hiện tại. Các phase sau được s�
 | Thứ tự | Luồng/nhóm | Task chính | Phụ thuộc | Cổng hoàn thành |
 |---:|---|---|---|---|
 | 0 | Cổng Media hiện tại | MEDIA-007, MEDIA-008 | `production/` Media và tài liệu module | Security + integration Local/MinIO pass |
-| 1 | Nền tảng giao dịch | NEN_TANG-001..010, VAN_HANH-002 | Không | Transaction, outbox, error, CSRF/session và boot DB pass |
-| 2 | Danh tính và quyền | IDENTITY-001..042; [WP-IDENTITY-MIG](goi-viec.md#wp-identity-mig) chỉ chạy khi ADR migration được duyệt | Phase 1 | Cross-tenant, privileged MFA, 401/403, session tests và các gate `IDENTITY-MIG-001..016` pass |
+| 1 | ✅ Nền tảng giao dịch | NEN_TANG-001..010, VAN_HANH-002 | Không | Đã xong: transaction, outbox, error, CSRF/session và boot DB pass |
+| 2 | ✅ Danh tính và quyền | IDENTITY-001..042; [WP-IDENTITY-MIG](goi-viec.md#wp-identity-mig) chỉ chạy khi ADR migration được duyệt | Phase 1 | Đã xong: cross-tenant, privileged MFA, 401/403, session tests và các gate `IDENTITY-MIG-001..016` pass |
 | 3 | Nội dung Media bổ trợ | MEDIA-001..006, MEDIA-009..014, MEDIA-016 | Phase 0–2 | Ownership, upload lifecycle, chunk resume, cleanup và admin policy pass |
-| 4 | Catalog và publish | CATALOG-001..020, ưu tiên CATALOG-002, 004, 009, 010, 015, 017 | Phase 1–3 | Venue/event scope, public DTO, draft/review, publish/outbox atomic pass |
+| 4 | ✅ Catalog và publish | CATALOG-001..020 | Phase 1–3 | Đã hoàn tất implementation và acceptance local: venue/event scope, public DTO, draft/review, publish/outbox atomic, worker lifecycle; staging smoke/rollback drill còn thuộc cổng go-live |
 | 5 | Cấu hình sơ đồ chỗ | MAPDEFINITION-001..004 | Phase 2 + Catalog | Map read/write scope; published map immutable; migration/rollback pass |
 | 6 | Tồn kho và provisioning | INVENTORY-001..012 | Phase 1, 4, 5 | Seat/GA provisioning, mark sold, retry/quarantine và concurrency pass |
 | 7 | Giữ chỗ và đơn hàng | BOOKING-001..008 | Phase 6 | Hold, idempotency, expiry, public API, order/checkout và pricing snapshot pass |
