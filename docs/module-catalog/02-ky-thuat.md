@@ -1,6 +1,6 @@
 # Catalog — kỹ thuật
 
-> Đây là đặc tả kỹ thuật và kết quả audit tĩnh cho mã nguồn `production/`. Chữ ký có nhãn “đề xuất” chưa tồn tại. Các ví dụ là contract mục tiêu, không phải log runtime đã thu thập.
+> Đây là đặc tả kỹ thuật và kết quả acceptance cho mã nguồn `production/`. Các bảng trạng thái hiện tại và [report Phase 4](../reports/2026-09-10-CATALOG-001-020.md) là nguồn sự thật; các câu “đề xuất” hoặc mô tả audit tĩnh còn sót trong từng mục chỉ là lịch sử truy vết.
 
 ## Kiến trúc module
 
@@ -25,7 +25,7 @@ flowchart LR
 | [SubmitEventCommandHandler.cs](../../production/backend/src/Modules/Ticketing.Catalog/Application/Commands/SubmitEventCommandHandler.cs) | Điểm vào hoặc thành phần chính của các feature được mô tả bên dưới. |
 | [ShowStatusWorker.cs](../../production/backend/src/Modules/Ticketing.Catalog/Infrastructure/Workers/ShowStatusWorker.cs) | Điểm vào hoặc thành phần chính của các feature được mô tả bên dưới. |
 
-Luồng chuẩn đi từ actor/caller qua endpoint, component hoặc worker; application/service áp quy tắc và scope; persistence/external adapter thực hiện tác dụng phụ; response hoặc event được trả/phát sau ranh giới transaction. Những feature “chưa triển khai” chỉ sử dụng sơ đồ này làm pattern đích.
+Luồng chuẩn đi từ actor/caller qua endpoint, component hoặc worker; application/service áp quy tắc và scope; persistence/external adapter thực hiện tác dụng phụ; response hoặc event được trả/phát sau ranh giới transaction. Toàn bộ `CATALOG-001..020` đã được triển khai theo sơ đồ này.
 
 ### Schema dữ liệu dùng chung
 
@@ -34,7 +34,7 @@ Luồng chuẩn đi từ actor/caller qua endpoint, component hoặc worker; app
 | [events](../00-tong-quan/schema-du-lieu-production.md#table-events) | Event | Id | OrganizerId; Status, StartAt |
 | [shows](../00-tong-quan/schema-du-lieu-production.md#table-shows) | Show | Id | EventId; EventId, StartAt; EventId → Event ON DELETE CASCADE |
 | [ticket_types](../00-tong-quan/schema-du-lieu-production.md#table-ticket_types) | TicketType | Id | SeatMapSectionId; ShowId; ShowId → Show ON DELETE CASCADE |
-| [venues](../00-tong-quan/schema-du-lieu-production.md#table-venues) | Venue | Id | không khai báo thêm/quan hệ ID mềm |
+| [venues](../00-tong-quan/schema-du-lieu-production.md#table-venues) | Venue | Id | `OrganizerId` nullable; owner scope; liên kết event bằng ID mềm |
 
 Chi tiết từng cột, kiểu, bắt buộc/default và nguồn snapshot nằm tại [schema dữ liệu production](../00-tong-quan/schema-du-lieu-production.md). Quan hệ sang module khác thường là UUID mềm và phải được kiểm tra ở application layer.
 
@@ -96,7 +96,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | POST /api/catalog/venues |
 | Auth | Authenticated; permission `catalog.events.create` |
 | Điểm vào | [VenuesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/VenuesController.cs:37) — `public async Task<ActionResult<ApiResponse<VenueDto>>> CreateVenue( [FromBody] CreateVenueRequest request, [FromServices] CreateVenueCommandHandler handler, CancellationToken ct)` |
@@ -125,7 +125,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 
 - 401 khi chưa có phiên hợp lệ; 403 khi thiếu quyền hoặc scope.
 - 400/422 cho payload không hợp lệ theo contract.
-- Name không rỗng theo nghiệp vụ; province/district/ward/addressDetail tùy chọn; venue chưa có owner model hoàn chỉnh.
+- Name không rỗng theo nghiệp vụ; province/district/ward/addressDetail tùy chọn; `OrganizerId` nullable được dùng cho owner scope và được backfill qua migration `20260910090000_AddVenueOrganizerScope` khi có event ownership.
 - Có đường xử lý trong mã nguồn; chưa có kết quả thực thi lại tại snapshot audit để xác nhận đủ happy path, lỗi và edge case.
 
 ### Gọi chéo, transaction, hiệu năng
@@ -186,7 +186,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | PUT /api/catalog/venues/{id:guid} |
 | Auth | Authenticated; permission `catalog.events.update` |
 | Điểm vào | [VenuesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/VenuesController.cs:57) — `public async Task<ActionResult<ApiResponse<VenueDto>>> UpdateVenue( Guid id, [FromBody] UpdateVenueRequest request, [FromServices] UpdateVenueCommandHandler handler, CancellationToken ct)` |
@@ -264,7 +264,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | GET /api/catalog/venues/{id:guid} |
 | Auth | Anonymous theo attribute hiện tại |
 | Điểm vào | [VenuesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/VenuesController.cs:78) — `public async Task<ActionResult<ApiResponse<VenueDto>>> GetVenue( Guid id, [FromServices] VenueQueries queries, CancellationToken ct)` |
@@ -364,7 +364,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | POST /api/catalog/shows/{showId:guid}/ticket-types |
 | Auth | Authenticated; permission `catalog.tickettypes.manage` |
 | Điểm vào | [TicketTypesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/TicketTypesController.cs:37) — `public async Task<ActionResult<ApiResponse<TicketTypeDto>>> CreateTicketType( Guid showId, [FromBody] CreateTicketTypeRequest request, [FromServices] CreateTicketTypeCommandHandler handler, CancellationToken ct)` |
@@ -461,7 +461,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | PUT /api/catalog/ticket-types/{id:guid} |
 | Auth | Authenticated; permission `catalog.tickettypes.manage` |
 | Điểm vào | [TicketTypesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/TicketTypesController.cs:63) — `public async Task<ActionResult<ApiResponse<TicketTypeDto>>> UpdateTicketType( Guid id, [FromBody] UpdateTicketTypeRequest request, [FromServices] UpdateTicketTypeCommandHandler handler, CancellationToken ct)` |
@@ -556,7 +556,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | POST /api/catalog/ticket-types/{id:guid}/close |
 | Auth | Authenticated; permission `catalog.tickettypes.manage` |
 | Điểm vào | [TicketTypesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/TicketTypesController.cs:84) — `public async Task<ActionResult<ApiResponse<TicketTypeDto>>> CloseTicketType( Guid id, [FromServices] CloseTicketTypeCommandHandler handler, CancellationToken ct)` |
@@ -643,7 +643,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | POST /api/catalog/events/{eventId:guid}/shows |
 | Auth | Authenticated; permission `catalog.shows.manage` |
 | Điểm vào | [ShowsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/ShowsController.cs:36) — `public async Task<ActionResult<ApiResponse<ShowDto>>> CreateShow( Guid eventId, [FromBody] CreateShowRequest request, [FromServices] CreateShowCommandHandler handler, CancellationToken ct)` |
@@ -730,7 +730,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | POST /api/catalog/shows/{showId:guid}/cancel |
 | Auth | Authenticated; permission `catalog.shows.manage` |
 | Điểm vào | [ShowsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/ShowsController.cs:55) — `public async Task<ActionResult<ApiResponse<ShowDto>>> CancelShow( Guid showId, [FromBody] CancelShowRequest request, [FromServices] CancelShowCommandHandler handler, CancellationToken ct)` |
@@ -831,7 +831,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | GET /api/catalog/events |
 | Auth | Anonymous theo attribute hiện tại |
 | Điểm vào | [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:41) — `public async Task<ActionResult<ApiResponse<List<EventDto>>>> GetPublicEvents( [FromServices] PublicEventQueries queries, CancellationToken ct)` |
@@ -928,7 +928,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | GET /api/catalog/events/{id:guid} |
 | Auth | Anonymous theo attribute hiện tại |
 | Điểm vào | [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:54) — `public async Task<ActionResult<ApiResponse<EventDto>>> GetPublicEvent( Guid id, [FromServices] PublicEventQueries queries, CancellationToken ct)` |
@@ -1026,7 +1026,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | GET /api/catalog/events/mine |
 | Auth | Authenticated; permission `catalog.events.read.own` |
 | Điểm vào | [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:73) — `public async Task<ActionResult<ApiResponse<List<EventDto>>>> GetMyEvents( [FromServices] OrganizerEventQueries queries, CancellationToken ct)` |
@@ -1125,7 +1125,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | GET /api/catalog/events/mine/{id:guid} |
 | Auth | Authenticated; permission `catalog.events.read.own` |
 | Điểm vào | [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:89) — `public async Task<ActionResult<ApiResponse<EventDto>>> GetMyEvent( Guid id, [FromServices] OrganizerEventQueries queries, CancellationToken ct)` |
@@ -1251,7 +1251,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | POST /api/catalog/events |
 | Auth | Authenticated; permission `catalog.events.create` |
 | Điểm vào | [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:106) — `public async Task<ActionResult<ApiResponse<EventDto>>> CreateEvent( [FromBody] CreateEventRequest request, [FromServices] CreateEventCommandHandler handler, CancellationToken ct)` |
@@ -1381,7 +1381,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | PUT /api/catalog/events/{id:guid} |
 | Auth | Authenticated; permission `catalog.events.update` |
 | Điểm vào | [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:133) — `public async Task<ActionResult<ApiResponse<EventDto>>> UpdateEvent( Guid id, [FromBody] UpdateEventRequest request, [FromServices] UpdateEventCommandHandler handler, CancellationToken ct)` |
@@ -1492,7 +1492,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | POST /api/catalog/events/{id:guid}/submit |
 | Auth | Authenticated; permission `catalog.events.publish` |
 | Điểm vào | [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:161) — `public async Task<ActionResult<ApiResponse<EventDto>>> SubmitEvent( Guid id, [FromServices] SubmitEventCommandHandler handler, CancellationToken ct)` |
@@ -1603,7 +1603,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | POST /api/catalog/events/{id:guid}/cancel |
 | Auth | Authenticated; permission `catalog.events.cancel` |
 | Điểm vào | [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:179) — `public async Task<ActionResult<ApiResponse<EventDto>>> CancelEvent( Guid id, [FromBody] CancelEventRequest request, [FromServices] CancelEventCommandHandler handler, CancellationToken ct)` |
@@ -1715,7 +1715,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | CHƯA TRIỂN KHAI |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — runtime smoke evidence |
 | HTTP/event/job | POST /api/catalog/events/{id}/review |
 | Auth | Đề xuất: authenticated và owner/tenant scope trừ khi đặc tả nghiệp vụ nói public. |
 | Điểm vào | [SubmitEventCommandHandler.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Application/Commands/SubmitEventCommandHandler.cs:1) — `Task<EventDto> ReviewEventAsync(Guid id, ReviewDecision decision, string reason, Guid actorId, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất) |
@@ -1771,7 +1771,7 @@ Không có HTTP contract trực tiếp; input/output được mô tả ở phầ
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | Không có endpoint hiện hữu; xem chữ ký/điểm tích hợp. |
 | Auth | Không phải HTTP trực tiếp; caller chịu trách nhiệm actor/permission. |
 | Điểm vào | [ShowStatusWorker.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Infrastructure/Workers/ShowStatusWorker.cs:37) — `protected override async Task ExecuteAsync(CancellationToken stoppingToken)` |
@@ -1828,7 +1828,7 @@ Không có HTTP contract trực tiếp; input/output được mô tả ở phầ
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | Không có endpoint hiện hữu; xem chữ ký/điểm tích hợp. |
 | Auth | Không phải HTTP trực tiếp; caller chịu trách nhiệm actor/permission. |
 | Điểm vào | [ShowStatusWorker.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Infrastructure/Workers/ShowStatusWorker.cs:55) — `private async Task ProcessAsync(CancellationToken ct)` |
@@ -1883,7 +1883,7 @@ Không có HTTP contract trực tiếp; input/output được mô tả ở phầ
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | Không có endpoint hiện hữu; xem chữ ký/điểm tích hợp. |
 | Auth | Không phải HTTP trực tiếp; caller chịu trách nhiệm actor/permission. |
 | Điểm vào | [ShowStatusWorker.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Infrastructure/Workers/ShowStatusWorker.cs:55) — `private async Task ProcessAsync(CancellationToken ct)` |
