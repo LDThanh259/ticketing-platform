@@ -8,6 +8,7 @@ namespace Ticketing.Core.Contracts.IntegrationEvents;
 public static class CatalogEventTypes
 {
     public const string EventPublished = "catalog.event.published";
+    public const string EventRejected = "catalog.event.rejected";
     public const string EventCancelled = "catalog.event.cancelled";
     public const string ShowCancelled = "catalog.show.cancelled";
     public const string TicketTypeClosed = "catalog.tickettype.closed";

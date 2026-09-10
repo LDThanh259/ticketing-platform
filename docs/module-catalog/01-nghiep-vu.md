@@ -1,6 +1,6 @@
 # Catalog — nghiệp vụ
 
-> Phạm vi: đối chiếu mã nguồn trong `production/` và acceptance evidence tại commit `02f8e40`. Tài liệu audit tĩnh trước đó được giữ lại để truy vết; trạng thái hiện tại nằm ở các dòng “Trạng thái hiện tại” và report Phase 4.
+> Phạm vi: đối chiếu mã nguồn trong `production/` và acceptance evidence Phase 4. Trạng thái hiện tại nằm ở các dòng “Trạng thái hiện tại” và report Phase 4.
 
 ## Mục tiêu và ranh giới
 
@@ -10,14 +10,12 @@
 
 **Phụ thuộc:** Identity, Media reader, MapDefinition reader, Core và Infrastructure; Inventory nhận catalog.event.published; frontend đọc Catalog.
 
-**Rủi ro đã xử lý:** Public DTO dùng whitelist; publish/outbox dùng transaction chung; manual review có approve/reject, optimistic guard và permission gate.
+**Rủi ro đã xử lý:** Public DTO dùng whitelist; publish/outbox dùng transaction chung; manual review có approve/reject, optimistic guard, permission gate, audit và outbox reject.
 
 **Kết luận production-ready:** Chức năng `CATALOG-001..020` đã có implementation và acceptance evidence trong production. Go-live vẫn cần staging smoke/rollback drill theo cổng vận hành; trạng thái đó không phủ nhận việc hoàn tất phạm vi chức năng Phase 4.
 
-> **Cập nhật acceptance 2026-09-10:** Bảng trạng thái hiện tại bên dưới supersedes kết luận audit tĩnh cũ trong từng mục. Evidence: [báo cáo Phase 4 đầy đủ](../reports/2026-09-10-CATALOG-001-020.md), API 267/267 pass, Catalog flow tests, PostgreSQL migration acceptance và runtime permission smoke `CATALOG-017` (401/403/200).
+> **Cập nhật acceptance 2026-09-10:** Bảng trạng thái hiện tại bên dưới supersedes kết luận audit tĩnh cũ trong từng mục. Evidence: [báo cáo Phase 4 đầy đủ](../reports/2026-09-10-CATALOG-001-020.md), API 268/268 pass, Catalog flow tests, PostgreSQL migration acceptance và runtime permission smoke `CATALOG-017` (401/403/approve 200/reject validation+200).
 >
-> Các đoạn “Đối chiếu nguồn” giữ lại nội dung audit lịch sử để truy vết; câu chữ “audit tĩnh...” trong các đoạn đó không phải trạng thái hiện tại. Trạng thái hiện tại là dòng **Trạng thái hiện tại** của từng mục và ma trận acceptance ở report liên kết.
-
 ## Danh mục chức năng
 
 | ID | Chức năng | Ưu tiên | Trạng thái nguồn |
@@ -75,7 +73,7 @@ Body/query model: [CreateVenueRequest](02-ky-thuat.md#schema-createvenuerequest)
 
 Thành công trả envelope chứa [VenueDto](02-ky-thuat.md#schema-venuedto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [VenuesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/VenuesController.cs:37) — `public async Task<ActionResult<ApiResponse<VenueDto>>> CreateVenue( [FromBody] CreateVenueRequest request, [FromServices] CreateVenueCommandHandler handler, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [VenuesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/VenuesController.cs:37) — `public async Task<ActionResult<ApiResponse<VenueDto>>> CreateVenue( [FromBody] CreateVenueRequest request, [FromServices] CreateVenueCommandHandler handler, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -111,7 +109,7 @@ Route: id: uuid/string theo route constraint Body/query model: [UpdateVenueReque
 
 Thành công trả envelope chứa [VenueDto](02-ky-thuat.md#schema-venuedto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [VenuesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/VenuesController.cs:57) — `public async Task<ActionResult<ApiResponse<VenueDto>>> UpdateVenue( Guid id, [FromBody] UpdateVenueRequest request, [FromServices] UpdateVenueCommandHandler handler, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [VenuesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/VenuesController.cs:57) — `public async Task<ActionResult<ApiResponse<VenueDto>>> UpdateVenue( Guid id, [FromBody] UpdateVenueRequest request, [FromServices] UpdateVenueCommandHandler handler, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -143,7 +141,7 @@ Route: id: uuid/string theo route constraint Không có body model tường minh
 
 Thành công trả envelope chứa [VenueDto](02-ky-thuat.md#schema-venuedto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [VenuesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/VenuesController.cs:78) — `public async Task<ActionResult<ApiResponse<VenueDto>>> GetVenue( Guid id, [FromServices] VenueQueries queries, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [VenuesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/VenuesController.cs:78) — `public async Task<ActionResult<ApiResponse<VenueDto>>> GetVenue( Guid id, [FromServices] VenueQueries queries, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -180,7 +178,7 @@ Route: showId: uuid/string theo route constraint Body/query model: [CreateTicket
 
 Thành công trả envelope chứa [TicketTypeDto](02-ky-thuat.md#schema-tickettypedto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [TicketTypesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/TicketTypesController.cs:37) — `public async Task<ActionResult<ApiResponse<TicketTypeDto>>> CreateTicketType( Guid showId, [FromBody] CreateTicketTypeRequest request, [FromServices] CreateTicketTypeCommandHandler handler, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [TicketTypesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/TicketTypesController.cs:37) — `public async Task<ActionResult<ApiResponse<TicketTypeDto>>> CreateTicketType( Guid showId, [FromBody] CreateTicketTypeRequest request, [FromServices] CreateTicketTypeCommandHandler handler, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -217,7 +215,7 @@ Route: id: uuid/string theo route constraint Body/query model: [UpdateTicketType
 
 Thành công trả envelope chứa [TicketTypeDto](02-ky-thuat.md#schema-tickettypedto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [TicketTypesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/TicketTypesController.cs:63) — `public async Task<ActionResult<ApiResponse<TicketTypeDto>>> UpdateTicketType( Guid id, [FromBody] UpdateTicketTypeRequest request, [FromServices] UpdateTicketTypeCommandHandler handler, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [TicketTypesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/TicketTypesController.cs:63) — `public async Task<ActionResult<ApiResponse<TicketTypeDto>>> UpdateTicketType( Guid id, [FromBody] UpdateTicketTypeRequest request, [FromServices] UpdateTicketTypeCommandHandler handler, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -252,7 +250,7 @@ Route: id: uuid/string theo route constraint Không có body model tường minh
 
 Thành công trả envelope chứa [TicketTypeDto](02-ky-thuat.md#schema-tickettypedto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [TicketTypesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/TicketTypesController.cs:84) — `public async Task<ActionResult<ApiResponse<TicketTypeDto>>> CloseTicketType( Guid id, [FromServices] CloseTicketTypeCommandHandler handler, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [TicketTypesController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/TicketTypesController.cs:84) — `public async Task<ActionResult<ApiResponse<TicketTypeDto>>> CloseTicketType( Guid id, [FromServices] CloseTicketTypeCommandHandler handler, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -288,7 +286,7 @@ Route: eventId: uuid/string theo route constraint Body/query model: [CreateShowR
 
 Thành công trả envelope chứa [ShowDto](02-ky-thuat.md#schema-showdto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [ShowsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/ShowsController.cs:36) — `public async Task<ActionResult<ApiResponse<ShowDto>>> CreateShow( Guid eventId, [FromBody] CreateShowRequest request, [FromServices] CreateShowCommandHandler handler, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [ShowsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/ShowsController.cs:36) — `public async Task<ActionResult<ApiResponse<ShowDto>>> CreateShow( Guid eventId, [FromBody] CreateShowRequest request, [FromServices] CreateShowCommandHandler handler, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -324,7 +322,7 @@ Route: showId: uuid/string theo route constraint Body/query model: [CancelShowRe
 
 Thành công trả envelope chứa [ShowDto](02-ky-thuat.md#schema-showdto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [ShowsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/ShowsController.cs:55) — `public async Task<ActionResult<ApiResponse<ShowDto>>> CancelShow( Guid showId, [FromBody] CancelShowRequest request, [FromServices] CancelShowCommandHandler handler, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [ShowsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/ShowsController.cs:55) — `public async Task<ActionResult<ApiResponse<ShowDto>>> CancelShow( Guid showId, [FromBody] CancelShowRequest request, [FromServices] CancelShowCommandHandler handler, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -356,7 +354,7 @@ Không có body model tường minh; tham số dịch vụ và CancellationToken
 
 Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:41) — `public async Task<ActionResult<ApiResponse<List<EventDto>>>> GetPublicEvents( [FromServices] PublicEventQueries queries, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:41) — `public async Task<ActionResult<ApiResponse<List<EventDto>>>> GetPublicEvents( [FromServices] PublicEventQueries queries, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -388,7 +386,7 @@ Route: id: uuid/string theo route constraint Không có body model tường minh
 
 Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:54) — `public async Task<ActionResult<ApiResponse<EventDto>>> GetPublicEvent( Guid id, [FromServices] PublicEventQueries queries, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:54) — `public async Task<ActionResult<ApiResponse<EventDto>>> GetPublicEvent( Guid id, [FromServices] PublicEventQueries queries, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -421,7 +419,7 @@ Không có body model tường minh; tham số dịch vụ và CancellationToken
 
 Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:73) — `public async Task<ActionResult<ApiResponse<List<EventDto>>>> GetMyEvents( [FromServices] OrganizerEventQueries queries, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:73) — `public async Task<ActionResult<ApiResponse<List<EventDto>>>> GetMyEvents( [FromServices] OrganizerEventQueries queries, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -454,7 +452,7 @@ Route: id: uuid/string theo route constraint Không có body model tường minh
 
 Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:89) — `public async Task<ActionResult<ApiResponse<EventDto>>> GetMyEvent( Guid id, [FromServices] OrganizerEventQueries queries, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:89) — `public async Task<ActionResult<ApiResponse<EventDto>>> GetMyEvent( Guid id, [FromServices] OrganizerEventQueries queries, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -491,7 +489,7 @@ Body/query model: [CreateEventRequest](02-ky-thuat.md#schema-createeventrequest)
 
 Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:106) — `public async Task<ActionResult<ApiResponse<EventDto>>> CreateEvent( [FromBody] CreateEventRequest request, [FromServices] CreateEventCommandHandler handler, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:106) — `public async Task<ActionResult<ApiResponse<EventDto>>> CreateEvent( [FromBody] CreateEventRequest request, [FromServices] CreateEventCommandHandler handler, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -528,7 +526,7 @@ Route: id: uuid/string theo route constraint Body/query model: [UpdateEventReque
 
 Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:133) — `public async Task<ActionResult<ApiResponse<EventDto>>> UpdateEvent( Guid id, [FromBody] UpdateEventRequest request, [FromServices] UpdateEventCommandHandler handler, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:133) — `public async Task<ActionResult<ApiResponse<EventDto>>> UpdateEvent( Guid id, [FromBody] UpdateEventRequest request, [FromServices] UpdateEventCommandHandler handler, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -566,7 +564,7 @@ Route: id: uuid/string theo route constraint Không có body model tường minh
 
 Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:161) — `public async Task<ActionResult<ApiResponse<EventDto>>> SubmitEvent( Guid id, [FromServices] SubmitEventCommandHandler handler, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:161) — `public async Task<ActionResult<ApiResponse<EventDto>>> SubmitEvent( Guid id, [FromServices] SubmitEventCommandHandler handler, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -602,7 +600,7 @@ Route: id: uuid/string theo route constraint Body/query model: [CancelEventReque
 
 Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:179) — `public async Task<ActionResult<ApiResponse<EventDto>>> CancelEvent( Guid id, [FromBody] CancelEventRequest request, [FromServices] CancelEventCommandHandler handler, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:179) — `public async Task<ActionResult<ApiResponse<EventDto>>> CancelEvent( Guid id, [FromBody] CancelEventRequest request, [FromServices] CancelEventCommandHandler handler, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -625,7 +623,7 @@ Thành công trả envelope chứa [EventDto](02-ky-thuat.md#schema-eventdto), [
 **Ngoại lệ và quy tắc**
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- AutoApproveEvents=false đưa PendingReview nhưng không có endpoint approve/reject.
+- AutoApproveEvents=false đưa PendingReview; endpoint review xử lý approve/reject với permission `catalog.events.approve.global`.
 
 **Dữ liệu vào**
 
@@ -635,7 +633,7 @@ decision:Approve|Reject; reason:string 1..1000 cho Reject; expectedVersion:strin
 
 200 EventDto;400/403/404/409/422.
 
-**Đối chiếu nguồn.** Production chưa có đường xử lý hoàn chỉnh. Luồng chuẩn và contract là đặc tả mục tiêu; tệp được dẫn là điểm tích hợp dự kiến hoặc mô hình nền. Nguồn chính: [SubmitEventCommandHandler.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Application/Commands/SubmitEventCommandHandler.cs:1) — `Task<EventDto> ReviewEventAsync(Guid id, ReviewDecision decision, string reason, Guid actorId, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất).
+**Đối chiếu nguồn.** Production có đường xử lý review hoàn chỉnh. Nguồn chính: [EventsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs:173) và [ReviewEventCommand.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Application/Commands/ReviewEventCommand.cs:10).
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -669,7 +667,7 @@ Không có contract đầu vào hoàn chỉnh trong production hiện tại.
 
 Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [ShowStatusWorker.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Infrastructure/Workers/ShowStatusWorker.cs:37) — `protected override async Task ExecuteAsync(CancellationToken stoppingToken)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [ShowStatusWorker.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Infrastructure/Workers/ShowStatusWorker.cs:37) — `protected override async Task ExecuteAsync(CancellationToken stoppingToken)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -691,7 +689,7 @@ Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 **Ngoại lệ và quy tắc**
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- Worker poll60giây và dùng app time, không đủ để khóa sale window chính xác; handler hold chưa so SalesStartAt/SalesEndAt.
+- Worker phục vụ chuyển trạng thái hiển thị; Booking/Hold chặn trực tiếp `SalesStartAt`/`SalesEndAt` khi tạo hold, nên không phụ thuộc tick worker.
 
 **Dữ liệu vào**
 
@@ -701,7 +699,7 @@ Không có contract đầu vào hoàn chỉnh trong production hiện tại.
 
 Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [ShowStatusWorker.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Infrastructure/Workers/ShowStatusWorker.cs:55) — `private async Task ProcessAsync(CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [ShowStatusWorker.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Infrastructure/Workers/ShowStatusWorker.cs:55) — `private async Task ProcessAsync(CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
@@ -724,7 +722,7 @@ Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 **Ngoại lệ và quy tắc**
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- SaveChangesAsync chỉ chạy nếu toOngoing/toCompleted/toOnSale/toClosed có phần tử; event chỉ MarkCompleted trong tick riêng có thể không được lưu.
+- `ShowStatusWorker` lưu khi có transition hoặc `ChangeTracker.HasChanges()`, nên event completed ở tick riêng vẫn được persist.
 
 **Dữ liệu vào**
 
@@ -734,6 +732,6 @@ Không có contract đầu vào hoàn chỉnh trong production hiện tại.
 
 Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [ShowStatusWorker.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Infrastructure/Workers/ShowStatusWorker.cs:55) — `private async Task ProcessAsync(CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [ShowStatusWorker.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Infrastructure/Workers/ShowStatusWorker.cs:55) — `private async Task ProcessAsync(CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.

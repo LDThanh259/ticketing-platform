@@ -10,6 +10,7 @@ using Ticketing.Catalog.Tests.Fakes;
 using Ticketing.Core.Contracts.IntegrationEvents;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
+using Ticketing.Identity.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -59,7 +60,7 @@ public class CatalogFlowIntegrationTests
         => new(h.Repository, h.Outbox, h.Options, NullLogger<SubmitEventCommandHandler>.Instance);
 
     private static ReviewEventCommandHandler ReviewEvent(CatalogTestHarness h)
-        => new(h.Repository, h.Outbox);
+        => new(h.Repository, h.Outbox, h.Audit);
 
     private static CancelEventCommandHandler CancelEvent(CatalogTestHarness h)
         => new(h.Repository, h.Outbox, NullLogger<CancelEventCommandHandler>.Instance);
@@ -360,21 +361,29 @@ public class CatalogFlowIntegrationTests
         var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
         h.Options.AutoApproveEvents = false;
         var pending = await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA));
+        var expectedAfterPostgresRoundTrip = new DateTime(
+            pending.UpdatedAt.Ticks - pending.UpdatedAt.Ticks % 10 + 9,
+            DateTimeKind.Utc);
 
         var approved = await ReviewEvent(h).HandleAsync(
-            new ReviewEventCommand(eventId, Approve: true, Reason: null, ExpectedUpdatedAt: pending.UpdatedAt));
+            new ReviewEventCommand(eventId, Approve: true, Reason: null, ExpectedUpdatedAt: expectedAfterPostgresRoundTrip, ReviewerId: OrganizerB));
         Assert.Equal(EventStatus.Published, approved.Status);
         Assert.Single(h.Outbox.Written, x => x.EventType == "catalog.event.published");
+        Assert.Contains(h.Audit.Entries, x => x.Action == "catalog.event.approve" && x.ActorUserId == OrganizerB);
 
         var (h2, eventId2, _, _, _) = await BuildPublishableEventAsync();
         h2.Options.AutoApproveEvents = false;
         await SubmitEvent(h2).HandleAsync(new SubmitEventCommand(eventId2, OrganizerA));
         await Assert.ThrowsAsync<ValidationException>(() => ReviewEvent(h2).HandleAsync(
-            new ReviewEventCommand(eventId2, Approve: false, Reason: "", ExpectedUpdatedAt: null)));
+            new ReviewEventCommand(eventId2, Approve: false, Reason: "", ExpectedUpdatedAt: null, ReviewerId: OrganizerB)));
         var rejected = await ReviewEvent(h2).HandleAsync(
-            new ReviewEventCommand(eventId2, Approve: false, Reason: "Missing tax document", ExpectedUpdatedAt: null));
+            new ReviewEventCommand(eventId2, Approve: false, Reason: "Missing tax document", ExpectedUpdatedAt: null, ReviewerId: OrganizerB));
         Assert.Equal(EventStatus.Draft, rejected.Status);
-        Assert.Empty(h2.Outbox.Written);
+        var rejectMessage = Assert.Single(h2.Outbox.Written, x => x.EventType == CatalogEventTypes.EventRejected);
+        var payload = Assert.IsType<EventRejectedIntegrationEvent>(rejectMessage.Payload);
+        Assert.Equal("Missing tax document", payload.Reason);
+        Assert.Equal(OrganizerB, payload.ReviewerId);
+        Assert.Contains(h2.Audit.Entries, x => x.Action == "catalog.event.reject" && x.ActorUserId == OrganizerB);
     }
 
     [Fact]
