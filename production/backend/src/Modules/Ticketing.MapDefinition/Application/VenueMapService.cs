@@ -510,8 +510,10 @@ public sealed class VenueMapService(MapDefinitionDbContext db, IMapDefinitionVen
         }
     }
 
-    public async Task<MapVersionView> CreateMapVersionAsync(Guid venueId, Guid actorId, CancellationToken ct = default)
+    public async Task<MapVersionView> CreateMapVersionAsync(Guid venueId, Guid actorId, Guid resourceId, CancellationToken ct = default)
     {
+        if (resourceId == Guid.Empty)
+            throw new VenueMapValidationException("resourceId là bắt buộc để đảm bảo idempotency.");
         if (scope is not null)
         {
             var ownerId = await scope.GetVenueOwnerIdAsync(venueId, ct);
@@ -523,15 +525,35 @@ public sealed class VenueMapService(MapDefinitionDbContext db, IMapDefinitionVen
 
         var map = await GetVenueMapAsync(venueId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.NotFound, "Venue map not found.");
+        var existingVersion = await db.MapVersions.AsNoTracking().FirstOrDefaultAsync(v => v.Id == resourceId, ct);
+        if (existingVersion is not null)
+        {
+            if (existingVersion.CatalogVenueId != venueId)
+                throw new ConflictException(BusinessErrorCodes.Conflict, "resourceId đã được dùng cho venue khác.");
+            return new MapVersionView(existingVersion.Id, venueId, existingVersion.VersionNumber,
+                existingVersion.SchemaVersion, existingVersion.CreatedAt);
+        }
         var number = (await db.MapVersions.Where(v => v.CatalogVenueId == venueId)
             .Select(v => (int?)v.VersionNumber).MaxAsync(ct) ?? 0) + 1;
         var version = new MapVersion
         {
-            Id = Guid.NewGuid(), CatalogVenueId = venueId, VersionNumber = number,
+            Id = resourceId, CatalogVenueId = venueId, VersionNumber = number,
             SchemaVersion = 1, SnapshotJson = JsonSerializer.Serialize(map, JsonOptions), CreatedAt = DateTime.UtcNow
         };
         db.MapVersions.Add(version);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            var raced = await db.MapVersions.AsNoTracking()
+                .SingleOrDefaultAsync(v => v.Id == resourceId && v.CatalogVenueId == venueId, ct);
+            if (raced is not null)
+                return new MapVersionView(raced.Id, venueId, raced.VersionNumber, raced.SchemaVersion, raced.CreatedAt);
+            throw new ConflictException(BusinessErrorCodes.Conflict,
+                "Không thể tạo map version đồng thời; vui lòng thử lại.");
+        }
         return new MapVersionView(version.Id, venueId, number, version.SchemaVersion, version.CreatedAt);
     }
 
