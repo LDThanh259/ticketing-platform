@@ -39,6 +39,7 @@ public class MediaModuleOptions
 
     public LocalStorageOptions Local { get; set; } = new();
     public MinioOptions MinIO { get; set; } = new();
+    public MediaTranscodeOptions Transcode { get; set; } = new();
 
     public long DirectUploadMaxBytes => DirectUploadMaxMb * 1024 * 1024;
     public long PresignedSingleMaxBytes => PresignedSingleMaxMb * 1024 * 1024;
@@ -60,4 +61,9 @@ public class MinioOptions
     public string BucketName { get; set; } = "ticketing-media";
     public bool UseSsl { get; set; }
     public int PresignedUrlExpiryMinutes { get; set; } = 15;
+}
+
+public class MediaTranscodeOptions
+{
+    public string FfmpegPath { get; set; } = "ffmpeg";
 }

@@ -351,16 +351,27 @@ public sealed class MediaService : IMediaService
         }
 
         asset.MarkDeleted();
-        await _mediaRepository.UpdateAsync(asset, ct);
 
         // Soft delete; vật lý dọn sau. Nếu có cross-module reference,
         // event bắt buộc không mất → Outbox.
-        await _outboxRepository.WriteAsync(
-            "media",
-            asset.Id.ToString(),
-            "media.deleted",
-            new MediaDeletedEvent(asset.Id, asset.OwnerModule, asset.OwnerEntityId,
-                asset.StorageKey, DateTimeOffset.UtcNow),
+        await _mediaRepository.CommitWithOutboxAsync(
+            (connection, transaction) => connection is null
+                ? _outboxRepository.WriteAsync(
+                    "media",
+                    asset.Id.ToString(),
+                    "media.deleted",
+                    new MediaDeletedEvent(asset.Id, asset.OwnerModule, asset.OwnerEntityId,
+                        asset.StorageKey, DateTimeOffset.UtcNow),
+                    ct)
+                : _outboxRepository.WriteAsync(
+                    "media",
+                    asset.Id.ToString(),
+                    "media.deleted",
+                    new MediaDeletedEvent(asset.Id, asset.OwnerModule, asset.OwnerEntityId,
+                        asset.StorageKey, DateTimeOffset.UtcNow),
+                    connection,
+                    transaction,
+                    ct),
             ct);
     }
 
