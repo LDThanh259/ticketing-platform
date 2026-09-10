@@ -77,7 +77,7 @@ Harness lặp lại: `production/tests/run-identity-gate.ps1` (chạy full suite
 
 1. **GATED (B)** — chưa chạy trong môi trường này: PostgreSQL thật (import write/reconcile, token cleanup prune, OpenIddict store), hai replica (Data Protection + cert rotation + session cross-replica), E2E authorization-code replay / refresh reuse / revocation, và canary. Owner: staging run theo `06-migration-deployment-runbook.md` trước MIG-015; cần `TICKETING_TEST_DB` (pattern `OutboxLeaseTests`) + snapshot PII đã che.
 2. WebAuthn/social/SSO phụ trợ ngoài phạm vi (đã ghi 05 §ngoài phạm vi MIG-011).
-3. TTL token hiện theo default OpenIddict chưa khớp ADR-011 (access 10', refresh 14d) — nếu muốn chốt phải set lifetime trong AddServer (task cấu hình/runbook, không nằm trong thay đổi code của gate này).
+3. TTL OpenIddict đã được cấu hình theo ADR-011 (access 10 phút, refresh 14 ngày) trong `IdentityModuleExtensions.cs`; cần xác nhận thêm bằng protocol E2E trên staging.
 
 ## Rollback
 

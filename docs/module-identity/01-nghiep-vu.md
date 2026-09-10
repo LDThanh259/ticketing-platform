@@ -1,6 +1,6 @@
 # Identity — nghiệp vụ
 
-> Phạm vi: chỉ đối chiếu mã nguồn trong `production/` tại commit `ebf425424117de0351df03be4ae81bc877f469ce`. Tài liệu ngoài production chỉ là nguồn yêu cầu hoặc lịch sử. Không có build/test/runtime được chạy trong đợt audit tĩnh này.
+> Phạm vi: đối chiếu mã nguồn trong `production/` tại HEAD hiện tại. Tài liệu này là SSOT nghiệp vụ; trạng thái acceptance/staging được ghi trong `03-trien-khai.md` và các report ngày tương ứng.
 
 ## Mục tiêu và ranh giới
 
@@ -10,9 +10,9 @@
 
 **Phụ thuộc:** Core, Infrastructure, Keycloak; Catalog, Media, Notification, Booking và Admission sử dụng danh tính/quyền.
 
-**Rủi ro chi phối:** Chưa chứng minh MFA bắt buộc và tenant scope thống nhất cho toàn bộ nghiệp vụ.
+**Rủi ro chi phối:** Chưa có bằng chứng staging cho MFA, email outbox, PostgreSQL và two-replica protocol E2E.
 
-**Kết luận production-ready:** Chưa. Nhóm này còn 1 chức năng P0 và 2 chức năng chưa triển khai; phải đóng các gate trong tài liệu triển khai và gắn bằng chứng runtime hiện tại trước go-live.
+**Kết luận production-ready:** Chưa. Code path chính đã có implementation và regression local; phải đóng các gate runtime trong tài liệu triển khai trước go-live.
 
 ## Danh mục chức năng
 

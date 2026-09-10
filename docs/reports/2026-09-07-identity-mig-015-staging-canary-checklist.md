@@ -25,7 +25,7 @@
 ## Blockers (environment/ops — không phải code)
 
 1. Không có **staging environment** (host, Postgres thật, issuer HTTPS, secret/cert, Data Protection shared volume) trong session này để chạy checklist.
-2. **Email sender/consumer cho outbox `identity.email_confirmation_requested` / `password_reset_requested` CHƯA tồn tại trong repo** (gap MIG-005/012) — forced-reset campaign ở bước 4 không thể chứng minh delivery; cần nối Notification/email + template link `/auth/confirm-email|reset-password` trước khi chạy staging.
+2. Consumer email cho outbox `identity.email_confirmation_requested` / `password_reset_requested` đã được thêm và đăng ký trong Notification; forced-reset campaign vẫn cần chạy trên staging với email sandbox để chứng minh delivery.
 3. **Approval vận hành/owner** cho change window + secret/cert production (ADR/07: chỉ owner cung cấp).
 4. Rollback drill & canary yêu cầu Keycloak runtime read-only tại staging + snapshot PII đã che do vận hành cung cấp.
 
@@ -33,7 +33,7 @@
 
 ```text
 Không có thay đổi production code trong 015 → không có test chạy mới.
-Regressions từ các package trước vẫn xanh: full suite 264/264 (xem report 014).
+Regressions local hiện tại: API suite 272/272; staging canary/protocol E2E chưa chạy.
 ```
 
 ## Rủi ro còn lại

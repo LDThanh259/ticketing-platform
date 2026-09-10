@@ -171,6 +171,7 @@ public class EventsController : ControllerBase
     }
 
     [Authorize(Policy = "RequirePermission")]
+    [Authorize(Policy = "PrivilegedMfa")]
     [RequirePermission("catalog.events.approve.global")]
     [HttpPost("events/{id:guid}/review")]
     public async Task<ActionResult<ApiResponse<EventDto>>> ReviewEvent(

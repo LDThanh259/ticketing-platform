@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
 using System.Threading.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
@@ -215,6 +216,12 @@ public class Program
         await BootstrapPersistenceAsync(app);
 
         // Global Middleware Pipeline
+        // Preserve the original HTTPS scheme behind the configured reverse proxy.
+        app.UseForwardedHeaders(new ForwardedHeadersOptions
+        {
+            ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+        });
+
         // CORS MUST run before CSRF/auth: the browser sends a preflight OPTIONS
         // for every cross-origin PATCH/PUT/POST/DELETE (custom headers such as
         // X-Correlation-ID, X-XSRF-TOKEN and Content-Type trigger it). If CORS is
