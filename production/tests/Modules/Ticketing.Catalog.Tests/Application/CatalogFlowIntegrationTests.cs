@@ -81,7 +81,7 @@ public class CatalogFlowIntegrationTests
     private static OrganizerEventQueries OrganizerQueries(CatalogTestHarness h) => new(h.Repository);
 
     private static CreateEventCommand NewCreateCommand(Guid organizer, Guid banner) =>
-        new(Title: "Rock Fest", Description: "desc", Category: "Music", Mode: EventMode.Online, VenueId: null, BannerMediaId: banner,
+        new(Title: "Rock Fest", Description: "desc", Category: "Music", Mode: EventMode.Online, VenueId: null, BannerMediaId: banner, BannerMobileMediaId: null, DeliveryMode: null, RefundPolicy: null, SupportContactName: null, SupportContactPhone: null, SeoKeywords: null, BankName: null, BankAccountNumber: null, BankAccountHolder: null, BankBranch: null,
             OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null,
             OrganizerId: organizer, StartAt: EvStart, EndAt: EvEnd);
 
@@ -134,7 +134,7 @@ public class CatalogFlowIntegrationTests
         var h = NewHarness();
         var banner = h.Banner();
         var cmd = new CreateEventCommand(
-            Title: "Offline", Description: null, Category: null, Mode: EventMode.Offline, VenueId: null, BannerMediaId: banner,
+            Title: "Offline", Description: null, Category: null, Mode: EventMode.Offline, VenueId: null, BannerMediaId: banner, BannerMobileMediaId: null, DeliveryMode: null, RefundPolicy: null, SupportContactName: null, SupportContactPhone: null, SeoKeywords: null, BankName: null, BankAccountNumber: null, BankAccountHolder: null, BankBranch: null,
             OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null,
             OrganizerId: OrganizerA, StartAt: EvStart, EndAt: EvEnd);
 
@@ -149,7 +149,7 @@ public class CatalogFlowIntegrationTests
         var h = NewHarness();
         var banner = h.Banner();
         var cmd = new CreateEventCommand(
-            Title: "Offline", Description: null, Category: null, Mode: EventMode.Offline, VenueId: Guid.NewGuid(), BannerMediaId: banner,
+            Title: "Offline", Description: null, Category: null, Mode: EventMode.Offline, VenueId: Guid.NewGuid(), BannerMediaId: banner, BannerMobileMediaId: null, DeliveryMode: null, RefundPolicy: null, SupportContactName: null, SupportContactPhone: null, SeoKeywords: null, BankName: null, BankAccountNumber: null, BankAccountHolder: null, BankBranch: null,
             OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null,
             OrganizerId: OrganizerA, StartAt: EvStart, EndAt: EvEnd);
 
@@ -189,12 +189,12 @@ public class CatalogFlowIntegrationTests
     // ======================= 3. TicketType — GA & Reserved =======================
 
     private static CreateTicketTypeCommand NewGaCommand(Guid showId, Guid organizer, int capacity = 50) =>
-        new(ShowId: showId, OrganizerId: organizer, SeatMapSectionId: null, Name: "GA", Price: 100m, Capacity: capacity,
+        new(ShowId: showId, OrganizerId: organizer, SeatMapSectionId: null, Name: "GA", Price: 100m, Capacity: capacity, Description: null, ImageMediaId: null,
             MinPerOrder: 1, MaxPerOrder: 10,
             SaleStartAt: DateTime.UtcNow.AddDays(-1), SaleEndAt: DateTime.UtcNow.AddDays(30));
 
     private static CreateTicketTypeCommand NewReservedCommand(Guid showId, Guid organizer, Guid section, int capacity) =>
-        new(ShowId: showId, OrganizerId: organizer, SeatMapSectionId: section, Name: "VIP", Price: 300m, Capacity: capacity,
+        new(ShowId: showId, OrganizerId: organizer, SeatMapSectionId: section, Name: "VIP", Price: 300m, Capacity: capacity, Description: null, ImageMediaId: null,
             MinPerOrder: 1, MaxPerOrder: 5,
             SaleStartAt: DateTime.UtcNow.AddDays(-1), SaleEndAt: DateTime.UtcNow.AddDays(30));
 
@@ -283,7 +283,7 @@ public class CatalogFlowIntegrationTests
         // B update Event của A → NotFound (không lộ tồn tại)
         var exUpdate = await Assert.ThrowsAsync<NotFoundException>(() =>
             UpdateEvent(h).HandleAsync(
-                new UpdateEventCommand(ev.Id, "Hacked", null, null, EventMode.Online, null, h.Banner(), null, null, null, EvStart, EvEnd),
+                new UpdateEventCommand(ev.Id, "Hacked", null, null, EventMode.Online, null, h.Banner(), null, null, null, null, null, null, null, null, null, null, null, null, null, EvStart, EvEnd),
                 OrganizerB));
         Assert.Equal(BusinessErrorCodes.EventNotFound, exUpdate.ErrorCode);
 
@@ -451,9 +451,10 @@ public class CatalogFlowIntegrationTests
         var h = NewHarness();
         var banner = h.Banner();
         var ev = await CreateEvent(h).HandleAsync(new CreateEventCommand(
-            "Private data check", "desc", "Music", EventMode.Online, null, banner,
-            null, null, null, null, null, null, "Bank", "123456", "Holder", "Branch",
-            null, null, null, OrganizerA, EvStart, EvEnd));
+            Title: "Private data check", Description: "desc", Category: "Music", Mode: EventMode.Online, VenueId: null, BannerMediaId: banner, BannerMobileMediaId: null,
+            DeliveryMode: null, RefundPolicy: null, SupportContactName: null, SupportContactPhone: null, SeoKeywords: null,
+            BankName: "Bank", BankAccountNumber: "123456", BankAccountHolder: "Holder", BankBranch: "Branch",
+            OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null, OrganizerId: OrganizerA, StartAt: EvStart, EndAt: EvEnd));
         var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2)));
         await CreateTicketType(h).HandleAsync(NewGaCommand(show.Id, OrganizerA));
         await SubmitEvent(h).HandleAsync(new SubmitEventCommand(ev.Id, OrganizerA));

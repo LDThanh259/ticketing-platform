@@ -16,4 +16,7 @@ public sealed class CatalogMapDefinitionVenueScope(CatalogDbContext db) : IMapDe
     public Task<bool> HasPublishedEventAsync(Guid venueId, CancellationToken ct = default)
         => db.Events.AsNoTracking()
             .AnyAsync(e => e.VenueId == venueId && e.Status == Domain.Enums.EventStatus.Published, ct);
+
+    public Task<bool> HasTicketTypeReferenceAsync(Guid sectionId, CancellationToken ct = default)
+        => db.TicketTypes.AsNoTracking().AnyAsync(t => t.SeatMapSectionId == sectionId, ct);
 }

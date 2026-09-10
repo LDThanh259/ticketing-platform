@@ -196,7 +196,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 - 401 khi chưa có phiên hợp lệ; 403 khi thiếu quyền hoặc scope.
 - 400/422 cho payload không hợp lệ theo contract.
 - 1..100sections; name1..200 không trùng; seated<=200rows, mỗi row<=200seats; RowLabel<=50; SeatNumber1..50 duy nhất trong row; GA capacity0..100000; points rỗng hoặc>=3đỉnh, chẵn và finite, |tọa độ|<=100000; rotation normalize0/90/180/270.
-- Service nhận actorId cho write, gọi IMapDefinitionVenueScope (Catalog) để kiểm tra venue owner và published event; sai scope trả 404/403, map đã dùng bởi event Published trả 409.
+- Service nhận actorId cho write, gọi IMapDefinitionVenueScope (Catalog) để kiểm tra venue owner, published event và TicketType reference; sai scope trả 404/403, map đã dùng trả 409. Section được resolve trước replace-all delete để import thiếu ID vẫn giữ stable ID.
 
 ### Gọi chéo, transaction, hiệu năng
 

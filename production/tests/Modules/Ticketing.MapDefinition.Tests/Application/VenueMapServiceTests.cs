@@ -418,12 +418,50 @@ public sealed class VenueMapServiceTests : IDisposable
             service.SaveVenueMapAsync(venueId, SampleRequest(), owner));
     }
 
+    [Fact]
+    public async Task Save_ImportWithoutSectionId_RetainsStableId()
+    {
+        var venueId = Guid.NewGuid();
+        var first = await _service.SaveVenueMapAsync(venueId, SampleRequest());
+        var seated = first.Sections.Single(s => s.Type == 1);
+        var imported = SampleRequest() with
+        {
+            Sections = SampleRequest().Sections.Select(s => s with { Id = null }).ToList()
+        };
+
+        var second = await _service.SaveVenueMapAsync(venueId, imported);
+
+        Assert.Equal(seated.Id, second.Sections.Single(s => s.Type == 1).Id);
+    }
+
+    [Fact]
+    public async Task Save_CannotDeleteSectionReferencedByTicketType()
+    {
+        var venueId = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        var scope = new FakeVenueScope(owner);
+        var service = new VenueMapService(_db, scope);
+        var first = await service.SaveVenueMapAsync(venueId, SampleRequest(), owner);
+        var sectionId = first.Sections.Single(s => s.Type == 1).Id;
+        scope.ReferencedSections.Add(sectionId);
+        var ga = first.Sections.Single(s => s.Type == 0);
+
+        var request = new SaveVenueMapRequest(null, null,
+            [new SectionRequest(ga.Id, ga.Name, ga.Type, ga.Points, ga.Color, ga.GaCapacity, null)]);
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.SaveVenueMapAsync(venueId, request, owner));
+    }
+
     private sealed class FakeVenueScope(Guid owner) : IMapDefinitionVenueScope
     {
         public bool Published { get; set; }
+        public HashSet<Guid> ReferencedSections { get; } = [];
         public Task<Guid?> GetVenueOwnerIdAsync(Guid venueId, CancellationToken ct = default)
             => Task.FromResult<Guid?>(owner);
         public Task<bool> HasPublishedEventAsync(Guid venueId, CancellationToken ct = default)
             => Task.FromResult(Published);
+        public Task<bool> HasTicketTypeReferenceAsync(Guid sectionId, CancellationToken ct = default)
+            => Task.FromResult(ReferencedSections.Contains(sectionId));
     }
 }

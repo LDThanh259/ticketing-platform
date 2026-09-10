@@ -81,7 +81,7 @@ Thành công trả envelope chứa [VenueMapDto](02-ky-thuat.md#schema-venuemapd
 - 1..100sections; name1..200 không trùng; seated<=200rows, mỗi row<=200seats; RowLabel<=50; SeatNumber1..50 duy nhất trong row; GA capacity0..100000; points rỗng hoặc>=3đỉnh, chẵn và finite, |tọa độ|<=100000; rotation normalize0/90/180/270.
 - 401 khi chưa có phiên hợp lệ; 403 khi thiếu quyền hoặc scope.
 - 400/422 cho payload không hợp lệ theo contract.
-- PUT kiểm tra owner qua Catalog scope contract và trả 404/403; venue đã có event Published bị chặn 409. Quy tắc hiện tại là immutable guard, chưa tạo snapshot version.
+- PUT kiểm tra owner qua Catalog scope contract và trả 404/403; venue đã có event Published bị chặn 409. Resolve section theo ID/tên trước stale-delete để giữ stable ID; section đang được TicketType tham chiếu không được xóa và trả 409.
 
 **Dữ liệu vào**
 
