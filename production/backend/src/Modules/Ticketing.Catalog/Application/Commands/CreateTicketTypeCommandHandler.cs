@@ -57,6 +57,9 @@ public sealed class CreateTicketTypeCommandHandler
             if (eventAggregate.VenueId is not null && sectionVenueId != eventAggregate.VenueId)
                 throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
                     $"Seat map section {sectionId} does not belong to the event venue.");
+            if (eventAggregate.VenueId is null && sectionVenueId is not null)
+                throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
+                    "An online event cannot use a venue seat-map section.");
 
             var sectionCapacity = await _seatMapReader.GetSectionCapacityAsync(sectionId, ct);
             if (sectionCapacity is null)

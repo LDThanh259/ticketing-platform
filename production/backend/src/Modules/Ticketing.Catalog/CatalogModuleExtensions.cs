@@ -52,6 +52,7 @@ public static class CatalogModuleExtensions
         });
 
         services.AddScoped<ICatalogRepository, CatalogRepository>();
+        services.AddScoped<IMapDefinitionVenueScope, CatalogMapDefinitionVenueScope>();
 
         // Application — command handlers
         services.AddScoped<CreateEventCommandHandler>();

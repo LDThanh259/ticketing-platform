@@ -1,6 +1,9 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.MapDefinition.Api;
+using Ticketing.Core.Exceptions;
+using Ticketing.Core.Resources;
+using Ticketing.MapDefinition.Application.Abstractions;
 using Ticketing.MapDefinition.Domain;
 using Ticketing.MapDefinition.Infrastructure.Persistence;
 
@@ -19,7 +22,7 @@ namespace Ticketing.MapDefinition.Application;
 ///   - Ga     -> GaCapacity
 ///   - Seated -> số SeatDefinition IsActive thuộc section
 /// </summary>
-public sealed class VenueMapService(MapDefinitionDbContext db)
+public sealed class VenueMapService(MapDefinitionDbContext db, IMapDefinitionVenueScope? scope = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -54,8 +57,9 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
     }
 
     public async Task<SaveVenueMapResult> SaveVenueMapAsync(
-        Guid venueId, SaveVenueMapRequest request, CancellationToken ct = default)
+        Guid venueId, SaveVenueMapRequest request, Guid actorId, CancellationToken ct = default)
     {
+        await EnsureWriteScopeAsync(venueId, actorId, ct);
         Validate(request);
 
         var requestSections = request.Sections ?? [];
@@ -168,6 +172,24 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
         var resultSections = await LoadSectionsAsync(
             existingSections.Select(s => s.Id).ToList(), ct);
         return new SaveVenueMapResult(venueId, resultSections);
+    }
+
+    // Kept for module/unit callers that do not have an identity boundary.
+    public Task<SaveVenueMapResult> SaveVenueMapAsync(
+        Guid venueId, SaveVenueMapRequest request, CancellationToken ct = default)
+        => SaveVenueMapAsync(venueId, request, Guid.Empty, ct);
+
+    private async Task EnsureWriteScopeAsync(Guid venueId, Guid actorId, CancellationToken ct)
+    {
+        if (scope is null) return;
+        var ownerId = await scope.GetVenueOwnerIdAsync(venueId, ct);
+        if (ownerId is null)
+            throw new NotFoundException(BusinessErrorCodes.VenueNotFound, "Venue not found.");
+        if (ownerId != actorId)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Venue is outside the actor scope.");
+        if (await scope.HasPublishedEventAsync(venueId, ct))
+            throw new ConflictException(BusinessErrorCodes.Conflict,
+                "Không thể sửa sơ đồ của venue đã có event published; tạo map/version mới theo quy trình versioning.");
     }
 
     // ============================================================
@@ -393,6 +415,7 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
             throw new VenueMapValidationException($"Số section vượt giới hạn {MaxSections}.");
 
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenSectionIds = new HashSet<Guid>();
         foreach (var s in request.Sections)
         {
             var name = s.Name?.Trim();
@@ -402,6 +425,8 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
                 throw new VenueMapValidationException("Tên khu vực tối đa 200 ký tự.");
             if (!seenNames.Add(name))
                 throw new VenueMapValidationException($"Tên khu vực bị trùng: \"{name}\".");
+            if (s.Id is { } sectionId && !seenSectionIds.Add(sectionId))
+                throw new VenueMapValidationException($"ID khu vực bị trùng: \"{sectionId}\".");
 
             if (s.Type is not ((int)SectionType.Ga) and not ((int)SectionType.Seated))
                 throw new VenueMapValidationException($"Loại khu vực không hợp lệ cho \"{name}\".");
@@ -420,12 +445,18 @@ public sealed class VenueMapService(MapDefinitionDbContext db)
                 if (rows.Count > MaxRowsPerSection)
                     throw new VenueMapValidationException(
                         $"Khu vực \"{name}\" có quá nhiều hàng (tối đa {MaxRowsPerSection}).");
+                var seenRowLabels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var seenRowIds = new HashSet<Guid>();
                 foreach (var r in rows)
                 {
                     if (string.IsNullOrWhiteSpace(r.RowLabel))
                         throw new VenueMapValidationException($"Khu vực \"{name}\" có hàng thiếu nhãn (row label).");
                     if (r.RowLabel!.Trim().Length > 50)
                         throw new VenueMapValidationException($"Nhãn hàng trong \"{name}\" tối đa 50 ký tự.");
+                    if (!seenRowLabels.Add(r.RowLabel.Trim()))
+                        throw new VenueMapValidationException($"Nhãn hàng bị trùng trong \"{name}\".");
+                    if (r.Id is { } rowId && !seenRowIds.Add(rowId))
+                        throw new VenueMapValidationException($"ID hàng bị trùng trong \"{name}\".");
                     if (r.SeatCount < 0 || r.SeatCount > MaxSeatsPerRow)
                         throw new VenueMapValidationException(
                             $"Hàng \"{r.RowLabel}\" trong \"{name}\" cần số ghế hợp lệ (0..{MaxSeatsPerRow}).");

@@ -1,7 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Ticketing.MapDefinition.Api;
 using Ticketing.MapDefinition.Application;
+using Ticketing.MapDefinition.Application.Abstractions;
 using Ticketing.MapDefinition.Infrastructure.Persistence;
+using Ticketing.Core.Exceptions;
+using Ticketing.Core.Resources;
 using Xunit;
 
 namespace Ticketing.MapDefinition.Tests.Application;
@@ -383,5 +386,44 @@ public sealed class VenueMapServiceTests : IDisposable
 
         await Assert.ThrowsAsync<VenueMapValidationException>(
             () => _service.SaveVenueMapAsync(venueId, request));
+    }
+
+    [Fact]
+    public async Task Save_DuplicateSectionIdOrRowLabel_ThrowsValidation()
+    {
+        var request = new SaveVenueMapRequest(null, null,
+        [
+            new SectionRequest(Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), "A", 0, null, null, 1, null),
+            new SectionRequest(Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), "B", 1, null, null, null,
+                [new RowRequest(null, "R", 0, 1), new RowRequest(null, "r", 1, 1)])
+        ]);
+
+        await Assert.ThrowsAsync<VenueMapValidationException>(() =>
+            _service.SaveVenueMapAsync(Guid.NewGuid(), request));
+    }
+
+    [Fact]
+    public async Task Save_ScopeRejectsForeignOwnerAndPublishedVenue()
+    {
+        var venueId = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        var scope = new FakeVenueScope(owner);
+        var service = new VenueMapService(_db, scope);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            service.SaveVenueMapAsync(venueId, SampleRequest(), Guid.NewGuid()));
+
+        scope.Published = true;
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.SaveVenueMapAsync(venueId, SampleRequest(), owner));
+    }
+
+    private sealed class FakeVenueScope(Guid owner) : IMapDefinitionVenueScope
+    {
+        public bool Published { get; set; }
+        public Task<Guid?> GetVenueOwnerIdAsync(Guid venueId, CancellationToken ct = default)
+            => Task.FromResult<Guid?>(owner);
+        public Task<bool> HasPublishedEventAsync(Guid venueId, CancellationToken ct = default)
+            => Task.FromResult(Published);
     }
 }

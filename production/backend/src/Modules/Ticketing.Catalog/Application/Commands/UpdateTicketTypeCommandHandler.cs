@@ -71,6 +71,9 @@ public sealed class UpdateTicketTypeCommandHandler
             if (eventAggregate.VenueId is not null && sectionVenueId != eventAggregate.VenueId)
                 throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
                     $"Khu vực {sectionId} không thuộc venue của event.");
+            if (eventAggregate.VenueId is null && sectionVenueId is not null)
+                throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
+                    "Event online không thể dùng section thuộc venue.");
 
             var currentShow = eventAggregate.Shows.First(s => s.TicketTypes.Any(t => t.Id == ticketType.Id));
             if (currentShow.TicketTypes.Any(t => t.Id != ticketType.Id && t.SeatMapSectionId == sectionId))
