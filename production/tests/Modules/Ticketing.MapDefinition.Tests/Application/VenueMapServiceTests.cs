@@ -520,4 +520,11 @@ public sealed class VenueMapServiceTests : IDisposable
         Assert.Equal(first.VersionId, second.VersionId);
         Assert.Single(await _db.MapVersions.Where(v => v.CatalogVenueId == venueId).ToListAsync());
     }
+
+    [Fact]
+    public async Task CreateMapVersion_EmptyResourceId_IsValidationError()
+    {
+        await Assert.ThrowsAsync<VenueMapValidationException>(() =>
+            _service.CreateMapVersionAsync(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty));
+    }
 }
