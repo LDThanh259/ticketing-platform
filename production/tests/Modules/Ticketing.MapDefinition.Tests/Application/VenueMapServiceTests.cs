@@ -490,4 +490,20 @@ public sealed class VenueMapServiceTests : IDisposable
         await Assert.ThrowsAsync<ConflictException>(() =>
             service.SaveVenueMapAsync(venueId, reduced, owner));
     }
+
+    [Fact]
+    public async Task CreateMapVersion_SnapshotsCurrentMap()
+    {
+        var venueId = Guid.NewGuid();
+        await _service.SaveVenueMapAsync(venueId, SampleRequest());
+
+        var version = await _service.CreateMapVersionAsync(venueId, Guid.NewGuid());
+
+        Assert.Equal(venueId, version.VenueId);
+        Assert.Equal(1, version.VersionNumber);
+        Assert.Equal(1, version.SchemaVersion);
+        Assert.Contains(venueId.ToString(),
+            (await _db.MapVersions.SingleAsync(v => v.Id == version.VersionId)).SnapshotJson,
+            StringComparison.OrdinalIgnoreCase);
+    }
 }

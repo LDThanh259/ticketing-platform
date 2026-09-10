@@ -65,4 +65,16 @@ public class ShowsController : ControllerBase
             new CancelShowCommand(showId, userId.Value, request.Reason), ct);
         return Ok(ApiResponse<ShowDto>.Ok(show.ToDto(), "Show cancelled."));
     }
+
+    [RequirePermission("catalog.shows.manage")]
+    [HttpPost("shows/{showId:guid}/map-version")]
+    public async Task<ActionResult<ApiResponse<ShowDto>>> AssignMapVersion(
+        Guid showId, [FromBody] AssignMapVersionRequest request,
+        [FromServices] AssignMapVersionCommandHandler handler, CancellationToken ct)
+    {
+        var userId = _currentUser.UserId;
+        if (userId is null) return Unauthorized();
+        var show = await handler.HandleAsync(new AssignMapVersionCommand(showId, userId.Value, request.MapVersionId), ct);
+        return Ok(ApiResponse<ShowDto>.Ok(show.ToDto(), "Map version assigned."));
+    }
 }

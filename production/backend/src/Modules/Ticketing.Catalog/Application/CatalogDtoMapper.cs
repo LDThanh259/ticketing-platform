@@ -33,6 +33,7 @@ public static class CatalogDtoMapper
         StartAt = show.StartAt,
         EndAt = show.EndAt,
         Status = show.Status,
+        MapVersionId = show.MapVersionId,
         CreatedAt = show.CreatedAt,
         TicketTypes = show.TicketTypes.Select(ToDto).ToList()
     };

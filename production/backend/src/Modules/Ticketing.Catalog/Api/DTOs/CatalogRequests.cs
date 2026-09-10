@@ -79,6 +79,11 @@ public sealed record CancelShowRequest
     public required string Reason { get; init; }
 }
 
+public sealed record AssignMapVersionRequest
+{
+    public Guid MapVersionId { get; init; }
+}
+
 /// <summary>POST /api/catalog/shows/{showId}/ticket-types</summary>
 public sealed record CreateTicketTypeRequest
 {

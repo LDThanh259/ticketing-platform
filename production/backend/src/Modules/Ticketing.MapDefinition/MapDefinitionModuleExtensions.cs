@@ -55,6 +55,7 @@ public static class MapDefinitionModuleExtensions
 
         // Reader dùng bởi Inventory consumer (ADR-010) — Scoped vì dùng DbContext
         services.AddScoped<IMapDefinitionReader, MapDefinitionReader>();
+        services.AddScoped<IMapVersionReader, DbMapVersionReader>();
 
         // Map Editor / customer viewer application service
         services.AddScoped<VenueMapService>();

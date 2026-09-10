@@ -510,6 +510,31 @@ public sealed class VenueMapService(MapDefinitionDbContext db, IMapDefinitionVen
         }
     }
 
+    public async Task<MapVersionView> CreateMapVersionAsync(Guid venueId, Guid actorId, CancellationToken ct = default)
+    {
+        if (scope is not null)
+        {
+            var ownerId = await scope.GetVenueOwnerIdAsync(venueId, ct);
+            if (ownerId is null) throw new NotFoundException(BusinessErrorCodes.VenueNotFound, "Venue not found.");
+            if (ownerId != actorId) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Venue is outside the actor scope.");
+            if (await scope.HasPublishedEventAsync(venueId, ct))
+                throw new ConflictException(BusinessErrorCodes.Conflict, "Published venue maps are immutable.");
+        }
+
+        var map = await GetVenueMapAsync(venueId, ct)
+            ?? throw new NotFoundException(BusinessErrorCodes.NotFound, "Venue map not found.");
+        var number = (await db.MapVersions.Where(v => v.CatalogVenueId == venueId)
+            .Select(v => (int?)v.VersionNumber).MaxAsync(ct) ?? 0) + 1;
+        var version = new MapVersion
+        {
+            Id = Guid.NewGuid(), CatalogVenueId = venueId, VersionNumber = number,
+            SchemaVersion = 1, SnapshotJson = JsonSerializer.Serialize(map, JsonOptions), CreatedAt = DateTime.UtcNow
+        };
+        db.MapVersions.Add(version);
+        await db.SaveChangesAsync(ct);
+        return new MapVersionView(version.Id, venueId, number, version.SchemaVersion, version.CreatedAt);
+    }
+
     private static int RequestedCapacity(SectionRequest section)
         => section.Type == (int)SectionType.Ga
             ? section.GaCapacity ?? 0
@@ -574,6 +599,8 @@ public sealed class VenueMapService(MapDefinitionDbContext db, IMapDefinitionVen
         return int.TryParse(digits, out var n) ? (n, seatNumber[digits.Length..]) : (int.MaxValue, seatNumber);
     }
 }
+
+public sealed record MapVersionView(Guid VersionId, Guid VenueId, int VersionNumber, int SchemaVersion, DateTime CreatedAt);
 
 /// <summary>Lỗi validate payload sơ đồ — controller map thành 422.</summary>
 public sealed class VenueMapValidationException(string message) : Exception(message);

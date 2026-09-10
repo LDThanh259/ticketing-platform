@@ -41,3 +41,10 @@ public sealed class MapDefinitionReader(MapDefinitionDbContext db) : IMapDefinit
         return new SectionLayout(section.Id, section.Type, section.GaCapacity, seats);
     }
 }
+
+public sealed class DbMapVersionReader(MapDefinitionDbContext db) : IMapVersionReader
+{
+    public Task<Guid?> GetVenueIdAsync(Guid versionId, CancellationToken ct = default)
+        => db.MapVersions.AsNoTracking().Where(v => v.Id == versionId)
+            .Select(v => (Guid?)v.CatalogVenueId).FirstOrDefaultAsync(ct);
+}
