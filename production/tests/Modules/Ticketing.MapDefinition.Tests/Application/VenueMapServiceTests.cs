@@ -506,4 +506,18 @@ public sealed class VenueMapServiceTests : IDisposable
             (await _db.MapVersions.SingleAsync(v => v.Id == version.VersionId)).SnapshotJson,
             StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public async Task CreateMapVersion_SameResourceId_IsIdempotent()
+    {
+        var venueId = Guid.NewGuid();
+        var resourceId = Guid.NewGuid();
+        await _service.SaveVenueMapAsync(venueId, SampleRequest());
+
+        var first = await _service.CreateMapVersionAsync(venueId, Guid.NewGuid(), resourceId);
+        var second = await _service.CreateMapVersionAsync(venueId, Guid.NewGuid(), resourceId);
+
+        Assert.Equal(first.VersionId, second.VersionId);
+        Assert.Single(await _db.MapVersions.Where(v => v.CatalogVenueId == venueId).ToListAsync());
+    }
 }
