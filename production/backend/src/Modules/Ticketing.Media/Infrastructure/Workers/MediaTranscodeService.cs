@@ -116,6 +116,8 @@ public sealed class MediaTranscodeService
 
     private async Task RunFfmpegAsync(string arguments, CancellationToken ct)
     {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(_options.Transcode.TimeoutSeconds));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
         using var process = Process.Start(new ProcessStartInfo
         {
             FileName = _options.Transcode.FfmpegPath,
@@ -125,8 +127,18 @@ public sealed class MediaTranscodeService
             CreateNoWindow = true
         }) ?? throw new InvalidOperationException("Could not start ffmpeg.");
 
-        var error = await process.StandardError.ReadToEndAsync(ct);
-        await process.WaitForExitAsync(ct);
+        var errorTask = process.StandardError.ReadToEndAsync(linked.Token);
+        try
+        {
+            await process.WaitForExitAsync(linked.Token);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            throw new TimeoutException($"ffmpeg exceeded {_options.Transcode.TimeoutSeconds} seconds.");
+        }
+
+        var error = await errorTask;
 
         if (process.ExitCode != 0)
         {

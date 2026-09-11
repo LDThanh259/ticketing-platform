@@ -65,9 +65,9 @@ public class LocalStorageProviderTests : IDisposable
         var part2 = new byte[] { 4, 5, 6 };
         var part3 = new byte[] { 7, 8, 9 };
 
-        var e1 = await _provider.UploadPartAsync(key, uploadId, 1, new MemoryStream(part1), CancellationToken.None);
-        var e2 = await _provider.UploadPartAsync(key, uploadId, 2, new MemoryStream(part2), CancellationToken.None);
-        var e3 = await _provider.UploadPartAsync(key, uploadId, 3, new MemoryStream(part3), CancellationToken.None);
+        var e1 = await _provider.UploadPartAsync(key, uploadId, 1, new MemoryStream(part1), part1.Length, CancellationToken.None);
+        var e2 = await _provider.UploadPartAsync(key, uploadId, 2, new MemoryStream(part2), part2.Length, CancellationToken.None);
+        var e3 = await _provider.UploadPartAsync(key, uploadId, 3, new MemoryStream(part3), part3.Length, CancellationToken.None);
         Assert.False(string.IsNullOrWhiteSpace(e1));
         Assert.False(string.IsNullOrWhiteSpace(e2));
         Assert.False(string.IsNullOrWhiteSpace(e3));
@@ -97,11 +97,23 @@ public class LocalStorageProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task UploadPart_NonSeekableStream_DoesNotRequireLength()
+    {
+        var key = "cat/2026/08/nonseek.bin";
+        var uploadId = await _provider.InitiateMultipartUploadAsync(key, "application/octet-stream", CancellationToken.None);
+        var bytes = new byte[] { 1, 2, 3 };
+
+        var etag = await _provider.UploadPartAsync(key, uploadId, 1, new NonSeekableStream(bytes), bytes.Length, CancellationToken.None);
+
+        Assert.False(string.IsNullOrWhiteSpace(etag));
+    }
+
+    [Fact]
     public async Task Abort_RemovesPartDirectory()
     {
         var key = "cat/2026/08/abort.bin";
         var uploadId = await _provider.InitiateMultipartUploadAsync(key, "application/octet-stream", CancellationToken.None);
-        await _provider.UploadPartAsync(key, uploadId, 1, new MemoryStream(new byte[] { 1 }), CancellationToken.None);
+        await _provider.UploadPartAsync(key, uploadId, 1, new MemoryStream(new byte[] { 1 }), 1, CancellationToken.None);
 
         await _provider.AbortMultipartUploadAsync(key, uploadId, CancellationToken.None);
 
@@ -114,7 +126,7 @@ public class LocalStorageProviderTests : IDisposable
     {
         var key = "cat/2026/08/missing.bin";
         var uploadId = await _provider.InitiateMultipartUploadAsync(key, "application/octet-stream", CancellationToken.None);
-        await _provider.UploadPartAsync(key, uploadId, 1, new MemoryStream(new byte[] { 1 }), CancellationToken.None);
+        await _provider.UploadPartAsync(key, uploadId, 1, new MemoryStream(new byte[] { 1 }), 1, CancellationToken.None);
 
         var etags = new List<PartETag>
         {
@@ -139,5 +151,11 @@ public class LocalStorageProviderTests : IDisposable
         {
             // best-effort cleanup
         }
+    }
+
+    private sealed class NonSeekableStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
     }
 }

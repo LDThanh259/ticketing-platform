@@ -225,7 +225,7 @@ public sealed class FakeStorageProvider : IStorageProvider, IChunkedStorageProvi
     public Task<PartUploadInfo> GetPartUploadUrlAsync(string key, string uploadId, int partNumber, Guid sessionId, CancellationToken ct)
         => Task.FromResult(new PartUploadInfo { UploadId = uploadId, PartNumber = partNumber, UploadUrl = $"/api/media/large-upload/{sessionId}/parts/{partNumber}" });
 
-    public Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, CancellationToken ct)
+    public Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, long sizeBytes, CancellationToken ct)
     {
         // Test không assert nội dung từng part — chỉ cần trả ETag giả.
         return Task.FromResult($"etag-{partNumber}");

@@ -99,7 +99,7 @@ public sealed class LocalStorageProvider : IStorageProvider, IChunkedStorageProv
             UploadUrl = $"/api/media/large-upload/{sessionId}/parts/{partNumber}"
         });
 
-    public async Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, CancellationToken ct)
+    public async Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, long sizeBytes, CancellationToken ct)
     {
         var partPath = PartPath(key, uploadId, partNumber);
         var dir = Path.GetDirectoryName(partPath);
