@@ -10,4 +10,7 @@ public static class MediaQueues
 
     /// <summary>Queue retry transcode video sau lỗi transient.</summary>
     public const string VideoTranscodeRetry = "media.video.transcode.retry";
+
+    /// <summary>Queue chứa transcode job vượt quá số lần thử.</summary>
+    public const string VideoTranscodeDeadLetter = "media.video.transcode.dlq";
 }

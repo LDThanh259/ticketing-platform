@@ -66,4 +66,6 @@ public class MinioOptions
 public class MediaTranscodeOptions
 {
     public string FfmpegPath { get; set; } = "ffmpeg";
+    public int TimeoutSeconds { get; set; } = 300;
+    public int MaxAttempts { get; set; } = 5;
 }

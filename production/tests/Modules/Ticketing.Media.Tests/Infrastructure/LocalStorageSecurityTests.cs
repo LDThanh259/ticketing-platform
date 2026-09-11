@@ -215,7 +215,7 @@ public sealed class LocalStorageSecurityTests : IDisposable
     [Fact]
     public async Task MultipartIdentifierCannotEscapeRoot()
     {
-        await Assert.ThrowsAsync<ValidationException>(() => _storage.UploadPartAsync(Key, "../../outside", 1, new MemoryStream([1]), default));
+        await Assert.ThrowsAsync<ValidationException>(() => _storage.UploadPartAsync(Key, "../../outside", 1, new MemoryStream([1]), 1, default));
         Assert.False(Directory.Exists(_sandbox));
     }
 

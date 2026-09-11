@@ -111,7 +111,7 @@ public sealed class MinioStorageProvider : IStorageProvider, IChunkedStorageProv
             UploadUrl = $"/api/media/large-upload/{sessionId}/parts/{partNumber}"
         });
 
-    public async Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, CancellationToken ct)
+    public async Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, long sizeBytes, CancellationToken ct)
     {
         var response = await _s3.UploadPartAsync(new UploadPartRequest
         {
@@ -120,7 +120,7 @@ public sealed class MinioStorageProvider : IStorageProvider, IChunkedStorageProv
             UploadId = uploadId,
             PartNumber = partNumber,
             InputStream = content,
-            PartSize = content.Length
+            PartSize = sizeBytes
         }, ct);
         return response.ETag;
     }

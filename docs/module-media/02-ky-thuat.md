@@ -2,7 +2,7 @@
 
 > Đây là đặc tả kỹ thuật và kết quả audit tĩnh cho mã nguồn `production/`. Chữ ký có nhãn “đề xuất” chưa tồn tại. Các ví dụ là contract mục tiêu, không phải log runtime đã thu thập.
 
-> Cập nhật SSOT 2026-09-10: tài liệu này vẫn chứa nhiều dòng audit tĩnh sinh trước các fix/runtime evidence ngày 2026-09-09, nên các nhãn như "không có `Authorize`" hoặc "controller/service chưa áp ownership thống nhất" phải được đối chiếu với mã nguồn hiện tại và report mới hơn trước khi dùng làm trạng thái cuối. Code local hiện có cleanup vật lý `media.deleted`, outbox atomic cho delete/ready, transcode ffmpeg, retry queue RabbitMQ và MinIO native multipart. Phase 3 **chưa production-ready** cho tới khi có staging parity, cross-user/expired URL runtime case, ffmpeg/RabbitMQ evidence, rollback drill và DataProtection key ring production setup.
+> Cập nhật SSOT 2026-09-11: tài liệu này vẫn chứa nhiều dòng audit tĩnh sinh trước các fix/runtime evidence ngày 2026-09-09, nên các nhãn như "không có `Authorize`" hoặc "controller/service chưa áp ownership thống nhất" phải được đối chiếu với mã nguồn hiện tại và report mới hơn trước khi dùng làm trạng thái cuối. Code local hiện có cleanup vật lý `media.deleted`, outbox atomic cho delete/ready, transcode ffmpeg có timeout, retry queue RabbitMQ hữu hạn có DLQ cuối và MinIO native multipart không phụ thuộc `Request.Body.Length`. Phase 3 **chưa production-ready** cho tới khi có staging parity, cross-user/expired URL runtime case, ffmpeg/RabbitMQ evidence, rollback drill và DataProtection key ring production setup.
 
 ## Kiến trúc module
 
@@ -1274,7 +1274,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 
 ### Việc cần làm cụ thể
 
-Cần bổ sung evidence runtime ffmpeg trên staging, giới hạn CPU/memory/time theo môi trường, và quyết định chính sách retry hữu hạn/quarantine nếu queue retry TTL hiện tại chưa đủ cho vận hành.
+Cần bổ sung evidence runtime ffmpeg trên staging và giới hạn CPU/memory theo môi trường; timeout và retry hữu hạn/DLQ đã có trong code local.
 
 <a id="MEDIA-016"></a>
 ## MEDIA-016 — Dọn phiên upload hết hạn

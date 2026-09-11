@@ -59,7 +59,7 @@ public class LargeMediaUploadController : ControllerBase
     }
 
     /// <summary>
-    /// PUT /api/media/large-upload/{sessionId}/parts/{partNumber} — upload 1 part (chỉ Local).
+    /// PUT /api/media/large-upload/{sessionId}/parts/{partNumber} — upload 1 part.
     /// </summary>
     [HttpPut("{sessionId:guid}/parts/{partNumber:int}")]
     [RequestSizeLimit(100 * 1024 * 1024)] // 100MB per part
@@ -85,10 +85,11 @@ public class LargeMediaUploadController : ControllerBase
             return ApiProblem.Result(HttpContext, 400, BusinessErrorCodes.ValidationError);
 
         await using var stream = Request.Body;
-        var etag = await chunked.UploadPartAsync(asset.StorageKey, session.UploadId, partNumber, stream, HttpContext.RequestAborted);
+        var sizeBytes = Request.ContentLength.Value;
+        var etag = await chunked.UploadPartAsync(asset.StorageKey, session.UploadId, partNumber, stream, sizeBytes, HttpContext.RequestAborted);
 
         // Lưu thông tin part vào DB
-        var part = MediaUploadPart.New(sessionId, partNumber, etag, Request.ContentLength ?? 0);
+        var part = MediaUploadPart.New(sessionId, partNumber, etag, sizeBytes);
         await _sessionRepository.AddPartAsync(part, HttpContext.RequestAborted);
 
         return Ok(ApiResponse<UploadedPartDto>.Ok(new UploadedPartDto

@@ -12,7 +12,7 @@
 
 **Rủi ro chi phối:** Cần staging parity cho storage/RabbitMQ/ffmpeg, rollback drill và evidence runtime cho URL expiry/cross-user/DataProtection production.
 
-**Kết luận production-ready:** Chưa. Code local đã có cleanup vật lý, transcode ffmpeg, retry queue và MinIO native multipart, nhưng phải đóng các gate trong tài liệu triển khai và gắn bằng chứng runtime staging trước go-live.
+**Kết luận production-ready:** Chưa. Code local đã có cleanup vật lý, transcode ffmpeg có timeout, retry queue hữu hạn có DLQ cuối và MinIO native multipart, nhưng phải đóng các gate trong tài liệu triển khai và gắn bằng chứng runtime staging trước go-live.
 
 ## Danh mục chức năng
 
