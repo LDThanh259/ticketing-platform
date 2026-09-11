@@ -7,7 +7,7 @@ public sealed class DbConstraintViolationTests
 {
     private static string GetConnectionString() =>
         (Environment.GetEnvironmentVariable("TICKETING_TEST_DB")
-        ?? "Host=localhost;Port=5432;Database=ticketing_dev;Username=postgres;Password=postgres")
+        ?? "Host=localhost;Port=5433;Database=ticketing_dev;Username=postgres;Password=postgres")
         + ";Maximum Pool Size=10";
 
     private static bool IsPostgresAvailable()
