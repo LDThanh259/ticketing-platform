@@ -157,6 +157,23 @@ public class RoutingOutboxPublisherTests
         Assert.Contains("consumer boom", ex.Message);
     }
 
+    [Fact]
+    public async Task Publish_IdentityEmailReplay_SkipsAlreadyProcessedConsumer()
+    {
+        var handled = 0;
+        var consumer = new RecordingConsumer(
+            "notification:identity-email-confirmation",
+            "identity.email_confirmation_requested",
+            _ => handled++);
+        var publisher = BuildPublisher(consumer);
+        var message = CreateMessage("identity.email_confirmation_requested");
+
+        await publisher.PublishAsync(message, CancellationToken.None);
+        await publisher.PublishAsync(message, CancellationToken.None);
+
+        Assert.Equal(1, handled);
+    }
+
     private static RoutingOutboxPublisher BuildPublisher(params IOutboxMessageConsumer[] consumers) =>
         new(
             BuildScopeFactory(consumers),

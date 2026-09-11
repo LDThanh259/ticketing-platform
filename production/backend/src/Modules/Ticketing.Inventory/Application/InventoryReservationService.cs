@@ -187,32 +187,18 @@ public sealed class InventoryReservationService : IInventoryReservationService
 
     public async Task MarkSoldAsync(Guid holdId, DateTime dbNow, CancellationToken ct)
     {
+        var ownsTransaction = _db.Database.CurrentTransaction is null;
+        await using var tx = ownsTransaction
+            ? await _db.Database.BeginTransactionAsync(ct)
+            : null;
+
         var units = await _db.InventoryUnits
-            .Where(u => u.ActiveHoldId == holdId && u.Status == InventoryUnitStatus.Held)
+            .Where(u => u.ActiveHoldId == holdId
+                && u.Status == InventoryUnitStatus.Held
+                && u.HoldExpiresAt != null
+                && u.HoldExpiresAt > dbNow)
+            .OrderBy(u => u.Id)
             .ToListAsync(ct);
-
-        // F1-GA fix — đánh dấu các bucket_hold của hold này là Released TRƯỚC KHI hết hạn:
-        // nếu không, sweep sau này sẽ thấy row chưa released và decrement nhầm HeldQuantity
-        // của GA đã bán (lệch số liệu ngược hướng — bucket hiện available cao hơn thực tế).
-        // Đánh dấu trong CÙNG SaveChangesAsync với units -> cùng transaction, all-or-nothing.
-        // KHÔNG trừ HeldQuantity ở đây: số giữ đó sẽ chuyển thành SoldQuantity ở luồng payment.
-        var bucketHolds = await _db.InventoryBucketHolds
-            .Where(bh => bh.HoldId == holdId && !bh.Released)
-            .ToListAsync(ct);
-        foreach (var bh in bucketHolds)
-        {
-            bh.Released = true;
-        }
-
-        if (units.Count == 0)
-        {
-            // Không có ghế nhưng có thể vẫn còn bucket_hold (hold chỉ có GA) — vẫn lưu.
-            if (bucketHolds.Count > 0)
-            {
-                await _db.SaveChangesAsync(ct);
-            }
-            return;
-        }
 
         foreach (var unit in units)
         {
@@ -222,12 +208,69 @@ public sealed class InventoryReservationService : IInventoryReservationService
             unit.HoldExpiresAt = null;
             unit.Version++;
         }
-        await _db.SaveChangesAsync(ct);
 
-        // Units là tracked entities — Version mới đã có sẵn (unit.Version++ ở trên).
-        var versions = units.ToDictionary(u => u.Id, u => (long)u.Version);
-        await NotifySeatChangesAsync(units.Select(u => u.Id).ToArray(),
-            units[0].ShowId, InventoryUnitStatus.Sold, null, versions, ct);
+        var connection = (NpgsqlConnection)_db.Database.GetDbConnection();
+        if (connection.State != System.Data.ConnectionState.Open)
+            await connection.OpenAsync(ct);
+
+        var bucketResults = new List<(Guid BucketId, Guid ShowId, int Remaining)>();
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.Transaction = (NpgsqlTransaction?)_db.Database.CurrentTransaction?.GetDbTransaction();
+            cmd.CommandText = """
+                WITH sold AS (
+                    UPDATE "inventory_bucket_holds"
+                    SET "Released" = TRUE
+                    WHERE "Id" IN (
+                        SELECT h."Id"
+                        FROM "inventory_bucket_holds" h
+                        JOIN "inventory_buckets" b ON b."Id" = h."BucketId"
+                        WHERE h."HoldId" = @holdId
+                          AND h."Released" = FALSE
+                          AND h."ExpiresAt" > @dbNow
+                        ORDER BY b."Id", h."Id"
+                        FOR UPDATE OF h, b
+                    )
+                    RETURNING "BucketId", "Quantity"
+                ), agg AS (
+                    SELECT "BucketId", SUM("Quantity")::int AS qty
+                    FROM sold
+                    GROUP BY "BucketId"
+                ), moved AS (
+                    UPDATE "inventory_buckets" b
+                    SET "HeldQuantity" = b."HeldQuantity" - agg.qty,
+                        "SoldQuantity" = b."SoldQuantity" + agg.qty
+                    FROM agg
+                    WHERE b."Id" = agg."BucketId"
+                      AND b."HeldQuantity" >= agg.qty
+                    RETURNING b."Id", b."ShowId",
+                              b."SellableCapacity" - b."SoldQuantity" - b."HeldQuantity" AS remaining
+                )
+                SELECT "Id", "ShowId", "remaining" FROM moved
+                """;
+            cmd.Parameters.Add(new NpgsqlParameter("holdId", holdId));
+            cmd.Parameters.Add(new NpgsqlParameter("dbNow", dbNow));
+
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                bucketResults.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetInt32(2)));
+            }
+        }
+
+        await _db.SaveChangesAsync(ct);
+        if (tx is not null)
+            await tx.CommitAsync(ct);
+
+        if (units.Count > 0)
+        {
+            var versions = units.ToDictionary(u => u.Id, u => (long)u.Version);
+            await NotifySeatChangesAsync(units.Select(u => u.Id).ToArray(),
+                units[0].ShowId, InventoryUnitStatus.Sold, null, versions, ct);
+        }
+
+        foreach (var bucket in bucketResults)
+            await NotifyBucketChangeAsync(bucket.ShowId, bucket.BucketId, bucket.Remaining, ct);
     }
 
     /// <inheritdoc />

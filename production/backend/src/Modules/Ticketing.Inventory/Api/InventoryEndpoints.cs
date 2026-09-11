@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
+using Ticketing.Core.Contracts;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Infrastructure.Persistence;
 using Ticketing.Inventory.Realtime;
@@ -26,11 +27,15 @@ public static class InventoryEndpoints
         // Snapshot REST — trạng thái hiện tại của toàn bộ tồn kho show.
         // FE dùng cho initial load, reconnect và gap recovery khi SignalR mất event
         // (sequence gap / version lùi). snapshotVersion/serverTime hỗ trợ kiểm tra gap.
-        group.MapGet("/shows/{showId}/availability", async (
+        group.MapGet("/shows/{showId}/availability", async Task<IResult> (
             Guid showId,
             InventoryDbContext db,
+            IShowAccessibilityChecker showAccessibility,
             CancellationToken ct) =>
         {
+            if (!await showAccessibility.IsSubscribableAsync(showId, ct))
+                return Results.NotFound();
+
             var seats = await db.InventoryUnits
                 .AsNoTracking()
                 .Where(u => u.ShowId == showId)
@@ -57,8 +62,9 @@ public static class InventoryEndpoints
             return Results.Ok(new
             {
                 ShowId = showId,
-                // Version lớn nhất của seat rows — mốc so sánh với sequence/version trong event.
-                SnapshotVersion = seats.Count == 0 ? 0L : seats.Max(s => (long)s.Version),
+                SnapshotVersion = Math.Max(
+                    seats.Count == 0 ? 0L : seats.Max(s => (long)s.Version),
+                    buckets.Count == 0 ? 0L : buckets.Max(b => (long)b.Available)),
                 ServerTime = DateTimeOffset.UtcNow,
                 Seats = seats,
                 Buckets = buckets
@@ -68,12 +74,16 @@ public static class InventoryEndpoints
         // SSE stream — LEGACY trong cửa sổ migration SignalR (đề án §4: "Phase migration:
         // SignalR + SSE cùng hoạt động"; deprecate sau ít nhất một release, KHÔNG xóa ngay).
         // Được nuôi bởi FanoutAvailabilityRealtimePublisher; transport đích là AvailabilityHub.
-        group.MapGet("/shows/{showId}/availability-stream", async (
+        group.MapGet("/shows/{showId}/availability-stream", async Task<IResult> (
             Guid showId,
             IAvailabilityBroadcaster broadcaster,
+            IShowAccessibilityChecker showAccessibility,
             HttpContext http,
             CancellationToken ct) =>
         {
+            if (!await showAccessibility.IsSubscribableAsync(showId, ct))
+                return Results.NotFound();
+
             var response = http.Response;
             response.Headers.ContentType = "text/event-stream";
             response.Headers.CacheControl = "no-cache";
@@ -102,7 +112,7 @@ public static class InventoryEndpoints
                 broadcaster.Unsubscribe(showId, reader);
             }
 
-            return Task.CompletedTask;
+            return Results.Empty;
         });
 
         return endpoints;

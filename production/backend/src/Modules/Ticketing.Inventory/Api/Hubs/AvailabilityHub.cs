@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Configuration;
 using Ticketing.Core.Contracts;
 using Ticketing.Inventory.Realtime;
 
@@ -24,8 +24,12 @@ namespace Ticketing.Inventory.Api.Hubs;
 [Authorize]
 public sealed class AvailabilityHub(
     IShowAccessibilityChecker showAccessibility,
+    IConfiguration configuration,
     ILogger<AvailabilityHub> logger) : Hub<IAvailabilityHubClient>
 {
+    private readonly int _maxSubscriptionsPerConnection =
+        Math.Max(1, configuration.GetValue("Inventory:MaxAvailabilitySubscriptionsPerConnection", 20));
+
     /// <summary>
     /// State phụ theo connection (log/trace + defensive unsubscribe): ConnectionId → các show
     /// đang subscribe. Chỉ sống trên instance hiện tại — KHÔNG phải shared state đa instance.
@@ -46,16 +50,20 @@ public sealed class AvailabilityHub(
             throw new HubException($"Show {showId} is not available for availability subscription.");
         }
 
+        var shows = SubscribedShows.GetOrAdd(Context.ConnectionId, _ => new());
+        if (!shows.ContainsKey(showId) && shows.Count >= _maxSubscriptionsPerConnection)
+        {
+            logger.LogWarning(
+                "Availability subscription limit reached for connection {ConnectionId}.",
+                Context.ConnectionId);
+            throw new HubException("Availability subscription limit reached.");
+        }
+
         await Groups.AddToGroupAsync(
             Context.ConnectionId,
             SignalRAvailabilityPublisher.GroupName(showId));
 
-        var shows = SubscribedShows.GetOrAdd(Context.ConnectionId, _ => new());
         shows[showId] = 0;
-
-        logger.LogInformation(
-            "Connection {ConnectionId} subscribed to availability of show {ShowId}.",
-            Context.ConnectionId, showId);
     }
 
     /// <summary>

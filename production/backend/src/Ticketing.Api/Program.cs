@@ -493,6 +493,36 @@ public class Program
                 result_hash text,
                 CONSTRAINT inbox_messages_pk PRIMARY KEY (consumer, message_id)
             );
+
+            WITH moved AS (
+                INSERT INTO outbox_messages (
+                    id, aggregate_type, aggregate_id, event_type, payload_json,
+                    occurred_at, published_at, attempts, next_attempt_at, last_error)
+                SELECT
+                    e.id,
+                    'identity.user',
+                    COALESCE(e.payload_json::jsonb ->> 'userId', e.id::text),
+                    e.event_type,
+                    e.payload_json::jsonb,
+                    e.created_at,
+                    NULL,
+                    e.retry_count,
+                    now(),
+                    NULL
+                FROM outbox_events e
+                WHERE e.status = 'pending'
+                  AND e.event_type IN (
+                    'identity.email_confirmation_requested',
+                    'identity.password_reset_requested')
+                  AND NOT EXISTS (
+                    SELECT 1 FROM outbox_messages m WHERE m.id = e.id)
+                RETURNING id
+            )
+            UPDATE outbox_events e
+            SET status = 'published',
+                published_at = now()
+            FROM moved
+            WHERE e.id = moved.id;
             """,
             connection);
 
