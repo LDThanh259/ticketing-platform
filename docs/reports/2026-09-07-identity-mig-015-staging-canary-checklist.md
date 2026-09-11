@@ -45,8 +45,9 @@ Regressions local hiện tại: API suite 272/272; staging canary/protocol E2E c
 
 - Container `docker-postgres-1` đang chạy và healthcheck báo `healthy`; kết nối TCP `localhost:5432` có phản hồi.
 - EF idempotent SQL generation: PASS cho `IdentityDbContext`, `MapDefinitionDbContext` và `CatalogDbContext`.
-- Migration apply: BLOCKED. Với credential runtime của container (`ticketing/ticketing`, database `ticketing`), PostgreSQL trả `42501: could not open file ... Read-only file system` ngay khi đọc migration history; không migration nào được đánh dấu đã apply.
-- Không reset volume, không đổi password và không tạo dữ liệu mới. Cần xử lý read-only volume/daemon rồi chạy lại forward migration và schema query.
+- Migration apply: PASS sau khi Docker/WSL được khởi động lại. Forward migration đã apply cho `IdentityDbContext`, `MapDefinitionDbContext` và `CatalogDbContext`; lần chạy thứ hai báo database đã up to date.
+- Schema verification: PASS. Có `public.map_versions`, `public.shows.MapVersionId`, `IX_map_versions_CatalogVenueId_VersionNumber`, `IX_shows_MapVersionId`; migration history có đủ 13 migration.
+- Trước khi hồi phục Docker, lần apply ngày 2026-09-10 từng bị lỗi `42501 ... Read-only file system`; không reset volume, không đổi password và không tạo dữ liệu mới trong quá trình khắc phục.
 - Email sandbox chưa có: chưa thực hiện forced-reset/confirmation delivery smoke; gate email vẫn OPEN.
 
 ## Rollback
