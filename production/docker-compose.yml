@@ -96,6 +96,12 @@ services:
       ConnectionStrings__Postgres: "${POSTGRES_CONNECTION_STRING:-Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing_dev};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true}"
       Migrations__ApplyOnStartup: "true"
 
+      # Brevo transactional email. Set BREVO_API_KEY in the host environment;
+      # sandbox mode adds X-Sib-Sandbox=drop and never sends to recipients.
+      Notification__Email__ApiKey: ${BREVO_API_KEY:-}
+      Notification__Email__FromEmail: ${BREVO_FROM_EMAIL:-noreply@localhost}
+      Notification__Email__SandboxMode: "${BREVO_SANDBOX_MODE:-false}"
+
       # AuthServer nhúng (OpenIddict) — issuer phải là URL host truy cập backend
       AuthServer__Issuer: "http://localhost:${BACKEND_HOST_PORT:-5000}/"
 
