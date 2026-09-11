@@ -47,32 +47,35 @@ Backfill runs in the existing `EnsureInboxOutboxTablesAsync` startup SQL:
 
 - `docker compose -f production/docker-compose.yml ps`
   - `ticketing-api`: healthy after backend restart.
+  - `ticketing-frontend`: running.
   - `ticketing-postgres`: healthy.
-  - `ticketing-rabbitmq`: not running after rebuild because host port `127.0.0.1:15672` is occupied by another RabbitMQ container.
+  - `ticketing-rabbitmq`: healthy.
 - Backend logs after restart:
   - `Outbox worker started.`
   - `Dispatching outbox identity.email_confirmation_requested to consumer notification:identity-email-confirmation`.
+  - `Email sent successfully ... via Brevo API`.
 - Metadata-only PostgreSQL query after restart:
   - `outbox_events`: `identity.email_confirmation_requested` count 1, status `published`.
-  - `outbox_messages`: `identity.email_confirmation_requested` count 1, status `pending`.
-  - message attempts 5, `published=false`, `leased=false`, `has_last_error=true`.
-  - `inbox_messages` for `notification:identity%`: 0 rows.
+  - Fresh `outbox_messages` identity confirmation row: `published=true`, `attempts=1`, `has_last_error=false`.
+  - `inbox_messages` has `notification:identity-email-confirmation` count 1.
+  - Three older rows remain pending from earlier failed retries before the valid key was injected.
 
 ## Brevo Sandbox
 
 - Unit test confirms sandbox payload includes `headers: { "X-Sib-Sandbox": "drop" }`.
-- Direct sandbox smoke inside backend container returned `status=401 messageId_present=false`.
-- Delivery is **not PASS**. Environment/secret blocker: container has Brevo env variable names present, but Brevo rejects the current key/config and the app logs `Brevo API Key is missing or using placeholder`.
+- Backend container config check: API key present, sender present, `sandbox=true`.
+- Brevo account check inside backend container returned `account_http_status=200`.
+- Direct sandbox smoke inside backend container returned `send_http_status=201 messageId_present=true`.
+- Fresh register through the app returned `202 Accepted`; the outbox worker published it and the notification inbox recorded the consumer.
+- Delivery is **PASS for sandbox**. The sandbox header drops delivery, so no real recipient email is expected.
 
 ## Remaining Risk
 
-- RabbitMQ project service could not be restarted because another container is binding `127.0.0.1:15672`; backend is healthy but RabbitMQ-dependent workers log unavailable.
-- Brevo delivery remains blocked until a valid non-placeholder API key is injected into the restarted backend container.
+- Three old outbox rows failed while an invalid/missing Brevo key was configured; they are still pending until their retry backoff matures or they are handled manually.
 - No production-ready claim: staging, two-replica outbox worker behavior, and rollback rehearsal were not exercised in this run.
 
 ## Staging/Go-Live Gates
 
-- Inject a valid Brevo sandbox key and rerun direct sandbox smoke until Brevo returns HTTP 201 with `messageId`.
 - Confirm a fresh register creates `outbox_messages`, not `outbox_events`.
 - Confirm worker publishes and `inbox_messages` records `notification:identity-email-confirmation`.
-- Resolve RabbitMQ port conflict or compose override before full-stack staging smoke.
+- Rehearse rollback and two-replica worker behavior before staging/go-live.
