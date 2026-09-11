@@ -37,8 +37,14 @@ public sealed class InventoryNotifyListener(
     /// task publish riêng xử lý tuần tự. Giữ vòng LISTEN không bị chặn bởi network I/O
     /// của SignalR send, và tránh async-void từ event handler.
     /// </summary>
-    private readonly Channel<string> _pendingNotifications = Channel.CreateUnbounded<string>(
-        new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+    private readonly Channel<string> _pendingNotifications =
+        Channel.CreateBounded<string>(new BoundedChannelOptions(
+            Math.Max(1, configuration.GetValue("Inventory:NotifyQueueCapacity", 10_000)))
+        {
+            SingleReader = true,
+            SingleWriter = false,
+            FullMode = BoundedChannelFullMode.DropOldest
+        });
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -53,7 +59,14 @@ public sealed class InventoryNotifyListener(
                     await using var conn = new NpgsqlConnection(_connectionString);
                     await conn.OpenAsync(stoppingToken);
 
-                    conn.Notification += (_, e) => _pendingNotifications.Writer.TryWrite(e.Payload);
+                    conn.Notification += (_, e) =>
+                    {
+                        if (!_pendingNotifications.Writer.TryWrite(e.Payload))
+                        {
+                            logger.LogWarning(
+                                "Inventory notify queue is full; clients must recover through snapshot.");
+                        }
+                    };
 
                     await using (var cmd = new NpgsqlCommand(
                         $"LISTEN {AvailabilityNotifier.ChannelName}", conn))

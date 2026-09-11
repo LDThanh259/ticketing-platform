@@ -142,10 +142,11 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
     }
 
     [Fact]
-    public async Task Handle_SectionNotFound_SkipsTicketTypeWithoutFailing()
+    public async Task Handle_SectionNotFound_ThrowsAndDoesNotMarkProcessed()
     {
         var inbox = new InMemoryInboxRepository();
         var consumer = CreateConsumer(inbox);
+        var messageId = Guid.NewGuid();
 
         var evt = CreateEvent() with
         {
@@ -165,12 +166,13 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
             ]
         };
 
-        await consumer.HandleAsync(
-            CreateMessage(Guid.NewGuid(), evt), CancellationToken.None);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => consumer.HandleAsync(
+            CreateMessage(messageId, evt), CancellationToken.None));
 
-        // Không sinh inventory cho section không tồn tại, nhưng vẫn đánh dấu processed
         var count = await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId));
         Assert.Equal(0, count);
+        Assert.False(await inbox.IsProcessedAsync(
+            EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
     }
 
     [Fact]
@@ -216,11 +218,11 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
     }
 
     [Fact]
-    public async Task Handle_TicketTypeWithoutSection_ZeroCapacity_SkipsProvisioning()
+    public async Task Handle_TicketTypeWithoutSection_ZeroCapacity_ThrowsAndDoesNotMarkProcessed()
     {
-        // Capacity <= 0 là dữ liệu bất thường — skip thay vì tạo bucket rỗng vô nghĩa
         var inbox = new InMemoryInboxRepository();
         var consumer = CreateConsumer(inbox);
+        var messageId = Guid.NewGuid();
 
         var evt = CreateEvent() with
         {
@@ -240,13 +242,15 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
             ]
         };
 
-        await consumer.HandleAsync(
-            CreateMessage(Guid.NewGuid(), evt), CancellationToken.None);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => consumer.HandleAsync(
+            CreateMessage(messageId, evt), CancellationToken.None));
 
         await using var inv = db.CreateInventoryDb();
         var bucketCount = await inv.InventoryBuckets
             .CountAsync(b => b.ShowId == Guid.Parse(MapDefinitionTestFixture.ShowId));
         Assert.Equal(0, bucketCount);
+        Assert.False(await inbox.IsProcessedAsync(
+            EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
     }
 
     [Fact]

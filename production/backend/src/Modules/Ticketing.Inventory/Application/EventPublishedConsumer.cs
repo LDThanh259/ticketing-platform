@@ -49,10 +49,8 @@ public sealed class EventPublishedConsumer(
             {
                 if (tt.Capacity <= 0)
                 {
-                    logger.LogWarning(
-                        "TicketType {TicketTypeId} has no seat map and Capacity={Capacity}; skipping provisioning.",
-                        tt.TicketTypeId, tt.Capacity);
-                    continue;
+                    throw new InvalidOperationException(
+                        $"TicketType {tt.TicketTypeId} has no seat map and invalid Capacity={tt.Capacity}.");
                 }
 
                 var gaBucketId = await provisioning.ProvisionGaBucketAsync(
@@ -66,11 +64,8 @@ public sealed class EventPublishedConsumer(
             var layout = await mapReader.GetSectionLayoutAsync(tt.SeatMapSectionId.Value, ct);
             if (layout is null)
             {
-                // Section không tồn tại là bất thường — log warning, bỏ qua TicketType này
-                logger.LogWarning(
-                    "Section {SectionId} for TicketType {TicketTypeId} not found in MapDefinition; skipping.",
-                    tt.SeatMapSectionId.Value, tt.TicketTypeId);
-                continue;
+                throw new InvalidOperationException(
+                    $"Section {tt.SeatMapSectionId.Value} for TicketType {tt.TicketTypeId} was not found in MapDefinition.");
             }
 
             if (layout.Type == Ticketing.MapDefinition.Domain.SectionType.Seated)
@@ -82,8 +77,14 @@ public sealed class EventPublishedConsumer(
             }
             else
             {
+                if (layout.GaCapacity is not > 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Section {tt.SeatMapSectionId.Value} for TicketType {tt.TicketTypeId} has invalid GA capacity.");
+                }
+
                 var bucketId = await provisioning.ProvisionGaBucketAsync(
-                    tt.ShowId, tt.TicketTypeId, layout.GaCapacity ?? 0, ct);
+                    tt.ShowId, tt.TicketTypeId, layout.GaCapacity.Value, ct);
                 logger.LogInformation(
                     "Provisioned GA bucket {BucketId} for Show {ShowId} TicketType {TicketTypeId} capacity {Capacity}",
                     bucketId, tt.ShowId, tt.TicketTypeId, layout.GaCapacity);

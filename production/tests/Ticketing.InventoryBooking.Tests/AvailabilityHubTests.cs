@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Ticketing.Core.Contracts;
 using Ticketing.Inventory.Api.Hubs;
@@ -24,7 +25,8 @@ public class AvailabilityHubTests
         FakeGroupManager groups,
         IShowAccessibilityChecker checker)
     {
-        var hub = new AvailabilityHub(checker, NullLogger<AvailabilityHub>.Instance);
+        var config = new ConfigurationBuilder().Build();
+        var hub = new AvailabilityHub(checker, config, NullLogger<AvailabilityHub>.Instance);
         hub.Context = new FakeHubCallerContext(ConnectionId);
         hub.Groups = groups;
         return hub;
@@ -120,5 +122,31 @@ public class AvailabilityHubTests
         Assert.StartsWith("availability:show:", groupName);
         Assert.Equal("availability:show:" + showId.ToString("N"), groupName);
         Assert.DoesNotContain("-", groupName);
+    }
+
+    [Fact]
+    public async Task SubscribeShow_RejectsWhenConnectionExceedsLimit()
+    {
+        var groups = new FakeGroupManager();
+        var checker = new FixedShowAccessibility(result: true);
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Inventory:MaxAvailabilitySubscriptionsPerConnection"] = "1"
+            })
+            .Build();
+        var hub = new AvailabilityHub(checker, config, NullLogger<AvailabilityHub>.Instance)
+        {
+            Context = new FakeHubCallerContext("conn-limit"),
+            Groups = groups
+        };
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+
+        await hub.SubscribeShow(first);
+        await Assert.ThrowsAsync<HubException>(() => hub.SubscribeShow(second));
+
+        Assert.Contains("conn-limit", groups.ConnectionsOf(SignalRAvailabilityPublisher.GroupName(first)));
+        Assert.Empty(groups.ConnectionsOf(SignalRAvailabilityPublisher.GroupName(second)));
     }
 }
