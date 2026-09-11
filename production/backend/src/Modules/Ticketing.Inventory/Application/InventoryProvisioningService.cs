@@ -14,9 +14,13 @@ namespace Ticketing.Inventory.Application;
 /// </summary>
 public sealed class InventoryProvisioningService(InventoryDbContext db) : IInventoryProvisioningService
 {
-    public async Task<int> ProvisionSeatsAsync(
+    public Task<int> ProvisionSeatsAsync(
         Guid showId, Guid ticketTypeId, IReadOnlyList<SeatLayoutItem> seats,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => ProvisionSeatsAsyncCore(showId, ticketTypeId, seats, ct, 0);
+
+    private async Task<int> ProvisionSeatsAsyncCore(
+        Guid showId, Guid ticketTypeId, IReadOnlyList<SeatLayoutItem> seats,
+        CancellationToken ct, int attempt)
     {
         if (seats.Count == 0)
             return 0;
@@ -70,6 +74,12 @@ public sealed class InventoryProvisioningService(InventoryDbContext db) : IInven
 
             throw new InvalidOperationException(
                 $"Concurrent seat provisioning conflict for show {showId} ticket type {ticketTypeId}; winner has {winnerCount}/{seatIds.Length} seats.");
+        }
+        catch (Exception ex) when (IsDeadlock(ex) && attempt < 8)
+        {
+            db.ChangeTracker.Clear();
+            await Task.Delay(TimeSpan.FromMilliseconds(50 * (attempt + 1)), ct);
+            return await ProvisionSeatsAsyncCore(showId, ticketTypeId, seats, ct, attempt + 1);
         }
     }
 
@@ -130,4 +140,8 @@ public sealed class InventoryProvisioningService(InventoryDbContext db) : IInven
 
     private static bool IsUniqueViolation(DbUpdateException ex) =>
         ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
+
+    private static bool IsDeadlock(Exception ex) =>
+        ex is PostgresException { SqlState: PostgresErrorCodes.DeadlockDetected }
+        || ex.InnerException is not null && IsDeadlock(ex.InnerException);
 }
