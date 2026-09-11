@@ -3,7 +3,7 @@
 ## Branch/Commit
 
 - Branch: `identity-email-outbox-sandbox`
-- Commit: `eace37f`
+- Implementation commit: `c484c7f`
 
 ## Root Cause
 
