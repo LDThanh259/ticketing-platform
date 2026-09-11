@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using System.Text.Json;
+using Ticketing.Core.Contracts;
 using Ticketing.Inventory.Api;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Domain;
@@ -13,6 +14,7 @@ using Ticketing.Inventory.Domain.Enums;
 using Ticketing.Inventory.Infrastructure.Persistence;
 using Ticketing.Inventory.Realtime;
 using Xunit;
+using static Ticketing.InventoryBooking.Tests.AvailabilityRealtimeTestFakes;
 
 namespace Ticketing.InventoryBooking.Tests;
 
@@ -42,6 +44,7 @@ public class SseEndpointTests
                     {
                         services.AddRouting();
                         services.AddSingleton<IAvailabilityBroadcaster>(broadcaster);
+                        services.AddSingleton<IShowAccessibilityChecker>(new FixedShowAccessibility(true));
                         services.AddDbContext<InventoryDbContext>(o => o.UseNpgsql(ConnectionString));
                     })
                     .Configure(app =>
@@ -113,6 +116,7 @@ public class SseEndpointTests
                     {
                         services.AddRouting();
                         services.AddSingleton<IAvailabilityBroadcaster>(broadcaster);
+                        services.AddSingleton<IShowAccessibilityChecker>(new FixedShowAccessibility(true));
                         services.AddDbContext<InventoryDbContext>(o => o.UseNpgsql(ConnectionString));
                     })
                     .Configure(app =>
@@ -191,6 +195,7 @@ public class SseEndpointTests
                     {
                         services.AddRouting();
                         services.AddSingleton<IAvailabilityBroadcaster>(broadcaster);
+                        services.AddSingleton<IShowAccessibilityChecker>(new FixedShowAccessibility(true));
                         services.AddDbContext<InventoryDbContext>(o => o.UseNpgsql(ConnectionString));
                     })
                     .Configure(app =>
