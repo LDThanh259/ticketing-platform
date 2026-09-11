@@ -15,12 +15,14 @@ public sealed class CatalogShowAccessibilityChecker(CatalogDbContext db) : IShow
 {
     public async Task<bool> IsSubscribableAsync(Guid showId, CancellationToken cancellationToken = default)
     {
-        var status = await db.Shows
-            .AsNoTracking()
-            .Where(s => s.Id == showId)
-            .Select(s => (ShowStatus?)s.Status)
+        var visible = await (
+            from show in db.Shows.AsNoTracking()
+            join evt in db.Events.AsNoTracking() on show.EventId equals evt.Id
+            where show.Id == showId
+            select (show.Status == ShowStatus.Scheduled || show.Status == ShowStatus.Ongoing)
+                && evt.Status == EventStatus.Published)
             .FirstOrDefaultAsync(cancellationToken);
 
-        return status is ShowStatus.Scheduled or ShowStatus.Ongoing;
+        return visible;
     }
 }

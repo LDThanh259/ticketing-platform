@@ -4,9 +4,12 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 using Ticketing.Core.Resources;
 using Ticketing.Identity.Infrastructure;
 using Ticketing.Identity.Infrastructure.Persistence.Auth;
+using Ticketing.Infrastructure.Outbox;
 
 namespace Ticketing.Identity.Application;
 
@@ -67,7 +70,8 @@ public sealed class AccountService(
     AuthDbContext db,
     ISessionStore sessions,
     MfaChallengeStore mfaChallenges,
-    IAuditLogService audit) : IAccountService
+    IAuditLogService audit,
+    IOutboxRepository outbox) : IAccountService
 {
     private const string Accepted = "Account action accepted.";
     private const string Invalid = "Email confirmation token is invalid.";
@@ -119,7 +123,7 @@ public sealed class AccountService(
 
         await CreatePublicUserAsync(user.Id, email, request.DisplayName, cancellationToken);
         await AssignCustomerRoleIfPresentAsync(user.Id, cancellationToken);
-        await EnqueueConfirmationAsync(user, cancellationToken);
+        await EnqueueConfirmationAsync(user, transaction, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         return AcceptedResult();
@@ -133,7 +137,7 @@ public sealed class AccountService(
             var user = await users.Users.SingleOrDefaultAsync(u => u.NormalizedEmail == normalizedEmail, cancellationToken);
             if (user is not null && !user.EmailConfirmed)
             {
-                await EnqueueConfirmationAsync(user, cancellationToken);
+                await EnqueueConfirmationAsync(user, transaction: null, cancellationToken);
             }
         }
 
@@ -350,41 +354,52 @@ public sealed class AccountService(
             """,
             cancellationToken);
 
-    private async Task EnqueueConfirmationAsync(ApplicationUser user, CancellationToken cancellationToken)
+    private async Task EnqueueConfirmationAsync(ApplicationUser user, IDbContextTransaction? transaction, CancellationToken cancellationToken)
     {
         var token = await users.GenerateEmailConfirmationTokenAsync(user);
-        var payload = JsonSerializer.Serialize(new
+        var payload = new
         {
             userId = user.Id,
             email = user.Email,
             token,
             purpose = "email_confirmation"
-        });
+        };
 
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            INSERT INTO outbox_events (id, event_type, payload_json, status, retry_count, created_at)
-            VALUES ({Guid.NewGuid()}, 'identity.email_confirmation_requested', {payload}, 'pending', 0, now());
-            """,
+        if (transaction is not null && db.Database.IsRelational())
+        {
+            await outbox.WriteAsync(
+                "identity.user",
+                user.Id.ToString("D"),
+                "identity.email_confirmation_requested",
+                payload,
+                (NpgsqlConnection)db.Database.GetDbConnection(),
+                (NpgsqlTransaction)transaction.GetDbTransaction(),
+                cancellationToken);
+            return;
+        }
+
+        await outbox.WriteAsync(
+            "identity.user",
+            user.Id.ToString("D"),
+            "identity.email_confirmation_requested",
+            payload,
             cancellationToken);
     }
 
     private async Task EnqueuePasswordResetAsync(ApplicationUser user, CancellationToken cancellationToken)
     {
         var token = await users.GeneratePasswordResetTokenAsync(user);
-        var payload = JsonSerializer.Serialize(new
+        await outbox.WriteAsync(
+            "identity.user",
+            user.Id.ToString("D"),
+            "identity.password_reset_requested",
+            new
         {
             userId = user.Id,
             email = user.Email,
             token,
             purpose = "password_reset"
-        });
-
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            INSERT INTO outbox_events (id, event_type, payload_json, status, retry_count, created_at)
-            VALUES ({Guid.NewGuid()}, 'identity.password_reset_requested', {payload}, 'pending', 0, now());
-            """,
+        },
             cancellationToken);
     }
 

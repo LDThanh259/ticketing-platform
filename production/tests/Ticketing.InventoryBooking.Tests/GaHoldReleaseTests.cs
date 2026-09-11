@@ -38,6 +38,13 @@ public class GaHoldReleaseTests(InventoryTestFixture db, ITestOutputHelper outpu
         return (await verify.InventoryBuckets.FirstAsync(b => b.Id == bucketId)).HeldQuantity;
     }
 
+    private async Task<(int Held, int Sold)> BucketCountersAsync(Guid bucketId)
+    {
+        await using var verify = db.CreateDb();
+        var bucket = await verify.InventoryBuckets.FirstAsync(b => b.Id == bucketId);
+        return (bucket.HeldQuantity, bucket.SoldQuantity);
+    }
+
     private async Task<List<(Guid HoldId, int Quantity, bool Released)>> ActiveRowsAsync()
     {
         await using var verify = db.CreateDb();
@@ -97,12 +104,12 @@ public class GaHoldReleaseTests(InventoryTestFixture db, ITestOutputHelper outpu
         var rows = await ActiveRowsAsync();
         var row = Assert.Single(rows);
         Assert.True(row.Released);
-        Assert.Equal(2, await HeldQuantityAsync(bucketId)); // Sold sẽ chuyển sang SoldQuantity ở luồng payment — KHÔNG trừ ở đây
+        Assert.Equal((0, 2), await BucketCountersAsync(bucketId));
 
         // Sweep chạy SAU đó (thậm chí với dbNow tương lai) — không còn row active để quét
         var released = await service.ReleaseExpiredGaBatchAsync(500, expiresAt.AddMinutes(5), CancellationToken.None);
         Assert.Equal(0, released);
-        Assert.Equal(2, await HeldQuantityAsync(bucketId)); // KHÔNG bị decrement nhầm
+        Assert.Equal((0, 2), await BucketCountersAsync(bucketId));
     }
 
     [Fact]

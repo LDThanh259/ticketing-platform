@@ -49,6 +49,8 @@ Pipeline phải build artefact production, chạy test phù hợp, kiểm tra mi
 
 Smoke bắt buộc: provision, snapshot, hold ghế/GA, expiry, SignalR và reconnect. Mỗi lần chạy phải lưu thời gian, commit/image digest, environment, request đã che dữ liệu nhạy cảm, status/response, correlation ID và kết quả DB/event có thể đối chiếu. Theo dõi error rate, latency, DB locks, worker lag, queue depth và log authorization trong thời gian canary.
 
+Evidence hiện tại: [2026-09-11-INVENTORY-001-012.md](../reports/2026-09-11-INVENTORY-001-012.md) ghi implementation Phase 6, build/API/unit realtime pass và blocker PostgreSQL local `28P01`; chưa dùng report này để đóng go-live.
+
 ## Ma trận nghiệm thu theo chức năng
 
 | ID | Smoke tối thiểu | Gate trước go-live | Rollback chức năng |
