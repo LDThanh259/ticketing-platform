@@ -113,13 +113,20 @@ public sealed class MinioStorageProvider : IStorageProvider, IChunkedStorageProv
 
     public async Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, long sizeBytes, CancellationToken ct)
     {
+        await using var buffered = content.CanSeek ? null : await BufferPartAsync(content, sizeBytes, ct);
+        var uploadStream = buffered ?? content;
+        if (uploadStream.CanSeek)
+        {
+            uploadStream.Position = 0;
+        }
+
         var response = await _s3.UploadPartAsync(new UploadPartRequest
         {
             BucketName = _options.BucketName,
             Key = key,
             UploadId = uploadId,
             PartNumber = partNumber,
-            InputStream = content,
+            InputStream = uploadStream,
             PartSize = sizeBytes
         }, ct);
         return response.ETag;
@@ -170,5 +177,23 @@ public sealed class MinioStorageProvider : IStorageProvider, IChunkedStorageProv
         }
 
         return $"{(options.UseSsl ? "https" : "http")}://{options.Endpoint}";
+    }
+
+    private static async Task<MemoryStream> BufferPartAsync(Stream content, long sizeBytes, CancellationToken ct)
+    {
+        if (sizeBytes > int.MaxValue)
+        {
+            throw new InvalidOperationException("Multipart part is too large to buffer.");
+        }
+
+        var buffer = new MemoryStream((int)sizeBytes);
+        await content.CopyToAsync(buffer, ct);
+        if (buffer.Length != sizeBytes)
+        {
+            throw new InvalidOperationException($"Multipart part size mismatch. Expected {sizeBytes} bytes, got {buffer.Length}.");
+        }
+
+        buffer.Position = 0;
+        return buffer;
     }
 }
