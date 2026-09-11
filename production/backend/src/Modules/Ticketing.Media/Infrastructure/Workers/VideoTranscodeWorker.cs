@@ -135,7 +135,7 @@ public sealed class VideoTranscodeWorker : BackgroundService
         }
         catch (Exception ex)
         {
-            var attempts = GetDeathCount(ea) + 1;
+            var attempts = GetDeathCount(ea.BasicProperties.Headers, MediaQueues.VideoTranscode) + 1;
             if (attempts >= _options.Transcode.MaxAttempts)
             {
                 await SendToDeadLetterAsync(channel, ea, body, cancellationToken);
@@ -149,26 +149,42 @@ public sealed class VideoTranscodeWorker : BackgroundService
         }
     }
 
-    private static long GetDeathCount(BasicDeliverEventArgs ea)
+    public static long GetDeathCount(IDictionary<string, object?>? headers, string queueName)
     {
-        if (ea.BasicProperties.Headers is null ||
-            !ea.BasicProperties.Headers.TryGetValue("x-death", out var value) ||
-            value is not IList<object> deaths ||
-            deaths.FirstOrDefault() is not IDictionary<string, object> death ||
-            !death.TryGetValue("count", out var count))
+        if (headers is null ||
+            !headers.TryGetValue("x-death", out var value) ||
+            value is not IList<object> deaths)
         {
             return 0;
         }
 
-        return count switch
-        {
-            long n => n,
-            int n => n,
-            ulong n => (long)n,
-            byte[] bytes when long.TryParse(Encoding.UTF8.GetString(bytes), out var n) => n,
-            _ => 0
-        };
+        return deaths
+            .OfType<IDictionary<string, object>>()
+            .Where(death => HeaderString(death, "queue") == queueName)
+            .Sum(death => HeaderLong(death, "count"));
     }
+
+    private static string? HeaderString(IDictionary<string, object> headers, string key)
+        => headers.TryGetValue(key, out var value)
+            ? value switch
+            {
+                string text => text,
+                byte[] bytes => Encoding.UTF8.GetString(bytes),
+                _ => value.ToString()
+            }
+            : null;
+
+    private static long HeaderLong(IDictionary<string, object> headers, string key)
+        => headers.TryGetValue(key, out var value)
+            ? value switch
+            {
+                long n => n,
+                int n => n,
+                ulong n => (long)n,
+                byte[] bytes when long.TryParse(Encoding.UTF8.GetString(bytes), out var n) => n,
+                _ => 0
+            }
+            : 0;
 
     private static Task SendToDeadLetterAsync(
         IChannel channel,
