@@ -42,6 +42,14 @@ public class EmailService : IEmailService
             ["htmlContent"] = body
         };
 
+        if (_config.SandboxMode)
+        {
+            payload["headers"] = new Dictionary<string, string>
+            {
+                ["X-Sib-Sandbox"] = "drop"
+            };
+        }
+
         // Brevo báo lỗi nếu gửi mảng attachment rỗng — chỉ thêm khi thực sự có file.
         if (attachments is { Count: > 0 })
         {

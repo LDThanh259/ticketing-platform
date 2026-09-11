@@ -48,7 +48,7 @@ Regressions local hiện tại: API suite 272/272; staging canary/protocol E2E c
 - Migration apply: PASS sau khi Docker/WSL được khởi động lại. Forward migration đã apply cho `IdentityDbContext`, `MapDefinitionDbContext` và `CatalogDbContext`; lần chạy thứ hai báo database đã up to date.
 - Schema verification: PASS. Có `public.map_versions`, `public.shows.MapVersionId`, `IX_map_versions_CatalogVenueId_VersionNumber`, `IX_shows_MapVersionId`; migration history có đủ 13 migration.
 - Trước khi hồi phục Docker, lần apply ngày 2026-09-10 từng bị lỗi `42501 ... Read-only file system`; không reset volume, không đổi password và không tạo dữ liệu mới trong quá trình khắc phục.
-- Email sandbox chưa có: chưa thực hiện forced-reset/confirmation delivery smoke; gate email vẫn OPEN.
+- Email sandbox support: code đã hỗ trợ cấu hình `Notification:Email:SandboxMode=true`, gửi payload `X-Sib-Sandbox=drop`; local payload regression PASS. Chưa gọi Brevo vì môi trường chưa có API key, nên delivery smoke gate vẫn OPEN.
 
 ## Rollback
 
