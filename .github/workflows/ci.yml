@@ -119,6 +119,10 @@ jobs:
       SMOKE_BASE_URL: http://localhost:8081
       SMOKE_API_URL: http://localhost:8080
       SMOKE_RELEASE_ID: ci-${{ github.sha }}
+      POSTGRES_HOST_PORT: 5432
+      BACKEND_HOST_PORT: 8080
+      FRONTEND_HOST_PORT: 8081
+      MEDIA_STORAGE_PROVIDER: MinIO
     steps:
       - uses: actions/checkout@v5
 
@@ -128,15 +132,15 @@ jobs:
           node-version: "24"
 
       - name: Build and start integrated environment
-        run: docker compose -f infra/docker/docker-compose.integration.yml up -d --build
+        run: docker compose -f production/docker-compose.yml up -d --build
 
       - name: Run real smoke checks
         run: node scripts/smoke.mjs
 
       - name: Show integration logs on failure
         if: failure()
-        run: docker compose -f infra/docker/docker-compose.integration.yml logs --no-color
+        run: docker compose -f production/docker-compose.yml logs --no-color
 
       - name: Tear down integrated environment
         if: always()
-        run: docker compose -f infra/docker/docker-compose.integration.yml down -v
+        run: docker compose -f production/docker-compose.yml down -v

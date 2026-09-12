@@ -18,14 +18,14 @@
 #   rabbitmq  : messaging (outbox → broker; publisher tự disable nếu broker chưa sẵn sàng)
 #   backend   : Ticketing API (ASP.NET Core 9) — migrations + seed + swagger
 #   frontend  : Nginx serve static + reverse proxy /api /hubs /auth /health → backend
+#   minio     : object storage used by media/integration smoke (same stack)
 #
 # Keycloak/MinIO KHÔNG nằm trong stack mặc định (xem bên dưới & docs):
 #   - Auth/OIDC local chạy bằng OpenIddict nhúng trong backend (AuthServer),
 #     Keycloak chỉ cần cho luồng OIDC ngoài / legacy Keycloak user import.
 #     Muốn chạy kèm Keycloak: docker compose -f infra/docker/docker-compose.keycloak.yml up -d
 #     rồi đặt JWT_AUTHORITY (mặc định đã trỏ host.docker.internal:8080).
-#   - Media mặc định dùng Local storage (volume media-data). Muốn MinIO: dùng
-#     infra/docker/docker-compose.integration.yml (đã gồm MinIO) hoặc tự thêm.
+#   - Media dùng MinIO trong cùng stack; không có compose integration riêng.
 #
 # URL sau khi up (mặc định, bind loopback 127.0.0.1):
 #   Frontend : http://localhost:3000
@@ -77,6 +77,42 @@ services:
       retries: 12
       start_period: 20s
 
+  minio:
+    image: minio/minio:latest
+    container_name: ticketing-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "127.0.0.1:${MINIO_HOST_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  minio-init:
+    image: minio/mc:latest
+    container_name: ticketing-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mc alias set local http://minio:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}" &&
+        mc mb --ignore-existing local/$${MEDIA_MINIO_BUCKET}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MEDIA_MINIO_BUCKET: ${MEDIA_MINIO_BUCKET:-ticketing-media}
+
   backend:
     build:
       context: ..                       # repo root — Dockerfile COPY tính từ đây
@@ -88,6 +124,10 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:8080
@@ -122,10 +162,13 @@ services:
       Jwt__Authority: ${JWT_AUTHORITY:-http://host.docker.internal:8080/realms/ticket-dev}
       Jwt__RequireHttpsMetadata: "false"
 
-      # Media — local storage (volume media-data); đổi Media__StorageProvider=MinIO
-      # nếu dùng object storage.
-      Media__StorageProvider: Local
+      # Media — MinIO là backend object storage duy nhất của compose local/CI.
+      Media__StorageProvider: ${MEDIA_STORAGE_PROVIDER:-MinIO}
       Media__Local__RootPath: /app/App_Data/media
+      Media__MinIO__Endpoint: minio:9000
+      Media__MinIO__AccessKey: ${MINIO_ROOT_USER:-minioadmin}
+      Media__MinIO__SecretKey: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      Media__MinIO__BucketName: ${MEDIA_MINIO_BUCKET:-ticketing-media}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -158,3 +201,4 @@ volumes:
   pgdata:
   rabbitmq-data:
   media-data:
+  minio-data:

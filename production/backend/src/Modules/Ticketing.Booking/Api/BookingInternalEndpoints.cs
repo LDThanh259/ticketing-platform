@@ -98,7 +98,15 @@ public static class BookingInternalEndpoints
                 // Held→Sold trên inventory (notify đi kèm — NOTIFY transactional nên
                 // chỉ deliver khi transaction này commit). Bucket_hold tương ứng cũng
                 // được đánh dấu Released trong cùng SaveChanges (F1-GA fix).
-                await inventory.MarkSoldAsync(holdId, dbNow, ct);
+                var seatIds = hold.Items
+                    .Where(i => i.InventoryUnitId.HasValue)
+                    .Select(i => i.InventoryUnitId!.Value)
+                    .ToArray();
+                var bucketQuantities = hold.Items
+                    .Where(i => i.BucketId.HasValue)
+                    .GroupBy(i => i.BucketId!.Value)
+                    .ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
+                await inventory.MarkSoldAsync(holdId, dbNow, seatIds, bucketQuantities, ct);
 
                 hold.Status = HoldStatus.Converted;
                 await bookingDb.SaveChangesAsync(ct);
@@ -110,6 +118,16 @@ public static class BookingInternalEndpoints
                     holdId, actor, sourceIp, hold.Items.Count, dbNow);
 
                 return Results.Ok(new { holdId, status = HoldStatus.Converted.ToString(), confirmedAt = dbNow });
+            }
+            catch (InvalidOperationException ex)
+            {
+                await uow.RollbackAsync(ct);
+                logger.LogWarning(
+                    ex,
+                    "AUDIT hold-confirm: result=inventory_conflict hold={HoldId} actor={ActorId} ip={SourceIp}",
+                    holdId, actor, sourceIp);
+                return Results.Json(new { error = "hold_inventory_conflict", holdId },
+                    statusCode: StatusCodes.Status409Conflict);
             }
             catch
             {
