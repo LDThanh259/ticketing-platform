@@ -139,9 +139,9 @@ Giữ ranh giới module/outbox để tách service sau này, nhưng không tr�
 Ephemeral CI environment dùng Docker Compose:
 
 ```powershell
-docker compose -f infra/docker/docker-compose.integration.yml up --build -d
+docker compose -f production/docker-compose.yml up --build -d
 node scripts/smoke.mjs
-docker compose -f infra/docker/docker-compose.integration.yml down -v
+docker compose -f production/docker-compose.yml down -v
 ```
 
 Compose khởi động PostgreSQL, backend (tự migrate khi `Migrations__ApplyOnStartup=true`) và frontend nginx proxy tới backend. Smoke kiểm tra SPA load, health, guest session, CSRF write, protected API và logout.

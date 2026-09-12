@@ -6,8 +6,8 @@
 
 ## Thay đổi
 
-- `infra/docker/docker-compose.integration.yml`: bật Development, thêm backend healthcheck, gate frontend, và one-shot `minio-init` tạo bucket `ticketing-media`.
-- `infra/docker/docker-compose.integration.yml`: đặt issuer local đúng `localhost:8080`, frontend integration tại `localhost:5173`, và mount thư mục temp chunk writable cho container non-root.
+- `production/docker-compose.yml`: stack duy nhất bật Development, backend healthcheck, frontend gate và one-shot `minio-init` tạo bucket `ticketing-media`.
+- `production/docker-compose.yml`: dùng cùng PostgreSQL/RabbitMQ/MinIO cho local và integration; port host được override khi chạy smoke.
 - `production/frontend/nginx.conf`: giữ port trong `Host` cho auth callback và cho phép request large-upload tối đa 100 MiB.
 - `production/backend/src/Ticketing.Api/Program.cs`: seed các OpenIddict scopes `openid`, `profile`, `email`, `ticketing-api` idempotently.
 - `scripts/smoke.mjs`: đọc đúng API envelope, kiểm tra endpoint admin media hiện có, gửi CSRF header khi logout, và chấp nhận mã unauthorized numeric `1002`.
@@ -17,8 +17,8 @@
 Lệnh chạy:
 
 ```powershell
-docker compose -f infra/docker/docker-compose.integration.yml up -d --build
-docker compose -f infra/docker/docker-compose.integration.yml ps -a
+BACKEND_HOST_PORT=8080 FRONTEND_HOST_PORT=8081 POSTGRES_HOST_PORT=5432 docker compose -f production/docker-compose.yml up -d --build
+docker compose -f production/docker-compose.yml ps -a
 $env:SMOKE_RELEASE_ID='media-integration-compose'; node scripts/smoke.mjs
 $env:MSBUILDDISABLENODEREUSE='1'; dotnet test production/tests/Modules/Ticketing.Media.Tests/Ticketing.Media.Tests.csproj --no-restore -m:1 -nodeReuse:false
 ```
@@ -51,7 +51,7 @@ Authenticated Media lifecycle trên MinIO/PostgreSQL:
 ## Rollback
 
 - Revert commit compose/smoke/report rồi chạy lại compose.
-- `docker compose -f infra/docker/docker-compose.integration.yml down` dừng stack và giữ volume; chỉ dùng `down -v` khi chủ động xóa dữ liệu integration.
+- `docker compose -f production/docker-compose.yml down` dừng stack và giữ volume; chỉ dùng `down -v` khi chủ động xóa dữ liệu integration.
 
 ## Task kế tiếp
 

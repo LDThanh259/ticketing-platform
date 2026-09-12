@@ -98,7 +98,8 @@ public class GaHoldReleaseTests(InventoryTestFixture db, ITestOutputHelper outpu
 
         // Chốt bán TRƯỚC khi hết hạn (GA-only hold: MarkSold không có unit nào)
         var service = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
-        await service.MarkSoldAsync(holdId, DateTime.UtcNow, CancellationToken.None);
+        await service.MarkSoldAsync(
+            holdId, DateTime.UtcNow, [], new Dictionary<Guid, int> { [bucketId] = 2 }, CancellationToken.None);
 
         // bucket_hold phải được đánh dấu Released NGAY trong MarkSold
         var rows = await ActiveRowsAsync();
@@ -163,5 +164,29 @@ public class GaHoldReleaseTests(InventoryTestFixture db, ITestOutputHelper outpu
 
         var rows = await ActiveRowsAsync();
         Assert.Single(rows); // chỉ có pairing của hold thành công
+    }
+
+    [Fact]
+    public async Task MarkSold_CounterMismatch_RollsBackAllocation()
+    {
+        var bucketId = await db.GetBucketIdAsync();
+        var holdId = Guid.NewGuid();
+        var hold = await HoldGaAsync(bucketId, 2, holdId, DateTime.UtcNow.AddMinutes(15));
+        Assert.True(hold.Success);
+
+        await using (var corrupt = db.CreateDb())
+        {
+            await corrupt.Database.ExecuteSqlRawAsync(
+                "UPDATE inventory_buckets SET \"HeldQuantity\" = 0 WHERE \"Id\" = {0}", bucketId);
+        }
+
+        var service = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.MarkSoldAsync(
+            holdId, DateTime.UtcNow, [], new Dictionary<Guid, int> { [bucketId] = 2 }, CancellationToken.None));
+
+        var rows = await ActiveRowsAsync();
+        var row = Assert.Single(rows);
+        Assert.False(row.Released);
+        Assert.Equal((0, 0), await BucketCountersAsync(bucketId));
     }
 }

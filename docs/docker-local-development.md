@@ -13,12 +13,12 @@ bằng Docker Compose. Stack chính (duy nhất cho dev) nằm ở
 | `production/frontend/Dockerfile` | Image frontend — multi-stage: Node `24-alpine` build (`npm ci` + `npm run build`) → `nginx:1.27-alpine` serve static. |
 | `production/frontend/nginx.conf` | Reverse proxy: `/api`, `/auth`, `/hubs` (SignalR/WebSocket), `/api/inventory/` (SSE), `/health` → `backend:8080`; `/internal/*` chặn. |
 | `production/.env.example` | Mẫu biến môi trường; copy thành `production/.env` để override. |
-| `infra/docker/docker-compose.integration.yml` | Stack **test/CI** (postgres + rabbitmq + minio + backend + frontend, ports 8080/8081) — dùng bởi `.github/workflows/ci.yml` và `scripts/smoke.mjs`. |
+| `production/docker-compose.yml` | **Stack duy nhất** cho local, module integration và CI; gồm postgres, rabbitmq, minio, backend và frontend. |
 | `infra/docker/docker-compose.keycloak.yml` | Chạy **Keycloak riêng** (optional, kèm realm import `infra/keycloak/realm-export.json`). |
 | `infra/docker/docker-compose.spike.yml` | PostgreSQL cho spike booking-concurrency (tham chiếu từ `spikes/`). |
 
 > Ghi chú: các file trong `infra/docker/` phục vụ test/spike/Keycloak độc lập —
-> không phải stack chính, không trùng chức năng với `production/docker-compose.yml`.
+> Không chạy thêm compose file nào khác cho mã nguồn module.
 
 ## 2. Yêu cầu cài đặt
 
@@ -242,11 +242,9 @@ trong cùng network compose, override:
 JWT_AUTHORITY=http://keycloak:8080/realms/ticket-dev
 ```
 
-**MinIO** không nằm stack mặc định vì Media module mặc định dùng Local storage
-(volume `media-data`). Nếu cần object storage (presigned URL, multipart), stack
-test `infra/docker/docker-compose.integration.yml` đã gồm MinIO (endpoint
-`minio:9000`, `minioadmin`/`minioadmin`, bucket `ticketing-media`) và backend cấu
-hình `Media__StorageProvider=MinIO` — dùng nó làm tham chiếu.
+**MinIO** chạy trong cùng `production/docker-compose.yml` (endpoint `minio:9000`,
+`minioadmin`/`minioadmin`, bucket `ticketing-media`). Đây là cấu hình dùng chung
+cho local, module integration và CI; không còn stack integration riêng.
 
 ## 14. Chạy test
 
@@ -256,12 +254,12 @@ Test backend (unit, không cần Docker) — cần .NET SDK 9 trên host:
 dotnet test production/tests/Ticketing.Api.Tests.csproj -c Release
 ```
 
-Smoke test toàn stack (giống CI) — dùng stack test riêng (ports 8080/8081):
+Smoke test toàn stack (giống CI) — vẫn dùng compose duy nhất, override port để khớp smoke:
 
 ```bash
-docker compose -f infra/docker/docker-compose.integration.yml up -d --build
+BACKEND_HOST_PORT=8080 FRONTEND_HOST_PORT=8081 POSTGRES_HOST_PORT=5432 docker compose -f production/docker-compose.yml up -d --build
 node scripts/smoke.mjs
-docker compose -f infra/docker/docker-compose.integration.yml down -v
+docker compose -f production/docker-compose.yml down -v
 ```
 
 ## 15. Lỗi thường gặp và cách xử lý

@@ -29,7 +29,7 @@ public sealed class MapDefinitionTestFixture : IAsyncLifetime
 
     public string ConnectionString { get; private set; } =
         (Environment.GetEnvironmentVariable("TICKETING_INV_TEST_DB")
-        ?? "Host=localhost;Port=5432;Database=ticketing_inv_test;Username=postgres;Password=postgres")
+        ?? "Host=localhost;Port=5433;Database=ticketing_inv_test;Username=postgres;Password=postgres")
         + ";Maximum Pool Size=50;Connection Idle Lifetime=60";
 
     public async Task InitializeAsync() => await ResetAsync();

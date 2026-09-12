@@ -26,7 +26,7 @@ public class SseEndpointTests
 {
     private static string ConnectionString =>
         (Environment.GetEnvironmentVariable("TICKETING_INV_TEST_DB")
-        ?? "Host=localhost;Port=5432;Database=ticketing_inv_test;Username=postgres;Password=postgres")
+        ?? "Host=localhost;Port=5433;Database=ticketing_inv_test;Username=postgres;Password=postgres")
         + ";Maximum Pool Size=20;Connection Idle Lifetime=60";
 
     [Fact]

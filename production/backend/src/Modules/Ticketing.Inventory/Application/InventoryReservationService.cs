@@ -185,20 +185,47 @@ public sealed class InventoryReservationService : IInventoryReservationService
         return new ReserveGaResult(false, current);
     }
 
-    public async Task MarkSoldAsync(Guid holdId, DateTime dbNow, CancellationToken ct)
+    public async Task MarkSoldAsync(
+        Guid holdId, DateTime dbNow,
+        IReadOnlyCollection<Guid> inventoryUnitIds,
+        IReadOnlyDictionary<Guid, int> bucketQuantities,
+        CancellationToken ct)
     {
         var ownsTransaction = _db.Database.CurrentTransaction is null;
         await using var tx = ownsTransaction
             ? await _db.Database.BeginTransactionAsync(ct)
             : null;
 
+        var expectedUnitIds = inventoryUnitIds.Distinct().ToArray();
+        var connection = (NpgsqlConnection)_db.Database.GetDbConnection();
+        if (connection.State != System.Data.ConnectionState.Open)
+            await connection.OpenAsync(ct);
+
+        // Lock the expected rows before reading them. A missing/expired unit is
+        // a hard failure, never a partial sale.
+        await using (var lockCmd = connection.CreateCommand())
+        {
+            lockCmd.Transaction = (NpgsqlTransaction?)_db.Database.CurrentTransaction?.GetDbTransaction();
+            lockCmd.CommandText = "SELECT \"Id\" FROM \"inventory_units\" WHERE \"Id\" = ANY(@ids) FOR UPDATE";
+            lockCmd.Parameters.Add(new NpgsqlParameter<Guid[]>("ids", expectedUnitIds));
+            await using var locked = await lockCmd.ExecuteReaderAsync(ct);
+            var lockedIds = new HashSet<Guid>();
+            while (await locked.ReadAsync(ct)) lockedIds.Add(locked.GetGuid(0));
+            if (lockedIds.Count != expectedUnitIds.Length)
+                throw new InvalidOperationException($"Hold {holdId} references missing inventory units.");
+        }
+
         var units = await _db.InventoryUnits
-            .Where(u => u.ActiveHoldId == holdId
+            .Where(u => expectedUnitIds.Contains(u.Id)
+                && u.ActiveHoldId == holdId
                 && u.Status == InventoryUnitStatus.Held
                 && u.HoldExpiresAt != null
                 && u.HoldExpiresAt > dbNow)
             .OrderBy(u => u.Id)
             .ToListAsync(ct);
+
+        if (units.Count != expectedUnitIds.Length)
+            throw new InvalidOperationException($"Hold {holdId} no longer owns all requested inventory units.");
 
         foreach (var unit in units)
         {
@@ -209,11 +236,32 @@ public sealed class InventoryReservationService : IInventoryReservationService
             unit.Version++;
         }
 
-        var connection = (NpgsqlConnection)_db.Database.GetDbConnection();
-        if (connection.State != System.Data.ConnectionState.Open)
-            await connection.OpenAsync(ct);
-
         var bucketResults = new List<(Guid BucketId, Guid ShowId, int Remaining)>();
+        var activeBucketQuantities = new Dictionary<Guid, int>();
+        await using (var lockCmd = connection.CreateCommand())
+        {
+            lockCmd.Transaction = (NpgsqlTransaction?)_db.Database.CurrentTransaction?.GetDbTransaction();
+            lockCmd.CommandText = """
+                SELECT "BucketId", "Quantity", "ExpiresAt"
+                FROM "inventory_bucket_holds"
+                WHERE "HoldId" = @holdId AND "Released" = FALSE
+                FOR UPDATE
+                """;
+            lockCmd.Parameters.Add(new NpgsqlParameter("holdId", holdId));
+            await using var reader = await lockCmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                if (reader.GetFieldValue<DateTime>(2) <= dbNow)
+                    throw new InvalidOperationException($"Hold {holdId} has expired inventory allocation.");
+                var bucketId = reader.GetGuid(0);
+                activeBucketQuantities[bucketId] = activeBucketQuantities.GetValueOrDefault(bucketId) + reader.GetInt32(1);
+            }
+        }
+
+        if (activeBucketQuantities.Count != bucketQuantities.Count
+            || activeBucketQuantities.Any(x => !bucketQuantities.TryGetValue(x.Key, out var qty) || qty != x.Value))
+            throw new InvalidOperationException($"Hold {holdId} no longer owns all requested GA inventory.");
+
         await using (var cmd = connection.CreateCommand())
         {
             cmd.Transaction = (NpgsqlTransaction?)_db.Database.CurrentTransaction?.GetDbTransaction();
@@ -257,6 +305,9 @@ public sealed class InventoryReservationService : IInventoryReservationService
                 bucketResults.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetInt32(2)));
             }
         }
+
+        if (bucketResults.Count != activeBucketQuantities.Count)
+            throw new InvalidOperationException($"Hold {holdId} could not move all GA inventory to sold.");
 
         await _db.SaveChangesAsync(ct);
         if (tx is not null)

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using Ticketing.Inventory.Domain;
 using Ticketing.Inventory.Domain.Enums;
@@ -21,56 +22,55 @@ public sealed class InventoryProvisioningService(InventoryDbContext db) : IInven
         if (seats.Count == 0)
             return 0;
 
-        var seatIds = seats.Select(s => s.SeatDefinitionId).Distinct().ToArray();
-        try
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        if (connection.State != System.Data.ConnectionState.Open)
+            await connection.OpenAsync(ct);
+
+        var transaction = (NpgsqlTransaction?)db.Database.CurrentTransaction?.GetDbTransaction();
+        var inserted = 0;
+        foreach (var seat in seats
+            .GroupBy(s => s.SeatDefinitionId)
+            .Select(g => g.First())
+            .OrderBy(s => s.SeatDefinitionId))
         {
-            var existing = await db.InventoryUnits
-                .Where(u => u.ShowId == showId
-                    && u.TicketTypeId == ticketTypeId
-                    && seatIds.Contains(u.SeatDefinitionId))
-                .Select(u => u.SeatDefinitionId)
-                .ToListAsync(ct);
-            var existingSet = existing.ToHashSet();
+            await using var insert = connection.CreateCommand();
+            insert.Transaction = transaction;
+            insert.CommandText = """
+                INSERT INTO "inventory_units"
+                    ("Id", "ShowId", "TicketTypeId", "SeatDefinitionId", "RowLabel", "SeatNumber", "Status", "Version")
+                VALUES (@id, @showId, @ticketTypeId, @seatDefinitionId, @rowLabel, @seatNumber, 'Available', 0)
+                ON CONFLICT ("ShowId", "SeatDefinitionId") DO NOTHING
+                RETURNING "Id"
+                """;
+            insert.Parameters.Add(new NpgsqlParameter("id", Guid.NewGuid()));
+            insert.Parameters.Add(new NpgsqlParameter("showId", showId));
+            insert.Parameters.Add(new NpgsqlParameter("ticketTypeId", ticketTypeId));
+            insert.Parameters.Add(new NpgsqlParameter("seatDefinitionId", seat.SeatDefinitionId));
+            insert.Parameters.Add(new NpgsqlParameter("rowLabel", seat.RowLabel));
+            insert.Parameters.Add(new NpgsqlParameter("seatNumber", seat.SeatNumber));
 
-            var toAdd = seats
-                .Where(s => !existingSet.Contains(s.SeatDefinitionId))
-                .GroupBy(s => s.SeatDefinitionId)
-                .Select(g => g.First())
-                .Select(s => new InventoryUnit
-                {
-                    Id = Guid.NewGuid(),
-                    ShowId = showId,
-                    TicketTypeId = ticketTypeId,
-                    SeatDefinitionId = s.SeatDefinitionId,
-                    RowLabel = s.RowLabel,
-                    SeatNumber = s.SeatNumber,
-                    Status = InventoryUnitStatus.Available,
-                    Version = 0
-                })
-                .ToList();
-
-            if (toAdd.Count > 0)
+            if (await insert.ExecuteScalarAsync(ct) is null)
             {
-                db.InventoryUnits.AddRange(toAdd);
-                await db.SaveChangesAsync(ct);
+                await using var winner = connection.CreateCommand();
+                winner.Transaction = transaction;
+                winner.CommandText = """
+                    SELECT "TicketTypeId"
+                    FROM "inventory_units"
+                    WHERE "ShowId" = @showId AND "SeatDefinitionId" = @seatDefinitionId
+                    """;
+                winner.Parameters.Add(new NpgsqlParameter("showId", showId));
+                winner.Parameters.Add(new NpgsqlParameter("seatDefinitionId", seat.SeatDefinitionId));
+                if (await winner.ExecuteScalarAsync(ct) is not Guid winnerTicketType || winnerTicketType != ticketTypeId)
+                    throw new InvalidOperationException(
+                        $"Existing inventory seat {seat.SeatDefinitionId} does not match ticket type {ticketTypeId}.");
             }
-
-            return toAdd.Count;
+            else
+            {
+                inserted++;
+            }
         }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
-        {
-            db.ChangeTracker.Clear();
-            var winnerCount = await db.InventoryUnits
-                .CountAsync(u => u.ShowId == showId
-                    && u.TicketTypeId == ticketTypeId
-                    && seatIds.Contains(u.SeatDefinitionId), ct);
 
-            if (winnerCount == seatIds.Length)
-                return 0;
-
-            throw new InvalidOperationException(
-                $"Concurrent seat provisioning conflict for show {showId} ticket type {ticketTypeId}; winner has {winnerCount}/{seatIds.Length} seats.");
-        }
+        return inserted;
     }
 
     public async Task<Guid?> ProvisionGaBucketAsync(
