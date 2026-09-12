@@ -29,6 +29,8 @@ using Ticketing.Notification;
 using Ticketing.Notification.Api.Hubs;
 using Ticketing.Notification.Infrastructure.Persistence;
 using Ticketing.Payment;
+using Ticketing.Payment.Api;
+using Ticketing.Payment.Persistence;
 using Ticketing.Ticketing;
 
 namespace Ticketing.Api;
@@ -269,6 +271,7 @@ public class Program
         // F1b bản tối giản: confirm hold nội bộ (chốt bán thủ công) trong lúc
         // nhánh Payment→Order đầy đủ chưa có. [Authorize] + audit log.
         app.MapBookingInternalEndpoints();
+        app.MapPaymentEndpoints();
 
         app.MapHub<NotificationHub>("/hubs/notifications");
 
@@ -353,6 +356,12 @@ public class Program
         if (bookingDb is not null)
         {
             await bookingDb.Database.MigrateAsync(cancellationToken);
+        }
+
+        var paymentDb = scope.ServiceProvider.GetService<PaymentDbContext>();
+        if (paymentDb is not null)
+        {
+            await paymentDb.Database.MigrateAsync(cancellationToken);
         }
 
         await EnsureInboxOutboxTablesAsync(app.Configuration, cancellationToken);

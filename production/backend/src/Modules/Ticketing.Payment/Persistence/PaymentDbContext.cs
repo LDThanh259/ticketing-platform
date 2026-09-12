@@ -1,0 +1,40 @@
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Payment.Domain;
+
+namespace Ticketing.Payment.Persistence;
+
+public sealed class PaymentDbContext(DbContextOptions<PaymentDbContext> options) : DbContext(options)
+{
+    public DbSet<PaymentAttempt> PaymentAttempts => Set<PaymentAttempt>();
+    public DbSet<PaymentProviderEvent> ProviderEvents => Set<PaymentProviderEvent>();
+    public DbSet<PaymentException> PaymentExceptions => Set<PaymentException>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<PaymentAttempt>(e =>
+        {
+            e.ToTable("payment_attempts"); e.HasKey(x => x.Id); e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.IdempotencyKey).HasMaxLength(255).IsRequired();
+            e.Property(x => x.ProviderReference).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Currency).HasMaxLength(10).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(40);
+            e.HasIndex(x => new { x.ActorId, x.OrderId, x.IdempotencyKey }).IsUnique();
+            e.HasIndex(x => x.ProviderReference).IsUnique();
+            e.HasIndex(x => new { x.OrderId, x.Status });
+        });
+        modelBuilder.Entity<PaymentProviderEvent>(e =>
+        {
+            e.ToTable("payment_provider_events"); e.HasKey(x => x.Id);
+            e.Property(x => x.ProviderEventKey).HasMaxLength(255).IsRequired();
+            e.HasIndex(x => x.ProviderEventKey).IsUnique();
+        });
+        modelBuilder.Entity<PaymentException>(e =>
+        {
+            e.ToTable("payment_exceptions"); e.HasKey(x => x.Id);
+            e.Property(x => x.Type).HasMaxLength(80).IsRequired();
+            e.Property(x => x.ProviderReference).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(40);
+            e.HasIndex(x => new { x.PaymentAttemptId, x.Type });
+        });
+    }
+}
