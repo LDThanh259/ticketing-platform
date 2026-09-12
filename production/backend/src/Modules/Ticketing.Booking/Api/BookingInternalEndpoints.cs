@@ -119,6 +119,16 @@ public static class BookingInternalEndpoints
 
                 return Results.Ok(new { holdId, status = HoldStatus.Converted.ToString(), confirmedAt = dbNow });
             }
+            catch (InvalidOperationException ex)
+            {
+                await uow.RollbackAsync(ct);
+                logger.LogWarning(
+                    ex,
+                    "AUDIT hold-confirm: result=inventory_conflict hold={HoldId} actor={ActorId} ip={SourceIp}",
+                    holdId, actor, sourceIp);
+                return Results.Json(new { error = "hold_inventory_conflict", holdId },
+                    statusCode: StatusCodes.Status409Conflict);
+            }
             catch
             {
                 await uow.RollbackAsync(ct);
