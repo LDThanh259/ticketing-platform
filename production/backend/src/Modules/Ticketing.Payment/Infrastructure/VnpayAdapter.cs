@@ -8,12 +8,15 @@ namespace Ticketing.Payment.Infrastructure;
 
 public sealed class VnpayOptions
 {
-    public const string SectionName = "VNPAY";
+    public const string SectionName = "VNPay";
     public string TmnCode { get; set; } = "";
     public string HashSecret { get; set; } = "";
+    public string BaseUrl { get; set; } = "";
     public string PaymentUrl { get; set; } = "";
     public string ReturnUrl { get; set; } = "";
     public string IpnUrl { get; set; } = "";
+    public string Version { get; set; } = "2.1.0";
+    public string Command { get; set; } = "pay";
 }
 
 public sealed class VnpayAdapter(IOptions<VnpayOptions> options)
@@ -26,14 +29,17 @@ public sealed class VnpayAdapter(IOptions<VnpayOptions> options)
         var fields = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
             ["vnp_Amount"] = checked(amountMinor * 100).ToString(CultureInfo.InvariantCulture),
-            ["vnp_Command"] = "pay", ["vnp_CreateDate"] = DateTime.UtcNow.ToString("yyyyMMddHHmmss"),
+            ["vnp_Command"] = _options.Command, ["vnp_CreateDate"] = DateTime.UtcNow.ToString("yyyyMMddHHmmss"),
             ["vnp_CurrCode"] = currency, ["vnp_IpAddr"] = "0.0.0.0", ["vnp_Locale"] = "vn",
             ["vnp_OrderInfo"] = $"Payment {orderId}", ["vnp_OrderType"] = "other",
             ["vnp_ReturnUrl"] = _options.ReturnUrl, ["vnp_TmnCode"] = _options.TmnCode,
-            ["vnp_TxnRef"] = reference, ["vnp_Version"] = "2.1.0"
+            ["vnp_TxnRef"] = reference, ["vnp_Version"] = _options.Version
         };
         var query = BuildQuery(fields);
-        return $"{_options.PaymentUrl}?{query}&vnp_SecureHash={Sign(query)}";
+        var baseUrl = string.IsNullOrWhiteSpace(_options.BaseUrl) ? _options.PaymentUrl : _options.BaseUrl;
+        if (string.IsNullOrWhiteSpace(baseUrl))
+            throw new InvalidOperationException("VNPay:BaseUrl is required.");
+        return $"{baseUrl}?{query}&vnp_SecureHash={Sign(query)}";
     }
 
     public bool Verify(IReadOnlyDictionary<string, string> values)
