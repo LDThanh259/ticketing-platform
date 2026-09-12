@@ -25,7 +25,7 @@
 | `VNPAY__ReturnUrl` | `https://<public-host>/payment/return` |
 | `VNPAY__IpnUrl` | `https://<public-host>/api/payments/vnpay/ipn` |
 
-Chưa có DbContext production hoàn chỉnh cho module này; không được chạy migration giả định. Hoàn thiện schema/rollback trong feature tương ứng trước khi tạo migration đầu tiên.
+Phase 8 đã có `PaymentDbContext`, migration `InitialPaymentSchema` và endpoint production. Provider refund/queryDR thật vẫn là staging gate vì cần merchant contract/API credentials.
 
 ## Local, staging và production
 
@@ -41,7 +41,7 @@ Pipeline phải build artefact production, chạy test phù hợp, kiểm tra mi
 ## Build, migration và khởi động
 
 1. Restore/build từ project thật `production/backend/src/Ticketing.Api/Ticketing.Api.csproj`; không dùng đường dẫn solution gốc đang trỏ project cũ.
-2. Chưa được tự động migrate module này: PaymentDbContext (đề xuất). Tạo/review migration production và thử restore trước khi mở chức năng.
+2. Khi `Migrations:ApplyOnStartup=true`, bootstrap migrate `PaymentDbContext`; migration/rollback phải được review trước khi mở route.
 3. Build image bằng [Dockerfile](../../production/backend/Dockerfile), gắn digest và SBOM; khởi động sau PostgreSQL/RabbitMQ/Keycloak theo dependency.
 4. Chờ `/health/live` và `/health/ready`, sau đó chạy smoke qua nginx/reverse proxy thực.
 
