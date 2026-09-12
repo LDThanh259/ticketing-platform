@@ -162,6 +162,15 @@ services:
       Jwt__Authority: ${JWT_AUTHORITY:-http://host.docker.internal:8080/realms/ticket-dev}
       Jwt__RequireHttpsMetadata: "false"
 
+      # VNPay — chỉ dùng credential sandbox qua production/.env hoặc secret manager.
+      VNPay__TmnCode: ${VNPAY_TMN_CODE:-}
+      VNPay__HashSecret: ${VNPAY_HASH_SECRET:-}
+      VNPay__BaseUrl: ${VNPAY_BASE_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      VNPay__ReturnUrl: ${VNPAY_RETURN_URL:-http://localhost:5173/payment/return}
+      VNPay__IpnUrl: ${VNPAY_IPN_URL:-http://localhost:5000/api/payments/webhooks/vnpay/ipn}
+      VNPay__Version: ${VNPAY_VERSION:-2.1.0}
+      VNPay__Command: ${VNPAY_COMMAND:-pay}
+
       # Media — MinIO là backend object storage duy nhất của compose local/CI.
       Media__StorageProvider: ${MEDIA_STORAGE_PROVIDER:-MinIO}
       Media__Local__RootPath: /app/App_Data/media
