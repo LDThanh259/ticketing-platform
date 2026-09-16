@@ -402,11 +402,13 @@ public class Program
         {
             ClientId = configuration["AuthServer:BffClientId"] ?? "ticketing-bff",
             ClientSecret = configuration["AuthServer:BffClientSecret"],
+            ClientType = OpenIddictConstants.ClientTypes.Public,
             DisplayName = "Ticketing BFF",
             ConsentType = OpenIddictConstants.ConsentTypes.Explicit
         };
         bff.RedirectUris.Add(new Uri("http://localhost:5173/auth/callback"));
         bff.RedirectUris.Add(new Uri("http://localhost:5174/auth/callback"));
+        bff.RedirectUris.Add(new Uri("http://localhost:3000/auth/callback"));
         bff.Permissions.UnionWith([
             OpenIddictConstants.Permissions.Endpoints.Authorization,
             OpenIddictConstants.Permissions.Endpoints.Token,
@@ -423,6 +425,7 @@ public class Program
         {
             ClientId = "ticketing-machine-test",
             ClientSecret = configuration["AuthServer:MachineClientSecret"] ?? "development-only-machine-secret",
+            ClientType = OpenIddictConstants.ClientTypes.Confidential,
             DisplayName = "Ticketing machine test client"
         };
         machine.Permissions.UnionWith([
@@ -437,11 +440,16 @@ public class Program
         IOpenIddictApplicationManager manager,
         OpenIddictApplicationDescriptor descriptor,
         CancellationToken cancellationToken)
-        => await CreateIfMissingAsync(
-            descriptor.ClientId!,
-            clientId => manager.FindByClientIdAsync(clientId, cancellationToken),
-            () => manager.CreateAsync(descriptor, cancellationToken).AsTask(),
-            cancellationToken);
+    {
+        var existing = await manager.FindByClientIdAsync(descriptor.ClientId!, cancellationToken);
+        if (existing is null)
+        {
+            await manager.CreateAsync(descriptor, cancellationToken);
+            return;
+        }
+
+        await manager.UpdateAsync(existing, descriptor, cancellationToken);
+    }
 
     internal static async Task<bool> CreateIfMissingAsync(
         string clientId,

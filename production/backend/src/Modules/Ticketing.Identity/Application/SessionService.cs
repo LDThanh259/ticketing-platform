@@ -445,10 +445,28 @@ public sealed class SessionService
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
         var root = doc.RootElement;
         return new OpenIdMetadata(
-            root.GetProperty("token_endpoint").GetString()
-                ?? throw new InvalidOperationException("OIDC metadata is missing token_endpoint."),
-            root.TryGetProperty("revocation_endpoint", out var revoke) ? revoke.GetString() : null,
-            root.TryGetProperty("introspection_endpoint", out var introspect) ? introspect.GetString() : null);
+            ToInternalEndpoint(root.GetProperty("token_endpoint").GetString()
+                ?? throw new InvalidOperationException("OIDC metadata is missing token_endpoint.")),
+            root.TryGetProperty("revocation_endpoint", out var revoke) && revoke.GetString() is { } revokeEndpoint
+                ? ToInternalEndpoint(revokeEndpoint) : null,
+            root.TryGetProperty("introspection_endpoint", out var introspect) && introspect.GetString() is { } introspectEndpoint
+                ? ToInternalEndpoint(introspectEndpoint) : null);
+    }
+
+    private string ToInternalEndpoint(string endpoint)
+    {
+        if (string.IsNullOrWhiteSpace(_authServerOptions.InternalIssuer))
+        {
+            return endpoint;
+        }
+
+        var publicIssuer = _authServerOptions.Issuer.TrimEnd('/');
+        if (endpoint.StartsWith(publicIssuer + "/", StringComparison.OrdinalIgnoreCase))
+        {
+            return _authServerOptions.InternalIssuer.TrimEnd('/') + endpoint[publicIssuer.Length..];
+        }
+
+        return endpoint;
     }
 
     private async Task EnsureTokenActiveAsync(HttpClient client, string introspectionEndpoint, string access, CancellationToken cancellationToken)
