@@ -55,8 +55,17 @@ namespace Ticketing.Payment.Persistence.Migrations
                     b.Property<DateTime?>("PaidAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<string>("ProviderReference")
                         .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ProviderTransactionReference")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
@@ -69,6 +78,11 @@ namespace Ticketing.Payment.Persistence.Migrations
                         .HasColumnType("character varying(40)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OrderId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_payment_attempts_OrderId_Pending")
+                        .HasFilter("\"Status\" = 'Pending'");
 
                     b.HasIndex("ProviderReference")
                         .IsUnique();
@@ -93,6 +107,10 @@ namespace Ticketing.Payment.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
                     b.Property<Guid>("PaymentAttemptId")
                         .HasColumnType("uuid");
 
@@ -100,6 +118,14 @@ namespace Ticketing.Payment.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ProviderRefundReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -113,7 +139,11 @@ namespace Ticketing.Payment.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("PaymentAttemptId", "Type");
+                    b.HasIndex("PaymentAttemptId", "Type")
+                        .IsUnique();
+
+                    b.HasIndex("PaymentAttemptId", "Type", "IdempotencyKey")
+                        .IsUnique();
 
                     b.ToTable("payment_exceptions", (string)null);
                 });

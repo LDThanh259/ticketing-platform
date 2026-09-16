@@ -1,6 +1,6 @@
 # Payment — triển khai và nghiệm thu
 
-> Phạm vi là artefact production. Các lệnh dưới đây là runbook cần chạy trong CI/staging; audit này không thực thi build, migration, seed hay deploy.
+> Phạm vi là artefact production. Phase 8 hiện chỉ đóng tạm ở mức local implementation evidence/sandbox-gated; không production-ready.
 
 ## Điều kiện và cấu hình
 
@@ -21,11 +21,16 @@
 | `ASPNETCORE_ENVIRONMENT` | `Production` |
 | `VNPAY__TmnCode` | `<merchant-code>` |
 | `VNPAY__HashSecret` | `<secret>` |
-| `VNPAY__PaymentUrl` | `https://<provider-endpoint>` |
+| `VNPay__BaseUrl` | `https://<provider-endpoint>` |
 | `VNPAY__ReturnUrl` | `https://<public-host>/payment/return` |
 | `VNPAY__IpnUrl` | `https://<public-host>/api/payments/vnpay/ipn` |
+| `PAYPAL_CLIENT_ID` | `<sandbox-client-id>` |
+| `PAYPAL_CLIENT_SECRET` | `<sandbox-client-secret>` |
+| `PAYPAL_WEBHOOK_ID` | `<sandbox-webhook-id>` |
+| `PAYPAL_RETURN_URL` | `https://<public-host>/payment/paypal/return` |
+| `PAYPAL_CANCEL_URL` | `https://<public-host>/payment/paypal/cancel` |
 
-Phase 8 đã có `PaymentDbContext`, migration `InitialPaymentSchema` và endpoint production. Provider refund/queryDR thật vẫn là staging gate vì cần merchant contract/API credentials.
+Phase 8B đã có PayPal checkout route `POST /api/payments/paypal/attempts`, verified webhook `POST /api/payments/webhooks/paypal`, capture refund và provider query adapter. Provider credentials, public webhook tunnel, sandbox run và reconciliation worker vẫn là gate.
 
 ## Local, staging và production
 
@@ -47,17 +52,17 @@ Pipeline phải build artefact production, chạy test phù hợp, kiểm tra mi
 
 ## Smoke và quan sát
 
-Smoke bắt buộc: sandbox create URL, return, IPN lặp/sai chữ ký, queryDR, refund và reconciliation. Mỗi lần chạy phải lưu thời gian, commit/image digest, environment, request đã che dữ liệu nhạy cảm, status/response, correlation ID và kết quả DB/event có thể đối chiếu. Theo dõi error rate, latency, DB locks, worker lag, queue depth và log authorization trong thời gian canary.
+Smoke bắt buộc cho Phase 8B: PayPal/VNPAY sandbox create URL, public webhook tunnel, IPN/webhook lặp/sai chữ ký, query payment/refund, refund và reconciliation. Mỗi lần chạy phải lưu thời gian, commit/image digest, environment, request đã che dữ liệu nhạy cảm, status/response, correlation ID và kết quả DB/event có thể đối chiếu. Trước go-live còn cần rollback drill.
 
 ## Ma trận nghiệm thu theo chức năng
 
 | ID | Smoke tối thiểu | Gate trước go-live | Rollback chức năng |
 |---|---|---|---|
-| <a id="PAYMENT-001"></a>[PAYMENT-001](02-ky-thuat.md#PAYMENT-001) | POST /api/payments/attempts: happy path, auth, validation, retry/concurrency | Đóng thiếu sót P0; test integration PostgreSQL và security pass | Giữ feature flag/route tắt; không tạo dữ liệu mới |
-| <a id="PAYMENT-002"></a>[PAYMENT-002](02-ky-thuat.md#PAYMENT-002) | GET /webhooks/vnpay/ipn (đề xuất, xác nhận transport với merchant contract): happy path, auth, validation, retry/concurrency | Đóng thiếu sót P0; test integration PostgreSQL và security pass | Giữ feature flag/route tắt; không tạo dữ liệu mới |
-| <a id="PAYMENT-003"></a>[PAYMENT-003](02-ky-thuat.md#PAYMENT-003) | Nội bộ từ IPN; GET /api/admin/payment-exceptions: happy path, auth, validation, retry/concurrency | Đóng thiếu sót P0; test integration PostgreSQL và security pass | Giữ feature flag/route tắt; không tạo dữ liệu mới |
-| <a id="PAYMENT-004"></a>[PAYMENT-004](02-ky-thuat.md#PAYMENT-004) | POST /api/admin/payments/{id}/refunds: happy path, auth, validation, retry/concurrency | Đóng thiếu sót P0; test integration PostgreSQL và security pass | Giữ feature flag/route tắt; không tạo dữ liệu mới |
-| <a id="PAYMENT-005"></a>[PAYMENT-005](02-ky-thuat.md#PAYMENT-005) | Nội bộ worker; GET /api/admin/payments/{id}: happy path, auth, validation, retry/concurrency | Acceptance và regression luồng phụ thuộc pass | Giữ feature flag/route tắt; không tạo dữ liệu mới |
+| <a id="PAYMENT-001"></a>[PAYMENT-001](02-ky-thuat.md#PAYMENT-001) | POST /api/payments/paypal/attempts: happy path, auth, validation, retry/concurrency | Code/build pass; PayPal sandbox credentials and checkout evidence còn thiếu | Giữ PayPal route tắt; không tạo dữ liệu mới |
+| <a id="PAYMENT-002"></a>[PAYMENT-002](02-ky-thuat.md#PAYMENT-002) | POST /api/payments/webhooks/paypal: verified signature, duplicate, amount/reference, retry | Code verification/state transition pass build; official sandbox webhook fixture/tunnel còn thiếu | Giữ webhook route tắt; không đổi state nếu verify fail |
+| <a id="PAYMENT-003"></a>[PAYMENT-003](02-ky-thuat.md#PAYMENT-003) | Nội bộ từ IPN; GET /api/admin/payment-exceptions: happy path, auth, validation, retry/concurrency | Local state machine and admin query available; staging/provider evidence còn thiếu | Giữ feature flag/route tắt; không tạo dữ liệu mới |
+| <a id="PAYMENT-004"></a>[PAYMENT-004](02-ky-thuat.md#PAYMENT-004) | POST /api/admin/payments/{id}/refunds: PayPal capture refund, idempotency, timeout | Adapter/API code pass build; PayPal sandbox capture/refund evidence còn thiếu | Giữ route tắt; không mark Refunded nếu provider chưa success |
+| <a id="PAYMENT-005"></a>[PAYMENT-005](02-ky-thuat.md#PAYMENT-005) | Nội bộ worker; GET /api/admin/payments/{id}: happy path, auth, validation, retry/concurrency | Expiry worker local pass; queryDR/refund-status reconciliation còn thiếu | Giữ feature flag/route tắt; không tạo dữ liệu mới |
 
 ## Rollback và go-live
 

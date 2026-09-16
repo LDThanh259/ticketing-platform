@@ -1,6 +1,6 @@
 # Payment — kỹ thuật
 
-> Đây là đặc tả kỹ thuật và kết quả audit tĩnh cho mã nguồn `production/`. Chữ ký có nhãn “đề xuất” chưa tồn tại. Các ví dụ là contract mục tiêu, không phải log runtime đã thu thập.
+> Đây là trạng thái code thực tế trên branch `payment-001-005-phase-8` và contract mục tiêu cho Phase 8B. Không production-ready.
 
 ## Kiến trúc module
 
@@ -18,18 +18,24 @@ flowchart LR
 
 | Thành phần production | Vai trò |
 |---|---|
-| [PaymentModuleExtensions.cs](../../production/backend/src/Modules/Ticketing.Payment/PaymentModuleExtensions.cs) | Điểm vào hoặc thành phần chính của các feature được mô tả bên dưới. |
+| [PaymentEndpoints.cs](../../production/backend/src/Modules/Ticketing.Payment/Api/PaymentEndpoints.cs) | Create attempt, VNPAY IPN, admin exception query và refund request. |
+| [PaymentDbContext.cs](../../production/backend/src/Modules/Ticketing.Payment/Persistence/PaymentDbContext.cs) | EF model cho `payment_attempts`, `payment_provider_events`, `payment_exceptions`. |
+| [VnpayAdapter.cs](../../production/backend/src/Modules/Ticketing.Payment/Infrastructure/VnpayAdapter.cs) | Tạo/verify URL và chữ ký VNPAY; refund/query chưa có. |
+| [PaymentReconciliationWorker.cs](../../production/backend/src/Modules/Ticketing.Payment/Infrastructure/PaymentReconciliationWorker.cs) | Chỉ expire Pending attempt quá hạn; chưa reconciliation provider. |
+| [IPaymentProvider.cs](../../production/backend/src/Modules/Ticketing.Payment/Contracts/IPaymentProvider.cs) | Provider contract chung cho checkout, webhook, refund và query. |
+| [PayPalAdapter.cs](../../production/backend/src/Modules/Ticketing.Payment/Infrastructure/PayPalAdapter.cs) | PayPal OAuth, Orders/Capture checkout, webhook verification, capture refund và query. |
 
-Luồng chuẩn đi từ actor/caller qua endpoint, component hoặc worker; application/service áp quy tắc và scope; persistence/external adapter thực hiện tác dụng phụ; response hoặc event được trả/phát sau ranh giới transaction. Những feature “chưa triển khai” chỉ sử dụng sơ đồ này làm pattern đích.
+Luồng chuẩn đi từ actor/caller qua endpoint, component hoặc worker; application/service áp quy tắc và scope; persistence/external adapter thực hiện tác dụng phụ; response hoặc event được trả/phát sau ranh giới transaction. Phần provider refund/query còn là pattern đích cho Phase 8B.
 
 ### Schema dữ liệu dùng chung
 
-Module không có EF model snapshot hiện hữu trong production. Schema đề xuất, nếu có, được ghi trong [hợp đồng chung](../00-tong-quan/hop-dong-chung.md) và từng feature; không được migrate trước khi contract, ownership và rollback được review.
+EF model hiện có 3 bảng và 3 migration Payment: `payment_attempts`, `payment_provider_events`, `payment_exceptions`. Có unique provider reference, unique provider event key, unique exception/idempotency và partial unique index chỉ một Pending attempt/order.
 
 ### Dependency và cấu hình
 
 - Thư viện/service/module: Đề xuất: Booking/order, Inventory/UoW, outbox; Ticketing nhận sự kiện paid.
-- Biến môi trường/cấu hình: VNPAY__TmnCode, VNPAY__HashSecret, VNPAY__PaymentUrl, VNPAY__ReturnUrl, VNPAY__IpnUrl (đề xuất).
+- Biến môi trường/cấu hình: `VNPay__TmnCode`, `VNPay__HashSecret`, `VNPay__BaseUrl`, `VNPay__ReturnUrl`, `VNPay__IpnUrl`; Compose map từ `VNPAY_*` trong `.env`.
+- PayPal: `PayPal__ClientId`, `PayPal__ClientSecret`, `PayPal__BaseUrl`, `PayPal__WebhookId`, `PayPal__ReturnUrl`, `PayPal__CancelUrl`; chỉ đọc từ environment/secret manager.
 - Secret phải đến từ secret manager hoặc environment tại runtime, không ghi trong repo/log.
 
 
@@ -76,7 +82,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | CHƯA TRIỂN KHAI |
+| Trạng thái | LOCAL ACCEPTANCE - provider sandbox pending |
 | HTTP/event/job | POST /api/payments/attempts |
 | Auth | Đề xuất: authenticated và owner/tenant scope trừ khi đặc tả nghiệp vụ nói public. |
 | Điểm vào | [PaymentModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Payment/PaymentModuleExtensions.cs:1) — `Task<PaymentAttemptView> CreatePaymentAttemptAsync(Guid orderId, Guid actorId, string idempotencyKey, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất) |
@@ -104,7 +110,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Lỗi và edge case
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- AddPaymentModule chỉ trả services; chưa có attempt/API hoặc config provider production.
+- API, schema và VNPAY adapter đã có; provider sandbox callback/refund vẫn pending.
 
 ### Gọi chéo, transaction, hiệu năng
 
@@ -150,7 +156,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | CHƯA TRIỂN KHAI |
+| Trạng thái | LOCAL ACCEPTANCE - public callback pending |
 | HTTP/event/job | GET /webhooks/vnpay/ipn (đề xuất, xác nhận transport với merchant contract) |
 | Auth | Đề xuất: authenticated và owner/tenant scope trừ khi đặc tả nghiệp vụ nói public. |
 | Điểm vào | [PaymentModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Payment/PaymentModuleExtensions.cs:1) — `Task<ProviderAcknowledgement> HandleVnpayIpnAsync(IReadOnlyDictionary<string,string> query, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất) |
@@ -191,7 +197,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 
 ### Việc cần làm cụ thể
 
-API provider không dựa cookie/CSRF; xác thực chữ ký bắt buộc; không phát hành khi sai amount/reference. Lưu raw payload đã giới hạn, mã hóa phần nhạy cảm; unique event+attempt bảo vệ replay; test duplicate, tamper, amount sai, unknown ref, retry/crash.
+API provider không dựa cookie/CSRF; PayPal webhook gọi verify-webhook-signature trước state change; provider event unique bảo vệ replay. PayPal refund/query đã có adapter; reconciliation worker chưa gọi query.
 
 <a id="PAYMENT-003"></a>
 ## PAYMENT-003 — Thanh toán đến muộn và hàng chờ hoàn tiền
@@ -233,7 +239,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | CHƯA TRIỂN KHAI |
+| Trạng thái | LOCAL ACCEPTANCE - provider refund pending |
 | HTTP/event/job | Nội bộ từ IPN; GET /api/admin/payment-exceptions |
 | Auth | Đề xuất: authenticated và owner/tenant scope trừ khi đặc tả nghiệp vụ nói public. |
 | Điểm vào | [PaymentModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Payment/PaymentModuleExtensions.cs:1) — `Task<PaymentExceptionView> HandleLateSuccessAsync(Guid attemptId, string providerTransactionId, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất) |
@@ -313,7 +319,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | CHƯA TRIỂN KHAI |
+| Trạng thái | LOCAL ACCEPTANCE - provider API pending |
 | HTTP/event/job | POST /api/admin/payments/{id}/refunds |
 | Auth | Đề xuất: authenticated và owner/tenant scope trừ khi đặc tả nghiệp vụ nói public. |
 | Điểm vào | [PaymentModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Payment/PaymentModuleExtensions.cs:1) — `Task<RefundView> RequestFullRefundAsync(Guid paymentId, string reason, Guid actorId, string idempotencyKey, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất) |
@@ -395,7 +401,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | CHƯA TRIỂN KHAI |
+| Trạng thái | PARTIAL - expiry worker only |
 | HTTP/event/job | Nội bộ worker; GET /api/admin/payments/{id} |
 | Auth | Đề xuất: authenticated và owner/tenant scope trừ khi đặc tả nghiệp vụ nói public. |
 | Điểm vào | [PaymentModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Payment/PaymentModuleExtensions.cs:1) — `Task<ReconciliationBatchResult> ReconcileAsync(int batchSize, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất) |

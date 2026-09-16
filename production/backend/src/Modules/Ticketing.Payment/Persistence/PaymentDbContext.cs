@@ -15,12 +15,18 @@ public sealed class PaymentDbContext(DbContextOptions<PaymentDbContext> options)
         {
             e.ToTable("payment_attempts"); e.HasKey(x => x.Id); e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.IdempotencyKey).HasMaxLength(255).IsRequired();
+            e.Property(x => x.Provider).HasMaxLength(32).IsRequired();
             e.Property(x => x.ProviderReference).HasMaxLength(100).IsRequired();
+            e.Property(x => x.ProviderTransactionReference).HasMaxLength(100);
             e.Property(x => x.Currency).HasMaxLength(10).IsRequired();
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(40);
             e.HasIndex(x => new { x.ActorId, x.OrderId, x.IdempotencyKey }).IsUnique();
             e.HasIndex(x => x.ProviderReference).IsUnique();
             e.HasIndex(x => new { x.OrderId, x.Status });
+            e.HasIndex(x => x.OrderId)
+                .IsUnique()
+                .HasDatabaseName("IX_payment_attempts_OrderId_Pending")
+                .HasFilter("\"Status\" = 'Pending'");
         });
         modelBuilder.Entity<PaymentProviderEvent>(e =>
         {
@@ -32,9 +38,13 @@ public sealed class PaymentDbContext(DbContextOptions<PaymentDbContext> options)
         {
             e.ToTable("payment_exceptions"); e.HasKey(x => x.Id);
             e.Property(x => x.Type).HasMaxLength(80).IsRequired();
+            e.Property(x => x.IdempotencyKey).HasMaxLength(255);
+            e.Property(x => x.Reason).HasMaxLength(1000);
             e.Property(x => x.ProviderReference).HasMaxLength(100).IsRequired();
+            e.Property(x => x.ProviderRefundReference).HasMaxLength(100);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(40);
-            e.HasIndex(x => new { x.PaymentAttemptId, x.Type });
+            e.HasIndex(x => new { x.PaymentAttemptId, x.Type }).IsUnique();
+            e.HasIndex(x => new { x.PaymentAttemptId, x.Type, x.IdempotencyKey }).IsUnique();
         });
     }
 }
