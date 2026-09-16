@@ -37,6 +37,7 @@
     <ProjectReference Include="..\backend\src\Ticketing.Api\Ticketing.Api.csproj" />
     <ProjectReference Include="..\backend\src\Modules\Ticketing.Media\Ticketing.Media.csproj" />
     <ProjectReference Include="..\backend\src\Modules\Ticketing.Catalog\Ticketing.Catalog.csproj" />
+    <ProjectReference Include="..\backend\src\Modules\Ticketing.Payment\Ticketing.Payment.csproj" />
   </ItemGroup>
 
 </Project>

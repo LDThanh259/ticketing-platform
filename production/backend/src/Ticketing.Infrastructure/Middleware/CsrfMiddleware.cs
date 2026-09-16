@@ -64,7 +64,9 @@ public sealed class CsrfMiddleware
         if (path.StartsWith("/health")
             || path.StartsWith("/hubs")
             || path.Equals("/connect/token", StringComparison.OrdinalIgnoreCase)
-            || path.Equals("/connect/revocation", StringComparison.OrdinalIgnoreCase))
+            || path.Equals("/connect/revocation", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/api/payments/webhooks/paypal", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/api/payments/webhooks/vnpay/ipn", StringComparison.OrdinalIgnoreCase))
         {
             await _next(context);
             return;

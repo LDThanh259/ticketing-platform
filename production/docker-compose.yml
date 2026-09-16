@@ -113,6 +113,13 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
       MEDIA_MINIO_BUCKET: ${MEDIA_MINIO_BUCKET:-ticketing-media}
 
+  data-protection-keys-init:
+    image: alpine:3.20
+    volumes:
+      - data-protection-keys:/keys
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["chown -R 1654:1654 /keys"]
+
   backend:
     build:
       context: ..                       # repo root — Dockerfile COPY tính từ đây
@@ -127,6 +134,8 @@ services:
       minio:
         condition: service_healthy
       minio-init:
+        condition: service_completed_successfully
+      data-protection-keys-init:
         condition: service_completed_successfully
     environment:
       ASPNETCORE_ENVIRONMENT: Development
@@ -144,11 +153,14 @@ services:
 
       # AuthServer nhúng (OpenIddict) — issuer phải là URL host truy cập backend
       AuthServer__Issuer: "http://localhost:${BACKEND_HOST_PORT:-5000}/"
+      AuthServer__InternalIssuer: "http://backend:8080/"
+      AuthServer__DataProtectionKeyPath: "/app/App_Data/keys"
 
       # CORS: FE container (nginx) + Vite dev chạy ngoài compose
       Cors__AllowedOrigins__0: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
       Cors__AllowedOrigins__1: http://localhost:5173
       Cors__AllowedOrigins__2: http://localhost:5174
+      Frontend__BaseUrl: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
 
       # RabbitMQ — graceful disable nếu broker chưa sẵn sàng
       RabbitMq__Enabled: "true"
@@ -161,6 +173,21 @@ services:
       # vẫn nhận token do AuthServer nhúng cấp (BearerMode=Dual).
       Jwt__Authority: ${JWT_AUTHORITY:-http://host.docker.internal:8080/realms/ticket-dev}
       Jwt__RequireHttpsMetadata: "false"
+
+      # VNPay — chỉ dùng credential sandbox qua production/.env hoặc secret manager.
+      VNPay__TmnCode: ${VNPAY_TMN_CODE:-}
+      VNPay__HashSecret: ${VNPAY_HASH_SECRET:-}
+      VNPay__BaseUrl: ${VNPAY_BASE_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      VNPay__ReturnUrl: ${VNPAY_RETURN_URL:-http://localhost:3000/payment/return}
+      VNPay__IpnUrl: ${VNPAY_IPN_URL:-http://localhost:5000/api/payments/webhooks/vnpay/ipn}
+      VNPay__Version: ${VNPAY_VERSION:-2.1.0}
+      VNPay__Command: ${VNPAY_COMMAND:-pay}
+      PayPal__ClientId: ${PAYPAL_CLIENT_ID:-}
+      PayPal__ClientSecret: ${PAYPAL_CLIENT_SECRET:-}
+      PayPal__BaseUrl: ${PAYPAL_BASE_URL:-https://api-m.sandbox.paypal.com}
+      PayPal__WebhookId: ${PAYPAL_WEBHOOK_ID:-}
+      PayPal__ReturnUrl: ${PAYPAL_RETURN_URL:-http://localhost:3000/payment/paypal/return}
+      PayPal__CancelUrl: ${PAYPAL_CANCEL_URL:-http://localhost:3000/payment/paypal/cancel}
 
       # Media — MinIO là backend object storage duy nhất của compose local/CI.
       Media__StorageProvider: ${MEDIA_STORAGE_PROVIDER:-MinIO}
@@ -176,6 +203,7 @@ services:
       - "127.0.0.1:${BACKEND_HOST_PORT:-5000}:8080"
     volumes:
       - media-data:/app/App_Data/media     # media local sống sót qua restart
+      - data-protection-keys:/app/App_Data/keys
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health/live || exit 1"]
       interval: 10s
@@ -201,4 +229,5 @@ volumes:
   pgdata:
   rabbitmq-data:
   media-data:
+  data-protection-keys:
   minio-data:

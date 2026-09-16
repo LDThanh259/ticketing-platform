@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
 using Ticketing.Identity.Application;
 
@@ -19,7 +20,18 @@ public sealed class SessionAuthenticationMiddleware
     {
         if (context.Request.Cookies.TryGetValue("ticketing_session", out var sessionId))
         {
-            var session = await _sessionService.GetSessionAsync(sessionId);
+            SessionData? session;
+            try
+            {
+                session = await _sessionService.GetSessionAsync(sessionId);
+            }
+            catch (CryptographicException)
+            {
+                // A key-ring rotation invalidates old opaque sessions. Treat them
+                // as expired so login/logout can recover instead of returning 500.
+                session = null;
+                context.Response.Cookies.Delete("ticketing_session");
+            }
             if (session != null)
             {
                 var principal = _sessionService.GetPrincipalFromSession(session);
