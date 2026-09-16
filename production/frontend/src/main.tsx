@@ -38,6 +38,10 @@ import {
 import { AccountSecurityPage } from './auth/AccountSecurityPage';
 import { ProtectedRoute } from './shared/ProtectedRoute';
 import { ScrollToTop } from './components/scroll/ScrollToTop';
+import { PaymentTestPage } from './payment/PaymentTestPage';
+import { PaymentReturnPage } from './payment/PaymentReturnPage';
+import { PayPalPaymentTestPage } from './payment/PayPalPaymentTestPage';
+import { PayPalReturnPage } from './payment/PayPalReturnPage';
 
 const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 const MapEditorPage = lazy(() => import('./map/MapEditorPage'));
@@ -104,6 +108,9 @@ function App() {
         <Route path="/auth/resend-confirmation" element={<ResendConfirmationPage />} />
         <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/payment/return" element={<PaymentReturnPage />} />
+        <Route path="/payment/paypal/return" element={<PayPalReturnPage />} />
+        <Route path="/payment/paypal/cancel" element={<PayPalReturnPage />} />
         <Route
           path="/account/security"
           element={
@@ -113,6 +120,9 @@ function App() {
           }
         />
       </Route>
+
+      <Route path="/payment/test" element={<ProtectedRoute redirectTo="/payment/test"><PaymentTestPage /></ProtectedRoute>} />
+      <Route path="/payment/paypal" element={<ProtectedRoute redirectTo="/payment/paypal"><PayPalPaymentTestPage /></ProtectedRoute>} />
 
       {/* ── Protected routes — own chrome, no public header/footer ── */}
       <Route path="/admin/*" element={<ProtectedRoute area="admin" />}>

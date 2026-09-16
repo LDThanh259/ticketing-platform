@@ -37,8 +37,8 @@ MEDIA-007/008 là mốc kiểm chứng hiện tại. Các phase sau được s�
 |---:|---|---|---|---|
 | 0 | Cổng Media hiện tại | MEDIA-007, MEDIA-008 | `production/` Media và tài liệu module | Security + integration Local/MinIO pass |
 | 1 | ✅ Nền tảng giao dịch | NEN_TANG-001..010, VAN_HANH-002 | Không | Đã xong: transaction, outbox, error, CSRF/session và boot DB pass |
-| 2 | ✅ Danh tính và quyền | IDENTITY-001..042; [WP-IDENTITY-MIG](goi-viec.md#wp-identity-mig) chỉ chạy khi ADR migration được duyệt | Phase 1 | Đã xong: cross-tenant, privileged MFA, 401/403, session tests và các gate `IDENTITY-MIG-001..016` pass |
-| 3 | Nội dung Media bổ trợ | MEDIA-001..006, MEDIA-009..014, MEDIA-016 | Phase 0–2 | Ownership, upload lifecycle, chunk resume, cleanup và admin policy pass |
+| 2 | Danh tính và quyền | IDENTITY-001..042; [WP-IDENTITY-MIG](goi-viec.md#wp-identity-mig) chỉ chạy khi ADR migration được duyệt | Phase 1 | Implementation/local regression đã đi xa nhưng **chưa đóng go-live**: `IDENTITY-MIG-014` còn gated PostgreSQL/2 replica/protocol E2E; `IDENTITY-MIG-015` PARTIAL; `IDENTITY-MIG-016` chưa được chứng minh |
+| 3 | Nội dung Media bổ trợ | MEDIA-001..006, MEDIA-009..014, MEDIA-016 | Phase 0–2 | Local/compose integration đã có evidence cho nhiều luồng, nhưng **chưa hoàn tất Phase 3**: các report MEDIA còn PARTIAL nếu thiếu staging/MinIO/PostgreSQL parity, cleanup vật lý, cross-user/expired URL và DataProtection key ring |
 | 4 | ✅ Catalog và publish | CATALOG-001..020 | Phase 1–3 | Đã hoàn tất implementation và acceptance local: venue/event scope, public DTO, draft/review audit, approve/reject outbox, publish/outbox atomic, worker lifecycle; staging smoke/rollback drill còn thuộc cổng go-live |
 | 5 | Cấu hình sơ đồ chỗ | MAPDEFINITION-001..004 | Phase 2 + Catalog | Map read/write scope; published map immutable; migration/rollback pass |
 | 6 | Tồn kho và provisioning | INVENTORY-001..012 | Phase 1, 4, 5 | Seat/GA provisioning, mark sold, retry/quarantine và concurrency pass |
@@ -50,6 +50,21 @@ MEDIA-007/008 là mốc kiểm chứng hiện tại. Các phase sau được s�
 | 12 | Go-live và vận hành | VAN_HANH-001, 003..006; NFR/security regression | Tất cả phase trước | Staging smoke, backup/restore, rollback drill và monitoring pass |
 
 P2 chỉ được triển khai sau khi các P0/P1 blocking của cùng luồng đã pass. Danh sách đầy đủ 184 work package và trạng thái từng ID vẫn nằm ở [goi-viec.md](goi-viec.md) và các tài liệu module; bảng trên là thứ tự điều phối, không thay thế danh sách đó.
+
+### Phase 8 — PAYMENT-001..005 (đóng tạm implementation/local evidence, 2026-09-16)
+
+PaymentDbContext, schema migration, create-attempt, VNPAY signature/IPN, late-success exception và expiry worker đã được triển khai trên branch task. Đây không phải production-ready; provider sandbox/refund/reconciliation chuyển sang Phase 8B/Payment provider migration. Còn thiếu staging parity và rollback drill.
+
+### Điều chỉnh SSOT 2026-09-10 — Identity/Media chưa được overclaim
+
+Rà lại các report hiện tại cho thấy các dòng Phase 2/3 trước đây dùng chữ "pass" quá rộng. Từ nay chỉ coi một phase là hoàn tất khi report acceptance mới hơn ghi rõ production/staging gate đã đóng; local/unit/compose evidence chỉ là implementation evidence.
+
+- Identity: `2026-09-07-identity-mig-014-dual-provider-regression-gate.md` vẫn để gated PostgreSQL thật, OpenIddict protocol E2E, Data Protection/cert rotation/session cross-replica và canary; `2026-09-07-identity-mig-015-staging-canary-checklist.md` ghi `PARTIAL`; `IDENTITY-MIG-016` phụ thuộc 015 pass + approval vận hành. Không tuyên bố `IDENTITY-MIG-001..016 pass` nếu chưa có report supersede.
+- Identity email: forced reset/confirm email vẫn cần consumer cho outbox `identity.email_confirmation_requested` và `identity.password_reset_requested` trước khi chứng minh campaign/cutover thật.
+- Identity TTL/keys/MFA: token lifetime cần đối chiếu ADR-011; key rotation/Data Protection và privileged MFA còn smoke staging/two-replica trước go-live.
+- Media: `2026-09-09-media-integration-runtime.md` là evidence integration local với MinIO/PostgreSQL compose, không thay thế staging evidence và không đủ để đóng toàn bộ Phase 3.
+- Media còn thiếu trước khi đóng Phase 3: physical object cleanup/retention worker, ownership cross-user runtime case, expired presigned URL/TTL case, DataProtection key ring persist/share ngoài container, staging MinIO/PostgreSQL parity cho direct/presigned/chunked/admin/cleanup.
+- Các report `2026-09-09-MEDIA-001..016*.md` đang ghi `PARTIAL` vẫn là trạng thái có hiệu lực cho đến khi có report supersede dẫn evidence mới.
 
 ## Chi tiết cổng MEDIA-007/008 — trạng thái 2026-09-06
 

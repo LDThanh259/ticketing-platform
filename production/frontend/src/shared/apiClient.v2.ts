@@ -29,6 +29,14 @@ function readCsrfToken(): string | undefined {
   return match ? decodeURIComponent(match[1]) : undefined;
 }
 
+async function ensureCsrfToken(): Promise<string | undefined> {
+  const existing = readCsrfToken();
+  if (existing) return existing;
+
+  await fetch(`${apiBaseUrl}/health/live`, { credentials: 'include' });
+  return readCsrfToken();
+}
+
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -41,7 +49,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     if (!headers['Content-Type'] && options.body && typeof options.body === 'string') {
       headers['Content-Type'] = 'application/json';
     }
-    const csrf = readCsrfToken();
+    const csrf = await ensureCsrfToken();
     if (csrf) {
       headers['X-XSRF-TOKEN'] = csrf;
     }

@@ -29,6 +29,8 @@ using Ticketing.Notification;
 using Ticketing.Notification.Api.Hubs;
 using Ticketing.Notification.Infrastructure.Persistence;
 using Ticketing.Payment;
+using Ticketing.Payment.Api;
+using Ticketing.Payment.Persistence;
 using Ticketing.Ticketing;
 
 namespace Ticketing.Api;
@@ -269,6 +271,7 @@ public class Program
         // F1b bản tối giản: confirm hold nội bộ (chốt bán thủ công) trong lúc
         // nhánh Payment→Order đầy đủ chưa có. [Authorize] + audit log.
         app.MapBookingInternalEndpoints();
+        app.MapPaymentEndpoints();
 
         app.MapHub<NotificationHub>("/hubs/notifications");
 
@@ -355,6 +358,12 @@ public class Program
             await bookingDb.Database.MigrateAsync(cancellationToken);
         }
 
+        var paymentDb = scope.ServiceProvider.GetService<PaymentDbContext>();
+        if (paymentDb is not null)
+        {
+            await paymentDb.Database.MigrateAsync(cancellationToken);
+        }
+
         await EnsureInboxOutboxTablesAsync(app.Configuration, cancellationToken);
     }
 
@@ -393,11 +402,13 @@ public class Program
         {
             ClientId = configuration["AuthServer:BffClientId"] ?? "ticketing-bff",
             ClientSecret = configuration["AuthServer:BffClientSecret"],
+            ClientType = OpenIddictConstants.ClientTypes.Public,
             DisplayName = "Ticketing BFF",
             ConsentType = OpenIddictConstants.ConsentTypes.Explicit
         };
         bff.RedirectUris.Add(new Uri("http://localhost:5173/auth/callback"));
         bff.RedirectUris.Add(new Uri("http://localhost:5174/auth/callback"));
+        bff.RedirectUris.Add(new Uri("http://localhost:3000/auth/callback"));
         bff.Permissions.UnionWith([
             OpenIddictConstants.Permissions.Endpoints.Authorization,
             OpenIddictConstants.Permissions.Endpoints.Token,
@@ -414,6 +425,7 @@ public class Program
         {
             ClientId = "ticketing-machine-test",
             ClientSecret = configuration["AuthServer:MachineClientSecret"] ?? "development-only-machine-secret",
+            ClientType = OpenIddictConstants.ClientTypes.Confidential,
             DisplayName = "Ticketing machine test client"
         };
         machine.Permissions.UnionWith([
@@ -428,11 +440,16 @@ public class Program
         IOpenIddictApplicationManager manager,
         OpenIddictApplicationDescriptor descriptor,
         CancellationToken cancellationToken)
-        => await CreateIfMissingAsync(
-            descriptor.ClientId!,
-            clientId => manager.FindByClientIdAsync(clientId, cancellationToken),
-            () => manager.CreateAsync(descriptor, cancellationToken).AsTask(),
-            cancellationToken);
+    {
+        var existing = await manager.FindByClientIdAsync(descriptor.ClientId!, cancellationToken);
+        if (existing is null)
+        {
+            await manager.CreateAsync(descriptor, cancellationToken);
+            return;
+        }
+
+        await manager.UpdateAsync(existing, descriptor, cancellationToken);
+    }
 
     internal static async Task<bool> CreateIfMissingAsync(
         string clientId,
