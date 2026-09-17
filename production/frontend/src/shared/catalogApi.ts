@@ -79,6 +79,17 @@ export interface TicketTypeDto {
   status: TicketTypeStatusNumber;
 }
 
+// Public contracts deliberately exclude organizer/bank/audit fields and map linkage.
+export type PublicTicketTypeDto = Omit<TicketTypeDto, 'showId' | 'seatMapSectionId'>;
+export type PublicShowDto = Pick<ShowDto, 'id' | 'startAt' | 'endAt' | 'status'> & {
+  ticketTypes: PublicTicketTypeDto[];
+};
+export type PublicEventDto = Pick<CatalogEventDto,
+  'id' | 'title' | 'description' | 'category' | 'mode' | 'venueId' |
+  'bannerMediaId' | 'bannerMobileMediaId' | 'deliveryMode' | 'refundPolicy' |
+  'supportContactName' | 'supportContactPhone' | 'organizerName' | 'organizerInfo' |
+  'organizerLogoMediaId' | 'startAt' | 'endAt' | 'status'> & { shows: PublicShowDto[] };
+
 export interface VenueDto {
   id: string;
   name: string;
@@ -146,8 +157,8 @@ const BASE = '/api/catalog';
 
 export const catalogApi = {
   /** Public: danh sách event Published/Completed */
-  getPublicEvents(signal?: AbortSignal): Promise<CatalogEventDto[]> {
-    return apiFetch<CatalogEventDto[]>(`${BASE}/events`, { signal });
+  getPublicEvents(signal?: AbortSignal): Promise<PublicEventDto[]> {
+    return apiFetch<PublicEventDto[]>(`${BASE}/events`, { signal });
   },
 
   /** Organizer: danh sách event của chính mình (mọi trạng thái). Cần quyền catalog.events.read.own */
@@ -161,8 +172,8 @@ export const catalogApi = {
   },
 
   /** Public: chi tiết event */
-  getPublicEvent(id: string, signal?: AbortSignal): Promise<CatalogEventDto> {
-    return apiFetch<CatalogEventDto>(`${BASE}/events/${id}`, { signal });
+  getPublicEvent(id: string, signal?: AbortSignal): Promise<PublicEventDto> {
+    return apiFetch<PublicEventDto>(`${BASE}/events/${encodeURIComponent(id)}`, { signal });
   },
 
   /** Venue detail */

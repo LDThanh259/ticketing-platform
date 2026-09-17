@@ -1,6 +1,6 @@
 import { CalendarDays, MapPin } from 'lucide-react';
 import type { CatalogDisplayEvent } from './catalogUtils';
-import { formatPrice } from './catalogUtils';
+import { formatPrice, placeholderImage } from './catalogUtils';
 
 interface CatalogEventCardProps {
   event: CatalogDisplayEvent;
@@ -37,7 +37,7 @@ export default function CatalogEventCard({ event, onSelect }: CatalogEventCardPr
             const img = e.currentTarget;
             if (!img.dataset.fallback) {
               img.dataset.fallback = '1';
-              img.src = event.image;
+              img.src = placeholderImage(event.title);
             }
           }}
         />
