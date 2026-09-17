@@ -1,6 +1,6 @@
 # Payment — triển khai và nghiệm thu
 
-> Phạm vi là artefact production. Phase 8 hiện chỉ đóng tạm ở mức local implementation evidence/sandbox-gated; không production-ready.
+> PayPal sandbox flow **CLOSED**; production readiness **GATED**. Theo dõi hardening và evidence hiện tại tại [report 2026-09-17](../reports/2026-09-17-payment-paypal-hardening.md). Các checklist lịch sử bên dưới không thay thế gate staging/downstream/migration/rollback.
 
 ## Điều kiện và cấu hình
 

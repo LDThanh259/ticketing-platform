@@ -1,0 +1,731 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
+using Ticketing.Booking.Domain;
+using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Inventory.Application;
+using Ticketing.Inventory.Infrastructure.Persistence;
+using Ticketing.Infrastructure.Persistence;
+using Ticketing.Payment.Application;
+using Ticketing.Payment.Domain;
+using Ticketing.Payment.Persistence;
+using Xunit;
+
+namespace Ticketing.Api.Tests;
+
+/// <summary>
+/// Invariant tài chính THẬT của <see cref="PaymentSettlementService"/> trên PostgreSQL
+/// (row lock + provider event unique + outbox) và các ràng buộc DB mà webhook/refund dựa vào.
+///
+/// Chạy: đặt TEST_POSTGRES (hoặc TICKETING_TEST_DB) = chuỗi kết nối PostgreSQL, hoặc bật Docker:
+///   docker compose -f production/docker-compose.yml up -d postgres
+///   $env:TEST_POSTGRES = "Host=localhost;Port=5433;Database=ticketing_payment_test;Username=postgres;Password=postgres"
+///   dotnet test production/tests/Ticketing.Api.Tests.csproj --filter "FullyQualifiedName~PaymentSettlementPostgres"
+/// Không kết nối được → test báo SKIPPED (không silent return), và TUYỆT ĐỐI không tính là evidence.
+/// DB test phải là DB riêng; nếu đã có schema cũ thì drop trước khi chạy lại.
+///
+/// <c>VerifiedSuccess_WithoutProviderMoney_DoesNotSettle</c> và
+/// <c>VerifiedSuccess_OnUnknownAttemptStillPayable_SettlesPaidOnce</c> là SPEC cho fix đang chờ:
+/// đỏ trước khi fix land là ĐÚNG kỳ vọng (không được gate bằng env flag).
+///
+/// Inventory dùng double (MarkSold thật có test riêng ở module Inventory); outbox dùng double
+/// ghi nhận để khỏi lặp DDL outbox_messages — tính transaction của outbox thuộc NEN_TANG-006.
+/// Nếu <c>ApplyVerifiedRefundAsync</c> nhận thêm money: chỉ sửa helper <c>ApplyRefundAsync</c>.
+/// </summary>
+public sealed class PaymentPostgresFixture : IAsyncLifetime
+{
+    private static readonly Lazy<bool> Probe = new(() => CanConnect(Resolve()));
+
+    public string ConnectionString { get; } = Resolve();
+
+    public bool Available => Probe.Value;
+
+    public static bool ProbeAvailable() => Probe.Value;
+
+    public static string Resolve() =>
+        Environment.GetEnvironmentVariable("TEST_POSTGRES")
+        ?? Environment.GetEnvironmentVariable("TICKETING_TEST_DB")
+        ?? "Host=localhost;Port=5433;Database=ticketing_payment_test;Username=postgres;Password=postgres";
+
+    public async Task InitializeAsync()
+    {
+        if (!Available) return;
+
+        await EnsureDatabaseExistsAsync();
+
+        // Exercise real migrations rather than bypassing schema evolution with EnsureCreated.
+        await using (var payment = CreatePaymentDb())
+            await payment.Database.MigrateAsync();
+
+        await using (var booking = CreateBookingDb())
+            await booking.Database.MigrateAsync();
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    /// <summary>Probe discovery-time cho <see cref="PostgresFactAttribute"/> — timeout ngắn, cache 1 lần.</summary>
+    private static bool CanConnect(string connectionString)
+    {
+        try
+        {
+            var builder = new NpgsqlConnectionStringBuilder(connectionString) { Timeout = 2, Database = "postgres" };
+            using var conn = new NpgsqlConnection(builder.ConnectionString);
+            conn.Open();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public PaymentDbContext CreatePaymentDb() =>
+        new(new DbContextOptionsBuilder<PaymentDbContext>().UseNpgsql(ConnectionString).Options);
+
+    public BookingDbContext CreateBookingDb() =>
+        new(new DbContextOptionsBuilder<BookingDbContext>().UseNpgsql(ConnectionString).Options);
+
+    public InventoryDbContext CreateInventoryDb() =>
+        new(new DbContextOptionsBuilder<InventoryDbContext>().UseNpgsql(ConnectionString).Options);
+
+    public ICrossModuleUnitOfWork CreateUow() =>
+        new CrossModuleUnitOfWork(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Postgres"] = ConnectionString
+            })
+            .Build());
+
+    private async Task EnsureDatabaseExistsAsync()
+    {
+        var builder = new NpgsqlConnectionStringBuilder(ConnectionString);
+        var database = builder.Database ?? "ticketing_payment_test";
+        builder.Database = "postgres";
+
+        await using var conn = new NpgsqlConnection(builder.ConnectionString);
+        await conn.OpenAsync();
+        await using var check = new NpgsqlCommand("SELECT 1 FROM pg_database WHERE datname = @name", conn);
+        check.Parameters.AddWithValue("name", (object)database);
+        if (await check.ExecuteScalarAsync() is not null) return;
+
+        var escaped = database.Replace("\"", "\"\"");
+        await using var create = new NpgsqlCommand($"CREATE DATABASE \"{escaped}\"", conn);
+        await create.ExecuteNonQueryAsync();
+    }
+}
+
+/// <summary>
+/// <see cref="FactAttribute"/> cho test cần PostgreSQL thật: probe lúc discovery, không kết nối
+/// được thì runner báo <c>Skipped</c> (không phải passed, không silent return). Set TEST_POSTGRES
+/// (hoặc TICKETING_TEST_DB) để chạy.
+/// </summary>
+public sealed class PostgresFactAttribute : FactAttribute
+{
+    public PostgresFactAttribute()
+    {
+        if (!PaymentPostgresFixture.ProbeAvailable())
+        {
+            Skip = "SKIPPED: PostgreSQL không khả dụng — set TEST_POSTGRES/TICKETING_TEST_DB hoặc bật Docker "
+                + "để chạy real-service payment tests (không tính là evidence khi skip).";
+        }
+    }
+}
+
+public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixture)
+    : IClassFixture<PaymentPostgresFixture>
+{
+    private const string Currency = "VND";
+    private const long AmountMinor = 12500;
+    /// <summary>Reference fixture seed sẵn trên exception; mọi call happy-path phải truyền đúng giá trị này.</summary>
+    private const string RefundReference = "REF-FIXTURE-1";
+
+    // ------------------------------------------------------------------
+    // Verified payment success
+    // ------------------------------------------------------------------
+
+    [PostgresFact]
+    public async Task VerifiedSuccess_SettlesPaidOnce_WithSingleConfirmedEvent()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: false);
+        var outbox = new RecordingOutbox();
+        var inventory = new StubInventoryReservation();
+
+        var result = await SettleAsync(outbox, inventory, seeded, eventKey: $"paypal:{Guid.NewGuid():N}");
+
+        Assert.Equal(PaymentSettlementOutcome.Settled, result.Outcome);
+        Assert.Equal(1, inventory.MarkSoldCalls);
+
+        var state = await ReadStateAsync(seeded);
+        Assert.Equal(PaymentStatus.Paid, state.Attempt.Status);
+        Assert.NotNull(state.Attempt.PaidAt);
+        Assert.Equal(OrderStatus.Paid, state.Order.Status);
+        Assert.Equal(HoldStatus.Converted, state.Hold.Status);
+        Assert.Equal(1, outbox.CountOf("payment.confirmed", seeded.AttemptId));
+    }
+
+    [PostgresFact]
+    public async Task VerifiedSuccess_DuplicateProviderEventKey_IsDuplicatedWithoutSecondOutbox()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: false);
+        var outbox = new RecordingOutbox();
+        var inventory = new StubInventoryReservation();
+        var eventKey = $"paypal:{Guid.NewGuid():N}";
+
+        var first = await SettleAsync(outbox, inventory, seeded, eventKey);
+        var paidAt = (await ReadStateAsync(seeded)).Attempt.PaidAt;
+        var second = await SettleAsync(outbox, inventory, seeded, eventKey);
+
+        Assert.Equal(PaymentSettlementOutcome.Settled, first.Outcome);
+        Assert.Equal(PaymentSettlementOutcome.Duplicate, second.Outcome);
+
+        var state = await ReadStateAsync(seeded);
+        Assert.Equal(PaymentStatus.Paid, state.Attempt.Status);
+        Assert.Equal(paidAt, state.Attempt.PaidAt);                        // không double update
+        Assert.Equal(1, outbox.CountOf("payment.confirmed", seeded.AttemptId)); // không double outbox
+        Assert.Equal(1, inventory.MarkSoldCalls);
+    }
+
+    [PostgresFact]
+    public async Task VerifiedSuccess_AfterAttemptResolved_IsAlreadyResolvedWithoutOutbox()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: false);
+        var outbox = new RecordingOutbox();
+        var inventory = new StubInventoryReservation();
+
+        await SettleAsync(outbox, inventory, seeded, $"paypal:{Guid.NewGuid():N}");
+        var paidAt = (await ReadStateAsync(seeded)).Attempt.PaidAt;
+
+        // Provider gửi thêm một success KHÁC event key cho cùng attempt.
+        var replay = await SettleAsync(outbox, inventory, seeded, $"paypal:{Guid.NewGuid():N}");
+
+        Assert.Equal(PaymentSettlementOutcome.AlreadyResolved, replay.Outcome);
+        var state = await ReadStateAsync(seeded);
+        Assert.Equal(PaymentStatus.Paid, state.Attempt.Status);
+        Assert.Equal(paidAt, state.Attempt.PaidAt);
+        Assert.Equal(1, outbox.CountOf("payment.confirmed", seeded.AttemptId));
+        Assert.Equal(1, inventory.MarkSoldCalls);
+    }
+
+    [PostgresFact]
+    public async Task VerifiedSuccess_WhenOrderExpired_ParksLateSuccessWithoutSellingInventory()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: true);
+        var outbox = new RecordingOutbox();
+        var inventory = new StubInventoryReservation();
+
+        var result = await SettleAsync(outbox, inventory, seeded, $"paypal:{Guid.NewGuid():N}");
+
+        Assert.Equal(PaymentSettlementOutcome.LateSuccessRefundPending, result.Outcome);
+        Assert.Equal(0, inventory.MarkSoldCalls);                          // KHÔNG bán lại inventory
+
+        var state = await ReadStateAsync(seeded);
+        Assert.Equal(PaymentStatus.UnknownPendingReconciliation, state.Attempt.Status);
+        Assert.Null(state.Attempt.PaidAt);
+        Assert.Equal(OrderStatus.LateSuccessRefundPending, state.Order.Status);
+        Assert.Null(state.Order.PaidAt);
+        Assert.Equal(HoldStatus.Active, state.Hold.Status);
+
+        var exception = await ReadSingleExceptionAsync(seeded.AttemptId);
+        Assert.Equal(PaymentExceptionTypes.LateSuccessRefundPending, exception.Type);
+        Assert.Equal(PaymentExceptionStatus.Pending, exception.Status);
+        Assert.Equal(1, outbox.CountOf("payment.late_success_refund_pending", seeded.AttemptId));
+        Assert.Equal(0, outbox.CountOf("payment.confirmed", seeded.AttemptId));
+    }
+
+    [PostgresFact]
+    public async Task VerifiedSuccess_AmountOrCurrencyMismatch_ChangesNothing()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: false);
+        var outbox = new RecordingOutbox();
+        var inventory = new StubInventoryReservation();
+
+        var badAmount = await SettleAsync(outbox, inventory, seeded,
+            $"paypal:{Guid.NewGuid():N}", amountMinor: AmountMinor + 1);
+        var badCurrency = await SettleAsync(outbox, inventory, seeded,
+            $"paypal:{Guid.NewGuid():N}", currency: "USD");
+
+        Assert.Equal(PaymentSettlementOutcome.AmountMismatch, badAmount.Outcome);
+        Assert.Equal(PaymentSettlementOutcome.AmountMismatch, badCurrency.Outcome);
+
+        var state = await ReadStateAsync(seeded);
+        Assert.Equal(PaymentStatus.Pending, state.Attempt.Status);
+        Assert.Equal(OrderStatus.PendingPayment, state.Order.Status);
+        Assert.Null(state.Order.PaidAt);
+        Assert.Equal(0, inventory.MarkSoldCalls);
+        Assert.Empty(outbox.EventsOfType("payment.confirmed"));
+        Assert.Empty(outbox.EventsOfType("payment.late_success_refund_pending"));
+    }
+
+    [PostgresFact]
+    public async Task VerifiedSuccess_ReferenceMismatch_ChangesNothing()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: false);
+        var outbox = new RecordingOutbox();
+
+        var result = await SettleAsync(outbox, new StubInventoryReservation(), seeded,
+            $"paypal:{Guid.NewGuid():N}", providerReference: "PP-ORDER-KHONG-DUNG");
+
+        Assert.Equal(PaymentSettlementOutcome.ReferenceMismatch, result.Outcome);
+        var state = await ReadStateAsync(seeded);
+        Assert.Equal(PaymentStatus.Pending, state.Attempt.Status);
+        Assert.Empty(outbox.Events);
+    }
+
+    /// <summary>
+    /// Provider KHÔNG báo amount/currency (adapter đọc không được money): theo nguyên tắc
+    /// "không đánh Paid từ dữ liệu chưa xác minh", transition phải TỪ CHỐI settle.
+    /// Test này mã hoá fix đang được review: hiện tại DescribeMismatch coi null là "không so được"
+    /// nên vẫn settle — sau fix phải không đổi state và không phát outbox.
+    /// </summary>
+    [PostgresFact]
+    public async Task VerifiedSuccess_WithoutProviderMoney_DoesNotSettle()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: false);
+        var outbox = new RecordingOutbox();
+        var inventory = new StubInventoryReservation();
+
+        var result = await SettleAsync(outbox, inventory, seeded,
+            $"paypal:{Guid.NewGuid():N}", amountMinor: null, currency: null);
+
+        Assert.NotEqual(PaymentSettlementOutcome.Settled, result.Outcome);
+        Assert.NotEqual(PaymentSettlementOutcome.LateSuccessRefundPending, result.Outcome);
+
+        var state = await ReadStateAsync(seeded);
+        Assert.Equal(PaymentStatus.Pending, state.Attempt.Status);
+        Assert.Null(state.Attempt.PaidAt);
+        Assert.Equal(OrderStatus.PendingPayment, state.Order.Status);
+        Assert.Null(state.Order.PaidAt);
+        Assert.Equal(0, inventory.MarkSoldCalls);
+        Assert.Empty(outbox.EventsOfType("payment.confirmed"));
+        Assert.Empty(outbox.EventsOfType("payment.late_success_refund_pending"));
+    }
+
+    /// <summary>
+    /// Unknown không mặc định là "đã resolved": nếu order VẪN bán được (PendingPayment, chưa hết hạn)
+    /// thì verified success phải settle Paid. Test này mã hoá fix đang được review — hiện tại
+    /// UnknownPendingReconciliation bị chặn sớm ở nhánh AlreadyResolved.
+    /// </summary>
+    [PostgresFact]
+    public async Task VerifiedSuccess_OnUnknownAttemptStillPayable_SettlesPaidOnce()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.UnknownPendingReconciliation, orderExpired: false);
+        var outbox = new RecordingOutbox();
+        var inventory = new StubInventoryReservation();
+
+        var result = await SettleAsync(outbox, inventory, seeded, $"paypal:{Guid.NewGuid():N}");
+
+        Assert.Equal(PaymentSettlementOutcome.Settled, result.Outcome);
+
+        var state = await ReadStateAsync(seeded);
+        Assert.Equal(PaymentStatus.Paid, state.Attempt.Status);
+        Assert.NotNull(state.Attempt.PaidAt);
+        Assert.Equal(OrderStatus.Paid, state.Order.Status);
+        Assert.Equal(HoldStatus.Converted, state.Hold.Status);
+        Assert.Equal(1, inventory.MarkSoldCalls);
+        Assert.Equal(1, outbox.CountOf("payment.confirmed", seeded.AttemptId));
+        Assert.Empty(outbox.EventsOfType("payment.late_success_refund_pending"));
+    }
+
+    /// <summary>
+    /// Attempt đã có exception chờ xử lý (late success/refund): lần verified success lặp lại
+    /// chỉ được ACK — không tạo exception thứ hai, không phát outbox lần hai, không đổi state.
+    /// </summary>
+    [PostgresFact]
+    public async Task VerifiedSuccess_WhenLateSuccessExceptionExists_AcksWithoutDuplicateArtifacts()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: true);
+        var outbox = new RecordingOutbox();
+        var inventory = new StubInventoryReservation();
+
+        var first = await SettleAsync(outbox, inventory, seeded, $"paypal:{Guid.NewGuid():N}");
+        Assert.Equal(PaymentSettlementOutcome.LateSuccessRefundPending, first.Outcome);
+
+        var replay = await SettleAsync(outbox, inventory, seeded, $"paypal:{Guid.NewGuid():N}");
+
+        Assert.Contains(replay.Outcome, new[]
+        {
+            PaymentSettlementOutcome.LateSuccessRefundPending,
+            PaymentSettlementOutcome.AlreadyResolved
+        });
+
+        var state = await ReadStateAsync(seeded);
+        Assert.Equal(PaymentStatus.UnknownPendingReconciliation, state.Attempt.Status);
+        Assert.Equal(OrderStatus.LateSuccessRefundPending, state.Order.Status);
+        Assert.Equal(1, await CountExceptionsAsync(seeded.AttemptId));
+        Assert.Equal(1, outbox.CountOf("payment.late_success_refund_pending", seeded.AttemptId));
+        Assert.Equal(0, outbox.CountOf("payment.confirmed", seeded.AttemptId));
+        Assert.Equal(0, inventory.MarkSoldCalls);
+    }
+
+    [PostgresFact]
+    public async Task VerifiedSuccess_WhenInventoryNoLongerOwned_StaysPendingWithoutOutbox()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: false);
+        var outbox = new RecordingOutbox();
+        var inventory = new StubInventoryReservation
+        {
+            MarkSoldFailure = new InvalidOperationException("hold không còn sở hữu đủ inventory")
+        };
+
+        var result = await SettleAsync(outbox, inventory, seeded, $"paypal:{Guid.NewGuid():N}");
+
+        Assert.Equal(PaymentSettlementOutcome.InventoryUnavailable, result.Outcome);
+        var state = await ReadStateAsync(seeded);
+        Assert.Equal(PaymentStatus.Pending, state.Attempt.Status);   // giữ nguyên để retry/người xử lý
+        Assert.Equal(OrderStatus.PendingPayment, state.Order.Status);
+        Assert.Empty(outbox.Events);
+    }
+
+    // ------------------------------------------------------------------
+    // Verified refund
+    // ------------------------------------------------------------------
+
+    [PostgresFact]
+    public async Task VerifiedRefund_AppliesRefundedOnce_AndSecondCallIsAlreadyResolved()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Paid, orderExpired: false);
+        var outbox = new RecordingOutbox();
+        var exceptionId = await SeedRefundExceptionAsync(seeded.AttemptId);
+
+        var first = await ApplyRefundAsync(outbox, exceptionId, "REF-1");
+        var second = await ApplyRefundAsync(outbox, exceptionId, "REF-1");
+
+        Assert.Equal(PaymentSettlementOutcome.Settled, first.Outcome);
+        Assert.Equal(PaymentSettlementOutcome.AlreadyResolved, second.Outcome);
+
+        var state = await ReadStateAsync(seeded);
+        Assert.Equal(PaymentStatus.Refunded, state.Attempt.Status);
+        Assert.NotNull(state.Attempt.RefundedAt);
+        Assert.Equal(1, outbox.CountOf("payment.refunded", seeded.AttemptId));
+
+        var exception = await ReadExceptionAsync(exceptionId);
+        Assert.Equal(PaymentExceptionStatus.Refunded, exception.Status);
+        Assert.Equal("REF-1", exception.ProviderRefundReference);
+    }
+
+    [PostgresFact]
+    public async Task VerifiedRefund_OnAttemptAlreadyRefunded_DoesNotWriteSecondOutbox()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Paid, orderExpired: false);
+        var outbox = new RecordingOutbox();
+        var firstException = await SeedRefundExceptionAsync(seeded.AttemptId);
+
+        await ApplyRefundAsync(outbox, firstException, "REF-1");
+
+        // Exception thứ hai trong cùng attempt (ví dụ late-success queue) — attempt đã Refunded.
+        var secondException = await SeedLateSuccessExceptionAsync(seeded.AttemptId);
+        var result = await ApplyRefundAsync(outbox, secondException, "REF-1");
+
+        Assert.Equal(PaymentSettlementOutcome.AlreadyResolved, result.Outcome);
+        Assert.Equal(1, outbox.CountOf("payment.refunded", seeded.AttemptId));
+    }
+
+    [PostgresFact]
+    public async Task VerifiedRefund_OnNonRefundableAttempt_IsRejectedWithoutStateChange()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: false);
+        var outbox = new RecordingOutbox();
+        var exceptionId = await SeedRefundExceptionAsync(seeded.AttemptId);
+
+        var result = await ApplyRefundAsync(outbox, exceptionId, "REF-1");
+
+        Assert.Equal(PaymentSettlementOutcome.NotRefundable, result.Outcome);
+        var state = await ReadStateAsync(seeded);
+        Assert.Equal(PaymentStatus.Pending, state.Attempt.Status);
+        Assert.Null(state.Attempt.RefundedAt);
+        Assert.Empty(outbox.Events);
+    }
+
+    // ------------------------------------------------------------------
+    // Ràng buộc DB mà dedup webhook/refund dựa vào
+    // ------------------------------------------------------------------
+
+    [PostgresFact]
+    public async Task ProviderEventKey_IsUnique_SoWebhookReplayCannotDoubleProcess()
+    {
+        var eventKey = $"paypal:parity-{Guid.NewGuid():N}";
+        await using (var first = fixture.CreatePaymentDb())
+        {
+            first.ProviderEvents.Add(new PaymentProviderEvent
+            {
+                Id = Guid.NewGuid(), ProviderEventKey = eventKey,
+                ProviderReference = "PP-PARITY", CreatedAt = DateTime.UtcNow
+            });
+            await first.SaveChangesAsync();
+        }
+
+        await using (var duplicate = fixture.CreatePaymentDb())
+        {
+            duplicate.ProviderEvents.Add(new PaymentProviderEvent
+            {
+                Id = Guid.NewGuid(), ProviderEventKey = eventKey,
+                ProviderReference = "PP-PARITY", CreatedAt = DateTime.UtcNow
+            });
+            await Assert.ThrowsAsync<DbUpdateException>(() => duplicate.SaveChangesAsync());
+        }
+    }
+
+    [PostgresFact]
+    public async Task RefundException_IsUniquePerAttemptAndType_SoRaceHasSingleWinner()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Paid, orderExpired: false);
+
+        await using (var winner = fixture.CreatePaymentDb())
+        {
+            winner.PaymentExceptions.Add(NewRefundException(seeded.AttemptId, "race-key-a"));
+            await winner.SaveChangesAsync();
+        }
+
+        await using (var loser = fixture.CreatePaymentDb())
+        {
+            loser.PaymentExceptions.Add(NewRefundException(seeded.AttemptId, "race-key-b"));
+            await Assert.ThrowsAsync<DbUpdateException>(() => loser.SaveChangesAsync());
+        }
+
+        await using var verify = fixture.CreatePaymentDb();
+        Assert.Equal(1, await verify.PaymentExceptions
+            .CountAsync(x => x.PaymentAttemptId == seeded.AttemptId
+                && x.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation));
+    }
+
+    [PostgresFact]
+    public async Task PendingAttemptPerOrder_IsUnique_ButResolvedAttemptsAreAllowed()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: false);
+
+        await using (var conflicting = fixture.CreatePaymentDb())
+        {
+            conflicting.PaymentAttempts.Add(NewAttempt(seeded.OrderId, PaymentStatus.Pending));
+            await Assert.ThrowsAsync<DbUpdateException>(() => conflicting.SaveChangesAsync());
+        }
+
+        await using (var resolved = fixture.CreatePaymentDb())
+        {
+            resolved.PaymentAttempts.Add(NewAttempt(seeded.OrderId, PaymentStatus.Expired));
+            await resolved.SaveChangesAsync();   // attempt đã resolved không bị chặn
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    private async Task<PaymentSettlementResult> SettleAsync(
+        RecordingOutbox outbox, StubInventoryReservation inventory, Seeded seeded, string eventKey,
+        long? amountMinor = AmountMinor, string? currency = Currency, string? providerReference = null)
+    {
+        await using var db = fixture.CreatePaymentDb();
+        await using var booking = fixture.CreateBookingDb();
+        await using var inventoryDb = fixture.CreateInventoryDb();
+        var uow = fixture.CreateUow();
+        var service = new PaymentSettlementService(db, booking, inventoryDb, inventory, outbox, uow,
+            NullLogger<PaymentSettlementService>.Instance);
+        try
+        {
+            return await service.ApplyVerifiedPaymentSuccessAsync(new VerifiedPaymentSuccess(
+                seeded.AttemptId,
+                providerReference ?? seeded.ProviderReference,
+                eventKey,
+                "CAP-QUERY",
+                amountMinor,
+                currency,
+                Source: "test"), CancellationToken.None);
+        }
+        finally
+        {
+            await uow.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Money/refund reference mặc định lấy đúng giá trị fixture đã seed (exception.AmountMinor = AmountMinor,
+    /// currency = Currency, ProviderRefundReference = RefundReference) — caller chỉ override khi test negative.
+    /// </summary>
+    private async Task<PaymentSettlementResult> ApplyRefundAsync(
+        RecordingOutbox outbox, Guid exceptionId, string providerRefundReference,
+        long? amountMinor = null, string? currency = null)
+    {
+        await using var db = fixture.CreatePaymentDb();
+        await using var booking = fixture.CreateBookingDb();
+        await using var inventoryDb = fixture.CreateInventoryDb();
+        var uow = fixture.CreateUow();
+        var service = new PaymentSettlementService(db, booking, inventoryDb,
+            new StubInventoryReservation(), outbox, uow, NullLogger<PaymentSettlementService>.Instance);
+        try
+        {
+            return await service.ApplyVerifiedRefundAsync(exceptionId, providerRefundReference,
+                amountMinor ?? AmountMinor, currency ?? Currency, "test", CancellationToken.None);
+        }
+        finally
+        {
+            await uow.DisposeAsync();
+        }
+    }
+
+    private async Task<Seeded> SeedAsync(PaymentStatus attemptStatus, bool orderExpired)
+    {
+        var attemptId = Guid.NewGuid();
+        var orderId = Guid.NewGuid();
+        var holdId = Guid.NewGuid();
+        var expiresAt = orderExpired ? DateTime.UtcNow.AddMinutes(-5) : DateTime.UtcNow.AddMinutes(15);
+
+        await using (var booking = fixture.CreateBookingDb())
+        {
+            booking.Holds.Add(new Hold
+            {
+                Id = holdId, ShowId = Guid.NewGuid(), ActorId = Guid.NewGuid(), Status = HoldStatus.Active,
+                ExpiresAt = expiresAt, CreatedAt = DateTime.UtcNow.AddMinutes(-30)
+            });
+            booking.HoldItems.Add(new HoldItem
+            {
+                Id = Guid.NewGuid(), HoldId = holdId, InventoryUnitId = Guid.NewGuid(), Quantity = 1
+            });
+            booking.HoldItems.Add(new HoldItem
+            {
+                Id = Guid.NewGuid(), HoldId = holdId, BucketId = Guid.NewGuid(), Quantity = 2
+            });
+            booking.Orders.Add(new Order
+            {
+                Id = orderId, HoldId = holdId, ActorId = Guid.NewGuid(), Status = OrderStatus.PendingPayment,
+                AmountMinor = AmountMinor, Currency = Currency, ExpiresAt = expiresAt,
+                CreatedAt = DateTime.UtcNow.AddMinutes(-30)
+            });
+            await booking.SaveChangesAsync();
+        }
+
+        var providerReference = $"PP-ORDER-{attemptId:N}";
+        await using (var db = fixture.CreatePaymentDb())
+        {
+            db.PaymentAttempts.Add(new PaymentAttempt
+            {
+                Id = attemptId, OrderId = orderId, ActorId = Guid.NewGuid(),
+                IdempotencyKey = $"seed-{attemptId:N}", Provider = "PayPal",
+                ProviderReference = providerReference,
+                ProviderTransactionReference = attemptStatus == PaymentStatus.Paid ? "CAP-SEEDED" : null,
+                AmountMinor = AmountMinor, Currency = Currency, Status = attemptStatus,
+                ExpiresAt = expiresAt, CreatedAt = DateTime.UtcNow.AddMinutes(-30),
+                PaidAt = attemptStatus == PaymentStatus.Paid ? DateTime.UtcNow.AddMinutes(-20) : null
+            });
+            await db.SaveChangesAsync();
+        }
+
+        return new Seeded(attemptId, orderId, holdId, providerReference);
+    }
+
+    private async Task<Guid> SeedRefundExceptionAsync(Guid attemptId)
+    {
+        var exception = NewRefundException(attemptId, $"refund-{Guid.NewGuid():N}");
+        exception.ProviderRefundReference = "REF-1";
+        await using var db = fixture.CreatePaymentDb();
+        db.PaymentExceptions.Add(exception);
+        await db.SaveChangesAsync();
+        return exception.Id;
+    }
+
+    private async Task<Guid> SeedLateSuccessExceptionAsync(Guid attemptId)
+    {
+        var exception = new PaymentException
+        {
+            Id = Guid.NewGuid(), PaymentAttemptId = attemptId,
+            Type = PaymentExceptionTypes.LateSuccessRefundPending,
+            AmountMinor = AmountMinor, ProviderReference = $"PP-ORDER-{attemptId:N}",
+            Status = PaymentExceptionStatus.Pending, CreatedAt = DateTime.UtcNow
+        };
+        await using var db = fixture.CreatePaymentDb();
+        db.PaymentExceptions.Add(exception);
+        await db.SaveChangesAsync();
+        return exception.Id;
+    }
+
+    private static PaymentException NewRefundException(Guid attemptId, string idempotencyKey) => new()
+    {
+        Id = Guid.NewGuid(), PaymentAttemptId = attemptId,
+        Type = PaymentExceptionTypes.RefundPendingProviderConfirmation,
+        IdempotencyKey = idempotencyKey, Reason = "customer request",
+        AmountMinor = AmountMinor, ProviderReference = $"PP-ORDER-{attemptId:N}",
+        ProviderRefundReference = "REF-PARITY",
+        Status = PaymentExceptionStatus.Pending, CreatedAt = DateTime.UtcNow
+    };
+
+    private static PaymentAttempt NewAttempt(Guid orderId, PaymentStatus status)
+    {
+        var attemptId = Guid.NewGuid();
+        return new PaymentAttempt
+        {
+            Id = attemptId, OrderId = orderId, ActorId = Guid.NewGuid(),
+            IdempotencyKey = $"parity-{attemptId:N}", Provider = "PayPal",
+            ProviderReference = $"PP-ORDER-{attemptId:N}", AmountMinor = AmountMinor, Currency = Currency,
+            Status = status, ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow
+        };
+    }
+
+    private async Task<PaymentState> ReadStateAsync(Seeded seeded)
+    {
+        await using var db = fixture.CreatePaymentDb();
+        await using var booking = fixture.CreateBookingDb();
+        var attempt = await db.PaymentAttempts.AsNoTracking().SingleAsync(x => x.Id == seeded.AttemptId);
+        var order = await booking.Orders.AsNoTracking().SingleAsync(x => x.Id == seeded.OrderId);
+        var hold = await booking.Holds.AsNoTracking().SingleAsync(x => x.Id == seeded.HoldId);
+        return new PaymentState(attempt, order, hold);
+    }
+
+    private async Task<PaymentException> ReadSingleExceptionAsync(Guid attemptId)
+    {
+        await using var db = fixture.CreatePaymentDb();
+        return await db.PaymentExceptions.AsNoTracking().SingleAsync(x => x.PaymentAttemptId == attemptId);
+    }
+
+    private async Task<int> CountExceptionsAsync(Guid attemptId)
+    {
+        await using var db = fixture.CreatePaymentDb();
+        return await db.PaymentExceptions.AsNoTracking().CountAsync(x => x.PaymentAttemptId == attemptId);
+    }
+
+    private async Task<PaymentException> ReadExceptionAsync(Guid exceptionId)
+    {
+        await using var db = fixture.CreatePaymentDb();
+        return await db.PaymentExceptions.AsNoTracking().SingleAsync(x => x.Id == exceptionId);
+    }
+
+    private sealed record Seeded(Guid AttemptId, Guid OrderId, Guid HoldId, string ProviderReference);
+    private sealed record PaymentState(PaymentAttempt Attempt, Order Order, Hold Hold);
+}
+
+/// <summary>
+/// Inventory double: bài test Payment chứng minh "có/không gọi MarkSold", không kiểm chứng
+/// logic tồn kho (đã có test riêng của module Inventory trên PostgreSQL).
+/// </summary>
+internal sealed class StubInventoryReservation : IInventoryReservationService
+{
+    public int MarkSoldCalls { get; private set; }
+    public Exception? MarkSoldFailure { get; init; }
+
+    public Task MarkSoldAsync(Guid holdId, DateTime dbNow, IReadOnlyCollection<Guid> inventoryUnitIds,
+        IReadOnlyDictionary<Guid, int> bucketQuantities, CancellationToken ct)
+    {
+        MarkSoldCalls++;
+        return MarkSoldFailure is null
+            ? Task.CompletedTask
+            : Task.FromException(MarkSoldFailure);
+    }
+
+    public Task<ReserveSeatsResult> TryHoldSeatsAsync(Guid showId, IReadOnlyCollection<Guid> inventoryUnitIds,
+        Guid holdId, DateTime expiresAt, DateTime dbNow, NpgsqlConnection connection,
+        NpgsqlTransaction? transaction, CancellationToken ct) =>
+        throw new NotSupportedException("Payment tests không giữ chỗ.");
+
+    public Task<ReserveGaResult> TryHoldGaCapacityAsync(Guid showId, Guid bucketId, int quantity,
+        Guid holdId, DateTime expiresAt, DateTime dbNow, NpgsqlConnection connection,
+        NpgsqlTransaction? transaction, CancellationToken ct) =>
+        throw new NotSupportedException("Payment tests không giữ chỗ GA.");
+
+    public Task<int> ReleaseExpiredBatchAsync(int batchSize, DateTime dbNow, CancellationToken ct) =>
+        Task.FromResult(0);
+
+    public Task<int> ReleaseExpiredGaBatchAsync(int batchSize, DateTime dbNow, CancellationToken ct) =>
+        Task.FromResult(0);
+
+    public Task NotifySeatHoldAsync(Guid showId, IReadOnlyDictionary<Guid, long> versions,
+        DateTime expiresAt, CancellationToken ct) => Task.CompletedTask;
+}

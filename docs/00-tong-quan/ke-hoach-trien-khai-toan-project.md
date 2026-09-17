@@ -55,6 +55,10 @@ P2 chỉ được triển khai sau khi các P0/P1 blocking của cùng luồng �
 
 PaymentDbContext, schema migration, create-attempt, VNPAY signature/IPN, late-success exception và expiry worker đã được triển khai trên branch task. Đây không phải production-ready; provider sandbox/refund/reconciliation chuyển sang Phase 8B/Payment provider migration. Còn thiếu staging parity và rollback drill.
 
+### Phase 8B — hardening PayPal (2026-09-17)
+
+PayPal sandbox checkout/capture/verified webhook flow **closed** theo evidence local trước. Production readiness vẫn **gated**: đang hoàn thiện reconciliation và behavior tests, chưa có staging webhook/reconciliation thật, migration/rollback rehearsal và downstream phát hành/thu hồi vé. `payment.confirmed` và `payment.refunded` chưa có consumer, Ticketing vẫn placeholder (Phase 9). Xem [report hardening](../reports/2026-09-17-payment-paypal-hardening.md); không dùng build/test local để đóng go-live.
+
 ### Điều chỉnh SSOT 2026-09-10 — Identity/Media chưa được overclaim
 
 Rà lại các report hiện tại cho thấy các dòng Phase 2/3 trước đây dùng chữ "pass" quá rộng. Từ nay chỉ coi một phase là hoàn tất khi report acceptance mới hơn ghi rõ production/staging gate đã đóng; local/unit/compose evidence chỉ là implementation evidence.

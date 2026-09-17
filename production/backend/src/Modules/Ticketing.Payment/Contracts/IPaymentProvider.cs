@@ -31,10 +31,12 @@ public sealed record PaymentProviderRefundRequest(
     string ProviderCaptureReference, long AmountMinor, string Currency, string IdempotencyKey, string Reason);
 
 public sealed record PaymentProviderRefundResult(
-    string ProviderRefundReference, PaymentProviderStatus Status, string RawPayloadSafeJson);
+    string ProviderRefundReference, PaymentProviderStatus Status, string RawPayloadSafeJson,
+    long? AmountMinor = null, string? Currency = null);
 
 public sealed record PaymentProviderQueryResult(
     string ProviderReference, PaymentProviderStatus Status, string? TransactionReference,
-    string? RefundReference, string RawPayloadSafeJson);
+    string? RefundReference, string RawPayloadSafeJson,
+    long? AmountMinor = null, string? Currency = null);
 
 public enum PaymentProviderStatus { Pending, Succeeded, Failed, Unknown }
