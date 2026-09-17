@@ -112,7 +112,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 
 ### Việc cần làm cụ thể
 
-Khôi phục route CatalogPage hoặc đổi mọi CTA sang route có thật; kiểm tra back/refresh/deep link; không flash nội dung đặc quyền trước session load.
+(Đã hoàn thành 2026-09-17) Route /catalog đã mount tại App.tsx; back/refresh/deep link có test (App.test.tsx). Còn lại: BE paging/search server-side, public media delivery, hold/checkout (xem report 2026-09-17-FRONTEND-public-catalog-detail).
 
 <a id="FRONTEND-002"></a>
 ## FRONTEND-002 — Trang chủ và phân nhóm sự kiện
