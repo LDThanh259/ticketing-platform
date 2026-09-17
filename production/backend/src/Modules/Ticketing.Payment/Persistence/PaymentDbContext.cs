@@ -19,10 +19,14 @@ public sealed class PaymentDbContext(DbContextOptions<PaymentDbContext> options)
             e.Property(x => x.ProviderReference).HasMaxLength(100).IsRequired();
             e.Property(x => x.ProviderTransactionReference).HasMaxLength(100);
             e.Property(x => x.Currency).HasMaxLength(10).IsRequired();
-            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(40);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(40).IsConcurrencyToken();
+            e.Property(x => x.ReconciliationAttempts).IsConcurrencyToken();
+            e.Property(x => x.ReconciliationNote).HasMaxLength(500);
             e.HasIndex(x => new { x.ActorId, x.OrderId, x.IdempotencyKey }).IsUnique();
             e.HasIndex(x => x.ProviderReference).IsUnique();
             e.HasIndex(x => new { x.OrderId, x.Status });
+            // Đường query của reconciliation worker: provider + trạng thái + lịch chạy kế tiếp.
+            e.HasIndex(x => new { x.Provider, x.Status, x.NextReconciliationAt });
             e.HasIndex(x => x.OrderId)
                 .IsUnique()
                 .HasDatabaseName("IX_payment_attempts_OrderId_Pending")
@@ -42,7 +46,9 @@ public sealed class PaymentDbContext(DbContextOptions<PaymentDbContext> options)
             e.Property(x => x.Reason).HasMaxLength(1000);
             e.Property(x => x.ProviderReference).HasMaxLength(100).IsRequired();
             e.Property(x => x.ProviderRefundReference).HasMaxLength(100);
-            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(40);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(40).IsConcurrencyToken();
+            e.Property(x => x.ReconciliationAttempts).IsConcurrencyToken();
+            e.Property(x => x.ReconciliationNote).HasMaxLength(500);
             e.HasIndex(x => new { x.PaymentAttemptId, x.Type }).IsUnique();
             e.HasIndex(x => new { x.PaymentAttemptId, x.Type, x.IdempotencyKey }).IsUnique();
         });

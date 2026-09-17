@@ -120,9 +120,11 @@ public sealed class PayPalAdapter(
             $"/v2/payments/captures/{Uri.EscapeDataString(request.ProviderCaptureReference)}/refund",
             body, request.IdempotencyKey, ct);
         using var json = await ParseAsync(response, ct);
-        var status = string.Equals(FindString(json.RootElement, "status"), "COMPLETED", StringComparison.OrdinalIgnoreCase)
-            ? PaymentProviderStatus.Succeeded : PaymentProviderStatus.Pending;
-        return new PaymentProviderRefundResult(Required(json.RootElement, "id"), status, json.RootElement.GetRawText());
+        var root = json.RootElement;
+        var status = ParseStatus(FindString(root, "status"));
+        return new PaymentProviderRefundResult(Required(root, "id"), status, "{}",
+            ParseAmount(FindString(root, "amount", "value")),
+            FindString(root, "amount", "currency_code"));
     }
 
     public Task<PaymentProviderQueryResult> QueryPaymentAsync(string providerReference, CancellationToken ct) =>
@@ -135,14 +137,31 @@ public sealed class PayPalAdapter(
     {
         using var response = await SendAsync(HttpMethod.Get, path, null, null, ct);
         using var json = await ParseAsync(response, ct);
-        var status = FindString(json.RootElement, "status") switch
-        {
-            "COMPLETED" or "CAPTURE.COMPLETED" => PaymentProviderStatus.Succeeded,
-            "VOIDED" or "DENIED" or "REFUNDED" => PaymentProviderStatus.Failed,
-            _ => PaymentProviderStatus.Pending
-        };
-        var transaction = FindString(json.RootElement, "purchase_units", "0", "payments", "captures", "0", "id");
-        return new PaymentProviderQueryResult(reference, status, transaction, FindString(json.RootElement, "id"), json.RootElement.GetRawText());
+        var root = json.RootElement;
+        var actualReference = Required(root, "id");
+        if (!string.Equals(actualReference, reference, StringComparison.Ordinal))
+            throw new InvalidOperationException("PayPal query reference mismatch.");
+        if (path.Contains("/refunds/", StringComparison.Ordinal))
+            return new PaymentProviderQueryResult(actualReference, ParseStatus(FindString(root, "status")),
+                null, actualReference, "{}", ParseAmount(FindString(root, "amount", "value")),
+                FindString(root, "amount", "currency_code"));
+
+        // This checkout creates exactly one purchase unit/capture. Never infer capture
+        // success from the order status or fall back to the requested order amount.
+        if (!root.TryGetProperty("purchase_units", out var units)
+            || units.ValueKind != JsonValueKind.Array || units.GetArrayLength() != 1)
+            throw new InvalidOperationException("PayPal query has ambiguous purchase units.");
+        var unit = units[0];
+        if (!unit.TryGetProperty("payments", out var payments)
+            || !payments.TryGetProperty("captures", out var captures)
+            || captures.ValueKind != JsonValueKind.Array || captures.GetArrayLength() == 0)
+            return new PaymentProviderQueryResult(actualReference, PaymentProviderStatus.Pending, null, null, "{}");
+        if (captures.GetArrayLength() != 1)
+            throw new InvalidOperationException("PayPal query has ambiguous captures.");
+        var capture = captures[0];
+        return new PaymentProviderQueryResult(actualReference, ParseStatus(FindString(capture, "status")),
+            Required(capture, "id"), null, "{}", ParseAmount(FindString(capture, "amount", "value")),
+            FindString(capture, "amount", "currency_code"));
     }
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body, string? requestId, CancellationToken ct)
@@ -172,8 +191,21 @@ public sealed class PayPalAdapter(
     }
 
     private static string FormatAmount(long amountMinor) => (amountMinor / 100m).ToString("0.00", CultureInfo.InvariantCulture);
-    private static long ParseAmount(string? value) => decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount)
-        ? checked((long)(amount * 100m)) : 0;
+    private static long ParseAmount(string? value)
+    {
+        if (!decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount)
+            || amount <= 0 || amount > long.MaxValue / 100m || decimal.Truncate(amount * 100m) != amount * 100m)
+            throw new InvalidOperationException("PayPal amount must be positive, exact minor units.");
+        return (long)(amount * 100m);
+    }
+
+    private static PaymentProviderStatus ParseStatus(string? status) => status switch
+    {
+        "COMPLETED" => PaymentProviderStatus.Succeeded,
+        "PENDING" or "CREATED" or "APPROVED" => PaymentProviderStatus.Pending,
+        "FAILED" or "CANCELLED" or "VOIDED" or "DENIED" or "DECLINED" or "REFUNDED" => PaymentProviderStatus.Failed,
+        _ => PaymentProviderStatus.Unknown
+    };
     private static string Required(JsonElement element, string property) => FindString(element, property) ?? throw new InvalidOperationException($"PayPal response missing {property}.");
     private static string RequiredOption(string value, string name) => string.IsNullOrWhiteSpace(value) ? throw new InvalidOperationException($"{name} is required.") : value;
     private static string Header(IReadOnlyDictionary<string, string> headers, string name) => headers.FirstOrDefault(x => string.Equals(x.Key, name, StringComparison.OrdinalIgnoreCase)).Value ?? throw new InvalidOperationException($"PayPal header {name} is required.");

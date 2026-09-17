@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Payment.Application;
 using Ticketing.Payment.Infrastructure;
 using Ticketing.Payment.Persistence;
 using Ticketing.Payment.Contracts;
@@ -33,6 +34,13 @@ public static class PaymentModuleExtensions
         });
         services.AddSingleton<PayPalAdapter>();
         services.AddSingleton<IPaymentProvider>(sp => sp.GetRequiredService<PayPalAdapter>());
+        services.Configure<PaymentReconciliationOptions>(
+            configuration.GetSection(PaymentReconciliationOptions.SectionName));
+        // Worker nhận trực tiếp instance đã bind từ config (một nguồn duy nhất: section cấu hình).
+        services.AddSingleton(sp => sp
+            .GetRequiredService<Microsoft.Extensions.Options.IOptions<PaymentReconciliationOptions>>().Value);
+        // Nguồn duy nhất của transition Paid/Refunded dùng chung cho webhook, admin refund và worker.
+        services.AddScoped<IPaymentSettlementService, PaymentSettlementService>();
         services.AddDbContext<PaymentDbContext>(options =>
         {
             var connection = configuration.GetConnectionString("Postgres");

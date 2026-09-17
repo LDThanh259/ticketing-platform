@@ -1,0 +1,171 @@
+using System.Net;
+using Microsoft.Extensions.Options;
+using Ticketing.Payment.Contracts;
+using Ticketing.Payment.Infrastructure;
+using Xunit;
+
+public sealed class PayPalAdapterTests
+{
+    [Fact]
+    public async Task QueryPayment_ReadsCaptureMoneyNotRequestedOrderMoney()
+    {
+        var (adapter, handler) = Adapter(Order("COMPLETED", "12.34"));
+        var result = await adapter.QueryPaymentAsync("ORDER", default);
+        Assert.Equal(PaymentProviderStatus.Succeeded, result.Status);
+        Assert.Equal("ORDER", result.ProviderReference);
+        Assert.Equal("CAPTURE", result.TransactionReference);
+        Assert.Null(result.RefundReference);
+        Assert.Equal(1234L, result.AmountMinor);
+        Assert.Equal("USD", result.Currency);
+        Assert.Equal("/v2/checkout/orders/ORDER", handler.LastPath);
+    }
+
+    [Theory]
+    [InlineData("PENDING", PaymentProviderStatus.Pending)]
+    [InlineData("DECLINED", PaymentProviderStatus.Failed)]
+    [InlineData("UNRECOGNIZED", PaymentProviderStatus.Unknown)]
+    public async Task QueryPayment_OrderCompletedDoesNotImplyCaptureSuccess(string status, PaymentProviderStatus expected)
+    {
+        var (adapter, _) = Adapter(Order(status, "12.34"));
+        Assert.Equal(expected, (await adapter.QueryPaymentAsync("ORDER", default)).Status);
+    }
+
+    [Fact]
+    public async Task QueryPayment_NoCaptureCannotConfirmPayment()
+    {
+        var (adapter, _) = Adapter("""{"id":"ORDER","status":"COMPLETED","purchase_units":[{"amount":{"value":"12.34","currency_code":"USD"}}]}""");
+        var result = await adapter.QueryPaymentAsync("ORDER", default);
+        Assert.Equal(PaymentProviderStatus.Pending, result.Status);
+        Assert.Null(result.AmountMinor);
+        Assert.Null(result.TransactionReference);
+    }
+
+    [Theory]
+    [InlineData("12.345")]
+    [InlineData("garbage")]
+    [InlineData("-1.00")]
+    [InlineData("0")]
+    [InlineData("1,000.00")]
+    [InlineData("9999999999999999999999999999")]
+    public async Task QueryPayment_RejectsInvalidOrRoundedMoney(string amount)
+    {
+        var (adapter, _) = Adapter(Order("COMPLETED", amount));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.QueryPaymentAsync("ORDER", default));
+    }
+
+    [Fact]
+    public async Task QueryPayment_RejectsResponseForAnotherReference()
+    {
+        var (adapter, _) = Adapter(Order("COMPLETED", "12.34"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.QueryPaymentAsync("OTHER", default));
+    }
+
+    [Fact]
+    public async Task QueryPayment_RejectsMultiplePurchaseUnits()
+    {
+        var (adapter, _) = Adapter("""{"id":"ORDER","purchase_units":[{},{}]}""");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.QueryPaymentAsync("ORDER", default));
+    }
+
+    [Fact]
+    public async Task QueryPayment_RejectsMultipleCaptures()
+    {
+        var (adapter, _) = Adapter("""{"id":"ORDER","purchase_units":[{"payments":{"captures":[{},{}]}}]}""");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.QueryPaymentAsync("ORDER", default));
+    }
+
+    [Fact]
+    public async Task QueryRefund_ReadsActualReferenceAndMoney()
+    {
+        var (adapter, handler) = Adapter("""{"id":"REFUND","status":"COMPLETED","amount":{"value":"12.34","currency_code":"USD"}}""");
+        var result = await adapter.QueryRefundAsync("REFUND", default);
+        Assert.Equal(PaymentProviderStatus.Succeeded, result.Status);
+        Assert.Equal("REFUND", result.ProviderReference);
+        Assert.Equal("REFUND", result.RefundReference);
+        Assert.Equal(1234L, result.AmountMinor);
+        Assert.Equal("USD", result.Currency);
+        Assert.Equal("/v2/payments/refunds/REFUND", handler.LastPath);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task Query_TransientFailureIsNotSuccess(HttpStatusCode code)
+    {
+        var (adapter, _) = Adapter("{}", code);
+        await Assert.ThrowsAsync<HttpRequestException>(() => adapter.QueryPaymentAsync("ORDER", default));
+    }
+
+    [Fact]
+    public async Task Webhook_FailedSignatureReturnsNoVerifiedEvent()
+    {
+        var (adapter, _) = Adapter("""{"verification_status":"FAILURE"}""");
+        var result = await adapter.VerifyWebhookAsync(new PaymentProviderWebhookRequest(Headers(), "{}"), default);
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task Webhook_VerifiedCaptureCarriesMoneyAndReferences()
+    {
+        var (adapter, _) = Adapter("""{"verification_status":"SUCCESS"}""");
+        var result = await adapter.VerifyWebhookAsync(new PaymentProviderWebhookRequest(Headers(), """
+            {"id":"EVENT","event_type":"PAYMENT.CAPTURE.COMPLETED","resource":{
+                "id":"CAPTURE","amount":{"value":"12.34","currency_code":"USD"},
+                "supplementary_data":{"related_ids":{"order_id":"ORDER"}}}}
+            """), default);
+        Assert.NotNull(result);
+        Assert.Equal("ORDER", result.ProviderReference);
+        Assert.Equal("CAPTURE", result.TransactionReference);
+        Assert.Equal(1234, result.AmountMinor);
+        Assert.Equal("USD", result.Currency);
+    }
+
+    [Fact]
+    public async Task CreateRefund_PreservesDurableRequestKeyAndVerifiesMoney()
+    {
+        var (adapter, handler) = Adapter("""{"id":"REFUND","status":"COMPLETED","amount":{"value":"12.34","currency_code":"USD"}}""");
+        var result = await adapter.CreateRefundAsync(new("CAPTURE", 1234, "USD", "durable-refund-key", "Test"), default);
+        Assert.Equal("durable-refund-key", handler.RequestId);
+        Assert.Equal("/v2/payments/captures/CAPTURE/refund", handler.LastPath);
+        Assert.Equal(1234L, result.AmountMinor);
+        Assert.Equal("USD", result.Currency);
+        Assert.Equal(PaymentProviderStatus.Succeeded, result.Status);
+    }
+
+    private static string Order(string status, string amount) =>
+        "{\"id\":\"ORDER\",\"status\":\"COMPLETED\",\"purchase_units\":[{" +
+        "\"amount\":{\"value\":\"999.00\",\"currency_code\":\"EUR\"}," +
+        "\"payments\":{\"captures\":[{\"id\":\"CAPTURE\",\"status\":\"" + status + "\"," +
+        "\"amount\":{\"value\":\"" + amount + "\",\"currency_code\":\"USD\"}}]}}]}";
+
+    private static Dictionary<string, string> Headers() => new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["PAYPAL-AUTH-ALGO"] = "test", ["PAYPAL-CERT-URL"] = "https://example.invalid/cert",
+        ["PAYPAL-TRANSMISSION-ID"] = "test", ["PAYPAL-TRANSMISSION-SIG"] = "test",
+        ["PAYPAL-TRANSMISSION-TIME"] = "test"
+    };
+
+    private static (PayPalAdapter, StubHttp) Adapter(string json, HttpStatusCode code = HttpStatusCode.OK)
+    {
+        var handler = new StubHttp(json, code);
+        return (new PayPalAdapter(handler, Options.Create(new PayPalOptions
+        {
+            ClientId = "test-only", ClientSecret = "test-only", WebhookId = "test-only"
+        })), handler);
+    }
+
+    private sealed class StubHttp(string json, HttpStatusCode code) : HttpMessageHandler, IHttpClientFactory
+    {
+        public string? LastPath { get; private set; }
+        public string? RequestId { get; private set; }
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false) { BaseAddress = new Uri("https://example.invalid") };
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri!.AbsolutePath == "/v1/oauth2/token")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"access_token\":\"test-token\"}") });
+            LastPath = request.RequestUri.AbsolutePath;
+            RequestId = request.Headers.TryGetValues("PayPal-Request-Id", out var values) ? values.Single() : null;
+            return Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(json) });
+        }
+    }
+}
