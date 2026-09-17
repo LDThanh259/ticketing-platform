@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarRange, MapPin, SearchX, SlidersHorizontal } from 'lucide-react';
+import { CalendarRange, MapPin, SlidersHorizontal } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { catalogApi, type CatalogEventDto } from '../shared/catalogApi';
 import CatalogEventCard from './CatalogEventCard';
 import CatalogHero from './CatalogHero';
 import { LoadingState } from '../components/ui/LoadingState';
+import { EmptyState } from '../components/ui/EmptyState';
+import { ErrorState } from '../shared/ErrorState';
 import {
   deriveCategories,
   toDisplayEvent,
@@ -19,7 +21,8 @@ import {
 export default function CatalogPage() {
   const [events, setEvents] = useState<CatalogDisplayEvent[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [category, setCategory] = useState('Tất cả');
   const [sort, setSort] = useState<'date' | 'price-asc' | 'price-desc'>('date');
   const [searchParams] = useSearchParams();
@@ -31,25 +34,20 @@ export default function CatalogPage() {
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    setError(null);
+    setError(false);
 
     catalogApi
       .getPublicEvents(controller.signal)
       .then((list: CatalogEventDto[]) => {
-        setEvents(list.map(toDisplayEvent));
+        if (!controller.signal.aborted) setEvents(list.map(toDisplayEvent));
       })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'Không thể tải danh sách sự kiện. Vui lòng thử lại.',
-        );
+      .catch(() => {
+        if (!controller.signal.aborted) setError(true);
       })
-      .finally(() => setLoading(false));
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
 
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
 
   const categories = useMemo(() => deriveCategories(events), [events]);
 
@@ -162,26 +160,11 @@ export default function CatalogPage() {
         )}
 
         {error && !loading && (
-          <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-surface px-6 py-14 text-center">
-            <SearchX className="h-10 w-10 text-muted" />
-            <p className="text-lg font-bold text-ink">Không thể tải dữ liệu</p>
-            <p className="max-w-md text-sm text-muted">{error}</p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="mt-2 rounded-full bg-accent px-6 py-2.5 text-sm font-bold text-black transition hover:bg-accent-600"
-            >
-              Thử lại
-            </button>
-          </div>
+          <ErrorState onRetry={() => setAttempt((value) => value + 1)} />
         )}
 
-        {!loading && !error && gridEvents.length === 0 && (
-          <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-surface px-6 py-14 text-center">
-            <SearchX className="h-10 w-10 text-muted" />
-            <p className="text-lg font-bold text-ink">Không tìm thấy sự kiện phù hợp</p>
-            <p className="text-sm text-muted">Thử đổi bộ lọc hoặc từ khoá khác nhé!</p>
-          </div>
+        {!loading && !error && filtered.length === 0 && (
+          <EmptyState title="Không tìm thấy sự kiện phù hợp" hint="Thử đổi bộ lọc hoặc từ khoá khác nhé!" />
         )}
 
         {!loading && !error && gridEvents.length > 0 && (

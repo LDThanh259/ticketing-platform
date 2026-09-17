@@ -1,106 +1,106 @@
 import { ApiError, type ApiProblemDetails } from './apiTypes';
 
-export const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
+// Paths below include /api (and BFF /auth). Accept the documented /api setting
+// as well as an origin/root prefix, without producing /api/api or /api/auth.
+export const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? '')
+  .trim().replace(/\/+$/, '').replace(/\/api$/, '');
+export const SESSION_UNAUTHORIZED_EVENT = 'ticketing:session-unauthorized';
 
 export interface ApiResponseEnvelope<T> {
   success?: boolean;
   data?: T;
-  error?: {
-    code?: string;
-    message?: string;
-    correlationId?: string;
-  };
+  error?: ApiProblemDetails;
+  message?: string;
 }
 
-function getCorrelationId(): string {
-  try {
-    const existing = sessionStorage.getItem('X-Correlation-ID');
-    if (existing) return existing;
-    const id = crypto.randomUUID?.() ?? Math.random().toString(36).slice(2);
-    sessionStorage.setItem('X-Correlation-ID', id);
-    return id;
-  } catch {
-    return Math.random().toString(36).slice(2);
+export function apiUrl(path: string): string {
+  if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) {
+    throw new ApiError(0, 'Đường dẫn API không hợp lệ.');
+  }
+  return `${apiBaseUrl}${path}`;
+}
+
+export function statusMessage(status: number): string {
+  switch (status) {
+    case 401: return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
+    case 403: return 'Bạn không có quyền thực hiện thao tác này.';
+    case 404: return 'Không tìm thấy tài nguyên yêu cầu.';
+    case 409: return 'Dữ liệu đã thay đổi hoặc thao tác bị xung đột. Vui lòng tải lại.';
+    case 429: return 'Đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.';
+    case 0: return 'Không thể kết nối máy chủ. Vui lòng thử lại.';
+    default: return 'Yêu cầu không thành công. Vui lòng thử lại.';
   }
 }
 
 function readCsrfToken(): string | undefined {
-  const match = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/);
-  return match ? decodeURIComponent(match[1]) : undefined;
+  const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/);
+  try { return match ? decodeURIComponent(match[1]) : undefined; }
+  catch { return undefined; }
 }
 
-async function ensureCsrfToken(): Promise<string | undefined> {
-  const existing = readCsrfToken();
-  if (existing) return existing;
+let csrfBootstrap: Promise<void> | undefined;
+async function ensureCsrfToken(signal?: AbortSignal | null): Promise<string> {
+  if (!readCsrfToken()) {
+    // One safe GET for simultaneous mutations. Never replay a failed mutation.
+    csrfBootstrap ??= apiFetch<void>('/health/live').then(() => undefined)
+      .finally(() => { csrfBootstrap = undefined; });
+    await csrfBootstrap;
+  }
+  signal?.throwIfAborted();
+  const token = readCsrfToken();
+  if (!token) throw new ApiError(400, 'Không khởi tạo được CSRF cookie. Kiểm tra cấu hình cùng host với API.');
+  return token;
+}
 
-  await fetch(`${apiBaseUrl}/health/live`, { credentials: 'include' });
-  return readCsrfToken();
+function retryAfter(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const seconds = /^\d+$/.test(value) ? Number(value) : (Date.parse(value) - Date.now()) / 1000;
+  return Number.isFinite(seconds) ? Math.max(0, Math.ceil(seconds)) : undefined;
 }
 
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'X-Correlation-ID': getCorrelationId(),
-    ...((options.headers as Record<string, string> | undefined) ?? {}),
-  };
-
+  const url = apiUrl(path);
+  options.signal?.throwIfAborted();
+  const headers = new Headers(options.headers);
+  if (!headers.has('Accept')) headers.set('Accept', 'application/json');
+  if (!headers.has('X-Correlation-ID')) headers.set('X-Correlation-ID', crypto.randomUUID());
   const method = (options.method ?? 'GET').toUpperCase();
-  if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
-    if (!headers['Content-Type'] && options.body && typeof options.body === 'string') {
-      headers['Content-Type'] = 'application/json';
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    if (!headers.has('Content-Type') && typeof options.body === 'string') {
+      headers.set('Content-Type', 'application/json');
     }
-    const csrf = await ensureCsrfToken();
-    if (csrf) {
-      headers['X-XSRF-TOKEN'] = csrf;
-    }
+    headers.set('X-XSRF-TOKEN', await ensureCsrfToken(options.signal));
   }
 
-  const response = await fetch(`${apiBaseUrl}${path}`, {
-    ...options,
-    method,
-    credentials: 'include',
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, { ...options, method, credentials: 'include', headers });
+  } catch (error) {
+    if (options.signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
+    throw new ApiError(0, statusMessage(0));
+  }
+  // Account login failures are not proof that an existing BFF session expired.
+  if (response.status === 401 && !path.startsWith('/api/v1/account/')) {
+    window.dispatchEvent(new Event(SESSION_UNAUTHORIZED_EVENT));
+  }
+  if (response.ok && (response.status === 204 || method === 'HEAD')) return undefined as T;
 
-  const correlation = response.headers.get('X-Correlation-ID');
-  if (correlation) {
-    try {
-      sessionStorage.setItem('X-Correlation-ID', correlation);
-    } catch {
-      // ignore
+  const text = await response.text();
+  let body: unknown;
+  try { body = text ? JSON.parse(text) : undefined; }
+  catch {
+    if (response.ok && response.headers.get('content-type')?.includes('json')) {
+      throw new ApiError(response.status, 'Phản hồi máy chủ không hợp lệ.');
     }
+    // Health bootstrap may be text/plain. Never include raw HTML/text in errors.
   }
-
-  if (!response.ok) {
-    let problem: ApiProblemDetails | undefined;
-    let retryAfterSeconds: number | undefined;
-
-    if (response.status === 429) {
-      const retryHeader = response.headers.get('Retry-After');
-      if (retryHeader) {
-        retryAfterSeconds = parseInt(retryHeader, 10);
-      }
-    }
-
-    try {
-      problem = (await response.json()) as ApiProblemDetails;
-    } catch {
-      // ignore JSON parse error
-    }
-
-    const message =
-      problem?.detail ?? problem?.title ?? `Request failed with status ${response.status}`;
-    throw new ApiError(response.status, message, problem, retryAfterSeconds);
+  const object = body && typeof body === 'object' ? body as ApiResponseEnvelope<T> & ApiProblemDetails : undefined;
+  if (!response.ok || object?.success === false || response.headers.get('content-type')?.includes('application/problem+json')) {
+    const problem = object?.error ?? object;
+    throw new ApiError(response.status,
+      problem?.message ?? problem?.detail ?? problem?.title ?? statusMessage(response.status),
+      problem, retryAfter(response.headers.get('Retry-After')));
   }
-
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  const body = (await response.json()) as ApiResponseEnvelope<T> | T;
-  if (body && typeof body === 'object' && 'data' in body) {
-    return (body as ApiResponseEnvelope<T>).data as T;
-  }
-
+  if (object && 'data' in object) return object.data as T;
   return body as T;
 }

@@ -16,8 +16,7 @@
 
 import * as signalR from '@microsoft/signalr';
 
-const apiBaseUrl: string =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://localhost:5000';
+import { apiBaseUrl, apiFetch } from '../apiClient.v2';
 
 // ---------------------------------------------------------------------------
 // Contracts (mirror AvailabilityHub server contract)
@@ -112,14 +111,7 @@ function diag(options: AvailabilityRealtimeOptions, kind: AvailabilityDiagnostic
 }
 
 async function fetchSnapshot(showId: string): Promise<AvailabilitySnapshot> {
-  const response = await fetch(`${apiBaseUrl}/api/inventory/shows/${encodeURIComponent(showId)}/availability`, {
-    credentials: 'include',
-    headers: { Accept: 'application/json' },
-  });
-  if (!response.ok) {
-    throw new Error(`Failed to fetch availability snapshot (${response.status})`);
-  }
-  return (await response.json()) as AvailabilitySnapshot;
+  return apiFetch<AvailabilitySnapshot>(`/api/inventory/shows/${encodeURIComponent(showId)}/availability`);
 }
 
 /**

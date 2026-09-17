@@ -14,7 +14,9 @@ export function PermissionGuard({
   fallback = null,
   children,
 }: PermissionGuardProps) {
-  const { hasPermission, hasRole } = useAuth();
+  const { isAuthenticated, isLoading, sessionError, hasPermission, hasRole } = useAuth();
+
+  if (isLoading || sessionError != null || !isAuthenticated) return null;
 
   if (permissionKey && !hasPermission(permissionKey)) {
     return <>{fallback}</>;

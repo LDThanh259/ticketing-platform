@@ -81,12 +81,12 @@ export default function Header({
 
   const goToAccount = () => {
     setAccountOpen(false)
-    navigate('/admin')
+    navigate('/account/security')
   }
 
   const handleLogout = () => {
     setAccountOpen(false)
-    void logout().then(() => navigate('/'))
+    void logout().then((success) => { if (success) navigate('/') })
   }
 
   const appNav = (

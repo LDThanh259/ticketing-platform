@@ -60,10 +60,15 @@ export interface RecoveryCodesResult {
 
 /** Only ever allows a local SPA path — guards the ?redirect= parameter. */
 export function safeLocalPath(raw: string | null | undefined): string {
-  if (raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\')) {
-    return raw;
-  }
-  return '/admin';
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || /[\\\\\u0000-\u0020]/.test(raw)) return '/';
+  try {
+    const decoded = decodeURIComponent(raw);
+    if (decoded.startsWith('//') || /[\\\\\u0000-\u0020]/.test(decoded)) return '/';
+    const url = new URL(raw, window.location.origin);
+    // Do not bounce back into login or BFF endpoints after authentication.
+    if (url.origin !== window.location.origin || /^\/auth(?:\/|$)/.test(url.pathname)) return '/';
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch { return '/'; }
 }
 
 /** Absolute URL of the SPA origin the user should land on after the OIDC dance. */
