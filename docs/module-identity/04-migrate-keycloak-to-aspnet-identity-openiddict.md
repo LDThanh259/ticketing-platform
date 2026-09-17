@@ -208,7 +208,7 @@ Contract tối thiểu:
 
 ### Login OIDC
 
-`/auth/login` tiếp tục tạo `state` + PKCE và redirect tới `/connect/authorize`. OpenIddict yêu cầu auth-server cookie; nếu thiếu thì redirect sang React `/login?continueUrl=...`. React gửi credential đến account API, server dùng ASP.NET Identity kiểm tra password/lockout/email confirmation rồi tạo auth-server cookie. Browser điều hướng lại `continueUrl`, OpenIddict phát authorization code, và `/auth/callback` đổi code để tạo `ticketing_session` như hiện tại.
+`/auth/login` tiếp tục là BFF kickoff: tạo `state` + PKCE và redirect tới `/connect/authorize`. Nếu thiếu auth-server cookie, backend chuyển sang React tại `Frontend:BaseUrl` + `/auth?redirect=<SPA destination>`; đích lấy từ `oidc_login` đã bảo vệ và khớp state (thiếu/sai thì `/`), không chuyển authorize URL vào React. React hiện tại gửi credential/MFA đến account API rồi gọi lại `/auth/login` để bắt đầu OIDC mới; không resume `continueUrl` cũ. Sau đó OpenIddict phát code và `/auth/callback` tạo `ticketing_session`. `/auth` thuộc SPA; `/auth/login`, `/auth/callback`, `/auth/logout` thuộc backend.
 
 Không cho frontend tùy ý gửi `continueUrl`: server phải ký/bảo vệ state và chỉ cho URL tương đối hoặc allowlist hiện có.
 

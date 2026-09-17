@@ -406,9 +406,9 @@ public class Program
             DisplayName = "Ticketing BFF",
             ConsentType = OpenIddictConstants.ConsentTypes.Explicit
         };
-        bff.RedirectUris.Add(new Uri("http://localhost:5173/auth/callback"));
-        bff.RedirectUris.Add(new Uri("http://localhost:5174/auth/callback"));
-        bff.RedirectUris.Add(new Uri("http://localhost:3000/auth/callback"));
+        var authServer = configuration.GetSection("AuthServer").Get<AuthServerOptions>() ?? new AuthServerOptions();
+        bff.RedirectUris.UnionWith(authServer.AllowedRedirectUris.Select(value => new Uri(value, UriKind.Absolute)));
+        bff.PostLogoutRedirectUris.UnionWith(authServer.AllowedPostLogoutRedirectUris.Select(value => new Uri(value, UriKind.Absolute)));
         bff.Permissions.UnionWith([
             OpenIddictConstants.Permissions.Endpoints.Authorization,
             OpenIddictConstants.Permissions.Endpoints.Token,

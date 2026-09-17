@@ -125,6 +125,49 @@ public sealed class OpenIddictServerFoundationTests : IClassFixture<WebApplicati
     }
 
     [Fact]
+    public void SeedDescriptors_UseOnlyConfiguredCallbackAndLogoutUris()
+    {
+        var descriptors = Program.BuildOpenIddictApplicationDescriptors(Config(new()
+        {
+            ["AuthServer:AllowedRedirectUris:0"] = "https://tickets.example/auth/callback",
+            ["AuthServer:AllowedPostLogoutRedirectUris:0"] = "https://tickets.example/"
+        }));
+        var bff = Assert.Single(descriptors, x => x.ClientId == "ticketing-bff");
+
+        Assert.Equal(new Uri("https://tickets.example/auth/callback"), Assert.Single(bff.RedirectUris));
+        Assert.Equal(new Uri("https://tickets.example/"), Assert.Single(bff.PostLogoutRedirectUris));
+    }
+
+    [Theory]
+    [InlineData("/auth/callback")]
+    [InlineData("http://tickets.example/auth/callback")]
+    [InlineData("https://*.example/auth/callback")]
+    [InlineData("https://tickets.example/auth/callback#fragment")]
+    [InlineData("https://user:password@tickets.example/auth/callback")]
+    public void Production_RejectsUnsafeCallbackAndLogoutUris(string value)
+    {
+        Assert.Throws<InvalidOperationException>(() => new AuthServerOptions
+        {
+            AllowedRedirectUris = [value]
+        }.ValidateRedirectUris(false));
+        Assert.Throws<InvalidOperationException>(() => new AuthServerOptions
+        {
+            AllowedRedirectUris = ["https://tickets.example/auth/callback"],
+            AllowedPostLogoutRedirectUris = [value]
+        }.ValidateRedirectUris(false));
+    }
+
+    [Fact]
+    public void RedirectConfiguration_RequiresCallbacksButLogoutIsOptional()
+    {
+        Assert.Throws<InvalidOperationException>(() => new AuthServerOptions().ValidateRedirectUris(false));
+        new AuthServerOptions { AllowedRedirectUris = ["https://tickets.example/auth/callback"] }
+            .ValidateRedirectUris(false);
+        new AuthServerOptions { AllowedRedirectUris = ["http://localhost:3000/auth/callback"] }
+            .ValidateRedirectUris(true);
+    }
+
+    [Fact]
     public async Task SeedCreateIfMissing_DoesNotDuplicateExistingClient()
     {
         var createCalls = 0;

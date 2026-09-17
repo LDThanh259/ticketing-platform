@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
+using Ticketing.Identity.Application;
+using Ticketing.Identity.Infrastructure;
 
 namespace Ticketing.Identity.Api;
 
@@ -11,15 +13,49 @@ namespace Ticketing.Identity.Api;
 public sealed class OpenIddictController : ControllerBase
 {
     [HttpGet("~/connect/authorize")]
-    public async Task<IActionResult> Authorize()
+    public async Task<IActionResult> Authorize(
+        [FromServices] SessionService sessions,
+        [FromServices] AuthOptions authOptions,
+        [FromServices] IConfiguration configuration)
     {
         var request = HttpContext.GetOpenIddictServerRequest()
             ?? throw new InvalidOperationException("OpenIddict request is missing.");
         var result = await HttpContext.AuthenticateAsync("ticketing_auth");
         if (!result.Succeeded || result.Principal is null)
         {
-            var continueUrl = Request.PathBase + Request.Path + Request.QueryString;
-            return Challenge(new AuthenticationProperties { RedirectUri = "/auth/login?continueUrl=" + Uri.EscapeDataString(continueUrl) }, "ticketing_auth");
+            // The SPA restarts OIDC after credential/MFA login; it does not resume an
+            // authorize URL. Preserve only the original BFF destination, never protocol state.
+            var target = "/";
+            if (Request.Cookies.TryGetValue("oidc_login", out var payload))
+            {
+                try
+                {
+                    var state = OidcLoginStateCodec.Unprotect(sessions.LoginStateProtector, payload);
+                    if (string.Equals(state.State, request.State, StringComparison.Ordinal))
+                    {
+                        var returnUrl = authOptions.ResolveReturnUrl(state.ReturnUrl);
+                        if (Url.IsLocalUrl(returnUrl))
+                        {
+                            target = returnUrl;
+                        }
+                        else
+                        {
+                            var absolute = new Uri(returnUrl, UriKind.Absolute);
+                            target = absolute.PathAndQuery + absolute.Fragment;
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException
+                    or System.Text.Json.JsonException or InvalidOperationException or UriFormatException)
+                {
+                    // Invalid protected state starts a fresh login at the home page.
+                }
+            }
+
+            var frontend = new Uri(configuration["Frontend:BaseUrl"]
+                ?? $"{Request.Scheme}://{Request.Host}", UriKind.Absolute);
+            return Redirect(new Uri(frontend, "/auth").GetLeftPart(UriPartial.Path)
+                + "?redirect=" + Uri.EscapeDataString(target));
         }
 
         var subject = result.Principal.FindFirstValue("sub")
