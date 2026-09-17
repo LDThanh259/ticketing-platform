@@ -1,6 +1,6 @@
 import type { CatalogEventDto, ShowDto, TicketTypeDto, EventStatusNumber } from '../shared/catalogApi';
 
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
+import { apiBaseUrl } from '../shared/apiClient.v2';
 
 /** Absolute URL to a media asset download (needed for <img> — no Vite proxy). */
 export function mediaUrl(mediaId?: string): string | undefined {

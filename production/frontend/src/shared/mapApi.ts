@@ -1,11 +1,9 @@
-import { apiFetch } from './apiClient.v2';
+import { apiFetch, apiBaseUrl } from './apiClient.v2';
 import { ApiError } from './auth';
 
 // ============================================================
 // Types khớp backend Ticketing.MapDefinition (Api/MapApiModels.cs)
 // ============================================================
-
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
 
 /** Backend SectionType: 0 = Ga (General Admission), 1 = Seated */
 export type MapSectionTypeNumber = 0 | 1;

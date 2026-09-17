@@ -18,6 +18,8 @@ export interface ApiProblemDetails {
   detail?: string;
   correlationId?: string;
   instance?: string;
+  traceId?: string;
+  errors?: Record<string, string[]>;
 }
 
 export class ApiError extends Error {

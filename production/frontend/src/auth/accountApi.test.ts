@@ -59,10 +59,10 @@ describe('accountApi', () => {
     expect(url).toContain('/api/v1/account/login');
     expect(init.method).toBe('POST');
     expect(init.credentials).toBe('include');
-    const headers = init.headers as Record<string, string>;
-    expect(headers['Content-Type']).toContain('application/json');
-    expect(headers['X-XSRF-TOKEN']).toBe(csrfCookie);
-    expect(headers['X-Correlation-ID']).toBeTruthy();
+    const headers = new Headers(init.headers);
+    expect(headers.get('Content-Type')).toContain('application/json');
+    expect(headers.get('X-XSRF-TOKEN')).toBe(csrfCookie);
+    expect(headers.get('X-Correlation-ID')).toBeTruthy();
     const body = JSON.parse(init.body as string);
     expect(body).toEqual({ email: 'user@example.com', password: 's3cret', continueUrl: '/admin' });
   });
@@ -144,10 +144,10 @@ describe('accountApi', () => {
   it('guards the redirect parameter against absolute / protocol-relative URLs', () => {
     expect(safeLocalPath('/admin')).toBe('/admin');
     expect(safeLocalPath('/map?x=1')).toBe('/map?x=1');
-    expect(safeLocalPath(null)).toBe('/admin');
-    expect(safeLocalPath('https://evil.example/phish')).toBe('/admin');
-    expect(safeLocalPath('//evil.example/phish')).toBe('/admin');
-    expect(safeLocalPath('/\\evil.example')).toBe('/admin');
+    for (const value of [null, 'https://other.example/path', '//other.example/path', '/\\other.example', '/%2fother.example', '/auth', '/auth/login', '/bad%']) {
+      expect(safeLocalPath(value)).toBe('/');
+    }
+    expect(safeLocalPath('/catalog?q=music#results')).toBe('/catalog?q=music#results');
   });
 
   it('builds the BFF SSO URL from the SPA origin and the relative target', () => {

@@ -15,7 +15,8 @@ import NFTMarketplace from './views/admin/marketplace';
 import Profile from './views/admin/profile';
 import RTL from './views/admin/rtl';
 
-export const adminRoutes: AppRoute[] = [
+// Identity pages follow BE permission policies; remaining admin tools require the admin role.
+export const adminRoutes: (AppRoute & { roleName?: string })[] = [
   {
     name: 'Main Dashboard',
     path: 'dashboard',
@@ -114,4 +115,4 @@ export const adminRoutes: AppRoute[] = [
     component: ThemeLab,
     secondary: true,
   },
-];
+].map((route) => route.permissionKey ? route : { ...route, roleName: 'admin' });

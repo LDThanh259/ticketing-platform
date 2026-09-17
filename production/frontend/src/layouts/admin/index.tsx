@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../shared/auth';
 import { SidebarProvider, useSidebar } from '../../components/contexts/SidebarContext';
 import { Sidebar } from '../../components/sidebar/Sidebar';
@@ -32,15 +32,17 @@ export function AdminLayout() {
 }
 
 function AdminShell() {
-  const { session, logout, rateLimited, hasPermission } = useAuth();
+  const { session, logout, rateLimited, hasPermission, hasRole } = useAuth();
   const { toggleSidebar, setToggleSidebar } = useSidebar();
   const tbxTheme = useTbxTheme();
   const location = useLocation();
   const navigate = useNavigate();
 
   const visibleRoutes = useMemo(
-    () => adminRoutes.filter((route) => !route.permissionKey || hasPermission(route.permissionKey)),
-    [hasPermission]
+    () => adminRoutes.filter((route) =>
+      (!route.permissionKey || hasPermission(route.permissionKey)) &&
+      (!route.roleName || hasRole(route.roleName))),
+    [hasPermission, hasRole]
   );
 
   // activePath is derived from the URL (/admin/users → 'users') so the
@@ -50,8 +52,7 @@ function AdminShell() {
     return segments[0] ?? 'dashboard';
   }, [location.pathname]);
 
-  const activeRoute = visibleRoutes.find((route) => route.path === activePath) ?? visibleRoutes[0];
-  const ActivePage = activeRoute?.component;
+  const activeRoute = visibleRoutes.find((route) => route.path === activePath);
 
   return (
     <div className={['admin-layout', tbxTheme ? 'admin-theme-tbx' : ''].filter(Boolean).join(' ')}>
@@ -90,7 +91,7 @@ function AdminShell() {
                 <button
                   className="btn btn-secondary"
                   style={{ marginLeft: '1rem', padding: '0.4rem 0.8rem' }}
-                  onClick={() => { void logout().then(() => navigate('/')); }}
+                  onClick={() => { void logout().then((success) => { if (success) navigate('/'); }); }}
                 >
                   Logout
                 </button>
@@ -107,7 +108,7 @@ function AdminShell() {
         )}
 
         <div className="admin-content">
-          {ActivePage ? <ActivePage /> : null}
+          <Outlet />
           <HSeparator style={{ margin: '1.5rem 0 0' }} />
           <FooterAdmin />
         </div>
