@@ -8,6 +8,7 @@ import { formatCurrency, formatEventTimeRange, mediaUrl } from './catalogUtils';
 import { LoadingState } from '../components/ui/LoadingState';
 import { ErrorState } from '../shared/ErrorState';
 import { SafeDescription } from './SafeDescription';
+import { SafeImage } from './SafeImage';
 
 // Booking/Inventory endpoints exist, but discovery has no integrated hold/checkout
 // flow or server capability contract. Never treat Catalog status/capacity as stock.
@@ -90,12 +91,12 @@ function EventDetail({ eventId }: { eventId: string }) {
           <button type="button" disabled aria-describedby="checkout-reason" className="rounded-lg bg-accent px-6 py-3 font-bold text-black opacity-50">Mua vé ngay</button>
           <p id="checkout-reason" className="text-sm text-muted">{checkoutReason}</p>
         </div>
-        {poster && <img src={poster} alt={event.title} className="max-h-96 object-contain md:w-80" onError={(e) => { e.currentTarget.hidden = true; }} />}
+                <SafeImage src={poster} alt={event.title} className="h-56 w-full object-cover md:h-full md:w-80" />
       </section>
 
       <section className="space-y-3 rounded-2xl border border-border bg-surface p-6">
         <h2 className="text-xl font-bold">Người tổ chức sự kiện</h2>
-        {event.organizerLogoMediaId && <img src={mediaUrl(event.organizerLogoMediaId)} alt="Logo ban tổ chức" className="h-14 w-14 object-contain" onError={(e) => { e.currentTarget.hidden = true; }} />}
+        {event.organizerLogoMediaId && <SafeImage src={mediaUrl(event.organizerLogoMediaId)} alt="Logo ban tổ chức" fallback="🏛️" className="h-14 w-14" />}
         <p>{event.organizerName || 'Ban tổ chức đang cập nhật'}</p>
         {event.organizerInfo && <p className="whitespace-pre-wrap">{event.organizerInfo}</p>}
       </section>
@@ -108,7 +109,7 @@ function EventDetail({ eventId }: { eventId: string }) {
       <section className="space-y-3">
         <h2 className="text-xl font-bold">Sơ đồ địa điểm</h2>
         <p className="text-sm text-muted">Sơ đồ tham khảo, không thể hiện tồn vé hoặc giữ chỗ cho suất diễn.</p>
-        {map && (map.sections.length > 0 || map.mapImageUrl)
+        {map && Array.isArray(map.sections)
           ? <VenueSeatingMapView map={map} />
           : <p>Sơ đồ chưa có hoặc hiện không tải được.</p>}
       </section>
@@ -127,7 +128,7 @@ function EventDetail({ eventId }: { eventId: string }) {
           <h3 className="font-bold">{ticket.name} — {formatCurrency(ticket.price)}</h3>
           <p>{['Chưa mở bán', 'Theo lịch mở bán', 'Hết vé', 'Đã đóng'][ticket.status]}</p>
           <p>Mỗi đơn: {ticket.minPerOrder}–{ticket.maxPerOrder} vé</p>
-          {ticket.imageMediaId && <img src={mediaUrl(ticket.imageMediaId)} alt={ticket.name} className="h-24 object-contain" onError={(e) => { e.currentTarget.hidden = true; }} />}
+          {ticket.imageMediaId && <SafeImage src={mediaUrl(ticket.imageMediaId)} alt={ticket.name} className="h-24 w-24" />}
           {ticket.description && <SafeDescription value={ticket.description} />}
         </article>)}
       </section>

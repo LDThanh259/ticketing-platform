@@ -19,7 +19,7 @@
 | ID | Chức năng | Ưu tiên | Trạng thái nguồn |
 |---|---|---:|---|
 | [FRONTEND-001](#FRONTEND-001) | Routing và bảo vệ trang | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [FRONTEND-002](#FRONTEND-002) | Trang chủ và phân nhóm sự kiện | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| [FRONTEND-002](#FRONTEND-002) | Trang chủ và phân nhóm sự kiện | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT (đã cập nhật 2026-09-17: Home chỉ render API thật, không merge mock — xem [report](../reports/2026-09-17-FRONTEND-public-catalog-detail.md)) |
 | [FRONTEND-003](#FRONTEND-003) | Tìm kiếm và lọc danh mục | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
 | [FRONTEND-004](#FRONTEND-004) | Chi tiết sự kiện và rich text | P0 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
 | [FRONTEND-005](#FRONTEND-005) | Tạo sự kiện qua wizard | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
@@ -98,7 +98,7 @@ Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 **Ngoại lệ và quy tắc**
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- merge luôn thêm mock; special/resale/featured star là static, người dùng có thể nhìn thấy sự kiện không tồn tại trong Catalog.
+- (Đã xử lý 2026-09-17) Home không còn merge mock; toàn bộ section render dữ liệu API thật, nhóm theo category từ server. Mock chỉ còn ở component marketing không gắn dữ liệu sự kiện và không được mount.
 
 **Dữ liệu vào**
 
@@ -131,7 +131,7 @@ Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 **Ngoại lệ và quy tắc**
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- Catalog endpoint hiện trả toàn bộ và chưa hỗ trợ paging/search server; route CatalogPage chưa mount.
+- (Đã cập nhật 2026-09-17) Route /catalog đã mount; filter/paging/q/category/from/to/page/pageSize chạy client-side vì BE chưa hỗ trợ query server — giới hạn 500 sự kiện sau tải toàn bộ, ghi rõ trong UI. Cần BE thêm paging/search server-side.
 
 **Dữ liệu vào**
 
@@ -165,7 +165,7 @@ Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 **Ngoại lệ và quy tắc**
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- dangerouslySetInnerHTML dùng event.description; Event.Create/Update lưu description trực tiếp, chưa tìm thấy sanitizer trong luồng đã kiểm.
+- (Đã cập nhật 2026-09-17) FE không còn dùng dangerouslySetInnerHTML cho dữ liệu API; description render qua SafeDescription (DOMParser + tag allowlist, loại mọi attribute/link). 404 riêng cho event không public/not found đã có. Backend vẫn lưu description chưa sanitize — cần sanitize server-side + API test stored-XSS (xem open items trong report).
 
 **Dữ liệu vào**
 

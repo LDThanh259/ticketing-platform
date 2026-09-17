@@ -33,6 +33,16 @@ it('renders the public DTO without organizer ID; optional reads cannot hide tick
   expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/map/venues/venue'))).toBe(true);
 });
 
+it('shows media placeholders when anonymous media delivery fails or is absent', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => response({ ...event, bannerMediaId: 'banner' })));
+  open();
+  expect(await screen.findByRole('heading', { name: 'Public concert' })).toBeInTheDocument();
+  const poster = screen.getByRole('img', { name: 'Public concert' });
+  expect(poster.tagName).toBe('IMG');
+  fireEvent.error(poster);
+  expect(screen.getByRole('img', { name: 'Public concert' })).toHaveTextContent('🎟️');
+});
+
 it.each([404, 200])('shows distinct not-found for missing or non-public event (%s)', async (status) => {
   vi.stubGlobal('fetch', vi.fn(async () => response({ ...event, status: 0 }, status)));
   open();
