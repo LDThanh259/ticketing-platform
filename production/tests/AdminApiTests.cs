@@ -21,6 +21,25 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
         _factory = factory;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Roles_UseCamelCaseEnvelopeAndDto(bool manualJson)
+    {
+        using var factory = IsolatedFactory().WithWebHostBuilder(b => b.UseSetting("ManualJsonFormatting", manualJson.ToString()));
+        await SeedAdminActorAsync(factory, "identity.roles.manage.global");
+        using var client = await NewAdminClientAsync(factory);
+        using var response = await client.GetAsync("/api/v1/identity/roles");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.True(json.RootElement.GetProperty("success").GetBoolean());
+        Assert.False(json.RootElement.TryGetProperty("Data", out _));
+        var role = json.RootElement.GetProperty("data")[0];
+        Assert.True(role.TryGetProperty("id", out _));
+        Assert.True(role.TryGetProperty("name", out _));
+        Assert.False(role.TryGetProperty("Name", out _));
+    }
+
     [Fact]
     public async Task Unauthenticated_UsersEndpoint_Returns401()
     {
@@ -333,7 +352,9 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
         var json = await res.Content.ReadAsStringAsync();
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
-        return root.TryGetProperty("Data", out var data) ? data.Clone() : root.GetProperty("data").Clone();
+        Assert.True(root.GetProperty("success").GetBoolean());
+        Assert.False(root.TryGetProperty("Data", out _));
+        return root.GetProperty("data").Clone();
     }
 
     private static JsonElement GetProperty(JsonElement element, string name)

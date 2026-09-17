@@ -61,6 +61,7 @@ public static class IdentityModuleExtensions
             throw new InvalidOperationException("AuthServer:DataProtectionKeyPath is required outside Development.");
         }
 
+        authServer.ValidateRedirectUris(isDevelopment);
         services.AddSingleton(authServer);
         services.AddHealthChecks()
             .AddCheck<AuthServerReadinessCheck>("auth-server-config-ready");
@@ -179,7 +180,8 @@ public static class IdentityModuleExtensions
                 options.Cookie.HttpOnly = true;
                 options.Cookie.SameSite = SameSiteMode.Lax;
                 options.Cookie.SecurePolicy = isDevelopment ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
-                options.LoginPath = "/auth/login";
+                options.LoginPath = "/auth";
+                options.ReturnUrlParameter = "redirect";
                 options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
                 options.SlidingExpiration = true;
             });

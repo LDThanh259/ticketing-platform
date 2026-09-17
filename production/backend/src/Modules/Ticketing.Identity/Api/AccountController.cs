@@ -49,7 +49,8 @@ public sealed class AccountController(IAccountService accounts, IConfiguration c
         }
 
         var result = await accounts.LoginAsync(request, cancellationToken);
-        if (result.Status >= 400 || result.UserId is null)
+        // A pending MFA challenge intentionally has no authenticated user yet.
+        if (result.Status >= 400 || (!result.RequiresMfa && result.UserId is null))
         {
             // Metric cho ops alert — không log PII/credential (xem IdentityMetrics).
             if (result.Status == StatusCodes.Status401Unauthorized || result.Code == BusinessErrorCodes.LoginFailed)
@@ -187,7 +188,7 @@ public sealed class AccountController(IAccountService accounts, IConfiguration c
         var response = ApiResponse<object>.Ok(new { code = result.Code }, result.Message);
         if (_manualJson)
         {
-            return Content(System.Text.Json.JsonSerializer.Serialize(response), "application/json");
+            return new JsonResult(response) { StatusCode = result.Status };
         }
 
         return StatusCode(result.Status, response);

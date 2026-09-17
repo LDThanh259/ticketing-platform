@@ -70,7 +70,7 @@ public class SessionController : ControllerBase
 
         if (_manualJson)
         {
-            return Content(System.Text.Json.JsonSerializer.Serialize(response), "application/json");
+            return new JsonResult(response);
         }
 
         return Ok(response);
@@ -116,7 +116,7 @@ public class SessionController : ControllerBase
 
     private IActionResult OkResponse<T>(ApiResponse<T> response) =>
         _manualJson
-            ? Content(System.Text.Json.JsonSerializer.Serialize(response), "application/json")
+            ? new JsonResult(response)
             : Ok(response);
 
     private void AppendSessionCookie(SessionData session)

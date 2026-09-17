@@ -130,6 +130,6 @@ public class AdminUsersController : ControllerBase
 
     private IActionResult OkResponse<T>(ApiResponse<T> response) =>
         _manualJson
-            ? Content(System.Text.Json.JsonSerializer.Serialize(response), "application/json")
+            ? new JsonResult(response)
             : Ok(response);
 }

@@ -34,7 +34,7 @@ public class OrgController : ControllerBase
         var response = ApiResponse<object>.Ok(new { orgId, access = "granted" });
         if (_manualJson)
         {
-            return Content(System.Text.Json.JsonSerializer.Serialize(response), "application/json");
+            return new JsonResult(response);
         }
 
         return Ok(response);
@@ -65,7 +65,7 @@ public class OrgController : ControllerBase
         var response = ApiResponse<object>.Ok(new { orgId, access = "granted-hidden" });
         if (_manualJson)
         {
-            return Content(System.Text.Json.JsonSerializer.Serialize(response), "application/json");
+            return new JsonResult(response);
         }
 
         return Ok(response);

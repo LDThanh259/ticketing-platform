@@ -25,7 +25,10 @@ Contract deployment cho issuer, endpoint, cookie, TTL và rollback window nằm 
 | `AuthServer__EncryptionCertificatePath/SecretRef` | Khác signing certificate |
 | `AuthServer__BffClientId` | `ticketing-bff` |
 | `AuthServer__BffClientSecret` | Chỉ backend biết |
-| `AuthServer__AllowedRedirectUris__0` | Exact public `/auth/callback` |
+| `AuthServer__AllowedRedirectUris__0` | Required exact absolute HTTPS callback URL, e.g. `https://tickets.example/auth/callback`; replace the full Development list |
+| `AuthServer__AllowedPostLogoutRedirectUris__0` | Optional exact absolute HTTPS end-session return URL; empty by default (BFF `POST /auth/logout` returns JSON, does not redirect) |
+| `Frontend__BaseUrl` | Public SPA origin; anonymous authorize redirects here at `/auth?redirect=...` |
+| `Auth__AllowedReturnUrls__0` | Allowlisted SPA origin used by BFF `returnUrl`; configure independently of protocol callback registrations |
 | `AuthServer__AccessTokenMinutes` | `10` |
 | `AuthServer__RefreshTokenDays` | `14` |
 | `AuthServer__AuthorizationCodeMinutes` | `5` |
@@ -42,6 +45,10 @@ Contract deployment cho issuer, endpoint, cookie, TTL và rollback window nằm 
 | `Identity__RequireConfirmedEmail` | `true` ở production |
 
 Startup production phải fail nếu issuer không HTTPS, key/certificate thiếu, redirect URI không exact hoặc Data Protection store không persistent/shared.
+
+Callback list must be nonempty; both URI lists reject relative URLs, credentials, fragments and `*`. HTTP is allowed only in Development. No localhost URI is added by seed code: `appsettings.json` carries Development values. .NET configuration arrays merge by index: replacing only `__0` leaves old `__1`/`__2`; deploy a complete replacement configuration or override every existing index with the intended HTTPS callback (duplicate URIs collapse in the descriptor set). `Auth:AllowedReturnUrls` is not a protocol redirect allowlist.
+
+Application registrations are created/updated by `Program.BootstrapPersistenceAsync` only with PostgreSQL and `Migrations:ApplyOnStartup=true`. With startup migrations disabled, apply the reviewed client registrations separately through the deployment process; changing settings alone does not update an existing database. Proxy `/auth` to the SPA (not `/auth/login`); proxy BFF `/auth/*` to backend. The configured issuer must independently route `/connect/*` and discovery to backend: the current frontend nginx file does not proxy `/connect/*`. Same-host cookie/CSRF routing remains required for the full browser flow.
 
 ## 3. Build và migration
 
