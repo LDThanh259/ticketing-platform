@@ -1,6 +1,6 @@
 # Frontend — nghiệp vụ
 
-> Phạm vi: chỉ đối chiếu mã nguồn trong `production/` tại commit `ebf425424117de0351df03be4ae81bc877f469ce`. Tài liệu ngoài production chỉ là nguồn yêu cầu hoặc lịch sử. Không có build/test/runtime được chạy trong đợt audit tĩnh này.
+> Phạm vi: đối chiếu mã nguồn và test hiện có trong `production/`. Acceptance local ngày 2026-09-19 đã pass; chưa có bằng chứng runtime/staging.
 
 ## Mục tiêu và ranh giới
 
@@ -19,9 +19,9 @@
 | ID | Chức năng | Ưu tiên | Trạng thái nguồn |
 |---|---|---:|---|
 | [FRONTEND-001](#FRONTEND-001) | Routing và bảo vệ trang | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [FRONTEND-002](#FRONTEND-002) | Trang chủ và phân nhóm sự kiện | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT (đã cập nhật 2026-09-17: Home chỉ render API thật, không merge mock — xem [report](../reports/2026-09-17-FRONTEND-public-catalog-detail.md)) |
-| [FRONTEND-003](#FRONTEND-003) | Tìm kiếm và lọc danh mục | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [FRONTEND-004](#FRONTEND-004) | Chi tiết sự kiện và rich text | P0 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| [FRONTEND-002](#FRONTEND-002) | Trang chủ và phân nhóm sự kiện | P1 | ĐÃ IMPLEMENTED; CHỜ RUNTIME/STAGING ACCEPTANCE |
+| [FRONTEND-003](#FRONTEND-003) | Tìm kiếm và lọc danh mục | P1 | ĐÃ IMPLEMENTED; CHỜ RUNTIME/STAGING ACCEPTANCE |
+| [FRONTEND-004](#FRONTEND-004) | Chi tiết sự kiện và rich text | P0 | ĐÃ IMPLEMENTED; CHỜ RUNTIME/STAGING ACCEPTANCE |
 | [FRONTEND-005](#FRONTEND-005) | Tạo sự kiện qua wizard | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
 | [FRONTEND-006](#FRONTEND-006) | Sửa lịch và hạng vé trong wizard | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
 | [FRONTEND-007](#FRONTEND-007) | Danh sách sự kiện của organizer | P2 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
@@ -48,7 +48,7 @@
 <a id="FRONTEND-001"></a>
 ## FRONTEND-001 — Routing và bảo vệ trang
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái:** [ĐÃ IMPLEMENTED; CHỜ RUNTIME/STAGING ACCEPTANCE].
 
 **User story.** Với vai trò khách, người mua, ban tổ chức và quản trị viên, tôi cần routing và bảo vệ trang để cung cấp SPA cho khám phá, quản trị sự kiện, bản đồ và danh tính.
 
@@ -75,14 +75,14 @@ Không có contract đầu vào hoàn chỉnh trong production hiện tại.
 
 Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [main.tsx](F:/Learn/ticketing-platform/production/frontend/src/main.tsx:8) — `App (hàm/component TypeScript; xem nguồn)` (điểm tích hợp/chữ ký đề xuất).
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn chờ runtime/staging acceptance; đây chưa phải xác nhận production-ready. Nguồn chính: [main.tsx](F:/Learn/ticketing-platform/production/frontend/src/main.tsx:8) — `App (hàm/component TypeScript; xem nguồn)` (điểm tích hợp/chữ ký đề xuất).
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
 <a id="FRONTEND-002"></a>
 ## FRONTEND-002 — Trang chủ và phân nhóm sự kiện
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái:** [ĐÃ IMPLEMENTED; CHỜ RUNTIME/STAGING ACCEPTANCE].
 
 **User story.** Với vai trò khách, người mua, ban tổ chức và quản trị viên, tôi cần trang chủ và phân nhóm sự kiện để cung cấp SPA cho khám phá, quản trị sự kiện, bản đồ và danh tính.
 
@@ -108,14 +108,14 @@ Không có contract đầu vào hoàn chỉnh trong production hiện tại.
 
 Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [HomePage.tsx](F:/Learn/ticketing-platform/production/frontend/src/home/HomePage.tsx:41) — `HomePage (hàm/component TypeScript; xem nguồn)` (điểm tích hợp/chữ ký đề xuất).
+**Đối chiếu nguồn.** [HomePage.tsx](F:/Learn/ticketing-platform/production/frontend/src/home/HomePage.tsx:41) chỉ render dữ liệu từ public catalog; test xác nhận không merge mock, có nhóm `Completed` và nhóm không có category. `npm run build` và `npm test` pass local ngày 2026-09-19. Chưa có runtime/staging smoke nên chưa kết luận production-ready.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
 <a id="FRONTEND-003"></a>
 ## FRONTEND-003 — Tìm kiếm và lọc danh mục
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái:** [ĐÃ IMPLEMENTED; CHỜ RUNTIME/STAGING ACCEPTANCE].
 
 **User story.** Với vai trò khách, người mua, ban tổ chức và quản trị viên, tôi cần tìm kiếm và lọc danh mục để cung cấp SPA cho khám phá, quản trị sự kiện, bản đồ và danh tính.
 
@@ -131,7 +131,7 @@ Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 **Ngoại lệ và quy tắc**
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- (Đã cập nhật 2026-09-17) Route /catalog đã mount; filter/paging/q/category/from/to/page/pageSize chạy client-side vì BE chưa hỗ trợ query server — giới hạn 500 sự kiện sau tải toàn bộ, ghi rõ trong UI. Cần BE thêm paging/search server-side.
+- Route `/catalog` đã mount. `q`, `category`, `from`, `to`, `page`, `pageSize` được giữ trong URL; API lọc và phân trang server-side, với `pageSize` bị giới hạn 1–100. Ngày là inclusive theo UTC; URL sai ngày được báo rõ. Không còn giới hạn client-side 500 sự kiện.
 
 **Dữ liệu vào**
 
@@ -141,14 +141,14 @@ Không có contract đầu vào hoàn chỉnh trong production hiện tại.
 
 Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [CatalogPage.tsx](F:/Learn/ticketing-platform/production/frontend/src/catalog/CatalogPage.tsx:19) — `CatalogPage (hàm/component TypeScript; xem nguồn)` (điểm tích hợp/chữ ký đề xuất).
+**Đối chiếu nguồn.** [CatalogPage.tsx](F:/Learn/ticketing-platform/production/frontend/src/catalog/CatalogPage.tsx:19) gọi `GET /api/catalog/events` với paging/filter contract và khôi phục URL state. `npm run build` và `npm test` pass local ngày 2026-09-19; test backend search/paging cũng pass. Chưa có runtime/staging smoke.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
 <a id="FRONTEND-004"></a>
 ## FRONTEND-004 — Chi tiết sự kiện và rich text
 
-**Trạng thái:** [TRIỂN KHAI DỞ DANG/THIẾU SÓT].
+**Trạng thái:** [ĐÃ IMPLEMENTED; CHỜ RUNTIME/STAGING ACCEPTANCE].
 
 **User story.** Với vai trò khách, người mua, ban tổ chức và quản trị viên, tôi cần chi tiết sự kiện và rich text để cung cấp SPA cho khám phá, quản trị sự kiện, bản đồ và danh tính.
 
@@ -165,7 +165,7 @@ Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 **Ngoại lệ và quy tắc**
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- (Đã cập nhật 2026-09-17) FE không còn dùng dangerouslySetInnerHTML cho dữ liệu API; description render qua SafeDescription (DOMParser + tag allowlist, loại mọi attribute/link). 404 riêng cho event không public/not found đã có. Backend vẫn lưu description chưa sanitize — cần sanitize server-side + API test stored-XSS (xem open items trong report).
+- FE không còn dùng `dangerouslySetInnerHTML`; `SafeDescription` dựng lại React nodes theo allowlist và loại attribute/link/frame. Backend `Event.Create`/`UpdateDetails` sanitize khi ghi bằng allowlist tag, attribute và scheme; test domain/persistence chứng minh payload stored-XSS bị loại. Public image chỉ được đọc anonymous khi asset `Ready`, `Image`, `Catalog`, `Public` và event đang public. Checkout vẫn bị disable vì chưa có hold/checkout contract.
 
 **Dữ liệu vào**
 
@@ -175,7 +175,7 @@ Không có contract đầu vào hoàn chỉnh trong production hiện tại.
 
 Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Trạng thái vẫn là “TRIỂN KHAI DỞ DANG/THIẾU SÓT” vì audit tĩnh phát hiện thiếu sót hoặc chưa tái chạy acceptance trên snapshot này; đây chưa phải xác nhận production-ready. Nguồn chính: [EventDetailPage.tsx](F:/Learn/ticketing-platform/production/frontend/src/catalog/EventDetailPage.tsx:33) — `EventDetailPage (hàm/component TypeScript; xem nguồn)` (điểm tích hợp/chữ ký đề xuất).
+**Đối chiếu nguồn.** [EventDetailPage.tsx](F:/Learn/ticketing-platform/production/frontend/src/catalog/EventDetailPage.tsx:33), `SafeDescription`, `EventSanitizerTests` và `PublicMediaReadTests` cung cấp bằng chứng code/test cho public detail, sanitizer và media policy. Frontend build/test, Catalog tests và Media tests pass local ngày 2026-09-19. Chưa có runtime/staging smoke, nên chưa ghi completed/production-ready.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 

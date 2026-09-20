@@ -39,7 +39,8 @@ public sealed class LocalStorageSecurityTests : IDisposable
             StorageProvider = "Local", Local = new() { RootPath = Path.Combine(_sandbox, "media") }
         });
         _storage = new(options, _signer);
-        _service = new(_storage, new ImageProcessingService(), _repository, new FakeUploadSessionRepository(),
+        _service = new(_storage, new ImageProcessingService(), _repository, new FakePublicCatalogEventReader(),
+            new FakeUploadSessionRepository(),
             _user, new FakeOutboxRepository(), new FakeRabbitMqPublisher(), options, NullLogger<MediaService>.Instance);
         _controller = new(_service, _storage, _user, NullLogger<MediaController>.Instance, _repository, _signer);
         _controller.ControllerContext = new() { HttpContext = new DefaultHttpContext() };

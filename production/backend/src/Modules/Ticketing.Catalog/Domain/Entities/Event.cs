@@ -1,3 +1,4 @@
+using Ganss.Xss;
 using Ticketing.Catalog.Domain.Events;
 using Ticketing.Catalog.Domain.Enums;
 
@@ -77,6 +78,33 @@ public class Event
     private readonly List<Show> _shows = new();
     public IReadOnlyList<Show> Shows => _shows.AsReadOnly();
 
+    private static string? Sanitize(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html))
+            return html;
+
+        var sanitizer = new HtmlSanitizer();
+        sanitizer.AllowedTags.Clear();
+        foreach (var tag in new[] { "p", "br", "strong", "em", "u", "ul", "ol", "li", "a", "span", "div", "b", "i" })
+        {
+            sanitizer.AllowedTags.Add(tag);
+        }
+
+        sanitizer.AllowedAttributes.Clear();
+        foreach (var attribute in new[] { "href", "title", "target", "rel" })
+        {
+            sanitizer.AllowedAttributes.Add(attribute);
+        }
+
+        sanitizer.AllowedSchemes.Clear();
+        foreach (var scheme in new[] { "http", "https", "mailto" })
+        {
+            sanitizer.AllowedSchemes.Add(scheme);
+        }
+
+        return sanitizer.Sanitize(html);
+    }
+
     private Event() { }
 
     public static Event Create(
@@ -124,7 +152,7 @@ public class Event
         {
             Id = Guid.NewGuid(),
             Title = title.Trim(),
-            Description = description,
+            Description = Sanitize(description),
             Category = category,
             Mode = mode,
             VenueId = venueId,
@@ -195,7 +223,7 @@ public class Event
         }
 
         Title = title.Trim();
-        Description = description;
+        Description = Sanitize(description);
         Category = category;
         Mode = mode;
         VenueId = venueId;

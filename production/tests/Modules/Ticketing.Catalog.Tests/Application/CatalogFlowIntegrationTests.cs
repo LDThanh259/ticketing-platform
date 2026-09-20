@@ -72,7 +72,7 @@ public class CatalogFlowIntegrationTests
         => new(h.Repository, h.Outbox, NullLogger<CancelShowCommandHandler>.Instance);
 
     private static CreateTicketTypeCommandHandler CreateTicketType(CatalogTestHarness h)
-        => new(h.Repository, h.SeatMap, NullLogger<CreateTicketTypeCommandHandler>.Instance);
+        => new(h.Repository, h.SeatMap, h.Media, NullLogger<CreateTicketTypeCommandHandler>.Instance);
 
     private static CloseTicketTypeCommandHandler CloseTicketType(CatalogTestHarness h)
         => new(h.Repository, h.Outbox, NullLogger<CloseTicketTypeCommandHandler>.Instance);

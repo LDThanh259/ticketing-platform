@@ -6,6 +6,7 @@ using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Application.Queries;
 using Ticketing.Catalog.Options;
+using Ticketing.Core.Models.Paging;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Identity;
 
@@ -35,15 +36,24 @@ public class EventsController : ControllerBase
 
     /// <summary>
     /// GET /api/catalog/events — Public: chỉ trả Published/Completed.
+    /// Hỗ trợ q/category/from/to/page/pageSize tại server (page≤100, page≥1);
+    /// lọc + đếm chạy trong DB, không trả toàn bộ danh sách.
     /// </summary>
     [AllowAnonymous]
     [HttpGet("events")]
-    public async Task<ActionResult<ApiResponse<List<PublicEventDto>>>> GetPublicEvents(
+    public async Task<ActionResult<ApiResponse<PagedResult<PublicEventDto>>>> GetPublicEvents(
         [FromServices] PublicEventQueries queries,
-        CancellationToken ct)
+        string? q = null,
+        string? category = null,
+        DateTime? from = null,
+        DateTime? to = null,
+        int page = 1,
+        int pageSize = 20,
+        CancellationToken ct = default)
     {
-        var events = await queries.GetPublicEventsAsync(ct);
-        return Ok(ApiResponse<List<PublicEventDto>>.Ok(events));
+        var result = await queries.SearchPublicEventsAsync(
+            new PublicEventFilter { Q = q, Category = category, From = from, To = to, Page = page, PageSize = pageSize }, ct);
+        return Ok(ApiResponse<PagedResult<PublicEventDto>>.Ok(result));
     }
 
     /// <summary>

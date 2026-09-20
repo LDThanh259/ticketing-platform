@@ -1,8 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Abstractions;
+using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
+using Ticketing.Core.Models.Paging;
 using Npgsql;
 
 namespace Ticketing.Catalog.Infrastructure.Persistence;
@@ -71,6 +74,51 @@ public sealed class CatalogRepository : ICatalogRepository
             .Where(e => e.Status == EventStatus.Published || e.Status == EventStatus.Completed)
             .OrderByDescending(e => e.StartAt)
             .ToListAsync(ct);
+
+    public async Task<PagedResult<PublicEventDto>> SearchPublicEventsAsync(
+        Application.Queries.PublicEventFilter filter, CancellationToken ct = default)
+    {
+        var page = Math.Max(1, filter.Page);
+        var pageSize = Math.Clamp(filter.PageSize, 1, Application.Queries.PublicEventQueries.MaxPageSize);
+        var query = _db.Events
+            .AsNoTracking()
+            .Where(e => e.Status == EventStatus.Published || e.Status == EventStatus.Completed);
+
+        if (!string.IsNullOrWhiteSpace(filter.Q))
+        {
+            var q = filter.Q.Trim().ToLowerInvariant();
+            query = query.Where(e => e.Title.ToLower().Contains(q)
+                || (e.Category != null && e.Category.ToLower().Contains(q)));
+        }
+        if (!string.IsNullOrWhiteSpace(filter.Category))
+        {
+            var category = filter.Category.Trim().ToLowerInvariant();
+            query = query.Where(e => e.Category != null && e.Category.ToLower() == category);
+        }
+        if (filter.From is { } from)
+        {
+            query = query.Where(e => e.StartAt >= from.ToUniversalTime());
+        }
+        if (filter.To is { } to)
+        {
+            var exclusiveEnd = to.ToUniversalTime().Date.AddDays(1);
+            query = query.Where(e => e.StartAt < exclusiveEnd);
+        }
+
+        var totalCount = await query.LongCountAsync(ct);
+        var events = await query
+            .OrderByDescending(e => e.StartAt)
+            .ThenBy(e => e.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .AsSplitQuery()
+            .Include(e => e.Shows)
+            .ThenInclude(s => s.TicketTypes)
+            .ToListAsync(ct);
+
+        return new PagedResult<PublicEventDto>(
+            events.Select(e => e.ToPublicDto()).ToList(), totalCount, page, pageSize);
+    }
 
     public async Task AddEventAsync(Event eventAggregate, CancellationToken ct = default)
     {

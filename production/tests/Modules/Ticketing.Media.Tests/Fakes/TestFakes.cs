@@ -21,6 +21,14 @@ public sealed class FakeCurrentUser : ICurrentUserContext
     public bool HasRole(string role) => Roles.Contains(role);
 }
 
+public sealed class FakePublicCatalogEventReader : IPublicCatalogEventReader
+{
+    public HashSet<Guid> PublicEventIds { get; } = new();
+
+    public Task<bool> IsPublicAsync(Guid eventId, CancellationToken cancellationToken = default)
+        => Task.FromResult(PublicEventIds.Contains(eventId));
+}
+
 /// <summary>Fake IOutboxRepository ghi event vào list để assert.</summary>
 public sealed class FakeOutboxRepository : IOutboxRepository
 {
