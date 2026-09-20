@@ -9,9 +9,10 @@ public sealed class EventCategoryAssignment
 
     private EventCategoryAssignment() { }
 
-    public EventCategoryAssignment(Guid eventId, Guid categoryId)
+    public EventCategoryAssignment(Guid eventId, EventCategory category)
     {
         EventId = eventId;
-        CategoryId = categoryId;
+        CategoryId = category.Id;
+        Category = category;
     }
 }

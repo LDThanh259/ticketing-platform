@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Queries;
+using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Domain.Enums;
 using Ticketing.Catalog.Domain;
 using Ticketing.Catalog.Domain.Entities;
@@ -19,6 +20,25 @@ public sealed class PublicEventSearchTests
 {
     private static readonly Guid Organizer = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private static readonly DateTime BaseDate = new(2030, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public async Task Create_WithCategories_CanMapResponseBeforeReloadingAggregate()
+    {
+        var (db, repository, media, _) = NewHarness();
+        var created = await new CreateEventCommandHandler(repository, media, NullLogger<CreateEventCommandHandler>.Instance)
+            .HandleAsync(new CreateEventCommand(
+                Title: "Categorized event", Description: null, CategorySlugs: ["live-music"], Mode: EventMode.Online,
+                VenueId: null, BannerMediaId: media.AddReadyBanner(), BannerMobileMediaId: null, DeliveryMode: null,
+                RefundPolicy: null, SupportContactName: null, SupportContactPhone: null, SeoKeywords: null,
+                BankName: null, BankAccountNumber: null, BankAccountHolder: null, BankBranch: null,
+                OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null, OrganizerId: Organizer,
+                StartAt: BaseDate, EndAt: BaseDate.AddDays(1)));
+
+        var dto = created.ToDto();
+
+        Assert.Equal(["live-music"], dto.CategorySlugs);
+        Assert.Equal(["Nhạc sống"], dto.CategoryNames);
+    }
 
     private static (CatalogDbContext Db, CatalogRepository Repository, StubMediaReader Media, FakeOutboxRepository Outbox) NewHarness()
     {
