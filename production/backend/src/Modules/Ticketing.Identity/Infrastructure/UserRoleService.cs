@@ -34,6 +34,9 @@ public sealed class InMemoryUserRoleService : IUserRoleService
         {
             throw new NotFoundException(BusinessErrorCodes.NotFound, "Role not found.");
         }
+        if (_store.Roles[roleId].Scope == (orgId is null ? "organization" : "global"))
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "Role scope does not match assignment scope.");
+        if (orgId is { } organization) RbacGuard.EnsureOrganizationActive(_store, organization);
 
         var assignments = _store.UserRolesByUser.GetOrAdd(userId, _ => new System.Collections.Concurrent.ConcurrentDictionary<(Guid RoleId, Guid? OrgId), InMemoryRbacStore.UserRoleRow>());
         if (!assignments.ContainsKey((roleId, orgId)))
@@ -110,8 +113,10 @@ public sealed class PostgresUserRoleService(
     {
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        if (orgId is { } organization) await RbacGuard.EnsureOrganizationActiveAsync(connection, transaction, organization, cancellationToken);
         await RbacGuard.EnsureUserExistsAsync(connection, transaction, userId, cancellationToken);
         await RbacGuard.EnsureRoleExistsAsync(connection, transaction, roleId, cancellationToken);
+        await EnsureRoleScopeAsync(connection, transaction, roleId, orgId, cancellationToken);
 
         bool inserted;
         try
@@ -232,4 +237,13 @@ public sealed class PostgresUserRoleService(
         reader.GetInt32(reader.GetOrdinal("permission_version")),
         reader.IsDBNull(reader.GetOrdinal("assigned_by")) ? null : reader.GetGuid(reader.GetOrdinal("assigned_by")),
         RbacGuard.Utc(reader.GetDateTime(reader.GetOrdinal("assigned_at"))));
+
+    private static async Task EnsureRoleScopeAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid roleId, Guid? orgId, CancellationToken cancellationToken)
+    {
+        await using var cmd = new NpgsqlCommand("SELECT scope FROM roles WHERE id=@id", connection, transaction);
+        cmd.Parameters.AddWithValue("id", roleId);
+        var scope = (string?)await cmd.ExecuteScalarAsync(cancellationToken);
+        if (scope == (orgId is null ? "organization" : "global"))
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "Role scope does not match assignment scope.");
+    }
 }

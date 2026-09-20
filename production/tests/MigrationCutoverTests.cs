@@ -21,7 +21,7 @@ public class SeedCatalogTests
     public void Permissions_ContainExpectedKeys()
     {
         var keys = SeedCatalog.Permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(22, keys.Count); // 12 identity + 1 media + 9 catalog
+        Assert.Equal(24, keys.Count); // 14 identity + 1 media + 9 catalog
         foreach (var expected in new[]
                  {
                      "identity.users.read.global", "identity.users.read.org",
@@ -29,6 +29,7 @@ public class SeedCatalogTests
                      "identity.users.lock.global", "identity.users.lock.org",
                      "identity.users.ban.global",
                      "identity.roles.manage.global", "identity.roles.manage.org",
+                     "identity.organizations.read.global", "identity.organizations.manage.global",
                      "identity.permissions.manage.global",
                      "identity.audit.read.global", "identity.audit.read.org",
                      // Catalog module
@@ -56,6 +57,8 @@ public class SeedCatalogTests
             "identity.users.read.global", "identity.users.update.global",
             "identity.users.lock.global", "identity.users.ban.global",
             "identity.roles.manage.global", "identity.permissions.manage.global",
+            "identity.roles.manage.org",
+            "identity.organizations.read.global", "identity.organizations.manage.global",
             "identity.audit.read.global",
             "catalog.events.read.admin", "catalog.events.approve.global",
             "media.assets.read.global",
@@ -122,10 +125,10 @@ public class IdentitySeederTests
         await seeder.SeedAsync(); // lần 2 phải là no-op
 
         Assert.Equal(7, store.Roles.Count);
-        Assert.Equal(22, store.Permissions.Count); // 12 identity + 1 media + 9 catalog
+        Assert.Equal(24, store.Permissions.Count); // 14 identity + 1 media + 9 catalog
         Assert.Equal(7, store.Roles.Values.Count(r => r.IsSystem));
-        // admin 17 + support 3 + organizer 7 + org_owner 5 + org_admin 2 + org_staff 1 = 35
-        Assert.Equal(35, store.RolePermissions.Values.Sum(set => set.Count));
+        // admin 18 + support 3 + organizer 7 + org_owner 5 + org_admin 2 + org_staff 1 = 36
+        Assert.Equal(38, store.RolePermissions.Values.Sum(set => set.Count));
     }
 }
 

@@ -1,0 +1,34 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { OrganizationManagementPage } from './OrganizationManagementPage';
+
+const apiFetch = vi.hoisted(() => vi.fn());
+vi.mock('../../shared/apiClient.v2', () => ({ apiFetch }));
+vi.mock('../../shared/auth', () => ({ useAuth: () => ({ hasPermission: (key: string) => key === 'identity.organizations.manage.global' }) }));
+
+describe('OrganizationManagementPage', () => {
+  it('loads full organization DTOs and creates with selected owner', async () => {
+    const org = { id: 'org-1', legalName: 'Acme Ltd', displayName: 'Acme', status: 'active', version: 1, slug: 'acme' };
+    apiFetch.mockImplementation((path: string, options?: RequestInit) => {
+      if (path.endsWith('owner-candidates')) return Promise.resolve([{ id: 'user-1', displayName: 'Owner', status: 'active' }]);
+      if (path === '/api/v1/identity/organizations' && !options) return Promise.resolve([org]);
+      if (path === '/api/v1/identity/organizations' && options?.method === 'POST') return Promise.resolve(org);
+      return Promise.resolve(undefined);
+    });
+    render(<OrganizationManagementPage />);
+    expect(await screen.findByText('Acme Ltd')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Create organization' }));
+    fireEvent.change(screen.getByLabelText('Legal name'), { target: { value: 'New Ltd' } });
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'New' } });
+    fireEvent.change(screen.getByLabelText('Slug'), { target: { value: 'new' } });
+    fireEvent.change(screen.getByLabelText('Owner'), { target: { value: 'user-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/v1/identity/organizations', expect.objectContaining({ method: 'POST', body: expect.stringContaining('user-1') })));
+  });
+
+  it('renders API errors', async () => {
+    apiFetch.mockRejectedValue(new Error('Slug already exists.'));
+    render(<OrganizationManagementPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Slug already exists.');
+  });
+});

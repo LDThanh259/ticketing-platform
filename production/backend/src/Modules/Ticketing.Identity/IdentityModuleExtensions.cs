@@ -224,6 +224,8 @@ public static class IdentityModuleExtensions
             services.AddSingleton<InMemoryUserStore>();
             services.AddSingleton<IAuditLogService, InMemoryAuditLogService>();
             services.AddSingleton<IOrgAuthorizationService, InMemoryOrgAuthorizationService>();
+            services.AddSingleton<IOrganizationMembershipService, InMemoryOrganizationMembershipService>();
+            services.AddSingleton<IOrganizationLifecycleService, InMemoryOrganizationLifecycleService>();
             services.AddSingleton<IRoleService, InMemoryRoleService>();
             services.AddSingleton<IPermissionService, InMemoryPermissionService>();
             services.AddSingleton<IUserRoleService>(sp => new InMemoryUserRoleService(
@@ -270,6 +272,8 @@ public static class IdentityModuleExtensions
             services.AddSingleton<IUserProvisioningService, PostgresUserProvisioningService>();
             services.AddSingleton<IUserStatusService, PostgresUserStatusService>();
             services.AddSingleton<IOrgAuthorizationService, PostgresOrgAuthorizationService>();
+            services.AddSingleton<IOrganizationMembershipService, PostgresOrganizationMembershipService>();
+            services.AddSingleton<IOrganizationLifecycleService, PostgresOrganizationLifecycleService>();
             services.AddSingleton<IRoleService, PostgresRoleService>();
             services.AddSingleton<IPermissionService, PostgresPermissionService>();
             services.AddSingleton<IUserRoleService>(sp => new PostgresUserRoleService(

@@ -3,6 +3,7 @@ import { UsersPage } from './admin/users/UsersPage';
 import { RolesPage } from './admin/roles/RolesPage';
 import { PermissionsPage } from './admin/permissions/PermissionsPage';
 import { OrgMembersPage } from './admin/orgs/OrgMembersPage';
+import { OrganizationManagementPage } from './admin/orgs/OrganizationManagementPage';
 import { AuditLogsPage } from './admin/audit/AuditLogsPage';
 import { NotificationsPage } from './admin/notification/NotificationsPage';
 import { TemplatesPage } from './admin/notification/TemplatesPage';
@@ -43,6 +44,13 @@ export const adminRoutes: (AppRoute & { roleName?: string })[] = [
     icon: '🔑',
     component: PermissionsPage,
     permissionKey: 'identity.permissions.manage.global',
+  },
+  {
+    name: 'Organizations',
+    path: 'organizations',
+    icon: '🏢',
+    component: OrganizationManagementPage,
+    permissionKey: 'identity.organizations.read.global',
   },
   {
     name: 'Org Members',

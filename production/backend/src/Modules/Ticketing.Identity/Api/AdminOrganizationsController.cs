@@ -1,0 +1,62 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Ticketing.Core.Exceptions;
+using Ticketing.Core.Models.Responses;
+using Ticketing.Identity.Infrastructure;
+
+namespace Ticketing.Identity.Api;
+
+[ApiController]
+[Authorize]
+[Route("/api/v1/identity/organizations")]
+public sealed class AdminOrganizationsController(IOrganizationMembershipService memberships, IOrganizationLifecycleService lifecycle, IAuthorizationDecisionService decisions, IConfiguration configuration) : ControllerBase
+{
+    [HttpGet]
+    public async Task<IActionResult> List()
+    {
+        var actor = Actor();
+        if (await decisions.HasPermissionAsync(actor, "identity.organizations.read.global", null, HttpContext.RequestAborted)
+            || await decisions.HasPermissionAsync(actor, "identity.organizations.manage.global", null, HttpContext.RequestAborted))
+            return OkResponse(ApiResponse<IReadOnlyList<OrganizationDto>>.Ok(await lifecycle.ListAsync(HttpContext.RequestAborted)));
+        return OkResponse(ApiResponse<IReadOnlyList<OrganizationSummaryDto>>.Ok(await memberships.ListManageableOrganizationsAsync(actor, HttpContext.RequestAborted)));
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<IActionResult> Get(Guid id)
+    {
+        var actor = Actor();
+        if (!await decisions.HasPermissionAsync(actor, "identity.organizations.read.global", null, HttpContext.RequestAborted)
+            && !await decisions.HasPermissionAsync(actor, "identity.organizations.manage.global", null, HttpContext.RequestAborted)
+            && !await decisions.HasPermissionAsync(actor, "identity.roles.manage.org", id, HttpContext.RequestAborted)) throw new ForbiddenException();
+        return OkResponse(ApiResponse<OrganizationDto>.Ok(await lifecycle.GetAsync(id, HttpContext.RequestAborted)));
+    }
+
+    [HttpGet("owner-candidates")]
+    [RequirePermission("identity.organizations.manage.global")]
+    public async Task<IActionResult> OwnerCandidates() => OkResponse(ApiResponse<IReadOnlyList<OrganizationUserCandidateDto>>.Ok(await lifecycle.ListOwnerCandidatesAsync(HttpContext.RequestAborted)));
+
+    [HttpPost]
+    [RequirePermission("identity.organizations.manage.global")]
+    public async Task<IActionResult> Create([FromBody] CreateOrganizationRequest request) => OkResponse(ApiResponse<OrganizationDto>.Ok(await lifecycle.CreateAsync(request, Actor(), HttpContext.RequestAborted)));
+
+    [HttpPatch("{id:guid}")]
+    [RequirePermission("identity.organizations.manage.global")]
+    public async Task<IActionResult> Update(Guid id, [FromBody] UpdateOrganizationRequest request) => OkResponse(ApiResponse<OrganizationDto>.Ok(await lifecycle.UpdateAsync(id, request, Actor(), HttpContext.RequestAborted)));
+
+    [HttpPost("{id:guid}/disable")]
+    [RequirePermission("identity.organizations.manage.global")]
+    public async Task<IActionResult> Disable(Guid id, [FromBody] OrganizationDisableRequest? request)
+    {
+        var version = request?.EffectiveVersion ?? throw new ValidationException(Ticketing.Core.Resources.BusinessErrorCodes.ValidationError, "ExpectedVersion or row_version is required.");
+        return OkResponse(ApiResponse<OrganizationDto>.Ok(await lifecycle.DisableAsync(id, version, Actor(), HttpContext.RequestAborted)));
+    }
+
+    private Guid Actor() => Guid.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : throw new UnauthorizedException(Ticketing.Core.Resources.BusinessErrorCodes.Unauthorized);
+
+    private IActionResult OkResponse<T>(ApiResponse<T> response) => configuration.GetValue<bool>("ManualJsonFormatting", false) ? new JsonResult(response) : Ok(response);
+}
+
+public sealed record OrganizationDisableRequest(int? ExpectedVersion = null, int? RowVersion = null)
+{
+    public int? EffectiveVersion => ExpectedVersion ?? RowVersion;
+}
