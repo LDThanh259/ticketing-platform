@@ -5,7 +5,7 @@ namespace Ticketing.Catalog.Application.Commands;
 public sealed record CreateEventCommand(
     string Title,
     string? Description,
-    string? Category,
+    IReadOnlyList<string> CategorySlugs,
     EventMode Mode,
     Guid? VenueId,
     Guid? BannerMediaId,
@@ -24,4 +24,5 @@ public sealed record CreateEventCommand(
     Guid? OrganizerLogoMediaId,
     Guid OrganizerId,
     DateTime StartAt,
-    DateTime EndAt);
+    DateTime EndAt,
+    bool IsFeatured = false);

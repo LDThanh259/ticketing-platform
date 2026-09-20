@@ -9,14 +9,15 @@ interface TrendingEventsProps {
   filter?: (event: Event) => boolean
   /** event list — API events first, mock fallback after */
   events: Event[]
+  moreHref?: string
 }
 
 /** 🔥 Sự kiện xu hướng — 4 horizontal cards with big ranked numbers 1-4 */
-export default function TrendingEvents({ filter, events }: TrendingEventsProps) {
+export default function TrendingEvents({ filter, events, moreHref = '/catalog?sort=trending' }: TrendingEventsProps) {
   const list = filter ? events.filter(filter) : events
   return (
     <section className="mx-auto w-full max-w-page px-4 pt-10 sm:pt-12">
-      <SectionHeader title="🔥 Sự kiện xu hướng" showMore />
+      <SectionHeader title="🔥 Sự kiện xu hướng" showMore moreHref={moreHref} />
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {list.map((ev) => (
           <Link

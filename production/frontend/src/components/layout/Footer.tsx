@@ -128,7 +128,7 @@ function AppStoreButton() {
 
 export default function Footer() {
   return (
-    <footer className="mt-16 border-t border-white/5 bg-base-light">
+    <footer className="border-t border-white/5 bg-base-light">
       <div className="mx-auto max-w-page px-4 py-12">
         {/* -------- top columns -------- */}
         <div className="grid grid-cols-2 gap-8 md:grid-cols-3 lg:grid-cols-6">

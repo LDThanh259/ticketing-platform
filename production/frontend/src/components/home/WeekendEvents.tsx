@@ -12,11 +12,13 @@ interface WeekendEventsProps {
   weekend: Event[]
   /** month list — API events first, mock fallback after */
   month: Event[]
+  moreHref?: string
 }
 
 /** "Cuối tuần này / Tháng này" — tab switcher + 4-column event grid */
-export default function WeekendEvents({ filter, weekend, month }: WeekendEventsProps) {
+export default function WeekendEvents({ filter, weekend, month, moreHref = '/catalog' }: WeekendEventsProps) {
   const [activeTab, setActiveTab] = useState(TABS[0])
+  const tabs = month.length > 0 ? TABS : [TABS[0]]
   const source = activeTab === TABS[0] ? weekend : month
   const events = filter ? source.filter(filter) : source
 
@@ -25,7 +27,8 @@ export default function WeekendEvents({ filter, weekend, month }: WeekendEventsP
       <SectionHeader
         title="Sự kiện cuối tuần"
         showMore
-        tabs={TABS}
+        moreHref={moreHref}
+        tabs={tabs}
         activeTab={activeTab}
         onTabChange={setActiveTab}
       />

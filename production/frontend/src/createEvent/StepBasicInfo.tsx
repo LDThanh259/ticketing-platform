@@ -6,6 +6,7 @@ import { Color } from '@tiptap/extension-color';
 import Underline from '@tiptap/extension-underline';
 import TextAlign from '@tiptap/extension-text-align';
 import { ImagePositionModal } from './ImagePositionModal';
+import { EVENT_CATEGORIES } from '../shared/eventCategories';
 
 import {
   Loader2,
@@ -53,12 +54,6 @@ interface StepBasicInfoProps {
   onUpload: (file: File, type: 'pc' | 'mobile' | 'logo') => Promise<void>;
   uploadingType: 'pc' | 'mobile' | 'logo' | null;
 }
-
-const CATEGORIES = [
-  'Nhạc sống', 'Sân khấu & Nghệ thuật', 'Thể thao', 'Lễ hội & Hội chợ',
-  'Triển lãm', 'Ẩm thực', 'Gia đình & Thiếu nhi', 'Hội thảo & Workshop',
-  'Tham quan & Trải nghiệm',
-];
 
 const LOCATION_DATA: Record<string, { districts: Record<string, string[]> }> = {
   'TP. Hồ Chí Minh': {
@@ -327,7 +322,7 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
             className="w-full appearance-none rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-sm text-white outline-none focus:border-[#00b156] transition pr-10 [color-scheme:dark]"
           >
             <option value="">Chọn thể loại sự kiện...</option>
-            {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            {EVENT_CATEGORIES.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
           </select>
           <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6b7280]" />
         </div>

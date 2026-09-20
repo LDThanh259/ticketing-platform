@@ -11,6 +11,7 @@ const event = {
   startAt: '2026-10-01T10:00:00Z', endAt: '2026-10-01T12:00:00Z',
   shows: [{ id: 'show', status: 0, startAt: '2026-10-01T10:00:00Z', endAt: '2026-10-01T12:00:00Z',
     ticketTypes: [{ id: 'ticket', name: 'Standard', price: 100, status: 0, minPerOrder: 1, maxPerOrder: 4 }] }],
+  categories: [{ slug: 'live-music', name: 'Nhạc sống' }],
 };
 function response(data: unknown, status = 200) {
   return new Response(JSON.stringify({ success: status === 200, data }), { status, headers: { 'Content-Type': 'application/json' } });
@@ -25,6 +26,7 @@ it('renders the public DTO without organizer ID; optional reads cannot hide tick
   vi.stubGlobal('fetch', fetch);
   open();
   expect(await screen.findByRole('heading', { name: 'Public concert' })).toBeInTheDocument();
+  expect(screen.getByText('Nhạc sống')).toBeInTheDocument();
   expect(screen.getByText('Standard — 100 ₫')).toBeInTheDocument();
   expect(screen.getByText('Ban tổ chức đang cập nhật')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Mua vé ngay' })).toBeDisabled();
@@ -47,7 +49,7 @@ it.each([404, 200])('shows distinct not-found for missing or non-public event (%
   vi.stubGlobal('fetch', vi.fn(async () => response({ ...event, status: 0 }, status)));
   open();
   expect(await screen.findByRole('heading', { name: /404/ })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Quay lại danh sách' })).toHaveAttribute('href', '/catalog');
+  expect(screen.queryByRole('link', { name: 'Quay lại danh sách' })).not.toBeInTheDocument();
   expect(screen.queryByText('Public concert')).not.toBeInTheDocument();
 });
 

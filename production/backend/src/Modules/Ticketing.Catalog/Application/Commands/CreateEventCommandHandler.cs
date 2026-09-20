@@ -1,5 +1,6 @@
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
+using Ticketing.Catalog.Domain;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
 using Ticketing.Media.Application.Abstractions;
@@ -28,6 +29,22 @@ public sealed class CreateEventCommandHandler
 
     public async Task<Event> HandleAsync(CreateEventCommand command, CancellationToken ct = default)
     {
+        var rawCategorySlugs = command.CategorySlugs;
+        var categorySlugs = rawCategorySlugs
+            .Where(slug => !string.IsNullOrWhiteSpace(slug))
+            .Select(slug => slug.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (categorySlugs.Length != rawCategorySlugs.Count(slug => !string.IsNullOrWhiteSpace(slug)))
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "Duplicate category slugs are not allowed.");
+        if (categorySlugs.Any(slug => !CategoryCatalog.IsValidSlug(slug)))
+        {
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "One or more category slugs are unknown.");
+        }
+        var categories = await _repository.GetCategoriesBySlugsAsync(categorySlugs, ct);
+        if (categories.Count != categorySlugs.Length)
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "One or more category slugs are inactive or unknown.");
+
         // Banner bắt buộc ngay khi tạo (quyết định 2).
         if (command.BannerMediaId is null)
         {
@@ -74,7 +91,7 @@ public sealed class CreateEventCommandHandler
             eventAggregate = Event.Create(
                 command.Title,
                 command.Description,
-                command.Category,
+                categorySlugs.FirstOrDefault(),
                 command.Mode,
                 command.VenueId,
                 command.BannerMediaId,
@@ -93,7 +110,9 @@ public sealed class CreateEventCommandHandler
                 command.OrganizerLogoMediaId,
                 command.OrganizerId,
                 command.StartAt,
-                command.EndAt);
+                command.EndAt,
+                isFeatured: command.IsFeatured);
+            eventAggregate.SetCategories(categories);
         }
         catch (ArgumentException ex)
         {

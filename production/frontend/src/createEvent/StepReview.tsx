@@ -9,6 +9,7 @@ import {
 import type { BasicInfoData } from './StepBasicInfo';
 import type { ShowData } from './StepSchedule';
 import type { SettingsData } from './StepVenue';
+import { getCategoryName } from '../shared/eventCategories';
 
 export interface BankInfoData {
   bankName: string;
@@ -152,7 +153,7 @@ export default function StepReview({ data, onChangeBank }: StepReviewProps) {
               {basic.title || 'Sự kiện chưa đặt tên'}
             </div>
             <div className="text-[11px] text-muted flex flex-wrap gap-x-4 gap-y-1">
-              <span>Thể loại: <strong className="text-ink">{basic.category || 'Chưa chọn'}</strong></span>
+              <span>Thể loại: <strong className="text-ink">{getCategoryName(basic.category)}</strong></span>
               <span>Hình thức: <strong className="text-ink">{basic.mode === 'Online' ? 'Trực tuyến' : 'Trực tiếp'}</strong></span>
             </div>
             {basic.mode === 'Offline' && (

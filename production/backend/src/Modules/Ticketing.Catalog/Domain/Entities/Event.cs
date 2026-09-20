@@ -1,4 +1,5 @@
 using Ganss.Xss;
+using Ticketing.Catalog.Domain;
 using Ticketing.Catalog.Domain.Events;
 using Ticketing.Catalog.Domain.Enums;
 
@@ -70,6 +71,7 @@ public class Event
     public DateTime StartAt { get; private set; }
     public DateTime EndAt { get; private set; }
     public EventStatus Status { get; private set; }
+    public bool IsFeatured { get; private set; }
     public DateTime? ApprovedAt { get; private set; }
     public string? CancelReason { get; private set; }
     public DateTime CreatedAt { get; private set; }
@@ -77,6 +79,15 @@ public class Event
 
     private readonly List<Show> _shows = new();
     public IReadOnlyList<Show> Shows => _shows.AsReadOnly();
+    private readonly List<EventCategoryAssignment> _categoryAssignments = new();
+    public IReadOnlyList<EventCategoryAssignment> CategoryAssignments => _categoryAssignments.AsReadOnly();
+
+    public void SetCategories(IEnumerable<EventCategory> categories)
+    {
+        _categoryAssignments.Clear();
+        foreach (var category in categories.DistinctBy(category => category.Id))
+            _categoryAssignments.Add(new EventCategoryAssignment(Id, category.Id));
+    }
 
     private static string? Sanitize(string? html)
     {
@@ -130,7 +141,8 @@ public class Event
         Guid organizerId,
         DateTime startAt,
         DateTime endAt,
-        DateTime? now = null)
+        DateTime? now = null,
+        bool isFeatured = false)
     {
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
         if (string.IsNullOrWhiteSpace(title))
@@ -153,7 +165,7 @@ public class Event
             Id = Guid.NewGuid(),
             Title = title.Trim(),
             Description = Sanitize(description),
-            Category = category,
+            Category = category?.Trim(),
             Mode = mode,
             VenueId = venueId,
             BannerMediaId = bannerMediaId,
@@ -174,6 +186,7 @@ public class Event
             StartAt = startAt,
             EndAt = endAt,
             Status = EventStatus.Draft,
+            IsFeatured = isFeatured,
             CreatedAt = utcNow,
             UpdatedAt = utcNow
         };
@@ -204,7 +217,8 @@ public class Event
         Guid? organizerLogoMediaId,
         DateTime startAt,
         DateTime endAt,
-        DateTime? now = null)
+        DateTime? now = null,
+        bool isFeatured = false)
     {
         EnsureDraft();
         if (string.IsNullOrWhiteSpace(title))
@@ -224,7 +238,7 @@ public class Event
 
         Title = title.Trim();
         Description = Sanitize(description);
-        Category = category;
+        Category = category?.Trim();
         Mode = mode;
         VenueId = venueId;
         BannerMediaId = bannerMediaId;
@@ -243,6 +257,7 @@ public class Event
         OrganizerLogoMediaId = organizerLogoMediaId;
         StartAt = startAt;
         EndAt = endAt;
+        IsFeatured = isFeatured;
         UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
     }
 
