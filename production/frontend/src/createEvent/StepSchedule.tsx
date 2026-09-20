@@ -4,6 +4,7 @@ import type { MapSectionDto } from '../shared/mapApi';
 
 export interface TicketTypeData {
   id: string; // client-side temp id
+  backendId?: string;
   name: string;
   price: number;
   capacity: number;
@@ -18,10 +19,14 @@ export interface TicketTypeData {
    * Bỏ trống = vé GA thuần (không hiển thị trên sơ đồ).
    */
   seatMapSectionId?: string;
+  /** Snapshot from the last API response; used to avoid no-op PUTs. */
+  persistedCapacity?: number;
+  persistedSeatMapSectionId?: string;
 }
 
 export interface ShowData {
   id: string; // client-side temp id
+  backendId?: string;
   startAt: string; // yyyy-MM-ddTHH:mm
   endAt: string;
   ticketTypes: TicketTypeData[];
@@ -39,9 +44,11 @@ interface StepScheduleProps {
    * hạng vé với khu vực (Reserved Seating); rỗng → hiện gợi ý tạo sơ đồ trước.
    */
   mapSections?: MapSectionDto[];
+  canEditEvent?: boolean;
+  canEditTicketLinks?: boolean;
 }
 
-export default function StepSchedule({ shows, onChange, onUploadTicketImage, uploadingTicket, mapSections = [] }: StepScheduleProps) {
+export default function StepSchedule({ shows, onChange, onUploadTicketImage, uploadingTicket, mapSections = [], canEditEvent = true, canEditTicketLinks = true }: StepScheduleProps) {
   const sectionNameById = new Map(mapSections.map((s) => [s.id, s.name] as const));
   // Collapsible state for each show card
   const [expandedShows, setExpandedShows] = useState<Record<string, boolean>>(() => {
@@ -176,6 +183,11 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
     }
   };
 
+  const editingTicket = targetShowIdForTicket && editingTicketId
+    ? shows.find((s) => s.id === targetShowIdForTicket)?.ticketTypes.find((t) => t.id === editingTicketId)
+    : undefined;
+  const isExistingBackendTicket = !!editingTicket?.backendId;
+
   const saveTicket = () => {
     if (!targetShowIdForTicket) return;
     if (!ticketForm.name.trim()) {
@@ -196,9 +208,20 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
             seatMapSectionId: ticketForm.seatMapSectionId || undefined,
           };
           if (editingTicketId) {
-            updatedTickets = s.ticketTypes.map((t) =>
-              t.id === editingTicketId ? { ...t, ...finalTicket } : t
-            );
+            updatedTickets = s.ticketTypes.map((t) => {
+              if (t.id === editingTicketId) {
+                if (t.backendId) {
+                  // Với vé đã lưu backend: chỉ cập nhật capacity và khu vực sơ đồ ghế
+                  return {
+                    ...t,
+                    capacity: finalTicket.capacity,
+                    seatMapSectionId: finalTicket.seatMapSectionId,
+                  };
+                }
+                return { ...t, ...finalTicket };
+              }
+              return t;
+            });
           } else {
             updatedTickets = [
               ...s.ticketTypes,
@@ -217,6 +240,12 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
   };
 
   const deleteTicket = (showId: string, ticketId: string) => {
+    const show = shows.find((s) => s.id === showId);
+    const ticket = show?.ticketTypes.find((t) => t.id === ticketId);
+    if (ticket?.backendId) {
+      alert('Hạng vé đã lưu trên hệ thống không thể xóa trực tiếp.');
+      return;
+    }
     if (confirm('Bạn có chắc chắn muốn xóa loại vé này?')) {
       onChange(
         shows.map((s) => {
@@ -246,6 +275,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
           <button
             type="button"
             onClick={addShow}
+            disabled={!canEditEvent}
             className="flex items-center gap-1.5 rounded-lg border border-[#00b156] px-3.5 py-1.5 text-xs font-bold text-[#00b156] hover:bg-[#00b156]/5 transition"
           >
             Tạo suất diễn
@@ -291,9 +321,11 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        removeShow(show.id);
+                        if (!show.backendId) removeShow(show.id);
                       }}
-                      className="p-1 rounded-full text-red-500 hover:bg-red-500/10 transition"
+                      disabled={!!show.backendId}
+                      title={show.backendId ? 'Suất diễn đã lưu trên hệ thống không thể xóa' : 'Xóa suất diễn'}
+                      className="p-1 rounded-full text-red-500 hover:bg-red-500/10 transition disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -308,21 +340,33 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                     {/* Input times */}
                     <div className="grid gap-5 md:grid-cols-2">
                       <div>
-                        <label className="mb-2 block text-xs font-bold text-muted uppercase tracking-wider">Thời gian bắt đầu</label>
+                        <div className="mb-2 flex items-center justify-between">
+                          <label className="text-xs font-bold text-muted uppercase tracking-wider">Thời gian bắt đầu</label>
+                          {show.backendId && (
+                            <span className="text-[10px] text-amber-400 font-medium">Đã lưu — không thể sửa</span>
+                          )}
+                        </div>
                         <input
                           type="datetime-local"
                           value={show.startAt}
+                          disabled={!!show.backendId || !canEditEvent}
                           onChange={(e) => updateShowTime(show.id, { startAt: e.target.value })}
-                          className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] transition [color-scheme:dark]"
+                          className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] transition [color-scheme:dark] disabled:opacity-50"
                         />
                       </div>
                       <div>
-                        <label className="mb-2 block text-xs font-bold text-muted uppercase tracking-wider">Thời gian kết thúc</label>
+                        <div className="mb-2 flex items-center justify-between">
+                          <label className="text-xs font-bold text-muted uppercase tracking-wider">Thời gian kết thúc</label>
+                          {show.backendId && (
+                            <span className="text-[10px] text-amber-400 font-medium">Đã lưu — không thể sửa</span>
+                          )}
+                        </div>
                         <input
                           type="datetime-local"
                           value={show.endAt}
+                          disabled={!!show.backendId || !canEditEvent}
                           onChange={(e) => updateShowTime(show.id, { endAt: e.target.value })}
-                          className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] transition [color-scheme:dark]"
+                          className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] transition [color-scheme:dark] disabled:opacity-50"
                         />
                       </div>
                     </div>
@@ -363,13 +407,16 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                                   type="button"
                                   onClick={() => openEditTicketModal(show.id, ticket)}
                                   className="p-1.5 rounded-lg border border-[#1f2937] bg-[#14181f] text-white hover:bg-white hover:text-black transition"
+                                  title="Chỉnh sửa vé"
                                 >
                                   <Edit3 className="h-3.5 w-3.5" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => deleteTicket(show.id, ticket.id)}
-                                  className="p-1.5 rounded-lg bg-red-500 text-white hover:bg-red-600 transition"
+                                  disabled={!!ticket.backendId || !canEditEvent}
+                                  title={ticket.backendId ? 'Hạng vé đã lưu trên hệ thống không thể xóa' : 'Xóa loại vé'}
+                                  className="p-1.5 rounded-lg bg-red-500 text-white hover:bg-red-600 transition disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </button>
@@ -384,7 +431,8 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                         <button
                           type="button"
                           onClick={() => openAddTicketModal(show.id)}
-                          className="inline-flex items-center gap-1 px-4 py-2 rounded-xl text-xs font-bold text-[#00b156] bg-[#00b156]/5 hover:bg-[#00b156]/10 transition"
+                          disabled={!canEditEvent}
+                          className="inline-flex items-center gap-1 px-4 py-2 rounded-xl text-xs font-bold text-[#00b156] bg-[#00b156]/5 hover:bg-[#00b156]/10 transition disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <Plus className="h-4 w-4" />
                           Tạo loại vé mới
@@ -406,7 +454,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
             {/* Modal header */}
             <div className="flex items-center justify-between border-b border-[#1f2937] px-6 py-4">
               <h3 className="text-sm font-bold text-center w-full uppercase tracking-wider text-white">
-                {editingTicketId ? 'Cập nhật loại vé' : 'Tạo loại vé mới'}
+                {editingTicketId ? (isExistingBackendTicket ? 'Cập nhật loại vé (Đã lưu trên hệ thống)' : 'Chỉnh sửa loại vé') : 'Tạo loại vé mới'}
               </h3>
               <button
                 type="button"
@@ -419,6 +467,17 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
 
             {/* Modal body */}
             <div className="p-6 space-y-5">
+              {editingTicketId && isExistingBackendTicket && (
+                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+                  <p className="font-bold">Lưu ý về hạng vé đã lưu:</p>
+                  <span className="mt-0.5 text-[11px] text-amber-300/90 leading-relaxed">Hạng vé đã được tạo trên hệ thống. </span><span>Backend hiện chỉ hỗ trợ</span>{' '}<span>cập nhật <strong>Số lượng vé (Capacity)</strong> và <strong>Khu vực sơ đồ ghế</strong>. Các thông tin khác (tên vé, giá vé, thời gian mở bán...) được khóa cố định để đảm bảo tính toàn vẹn dữ liệu.</span>
+                </div>
+              )}
+              {editingTicketId && !canEditTicketLinks && (
+                <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
+                  Sự kiện đã phát hành hoặc kết thúc; hạng vé này không còn được phép chỉnh sửa.
+                </p>
+              )}
               {/* Row 1: Tên vé */}
               <div>
                 <label className="mb-2 block text-xs font-bold text-white">
@@ -428,9 +487,10 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   type="text"
                   maxLength={50}
                   value={ticketForm.name}
+                  disabled={isExistingBackendTicket || !canEditEvent}
                   onChange={(e) => setTicketForm({ ...ticketForm, name: e.target.value })}
                   placeholder="Nhập tên loại vé..."
-                  className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156]"
+                  className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50"
                 />
                 <div className="mt-1 flex justify-end text-[10px] text-muted">{ticketForm.name.length} / 50</div>
               </div>
@@ -444,7 +504,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   <div className="flex items-center gap-3">
                     <input
                       type="number"
-                      disabled={isFree}
+                      disabled={isFree || isExistingBackendTicket || !canEditEvent}
                       value={isFree ? '' : ticketForm.price}
                       onChange={(e) => setTicketForm({ ...ticketForm, price: Number(e.target.value) })}
                       placeholder="0"
@@ -454,11 +514,12 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                       <input
                         type="checkbox"
                         checked={isFree}
+                        disabled={isExistingBackendTicket || !canEditEvent}
                         onChange={(e) => {
                           setIsFree(e.target.checked);
                           if (e.target.checked) setTicketForm({ ...ticketForm, price: 0 });
                         }}
-                        className="h-4 w-4 rounded border-[#1f2937] bg-[#0c0f12] text-[#00b156] focus:ring-0 focus:ring-offset-0"
+                        className="h-4 w-4 rounded border-[#1f2937] bg-[#0c0f12] text-[#00b156] focus:ring-0 focus:ring-offset-0 disabled:opacity-50"
                       />
                       <span>Miễn phí</span>
                     </label>
@@ -472,8 +533,9 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   <input
                     type="number"
                     value={ticketForm.capacity}
+                    disabled={isExistingBackendTicket ? !canEditTicketLinks : !canEditEvent}
                     onChange={(e) => setTicketForm({ ...ticketForm, capacity: Number(e.target.value) })}
-                    className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-xs text-white outline-none focus:border-[#00b156]"
+                    className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50"
                   />
                 </div>
 
@@ -484,8 +546,9 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   <input
                     type="number"
                     value={ticketForm.minPerOrder}
+                    disabled={isExistingBackendTicket || !canEditEvent}
                     onChange={(e) => setTicketForm({ ...ticketForm, minPerOrder: Number(e.target.value) })}
-                    className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-xs text-white outline-none focus:border-[#00b156]"
+                    className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50"
                   />
                 </div>
 
@@ -496,8 +559,9 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   <input
                     type="number"
                     value={ticketForm.maxPerOrder}
+                    disabled={isExistingBackendTicket || !canEditEvent}
                     onChange={(e) => setTicketForm({ ...ticketForm, maxPerOrder: Number(e.target.value) })}
-                    className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-xs text-white outline-none focus:border-[#00b156]"
+                    className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50"
                   />
                 </div>
               </div>
@@ -514,8 +578,9 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   <>
                     <select
                       value={ticketForm.seatMapSectionId ?? ''}
+                      disabled={!canEditTicketLinks}
                       onChange={(e) => setTicketForm({ ...ticketForm, seatMapSectionId: e.target.value })}
-                      className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] [color-scheme:dark]"
+                      className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50 [color-scheme:dark]"
                     >
                       <option value="">— Không gắn (vé tự do / GA) —</option>
                       {mapSections.map((section) => {
@@ -549,8 +614,9 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   <input
                     type="datetime-local"
                     value={ticketForm.saleStartAt}
+                    disabled={isExistingBackendTicket || !canEditEvent}
                     onChange={(e) => setTicketForm({ ...ticketForm, saleStartAt: e.target.value })}
-                    className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] [color-scheme:dark]"
+                    className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50 [color-scheme:dark]"
                   />
                 </div>
                 <div>
@@ -560,8 +626,9 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   <input
                     type="datetime-local"
                     value={ticketForm.saleEndAt}
+                    disabled={isExistingBackendTicket || !canEditEvent}
                     onChange={(e) => setTicketForm({ ...ticketForm, saleEndAt: e.target.value })}
-                    className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] [color-scheme:dark]"
+                    className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50 [color-scheme:dark]"
                   />
                 </div>
               </div>
@@ -574,9 +641,10 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                     rows={4}
                     maxLength={1000}
                     value={ticketForm.description}
+                    disabled={isExistingBackendTicket || !canEditEvent}
                     onChange={(e) => setTicketForm({ ...ticketForm, description: e.target.value })}
                     placeholder="Mô tả chi tiết về đặc quyền hoặc thông tin cần lưu ý của loại vé..."
-                    className="w-full resize-none rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156]"
+                    className="w-full resize-none rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50"
                   />
                   <div className="mt-1 flex justify-end text-[10px] text-muted">{ticketForm.description?.length || 0} / 1000</div>
                 </div>
@@ -592,7 +660,8 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                           setTicketImagePreview(undefined);
                           setTicketForm((f) => ({ ...f, image: '' }));
                         }}
-                        className="absolute top-2 right-2 p-1 rounded-full bg-black/70 text-white hover:bg-black transition"
+                        className="absolute top-2 right-2 p-1 rounded-full bg-black/70 text-white hover:bg-black transition disabled:opacity-50"
+                        disabled={isExistingBackendTicket || !canEditEvent}
                         aria-label="Xoá ảnh vé"
                       >
                         <X className="h-3.5 w-3.5" />
@@ -602,7 +671,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                     <button
                       type="button"
                       onClick={() => ticketImageRef.current?.click()}
-                      disabled={uploadingTicket}
+                      disabled={uploadingTicket || isExistingBackendTicket || !canEditEvent}
                       className="flex flex-col items-center justify-center w-full border-2 border-dashed border-[#1f2937] rounded-xl py-6 bg-[#0c0f12] text-center cursor-pointer hover:border-[#00b156]/50 transition disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       {uploadingTicket ? (

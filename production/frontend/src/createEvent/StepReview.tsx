@@ -28,6 +28,7 @@ export interface ReviewData {
 interface StepReviewProps {
   data: ReviewData;
   onChangeBank: (patch: Partial<BankInfoData>) => void;
+  readOnly?: boolean;
 }
 
 function formatLocal(isoLocal: string): string {
@@ -44,7 +45,7 @@ function formatLocal(isoLocal: string): string {
   });
 }
 
-export default function StepReview({ data, onChangeBank }: StepReviewProps) {
+export default function StepReview({ data, onChangeBank, readOnly = false }: StepReviewProps) {
   const { basic, shows, settings, bank } = data;
 
   const venueName =
@@ -55,7 +56,7 @@ export default function StepReview({ data, onChangeBank }: StepReviewProps) {
           .join(', ') || 'Chưa cấu hình địa điểm';
 
   return (
-    <div className="space-y-8">
+    <fieldset disabled={readOnly} className="space-y-8">
       {/* SECTION 1: BANK INFO INPUT */}
       <div className="rounded-xl border border-border bg-base-light/30 p-5 space-y-4">
         <div>
@@ -247,6 +248,6 @@ export default function StepReview({ data, onChangeBank }: StepReviewProps) {
           Bấm <strong className="text-ink">Gửi duyệt sự kiện</strong> để hoàn tất. Quá trình kiểm duyệt của Ticketbox có thể kéo dài 1-2 ngày làm việc.
         </span>
       </div>
-    </div>
+    </fieldset>
   );
 }

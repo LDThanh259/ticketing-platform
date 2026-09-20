@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { TextStyle } from '@tiptap/extension-text-style';
@@ -53,6 +53,7 @@ interface StepBasicInfoProps {
   onChange: (patch: Partial<BasicInfoData>) => void;
   onUpload: (file: File, type: 'pc' | 'mobile' | 'logo') => Promise<void>;
   uploadingType: 'pc' | 'mobile' | 'logo' | null;
+  readOnly?: boolean;
 }
 
 const LOCATION_DATA: Record<string, { districts: Record<string, string[]> }> = {
@@ -73,7 +74,7 @@ const LOCATION_DATA: Record<string, { districts: Record<string, string[]> }> = {
 
 const COLOR_OPTIONS = ['#ffffff', '#00b156', '#ef4444', '#eab308'];
 
-export default function StepBasicInfo({ data, onChange, onUpload, uploadingType }: StepBasicInfoProps) {
+export default function StepBasicInfo({ data, onChange, onUpload, uploadingType, readOnly = false }: StepBasicInfoProps) {
   const mobileRef = useRef<HTMLInputElement>(null);
   const pcRef = useRef<HTMLInputElement>(null);
   const logoRef = useRef<HTMLInputElement>(null);
@@ -93,6 +94,7 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
     ],
     content: data.description || '',
+    editable: !readOnly,
     onUpdate: ({ editor }) => {
       onChange({ description: editor.getHTML() });
     },
@@ -103,6 +105,20 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
       },
     },
   });
+
+  // Sync loaded description to editor when fetched asynchronously
+  useEffect(() => {
+    if (editor && data.description && editor.getHTML() !== data.description) {
+      editor.commands.setContent(data.description);
+    }
+  }, [editor, data.description]);
+
+  // Sync readOnly state to editor
+  useEffect(() => {
+    if (editor) {
+      editor.setEditable(!readOnly);
+    }
+  }, [editor, readOnly]);
 
   const pick = (file: File | undefined, type: 'pc' | 'mobile' | 'logo') => {
     if (!file) return;
@@ -127,7 +143,7 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
     : [];
 
   return (
-    <div className="w-full space-y-6">
+    <fieldset disabled={readOnly} className="w-full space-y-6">
 
       {/* ── SECTION: Upload hình ảnh ── */}
       <div className="rounded-xl bg-[#14181f] border border-[#1f2937] overflow-hidden">
@@ -510,6 +526,6 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
 
       {/* ── Modal hướng dẫn vị trí ảnh ── */}
       <ImagePositionModal open={imagePosOpen} onClose={() => setImagePosOpen(false)} />
-    </div>
+    </fieldset>
   );
 }

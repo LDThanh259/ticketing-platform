@@ -16,6 +16,7 @@ export type EventStatusNumber = 0 | 1 | 2 | 3 | 4;
 export type ShowStatusNumber = 0 | 1 | 2 | 3;
 /** Backend enum TicketTypeStatus (0=Scheduled 1=OnSale 2=SoldOut 3=Closed) */
 export type TicketTypeStatusNumber = 0 | 1 | 2 | 3;
+export type MediaStatusNumber = 0 | 1 | 2 | 3 | 4 | 5;
 
 export interface CatalogEventDto {
   id: string;
@@ -172,10 +173,12 @@ export interface CreateVenueRequest {
 /** Media asset — response of POST /api/media (direct upload) */
 export interface MediaAssetResponse {
   id: string;
+  ownerModule: string;
+  ownerEntityId?: string;
   fileName: string;
   contentType: string;
   sizeBytes: number;
-  status: string;
+  status: MediaStatusNumber | string;
   storageKey: string;
   url?: string;
   createdAt: string;
@@ -274,6 +277,20 @@ export const catalogApi = {
     });
   },
 
+  /** Organizer: hủy event; server kiểm tra ownership và trạng thái. */
+  cancelEvent(id: string, reason: string): Promise<CatalogEventDto> {
+    return apiFetch<CatalogEventDto>(`${BASE}/events/${id}/cancel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason }),
+    });
+  },
+
+  /** Media metadata is owner-scoped by the backend. */
+  getMediaAsset(id: string): Promise<MediaAssetResponse> {
+    return apiFetch<MediaAssetResponse>(`/api/media/${encodeURIComponent(id)}`);
+  },
+
   /** Tạo Venue. Yêu cầu permission catalog.events.create */
   createVenue(request: CreateVenueRequest): Promise<VenueDto> {
     return apiFetch<VenueDto>(`${BASE}/venues`, {
@@ -354,5 +371,51 @@ export async function uploadMediaFile(file: File, ownerModule = 'Catalog'): Prom
   form.append('FileName', file.name);
   form.append('ContentType', file.type || 'application/octet-stream');
   form.append('File', file);
-  return apiFetch<MediaAssetResponse>('/api/media', { method: 'POST', body: form });
+  const asset = await apiFetch<MediaAssetResponse>('/api/media', { method: 'POST', body: form });
+  return verifyReadyMediaAsset(asset, ownerModule);
+}
+
+function isReady(status: MediaAssetResponse['status']): boolean {
+  return status === 3 || String(status).toLowerCase() === 'ready';
+}
+
+/** Re-fetch through the owner-scoped API so foreign assets cannot enter a wizard checkpoint. */
+async function verifyReadyMediaAsset(asset: MediaAssetResponse, ownerModule: string): Promise<MediaAssetResponse> {
+  if (!isReady(asset.status)) {
+    throw new Error('Media đã tải nhưng chưa ở trạng thái Ready. Vui lòng thử lại sau.');
+  }
+  if (asset.ownerModule.toLowerCase() !== ownerModule.toLowerCase()) {
+    throw new Error('Media không thuộc module được phép sử dụng.');
+  }
+  const verified = await catalogApi.getMediaAsset(asset.id);
+  if (!isReady(verified.status)) {
+    throw new Error('Media chưa sẵn sàng để lưu vào sự kiện.');
+  }
+  if (verified.ownerModule.toLowerCase() !== ownerModule.toLowerCase()) {
+    throw new Error('Media không thuộc actor hiện tại hoặc không được phép sử dụng.');
+  }
+  return verified;
+}
+
+/** Presigned flow for larger media; server decides the strategy and owner scope. */
+export async function uploadMediaFilePresigned(file: File, ownerModule = 'Catalog'): Promise<MediaAssetResponse> {
+  const intent = await apiFetch<{ mediaId: string; uploadUrl: string; expiresAt: string }>('/api/media/upload-intent', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ownerModule, fileName: file.name, contentType: file.type, sizeBytes: file.size }),
+  });
+  try {
+    const response = await fetch(intent.uploadUrl, { method: 'PUT', body: file });
+    if (!response.ok) {
+      if ([401, 403, 404].includes(response.status) || Date.parse(intent.expiresAt) <= Date.now()) {
+        throw new Error('Signed URL upload đã hết hạn. Vui lòng tạo upload mới.');
+      }
+      throw new Error(`Upload media thất bại (${response.status}).`);
+    }
+  } catch (err) {
+    if (err instanceof Error && /Signed URL/.test(err.message)) throw err;
+    throw new Error('Không thể upload media qua signed URL. Vui lòng thử lại.');
+  }
+  const asset = await apiFetch<MediaAssetResponse>(`/api/media/${encodeURIComponent(intent.mediaId)}/confirm`, { method: 'POST' });
+  return verifyReadyMediaAsset(asset, ownerModule);
 }
