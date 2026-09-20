@@ -59,8 +59,17 @@ public class SessionController : ControllerBase
         var refreshed = await _sessionService.RefreshSessionAsync(sessionId);
         if (refreshed is null)
         {
-            Response.Cookies.Delete("ticketing_session");
-            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, BusinessErrorCodes.Unauthorized);
+            if (_sessionService.LastRefreshFailure is SessionRefreshFailure.IdpRefreshFailed)
+            {
+                return ApiProblem.Result(HttpContext, StatusCodes.Status503ServiceUnavailable, BusinessErrorCodes.BadGateway, "Identity provider is temporarily unavailable.");
+            }
+
+            if (_sessionService.LastRefreshFailure is SessionRefreshFailure.SessionNotFound or SessionRefreshFailure.UserBlocked or SessionRefreshFailure.RefreshTokenMissing or SessionRefreshFailure.InvalidRefreshToken)
+            {
+                Response.Cookies.Delete("ticketing_session");
+            }
+
+            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, _sessionService.LastRefreshFailure == SessionRefreshFailure.UserBlocked ? BusinessErrorCodes.UserBlocked : BusinessErrorCodes.Unauthorized);
         }
 
         AppendSessionCookie(refreshed);

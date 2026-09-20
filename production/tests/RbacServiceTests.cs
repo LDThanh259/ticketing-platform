@@ -177,6 +177,8 @@ public class RbacServiceTests
         _store.KnownUsers[user] = 1;
         var orgA = Guid.NewGuid();
         var orgB = Guid.NewGuid();
+        _store.Organizations[orgA] = ("Org A", "org-a", "active");
+        _store.Organizations[orgB] = ("Org B", "org-b", "active");
         var role = await _roles.CreateAsync(new CreateRoleRequest("org_admin", null, "organization"));
 
         await _userRoles.AssignAsync(user, role.Id, orgA, null);

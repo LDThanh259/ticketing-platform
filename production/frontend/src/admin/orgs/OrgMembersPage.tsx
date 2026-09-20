@@ -2,240 +2,36 @@ import { useEffect, useState } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import type { UserDto, UserRoleAssignment, UserPermissionAssignment } from '../users/UsersPage';
 import { Card } from '../../components/card/Card';
-import { InputField } from '../../components/fields/InputField';
+
+type Org = { id: string; displayName: string; slug?: string; status: string };
+type Member = { userId: string; email?: string; displayName?: string; status: 'active' | 'suspended' | 'left'; rowVersion: number };
+type Role = { id: string; name: string; scope: string };
+type Permission = { id: string; key: string };
 
 export function OrgMembersPage() {
-  const [orgId, setOrgId] = useState('');
-  const [selectedUserId, setSelectedUserId] = useState('');
-  const [allUsers, setAllUsers] = useState<UserDto[]>([]);
-
-  const [memberRoles, setMemberRoles] = useState<UserRoleAssignment[]>([]);
-  const [memberPermissions, setMemberPermissions] = useState<UserPermissionAssignment[]>([]);
-  const [orgRoles, setOrgRoles] = useState<{ id: string; name: string }[]>([]);
-  const [allPermissions, setAllPermissions] = useState<{ id: string; key: string }[]>([]);
-
-  const [assignRoleId, setAssignRoleId] = useState('');
-  const [assignPermId, setAssignPermId] = useState('');
-  const [assignPermEffect, setAssignPermEffect] = useState<'allow' | 'deny'>('allow');
-
-  useEffect(() => {
-    // Load reference lists
-    apiFetch<UserDto[]>('/api/v1/identity/users')
-      .then(setAllUsers)
-      .catch(() => {});
-    apiFetch<{ id: string; name: string }[]>('/api/v1/identity/roles?scope=organization')
-      .then(setOrgRoles)
-      .catch(() => {});
-    apiFetch<{ id: string; key: string }[]>('/api/v1/identity/permissions')
-      .then(setAllPermissions)
-      .catch(() => {});
-  }, []);
-
-  const loadMemberAssignments = async () => {
-    if (!orgId || !selectedUserId) return;
-    try {
-      const [roles, perms] = await Promise.all([
-        apiFetch<UserRoleAssignment[]>(`/api/v1/orgs/${orgId}/members/${selectedUserId}/roles`),
-        apiFetch<UserPermissionAssignment[]>(
-          `/api/v1/orgs/${orgId}/members/${selectedUserId}/permissions`
-        ),
-      ]);
-      setMemberRoles(roles);
-      setMemberPermissions(perms);
-    } catch (err) {
-      alert(
-        'Failed to load org member assignments: ' +
-          (err instanceof Error ? err.message : 'Unknown error')
-      );
-    }
-  };
-
-  const handleAssignRole = async () => {
-    if (!orgId || !selectedUserId || !assignRoleId) return;
-    try {
-      await apiFetch(`/api/v1/orgs/${orgId}/members/${selectedUserId}/roles`, {
-        method: 'POST',
-        body: JSON.stringify({ roleId: assignRoleId }),
-      });
-      setAssignRoleId('');
-      loadMemberAssignments();
-    } catch (err) {
-      alert('Error: ' + (err instanceof Error ? err.message : 'Assign org role failed'));
-    }
-  };
-
-  const handleRemoveRole = async (roleId: string) => {
-    if (!orgId || !selectedUserId) return;
-    try {
-      await apiFetch(`/api/v1/orgs/${orgId}/members/${selectedUserId}/roles/${roleId}`, {
-        method: 'DELETE',
-      });
-      loadMemberAssignments();
-    } catch (err) {
-      alert('Error: ' + (err instanceof Error ? err.message : 'Remove org role failed'));
-    }
-  };
-
-  const handleAssignPermission = async () => {
-    if (!orgId || !selectedUserId || !assignPermId) return;
-    try {
-      await apiFetch(`/api/v1/orgs/${orgId}/members/${selectedUserId}/permissions`, {
-        method: 'POST',
-        body: JSON.stringify({ permissionId: assignPermId, effect: assignPermEffect }),
-      });
-      setAssignPermId('');
-      loadMemberAssignments();
-    } catch (err) {
-      alert('Error: ' + (err instanceof Error ? err.message : 'Assign org permission failed'));
-    }
-  };
-
-  const handleRemovePermission = async (permissionId: string) => {
-    if (!orgId || !selectedUserId) return;
-    try {
-      await apiFetch(
-        `/api/v1/orgs/${orgId}/members/${selectedUserId}/permissions/${permissionId}`,
-        { method: 'DELETE' }
-      );
-      loadMemberAssignments();
-    } catch (err) {
-      alert('Error: ' + (err instanceof Error ? err.message : 'Remove org permission failed'));
-    }
-  };
-
-  return (
-    <div>
-      <div className="page-header">
-        <h2 className="page-title">Org-Scoped Member Assignments</h2>
-      </div>
-
-      <Card>
-        <h3 className="card-heading">1. Select Organization & User</h3>
-        <div className="filter-row">
-          <InputField
-            label="Organization ID (GUID)"
-            value={orgId}
-            onChange={(e) => setOrgId(e.target.value)}
-            placeholder="e.g. 00000000-0000-0000-0000-000000000001"
-          />
-
-          <div className="form-group" style={{ margin: 0 }}>
-            <label className="form-label" htmlFor="org-member-user">
-              Select User Member
-            </label>
-            <select
-              id="org-member-user"
-              className="form-select"
-              value={selectedUserId}
-              onChange={(e) => setSelectedUserId(e.target.value)}
-            >
-              <option value="">Select User...</option>
-              {allUsers.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.displayName || u.email} ({u.email})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <button
-            className="btn btn-primary"
-            onClick={loadMemberAssignments}
-            disabled={!orgId || !selectedUserId}
-          >
-            Load Assignments
-          </button>
-        </div>
-      </Card>
-
-      {orgId && selectedUserId && (
-        <div className="org-grid">
-          {/* Org Roles Card */}
-          <Card>
-            <h3 className="card-heading">Org-Scoped Roles</h3>
-            <div className="filter-row" style={{ marginBottom: '1rem' }}>
-              <select
-                className="form-select"
-                value={assignRoleId}
-                onChange={(e) => setAssignRoleId(e.target.value)}
-              >
-                <option value="">Select Org Role...</option>
-                {orgRoles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-              <button className="btn btn-primary" onClick={handleAssignRole}>
-                Assign
-              </button>
-            </div>
-
-            <div className="badge-list">
-              {memberRoles.length === 0 ? (
-                <span className="empty-hint">No org roles assigned</span>
-              ) : (
-                memberRoles.map((ur) => (
-                  <span
-                    key={ur.roleId}
-                    className="badge badge-active badge-removable"
-                    onClick={() => handleRemoveRole(ur.roleId)}
-                  >
-                    {ur.roleName} <span aria-hidden="true">×</span>
-                  </span>
-                ))
-              )}
-            </div>
-          </Card>
-
-          {/* Org Permission Overrides Card */}
-          <Card>
-            <h3 className="card-heading">Org-Scoped Permission Overrides</h3>
-            <div className="filter-row" style={{ marginBottom: '1rem' }}>
-              <select
-                className="form-select"
-                value={assignPermId}
-                onChange={(e) => setAssignPermId(e.target.value)}
-              >
-                <option value="">Select Permission...</option>
-                {allPermissions.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.key}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="form-select"
-                style={{ width: '110px' }}
-                value={assignPermEffect}
-                onChange={(e) => setAssignPermEffect(e.target.value as 'allow' | 'deny')}
-              >
-                <option value="allow">ALLOW</option>
-                <option value="deny">DENY</option>
-              </select>
-              <button className="btn btn-primary" onClick={handleAssignPermission}>
-                Add
-              </button>
-            </div>
-
-            <div className="badge-list">
-              {memberPermissions.length === 0 ? (
-                <span className="empty-hint">No org permission overrides</span>
-              ) : (
-                memberPermissions.map((up) => (
-                  <span
-                    key={up.permissionId}
-                    className={`badge ${up.effect === 'allow' ? 'badge-active' : 'badge-banned'} badge-removable`}
-                    onClick={() => handleRemovePermission(up.permissionId)}
-                  >
-                    {up.permissionKey} ({up.effect.toUpperCase()}) <span aria-hidden="true">×</span>
-                  </span>
-                ))
-              )}
-            </div>
-          </Card>
-        </div>
-      )}
-    </div>
-  );
+  const [orgs, setOrgs] = useState<Org[]>([]), [orgId, setOrgId] = useState('');
+  const [members, setMembers] = useState<Member[]>([]), [selectedUserId, setSelectedUserId] = useState('');
+  const [users, setUsers] = useState<UserDto[]>([]), [roles, setRoles] = useState<Role[]>([]), [permissions, setPermissions] = useState<Permission[]>([]);
+  const [memberRoles, setMemberRoles] = useState<UserRoleAssignment[]>([]), [memberPermissions, setMemberPermissions] = useState<UserPermissionAssignment[]>([]);
+  const [roleId, setRoleId] = useState(''), [permissionId, setPermissionId] = useState(''), [effect, setEffect] = useState<'allow' | 'deny'>('allow');
+  const [error, setError] = useState<string | null>(null);
+  const fail = (e: unknown) => setError(e instanceof Error ? e.message : 'API request failed');
+  const loadMembers = async (id = orgId) => { if (!id) return; try { setMembers(await apiFetch<Member[]>(`/api/v1/orgs/${id}/members`)); } catch (e) { fail(e); } };
+  const loadAssignments = async (userId = selectedUserId) => { if (!orgId || !userId) return; try { const [r, p] = await Promise.all([apiFetch<UserRoleAssignment[]>(`/api/v1/orgs/${orgId}/members/${userId}/roles`), apiFetch<UserPermissionAssignment[]>(`/api/v1/orgs/${orgId}/members/${userId}/permissions`)]); setMemberRoles(r); setMemberPermissions(p); } catch (e) { fail(e); } };
+  useEffect(() => { apiFetch<Org[]>('/api/v1/identity/organizations').then(o => { setOrgs(o); setOrgId(o[0]?.id ?? ''); }).catch(fail); }, []);
+  useEffect(() => { if (!orgId) return; setSelectedUserId(''); setMemberRoles([]); setMemberPermissions([]); Promise.all([loadMembers(orgId), apiFetch<UserDto[]>(`/api/v1/orgs/${orgId}/members/candidates`), apiFetch<Role[]>(`/api/v1/orgs/${orgId}/roles`), apiFetch<Permission[]>(`/api/v1/orgs/${orgId}/permissions`)]).then(([, u, r, p]) => { setUsers(u); setRoles(r); setPermissions(p); }).catch(fail); }, [orgId]);
+  useEffect(() => { loadAssignments(); }, [selectedUserId]);
+  const addMember = async (userId: string) => { try { await apiFetch(`/api/v1/orgs/${orgId}/members`, { method: 'POST', body: JSON.stringify({ userId, status: 'active' }) }); await loadMembers(); setSelectedUserId(userId); } catch (e) { fail(e); } };
+  const changeStatus = async (member: Member, status: Member['status']) => { try { await apiFetch(`/api/v1/orgs/${orgId}/members/${member.userId}`, { method: 'PATCH', body: JSON.stringify({ status, expectedRowVersion: member.rowVersion }) }); await loadMembers(); } catch (e) { fail(e); } };
+  const assignRole = async () => { try { await apiFetch(`/api/v1/orgs/${orgId}/members/${selectedUserId}/roles`, { method: 'POST', body: JSON.stringify({ roleId }) }); setRoleId(''); await loadAssignments(); } catch (e) { fail(e); } };
+  const removeRole = async (id: string) => { try { await apiFetch(`/api/v1/orgs/${orgId}/members/${selectedUserId}/roles/${id}`, { method: 'DELETE' }); await loadAssignments(); } catch (e) { fail(e); } };
+  const assignPermission = async () => { try { await apiFetch(`/api/v1/orgs/${orgId}/members/${selectedUserId}/permissions`, { method: 'POST', body: JSON.stringify({ permissionId, effect }) }); setPermissionId(''); await loadAssignments(); } catch (e) { fail(e); } };
+  const removePermission = async (id: string) => { try { await apiFetch(`/api/v1/orgs/${orgId}/members/${selectedUserId}/permissions/${id}`, { method: 'DELETE' }); await loadAssignments(); } catch (e) { fail(e); } };
+  const active = members.find(m => m.userId === selectedUserId)?.status === 'active';
+  const selected = members.find(m => m.userId === selectedUserId);
+  const availableUsers = users.filter(u => !members.some(m => m.userId === u.id));
+  return <div><div className="page-header"><h2 className="page-title">Organization members</h2></div>{error && <div role="alert" className="error-message">{error}</div>}
+    <Card><div className="filter-row"><div className="form-group"><label className="form-label" htmlFor="org">Organization</label><select id="org" className="form-select" value={orgId} onChange={e => setOrgId(e.target.value)}><option value="">Select organization...</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.displayName}</option>)}</select></div><div className="form-group"><label className="form-label" htmlFor="new-member">Add user</label><select id="new-member" className="form-select" value="" onChange={e => e.target.value && addMember(e.target.value)} disabled={!orgId}><option value="">Select user...</option>{availableUsers.map(u => <option key={u.id} value={u.id}>{u.displayName || u.email}</option>)}</select></div></div></Card>
+    {orgId && <Card><h3 className="card-heading">Members</h3>{members.length === 0 ? <p>No members.</p> : <div className="badge-list">{members.map(m => <button key={m.userId} className={`badge ${m.status === 'active' ? 'badge-active' : 'badge-banned'}`} onClick={() => setSelectedUserId(m.userId)}>{m.displayName || m.email || m.userId} ({m.status})</button>)}</div>}{selected && <div className="filter-row"><button className="btn btn-secondary" onClick={() => changeStatus(selected, 'suspended')} disabled={!active}>Suspend</button><button className="btn btn-secondary" onClick={() => changeStatus(selected, 'left')}>Remove</button><button className="btn btn-secondary" onClick={() => changeStatus(selected, 'active')} disabled={active}>Activate</button></div>}</Card>}
+    {orgId && selectedUserId && active && <div className="org-grid"><Card><h3 className="card-heading">Organization roles</h3><div className="filter-row"><select className="form-select" value={roleId} onChange={e => setRoleId(e.target.value)}><option value="">Select role...</option>{roles.filter(r => r.scope === 'organization').map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select><button className="btn btn-primary" onClick={assignRole} disabled={!roleId}>Assign</button></div><div className="badge-list">{memberRoles.map(r => <button className="badge badge-active" key={r.roleId} onClick={() => removeRole(r.roleId)}>{r.roleName} ×</button>)}</div></Card><Card><h3 className="card-heading">Permission overrides</h3><div className="filter-row"><select className="form-select" value={permissionId} onChange={e => setPermissionId(e.target.value)}><option value="">Select permission...</option>{permissions.map(p => <option key={p.id} value={p.id}>{p.key}</option>)}</select><select className="form-select" value={effect} onChange={e => setEffect(e.target.value as 'allow' | 'deny')}><option value="allow">ALLOW</option><option value="deny">DENY</option></select><button className="btn btn-primary" onClick={assignPermission} disabled={!permissionId}>Add</button></div><div className="badge-list">{memberPermissions.map(p => <button className={`badge ${p.effect === 'allow' ? 'badge-active' : 'badge-banned'}`} key={p.permissionId} onClick={() => removePermission(p.permissionId)}>{p.permissionKey} ({p.effect}) ×</button>)}</div></Card></div>}</div>;
 }

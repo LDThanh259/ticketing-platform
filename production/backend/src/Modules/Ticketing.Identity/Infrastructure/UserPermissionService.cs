@@ -33,6 +33,7 @@ public sealed class InMemoryUserPermissionService : IUserPermissionService
         {
             throw new ValidationException(BusinessErrorCodes.ValidationError, "Effect must be 'allow' or 'deny'.");
         }
+        if (orgId is { } organization) RbacGuard.EnsureOrganizationActive(_store, organization);
 
         if (!_store.KnownUsers.ContainsKey(userId))
         {
@@ -123,6 +124,7 @@ public sealed class PostgresUserPermissionService(
 
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        if (orgId is { } organization) await RbacGuard.EnsureOrganizationActiveAsync(connection, transaction, organization, cancellationToken);
         await RbacGuard.EnsureUserExistsAsync(connection, transaction, userId, cancellationToken);
         await RbacGuard.EnsurePermissionExistsAsync(connection, transaction, permissionId, cancellationToken);
 

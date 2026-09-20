@@ -80,6 +80,7 @@ public class OrgAuthorizationServiceTests
         var user = Guid.NewGuid();
         _store.KnownUsers[user] = 1;
         var org = Guid.NewGuid();
+        _store.Organizations[org] = ("Org", "org", "active");
         _store.AddOrgMember(org, user, "active");
         var role = await _roles.CreateAsync(new CreateRoleRequest("org_admin", null, "organization"));
         var perm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.lock.org", "identity", "organization"));
@@ -110,6 +111,7 @@ public class OrgAuthorizationServiceTests
         var user = Guid.NewGuid();
         _store.KnownUsers[user] = 1;
         var org = Guid.NewGuid();
+        _store.Organizations[org] = ("Org", "org", "active");
         var role = await _roles.CreateAsync(new CreateRoleRequest("org_admin", null, "organization"));
         var perm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.lock.org", "identity", "organization"));
         await _roles.AddPermissionAsync(role.Id, perm.Id);
