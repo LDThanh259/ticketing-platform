@@ -86,7 +86,7 @@ public class Event
     {
         _categoryAssignments.Clear();
         foreach (var category in categories.DistinctBy(category => category.Id))
-            _categoryAssignments.Add(new EventCategoryAssignment(Id, category.Id));
+            _categoryAssignments.Add(new EventCategoryAssignment(Id, category));
     }
 
     private static string? Sanitize(string? html)
