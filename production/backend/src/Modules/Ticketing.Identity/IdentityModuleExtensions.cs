@@ -204,10 +204,19 @@ public static class IdentityModuleExtensions
         services.AddSingleton<IAuthorizationHandler, PrivilegedMfaAuthorizationHandler>();
         services.AddSingleton<MfaChallengeStore>();
 
-        // Infrastructure
         var postgresConnection = configuration.GetConnectionString("Postgres");
         if (string.IsNullOrWhiteSpace(postgresConnection))
         {
+            services.AddDbContext<AuthDbContext>(db =>
+            {
+                db.UseInMemoryDatabase("auth_inmemory");
+                db.UseOpenIddict<Guid>();
+            });
+            services.AddOpenIddict()
+                .AddCore(options => options.UseEntityFrameworkCore()
+                    .UseDbContext<AuthDbContext>()
+                    .ReplaceDefaultEntities<Guid>());
+
             services.AddSingleton<ISessionStore, InMemorySessionStore>();
             services.AddSingleton<IUserProvisioningService>(sp => new InMemoryUserProvisioningService(sp.GetRequiredService<InMemoryUserStore>()));
             services.AddSingleton<IUserStatusService>(sp => new InMemoryUserStatusService(sp.GetRequiredService<InMemoryUserStore>()));
