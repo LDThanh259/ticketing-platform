@@ -11,11 +11,12 @@ export interface SettingsData {
 interface StepSettingsProps {
   data: SettingsData;
   onChange: (patch: Partial<SettingsData>) => void;
+  readOnly?: boolean;
 }
 
-export default function StepSettings({ data, onChange }: StepSettingsProps) {
+export default function StepSettings({ data, onChange, readOnly = false }: StepSettingsProps) {
   return (
-    <div className="space-y-6">
+    <fieldset disabled={readOnly} className="space-y-6">
       <div>
         <h3 className="text-base font-bold text-ink flex items-center gap-2 border-b border-border pb-3">
           <Ticket className="h-5 w-5 text-accent" />
@@ -162,6 +163,6 @@ export default function StepSettings({ data, onChange }: StepSettingsProps) {
           Cài đặt nhận vé và chính sách hoàn trả sẽ được hiển thị công khai trên trang sự kiện của bạn.
         </span>
       </div>
-    </div>
+    </fieldset>
   );
 }

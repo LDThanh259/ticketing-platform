@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle,
   Loader2,
+  ShieldAlert,
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../shared/auth';
-import { catalogApi, uploadMediaFile } from '../shared/catalogApi';
+import { ApiError } from '../shared/apiTypes';
+import { catalogApi, uploadMediaFile, type VenueDto } from '../shared/catalogApi';
 import { mapApi, type MapSectionDto } from '../shared/mapApi';
 import OrganizerLayout from '../organizer/OrganizerLayout';
 import type { OrganizerNavItem } from '../organizer/OrganizerLayout';
@@ -39,7 +41,10 @@ function toDatetimeLocal(iso: string): string {
  */
 export default function CreateEventPage() {
   const { id } = useParams<{ id: string }>();
-  const editingEventId = id ?? undefined;
+  const routeEventId = id ?? undefined;
+  const [editingEventId, setEditingEventId] = useState<string | undefined>(routeEventId);
+  const eventCheckpointRef = useRef<string | undefined>(routeEventId);
+  const saveInFlightRef = useRef(false);
   const navigate = useNavigate();
   const { isAuthenticated, login, logout: authLogout } = useAuth();
   const toast = useToast();
@@ -53,15 +58,18 @@ export default function CreateEventPage() {
   const onLogout = () => { void authLogout().then(() => navigate('/')); };
 
   // Modals and UI States
-  const [showPolicyModal, setShowPolicyModal] = useState(true);
+  // Khi chỉnh sửa sự kiện đã có (routeEventId), không hiện popup lưu ý tạo mới
+  const [showPolicyModal, setShowPolicyModal] = useState(!routeEventId);
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
-  const [loadingEvent, setLoadingEvent] = useState(!!editingEventId);
+  const [loadingEvent, setLoadingEvent] = useState(!!routeEventId);
   const [uploadingType, setUploadingType] = useState<'pc' | 'mobile' | 'logo' | null>(null);
   const [uploadingTicket, setUploadingTicket] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [conflictError, setConflictError] = useState<string | null>(null);
   const [savingDraft, setSavingDraft] = useState(false);
   const [createdId, setCreatedId] = useState<string | null>(null);
+  const [eventStatus, setEventStatus] = useState<number | undefined>(undefined);
   /**
    * VenueId hiện có của sự kiện đang sửa (hoặc venue vừa tạo trong phiên).
    * BẮT BUỘC tái dùng khi lưu: sơ đồ ghế (map_sections) gắn theo CatalogVenueId,
@@ -69,6 +77,7 @@ export default function CreateEventPage() {
    * mất sơ đồ đã thiết lập ở trang Map Editor.
    */
   const [existingVenueId, setExistingVenueId] = useState<string | undefined>(undefined);
+  const [loadedVenue, setLoadedVenue] = useState<VenueDto | undefined>(undefined);
   /** Khu vực sơ đồ ghế của venue — để gắn hạng vé với khu vực ở Step 2. */
   const [mapSections, setMapSections] = useState<MapSectionDto[]>([]);
 
@@ -101,113 +110,166 @@ export default function CreateEventPage() {
     bankBranch: '',
   });
 
-  // ── Edit mode: fetch event detail & pre-fill toàn bộ form ──
-  useEffect(() => {
-    if (!editingEventId) return;
-    let cancelled = false;
+  // ── Load existing event detail & pre-fill form ──
+  const loadEvent = useCallback(async (eventId: string) => {
+    setLoadingEvent(true);
+    setSubmitError(null);
+    setConflictError(null);
+    try {
+      const dto = await catalogApi.getMyEvent(eventId);
 
-    const load = async () => {
-      setLoadingEvent(true);
-      setSubmitError(null);
-      try {
-        const dto = await catalogApi.getMyEvent(editingEventId);
-
-        // Venue chi tiết (nếu có)
-        let venue: Awaited<ReturnType<typeof catalogApi.getVenue>> | undefined;
-        if (dto.venueId) {
-          try {
-            venue = await catalogApi.getVenue(dto.venueId.toString());
-          } catch {
-            venue = undefined;
-          }
-        }
-
-        if (cancelled) return;
-
-        // Ghi nhớ venue hiện có để các lần Lưu/Gửi duyệt sau TÁI SỬ DỤNG
-        // thay vì tạo venue mới (nguyên nhân làm mất sơ đồ ghế).
-        setExistingVenueId(dto.venueId?.toString());
-
-        // ── Step 1: Basic info ──
-        setBasic({
-          title: dto.title ?? '',
-          category: dto.categorySlugs?.[0] ?? dto.categorySlug ?? '',
-          description: dto.description ?? '',
-          mode: dto.mode === 1 ? 'Online' : 'Offline',
-          venueName: venue?.name ?? '',
-          province: venue?.province ?? '',
-          district: venue?.district ?? '',
-          ward: venue?.ward ?? '',
-          addressDetail: venue?.addressDetail ?? '',
-          organizerName: dto.organizerName ?? '',
-          organizerInfo: dto.organizerInfo ?? '',
-          bannerPcMediaId: dto.bannerMediaId ?? undefined,
-          bannerPcPreview: mediaUrl(dto.bannerMediaId),
-          bannerMobileMediaId: dto.bannerMobileMediaId ?? undefined,
-          bannerMobilePreview: mediaUrl(dto.bannerMobileMediaId),
-          organizerLogoMediaId: dto.organizerLogoMediaId ?? undefined,
-          organizerLogoPreview: mediaUrl(dto.organizerLogoMediaId),
-        });
-
-        // ── Step 2: Shows & Ticket types ──
-        const showsData: ShowData[] = (dto.shows ?? []).map((show, si) => ({
-          id: `show-${si}-${show.id}`,
-          startAt: toDatetimeLocal(show.startAt),
-          endAt: toDatetimeLocal(show.endAt),
-          ticketTypes: (show.ticketTypes ?? []).map((ticket, ti) => ({
-            id: `ticket-${si}-${ti}-${ticket.id}`,
-            name: ticket.name,
-            price: Number(ticket.price) || 0,
-            capacity: ticket.capacity,
-            minPerOrder: ticket.minPerOrder,
-            maxPerOrder: ticket.maxPerOrder,
-            saleStartAt: toDatetimeLocal(ticket.saleStartAt),
-            saleEndAt: toDatetimeLocal(ticket.saleEndAt),
-            description: ticket.description ?? '',
-            image: ticket.imageMediaId ?? '',
-            seatMapSectionId: ticket.seatMapSectionId ?? undefined,
-          })) as TicketTypeData[],
-        }));
-        setShows(showsData);
-
-        // Khu vực sơ đồ ghế của venue (best-effort) cho dropdown gắn hạng vé
+      // Venue chi tiết (nếu có)
+      let venue: Awaited<ReturnType<typeof catalogApi.getVenue>> | undefined;
+      if (dto.venueId) {
         try {
-          const map = dto.venueId ? await mapApi.getVenueMap(dto.venueId.toString()) : null;
-          if (!cancelled) setMapSections(map?.sections ?? []);
+          venue = await catalogApi.getVenue(dto.venueId.toString());
         } catch {
-          if (!cancelled) setMapSections([]);
+          venue = undefined;
         }
-
-        // ── Step 3: Settings ──
-        setSettings({
-          deliveryMode: (dto.deliveryMode === 'Paper-Ticket' ? 'Paper-Ticket' : 'E-Ticket') as 'E-Ticket' | 'Paper-Ticket',
-          refundPolicy: (dto.refundPolicy === 'Refundable' ? 'Refundable' : 'No-Refund') as 'No-Refund' | 'Refundable',
-          supportContactName: dto.supportContactName ?? '',
-          supportContactPhone: dto.supportContactPhone ?? '',
-          seoKeywords: dto.seoKeywords ?? '',
-        });
-
-        // ── Step 4: Bank info ──
-        setBank({
-          bankName: dto.bankName ?? '',
-          accountNumber: dto.bankAccountNumber ?? '',
-          accountHolder: dto.bankAccountHolder ?? '',
-          bankBranch: dto.bankBranch ?? '',
-        });
-      } catch (err) {
-        if (!cancelled) {
-          setSubmitError(err instanceof Error ? err.message : 'Không thể tải thông tin sự kiện');
-        }
-      } finally {
-        if (!cancelled) setLoadingEvent(false);
       }
-    };
 
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [editingEventId]);
+      setEventStatus(dto.status);
+
+      // Ghi nhớ venue hiện có để các lần Lưu/Gửi duyệt sau TÁI SỬ DỤNG
+      // thay vì tạo venue mới (nguyên nhân làm mất sơ đồ ghế).
+      setExistingVenueId(dto.venueId?.toString());
+      setLoadedVenue(venue);
+
+      // ── Step 1: Basic info ──
+      setBasic({
+        title: dto.title ?? '',
+        category: dto.categorySlugs?.[0] ?? dto.categorySlug ?? '',
+        description: dto.description ?? '',
+        mode: dto.mode === 1 ? 'Online' : 'Offline',
+        venueName: venue?.name ?? '',
+        province: venue?.province ?? '',
+        district: venue?.district ?? '',
+        ward: venue?.ward ?? '',
+        addressDetail: venue?.addressDetail ?? '',
+        organizerName: dto.organizerName ?? '',
+        organizerInfo: dto.organizerInfo ?? '',
+        bannerPcMediaId: dto.bannerMediaId ?? undefined,
+        bannerPcPreview: mediaUrl(dto.bannerMediaId),
+        bannerMobileMediaId: dto.bannerMobileMediaId ?? undefined,
+        bannerMobilePreview: mediaUrl(dto.bannerMobileMediaId),
+        organizerLogoMediaId: dto.organizerLogoMediaId ?? undefined,
+        organizerLogoPreview: mediaUrl(dto.organizerLogoMediaId),
+      });
+
+      // ── Step 2: Shows & Ticket types ──
+      const showsData: ShowData[] = (dto.shows ?? []).map((show, si) => ({
+        id: `show-${si}-${show.id}`,
+        backendId: show.id,
+        startAt: toDatetimeLocal(show.startAt),
+        endAt: toDatetimeLocal(show.endAt),
+        ticketTypes: (show.ticketTypes ?? []).map((ticket, ti) => ({
+          id: `ticket-${si}-${ti}-${ticket.id}`,
+          backendId: ticket.id,
+          name: ticket.name,
+          price: Number(ticket.price) || 0,
+          capacity: ticket.capacity,
+          minPerOrder: ticket.minPerOrder,
+          maxPerOrder: ticket.maxPerOrder,
+          saleStartAt: toDatetimeLocal(ticket.saleStartAt),
+          saleEndAt: toDatetimeLocal(ticket.saleEndAt),
+          description: ticket.description ?? '',
+          image: ticket.imageMediaId ?? '',
+          seatMapSectionId: ticket.seatMapSectionId ?? undefined,
+          persistedCapacity: ticket.capacity,
+          persistedSeatMapSectionId: ticket.seatMapSectionId ?? undefined,
+        })) as TicketTypeData[],
+      }));
+      setShows(showsData);
+
+      // Khu vực sơ đồ ghế của venue (best-effort) cho dropdown gắn hạng vé
+      try {
+        const map = dto.venueId ? await mapApi.getVenueMap(dto.venueId.toString()) : null;
+        setMapSections(map?.sections ?? []);
+      } catch {
+        setMapSections([]);
+      }
+
+      // ── Step 3: Settings ──
+      setSettings({
+        deliveryMode: (dto.deliveryMode === 'Paper-Ticket' ? 'Paper-Ticket' : 'E-Ticket') as 'E-Ticket' | 'Paper-Ticket',
+        refundPolicy: (dto.refundPolicy === 'Refundable' ? 'Refundable' : 'No-Refund') as 'No-Refund' | 'Refundable',
+        supportContactName: dto.supportContactName ?? '',
+        supportContactPhone: dto.supportContactPhone ?? '',
+        seoKeywords: dto.seoKeywords ?? '',
+      });
+
+      // ── Step 4: Bank info ──
+      setBank({
+        bankName: dto.bankName ?? '',
+        accountNumber: dto.bankAccountNumber ?? '',
+        accountHolder: dto.bankAccountHolder ?? '',
+        bankBranch: dto.bankBranch ?? '',
+      });
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Không thể tải thông tin sự kiện');
+    } finally {
+      setLoadingEvent(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setEditingEventId(routeEventId);
+    eventCheckpointRef.current = routeEventId;
+    if (routeEventId) {
+      void loadEvent(routeEventId);
+    }
+  }, [routeEventId, loadEvent]);
+
+  // Trạng thái cho phép chỉnh sửa:
+  // 0=Draft: Sửa toàn bộ thông tin
+  // 1=PendingReview: Chỉ cho phép sửa liên kết khu vực sơ đồ ghế và capacity của vé hiện có
+  // 2=Published, 3=Completed, 4=Cancelled: Chế độ chỉ xem
+  const canEditEvent = !editingEventId || eventStatus === 0;
+  const canEditTicketLinks = !editingEventId || eventStatus === 0 || eventStatus === 1;
+
+  const getStatusBanner = () => {
+    if (eventStatus === undefined || !editingEventId) return null;
+    switch (eventStatus) {
+      case 0:
+        return {
+          title: 'Trạng thái: Bản nháp (Draft)',
+          description: 'Sự kiện chưa gửi duyệt. Bạn có thể tự do chỉnh sửa thông tin hoặc thêm suất diễn / hạng vé mới.',
+          badge: 'Bản nháp',
+          badgeClass: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
+        };
+      case 1:
+        return {
+          title: 'Trạng thái: Chờ duyệt (Pending Review)',
+          description: 'Sự kiện đang chờ phê duyệt. Thông tin sự kiện và lịch diễn đã khóa; bạn chỉ có thể điều chỉnh số lượng vé và khu vực sơ đồ ghế.',
+          badge: 'Chờ duyệt',
+          badgeClass: 'bg-amber-500/10 text-amber-300 border-amber-500/30',
+        };
+      case 2:
+        return {
+          title: 'Trạng thái: Đã xuất bản (Published)',
+          description: 'Sự kiện đã được duyệt và công bố công khai. Toàn bộ thông tin sự kiện, suất diễn và hạng vé đã được khóa.',
+          badge: 'Đã xuất bản',
+          badgeClass: 'bg-blue-500/10 text-blue-300 border-blue-500/30',
+        };
+      case 3:
+        return {
+          title: 'Trạng thái: Đã kết thúc (Completed)',
+          description: 'Sự kiện đã diễn ra hoàn tất. Chế độ chỉ xem.',
+          badge: 'Đã kết thúc',
+          badgeClass: 'bg-gray-500/10 text-gray-300 border-gray-500/30',
+        };
+      case 4:
+        return {
+          title: 'Trạng thái: Đã hủy (Cancelled)',
+          description: 'Sự kiện đã bị hủy. Chế độ chỉ xem.',
+          badge: 'Đã hủy',
+          badgeClass: 'bg-red-500/10 text-red-300 border-red-500/30',
+        };
+      default:
+        return null;
+    }
+  };
+  const statusBanner = getStatusBanner();
 
   // Validation (relaxed — allow "Lưu" at any point, "Tiếp tục" requires minimum)
   const canContinue = useCallback(() => {
@@ -265,15 +327,31 @@ export default function CreateEventPage() {
   const saveEvent = useCallback(
     async (submit: boolean) => {
       if (!isAuthenticated) { login(); return; }
+      // React state updates are asynchronous; this synchronous guard closes
+      // the double-click/double-submit window before the first POST resolves.
+      if (saveInFlightRef.current) return;
+      saveInFlightRef.current = true;
       if (submit) {
         setSubmitting(true);
       } else {
         setSavingDraft(true);
       }
       setSubmitError(null);
+      setConflictError(null);
+
       try {
-        let venueId: string | undefined;
-        if (basic.mode === 'Offline' && basic.venueName.trim()) {
+        if (!canEditEvent && !canEditTicketLinks) {
+          throw new Error('Sự kiện không ở trạng thái cho phép chỉnh sửa.');
+        }
+
+        if (submit && !canEditEvent) {
+          throw new Error('Chỉ có thể gửi duyệt sự kiện khi đang ở trạng thái Bản nháp (Draft).');
+        }
+
+        let persistedUpdatesCount = 0;
+        let venueId: string | undefined = existingVenueId;
+
+        if (canEditEvent && basic.mode === 'Offline' && basic.venueName.trim()) {
           const venuePayload = {
             name: basic.venueName.trim(),
             province: basic.province || undefined,
@@ -281,17 +359,27 @@ export default function CreateEventPage() {
             ward: basic.ward || undefined,
             addressDetail: basic.addressDetail || undefined,
           };
-          if (existingVenueId) {
+          const venueChanged = !loadedVenue
+            || loadedVenue.name !== venuePayload.name
+            || (loadedVenue.province ?? undefined) !== venuePayload.province
+            || (loadedVenue.district ?? undefined) !== venuePayload.district
+            || (loadedVenue.ward ?? undefined) !== venuePayload.ward
+            || (loadedVenue.addressDetail ?? undefined) !== venuePayload.addressDetail;
+          if (existingVenueId && venueChanged) {
             // Sự kiện đã có venue → CẬP NHẬT venue đó, giữ nguyên venueId
             // để sơ đồ ghế theo CatalogVenueId không bị "mất".
             const updated = await catalogApi.updateVenue(existingVenueId, venuePayload);
             venueId = updated.id;
+            setLoadedVenue(updated);
           } else {
-            const createdVenue = await catalogApi.createVenue(venuePayload);
-            venueId = createdVenue.id;
-            setExistingVenueId(createdVenue.id);
+            if (!existingVenueId) {
+              const createdVenue = await catalogApi.createVenue(venuePayload);
+              venueId = createdVenue.id;
+              setExistingVenueId(createdVenue.id);
+              setLoadedVenue(createdVenue);
+            }
           }
-        } else if (basic.mode !== 'Offline') {
+        } else if (canEditEvent && basic.mode !== 'Offline') {
           setExistingVenueId(undefined);
         }
 
@@ -325,57 +413,140 @@ export default function CreateEventPage() {
           endAt: maxEnd,
         };
 
-        const event = editingEventId
-          ? await catalogApi.updateEvent(editingEventId, payload)
-          : await catalogApi.createEvent(payload);
+        let eventId = eventCheckpointRef.current;
+        if (canEditEvent) {
+          const event = eventId
+            ? await catalogApi.updateEvent(eventId, payload)
+            : await catalogApi.createEvent(payload);
+          eventId = event.id;
+          eventCheckpointRef.current = eventId;
+          setEventStatus(0);
+          persistedUpdatesCount++;
+        }
 
-        // Nếu đang edit, tránh tạo trùng show/ticket — chỉ thêm khi event vừa tạo mới.
-        // (Backend UpdateEvent chưa có endpoint thay thế shows; xem note cuối file.)
+        if (!eventId) {
+          throw new Error('Không xác định được eventId để lưu các bước tiếp theo.');
+        }
+
+        // Checkpoint the event before creating children. A retry now updates
+        // this draft instead of creating a second event.
         if (!editingEventId) {
-          for (const show of shows) {
-            const createdShow = await catalogApi.createShow(event.id, {
+          setEditingEventId(eventId);
+        }
+
+        // Shows and tickets are checkpointed independently. Existing children
+        // from edit mode and children created before a failed retry are skipped.
+        for (const show of shows) {
+          let showId = show.backendId;
+          if (!showId) {
+            if (!canEditEvent) continue;
+            const createdShow = await catalogApi.createShow(eventId, {
               startAt: new Date(show.startAt).toISOString(),
               endAt: new Date(show.endAt).toISOString(),
             });
-            for (const ticket of show.ticketTypes) {
-              await catalogApi.createTicketType(createdShow.id, {
-                seatMapSectionId: ticket.seatMapSectionId || undefined,
-                name: ticket.name,
-                price: ticket.price,
-                capacity: ticket.capacity,
-                minPerOrder: ticket.minPerOrder,
-                maxPerOrder: ticket.maxPerOrder,
-                description: ticket.description?.trim() || undefined,
-                imageMediaId: ticket.image || undefined,
-                saleStartAt: new Date(ticket.saleStartAt).toISOString(),
-                saleEndAt: new Date(ticket.saleEndAt).toISOString(),
-              });
+            showId = createdShow.id;
+            persistedUpdatesCount++;
+            setShows((current) => current.map((item) =>
+              item.id === show.id ? { ...item, backendId: showId } : item
+            ));
+          }
+
+          for (const ticket of show.ticketTypes) {
+            if (ticket.backendId) {
+              const ticketChanged = ticket.capacity !== ticket.persistedCapacity
+                || (ticket.seatMapSectionId ?? undefined) !== ticket.persistedSeatMapSectionId;
+              if (canEditTicketLinks && ticketChanged) {
+                await catalogApi.updateTicketType(ticket.backendId, {
+                  seatMapSectionSpecified: true,
+                  seatMapSectionId: ticket.seatMapSectionId,
+                  capacity: ticket.capacity,
+                });
+                persistedUpdatesCount++;
+                setShows((current) => current.map((item) => item.id !== show.id ? item : {
+                  ...item,
+                  ticketTypes: item.ticketTypes.map((itemTicket) => itemTicket.id !== ticket.id ? itemTicket : {
+                    ...itemTicket,
+                    persistedCapacity: ticket.capacity,
+                    persistedSeatMapSectionId: ticket.seatMapSectionId,
+                  }),
+                }));
+              }
+              continue;
             }
+
+            if (!canEditEvent) continue;
+
+            const createdTicket = await catalogApi.createTicketType(showId, {
+              seatMapSectionId: ticket.seatMapSectionId || undefined,
+              name: ticket.name,
+              price: ticket.price,
+              capacity: ticket.capacity,
+              minPerOrder: ticket.minPerOrder,
+              maxPerOrder: ticket.maxPerOrder,
+              description: ticket.description?.trim() || undefined,
+              imageMediaId: ticket.image || undefined,
+              saleStartAt: new Date(ticket.saleStartAt).toISOString(),
+              saleEndAt: new Date(ticket.saleEndAt).toISOString(),
+            });
+            persistedUpdatesCount++;
+            setShows((current) => current.map((item) => item.id !== show.id ? item : {
+              ...item,
+              ticketTypes: item.ticketTypes.map((itemTicket) =>
+              itemTicket.id === ticket.id ? {
+                ...itemTicket,
+                backendId: createdTicket.id,
+                persistedCapacity: ticket.capacity,
+                persistedSeatMapSectionId: ticket.seatMapSectionId,
+              } : itemTicket
+              ),
+            }));
           }
         }
 
         if (submit) {
-          try {
-            await catalogApi.submitEvent(event.id);
-            toast.success('Sự kiện đã được gửi đi duyệt');
-          } catch {
-            toast.info('Sự kiện đã được lưu nhưng gửi duyệt thất bại. Bạn có thể gửi lại sau.');
-          }
-          setCreatedId(event.id);
-          onCreated(event.id);
+          await catalogApi.submitEvent(eventId);
+          toast.success('Sự kiện đã được gửi đi duyệt');
+          setCreatedId(eventId);
+          onCreated(eventId);
         } else {
-          toast.success('Đã lưu nháp thành công');
+          // Không hiện “đã lưu” nếu thật ra chưa persist
+          if (!canEditEvent && canEditTicketLinks) {
+            if (persistedUpdatesCount > 0) {
+              toast.success('Đã cập nhật liên kết vé và số lượng thành công');
+            } else {
+              toast.info('Không có thay đổi nào về hạng vé hoặc số lượng để lưu.');
+            }
+          } else {
+            toast.success('Đã lưu nháp thành công');
+          }
         }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : (editingEventId ? 'Cập nhật sự kiện thất bại. Vui lòng thử lại.' : 'Tạo sự kiện thất bại. Vui lòng thử lại.');
-        setSubmitError(msg);
-        toast.error(msg);
+      } catch (err: unknown) {
+        let isConflict = false;
+        let msg = '';
+        if (err instanceof ApiError) {
+          isConflict = err.status === 409;
+          msg = err.message || (isConflict ? 'Xung đột dữ liệu: sự kiện hoặc trạng thái đã bị thay đổi.' : 'Yêu cầu không thành công.');
+        } else if (err instanceof Error) {
+          isConflict = err.message.includes('409') || err.message.toLowerCase().includes('conflict');
+          msg = err.message;
+        } else {
+          msg = editingEventId ? 'Cập nhật sự kiện thất bại. Vui lòng thử lại.' : 'Tạo sự kiện thất bại. Vui lòng thử lại.';
+        }
+
+        if (isConflict) {
+          setConflictError(msg);
+          toast.error('Không thể lưu do dữ liệu đã thay đổi.');
+        } else {
+          setSubmitError(msg);
+          toast.error(msg);
+        }
       } finally {
+        saveInFlightRef.current = false;
         setSubmitting(false);
         setSavingDraft(false);
       }
     },
-    [isAuthenticated, login, basic, shows, settings, bank, editingEventId, existingVenueId]
+    [isAuthenticated, login, basic, shows, settings, bank, editingEventId, existingVenueId, loadedVenue, canEditEvent, canEditTicketLinks, onCreated]
   );
 
   const handleSubmit = useCallback(() => saveEvent(true), [saveEvent]);
@@ -489,7 +660,7 @@ export default function CreateEventPage() {
       <button
         type="button"
         onClick={handleSaveDraft}
-        disabled={savingDraft}
+        disabled={savingDraft || !canEditEvent && !canEditTicketLinks}
         className="inline-flex items-center gap-1.5 rounded-lg border border-[#1f2937] bg-transparent px-4 py-2 text-xs font-bold text-white hover:border-[#22c55e] hover:text-[#22c55e] transition disabled:opacity-50 disabled:pointer-events-none"
       >
         {savingDraft ? (
@@ -511,7 +682,7 @@ export default function CreateEventPage() {
         <button
           type="button"
           onClick={handleSubmit}
-          disabled={submitting}
+          disabled={submitting || !canEditEvent}
           className="inline-flex items-center gap-1.5 rounded-lg bg-[#22c55e] hover:brightness-110 px-4 py-2 text-xs font-bold text-black disabled:opacity-50 disabled:pointer-events-none transition"
         >
           {submitting ? (
@@ -548,6 +719,60 @@ export default function CreateEventPage() {
       onLogout={onLogout}
     >
       <div className="bg-[#0c0f12] px-6 py-6">
+        {/* Status banner for existing event */}
+        {statusBanner && (
+          <div className="mb-5 flex items-center justify-between rounded-xl border border-[#1f2937] bg-[#14181f] px-5 py-3.5 text-xs">
+            <div className="flex items-center gap-3">
+              <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold border ${statusBanner.badgeClass}`}>
+                {statusBanner.badge}
+              </span>
+              <div>
+                <p className="font-bold text-white">{statusBanner.title}</p>
+                <p className="text-[11px] text-[#9ca3af] mt-0.5">{statusBanner.description}</p>
+              </div>
+            </div>
+            {routeEventId && (
+              <button
+                type="button"
+                onClick={() => void loadEvent(routeEventId)}
+                className="text-xs font-semibold text-[#22c55e] hover:underline shrink-0"
+              >
+                Làm mới
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* 409 Conflict error banner */}
+        {conflictError && (
+          <div className="mb-5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200 shadow-lg">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <ShieldAlert className="h-5 w-5 shrink-0 text-amber-400 mt-0.5" />
+                <div>
+                  <h4 className="font-bold text-amber-300 text-sm">Xung đột dữ liệu (409 Conflict)</h4>
+                  <p className="mt-1 text-amber-200/90 leading-relaxed">{conflictError}</p>
+                  <p className="mt-1 text-[11px] text-amber-300/70">
+                    Dữ liệu trên máy chủ đã thay đổi hoặc trạng thái hiện tại không cho phép thao tác này. Vui lòng bấm nút bên dưới để tải lại dữ liệu mới nhất từ máy chủ.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setConflictError(null);
+                  if (routeEventId || editingEventId) {
+                    void loadEvent(routeEventId || editingEventId!);
+                  }
+                }}
+                className="shrink-0 rounded-lg bg-amber-500 hover:bg-amber-400 px-3 py-1.5 text-xs font-bold text-black transition cursor-pointer"
+              >
+                Tải lại dữ liệu
+              </button>
+            </div>
+          </div>
+        )}
+
         {submitError && (
           <div className="mb-5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-400">
             {submitError}
@@ -560,6 +785,7 @@ export default function CreateEventPage() {
             onChange={(patch) => setBasic((s) => ({ ...s, ...patch }))}
             onUpload={handleUpload}
             uploadingType={uploadingType}
+            readOnly={!canEditEvent}
           />
         )}
         {step === 1 && (
@@ -569,18 +795,22 @@ export default function CreateEventPage() {
             onUploadTicketImage={handleUploadTicketImage}
             uploadingTicket={uploadingTicket}
             mapSections={mapSections}
+            canEditEvent={canEditEvent}
+            canEditTicketLinks={canEditTicketLinks}
           />
         )}
         {step === 2 && (
           <StepSettings
             data={settings}
             onChange={(patch) => setSettings((s) => ({ ...s, ...patch }))}
+            readOnly={!canEditEvent}
           />
         )}
         {step === 3 && (
           <StepReview
             data={{ basic, shows, settings, bank }}
             onChangeBank={(patch) => setBank((s) => ({ ...s, ...patch }))}
+            readOnly={!canEditEvent}
           />
         )}
 
@@ -607,7 +837,7 @@ export default function CreateEventPage() {
             <button
               type="button"
               onClick={handleSubmit}
-              disabled={submitting}
+              disabled={submitting || !canEditEvent}
               className="inline-flex items-center gap-2 rounded-xl bg-[#22c55e] hover:brightness-110 px-6 py-2.5 text-xs font-bold text-black disabled:opacity-50 disabled:pointer-events-none transition"
             >
               {submitting ? (

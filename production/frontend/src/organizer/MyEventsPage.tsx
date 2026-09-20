@@ -20,6 +20,8 @@ import type { EventStatusLabel, OrganizerEventDisplay } from './useOrganizerEven
 import OrganizerLayout from './OrganizerLayout';
 import type { OrganizerNavItem } from './OrganizerLayout';
 import { mediaUrl } from '../catalog/catalogUtils';
+import { catalogApi } from '../shared/catalogApi';
+import { useToast } from '../components/ui/Toast';
 
 // ============================================================
 // Types
@@ -114,11 +116,15 @@ function EventCard({
   onManageEvent,
   onEditEvent,
   onSetupSeats,
+  onSubmitEvent,
+  onCancelEvent,
 }: {
   event: OrganizerEventDisplay;
   onManageEvent?: (event: OrganizerEventDisplay) => void;
   onEditEvent?: (event: OrganizerEventDisplay) => void;
   onSetupSeats?: (event: OrganizerEventDisplay) => void;
+  onSubmitEvent?: (event: OrganizerEventDisplay) => void;
+  onCancelEvent?: (event: OrganizerEventDisplay) => void;
 }) {
   const posterUrl = mediaUrl(event.bannerMediaId) ?? undefined;
 
@@ -198,6 +204,20 @@ function EventCard({
             </button>
           ))}
         </div>
+        {(event.status === 'draft' || event.status === 'pending' || event.status === 'upcoming') && (
+          <div className="flex justify-end gap-2 border-t border-[#1f2937] px-4 py-2">
+            {event.status === 'draft' && onSubmitEvent && (
+              <button type="button" onClick={() => onSubmitEvent(event)} className="text-[11px] font-bold text-[#22c55e]">
+                Gửi duyệt
+              </button>
+            )}
+            {onCancelEvent && (
+              <button type="button" onClick={() => onCancelEvent(event)} className="text-[11px] font-bold text-red-400">
+                Hủy sự kiện
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </article>
   );
@@ -266,6 +286,7 @@ export default function MyEventsPage({
 }: MyEventsPageProps) {
   const navigate = useNavigate();
   const { logout: authLogout } = useAuth();
+  const toast = useToast();
   const { events, loading, error, reload } = useOrganizerEvents();
   const [filters, setFilters] = useState<MyEventsFilters>({
     tab: 'upcoming',
@@ -288,6 +309,27 @@ export default function MyEventsPage({
   const handleLogout = onLogout ?? defaultLogout;
   const handleEditEvent = onEditEvent ?? defaultEditEvent;
   const handleSetupSeats = onSetupSeats ?? defaultSetupSeats;
+
+  const submitEvent = async (event: OrganizerEventDisplay) => {
+    try {
+      await catalogApi.submitEvent(event.id);
+      await reload();
+      toast.success('Đã gửi sự kiện và đồng bộ trạng thái từ máy chủ.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gửi duyệt sự kiện thất bại.');
+    }
+  };
+
+  const cancelEvent = async (event: OrganizerEventDisplay) => {
+    if (!window.confirm(`Hủy sự kiện “${event.title}”?`)) return;
+    try {
+      await catalogApi.cancelEvent(event.id, 'Organizer cancelled event.');
+      await reload();
+      toast.success('Đã hủy sự kiện và đồng bộ trạng thái từ máy chủ.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Hủy sự kiện thất bại.');
+    }
+  };
 
   // Lọc
   const filtered = useMemo(() => {
@@ -428,6 +470,8 @@ export default function MyEventsPage({
                 onManageEvent={onManageEvent}
                 onEditEvent={handleEditEvent}
                 onSetupSeats={handleSetupSeats}
+                onSubmitEvent={submitEvent}
+                onCancelEvent={cancelEvent}
               />
             ))
           )}
