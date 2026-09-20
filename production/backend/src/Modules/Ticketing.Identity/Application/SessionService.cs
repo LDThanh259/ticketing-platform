@@ -336,7 +336,7 @@ public sealed class SessionService
             var json = System.Text.Encoding.UTF8.GetString(bytes);
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            var claims = new List<Claim> { new("auth_strength", "oidc") };
+            var claims = new List<Claim>();
             foreach (var prop in root.EnumerateObject())
             {
                 if (prop.Value.ValueKind == JsonValueKind.String)
@@ -365,14 +365,18 @@ public sealed class SessionService
                 }
             }
 
-            // IDENTITY-042: khi principal được dựng từ id_token mà id_token thiếu
-            // claim xác thực mạnh (acr/amr), bổ sung từ access_token cùng session.
-            // Cả hai token đều do SERVER nhận từ token endpoint (BFF), nên claim
-            // vẫn là nguồn server — access token chỉ được dùng để điền acr/amr còn
-            // thiếu, không thay đổi các claim khác đã lấy từ id_token.
-            if (session.IdToken is not null && session.AccessToken is not null)
+            // IDENTITY-042: use the access token only when the ID token has no
+            // authentication evidence at all. This prevents a weaker ID token
+            // from being silently upgraded by a conflicting access token.
+            if (session.IdToken is not null && session.AccessToken is not null
+                && !claims.Any(c => c.Type is "acr" or "amr"))
             {
                 MergeMissingStrongAuthClaims(claims, session.AccessToken);
+            }
+
+            if (!claims.Any(c => c.Type == "auth_strength"))
+            {
+                claims.Add(new Claim("auth_strength", "oidc"));
             }
 
             return new ClaimsPrincipal(new ClaimsIdentity(claims, "Session"));
@@ -415,15 +419,26 @@ public sealed class SessionService
                 claims.Add(new Claim("acr", acr.GetString()!));
             }
 
-            if (!claims.Any(c => c.Type == "amr")
-                && root.TryGetProperty("amr", out var amr)
-                && amr.ValueKind == JsonValueKind.Array)
+            if (root.TryGetProperty("amr", out var amr))
             {
-                foreach (var item in amr.EnumerateArray())
+                if (amr.ValueKind == JsonValueKind.Array)
                 {
-                    if (item.ValueKind == JsonValueKind.String)
+                    foreach (var item in amr.EnumerateArray())
                     {
-                        claims.Add(new Claim("amr", item.GetString()!));
+                        if (item.ValueKind == JsonValueKind.String && item.GetString() is { } val)
+                        {
+                            if (!claims.Any(c => c.Type == "amr" && string.Equals(c.Value, val, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                claims.Add(new Claim("amr", val));
+                            }
+                        }
+                    }
+                }
+                else if (amr.ValueKind == JsonValueKind.String && amr.GetString() is { } val)
+                {
+                    if (!claims.Any(c => c.Type == "amr" && string.Equals(c.Value, val, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        claims.Add(new Claim("amr", val));
                     }
                 }
             }

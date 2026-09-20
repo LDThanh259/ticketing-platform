@@ -160,6 +160,9 @@ public sealed class AccountController(IAccountService accounts, IConfiguration c
         {
             new Claim("sub", userId.ToString()),
             new Claim(ClaimTypes.Email, result.Email ?? fallbackEmail),
+            // Local accounts are provisioned in the BFF by their server-owned
+            // external subject. Never accept this value from the request.
+            new Claim("external_subject", (result.Email ?? fallbackEmail).Trim().ToLowerInvariant()),
             new Claim("auth_strength", mfa ? "mfa" : "password"),
             new Claim("amr", "pwd")
         };

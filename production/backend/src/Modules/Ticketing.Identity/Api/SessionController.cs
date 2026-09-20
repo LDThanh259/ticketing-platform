@@ -13,17 +13,20 @@ public class SessionController : ControllerBase
     private readonly ILogger<SessionController> _logger;
     private readonly SessionService _sessionService;
     private readonly IPermissionCache _permissionCache;
+    private readonly MfaOptions _mfaOptions;
     private readonly bool _manualJson;
 
     public SessionController(
         ILogger<SessionController> logger,
         SessionService sessionService,
         IPermissionCache permissionCache,
+        MfaOptions mfaOptions,
         IConfiguration config)
     {
         _logger = logger;
         _sessionService = sessionService;
         _permissionCache = permissionCache;
+        _mfaOptions = mfaOptions;
         _manualJson = config.GetValue<bool>("ManualJsonFormatting", false);
     }
 
@@ -91,11 +94,18 @@ public class SessionController : ControllerBase
                 .ToList();
         }
 
+        var evidence = principal is not null ? AuthenticationStrengthEvaluator.Evaluate(principal, _mfaOptions) : null;
+        var amr = principal?.FindAll("amr").Select(c => c.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() ?? Array.Empty<string>();
+        var acr = principal?.FindFirstValue("acr");
+
         object payloadData = authenticated
             ? new
             {
                 authenticated = true,
                 authStrength = session.AuthStrength,
+                isMfa = evidence?.IsStrong ?? false,
+                amr,
+                acr,
                 subject = principal?.FindFirstValue("sub") ?? session.UserId?.ToString("n"),
                 userName = principal?.FindFirstValue("preferred_username"),
                 roles = principal?.FindAll("roles").Select(c => c.Value).ToArray() ?? [],
@@ -106,6 +116,9 @@ public class SessionController : ControllerBase
             {
                 authenticated = false,
                 authStrength = "guest",
+                isMfa = false,
+                amr = Array.Empty<string>(),
+                acr = (string?)null,
                 guest = new { id = session.GuestId?.ToString("n"), expiresAt = session.ExpiresAt },
                 roles = Array.Empty<string>(),
                 permissions = Array.Empty<string>()

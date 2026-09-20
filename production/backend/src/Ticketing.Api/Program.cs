@@ -37,6 +37,8 @@ namespace Ticketing.Api;
 
 public class Program
 {
+    private static readonly SemaphoreSlim OpenIddictSeedLock = new(1, 1);
+
     public static async Task Main(string[] args)
     {
         // Serilog bootstrap: đọc cấu hình từ appsettings (Serilog section)
@@ -292,14 +294,20 @@ public class Program
         // Chỉ migrate khi có relational DB thật (Postgres). Trong chế độ InMemory
         // (test/dev không có connection string) các DbContext dùng InMemory provider
         // — relational methods (MigrateAsync) không được hỗ trợ, nên bỏ qua.
+        await using var scope = app.Services.CreateAsyncScope();
+        var cancellationToken = app.Lifetime.ApplicationStopping;
+
         var connectionString = app.Configuration.GetConnectionString("Postgres");
         if (string.IsNullOrWhiteSpace(connectionString))
         {
+            var inMemoryAuthDb = scope.ServiceProvider.GetService<global::Ticketing.Identity.Infrastructure.Persistence.Auth.AuthDbContext>();
+            if (inMemoryAuthDb is not null)
+            {
+                await inMemoryAuthDb.Database.EnsureCreatedAsync(cancellationToken);
+                await SeedOpenIddictApplicationsAsync(scope.ServiceProvider, app.Configuration, cancellationToken);
+            }
             return;
         }
-
-        await using var scope = app.Services.CreateAsyncScope();
-        var cancellationToken = app.Lifetime.ApplicationStopping;
 
         var identityDb = scope.ServiceProvider.GetService<IdentityDbContext>();
         if (identityDb is not null)
@@ -310,7 +318,14 @@ public class Program
         var authDb = scope.ServiceProvider.GetService<global::Ticketing.Identity.Infrastructure.Persistence.Auth.AuthDbContext>();
         if (authDb is not null)
         {
-            await authDb.Database.MigrateAsync(cancellationToken);
+            if (authDb.Database.IsRelational())
+            {
+                await authDb.Database.MigrateAsync(cancellationToken);
+            }
+            else
+            {
+                await authDb.Database.EnsureCreatedAsync(cancellationToken);
+            }
             await SeedOpenIddictApplicationsAsync(scope.ServiceProvider, app.Configuration, cancellationToken);
         }
 
@@ -372,19 +387,27 @@ public class Program
         IConfiguration configuration,
         CancellationToken cancellationToken)
     {
-        var scopes = services.GetRequiredService<IOpenIddictScopeManager>();
-        foreach (var descriptor in BuildOpenIddictScopeDescriptors())
+        await OpenIddictSeedLock.WaitAsync(cancellationToken);
+        try
         {
-            if (await scopes.FindByNameAsync(descriptor.Name!, cancellationToken) is null)
+            var scopes = services.GetRequiredService<IOpenIddictScopeManager>();
+            foreach (var descriptor in BuildOpenIddictScopeDescriptors())
             {
-                await scopes.CreateAsync(descriptor, cancellationToken);
+                if (await scopes.FindByNameAsync(descriptor.Name!, cancellationToken) is null)
+                {
+                    await scopes.CreateAsync(descriptor, cancellationToken);
+                }
+            }
+
+            var manager = services.GetRequiredService<IOpenIddictApplicationManager>();
+            foreach (var descriptor in BuildOpenIddictApplicationDescriptors(configuration))
+            {
+                await CreateIfMissingAsync(manager, descriptor, cancellationToken);
             }
         }
-
-        var manager = services.GetRequiredService<IOpenIddictApplicationManager>();
-        foreach (var descriptor in BuildOpenIddictApplicationDescriptors(configuration))
+        finally
         {
-            await CreateIfMissingAsync(manager, descriptor, cancellationToken);
+            OpenIddictSeedLock.Release();
         }
     }
 

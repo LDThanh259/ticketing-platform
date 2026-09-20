@@ -24,6 +24,7 @@
     <PackageReference Include="OpenIddict.Server.AspNetCore" Version="6.0.0" />
     <PackageReference Include="OpenIddict.Validation.AspNetCore" Version="6.0.0" />
     <PackageReference Include="OpenIddict.Validation.ServerIntegration" Version="6.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="9.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.3">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
