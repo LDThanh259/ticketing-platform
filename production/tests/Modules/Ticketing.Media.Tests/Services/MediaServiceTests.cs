@@ -19,6 +19,7 @@ public class MediaServiceTests
     private readonly FakeCurrentUser _currentUser = new();
     private readonly FakeOutboxRepository _outbox = new();
     private readonly FakeRabbitMqPublisher _rabbit = new();
+    private readonly FakePublicCatalogEventReader _publicCatalogEventReader = new();
     private readonly MediaModuleOptions _options = new()
     {
         StorageProvider = "Local",
@@ -38,6 +39,7 @@ public class MediaServiceTests
             _storage,
             new ImageProcessingService(),
             _mediaRepo,
+            _publicCatalogEventReader,
             _sessionRepo,
             _currentUser,
             _outbox,

@@ -9,6 +9,7 @@ interface EventSectionProps {
   title: ReactNode
   events: Event[]
   showMore?: boolean
+  moreHref?: string
 }
 
 /**
@@ -20,10 +21,11 @@ export default function EventSection({
   title,
   events,
   showMore = true,
+  moreHref = '/catalog',
 }: EventSectionProps) {
   return (
     <section id={id} className="mx-auto w-full max-w-page px-4 pt-10 sm:pt-12">
-      <SectionHeader title={title} showMore={showMore} />
+      <SectionHeader title={title} showMore={showMore} moreHref={moreHref} />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {events.map((ev) => (
           <EventCard key={ev.id} {...ev} />

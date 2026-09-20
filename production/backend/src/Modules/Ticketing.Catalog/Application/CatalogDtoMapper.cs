@@ -1,5 +1,6 @@
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Domain.Entities;
+using Ticketing.Catalog.Domain;
 
 namespace Ticketing.Catalog.Application;
 
@@ -8,6 +9,19 @@ namespace Ticketing.Catalog.Application;
 /// </summary>
 public static class CatalogDtoMapper
 {
+    private static IReadOnlyList<(string Slug, string Name)> CategoriesFor(Event eventAggregate)
+    {
+        if (eventAggregate.CategoryAssignments.Count > 0)
+            return eventAggregate.CategoryAssignments
+                .OrderBy(a => a.Category.SortOrder)
+                .Select(a => (a.Category.Slug, a.Category.Name))
+                .ToList();
+
+        return CategoryCatalog.TryResolveSlug(eventAggregate.Category, out var legacy)
+            ? [(legacy.Slug, legacy.Name)]
+            : [];
+    }
+
     public static TicketTypeDto ToDto(this TicketType ticketType) => new()
     {
         Id = ticketType.Id,
@@ -40,10 +54,12 @@ public static class CatalogDtoMapper
 
     public static EventDto ToDto(this Event eventAggregate) => new()
     {
+        // Legacy events can be returned before the backfill migration runs.
+        CategorySlugs = CategoriesFor(eventAggregate).Select(c => c.Slug).ToList(),
+        CategoryNames = CategoriesFor(eventAggregate).Select(c => c.Name).ToList(),
         Id = eventAggregate.Id,
         Title = eventAggregate.Title,
         Description = eventAggregate.Description,
-        Category = eventAggregate.Category,
         Mode = eventAggregate.Mode,
         VenueId = eventAggregate.VenueId,
         BannerMediaId = eventAggregate.BannerMediaId,
@@ -64,6 +80,7 @@ public static class CatalogDtoMapper
         StartAt = eventAggregate.StartAt,
         EndAt = eventAggregate.EndAt,
         Status = eventAggregate.Status,
+        IsFeatured = eventAggregate.IsFeatured,
         ApprovedAt = eventAggregate.ApprovedAt,
         CancelReason = eventAggregate.CancelReason,
         CreatedAt = eventAggregate.CreatedAt,
@@ -83,13 +100,20 @@ public static class CatalogDtoMapper
 
     public static PublicEventDto ToPublicDto(this Event e) => new()
     {
-        Id = e.Id, Title = e.Title, Description = e.Description, Category = e.Category,
+        // Keep legacy rows visible and filterable while assignments are being backfilled.
+        CategorySlugs = CategoriesFor(e).Select(c => c.Slug).ToList(),
+        CategoryNames = CategoriesFor(e).Select(c => c.Name).ToList(),
+        Categories = CategoriesFor(e).Select(c => new PublicEventCategoryDto { Slug = c.Slug, Name = c.Name }).ToList(),
+        CategorySlug = CategoriesFor(e).Select(c => c.Slug).FirstOrDefault(),
+        CategoryName = CategoriesFor(e).Select(c => c.Name).FirstOrDefault(),
+        Id = e.Id, Title = e.Title, Description = e.Description,
         Mode = e.Mode, VenueId = e.VenueId, BannerMediaId = e.BannerMediaId,
         BannerMobileMediaId = e.BannerMobileMediaId, DeliveryMode = e.DeliveryMode,
         RefundPolicy = e.RefundPolicy, SupportContactName = e.SupportContactName,
         SupportContactPhone = e.SupportContactPhone, OrganizerName = e.OrganizerName,
         OrganizerInfo = e.OrganizerInfo, OrganizerLogoMediaId = e.OrganizerLogoMediaId,
         StartAt = e.StartAt, EndAt = e.EndAt, Status = e.Status,
+        IsFeatured = e.IsFeatured,
         Shows = e.Shows.Select(s => new PublicShowDto
         {
             Id = s.Id, StartAt = s.StartAt, EndAt = s.EndAt, Status = s.Status,

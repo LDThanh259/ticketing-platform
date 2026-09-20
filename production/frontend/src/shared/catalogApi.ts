@@ -21,7 +21,14 @@ export interface CatalogEventDto {
   id: string;
   title: string;
   description?: string;
+  /** canonical category slug; display with categoryName */
+  categorySlug?: string;
+  /** @deprecated legacy response fixture compatibility; production responses use categorySlug */
   category?: string;
+  categoryName?: string;
+  categorySlugs?: string[];
+  categoryNames?: string[];
+  categories?: PublicEventCategoryDto[];
   /** numeric: 0 = Offline, 1 = Online */
   mode: EventModeNumber;
   venueId?: string;
@@ -45,6 +52,7 @@ export interface CatalogEventDto {
   endAt: string;
   /** numeric: 0=Draft 1=PendingReview 2=Published 3=Completed 4=Cancelled */
   status: EventStatusNumber;
+  isFeatured?: boolean;
   approvedAt?: string;
   cancelReason?: string;
   createdAt: string;
@@ -79,6 +87,39 @@ export interface TicketTypeDto {
   status: TicketTypeStatusNumber;
 }
 
+/**
+ * Standardized paginated response envelope for public APIs.
+ * Follows the backend PagedResult contract (items, totalCount, pageNumber, pageSize, etc.).
+ */
+export interface PagedResult<T> {
+  items: T[];
+  totalCount: number;
+  pageNumber: number;
+  pageSize: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrevious: boolean;
+}
+
+// Public contracts deliberately exclude organizer/bank/audit fields and map linkage.
+export type PublicTicketTypeDto = Omit<TicketTypeDto, 'showId' | 'seatMapSectionId'>;
+export type PublicShowDto = Pick<ShowDto, 'id' | 'startAt' | 'endAt' | 'status'> & {
+  ticketTypes: PublicTicketTypeDto[];
+};
+export interface PublicEventCategoryDto {
+  slug: string;
+  name: string;
+}
+export type PublicEventDto = Pick<CatalogEventDto,
+  'id' | 'title' | 'description' | 'categorySlug' | 'category' | 'categoryName' | 'categorySlugs' | 'categoryNames' | 'mode' | 'venueId' |
+  'bannerMediaId' | 'bannerMobileMediaId' | 'deliveryMode' | 'refundPolicy' |
+  'supportContactName' | 'supportContactPhone' | 'organizerName' | 'organizerInfo' |
+  'organizerLogoMediaId' | 'startAt' | 'endAt' | 'status'> & {
+  isFeatured?: boolean;
+  categories?: PublicEventCategoryDto[];
+  shows: PublicShowDto[];
+};
+
 export interface VenueDto {
   id: string;
   name: string;
@@ -92,7 +133,9 @@ export interface VenueDto {
 export interface CreateEventRequest {
   title: string;
   description?: string;
-  category?: string;
+  categorySlugs?: string[];
+  /** canonical category slug */
+  categorySlug?: string;
   mode: EventModeNumber;
   venueId?: string;
   bannerMediaId?: string;
@@ -144,10 +187,53 @@ export interface MediaAssetResponse {
 
 const BASE = '/api/catalog';
 
+export interface PublicEventsQueryOptions {
+  q?: string;
+  categorySlug?: string;
+  categorySlugs?: string[];
+  uncategorized?: boolean;
+  featured?: boolean;
+  sort?: 'trending';
+  from?: string;
+  to?: string;
+  page?: number;
+  pageSize?: number;
+  signal?: AbortSignal;
+}
+
 export const catalogApi = {
-  /** Public: danh sách event Published/Completed */
-  getPublicEvents(signal?: AbortSignal): Promise<CatalogEventDto[]> {
-    return apiFetch<CatalogEventDto[]>(`${BASE}/events`, { signal });
+  /** Public: danh sách event đã công bố, có hỗ trợ lọc và phân trang */
+  getPublicEventsPaged({
+    q,
+    categorySlug,
+    categorySlugs,
+    uncategorized,
+    featured,
+    sort,
+    from,
+    to,
+    page,
+    pageSize,
+    signal,
+  }: PublicEventsQueryOptions = {}): Promise<PagedResult<PublicEventDto>> {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    const normalizedCategory = categorySlug?.trim().toLowerCase();
+    const normalizedCategories = categorySlugs
+      ?.map((slug) => slug.trim().toLowerCase())
+      .filter(Boolean)
+      .filter((slug, index, list) => list.indexOf(slug) === index);
+    if (normalizedCategory) params.set('category', normalizedCategory);
+    if (normalizedCategories?.length) params.set('categories', normalizedCategories.join(','));
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    if (page) params.set('page', String(page));
+    if (pageSize) params.set('pageSize', String(pageSize));
+    if (featured) params.set('featured', 'true');
+    if (uncategorized) params.set('uncategorized', 'true');
+    if (sort) params.set('sort', sort);
+    const query = params.toString();
+    return apiFetch<PagedResult<PublicEventDto>>(`${BASE}/events${query ? `?${query}` : ''}`, { signal });
   },
 
   /** Organizer: danh sách event của chính mình (mọi trạng thái). Cần quyền catalog.events.read.own */
@@ -161,8 +247,8 @@ export const catalogApi = {
   },
 
   /** Public: chi tiết event */
-  getPublicEvent(id: string, signal?: AbortSignal): Promise<CatalogEventDto> {
-    return apiFetch<CatalogEventDto>(`${BASE}/events/${id}`, { signal });
+  getPublicEvent(id: string, signal?: AbortSignal): Promise<PublicEventDto> {
+    return apiFetch<PublicEventDto>(`${BASE}/events/${encodeURIComponent(id)}`, { signal });
   },
 
   /** Venue detail */

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Ticketing.Media.Api.Controllers;
+using Ticketing.Media.Application.Dtos;
 using Ticketing.Media.Application.Services;
 using Ticketing.Media.Domain.Enums;
 using Ticketing.Media.Infrastructure.Storage.Local;
@@ -22,7 +23,9 @@ public sealed class ErrorResponseContractTests
     private readonly FakeMediaRepository _repository = new();
     private readonly FakeUploadSessionRepository _sessions = new();
     private readonly FakeCurrentUser _user = new();
+    private readonly FakePublicCatalogEventReader _publicEvents = new();
 
+    private readonly MediaService _service;
     private readonly MediaController _media;
     private readonly LargeMediaUploadController _large;
 
@@ -40,12 +43,14 @@ public sealed class ErrorResponseContractTests
             storage,
             new ImageProcessingService(),
             _repository,
+            _publicEvents,
             _sessions,
             _user,
             new FakeOutboxRepository(),
             new FakeRabbitMqPublisher(),
             options,
             NullLogger<MediaService>.Instance);
+        _service = service;
 
         _media = new MediaController(service, storage, _user, NullLogger<MediaController>.Instance, _repository, signer)
         {
@@ -66,6 +71,32 @@ public sealed class ErrorResponseContractTests
         var problem = AssertProblem(result, StatusCodes.Status404NotFound);
         Assert.Equal(Ticketing.Core.Resources.BusinessErrorCodes.NotFound, problem.RootElement.GetProperty("code").GetInt32());
         Assert.True(problem.RootElement.TryGetProperty("correlationId", out _));
+    }
+
+    [Fact]
+    public async Task Download_PublicCatalogImage_DoesNotRecheckOwnerAuthorization()
+    {
+        var eventId = Guid.NewGuid();
+        _user.IsAuthenticated = true;
+        _user.UserId = Guid.NewGuid();
+        await using var image = new MemoryStream(Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="));
+        var asset = await _service.CreateDirectUploadAsync(new DirectUploadCommand
+        {
+            OwnerModule = "Catalog",
+            OwnerEntityId = eventId,
+            FileName = "banner.png",
+            ContentType = "image/png",
+            SizeBytes = image.Length,
+            Content = image
+        });
+        _publicEvents.PublicEventIds.Add(eventId);
+        _user.IsAuthenticated = false;
+        _user.UserId = null;
+
+        var result = await _media.Download(asset.Id);
+
+        Assert.IsType<FileStreamResult>(result);
     }
 
     [Fact]

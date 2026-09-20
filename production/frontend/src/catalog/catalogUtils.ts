@@ -1,11 +1,12 @@
-import type { CatalogEventDto, ShowDto, TicketTypeDto, EventStatusNumber } from '../shared/catalogApi';
+import type { PublicEventDto, PublicShowDto, PublicTicketTypeDto, EventStatusNumber } from '../shared/catalogApi';
 
 import { apiBaseUrl } from '../shared/apiClient.v2';
+import { getCategoryName } from '../shared/eventCategories';
 
 /** Absolute URL to a media asset download (needed for <img> — no Vite proxy). */
 export function mediaUrl(mediaId?: string): string | undefined {
   if (!mediaId) return undefined;
-  return `${apiBaseUrl}/api/media/${mediaId}/download`;
+  return `${apiBaseUrl}/api/media/${encodeURIComponent(mediaId)}/download`;
 }
 
 // ============================================================
@@ -16,6 +17,8 @@ export interface CatalogDisplayEvent {
   id: string;
   title: string;
   category: string;
+  categorySlug?: string;
+  categories: Array<{ slug: string; name: string }>;
   /** formatted city/venue line */
   location: string;
   /** "Thứ 7, 20:00 · 12/07" */
@@ -33,7 +36,7 @@ export interface CatalogDisplayEvent {
   status: EventStatusNumber;
   startAt: string;
   endAt: string;
-  shows: ShowDto[];
+  shows: PublicShowDto[];
   /** numeric EventMode: 0 = Offline, 1 = Online */
   mode: number;
 }
@@ -44,6 +47,7 @@ const WEEKDAYS_VI = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5',
 
 /** Format a price in VND: "350.000đ", 0 → "Miễn phí" */
 export function formatPrice(price: number): string {
+  if (!Number.isFinite(price)) return 'Đang cập nhật';
   if (price <= 0) return 'Miễn phí';
   return `${price.toLocaleString('vi-VN')}đ`;
 }
@@ -109,29 +113,36 @@ export function formatDateMonth(iso: string): string {
 }
 
 /** Min price across on-sale ticket types (status 1 = OnSale, 0 = Scheduled) */
-export function minPriceFromShows(shows: ShowDto[]): number {
+export function minPriceFromShows(shows: PublicShowDto[]): number {
   const prices = shows.flatMap((show) =>
     show.ticketTypes
-      .filter((t: TicketTypeDto) => t.status === 1 || t.status === 0)
-      .map((t: TicketTypeDto) => t.price),
+      .filter((t: PublicTicketTypeDto) => t.status === 1 || t.status === 0)
+      .map((t: PublicTicketTypeDto) => t.price),
   );
-  if (prices.length === 0) return 0;
+  if (prices.length === 0) return Number.NaN;
   return Math.min(...prices);
 }
 
 /** Location fallback: venue id or "Sự kiện online" (mode: 0=Offline, 1=Online) */
-export function locationFromEvent(event: CatalogEventDto): string {
+export function locationFromEvent(event: PublicEventDto): string {
   if (event.mode === 1) return 'Sự kiện online';
-  if (event.venueId) return `Venue ${event.venueId.slice(0, 8)}`;
   return 'Địa điểm sẽ cập nhật';
 }
 
 /** Map a backend EventDto into the display model used by the catalog UI */
-export function toDisplayEvent(event: CatalogEventDto): CatalogDisplayEvent {
+export function toDisplayEvent(event: PublicEventDto): CatalogDisplayEvent {
+  const categories = event.categories?.length
+    ? event.categories
+    : (event.categorySlugs ?? (event.categorySlug ? [event.categorySlug] : []))
+      .map((slug, index) => ({ slug, name: event.categoryNames?.[index] ?? getCategoryName(slug) }));
+  const slug = categories[0]?.slug;
+  const name = categories[0]?.name ?? event.categoryName ?? event.category;
   return {
     id: event.id,
     title: event.title,
-    category: event.category ?? 'Sự kiện',
+    category: name ?? (slug ? getCategoryName(slug) : 'Sự kiện'),
+    categorySlug: slug,
+    categories,
     location: locationFromEvent(event),
     dateLabel: formatDateLabel(event.startAt),
     dateDay: formatDateDay(event.startAt),

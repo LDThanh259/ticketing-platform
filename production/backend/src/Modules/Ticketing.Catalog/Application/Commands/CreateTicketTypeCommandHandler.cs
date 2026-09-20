@@ -3,6 +3,7 @@ using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
 using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Media.Application.Abstractions;
 
 namespace Ticketing.Catalog.Application.Commands;
 
@@ -19,15 +20,18 @@ public sealed class CreateTicketTypeCommandHandler
 {
     private readonly ICatalogRepository _repository;
     private readonly ISeatMapReader _seatMapReader;
+    private readonly IMediaReader _mediaReader;
     private readonly ILogger<CreateTicketTypeCommandHandler> _logger;
 
     public CreateTicketTypeCommandHandler(
         ICatalogRepository repository,
         ISeatMapReader seatMapReader,
+        IMediaReader mediaReader,
         ILogger<CreateTicketTypeCommandHandler> logger)
     {
         _repository = repository;
         _seatMapReader = seatMapReader;
+        _mediaReader = mediaReader;
         _logger = logger;
     }
 
@@ -46,6 +50,16 @@ public sealed class CreateTicketTypeCommandHandler
 
         if (eventAggregate.Status != Domain.Enums.EventStatus.Draft)
             throw new ConflictException(BusinessErrorCodes.ShowNotEditable, "Ticket types can only be added while the event is Draft.");
+
+        if (command.ImageMediaId is { } imageMediaId)
+        {
+            if (!await _mediaReader.ExistsImageAsync(imageMediaId, "Catalog", ct))
+            {
+                throw new ValidationException(
+                    BusinessErrorCodes.MediaBannerNotFound,
+                    $"Ticket type image media {imageMediaId} does not exist or is not ready.");
+            }
+        }
 
         if (command.SeatMapSectionId is { } existingSection && show.TicketTypes.Any(t => t.SeatMapSectionId == existingSection))
             throw new ConflictException(BusinessErrorCodes.ShowNotEditable, "A show can only have one ticket type per seat-map section.");
@@ -102,6 +116,10 @@ public sealed class CreateTicketTypeCommandHandler
         }
 
         await _repository.SaveChangesAsync(ct);
+        if (command.ImageMediaId is { } imageId)
+        {
+            await _mediaReader.AttachOwnerAsync(imageId, "Catalog", eventAggregate.Id, ct);
+        }
         _logger.LogInformation(
             "Catalog ticket type {TicketTypeId} created for show {ShowId} (seatMapSection={SectionId}).",
             ticketType.Id, show.Id, command.SeatMapSectionId?.ToString() ?? "GA");

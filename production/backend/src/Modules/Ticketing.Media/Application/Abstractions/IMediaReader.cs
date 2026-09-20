@@ -15,6 +15,9 @@ public interface IMediaReader
     /// </summary>
     Task<bool> ExistsAsync(Guid mediaId, string ownerModule, CancellationToken cancellationToken = default);
 
+    /// <summary>Kiểm tra asset Ready thuộc module và là ảnh.</summary>
+    Task<bool> ExistsImageAsync(Guid mediaId, string ownerModule, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Gán liên kết ngược OwnerEntityId cho asset (phục vụ dọn rác orphan file).
     /// Idempotent — không lỗi nếu asset không tồn tại.

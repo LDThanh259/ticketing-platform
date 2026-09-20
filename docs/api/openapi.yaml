@@ -69,12 +69,102 @@ paths:
         - name: city
           in: query
           schema: { type: string, maxLength: 100 }
+        - name: category
+          in: query
+          description: Canonical category slug to match.
+          schema: { type: string, example: live-music }
+        - name: categories
+          in: query
+          description: Comma-separated canonical category slugs; matches any supplied category.
+          schema: { type: string, example: live-music,stage-art }
       responses:
         '200':
           description: Published events
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EventPage' }
+  /catalog/events:
+    post:
+      tags: [Catalog]
+      operationId: createCatalogEvent
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateEventRequest' }
+      responses:
+        '201':
+          description: Event created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventDto' }
+    get:
+      tags: [Catalog]
+      operationId: listCatalogEvents
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: category
+          in: query
+          description: Canonical category slug to match.
+          schema: { type: string, example: live-music }
+        - name: categories
+          in: query
+          description: Comma-separated canonical category slugs; matches any supplied category.
+          schema: { type: string, example: live-music,stage-art }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: featured
+          in: query
+          description: Return featured events. Until a curated flag exists, uses StartAt ascending as a stable proxy.
+          schema: { type: boolean, default: false }
+        - name: uncategorized
+          in: query
+          description: Return events without a category assignment. When true, category and categories are ignored.
+          schema: { type: boolean, default: false }
+        - name: sort
+          in: query
+          description: Sort mode. trending prioritizes events with tickets currently on sale, then StartAt and Id as a proxy.
+          schema: { type: string, enum: [trending] }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Published and completed events
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicEventPage' }
+  /catalog/events/{eventId}:
+    put:
+      tags: [Catalog]
+      operationId: updateCatalogEvent
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/EventId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateEventRequest' }
+      responses:
+        '200':
+          description: Event updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventDto' }
   /events/{eventId}:
     get:
       tags: [Catalog]
@@ -353,6 +443,14 @@ components:
         name: { type: string }
         slug: { type: string }
         status: { type: string, enum: [published, salesPaused, cancelled, completed] }
+        categories:
+          type: array
+          description: Canonical categories assigned to the event.
+          items: { $ref: '#/components/schemas/EventCategory' }
+        category:
+          type: string
+          deprecated: true
+          description: Legacy display-name category. Do not use for filtering.
     EventDetail:
       allOf:
         - { $ref: '#/components/schemas/EventSummary' }
@@ -368,6 +466,80 @@ components:
         items: { type: array, items: { $ref: '#/components/schemas/EventSummary' } }
         nextCursor: { type: [string, 'null'] }
         hasMore: { type: boolean }
+    EventCategory:
+      type: object
+      required: [slug, name]
+      properties:
+        slug:
+          type: string
+          description: Stable canonical identifier used by API filters and URLs.
+          example: live-music
+        name:
+          type: string
+          description: Localized display name.
+          example: Nhạc sống
+    CreateEventRequest:
+      type: object
+      required: [title, mode, startAt, endAt]
+      properties:
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        categorySlugs:
+          type: array
+          description: Canonical category slugs. Unknown or inactive slugs are rejected.
+          items: { type: string, example: live-music }
+          uniqueItems: true
+        categorySlug:
+          type: string
+          deprecated: true
+          description: Legacy single-slug input. Prefer categorySlugs.
+        category:
+          type: string
+          deprecated: true
+          description: Legacy display-name input accepted only for backward compatibility.
+        mode: { type: integer, enum: [0, 1] }
+        venueId: { type: [string, 'null'], format: uuid }
+        bannerMediaId: { type: [string, 'null'], format: uuid }
+        bannerMobileMediaId: { type: [string, 'null'], format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+    UpdateEventRequest:
+      allOf:
+        - { $ref: '#/components/schemas/CreateEventRequest' }
+    EventDto:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        categorySlugs:
+          type: array
+          items: { type: string }
+        categoryNames:
+          type: array
+          description: Display names corresponding to categorySlugs.
+          items: { type: string }
+        isFeatured:
+          type: boolean
+          description: Whether the event is included by featured=true.
+        categories:
+          type: array
+          items: { $ref: '#/components/schemas/EventCategory' }
+    PublicEventPage:
+      type: object
+      required: [items, totalCount, pageNumber, pageSize, totalPages, hasNext, hasPrevious]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PublicEvent' }
+        totalCount: { type: integer }
+        pageNumber: { type: integer }
+        pageSize: { type: integer }
+        totalPages: { type: integer }
+        hasNext: { type: boolean }
+        hasPrevious: { type: boolean }
+    PublicEvent:
+      allOf:
+        - { $ref: '#/components/schemas/EventDto' }
     MapSnapshot:
       type: object
       required: [mapVersionId, schemaVersion, canvas, zones]

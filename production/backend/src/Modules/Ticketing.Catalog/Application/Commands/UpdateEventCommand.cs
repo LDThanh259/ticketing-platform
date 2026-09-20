@@ -6,7 +6,7 @@ public sealed record UpdateEventCommand(
     Guid EventId,
     string Title,
     string? Description,
-    string? Category,
+    IReadOnlyList<string> CategorySlugs,
     EventMode Mode,
     Guid? VenueId,
     Guid? BannerMediaId,
@@ -24,4 +24,5 @@ public sealed record UpdateEventCommand(
     string? OrganizerInfo,
     Guid? OrganizerLogoMediaId,
     DateTime StartAt,
-    DateTime EndAt);
+    DateTime EndAt,
+    bool? IsFeatured = null);

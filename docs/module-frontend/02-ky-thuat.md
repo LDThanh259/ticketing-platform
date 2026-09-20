@@ -1,6 +1,6 @@
 # Frontend — kỹ thuật
 
-> Đây là đặc tả kỹ thuật và kết quả audit tĩnh cho mã nguồn `production/`. Chữ ký có nhãn “đề xuất” chưa tồn tại. Các ví dụ là contract mục tiêu, không phải log runtime đã thu thập.
+> Đây là đặc tả kỹ thuật và đối chiếu code/test cho mã nguồn `production/`. Acceptance local ngày 2026-09-19 đã pass; chưa có log runtime/staging.
 
 ## Kiến trúc module
 
@@ -112,7 +112,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 
 ### Việc cần làm cụ thể
 
-Khôi phục route CatalogPage hoặc đổi mọi CTA sang route có thật; kiểm tra back/refresh/deep link; không flash nội dung đặc quyền trước session load.
+Route `/catalog` đã mount tại `App.tsx`; back/refresh/deep link có test. Public catalog đã có paging/search server-side; public media image policy và sanitizer cũng đã có code/test. Hold/checkout và runtime/staging smoke vẫn là open gate.
 
 <a id="FRONTEND-002"></a>
 ## FRONTEND-002 — Trang chủ và phân nhóm sự kiện
@@ -131,7 +131,7 @@ Không có HTTP contract trực tiếp; input/output được mô tả ở phầ
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái | ĐÃ IMPLEMENTED; CHỜ RUNTIME/STAGING ACCEPTANCE |
 | HTTP/event/job | Không có endpoint hiện hữu; xem chữ ký/điểm tích hợp. |
 | Auth | Không phải HTTP trực tiếp; caller chịu trách nhiệm actor/permission. |
 | Điểm vào | [HomePage.tsx](F:/Learn/ticketing-platform/production/frontend/src/home/HomePage.tsx:41) — `HomePage (hàm/component TypeScript; xem nguồn)` (điểm tích hợp/chữ ký đề xuất) |
@@ -158,7 +158,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Lỗi và edge case
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- merge luôn thêm mock; special/resale/featured star là static, người dùng có thể nhìn thấy sự kiện không tồn tại trong Catalog.
+- Home chỉ render public catalog API; mock marketing không được mount vào dữ liệu event.
 
 ### Gọi chéo, transaction, hiệu năng
 
@@ -169,7 +169,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 
 ### Việc cần làm cụ thể
 
-Production chỉ hiển thị dữ liệu API; giữ mock trong template không được mount production; empty/error có trạng thái riêng; retry API không tạo card trùng.
+Production chỉ hiển thị dữ liệu API; empty/error có trạng thái riêng; retry API không tạo card trùng. Bằng chứng: `HomePage.test.tsx`, frontend build/test pass local ngày 2026-09-19. Chưa có runtime/staging evidence.
 
 <a id="FRONTEND-003"></a>
 ## FRONTEND-003 — Tìm kiếm và lọc danh mục
@@ -187,7 +187,7 @@ Không có HTTP contract trực tiếp; input/output được mô tả ở phầ
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái | ĐÃ IMPLEMENTED; CHỜ RUNTIME/STAGING ACCEPTANCE |
 | HTTP/event/job | Không có endpoint hiện hữu; xem chữ ký/điểm tích hợp. |
 | Auth | Không phải HTTP trực tiếp; caller chịu trách nhiệm actor/permission. |
 | Điểm vào | [CatalogPage.tsx](F:/Learn/ticketing-platform/production/frontend/src/catalog/CatalogPage.tsx:19) — `CatalogPage (hàm/component TypeScript; xem nguồn)` (điểm tích hợp/chữ ký đề xuất) |
@@ -214,7 +214,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Lỗi và edge case
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- Catalog endpoint hiện trả toàn bộ và chưa hỗ trợ paging/search server; route CatalogPage chưa mount.
+- `GET /api/catalog/events` nhận `q`, `category`, `from`, `to`, `page`, `pageSize`; filter/count/page chạy server-side trước khi materialize, `pageSize` tối đa 100. FE giữ cùng contract trong URL.
 
 ### Gọi chéo, transaction, hiệu năng
 
@@ -225,7 +225,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 
 ### Việc cần làm cụ thể
 
-Đề xuất q<=200, category<=100, from/to UTC, pageSize1..100; implement DB search đơn giản có index và API paging, đồng bộ URL query; chưa cần Elasticsearch.
+Contract hiện tại: `q`/`category` là chuỗi lọc, `from`/`to` là ngày UTC (to inclusive theo ngày), `page >= 1`, `1 <= pageSize <= 100`. Response là `PagedResult<PublicEventDto>` gồm `items`, `totalCount`, `pageNumber`, `pageSize`, `totalPages`, `hasNext`, `hasPrevious`. Bằng chứng: `PublicEventSearchTests` và `CatalogPage.test.tsx` pass.
 
 <a id="FRONTEND-004"></a>
 ## FRONTEND-004 — Chi tiết sự kiện và rich text
@@ -243,7 +243,7 @@ Không có HTTP contract trực tiếp; input/output được mô tả ở phầ
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
+| Trạng thái | ĐÃ IMPLEMENTED; CHỜ RUNTIME/STAGING ACCEPTANCE |
 | HTTP/event/job | Không có endpoint hiện hữu; xem chữ ký/điểm tích hợp. |
 | Auth | Không phải HTTP trực tiếp; caller chịu trách nhiệm actor/permission. |
 | Điểm vào | [EventDetailPage.tsx](F:/Learn/ticketing-platform/production/frontend/src/catalog/EventDetailPage.tsx:33) — `EventDetailPage (hàm/component TypeScript; xem nguồn)` (điểm tích hợp/chữ ký đề xuất) |
@@ -271,7 +271,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Lỗi và edge case
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- dangerouslySetInnerHTML dùng event.description; Event.Create/Update lưu description trực tiếp, chưa tìm thấy sanitizer trong luồng đã kiểm.
+- FE dùng `SafeDescription` để dựng React nodes từ allowlist, không dùng `dangerouslySetInnerHTML`. Backend sanitize ở `Event.Create` và `UpdateDetails`: allowlist tag/attribute, chỉ cho scheme `http`, `https`, `mailto`; payload XSS bị loại trước persistence. Public media chỉ cho anonymous với ảnh `Ready` thuộc `Catalog`, `Visibility=Public`, và event đang Published/Completed.
 
 ### Gọi chéo, transaction, hiệu năng
 
@@ -282,7 +282,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 
 ### Việc cần làm cụ thể
 
-Sanitize HTML theo allowlist tại backend khi ghi và khi đọc dữ liệu cũ; loại script/event attributes/javascript URL/iframe không tin cậy; giới hạn URL protocol. Test stored XSS gửi qua API trực tiếp, không chỉ Tiptap.
+Sanitizer evidence hiện có: `EventSanitizerTests` kiểm tra Create, UpdateDetails và persistence/public DTO; `SafeDescription` kiểm tra allowlist phía FE. Open gate: cần API/integration test qua HTTP và migration/cleanup cho dữ liệu description cũ nếu môi trường có dữ liệu trước sanitizer. Runtime smoke cần chứng minh anonymous media download qua reverse proxy.
 
 <a id="FRONTEND-005"></a>
 ## FRONTEND-005 — Tạo sự kiện qua wizard

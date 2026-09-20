@@ -21,6 +21,15 @@ public sealed class MediaReader : IMediaReader
                && string.Equals(asset.OwnerModule, ownerModule, StringComparison.OrdinalIgnoreCase);
     }
 
+    public async Task<bool> ExistsImageAsync(Guid mediaId, string ownerModule, CancellationToken cancellationToken = default)
+    {
+        var asset = await _repository.GetByIdAsync(mediaId, cancellationToken);
+        return asset is not null
+               && asset.Kind == MediaKind.Image
+               && asset.Status == MediaStatus.Ready
+               && string.Equals(asset.OwnerModule, ownerModule, StringComparison.OrdinalIgnoreCase);
+    }
+
     public async Task AttachOwnerAsync(Guid mediaId, string ownerModule, Guid ownerEntityId, CancellationToken cancellationToken = default)
     {
         var asset = await _repository.GetByIdAsync(mediaId, cancellationToken);

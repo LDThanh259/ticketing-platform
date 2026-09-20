@@ -1,6 +1,6 @@
 import { Suspense, lazy } from 'react';
 import { Navigate, Outlet, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom';
-import Header, { type HeaderNavItem } from './components/layout/Header';
+import Header from './components/layout/Header';
 import Footer from './components/layout/Footer';
 import { LoadingState } from './components/ui/LoadingState';
 import { HomePage } from './home/HomePage';
@@ -26,15 +26,8 @@ import { PayPalReturnPage } from './payment/PayPalReturnPage';
 const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 const MapEditorPage = lazy(() => import('./map/MapEditorPage'));
 
-const navItems: HeaderNavItem[] = [
-  { label: 'Trang chủ', route: '/', icon: '🏠' },
-  { label: 'Sự kiện', route: '/catalog', icon: '🎫' },
-  { label: 'Sơ đồ ghế', route: '/map', icon: '🗺️' },
-  { label: 'Quản trị', route: '/admin', icon: '🛡️' },
-];
-
 function PublicLayout() {
-  return <><Header navItems={navItems} /><Outlet /><Footer /></>;
+  return <><Header /><Outlet /><Footer /></>;
 }
 
 function AuthPageWithRedirect() {

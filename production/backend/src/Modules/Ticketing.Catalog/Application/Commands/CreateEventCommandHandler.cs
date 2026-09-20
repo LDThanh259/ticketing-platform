@@ -1,5 +1,6 @@
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
+using Ticketing.Catalog.Domain;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
 using Ticketing.Media.Application.Abstractions;
@@ -28,6 +29,22 @@ public sealed class CreateEventCommandHandler
 
     public async Task<Event> HandleAsync(CreateEventCommand command, CancellationToken ct = default)
     {
+        var rawCategorySlugs = command.CategorySlugs;
+        var categorySlugs = rawCategorySlugs
+            .Where(slug => !string.IsNullOrWhiteSpace(slug))
+            .Select(slug => slug.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (categorySlugs.Length != rawCategorySlugs.Count(slug => !string.IsNullOrWhiteSpace(slug)))
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "Duplicate category slugs are not allowed.");
+        if (categorySlugs.Any(slug => !CategoryCatalog.IsValidSlug(slug)))
+        {
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "One or more category slugs are unknown.");
+        }
+        var categories = await _repository.GetCategoriesBySlugsAsync(categorySlugs, ct);
+        if (categories.Count != categorySlugs.Length)
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "One or more category slugs are inactive or unknown.");
+
         // Banner bắt buộc ngay khi tạo (quyết định 2).
         if (command.BannerMediaId is null)
         {
@@ -36,12 +53,22 @@ public sealed class CreateEventCommandHandler
                 "Banner media is required when creating an event.");
         }
 
-        var bannerExists = await _mediaReader.ExistsAsync(command.BannerMediaId.Value, "Catalog", ct);
+        var bannerExists = await _mediaReader.ExistsImageAsync(command.BannerMediaId.Value, "Catalog", ct);
         if (!bannerExists)
         {
             throw new ValidationException(
                 BusinessErrorCodes.MediaBannerNotFound,
                 $"Banner media {command.BannerMediaId} does not exist or is not ready.");
+        }
+
+        foreach (var mediaId in new[] { command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
+        {
+            if (!await _mediaReader.ExistsImageAsync(mediaId, "Catalog", ct))
+            {
+                throw new ValidationException(
+                    BusinessErrorCodes.MediaBannerNotFound,
+                    $"Media {mediaId} does not exist, is not ready, or is not an image.");
+            }
         }
 
         var venue = command.VenueId is { } venueId
@@ -64,7 +91,7 @@ public sealed class CreateEventCommandHandler
             eventAggregate = Event.Create(
                 command.Title,
                 command.Description,
-                command.Category,
+                categorySlugs.FirstOrDefault(),
                 command.Mode,
                 command.VenueId,
                 command.BannerMediaId,
@@ -83,7 +110,9 @@ public sealed class CreateEventCommandHandler
                 command.OrganizerLogoMediaId,
                 command.OrganizerId,
                 command.StartAt,
-                command.EndAt);
+                command.EndAt,
+                isFeatured: command.IsFeatured);
+            eventAggregate.SetCategories(categories);
         }
         catch (ArgumentException ex)
         {
@@ -93,7 +122,10 @@ public sealed class CreateEventCommandHandler
         await _repository.AddEventAsync(eventAggregate, ct);
 
         // Gán liên kết ngược OwnerEntityId bên Media (orphan cleanup sau này).
-        await _mediaReader.AttachOwnerAsync(command.BannerMediaId.Value, "Catalog", eventAggregate.Id, ct);
+        foreach (var mediaId in new[] { command.BannerMediaId, command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
+        {
+            await _mediaReader.AttachOwnerAsync(mediaId, "Catalog", eventAggregate.Id, ct);
+        }
 
         _logger.LogInformation("Catalog event {EventId} created by organizer {OrganizerId}.",
             eventAggregate.Id, command.OrganizerId);

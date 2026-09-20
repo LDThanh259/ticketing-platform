@@ -74,6 +74,11 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("EndAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("IsFeatured")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("Mode")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -134,7 +139,61 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Status", "StartAt");
 
+                    b.HasIndex("Status", "IsFeatured", "StartAt");
+
                     b.ToTable("events", (string)null);
+                });
+
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.EventCategory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.HasIndex("IsActive", "SortOrder");
+
+                    b.ToTable("event_categories", (string)null);
+                });
+
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.EventCategoryAssignment", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("EventId", "CategoryId");
+
+                    b.HasIndex("CategoryId");
+
+                    b.ToTable("event_category_assignments", (string)null);
                 });
 
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.Show", b =>
@@ -280,6 +339,25 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.ToTable("venues", (string)null);
                 });
 
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.EventCategoryAssignment", b =>
+                {
+                    b.HasOne("Ticketing.Catalog.Domain.Entities.EventCategory", "Category")
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Ticketing.Catalog.Domain.Entities.Event", "Event")
+                        .WithMany("CategoryAssignments")
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Category");
+
+                    b.Navigation("Event");
+                });
+
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.Show", b =>
                 {
                     b.HasOne("Ticketing.Catalog.Domain.Entities.Event", null)
@@ -300,6 +378,8 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.Event", b =>
                 {
+                    b.Navigation("CategoryAssignments");
+
                     b.Navigation("Shows");
                 });
 
