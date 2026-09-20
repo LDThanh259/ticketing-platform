@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
+import { Link } from 'react-router-dom'
 
 interface SectionHeaderProps {
   /** section title, may include a leading icon element */
@@ -9,6 +10,7 @@ interface SectionHeaderProps {
   tabs?: string[]
   activeTab?: string
   onTabChange?: (tab: string) => void
+  moreHref?: string
   className?: string
 }
 
@@ -19,6 +21,7 @@ export default function SectionHeader({
   tabs,
   activeTab,
   onTabChange,
+  moreHref = '/catalog',
   className = '',
 }: SectionHeaderProps) {
   return (
@@ -46,13 +49,13 @@ export default function SectionHeader({
         )}
       </div>
       {showMore && (
-        <a
-          href="#"
+        <Link
+          to={moreHref}
           className="flex shrink-0 items-center gap-0.5 text-sm font-semibold text-muted transition hover:text-brand"
         >
           Xem thêm
           <ChevronRight className="h-4 w-4" />
-        </a>
+        </Link>
       )}
     </div>
   )

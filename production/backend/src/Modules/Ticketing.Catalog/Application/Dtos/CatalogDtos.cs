@@ -46,7 +46,8 @@ public sealed record EventDto
     public Guid Id { get; init; }
     public string Title { get; init; } = null!;
     public string? Description { get; init; }
-    public string? Category { get; init; }
+    public List<string> CategorySlugs { get; init; } = new();
+    public List<string> CategoryNames { get; init; } = new();
     public EventMode Mode { get; init; }
     public Guid? VenueId { get; init; }
     public Guid? BannerMediaId { get; init; }
@@ -67,6 +68,7 @@ public sealed record EventDto
     public DateTime StartAt { get; init; }
     public DateTime EndAt { get; init; }
     public EventStatus Status { get; init; }
+    public bool IsFeatured { get; init; }
     public DateTime? ApprovedAt { get; init; }
     public string? CancelReason { get; init; }
     public DateTime CreatedAt { get; init; }
@@ -98,12 +100,22 @@ public sealed record PublicShowDto
     public List<PublicTicketTypeDto> TicketTypes { get; init; } = new();
 }
 
+public sealed record PublicEventCategoryDto
+{
+    public string Slug { get; init; } = null!;
+    public string Name { get; init; } = null!;
+}
+
 public sealed record PublicEventDto
 {
     public Guid Id { get; init; }
     public string Title { get; init; } = null!;
     public string? Description { get; init; }
-    public string? Category { get; init; }
+    public List<string> CategorySlugs { get; init; } = new();
+    public List<string> CategoryNames { get; init; } = new();
+    public List<PublicEventCategoryDto> Categories { get; init; } = new();
+    public string? CategorySlug { get; init; }
+    public string? CategoryName { get; init; }
     public EventMode Mode { get; init; }
     public Guid? VenueId { get; init; }
     public Guid? BannerMediaId { get; init; }
@@ -118,6 +130,7 @@ public sealed record PublicEventDto
     public DateTime StartAt { get; init; }
     public DateTime EndAt { get; init; }
     public EventStatus Status { get; init; }
+    public bool IsFeatured { get; init; }
     public List<PublicShowDto> Shows { get; init; } = new();
 }
 

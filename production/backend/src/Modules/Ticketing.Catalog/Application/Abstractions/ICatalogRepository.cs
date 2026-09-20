@@ -1,5 +1,7 @@
+using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
+using Ticketing.Core.Models.Paging;
 using Npgsql;
 
 namespace Ticketing.Catalog.Application.Abstractions;
@@ -20,7 +22,9 @@ public interface ICatalogRepository
     Task<Event?> GetEventByTicketTypeIdAsync(Guid ticketTypeId, CancellationToken ct = default);
     Task<List<Event>> GetEventsForOrganizerAsync(Guid organizerId, CancellationToken ct = default);
     Task<List<Event>> GetPublicEventsAsync(CancellationToken ct = default);
+    Task<PagedResult<PublicEventDto>> SearchPublicEventsAsync(Application.Queries.PublicEventFilter filter, CancellationToken ct = default);
     Task AddEventAsync(Event eventAggregate, CancellationToken ct = default);
+    Task<List<EventCategory>> GetCategoriesBySlugsAsync(IEnumerable<string> slugs, CancellationToken ct = default);
     Task SaveChangesAsync(CancellationToken ct = default);
     Task CommitWithOutboxAsync(Func<NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox, CancellationToken ct = default);
 }

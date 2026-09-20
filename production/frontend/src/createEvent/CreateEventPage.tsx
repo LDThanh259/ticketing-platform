@@ -131,7 +131,7 @@ export default function CreateEventPage() {
         // ── Step 1: Basic info ──
         setBasic({
           title: dto.title ?? '',
-          category: dto.category ?? '',
+          category: dto.categorySlugs?.[0] ?? dto.categorySlug ?? '',
           description: dto.description ?? '',
           mode: dto.mode === 1 ? 'Online' : 'Offline',
           venueName: venue?.name ?? '',
@@ -303,7 +303,7 @@ export default function CreateEventPage() {
         const payload = {
           title: basic.title.trim(),
           description: basic.description.trim() || undefined,
-          category: basic.category,
+          categorySlugs: basic.category ? [basic.category] : [],
           // Backend serializes EventMode as number: 0 = Offline, 1 = Online
           mode: (basic.mode === 'Online' ? 1 : 0) as 0 | 1,
           venueId,

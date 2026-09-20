@@ -7,7 +7,10 @@ public sealed record CreateEventRequest
 {
     public required string Title { get; init; }
     public string? Description { get; init; }
+    public List<string> CategorySlugs { get; init; } = new();
+    /// <summary>Deprecated. Use categorySlugs.</summary>
     public string? Category { get; init; }
+    public string? CategorySlug { get; init; }
     public EventMode Mode { get; init; } = EventMode.Offline;
     public Guid? VenueId { get; init; }
     public Guid? BannerMediaId { get; init; }
@@ -33,7 +36,10 @@ public sealed record UpdateEventRequest
 {
     public required string Title { get; init; }
     public string? Description { get; init; }
+    public List<string> CategorySlugs { get; init; } = new();
+    /// <summary>Deprecated. Use categorySlugs.</summary>
     public string? Category { get; init; }
+    public string? CategorySlug { get; init; }
     public EventMode Mode { get; init; } = EventMode.Offline;
     public Guid? VenueId { get; init; }
     public Guid? BannerMediaId { get; init; }

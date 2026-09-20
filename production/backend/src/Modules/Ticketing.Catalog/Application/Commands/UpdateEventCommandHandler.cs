@@ -1,5 +1,6 @@
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
+using Ticketing.Catalog.Domain;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
 using Ticketing.Media.Application.Abstractions;
@@ -27,6 +28,22 @@ public sealed class UpdateEventCommandHandler
 
     public async Task<Event> HandleAsync(UpdateEventCommand command, Guid organizerId, CancellationToken ct = default)
     {
+        var rawCategorySlugs = command.CategorySlugs;
+        var categorySlugs = rawCategorySlugs
+            .Where(slug => !string.IsNullOrWhiteSpace(slug))
+            .Select(slug => slug.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (categorySlugs.Length != rawCategorySlugs.Count(slug => !string.IsNullOrWhiteSpace(slug)))
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "Duplicate category slugs are not allowed.");
+        if (categorySlugs.Any(slug => !CategoryCatalog.IsValidSlug(slug)))
+        {
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "One or more category slugs are unknown.");
+        }
+        var categories = await _repository.GetCategoriesBySlugsAsync(categorySlugs, ct);
+        if (categories.Count != categorySlugs.Length)
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "One or more category slugs are inactive or unknown.");
+
         var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, organizerId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
 
@@ -37,12 +54,22 @@ public sealed class UpdateEventCommandHandler
                 "Banner media is required.");
         }
 
-        var bannerExists = await _mediaReader.ExistsAsync(command.BannerMediaId.Value, "Catalog", ct);
+        var bannerExists = await _mediaReader.ExistsImageAsync(command.BannerMediaId.Value, "Catalog", ct);
         if (!bannerExists)
         {
             throw new ValidationException(
                 BusinessErrorCodes.MediaBannerNotFound,
                 $"Banner media {command.BannerMediaId} does not exist or is not ready.");
+        }
+
+        foreach (var mediaId in new[] { command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
+        {
+            if (!await _mediaReader.ExistsImageAsync(mediaId, "Catalog", ct))
+            {
+                throw new ValidationException(
+                    BusinessErrorCodes.MediaBannerNotFound,
+                    $"Media {mediaId} does not exist, is not ready, or is not an image.");
+            }
         }
 
         if (command.Mode == Domain.Enums.EventMode.Offline && command.VenueId is not null)
@@ -61,7 +88,7 @@ public sealed class UpdateEventCommandHandler
             eventAggregate.UpdateDetails(
                 command.Title,
                 command.Description,
-                command.Category,
+                categorySlugs.FirstOrDefault(),
                 command.Mode,
                 command.VenueId,
                 command.BannerMediaId,
@@ -79,7 +106,9 @@ public sealed class UpdateEventCommandHandler
                 command.OrganizerInfo,
                 command.OrganizerLogoMediaId,
                 command.StartAt,
-                command.EndAt);
+                command.EndAt,
+                isFeatured: command.IsFeatured ?? eventAggregate.IsFeatured);
+            eventAggregate.SetCategories(categories);
         }
         catch (ArgumentException ex)
         {
@@ -91,7 +120,10 @@ public sealed class UpdateEventCommandHandler
         }
 
         await _repository.SaveChangesAsync(ct);
-        await _mediaReader.AttachOwnerAsync(command.BannerMediaId.Value, "Catalog", eventAggregate.Id, ct);
+        foreach (var mediaId in new[] { command.BannerMediaId, command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
+        {
+            await _mediaReader.AttachOwnerAsync(mediaId, "Catalog", eventAggregate.Id, ct);
+        }
 
         _logger.LogInformation("Catalog event {EventId} updated by organizer {OrganizerId}.",
             eventAggregate.Id, organizerId);

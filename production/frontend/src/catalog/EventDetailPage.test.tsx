@@ -1,0 +1,96 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { afterEach, expect, it, vi } from 'vitest';
+import EventDetailPage from './EventDetailPage';
+import { SafeDescription } from './SafeDescription';
+
+vi.mock('../map/VenueSeatingMapView', () => ({ default: () => <p>Public map geometry</p> }));
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+const event = {
+  id: 'public-event', title: 'Public concert', status: 2, mode: 0, venueId: 'venue',
+  startAt: '2026-10-01T10:00:00Z', endAt: '2026-10-01T12:00:00Z',
+  shows: [{ id: 'show', status: 0, startAt: '2026-10-01T10:00:00Z', endAt: '2026-10-01T12:00:00Z',
+    ticketTypes: [{ id: 'ticket', name: 'Standard', price: 100, status: 0, minPerOrder: 1, maxPerOrder: 4 }] }],
+  categories: [{ slug: 'live-music', name: 'Nhạc sống' }],
+};
+function response(data: unknown, status = 200) {
+  return new Response(JSON.stringify({ success: status === 200, data }), { status, headers: { 'Content-Type': 'application/json' } });
+}
+function Controls() { const navigate = useNavigate(); return <button onClick={() => navigate('/event/next')}>Next event</button>; }
+function open() {
+  return render(<MemoryRouter initialEntries={['/event/public-event']}><Controls /><Routes><Route path="/event/:id" element={<EventDetailPage />} /></Routes></MemoryRouter>);
+}
+
+it('renders the public DTO without organizer ID; optional reads cannot hide tickets', async () => {
+  const fetch = vi.fn(async (url: string) => url.includes('/events/') ? response(event) : response(null, 404));
+  vi.stubGlobal('fetch', fetch);
+  open();
+  expect(await screen.findByRole('heading', { name: 'Public concert' })).toBeInTheDocument();
+  expect(screen.getByText('Nhạc sống')).toBeInTheDocument();
+  expect(screen.getByText('Standard — 100 ₫')).toBeInTheDocument();
+  expect(screen.getByText('Ban tổ chức đang cập nhật')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Mua vé ngay' })).toBeDisabled();
+  expect(screen.getByText(/Booking\/Inventory chưa được tích hợp/)).toBeInTheDocument();
+  expect(screen.getByText(/Sơ đồ chưa có/)).toBeInTheDocument();
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/map/venues/venue'))).toBe(true);
+});
+
+it('shows media placeholders when anonymous media delivery fails or is absent', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => response({ ...event, bannerMediaId: 'banner' })));
+  open();
+  expect(await screen.findByRole('heading', { name: 'Public concert' })).toBeInTheDocument();
+  const poster = screen.getByRole('img', { name: 'Public concert' });
+  expect(poster.tagName).toBe('IMG');
+  fireEvent.error(poster);
+  expect(screen.getByRole('img', { name: 'Public concert' })).toHaveTextContent('🎟️');
+});
+
+it.each([404, 200])('shows distinct not-found for missing or non-public event (%s)', async (status) => {
+  vi.stubGlobal('fetch', vi.fn(async () => response({ ...event, status: 0 }, status)));
+  open();
+  expect(await screen.findByRole('heading', { name: /404/ })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Quay lại danh sách' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Public concert')).not.toBeInTheDocument();
+});
+
+it('keeps API failure separate from 404 and retries without leaking server errors', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(response(null, 500)).mockImplementation(async () => response({ ...event, venueId: null }));
+  vi.stubGlobal('fetch', fetch);
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Thử lại' }));
+  expect(await screen.findByRole('heading', { name: 'Public concert' })).toBeInTheDocument();
+});
+
+it('renders description from the API with formatting but no untrusted DOM attributes', async () => {
+  // Inert markers test the allowlist, not executable exploit code.
+  const description = '<p id="internal-marker" style="color:red" onclick="marker"><strong>API description</strong><a href="/untrusted">link text</a><iframe title="untrusted"></iframe><script type="application/json">{"marker":true}</script></p>';
+  vi.stubGlobal('fetch', vi.fn(async () => response({ ...event, venueId: null, description, organizerId: 'private-actor', bankAccountNumber: 'private-bank' })));
+  const view = open();
+  expect(await screen.findByText('API description')).toHaveProperty('tagName', 'STRONG');
+  expect(view.container.querySelector('script, iframe, [onclick], [style], #internal-marker')).toBeNull();
+  expect(view.container.querySelector('a[href="/untrusted"]')).toBeNull();
+  expect(view.container).not.toHaveTextContent('private-actor');
+  expect(view.container).not.toHaveTextContent('private-bank');
+});
+
+it('allowlists descriptions independently of backend/editor sanitization', () => {
+  const view = render(<SafeDescription value={'<h2>Heading</h2><p>Text<br>next <em>emphasis</em></p><svg><text>discard</text></svg><img src="/marker" onerror="marker"><object>discard</object>'} />);
+  expect(screen.getByRole('heading', { name: 'Heading' })).toBeInTheDocument();
+  expect(view.container.querySelector('svg, img, object, [onerror]')).toBeNull();
+  expect(view.container).not.toHaveTextContent('discard');
+});
+
+it('does not apply stale optional venue responses after event ID changes', async () => {
+  let resolveVenue!: (value: Response) => void;
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url.includes('/venues/venue') && url.includes('/catalog/')) return new Promise<Response>((resolve) => { resolveVenue = resolve; });
+    if (url.endsWith('/events/next')) return Promise.resolve(response({ ...event, title: 'Next concert', venueId: null }));
+    return Promise.resolve(url.includes('/events/') ? response(event) : response(null, 404));
+  }));
+  open();
+  await screen.findByRole('heading', { name: 'Public concert' });
+  fireEvent.click(screen.getByRole('button', { name: 'Next event' }));
+  await screen.findByRole('heading', { name: 'Next concert' });
+  await act(async () => resolveVenue(response({ id: 'venue', name: 'Old venue' })));
+  expect(screen.queryByText(/Old venue/)).not.toBeInTheDocument();
+});

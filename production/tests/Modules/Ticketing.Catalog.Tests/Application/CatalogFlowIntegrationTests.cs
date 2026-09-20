@@ -4,7 +4,9 @@ using System.Text.Json;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Queries;
+using Ticketing.Catalog.Domain;
 using Ticketing.Catalog.Domain.Enums;
+using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Infrastructure.Persistence;
 using Ticketing.Catalog.Tests.Fakes;
 using Ticketing.Core.Contracts.IntegrationEvents;
@@ -47,6 +49,9 @@ public class CatalogFlowIntegrationTests
             new DbContextOptionsBuilder<CatalogDbContext>()
                 .UseInMemoryDatabase($"catalog-tests-{Guid.NewGuid():N}")
                 .Options);
+        db.EventCategories.AddRange(CategoryCatalog.All.Select((category, index) =>
+            EventCategory.Create(category.Slug, category.Name, index)));
+        db.SaveChanges();
         return new CatalogTestHarness(new CatalogRepository(db));
     }
 
@@ -72,7 +77,7 @@ public class CatalogFlowIntegrationTests
         => new(h.Repository, h.Outbox, NullLogger<CancelShowCommandHandler>.Instance);
 
     private static CreateTicketTypeCommandHandler CreateTicketType(CatalogTestHarness h)
-        => new(h.Repository, h.SeatMap, NullLogger<CreateTicketTypeCommandHandler>.Instance);
+        => new(h.Repository, h.SeatMap, h.Media, NullLogger<CreateTicketTypeCommandHandler>.Instance);
 
     private static CloseTicketTypeCommandHandler CloseTicketType(CatalogTestHarness h)
         => new(h.Repository, h.Outbox, NullLogger<CloseTicketTypeCommandHandler>.Instance);
@@ -81,7 +86,7 @@ public class CatalogFlowIntegrationTests
     private static OrganizerEventQueries OrganizerQueries(CatalogTestHarness h) => new(h.Repository);
 
     private static CreateEventCommand NewCreateCommand(Guid organizer, Guid banner) =>
-        new(Title: "Rock Fest", Description: "desc", Category: "Music", Mode: EventMode.Online, VenueId: null, BannerMediaId: banner, BannerMobileMediaId: null, DeliveryMode: null, RefundPolicy: null, SupportContactName: null, SupportContactPhone: null, SeoKeywords: null, BankName: null, BankAccountNumber: null, BankAccountHolder: null, BankBranch: null,
+        new(Title: "Rock Fest", Description: "desc", CategorySlugs: ["live-music"], Mode: EventMode.Online, VenueId: null, BannerMediaId: banner, BannerMobileMediaId: null, DeliveryMode: null, RefundPolicy: null, SupportContactName: null, SupportContactPhone: null, SeoKeywords: null, BankName: null, BankAccountNumber: null, BankAccountHolder: null, BankBranch: null,
             OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null,
             OrganizerId: organizer, StartAt: EvStart, EndAt: EvEnd);
 
@@ -134,7 +139,7 @@ public class CatalogFlowIntegrationTests
         var h = NewHarness();
         var banner = h.Banner();
         var cmd = new CreateEventCommand(
-            Title: "Offline", Description: null, Category: null, Mode: EventMode.Offline, VenueId: null, BannerMediaId: banner, BannerMobileMediaId: null, DeliveryMode: null, RefundPolicy: null, SupportContactName: null, SupportContactPhone: null, SeoKeywords: null, BankName: null, BankAccountNumber: null, BankAccountHolder: null, BankBranch: null,
+            Title: "Offline", Description: null, CategorySlugs: [], Mode: EventMode.Offline, VenueId: null, BannerMediaId: banner, BannerMobileMediaId: null, DeliveryMode: null, RefundPolicy: null, SupportContactName: null, SupportContactPhone: null, SeoKeywords: null, BankName: null, BankAccountNumber: null, BankAccountHolder: null, BankBranch: null,
             OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null,
             OrganizerId: OrganizerA, StartAt: EvStart, EndAt: EvEnd);
 
@@ -149,7 +154,7 @@ public class CatalogFlowIntegrationTests
         var h = NewHarness();
         var banner = h.Banner();
         var cmd = new CreateEventCommand(
-            Title: "Offline", Description: null, Category: null, Mode: EventMode.Offline, VenueId: Guid.NewGuid(), BannerMediaId: banner, BannerMobileMediaId: null, DeliveryMode: null, RefundPolicy: null, SupportContactName: null, SupportContactPhone: null, SeoKeywords: null, BankName: null, BankAccountNumber: null, BankAccountHolder: null, BankBranch: null,
+            Title: "Offline", Description: null, CategorySlugs: [], Mode: EventMode.Offline, VenueId: Guid.NewGuid(), BannerMediaId: banner, BannerMobileMediaId: null, DeliveryMode: null, RefundPolicy: null, SupportContactName: null, SupportContactPhone: null, SeoKeywords: null, BankName: null, BankAccountNumber: null, BankAccountHolder: null, BankBranch: null,
             OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null,
             OrganizerId: OrganizerA, StartAt: EvStart, EndAt: EvEnd);
 
@@ -283,7 +288,7 @@ public class CatalogFlowIntegrationTests
         // B update Event của A → NotFound (không lộ tồn tại)
         var exUpdate = await Assert.ThrowsAsync<NotFoundException>(() =>
             UpdateEvent(h).HandleAsync(
-                new UpdateEventCommand(ev.Id, "Hacked", null, null, EventMode.Online, null, h.Banner(), null, null, null, null, null, null, null, null, null, null, null, null, null, EvStart, EvEnd),
+                new UpdateEventCommand(ev.Id, "Hacked", null, [], EventMode.Online, null, h.Banner(), null, null, null, null, null, null, null, null, null, null, null, null, null, EvStart, EvEnd),
                 OrganizerB));
         Assert.Equal(BusinessErrorCodes.EventNotFound, exUpdate.ErrorCode);
 
@@ -451,7 +456,7 @@ public class CatalogFlowIntegrationTests
         var h = NewHarness();
         var banner = h.Banner();
         var ev = await CreateEvent(h).HandleAsync(new CreateEventCommand(
-            Title: "Private data check", Description: "desc", Category: "Music", Mode: EventMode.Online, VenueId: null, BannerMediaId: banner, BannerMobileMediaId: null,
+            Title: "Private data check", Description: "desc", CategorySlugs: ["live-music"], Mode: EventMode.Online, VenueId: null, BannerMediaId: banner, BannerMobileMediaId: null,
             DeliveryMode: null, RefundPolicy: null, SupportContactName: null, SupportContactPhone: null, SeoKeywords: null,
             BankName: "Bank", BankAccountNumber: "123456", BankAccountHolder: "Holder", BankBranch: "Branch",
             OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null, OrganizerId: OrganizerA, StartAt: EvStart, EndAt: EvEnd));

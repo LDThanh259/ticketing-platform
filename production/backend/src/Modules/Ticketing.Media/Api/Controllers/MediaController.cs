@@ -131,7 +131,9 @@ public class MediaController : ControllerBase
             return ApiProblem.Result(HttpContext, 404, BusinessErrorCodes.NotFound);
         }
 
-        var asset = await _mediaService.GetAssetAsync(id, HttpContext.RequestAborted);
+        // OpenAssetStreamAsync already applies the public/owner authorization policy.
+        // Read metadata directly so anonymous public reads do not re-enter owner-only GetAssetAsync.
+        var asset = await _repository.GetByIdAsync(id, HttpContext.RequestAborted);
         return File(stream, asset?.ContentType ?? "application/octet-stream", asset?.FileName);
     }
 
