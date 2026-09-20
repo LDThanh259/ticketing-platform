@@ -1,6 +1,7 @@
 import type { PublicEventDto, PublicShowDto, PublicTicketTypeDto, EventStatusNumber } from '../shared/catalogApi';
 
 import { apiBaseUrl } from '../shared/apiClient.v2';
+import { getCategoryName } from '../shared/eventCategories';
 
 /** Absolute URL to a media asset download (needed for <img> — no Vite proxy). */
 export function mediaUrl(mediaId?: string): string | undefined {
@@ -16,6 +17,8 @@ export interface CatalogDisplayEvent {
   id: string;
   title: string;
   category: string;
+  categorySlug?: string;
+  categories: Array<{ slug: string; name: string }>;
   /** formatted city/venue line */
   location: string;
   /** "Thứ 7, 20:00 · 12/07" */
@@ -128,10 +131,18 @@ export function locationFromEvent(event: PublicEventDto): string {
 
 /** Map a backend EventDto into the display model used by the catalog UI */
 export function toDisplayEvent(event: PublicEventDto): CatalogDisplayEvent {
+  const categories = event.categories?.length
+    ? event.categories
+    : (event.categorySlugs ?? (event.categorySlug ? [event.categorySlug] : []))
+      .map((slug, index) => ({ slug, name: event.categoryNames?.[index] ?? getCategoryName(slug) }));
+  const slug = categories[0]?.slug;
+  const name = categories[0]?.name ?? event.categoryName ?? event.category;
   return {
     id: event.id,
     title: event.title,
-    category: event.category ?? 'Sự kiện',
+    category: name ?? (slug ? getCategoryName(slug) : 'Sự kiện'),
+    categorySlug: slug,
+    categories,
     location: locationFromEvent(event),
     dateLabel: formatDateLabel(event.startAt),
     dateDay: formatDateDay(event.startAt),

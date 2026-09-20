@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { HomePage } from './HomePage';
+import { HOME_SECTIONS, HomePage } from './HomePage';
 import { fetchHomeApiEvents } from './homeApi';
 import type { PublicEventDto } from '../shared/catalogApi';
 
@@ -9,7 +9,7 @@ const fetchStub = vi.fn<typeof fetch>();
 let triggerIntersect: ((isIntersecting?: boolean) => void) | undefined;
 function event(overrides: Partial<PublicEventDto> = {}): PublicEventDto {
   return {
-    id: 'concert', title: 'API concert', category: 'Music', mode: 1,
+    id: 'concert', title: 'API concert', categorySlug: 'live-music', categoryName: 'Nhạc sống', mode: 1,
     bannerMediaId: 'banner', startAt: '2026-08-28T13:00:00Z', endAt: '2026-08-28T15:00:00Z', status: 2,
     shows: [{ id: 'show', startAt: '2026-08-28T13:00:00Z', endAt: '2026-08-28T15:00:00Z', status: 0,
       ticketTypes: [{ id: 'ticket', name: 'General', price: 250000, capacity: 100, minPerOrder: 1,
@@ -45,25 +45,79 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 it('renders only real public API cards in honest categories, including Completed and uncategorized', async () => {
-  fetchStub.mockResolvedValueOnce(respond([
-    event(), event({ id: 'done', title: 'API finished', category: 'Astronomy', status: 3 }),
-    event({ id: 'none', title: 'API uncategorized', category: undefined }),
-  ]));
+  const feed = [
+    event(),
+    event({ id: 'done', title: 'API finished', categorySlug: 'sport', categoryName: 'Thể thao', status: 3 }),
+    event({ id: 'none', title: 'API uncategorized', categorySlug: undefined, categoryName: undefined }),
+  ];
+  fetchStub.mockImplementation(async (input) => {
+    const params = new URL(String(input), 'http://localhost').searchParams;
+    if (params.get('uncategorized') === 'true') return respond([feed[2]]);
+    if (params.get('category') === 'live-music') return respond([feed[0]]);
+    if (params.get('category') === 'sport') return respond([feed[1]]);
+    return respond(feed);
+  });
   mount();
   expect(screen.getByRole('status')).toHaveTextContent('Đang tải sự kiện');
-  expect(await screen.findByRole('heading', { name: 'Music' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: 'Astronomy' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: 'Chưa phân loại' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Nhạc sống' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Thể thao' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Chưa phân loại' })).toBeInTheDocument();
   expect(screen.getAllByRole('heading', { name: 'API concert' }).length).toBeGreaterThan(0);
   expect(screen.getAllByRole('heading', { name: 'API finished' }).length).toBeGreaterThan(0);
   expect(screen.getAllByRole('heading', { name: 'API uncategorized' }).length).toBeGreaterThan(0);
   expect(screen.queryByText(/SAY HI|Grab|HDBank/i)).not.toBeInTheDocument();
   expect(screen.getAllByAltText('API concert')[0]).toHaveAttribute('src', expect.stringContaining('/api/media/banner/download'));
   expect(screen.getAllByText('250.000').length).toBeGreaterThan(0);
-  expect(fetchStub).toHaveBeenCalledTimes(1);
+  expect(screen.getAllByRole('link', { name: 'Xem thêm' }).map((link) => link.getAttribute('href')))
+    .toContain('/catalog?category=live-music');
+  expect(fetchStub).toHaveBeenCalled();
   expect(fetchStub.mock.calls[0][0]).toMatch(/\/api\/catalog\/events\?/);
   fireEvent.click(screen.getAllByRole('link', { name: /API concert/ })[0]);
   expect(screen.getByText('Event detail destination')).toBeInTheDocument();
+});
+
+it('fetches each semantic home section independently and exposes matching more links', async () => {
+  const categoryEvent = event({ id: 'category-event', title: 'Category event' });
+  const uncategorizedEvent = event({
+    id: 'uncategorized-event',
+    title: 'Uncategorized event',
+    categorySlug: undefined,
+    categoryName: undefined,
+    categories: [],
+  });
+  fetchStub.mockImplementation(async (input) => {
+    const requestUrl = new URL(String(input), 'http://localhost');
+    const params = requestUrl.searchParams;
+    if (params.get('featured') === 'true') return respond([event({ id: 'special-event', title: 'Special event' })]);
+    if (params.get('sort') === 'trending') return respond([event({ id: 'trending-event', title: 'Trending event' })]);
+    if (params.get('uncategorized') === 'true') return respond([uncategorizedEvent]);
+    if (params.get('category') === 'live-music') return respond([categoryEvent]);
+    if (params.has('from') && params.has('to')) return respond([event({ id: 'weekend-event', title: 'Weekend event' })]);
+    return respond([categoryEvent, uncategorizedEvent]);
+  });
+
+  mount();
+  expect(await screen.findByText('Special event')).toBeInTheDocument();
+  expect(await screen.findByText('Trending event')).toBeInTheDocument();
+  expect(await screen.findByText('Weekend event')).toBeInTheDocument();
+  expect((await screen.findAllByText('Uncategorized event')).length).toBeGreaterThan(0);
+
+  const requests = fetchStub.mock.calls.map(([input]) => new URL(String(input), 'http://localhost'));
+  expect(requests.some((request) => request.searchParams.get('featured') === 'true')).toBe(true);
+  expect(requests.some((request) => request.searchParams.get('sort') === 'trending')).toBe(true);
+  expect(requests.some((request) => request.searchParams.get('uncategorized') === 'true')).toBe(true);
+  expect(requests.some((request) => request.searchParams.get('category') === 'live-music')).toBe(true);
+  const weekendQuery = HOME_SECTIONS.find((section) => section.kind === 'date-range')?.query;
+  const weekendRequest = requests.find((request) => request.searchParams.has('from') && request.searchParams.has('to'));
+  expect(weekendRequest?.searchParams.get('from')).toBe(weekendQuery?.from);
+  expect(weekendRequest?.searchParams.get('to')).toBe(weekendQuery?.to);
+
+  const moreLinks = screen.getAllByRole('link', { name: 'Xem thêm' }).map((link) => link.getAttribute('href'));
+  expect(moreLinks).toContain('/catalog?featured=true');
+  expect(moreLinks).toContain('/catalog?sort=trending');
+  expect(moreLinks).toContain(`/catalog?from=${weekendQuery?.from}&to=${weekendQuery?.to}`);
+  expect(moreLinks).toContain('/catalog?uncategorized=true');
+  expect(moreLinks).toContain('/catalog?category=live-music');
 });
 
 it('shows a safe error and retries the real endpoint without mock fallback', async () => {
@@ -89,8 +143,23 @@ it('restores q from the URL, filters every group, and shows a no-match state', a
   expect(screen.getByRole('link', { name: 'Xem tất cả sự kiện' })).toHaveAttribute('href', '/catalog?q=CONCERT');
 });
 
+it('renders a multi-category event in every configured slug section', async () => {
+  fetchStub.mockResolvedValueOnce(respond([event({
+    categories: [
+      { slug: 'live-music', name: 'Nhạc sống' },
+      { slug: 'festival-market', name: 'Lễ hội & Hội chợ' },
+    ],
+  })]));
+  mount();
+  expect(await screen.findByRole('heading', { name: 'Nhạc sống' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Lễ hội & Hội chợ' })).toBeInTheDocument();
+  expect(screen.getAllByRole('heading', { name: 'API concert' }).length).toBeGreaterThanOrEqual(2);
+  expect(screen.getAllByRole('link', { name: 'Xem thêm' }).map((link) => link.getAttribute('href')))
+    .toContain('/catalog?category=festival-market');
+});
+
 it('homeApi uses the public DTO mapper, retains categories and propagates errors', async () => {
-  fetchStub.mockResolvedValueOnce(respond([event({ category: '  ', status: 3 })]));
+  fetchStub.mockResolvedValueOnce(respond([event({ categorySlug: undefined, categoryName: undefined, status: 3 })]));
   const controller = new AbortController();
   const result = await fetchHomeApiEvents({ signal: controller.signal });
   expect(result.items[0]).toMatchObject({ id: 'concert', category: 'Chưa phân loại', status: 3, priceFrom: 250000, location: 'Sự kiện online' });
@@ -111,14 +180,14 @@ it('aborts a pending request on unmount', () => {
 it('loads the next home page on infinite scroll and appends unique events', async () => {
   fetchStub
     .mockResolvedValueOnce(respond([event()], 1, true))
-    .mockResolvedValueOnce(respond([event({ id: 'second', title: 'Second API event', category: 'Workshop' })], 2, false));
+    .mockResolvedValueOnce(respond([event({ id: 'second', title: 'Second API event', categorySlug: 'workshop', categoryName: 'Hội thảo & Workshop' })], 2, false));
   mount();
   expect((await screen.findAllByRole('heading', { name: 'API concert' })).length).toBeGreaterThan(0);
 
   await act(async () => triggerIntersect?.());
 
   expect((await screen.findAllByRole('heading', { name: 'Second API event' })).length).toBeGreaterThan(0);
-  expect(fetchStub).toHaveBeenCalledTimes(2);
-  expect(fetchStub.mock.calls[1][0]).toMatch(/page=2/);
-  expect(fetchStub.mock.calls[1][0]).toMatch(/pageSize=20/);
+  const pageTwoRequest = fetchStub.mock.calls.find(([input]) => String(input).includes('page=2'));
+  expect(pageTwoRequest?.[0]).toMatch(/page=2/);
+  expect(pageTwoRequest?.[0]).toMatch(/pageSize=20/);
 });

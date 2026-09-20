@@ -32,6 +32,7 @@ public sealed class CatalogRepository : ICatalogRepository
     public async Task<Event?> GetEventByIdAsync(Guid id, CancellationToken ct = default)
         => await _db.Events
             .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
             .Include(e => e.Shows)
             .ThenInclude(s => s.TicketTypes)
             .FirstOrDefaultAsync(e => e.Id == id, ct);
@@ -39,6 +40,7 @@ public sealed class CatalogRepository : ICatalogRepository
     public async Task<Event?> GetEventByShowIdAsync(Guid showId, CancellationToken ct = default)
         => await _db.Events
             .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
             .Include(e => e.Shows)
             .ThenInclude(s => s.TicketTypes)
             .FirstOrDefaultAsync(e => e.Shows.Any(s => s.Id == showId), ct);
@@ -46,6 +48,7 @@ public sealed class CatalogRepository : ICatalogRepository
     public async Task<Event?> GetEventByTicketTypeIdAsync(Guid ticketTypeId, CancellationToken ct = default)
         => await _db.Events
             .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
             .Include(e => e.Shows)
             .ThenInclude(s => s.TicketTypes)
             .FirstOrDefaultAsync(
@@ -54,6 +57,7 @@ public sealed class CatalogRepository : ICatalogRepository
     public async Task<Event?> GetEventForOrganizerAsync(Guid id, Guid organizerId, CancellationToken ct = default)
         => await _db.Events
             .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
             .Include(e => e.Shows)
             .ThenInclude(s => s.TicketTypes)
             .FirstOrDefaultAsync(e => e.Id == id && e.OrganizerId == organizerId, ct);
@@ -61,6 +65,7 @@ public sealed class CatalogRepository : ICatalogRepository
     public async Task<List<Event>> GetEventsForOrganizerAsync(Guid organizerId, CancellationToken ct = default)
         => await _db.Events
             .AsNoTracking()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
             .Where(e => e.OrganizerId == organizerId)
             .OrderByDescending(e => e.CreatedAt)
             .ToListAsync(ct);
@@ -69,6 +74,7 @@ public sealed class CatalogRepository : ICatalogRepository
         => await _db.Events
             .AsNoTracking()
             .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
             .Include(e => e.Shows)
             .ThenInclude(s => s.TicketTypes)
             .Where(e => e.Status == EventStatus.Published || e.Status == EventStatus.Completed)
@@ -88,17 +94,32 @@ public sealed class CatalogRepository : ICatalogRepository
         {
             var q = filter.Q.Trim().ToLowerInvariant();
             query = query.Where(e => e.Title.ToLower().Contains(q)
+                || e.CategoryAssignments.Any(a => a.Category.Slug.Contains(q))
                 || (e.Category != null && e.Category.ToLower().Contains(q)));
         }
-        if (!string.IsNullOrWhiteSpace(filter.Category))
+        if (filter.CategorySlugs.Count > 0)
         {
-            var category = filter.Category.Trim().ToLowerInvariant();
-            query = query.Where(e => e.Category != null && e.Category.ToLower() == category);
+            var legacyNames = filter.CategorySlugs
+                .SelectMany(LegacyCategoryNames)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            query = query.Where(e => e.CategoryAssignments
+                .Any(a => filter.CategorySlugs.Contains(a.Category.Slug))
+                || (e.Category != null && legacyNames.Contains(e.Category.ToLower())));
+        }
+        if (filter.Uncategorized)
+        {
+            query = query.Where(e => !e.CategoryAssignments.Any());
+        }
+        if (filter.Featured)
+        {
+            query = query.Where(e => e.IsFeatured);
         }
         if (filter.From is { } from)
         {
             query = query.Where(e => e.StartAt >= from.ToUniversalTime());
         }
+
         if (filter.To is { } to)
         {
             var exclusiveEnd = to.ToUniversalTime().Date.AddDays(1);
@@ -106,12 +127,19 @@ public sealed class CatalogRepository : ICatalogRepository
         }
 
         var totalCount = await query.LongCountAsync(ct);
-        var events = await query
-            .OrderByDescending(e => e.StartAt)
-            .ThenBy(e => e.Id)
+        var orderedQuery = filter.Sort == "trending"
+            ? query
+                // ponytail: ticket sales are not persisted here, so OnSale is a stable trending proxy.
+                .OrderByDescending(e => e.Shows.Any(s => s.TicketTypes.Any(t => t.Status == TicketTypeStatus.OnSale)))
+                .ThenBy(e => e.StartAt)
+                .ThenBy(e => e.Id)
+            : query.OrderByDescending(e => e.StartAt).ThenBy(e => e.Id);
+
+        var events = await orderedQuery
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
             .Include(e => e.Shows)
             .ThenInclude(s => s.TicketTypes)
             .ToListAsync(ct);
@@ -120,10 +148,30 @@ public sealed class CatalogRepository : ICatalogRepository
             events.Select(e => e.ToPublicDto()).ToList(), totalCount, page, pageSize);
     }
 
+    private static IEnumerable<string> LegacyCategoryNames(string slug)
+        => slug switch
+        {
+            "live-music" => ["music", "nhạc sống"],
+            "stage-art" => ["art", "sân khấu & nghệ thuật"],
+            "sport" => ["sport", "thể thao"],
+            "workshop" => ["workshop", "hội thảo", "hội thảo & workshop"],
+            _ => []
+        };
+
     public async Task AddEventAsync(Event eventAggregate, CancellationToken ct = default)
     {
         await _db.Events.AddAsync(eventAggregate, ct);
         await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task<List<EventCategory>> GetCategoriesBySlugsAsync(
+        IEnumerable<string> slugs, CancellationToken ct = default)
+    {
+        var requested = slugs.Distinct(StringComparer.Ordinal).ToArray();
+        return await _db.EventCategories
+            .Where(category => requested.Contains(category.Slug) && category.IsActive)
+            .OrderBy(category => category.SortOrder)
+            .ToListAsync(ct);
     }
 
     public async Task SaveChangesAsync(CancellationToken ct = default)

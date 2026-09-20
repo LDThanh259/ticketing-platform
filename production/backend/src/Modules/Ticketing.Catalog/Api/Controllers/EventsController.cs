@@ -5,6 +5,7 @@ using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Application.Queries;
+using Ticketing.Catalog.Domain;
 using Ticketing.Catalog.Options;
 using Ticketing.Core.Models.Paging;
 using Ticketing.Infrastructure.Middleware;
@@ -36,7 +37,9 @@ public class EventsController : ControllerBase
 
     /// <summary>
     /// GET /api/catalog/events — Public: chỉ trả Published/Completed.
-    /// Hỗ trợ q/category/from/to/page/pageSize tại server (page≤100, page≥1);
+    /// Hỗ trợ q/category/categories/from/to/featured/uncategorized/sort/page/pageSize
+    /// tại server (page≤100, page≥1). Khi uncategorized=true, category/categories
+    /// bị bỏ qua.
     /// lọc + đếm chạy trong DB, không trả toàn bộ danh sách.
     /// </summary>
     [AllowAnonymous]
@@ -45,15 +48,44 @@ public class EventsController : ControllerBase
         [FromServices] PublicEventQueries queries,
         string? q = null,
         string? category = null,
+        string? categories = null,
+        string? categorySlug = null,
         DateTime? from = null,
         DateTime? to = null,
+        bool featured = false,
+        bool uncategorized = false,
+        string? sort = null,
         int page = 1,
         int pageSize = 20,
         CancellationToken ct = default)
     {
         var result = await queries.SearchPublicEventsAsync(
-            new PublicEventFilter { Q = q, Category = category, From = from, To = to, Page = page, PageSize = pageSize }, ct);
+            new PublicEventFilter
+            {
+                Q = q,
+                CategorySlugs = ParseCategorySlugs(category, categories, categorySlug),
+                Featured = featured,
+                Uncategorized = uncategorized,
+                Sort = sort,
+                From = from,
+                To = to,
+                Page = page,
+                PageSize = pageSize
+            }, ct);
         return Ok(ApiResponse<PagedResult<PublicEventDto>>.Ok(result));
+    }
+
+    private static IReadOnlyList<string> ParseCategorySlugs(
+        string? category, string? categories, string? legacyCategorySlug)
+    {
+        var values = (categories ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+        if (!string.IsNullOrWhiteSpace(category))
+            values.Insert(0, category);
+        if (values.Count == 0 && !string.IsNullOrWhiteSpace(legacyCategorySlug))
+            values.Add(legacyCategorySlug);
+        return values;
     }
 
     /// <summary>
@@ -122,7 +154,7 @@ public class EventsController : ControllerBase
         if (userId is null) return Unauthorized();
 
         var command = new CreateEventCommand(
-            request.Title, request.Description, request.Category,
+            request.Title, request.Description, ResolveCategorySlugs(request.CategorySlugs, request.Category ?? request.CategorySlug),
             request.Mode, request.VenueId, request.BannerMediaId,
             request.BannerMobileMediaId, request.DeliveryMode, request.RefundPolicy,
             request.SupportContactName, request.SupportContactPhone, request.SeoKeywords,
@@ -150,7 +182,7 @@ public class EventsController : ControllerBase
         if (userId is null) return Unauthorized();
 
         var command = new UpdateEventCommand(
-            id, request.Title, request.Description, request.Category,
+            id, request.Title, request.Description, ResolveCategorySlugs(request.CategorySlugs, request.Category ?? request.CategorySlug),
             request.Mode, request.VenueId, request.BannerMediaId,
             request.BannerMobileMediaId, request.DeliveryMode, request.RefundPolicy,
             request.SupportContactName, request.SupportContactPhone, request.SeoKeywords,
@@ -215,4 +247,11 @@ public class EventsController : ControllerBase
         var eventAggregate = await handler.HandleAsync(new CancelEventCommand(id, userId.Value, request.Reason), ct);
         return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), "Event cancelled."));
     }
+
+    private static IReadOnlyList<string> ResolveCategorySlugs(IReadOnlyList<string> slugs, string? legacyCategory)
+        => slugs.Count > 0
+            ? slugs
+            : legacyCategory is null
+                ? []
+                : [CategoryCatalog.TryResolveSlug(legacyCategory, out var category) ? category.Slug : legacyCategory];
 }

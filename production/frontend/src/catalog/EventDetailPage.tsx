@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, ChevronDown, MapPin, Ticket, User } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { catalogApi, type PublicEventDto, type VenueDto } from '../shared/catalogApi';
 import { ApiError } from '../shared/apiTypes';
 import { mapApi, type VenueMapDto } from '../shared/mapApi';
@@ -10,6 +10,7 @@ import { LoadingState } from '../components/ui/LoadingState';
 import { ErrorState } from '../shared/ErrorState';
 import { SafeDescription } from './SafeDescription';
 import { SafeImage } from './SafeImage';
+import { getCategoryName } from '../shared/eventCategories';
 
 const checkoutReason = 'Chưa thể mua vé tại đây: luồng giữ chỗ và thanh toán Booking/Inventory chưa được tích hợp.';
 
@@ -69,10 +70,9 @@ function EventDetail({ eventId }: { eventId: string }) {
     <main className="mx-auto max-w-page px-4 py-16 text-center">
       <h1 className="text-2xl font-bold">404 — Không tìm thấy sự kiện</h1>
       <p>Sự kiện không tồn tại hoặc chưa được công khai.</p>
-      <Link to="/catalog">Quay lại danh sách</Link>
     </main>
   );
-  if (error || !event) return <main className="page"><ErrorState onRetry={() => setAttempt((n) => n + 1)} /><Link to="/catalog">Quay lại danh sách</Link></main>;
+  if (error || !event) return <main className="page"><ErrorState onRetry={() => setAttempt((n) => n + 1)} /></main>;
 
   const location = event.mode === 1 ? 'Sự kiện online' : venue
     ? [venue.name, venue.addressDetail, venue.ward, venue.district, venue.province].filter(Boolean).join(', ')
@@ -81,20 +81,13 @@ function EventDetail({ eventId }: { eventId: string }) {
 
   return (
     <div className="min-h-full bg-base">
-      <div className="border-b border-border bg-surface/60">
-        <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3">
-          <Link to="/catalog" className="flex items-center gap-1 text-sm font-semibold text-muted transition hover:text-accent">
-            ← Danh sách sự kiện
-          </Link>
-        </div>
-      </div>
-
       <main className="mx-auto max-w-5xl px-4 py-6 sm:py-8">
         <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-card">
           <div className="flex flex-col md:flex-row">
             <div className="flex flex-1 flex-col bg-[#38383d] p-6 sm:p-8">
               <span className="mb-3 w-fit rounded-full bg-accent-soft px-3 py-1 text-[11px] font-black uppercase tracking-wide text-accent">
-                {event.category ?? 'Sự kiện'}
+                {event.categories?.[0]?.name ?? event.categoryName
+                  ?? (event.categorySlugs?.[0] ? getCategoryName(event.categorySlugs[0]) : 'Sự kiện')}
               </span>
 
               <h1 className="text-2xl font-black leading-tight text-ink sm:text-3xl">

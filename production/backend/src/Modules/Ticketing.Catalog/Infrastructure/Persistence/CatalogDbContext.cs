@@ -6,7 +6,7 @@ namespace Ticketing.Catalog.Infrastructure.Persistence;
 
 /// <summary>
 /// EF Core DbContext riêng cho module Catalog.
-/// Quản lý: events, venues, shows, ticket_types.
+/// Quản lý: events, event_categories, event_category_assignments, venues, shows, ticket_types.
 /// Schema: public (nhất quán với Media/Identity hiện tại).
 /// </summary>
 public sealed class CatalogDbContext : DbContext
@@ -17,6 +17,8 @@ public sealed class CatalogDbContext : DbContext
     public DbSet<Venue> Venues => Set<Venue>();
     public DbSet<Show> Shows => Set<Show>();
     public DbSet<TicketType> TicketTypes => Set<TicketType>();
+    public DbSet<EventCategory> EventCategories => Set<EventCategory>();
+    public DbSet<EventCategoryAssignment> EventCategoryAssignments => Set<EventCategoryAssignment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -44,9 +46,37 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.BankBranch).HasMaxLength(300);
             e.Property(x => x.Mode).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.IsFeatured).HasDefaultValue(false);
             e.Property(x => x.CancelReason).HasMaxLength(1000);
             e.HasIndex(x => x.OrganizerId);
             e.HasIndex(x => new { x.Status, x.StartAt });
+            e.HasIndex(x => new { x.Status, x.IsFeatured, x.StartAt });
+            e.HasMany(x => x.CategoryAssignments)
+                .WithOne(x => x.Event)
+                .HasForeignKey(x => x.EventId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<EventCategory>(e =>
+        {
+            e.ToTable("event_categories");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Slug).IsRequired().HasMaxLength(100);
+            e.Property(x => x.Name).IsRequired().HasMaxLength(200);
+            e.HasIndex(x => x.Slug).IsUnique();
+            e.HasIndex(x => new { x.IsActive, x.SortOrder });
+        });
+
+        modelBuilder.Entity<EventCategoryAssignment>(e =>
+        {
+            e.ToTable("event_category_assignments");
+            e.HasKey(x => new { x.EventId, x.CategoryId });
+            e.HasIndex(x => x.CategoryId);
+            e.HasOne(x => x.Category)
+                .WithMany()
+                .HasForeignKey(x => x.CategoryId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Venue>(e =>

@@ -13,14 +13,17 @@ import { LoadingState } from '../components/ui/LoadingState';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../shared/ErrorState';
 import { fetchHomeApiEvents } from './homeApi';
+import { getHomeSections, type HomeSectionDefinition } from './homeSections';
 
 const HOME_PAGE_SIZE = 20;
 
-const sectionIcons = {
-  music: <Music className="h-6 w-6 text-brand" />,
-  art: <Theater className="h-6 w-6 text-brand" />,
+export const HOME_SECTIONS: HomeSectionDefinition[] = getHomeSections();
+
+const sectionIcons: Record<string, JSX.Element> = {
+  'live-music': <Music className="h-6 w-6 text-brand" />,
+  'stage-art': <Theater className="h-6 w-6 text-brand" />,
   workshop: <Lightbulb className="h-6 w-6 text-brand" />,
-  travel: <MapIcon className="h-6 w-6 text-brand" />,
+  'travel-experience': <MapIcon className="h-6 w-6 text-brand" />,
   sport: <Trophy className="h-6 w-6 text-brand" />,
 };
 
@@ -56,16 +59,6 @@ function toSpecialEvent(event: Event): SpecialEvent {
   };
 }
 
-function sectionKey(category: string): keyof typeof sectionIcons | 'other' {
-  const normalized = category.toLowerCase();
-  if (normalized.includes('nhạc') || normalized.includes('music')) return 'music';
-  if (normalized.includes('sân khấu') || normalized.includes('nghệ thuật') || normalized.includes('art')) return 'art';
-  if (normalized.includes('workshop') || normalized.includes('hội thảo')) return 'workshop';
-  if (normalized.includes('tham quan') || normalized.includes('travel') || normalized.includes('trải nghiệm')) return 'travel';
-  if (normalized.includes('thể thao') || normalized.includes('sport')) return 'sport';
-  return 'other';
-}
-
 /**
  * Homepage — keeps the Ticketbox-style home layout, backed only by the public
  * Catalog API. No mock event list is merged into production content.
@@ -73,6 +66,7 @@ function sectionKey(category: string): keyof typeof sectionIcons | 'other' {
 export function HomePage() {
   const [searchParams] = useSearchParams();
   const [events, setEvents] = useState<CatalogDisplayEvent[]>([]);
+  const [sectionEvents, setSectionEvents] = useState<Record<string, CatalogDisplayEvent[]>>({});
   const [page, setPage] = useState(1);
   const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -88,6 +82,7 @@ export function HomePage() {
     if (lastQueryRef.current !== qTrimmed) {
       lastQueryRef.current = qTrimmed;
       setEvents([]);
+      setSectionEvents({});
       setHasNext(false);
       if (page !== 1) {
         setPage(1);
@@ -115,6 +110,13 @@ export function HomePage() {
           for (const event of result.items) byId.set(event.id, event);
           return Array.from(byId.values());
         });
+        if (page === 1) {
+          setSectionEvents(Object.fromEntries(HOME_SECTIONS.map((section) => [
+            section.key,
+            result.items.filter((event) => section.kind === 'category'
+              && event.categories.some((category) => section.query.categorySlugs?.includes(category.slug))),
+          ])));
+        }
       })
       .catch(() => {
         if (controller.signal.aborted) return;
@@ -128,6 +130,45 @@ export function HomePage() {
       });
     return () => controller.abort();
   }, [attempt, page, qTrimmed]);
+
+  useEffect(() => {
+    if (loading || events.length === 0) return;
+    let active = true;
+    const controller = new AbortController();
+    const sectionPageSize = (section: HomeSectionDefinition) =>
+      section.kind === 'special' || section.kind === 'date-range' || section.kind === 'uncategorized'
+        ? 8
+        : section.kind === 'trending'
+          ? 4
+          : 20;
+    Promise.all(HOME_SECTIONS.map(async (section) => {
+      try {
+        const result = await fetchHomeApiEvents({
+          q: qTrimmed || undefined,
+          ...section.query,
+          pageSize: sectionPageSize(section),
+          signal: controller.signal,
+        });
+        return [section.key, result.items] as [string, CatalogDisplayEvent[]];
+      } catch {
+        return [
+          section.key,
+          events.filter((event) => section.kind === 'category'
+            ? event.categories.some((category) => section.query.categorySlugs?.includes(category.slug))
+            : section.kind === 'uncategorized'
+              ? event.categories.length === 0
+              : false),
+        ] as [string, CatalogDisplayEvent[]];
+      }
+    })).then((results) => {
+      if (!active) return;
+      setSectionEvents(Object.fromEntries(results));
+    });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [qTrimmed, attempt, loading, events.length]);
 
   const loadNextPage = useCallback(() => {
     if (!hasNext || loading || loadingMore) return;
@@ -156,12 +197,17 @@ export function HomePage() {
 
   const visibleEvents = homeEvents.filter(match);
   const grouped = new Map<string, Event[]>();
-  for (const event of visibleEvents) {
-    const category = event.badge ?? 'Sự kiện';
-    const group = grouped.get(category) ?? [];
-    group.push(event);
-    grouped.set(category, group);
+  for (const section of HOME_SECTIONS) {
+    if (section.kind === 'special' || section.kind === 'trending' || section.kind === 'date-range' || section.kind === 'uncategorized') continue;
+    const sectionItems = (sectionEvents[section.key] ?? []).filter((event) =>
+      !q || `${event.title} ${event.location} ${event.category}`.toLowerCase().includes(q));
+    if (sectionItems.length > 0) grouped.set(section.key, sectionItems.map(toHomeEvent));
   }
+  const uncategorized = (sectionEvents.uncategorized ?? []).map((event, index) => toHomeEvent(event, index + 1)).filter(match);
+  if (uncategorized.length > 0) grouped.set('uncategorized', uncategorized);
+  const specialEvents = (sectionEvents.special ?? []).map(toHomeEvent).filter(match).map(toSpecialEvent);
+  const trendingEvents = (sectionEvents.trending ?? []).map((event, index) => toHomeEvent(event, index + 1)).filter(match);
+  const weekendEvents = (sectionEvents.weekend ?? []).map(toHomeEvent).filter(match);
 
   const catalogUrl = qTrimmed ? `/catalog?${new URLSearchParams({ q: qTrimmed })}` : '/catalog';
 
@@ -204,25 +250,42 @@ export function HomePage() {
       {!loading && !error && events.length > 0 && (
         <>
           <HeroBanner banners={visibleEvents.slice(0, 4).map(toHeroBanner)} />
-          <SpecialEvents events={visibleEvents.slice(0, 8).map(toSpecialEvent)} />
-          {visibleEvents.length > 0 && <TrendingEvents filter={match} events={homeEvents.slice(0, 4)} />}
-          {visibleEvents.length > 0 && (
-            <WeekendEvents filter={match} weekend={homeEvents.slice(0, 8)} month={homeEvents.slice(0, 8)} />
+          <SpecialEvents events={specialEvents} moreHref="/catalog?featured=true" />
+          {visibleEvents.length > 0 && trendingEvents.length > 0 && (
+            <TrendingEvents events={trendingEvents} moreHref="/catalog?sort=trending" />
+          )}
+          {visibleEvents.length > 0 && weekendEvents.length > 0 && (
+            <WeekendEvents
+              weekend={weekendEvents}
+              month={[]}
+              moreHref={`/catalog?from=${encodeURIComponent(HOME_SECTIONS.find((section) => section.kind === 'date-range')?.query.from ?? '')}&to=${encodeURIComponent(HOME_SECTIONS.find((section) => section.kind === 'date-range')?.query.to ?? '')}`}
+            />
           )}
           {visibleEvents.length > 0 && <ResaleTicket filter={match} events={homeEvents.slice(0, 2)} />}
 
-          {Array.from(grouped, ([category, list]) => {
-            const key = sectionKey(category);
-            const icon = key === 'other' ? <Music className="h-6 w-6 text-brand" /> : sectionIcons[key];
+          {HOME_SECTIONS.filter((section) => section.kind === 'category' && grouped.has(section.key)).map((section) => {
+            const slug = section.key;
+            const list = grouped.get(slug) ?? [];
+            const icon = sectionIcons[slug] ?? <Music className="h-6 w-6 text-brand" />;
             return (
               <EventSection
-                key={category}
-                id={key === 'other' ? undefined : key}
-                title={<span className="flex items-center gap-2.5">{icon}{category}</span>}
+                key={slug || 'other'}
+                id={slug}
+                title={<span className="flex items-center gap-2.5">{icon}{section.title}</span>}
+                showMore={section.showMore}
+                moreHref={`/catalog?category=${encodeURIComponent(section.query.categorySlugs?.[0] ?? '')}`}
                 events={list}
               />
             );
-          })}
+          }).concat(grouped.has('uncategorized') ? [(
+            <EventSection
+              key="uncategorized"
+              title={<span className="flex items-center gap-2.5"><Music className="h-6 w-6 text-brand" />Chưa phân loại</span>}
+              showMore
+              moreHref="/catalog?uncategorized=true"
+              events={grouped.get('uncategorized') ?? []}
+            />
+          )] : [])}
 
           <div className="mx-auto w-full max-w-page px-4 py-10 text-center">
             <Link className="inline-flex rounded-full bg-brand px-5 py-2.5 text-sm font-bold text-black transition hover:bg-brand/90" to={catalogUrl}>

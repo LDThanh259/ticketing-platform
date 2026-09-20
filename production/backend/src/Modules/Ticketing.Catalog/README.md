@@ -29,8 +29,10 @@ Module dependency: Catalog → MapDefinition (`ISeatMapReader` để lấy secti
 ### Public (AllowAnonymous)
 | Method | Route | Mô tả |
 |---|---|---|
-| GET | `/api/catalog/events` | Danh sách event Published/Completed |
+| GET | `/api/catalog/events` | Danh sách event Published/Completed; hỗ trợ `featured`, `uncategorized`, `sort=trending`, `q`, category và khoảng thời gian |
 | GET | `/api/catalog/events/{id}` | Chi tiết event public |
+
+`featured=true` chỉ trả event có `IsFeatured=true`; field này mặc định `false` và được lưu trong database.
 
 ### Organizer (`catalog.events.*`)
 | Method | Route | Permission | Mô tả |

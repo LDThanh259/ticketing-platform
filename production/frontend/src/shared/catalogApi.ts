@@ -21,7 +21,14 @@ export interface CatalogEventDto {
   id: string;
   title: string;
   description?: string;
+  /** canonical category slug; display with categoryName */
+  categorySlug?: string;
+  /** @deprecated legacy response fixture compatibility; production responses use categorySlug */
   category?: string;
+  categoryName?: string;
+  categorySlugs?: string[];
+  categoryNames?: string[];
+  categories?: PublicEventCategoryDto[];
   /** numeric: 0 = Offline, 1 = Online */
   mode: EventModeNumber;
   venueId?: string;
@@ -45,6 +52,7 @@ export interface CatalogEventDto {
   endAt: string;
   /** numeric: 0=Draft 1=PendingReview 2=Published 3=Completed 4=Cancelled */
   status: EventStatusNumber;
+  isFeatured?: boolean;
   approvedAt?: string;
   cancelReason?: string;
   createdAt: string;
@@ -98,11 +106,19 @@ export type PublicTicketTypeDto = Omit<TicketTypeDto, 'showId' | 'seatMapSection
 export type PublicShowDto = Pick<ShowDto, 'id' | 'startAt' | 'endAt' | 'status'> & {
   ticketTypes: PublicTicketTypeDto[];
 };
+export interface PublicEventCategoryDto {
+  slug: string;
+  name: string;
+}
 export type PublicEventDto = Pick<CatalogEventDto,
-  'id' | 'title' | 'description' | 'category' | 'mode' | 'venueId' |
+  'id' | 'title' | 'description' | 'categorySlug' | 'category' | 'categoryName' | 'categorySlugs' | 'categoryNames' | 'mode' | 'venueId' |
   'bannerMediaId' | 'bannerMobileMediaId' | 'deliveryMode' | 'refundPolicy' |
   'supportContactName' | 'supportContactPhone' | 'organizerName' | 'organizerInfo' |
-  'organizerLogoMediaId' | 'startAt' | 'endAt' | 'status'> & { shows: PublicShowDto[] };
+  'organizerLogoMediaId' | 'startAt' | 'endAt' | 'status'> & {
+  isFeatured?: boolean;
+  categories?: PublicEventCategoryDto[];
+  shows: PublicShowDto[];
+};
 
 export interface VenueDto {
   id: string;
@@ -117,7 +133,9 @@ export interface VenueDto {
 export interface CreateEventRequest {
   title: string;
   description?: string;
-  category?: string;
+  categorySlugs?: string[];
+  /** canonical category slug */
+  categorySlug?: string;
   mode: EventModeNumber;
   venueId?: string;
   bannerMediaId?: string;
@@ -169,24 +187,51 @@ export interface MediaAssetResponse {
 
 const BASE = '/api/catalog';
 
+export interface PublicEventsQueryOptions {
+  q?: string;
+  categorySlug?: string;
+  categorySlugs?: string[];
+  uncategorized?: boolean;
+  featured?: boolean;
+  sort?: 'trending';
+  from?: string;
+  to?: string;
+  page?: number;
+  pageSize?: number;
+  signal?: AbortSignal;
+}
+
 export const catalogApi = {
   /** Public: danh sách event đã công bố, có hỗ trợ lọc và phân trang */
-  getPublicEventsPaged(
-    q?: string,
-    category?: string,
-    from?: string,
-    to?: string,
-    page?: number,
-    pageSize?: number,
-    signal?: AbortSignal,
-  ): Promise<PagedResult<PublicEventDto>> {
+  getPublicEventsPaged({
+    q,
+    categorySlug,
+    categorySlugs,
+    uncategorized,
+    featured,
+    sort,
+    from,
+    to,
+    page,
+    pageSize,
+    signal,
+  }: PublicEventsQueryOptions = {}): Promise<PagedResult<PublicEventDto>> {
     const params = new URLSearchParams();
     if (q) params.set('q', q);
-    if (category) params.set('category', category);
+    const normalizedCategory = categorySlug?.trim().toLowerCase();
+    const normalizedCategories = categorySlugs
+      ?.map((slug) => slug.trim().toLowerCase())
+      .filter(Boolean)
+      .filter((slug, index, list) => list.indexOf(slug) === index);
+    if (normalizedCategory) params.set('category', normalizedCategory);
+    if (normalizedCategories?.length) params.set('categories', normalizedCategories.join(','));
     if (from) params.set('from', from);
     if (to) params.set('to', to);
     if (page) params.set('page', String(page));
     if (pageSize) params.set('pageSize', String(pageSize));
+    if (featured) params.set('featured', 'true');
+    if (uncategorized) params.set('uncategorized', 'true');
+    if (sort) params.set('sort', sort);
     const query = params.toString();
     return apiFetch<PagedResult<PublicEventDto>>(`${BASE}/events${query ? `?${query}` : ''}`, { signal });
   },

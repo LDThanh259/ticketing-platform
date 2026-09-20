@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { catalogApi } from '../shared/catalogApi';
 import CatalogEventCard from './CatalogEventCard';
@@ -6,6 +6,7 @@ import { LoadingState } from '../components/ui/LoadingState';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../shared/ErrorState';
 import { toDisplayEvent, type CatalogDisplayEvent } from './catalogUtils';
+import { EVENT_CATEGORIES } from '../shared/eventCategories';
 
 function boundedInteger(value: string | null, fallback: number, max: number): number {
   const number = Number(value);
@@ -26,12 +27,21 @@ export default function CatalogPage() {
   const [totalCount, setTotalCount] = useState(0);
   const [pageCount, setPageCount] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasNext, setHasNext] = useState(false);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const loadedPageRef = useRef(0);
+  const queryKeyRef = useRef('');
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const q = searchParams.get('q') ?? '';
   const category = searchParams.get('category') ?? '';
+  const categories = (searchParams.get('categories') ?? '').split(',').map((slug) => slug.trim()).filter(Boolean);
+  const featured = searchParams.get('featured') === 'true';
+  const sort = searchParams.get('sort') === 'trending' ? 'trending' as const : undefined;
+  const uncategorized = searchParams.get('uncategorized') === 'true';
   const from = utcDay(searchParams.get('from'));
   const to = utcDay(searchParams.get('to'));
   const pageSize = boundedInteger(searchParams.get('pageSize'), 12, 100);
@@ -39,28 +49,59 @@ export default function CatalogPage() {
   const invalidDates = Boolean(
     (searchParams.get('from') && !from) || (searchParams.get('to') && !to) || (from && to && from > to),
   );
+  const queryKey = [q, category, categories.join(','), featured, sort, uncategorized, from, to, pageSize, invalidDates].join('|');
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
+    const isNewQuery = queryKeyRef.current !== queryKey;
+    const isInitialLoad = queryKeyRef.current === '';
+    if (isNewQuery && !isInitialLoad && requestedPage !== 1) {
+      const next = new URLSearchParams(searchParams);
+      next.set('page', '1');
+      setSearchParams(next, { replace: true });
+      return () => controller.abort();
+    }
+    const append = !isNewQuery && requestedPage > 1 && requestedPage > loadedPageRef.current;
+    if (append) setLoadingMore(true);
+    else setLoading(true);
     setError(false);
-    catalogApi.getPublicEventsPaged(q || undefined, category || undefined, from || undefined, to || undefined, requestedPage, pageSize, controller.signal)
+    catalogApi.getPublicEventsPaged({
+      q: q || undefined,
+      categorySlug: category || undefined,
+      categorySlugs: categories,
+      featured,
+      sort,
+      uncategorized,
+      from: from || undefined,
+      to: to || undefined,
+      page: requestedPage,
+      pageSize,
+      signal: controller.signal,
+    })
       .then((result) => {
         if (controller.signal.aborted) return;
         setTotalCount(result.totalCount);
         setPageCount(result.totalPages);
-        setEvents((invalidDates ? [] : result.items).map((event) => ({
-          ...toDisplayEvent(event),
-          category: event.category?.trim() || 'Chưa phân loại',
-        })));
+        setHasNext(result.hasNext);
+        const nextEvents = (invalidDates ? [] : result.items).map(toDisplayEvent);
+        setEvents((current) => {
+          if (!append) return nextEvents;
+          const byId = new Map(current.map((event) => [event.id, event]));
+          nextEvents.forEach((event) => byId.set(event.id, event));
+          return Array.from(byId.values());
+        });
+        loadedPageRef.current = requestedPage;
+        queryKeyRef.current = queryKey;
       })
       .catch(() => { if (!controller.signal.aborted) setError(true); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      .finally(() => {
+        if (controller.signal.aborted) return;
+        setLoading(false);
+        setLoadingMore(false);
+      });
     return () => controller.abort();
-  }, [attempt, q, category, from, to, requestedPage, pageSize, invalidDates]);
+  }, [attempt, queryKey, q, category, categories.join(','), featured, sort, uncategorized, from, to, requestedPage, pageSize, invalidDates]);
 
-  const categories = useMemo(() => Array.from(new Set(events.map((event) => event.category)))
-    .sort((a, b) => a.localeCompare(b, 'vi')), [events]);
   const page = Math.min(requestedPage, Math.max(pageCount, 1));
 
   // Keep malformed/out-of-range pagination URLs reloadable without adding history entries.
@@ -76,16 +117,51 @@ export default function CatalogPage() {
     const next = new URLSearchParams(searchParams);
     if (value) next.set(key, value);
     else next.delete(key);
+    if (key === 'category') next.delete('categories');
+    if (key === 'categories') next.delete('category');
+    if (key === 'category') {
+      next.delete('featured');
+      next.delete('sort');
+      next.delete('uncategorized');
+    }
     if (key !== 'page') next.set('page', '1');
     setSearchParams(next);
   }
 
+  const loadNextPage = useCallback(() => {
+    if (!hasNext || loading || loadingMore || requestedPage >= pageCount) return;
+    updateParam('page', String(requestedPage + 1));
+  }, [hasNext, loading, loadingMore, requestedPage, pageCount, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    const target = loadMoreRef.current;
+    if (!target || !hasNext || loading || loadingMore || error || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadNextPage();
+    }, { rootMargin: '600px 0px' });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasNext, loading, loadingMore, error, loadNextPage]);
+
   const inputClass = 'rounded-lg border border-border bg-surface px-3 py-2 text-ink';
+  const activeCategoryNames = [category, ...categories]
+    .filter((slug, index, list) => slug && list.indexOf(slug) === index)
+    .map((slug) => EVENT_CATEGORIES.find((item) => item.slug === slug)?.name ?? slug)
+    .join(', ');
+  const sectionHeading = featured
+    ? 'Sự kiện đặc biệt'
+    : sort === 'trending'
+      ? 'Xu hướng'
+      : uncategorized
+        ? 'Chưa phân loại'
+        : from && to
+          ? 'Cuối tuần này'
+          : activeCategoryNames;
   return (
     <div className="min-h-full bg-base">
       <div className="mx-auto w-full max-w-page space-y-6 px-4 py-8">
         <header>
-          <h1 className="text-2xl font-black text-ink">Sự kiện</h1>
+          <h1 className="text-2xl font-black text-ink">Sự kiện{sectionHeading && ` · ${sectionHeading}`}</h1>
           <p className="mt-2 text-sm text-muted">Khám phá sự kiện đã công bố và đã kết thúc.</p>
           <p className="mt-2 text-sm text-muted">
             Lọc và phân trang bằng API server. Kết quả được trả về đã lọc theo bộ tiêu chí.
@@ -102,8 +178,8 @@ export default function CatalogPage() {
             Danh mục
             <select value={category} onChange={(e) => updateParam('category', e.target.value)} className={inputClass}>
               <option value="">Tất cả</option>
-              {category && !categories.includes(category) && <option value={category}>{category}</option>}
-              {categories.map((name) => <option key={name} value={name}>{name}</option>)}
+              {category && !EVENT_CATEGORIES.some((item) => item.slug === category) && <option value={category}>{category}</option>}
+              {EVENT_CATEGORIES.map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}
             </select>
           </label>
           <label className="flex flex-col gap-1 text-sm text-muted">
@@ -129,7 +205,7 @@ export default function CatalogPage() {
         )}
         {!loading && !error && events.length > 0 && (
           <>
-            <p role="status" className="text-sm text-muted">{totalCount} kết quả · Trang {page} / {pageCount}</p>
+            <p role="status" className="text-sm text-muted">{totalCount} kết quả · Đã tải {events.length}</p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {events.map((event) => (
                 <CatalogEventCard key={event.id} event={event} onSelect={() => navigate(`/event/${event.id}`)} />
@@ -138,8 +214,12 @@ export default function CatalogPage() {
             <nav aria-label="Phân trang" className="flex items-center gap-4">
               <button type="button" disabled={page === 1} onClick={() => updateParam('page', String(page - 1))} className={inputClass}>Trang trước</button>
               <span className="text-sm text-muted">Trang {page} / {pageCount}</span>
-              <button type="button" disabled={page === pageCount} onClick={() => updateParam('page', String(page + 1))} className={inputClass}>Trang sau</button>
+              <button type="button" disabled={!hasNext || loadingMore} onClick={loadNextPage} className={inputClass}>Trang sau</button>
             </nav>
+            <div ref={loadMoreRef} className="min-h-8 text-center" aria-live="polite">
+              {loadingMore && <LoadingState label="Đang tải thêm sự kiện..." />}
+              {!loadingMore && !hasNext && <p className="text-sm text-muted">Đã tải hết dữ liệu.</p>}
+            </div>
           </>
         )}
       </div>

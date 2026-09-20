@@ -9,7 +9,10 @@ namespace Ticketing.Catalog.Application.Queries;
 public sealed record PublicEventFilter
 {
     public string? Q { get; init; }
-    public string? Category { get; init; }
+    public IReadOnlyList<string> CategorySlugs { get; init; } = [];
+    public bool Featured { get; init; }
+    public bool Uncategorized { get; init; }
+    public string? Sort { get; init; }
     public DateTime? From { get; init; }
     public DateTime? To { get; init; }
     public int Page { get; init; } = 1;
@@ -33,8 +36,22 @@ public sealed class PublicEventQueries
     {
         var page = Math.Max(1, filter.Page);
         var pageSize = Math.Clamp(filter.PageSize, 1, MaxPageSize);
+        var categorySlugs = filter.CategorySlugs
+            .Where(slug => !string.IsNullOrWhiteSpace(slug))
+            .Select(slug => slug.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var sort = string.IsNullOrWhiteSpace(filter.Sort)
+            ? null
+            : filter.Sort.Trim().ToLowerInvariant();
         return await _repository.SearchPublicEventsAsync(
-            filter with { Page = page, PageSize = pageSize }, ct);
+            filter with
+            {
+                CategorySlugs = filter.Uncategorized ? [] : categorySlugs,
+                Sort = sort,
+                Page = page,
+                PageSize = pageSize
+            }, ct);
     }
 
     public async Task<List<PublicEventDto>> GetPublicEventsAsync(CancellationToken ct = default)
