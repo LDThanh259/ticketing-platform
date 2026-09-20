@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { CalendarDays, ChevronDown, MapPin, Ticket, User } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { catalogApi, type PublicEventDto, type VenueDto } from '../shared/catalogApi';
 import { ApiError } from '../shared/apiTypes';
@@ -10,13 +11,10 @@ import { ErrorState } from '../shared/ErrorState';
 import { SafeDescription } from './SafeDescription';
 import { SafeImage } from './SafeImage';
 
-// Booking/Inventory endpoints exist, but discovery has no integrated hold/checkout
-// flow or server capability contract. Never treat Catalog status/capacity as stock.
 const checkoutReason = 'Chưa thể mua vé tại đây: luồng giữ chỗ và thanh toán Booking/Inventory chưa được tích hợp.';
 
 export default function EventDetailPage() {
   const { id = '' } = useParams<{ id: string }>();
-  // Remount state on ID change so even the first render cannot show the old event.
   return <EventDetail key={id} eventId={id} />;
 }
 
@@ -60,6 +58,12 @@ function EventDetail({ eventId }: { eventId: string }) {
     return () => abort.abort();
   }, [eventId, attempt]);
 
+  const selectedShow = event?.shows.find((show) => show.id === showId) ?? event?.shows[0];
+  const minPrice = useMemo(() => {
+    const prices = event?.shows.flatMap((show) => show.ticketTypes.map((ticket) => ticket.price)) ?? [];
+    return prices.length ? Math.min(...prices) : null;
+  }, [event]);
+
   if (loading) return <main className="page"><LoadingState label="Đang tải sự kiện..." /></main>;
   if (error === 'not-found') return (
     <main className="mx-auto max-w-page px-4 py-16 text-center">
@@ -70,68 +74,160 @@ function EventDetail({ eventId }: { eventId: string }) {
   );
   if (error || !event) return <main className="page"><ErrorState onRetry={() => setAttempt((n) => n + 1)} /><Link to="/catalog">Quay lại danh sách</Link></main>;
 
-  const selectedShow = event.shows.find((show) => show.id === showId);
-  const prices = event.shows.flatMap((show) => show.ticketTypes.map((ticket) => ticket.price));
-  const poster = mediaUrl(event.bannerMediaId);
   const location = event.mode === 1 ? 'Sự kiện online' : venue
     ? [venue.name, venue.addressDetail, venue.ward, venue.district, venue.province].filter(Boolean).join(', ')
     : 'Địa điểm đang cập nhật';
+  const venueName = venue?.name ?? (event.mode === 1 ? 'Sự kiện online' : 'Địa điểm đang cập nhật');
 
   return (
-    <main className="mx-auto max-w-5xl space-y-6 px-4 py-8">
-      <Link to="/catalog" className="text-accent">← Danh sách sự kiện</Link>
-      <section className="flex flex-col overflow-hidden rounded-2xl border border-border bg-surface md:flex-row">
-        <div className="flex-1 space-y-4 p-6">
-          <p className="text-accent">{event.category || 'Sự kiện'}</p>
-          <h1 className="text-3xl font-black text-ink">{event.title}</h1>
-          <p>{formatEventTimeRange(event.startAt, event.endAt)}</p>
-          <p>{location}</p>
-          {event.status === 3 && <p>Sự kiện đã kết thúc</p>}
-          <p className="font-bold text-accent">{prices.length ? `Giá từ ${formatCurrency(Math.min(...prices))}` : 'Giá vé đang cập nhật'}</p>
-          <button type="button" disabled aria-describedby="checkout-reason" className="rounded-lg bg-accent px-6 py-3 font-bold text-black opacity-50">Mua vé ngay</button>
-          <p id="checkout-reason" className="text-sm text-muted">{checkoutReason}</p>
+    <div className="min-h-full bg-base">
+      <div className="border-b border-border bg-surface/60">
+        <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3">
+          <Link to="/catalog" className="flex items-center gap-1 text-sm font-semibold text-muted transition hover:text-accent">
+            ← Danh sách sự kiện
+          </Link>
         </div>
-                <SafeImage src={poster} alt={event.title} className="h-56 w-full object-cover md:h-full md:w-80" />
-      </section>
+      </div>
 
-      <section className="space-y-3 rounded-2xl border border-border bg-surface p-6">
-        <h2 className="text-xl font-bold">Người tổ chức sự kiện</h2>
-        {event.organizerLogoMediaId && <SafeImage src={mediaUrl(event.organizerLogoMediaId)} alt="Logo ban tổ chức" fallback="🏛️" className="h-14 w-14" />}
-        <p>{event.organizerName || 'Ban tổ chức đang cập nhật'}</p>
-        {event.organizerInfo && <p className="whitespace-pre-wrap">{event.organizerInfo}</p>}
-      </section>
+      <main className="mx-auto max-w-5xl px-4 py-6 sm:py-8">
+        <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-card">
+          <div className="flex flex-col md:flex-row">
+            <div className="flex flex-1 flex-col bg-[#38383d] p-6 sm:p-8">
+              <span className="mb-3 w-fit rounded-full bg-accent-soft px-3 py-1 text-[11px] font-black uppercase tracking-wide text-accent">
+                {event.category ?? 'Sự kiện'}
+              </span>
 
-      {event.description && <section className="space-y-3 rounded-2xl border border-border bg-surface p-6">
-        <h2 className="text-xl font-bold">Thông tin sự kiện</h2>
-        <SafeDescription value={event.description} />
-      </section>}
+              <h1 className="text-2xl font-black leading-tight text-ink sm:text-3xl">
+                {event.title}
+              </h1>
 
-      <section className="space-y-3">
-        <h2 className="text-xl font-bold">Sơ đồ địa điểm</h2>
-        <p className="text-sm text-muted">Sơ đồ tham khảo, không thể hiện tồn vé hoặc giữ chỗ cho suất diễn.</p>
-        {map && Array.isArray(map.sections)
-          ? <VenueSeatingMapView map={map} />
-          : <p>Sơ đồ chưa có hoặc hiện không tải được.</p>}
-      </section>
+              <div className="mt-5 space-y-3 text-sm">
+                <p className="flex items-start gap-2.5">
+                  <CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+                  <span className="font-semibold text-accent">{formatEventTimeRange(event.startAt, event.endAt)}</span>
+                </p>
+                <p className="flex items-start gap-2.5">
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+                  <span>
+                    <span className="font-semibold text-accent">{venueName}</span>
+                    <span className="block text-sm text-muted">{location}</span>
+                  </span>
+                </p>
+              </div>
 
-      <section className="space-y-4 rounded-2xl border border-border bg-surface p-6">
-        <h2 className="text-xl font-bold">Thông tin vé</h2>
-        <label className="block">Suất diễn
-          <select aria-label="Suất diễn" className="ml-3 rounded border border-border bg-surface p-2" value={showId} onChange={(e) => setShowId(e.target.value)} disabled={!event.shows.length}>
-            {!event.shows.length && <option value="">Chưa có suất diễn</option>}
-            {event.shows.map((show) => <option key={show.id} value={show.id}>{formatEventTimeRange(show.startAt, show.endAt)}</option>)}
-          </select>
-        </label>
-        {selectedShow && <p>{['Đã lên lịch', 'Đang diễn ra', 'Đã kết thúc', 'Đã hủy'][selectedShow.status]}</p>}
-        {!selectedShow?.ticketTypes.length && <p>Chưa có hạng vé cho suất diễn này</p>}
-        {selectedShow?.ticketTypes.map((ticket) => <article key={ticket.id} className="space-y-2 border-t border-border py-4">
-          <h3 className="font-bold">{ticket.name} — {formatCurrency(ticket.price)}</h3>
-          <p>{['Chưa mở bán', 'Theo lịch mở bán', 'Hết vé', 'Đã đóng'][ticket.status]}</p>
-          <p>Mỗi đơn: {ticket.minPerOrder}–{ticket.maxPerOrder} vé</p>
-          {ticket.imageMediaId && <SafeImage src={mediaUrl(ticket.imageMediaId)} alt={ticket.name} className="h-24 w-24" />}
-          {ticket.description && <SafeDescription value={ticket.description} />}
-        </article>)}
-      </section>
-    </main>
+              <div className="my-5 border-t border-border" />
+
+              <div className="flex items-baseline gap-2">
+                <span className="text-sm text-muted">Giá từ</span>
+                <span className="text-xl font-extrabold text-accent">
+                  {minPrice !== null ? formatCurrency(minPrice) : 'Đang cập nhật'}
+                </span>
+              </div>
+
+              {event.status === 3 && <p className="mt-2 text-sm font-semibold text-muted">Sự kiện đã kết thúc</p>}
+              <button
+                type="button"
+                disabled
+                aria-describedby="checkout-reason"
+                className="mt-4 w-full rounded-lg bg-accent px-6 py-3 text-sm font-bold text-black opacity-50"
+              >
+                Mua vé ngay
+              </button>
+              <p id="checkout-reason" className="mt-2 text-xs text-muted">{checkoutReason}</p>
+            </div>
+
+            <div className="relative md:w-[320px]">
+              <div aria-hidden className="absolute left-0 top-0 z-20 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full bg-base" />
+              <div aria-hidden className="absolute right-0 top-0 z-20 h-6 w-6 translate-x-1/2 -translate-y-1/2 rounded-full bg-base md:bottom-0 md:left-0 md:right-auto md:top-auto md:-translate-x-1/2 md:translate-y-1/2" />
+              <div aria-hidden className="absolute left-0 top-0 z-10 h-px w-full bg-border/80 md:hidden" />
+              <div aria-hidden className="absolute left-0 top-0 z-10 hidden h-full w-px bg-border/80 md:block" />
+              <SafeImage src={mediaUrl(event.bannerMediaId)} alt={event.title} className="h-full min-h-[220px] w-full rounded-b-2xl object-cover md:rounded-bl-none md:rounded-r-2xl" />
+            </div>
+          </div>
+        </section>
+
+        <section className="mt-6 rounded-2xl border border-border bg-surface p-5 sm:p-6">
+          <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-ink">
+            <User className="h-4 w-4 text-accent" />
+            Người tổ chức sự kiện
+          </h2>
+          <div className="mt-4 flex items-start gap-4">
+            {event.organizerLogoMediaId ? (
+              <SafeImage src={mediaUrl(event.organizerLogoMediaId)} alt="Logo ban tổ chức" fallback="🏛️" className="h-14 w-14 rounded-xl border border-border object-cover" />
+            ) : (
+              <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-accent-soft text-lg font-black text-accent">
+                {(event.organizerName ?? 'B').slice(0, 1).toUpperCase()}
+              </span>
+            )}
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-ink">{event.organizerName ?? 'Ban tổ chức đang cập nhật'}</p>
+              {event.organizerInfo && <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-muted">{event.organizerInfo}</p>}
+            </div>
+          </div>
+        </section>
+
+        {event.description && (
+          <section className="mt-6 rounded-2xl border border-border bg-surface p-5 sm:p-6">
+            <h2 className="mb-3 text-sm font-bold uppercase tracking-wider text-ink">Thông tin sự kiện</h2>
+            <SafeDescription value={event.description} />
+          </section>
+        )}
+
+        <section className="mt-6 space-y-3">
+          <h2 className="text-xl font-bold text-ink">Sơ đồ địa điểm</h2>
+          <p className="text-sm text-muted">Sơ đồ tham khảo, không thể hiện tồn vé hoặc giữ chỗ cho suất diễn.</p>
+          {map && Array.isArray(map.sections)
+            ? <VenueSeatingMapView map={map} />
+            : <p className="text-sm text-muted">Sơ đồ chưa có hoặc hiện không tải được.</p>}
+        </section>
+
+        <section className="mt-8 rounded-2xl border border-border bg-surface p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative">
+              <select
+                aria-label="Suất diễn"
+                value={selectedShow?.id ?? ''}
+                onChange={(e) => setShowId(e.target.value)}
+                className="appearance-none rounded-lg border border-border bg-surface py-2.5 pl-4 pr-10 text-sm font-semibold text-ink outline-none transition focus:border-accent [color-scheme:dark]"
+                disabled={!event.shows.length}
+              >
+                {!event.shows.length && <option value="">Chưa có suất diễn</option>}
+                {event.shows.map((show) => <option key={show.id} value={show.id}>{formatEventTimeRange(show.startAt, show.endAt)}</option>)}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+            </div>
+            <button type="button" disabled className="rounded-lg bg-accent px-5 py-2.5 text-sm font-bold text-black opacity-50">Chưa thể mua vé</button>
+          </div>
+
+          <div className="mt-6 flex items-center gap-3">
+            <h2 className="shrink-0 text-base font-bold text-ink">Thông tin vé</h2>
+            <div className="h-px flex-1 bg-border" />
+          </div>
+
+          <div className="mt-4 space-y-3">
+            {!selectedShow?.ticketTypes.length ? (
+              <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-10 text-center">
+                <Ticket className="mx-auto h-8 w-8 text-muted" />
+                <p className="mt-2 text-sm font-semibold text-muted">Chưa có hạng vé cho suất diễn này</p>
+              </div>
+            ) : selectedShow.ticketTypes.map((ticket) => (
+              <article key={ticket.id} className="rounded-lg bg-[#2d323f] px-4 py-4">
+                <div className="flex items-center justify-between gap-4">
+                  <h3 className="text-sm font-bold uppercase tracking-wide text-white">
+                    {ticket.name} — {formatCurrency(ticket.price)}
+                    {ticket.status === 2 && <span className="ml-2 rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-bold text-red-400">Hết vé</span>}
+                  </h3>
+                  <span className="text-sm font-bold text-accent">{formatCurrency(ticket.price)}</span>
+                </div>
+                <p className="mt-2 text-xs text-muted">{['Chưa mở bán', 'Theo lịch mở bán', 'Hết vé', 'Đã đóng'][ticket.status]}</p>
+                <p className="mt-1 text-xs text-muted">Mỗi đơn: {ticket.minPerOrder}–{ticket.maxPerOrder} vé</p>
+                {ticket.imageMediaId && <SafeImage src={mediaUrl(ticket.imageMediaId)} alt={ticket.name} className="mt-3 h-24 w-24 rounded-lg object-cover" />}
+                {ticket.description && <div className="mt-3 text-sm text-muted"><SafeDescription value={ticket.description} /></div>}
+              </article>
+            ))}
+          </div>
+        </section>
+      </main>
+    </div>
   );
 }

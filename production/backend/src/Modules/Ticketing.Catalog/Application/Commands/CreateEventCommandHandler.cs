@@ -36,12 +36,22 @@ public sealed class CreateEventCommandHandler
                 "Banner media is required when creating an event.");
         }
 
-        var bannerExists = await _mediaReader.ExistsAsync(command.BannerMediaId.Value, "Catalog", ct);
+        var bannerExists = await _mediaReader.ExistsImageAsync(command.BannerMediaId.Value, "Catalog", ct);
         if (!bannerExists)
         {
             throw new ValidationException(
                 BusinessErrorCodes.MediaBannerNotFound,
                 $"Banner media {command.BannerMediaId} does not exist or is not ready.");
+        }
+
+        foreach (var mediaId in new[] { command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
+        {
+            if (!await _mediaReader.ExistsImageAsync(mediaId, "Catalog", ct))
+            {
+                throw new ValidationException(
+                    BusinessErrorCodes.MediaBannerNotFound,
+                    $"Media {mediaId} does not exist, is not ready, or is not an image.");
+            }
         }
 
         var venue = command.VenueId is { } venueId
@@ -93,7 +103,10 @@ public sealed class CreateEventCommandHandler
         await _repository.AddEventAsync(eventAggregate, ct);
 
         // Gán liên kết ngược OwnerEntityId bên Media (orphan cleanup sau này).
-        await _mediaReader.AttachOwnerAsync(command.BannerMediaId.Value, "Catalog", eventAggregate.Id, ct);
+        foreach (var mediaId in new[] { command.BannerMediaId, command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
+        {
+            await _mediaReader.AttachOwnerAsync(mediaId, "Catalog", eventAggregate.Id, ct);
+        }
 
         _logger.LogInformation("Catalog event {EventId} created by organizer {OrganizerId}.",
             eventAggregate.Id, command.OrganizerId);

@@ -1,48 +1,57 @@
-# FRONTEND public catalog detail — 2026-09-17
+# FRONTEND public catalog detail — reconciliation 2026-09-19
 
 ## Summary
 
-Implemented FRONTEND-002/003/004 public discovery against the current backend contracts, on branch `frontend-public-catalog-detail` (merged the pending `frontend-foundation-auth-routing` work into `develop` first, as agreed, and rebuilt this branch on it). Verification: `npm run build` (exit 0), `npm test` — **10 files / 124 tests passed**, `git diff --check` clean. **Nothing pushed.**
+FRONTEND-002/003/004 are implemented in code and covered by local tests, but are **not completed**: no runtime or staging evidence exists yet. Local acceptance passed:
 
-## Changes
+- `npm run build`
+- `npm test` — **10 files / 125 tests passed**
+- backend API build
+- Catalog tests — **34 passed**
+- Media tests — **89 passed**
 
-### FRONTEND-002 — Home is API-only
+## FRONTEND-002 — Home is API-only
 
-- `production/frontend/src/home/HomePage.tsx` no longer imports `data/mockData`. All static sections (hero banners, featured stars, special/trending/weekend/resale, promo banners) are gone; the page groups real `GET /api/catalog/events` results by the category the organizer supplied (empty → `Chưa phân loại`, which also covers Completed events) and renders `CatalogEventCard`s that deep-link to `/event/:id`. Loading / error+retry / empty states come from existing shared components. The only remaining mock consumers are `Header` (nav labels) and marketing visuals (`HeroBanner`, `SpecialEvents`, `FeaturedStars`, `DestinationSection`), which no longer render. `mockData.ts` remains in the repo for those non-event visuals but is not merged into any production event data.
-- `home/homeApi.ts` is now a thin mapper over the public DTO, keeps API errors (no swallowing), and supports `AbortSignal`.
+- `HomePage.tsx` renders public catalog API data only, groups by server category, and uses `Chưa phân loại` for empty categories. It no longer merges event mock data.
+- Loading, retryable error and empty states are explicit. Cards deep-link to the real event ID.
+- Evidence: `HomePage.test.tsx` and the frontend build/test pass.
+- Gate: staging smoke through the real API/reverse proxy is still required.
 
-### FRONTEND-003 — Catalog route with URL-driven filters
+## FRONTEND-003 — Catalog filters and paging
 
-- `/catalog` was already mounted in `App.tsx`; the page now reads/writes `q`, `category`, `from`, `to`, `page`, `pageSize` in the URL, restoring state on reload/back and resetting `page` when filters change.
-- **Explicit limitation:** the backend `GET /api/catalog/events` is unpaginated and takes no query parameters — it always returns the full Published/Completed list as `PublicEventDto[]`. Filtering/paging is therefore client-side over that single download, capped at 500 events with a UI notice that the API still returns everything. Dates use UTC-day semantics; invalid dates are rejected with a visible message; `pageSize` is clamped to 1–100.
+- `/catalog` persists `q`, `category`, `from`, `to`, `page`, and `pageSize` in the URL.
+- `GET /api/catalog/events` now applies title/category/date filters and paging server-side, then returns `PagedResult<PublicEventDto>` (`items`, `totalCount`, `pageNumber`, `pageSize`, `totalPages`, `hasNext`, `hasPrevious`).
+- `pageSize` is bounded to 1–100. Date ranges use inclusive UTC-day semantics; malformed or reversed dates are surfaced to the user.
+- Evidence: `CatalogPage.test.tsx` and `PublicEventSearchTests` cover URL state, filtering, totals, page boundaries and the size cap.
+- Gate: PostgreSQL query-plan/index and staging latency checks remain open; local InMemory tests are not a staging substitute.
 
-### FRONTEND-004 — Event detail
+## FRONTEND-004 — Event detail, media and rich text
 
-- Rewrote `catalog/EventDetailPage.tsx` against the backend `PublicEventDto` (no `organizerId`, bank, SEO or audit fields — the previous page read `event.organizerId`, which no longer exists on the public contract and would have rendered `undefined`).
-- **404 distinction:** backend returns `NotFoundException` (404 envelope) for both unknown and non-public events; the page shows a dedicated "404 — Không tìm thấy sự kiện" view for that case, and keeps server/outage failures separate with retry. A defensive client-side status re-check (status must be 2 Published / 3 Completed) covers any non-conforming response.
-- Venue, seating map and media load best-effort: a failing or missing optional read never hides the event; the map section explains when no map exists. The map section now states it is reference-only geometry (the backend `GET /api/map/venues/{venueId}` is public but contains no price/availability data; `updatedAt` is currently always null).
-- **Checkout CTA is disabled** with the reason "Booking/Inventory chưa được tích hợp" — backend verification found no public hold/checkout endpoint (only admin-internal hold confirm) and no FE flow, and map seats are SeatDefinition IDs, not the Booking InventoryUnit IDs. It cannot navigate anywhere.
-- Media caveat: `GET /api/media/{id}/download` currently requires authentication (owner/global-reader scope; no public-asset exception), so banner/organizer/poster images will not load for anonymous visitors until Media exposes a public delivery route. The UI degrades to placeholders (card gradient fallback, `hidden` on img error) and never breaks layout. `mediaUrl` now encodes the media ID.
-- Price display: `minPriceFromShows` now returns `NaN` (→ "Đang cập nhật" via a guard in `formatPrice`) instead of presenting `0` as "Miễn phí" when a public event exposes no ticket prices.
+- Detail reads the public DTO, distinguishes 404/not-public from outage, and keeps optional venue/map/media failures from hiding the event.
+- Checkout remains disabled because Booking hold/checkout and seat-definition → inventory-unit mapping are not available.
+- **Media policy:** anonymous reads are allowed only for `Ready` image assets owned by `Catalog`, marked `Visibility=Public`, whose event is currently `Published` or `Completed`. Event banner, mobile banner, organizer logo and ticket-type image references are validated as ready images before attachment. Documents, deleted/private assets and owner-protected reads remain restricted. `PublicMediaReadTests` and `ErrorResponseContractTests` cover service/controller behavior; staging reverse-proxy evidence is still open.
+- **Sanitizer evidence:** the backend sanitizes descriptions in `Event.Create` and `UpdateDetails` using an allowlist of tags, attributes and URL schemes. `EventSanitizerTests` covers create, update, persistence and public DTO output. `SafeDescription` independently rebuilds frontend nodes from an allowlist and does not use `dangerouslySetInnerHTML`.
+- Open sanitizer gate: add HTTP/integration coverage and decide how to clean descriptions written before the sanitizer.
 
-### XSS-safe rich text
+## Public DTO contract
 
-- New `catalog/SafeDescription.tsx`: descriptions are parsed with `DOMParser` and rebuilt as React nodes using a fixed tag allowlist (`p, br, strong, b, em, i, u, s, ul, ol, li, blockquote, h2–h4`). All attributes, `script/style/iframe/object/embed/svg/math/template`, links and any other markup are dropped; text nodes are React-escaped. No `dangerouslySetInnerHTML` remains for API content.
-- Tests in `catalog/EventDetailPage.test.tsx` use inert markers (not executable payloads) to assert: formatting is kept, attributes/handlers/frames/links are stripped, and private fields (`organizerId`, bank data) never render. No API payload-exercise harness was added: current source shows no sanitizer in the write path and no existing stored-XSS API test to extend; this is documented as an open backend gap (see below).
+`PublicEventDto`, `PublicShowDto` and `PublicTicketTypeDto` exclude organizer, banking, audit and seat-map linkage fields. Frontend detail tests verify that private fields do not render.
 
-### Public DTO contract
+## Acceptance evidence and open gates
 
-- `shared/catalogApi.ts` adds `PublicTicketTypeDto`/`PublicShowDto`/`PublicEventDto` mirroring the backend records in `CatalogDtos.cs` (`ToPublicDto`); `getPublicEvents`/`getPublicEvent` and `catalogUtils` mapping now use them, so the public UI can no longer bind to organizer-only fields. Tests assert private fields are absent from the detail render.
+The commands requested for final acceptance passed locally on 2026-09-19:
 
-## Test / verification evidence
+```text
+git diff --check
+cd production/frontend; npm run build; npm test
+dotnet build production/backend/src/Ticketing.Api/Ticketing.Api.csproj --nologo -m:1 -nodeReuse:false
+dotnet test production/tests/Modules/Ticketing.Catalog.Tests/Ticketing.Catalog.Tests.csproj --nologo -m:1 -nodeReuse:false
+dotnet test production/tests/Modules/Ticketing.Media.Tests/Ticketing.Media.Tests.csproj --nologo -m:1 -nodeReuse:false
+```
 
-- `npm run build` — pass (tsc + vite, exit 0).
-- `npm test` — 124/124 passing, including new suites: `home/HomePage.test.tsx` (API-only, no-mock, error/empty), `catalog/CatalogPage.test.tsx` (real endpoint, URL paging/back/reload, caps/clamps), `catalog/EventDetailPage.test.tsx` (public DTO, 404 vs outage, safe description allowlist, no stale optional reads on event switch).
-- Known tooling note: inside the workspace sandbox `npm test` fails to start (`spawn EPERM` from esbuild/vitest child-process spawn); it was run with full access and passes there. `git diff --check` — clean (no whitespace errors).
+Remaining gates before marking these IDs completed:
 
-## Open items (backend-side, not fixed here)
-
-1. Media delivery has no anonymous/public route — public banners cannot render for guests until Media gains a public-asset read.
-2. No description sanitization exists in the Catalog write path; FE allowlist protects rendering, but server-side sanitization plus a stored-XSS API test is still needed.
-3. Catalog search/paging should eventually move server-side; the FE already sends no unsupported query params.
-4. Public checkout requires Booking hold/checkout endpoints plus seat-definition→inventory mapping before the buy CTA can be enabled.
+1. Anonymous catalog/detail/media smoke through staging, with status, response, asset and correlation-ID evidence.
+2. PostgreSQL-backed paging/filtering and performance verification.
+3. HTTP-level sanitizer test plus a legacy-description cleanup decision.
+4. Booking hold/checkout and seat-definition → inventory mapping before enabling purchase.

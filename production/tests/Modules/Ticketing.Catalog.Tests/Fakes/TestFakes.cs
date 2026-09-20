@@ -21,6 +21,9 @@ public sealed class StubMediaReader : IMediaReader
     public Task<bool> ExistsAsync(Guid mediaId, string ownerModule, CancellationToken cancellationToken = default)
         => Task.FromResult(ReadyAssets.Contains(mediaId));
 
+    public Task<bool> ExistsImageAsync(Guid mediaId, string ownerModule, CancellationToken cancellationToken = default)
+        => Task.FromResult(ReadyAssets.Contains(mediaId));
+
     public Task AttachOwnerAsync(Guid mediaId, string ownerModule, Guid ownerEntityId, CancellationToken cancellationToken = default)
     {
         AttachCalls.Add((mediaId, ownerModule, ownerEntityId));

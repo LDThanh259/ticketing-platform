@@ -19,6 +19,7 @@ public sealed class MediaService : IMediaService
     private readonly IStorageProvider _storageProvider;
     private readonly ImageProcessingService _imageProcessingService;
     private readonly IMediaRepository _mediaRepository;
+    private readonly IPublicCatalogEventReader _publicCatalogEventReader;
     private readonly IUploadSessionRepository _sessionRepository;
     private readonly ICurrentUserContext _currentUser;
     private readonly IOutboxRepository _outboxRepository;
@@ -30,6 +31,7 @@ public sealed class MediaService : IMediaService
         IStorageProvider storageProvider,
         ImageProcessingService imageProcessingService,
         IMediaRepository mediaRepository,
+        IPublicCatalogEventReader publicCatalogEventReader,
         IUploadSessionRepository sessionRepository,
         ICurrentUserContext currentUser,
         IOutboxRepository outboxRepository,
@@ -40,6 +42,7 @@ public sealed class MediaService : IMediaService
         _storageProvider = storageProvider;
         _imageProcessingService = imageProcessingService;
         _mediaRepository = mediaRepository;
+        _publicCatalogEventReader = publicCatalogEventReader;
         _sessionRepository = sessionRepository;
         _currentUser = currentUser;
         _outboxRepository = outboxRepository;
@@ -184,11 +187,25 @@ public sealed class MediaService : IMediaService
         {
             return null;
         }
+        // Public discovery: ảnh Ready được tải công khai (banner/logo trên trang
+        // sự kiện public). Các loại khác vẫn yêu cầu đăng nhập + owner scope.
+        if (!_currentUser.IsAuthenticated && await IsPublicCatalogImageAsync(asset, ct))
+        {
+            return await _storageProvider.GetAsync(asset.StorageKey, ct);
+        }
         EnsureAuthenticated();
         EnsureOwner(asset);
 
         return await _storageProvider.GetAsync(asset.StorageKey, ct);
     }
+
+    private async Task<bool> IsPublicCatalogImageAsync(MediaAsset asset, CancellationToken ct)
+        => asset.Status == MediaStatus.Ready
+            && asset.Kind == MediaKind.Image
+            && string.Equals(asset.OwnerModule, "Catalog", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(asset.Visibility, "Public", StringComparison.OrdinalIgnoreCase)
+            && asset.OwnerEntityId is Guid eventId
+            && await _publicCatalogEventReader.IsPublicAsync(eventId, ct);
 
     public async Task<MediaUploadSession> InitiateChunkedUploadAsync(InitChunkedUploadCommand command, CancellationToken ct = default)
     {

@@ -37,12 +37,22 @@ public sealed class UpdateEventCommandHandler
                 "Banner media is required.");
         }
 
-        var bannerExists = await _mediaReader.ExistsAsync(command.BannerMediaId.Value, "Catalog", ct);
+        var bannerExists = await _mediaReader.ExistsImageAsync(command.BannerMediaId.Value, "Catalog", ct);
         if (!bannerExists)
         {
             throw new ValidationException(
                 BusinessErrorCodes.MediaBannerNotFound,
                 $"Banner media {command.BannerMediaId} does not exist or is not ready.");
+        }
+
+        foreach (var mediaId in new[] { command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
+        {
+            if (!await _mediaReader.ExistsImageAsync(mediaId, "Catalog", ct))
+            {
+                throw new ValidationException(
+                    BusinessErrorCodes.MediaBannerNotFound,
+                    $"Media {mediaId} does not exist, is not ready, or is not an image.");
+            }
         }
 
         if (command.Mode == Domain.Enums.EventMode.Offline && command.VenueId is not null)
@@ -91,7 +101,10 @@ public sealed class UpdateEventCommandHandler
         }
 
         await _repository.SaveChangesAsync(ct);
-        await _mediaReader.AttachOwnerAsync(command.BannerMediaId.Value, "Catalog", eventAggregate.Id, ct);
+        foreach (var mediaId in new[] { command.BannerMediaId, command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
+        {
+            await _mediaReader.AttachOwnerAsync(mediaId, "Catalog", eventAggregate.Id, ct);
+        }
 
         _logger.LogInformation("Catalog event {EventId} updated by organizer {OrganizerId}.",
             eventAggregate.Id, organizerId);

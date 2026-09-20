@@ -79,6 +79,20 @@ export interface TicketTypeDto {
   status: TicketTypeStatusNumber;
 }
 
+/**
+ * Standardized paginated response envelope for public APIs.
+ * Follows the backend PagedResult contract (items, totalCount, pageNumber, pageSize, etc.).
+ */
+export interface PagedResult<T> {
+  items: T[];
+  totalCount: number;
+  pageNumber: number;
+  pageSize: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrevious: boolean;
+}
+
 // Public contracts deliberately exclude organizer/bank/audit fields and map linkage.
 export type PublicTicketTypeDto = Omit<TicketTypeDto, 'showId' | 'seatMapSectionId'>;
 export type PublicShowDto = Pick<ShowDto, 'id' | 'startAt' | 'endAt' | 'status'> & {
@@ -156,9 +170,25 @@ export interface MediaAssetResponse {
 const BASE = '/api/catalog';
 
 export const catalogApi = {
-  /** Public: danh sách event Published/Completed */
-  getPublicEvents(signal?: AbortSignal): Promise<PublicEventDto[]> {
-    return apiFetch<PublicEventDto[]>(`${BASE}/events`, { signal });
+  /** Public: danh sách event đã công bố, có hỗ trợ lọc và phân trang */
+  getPublicEventsPaged(
+    q?: string,
+    category?: string,
+    from?: string,
+    to?: string,
+    page?: number,
+    pageSize?: number,
+    signal?: AbortSignal,
+  ): Promise<PagedResult<PublicEventDto>> {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (category) params.set('category', category);
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    if (page) params.set('page', String(page));
+    if (pageSize) params.set('pageSize', String(pageSize));
+    const query = params.toString();
+    return apiFetch<PagedResult<PublicEventDto>>(`${BASE}/events${query ? `?${query}` : ''}`, { signal });
   },
 
   /** Organizer: danh sách event của chính mình (mọi trạng thái). Cần quyền catalog.events.read.own */

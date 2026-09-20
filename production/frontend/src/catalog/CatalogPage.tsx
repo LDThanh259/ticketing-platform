@@ -7,8 +7,6 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../shared/ErrorState';
 import { toDisplayEvent, type CatalogDisplayEvent } from './catalogUtils';
 
-const EVENT_LIMIT = 500;
-
 function boundedInteger(value: string | null, fallback: number, max: number): number {
   const number = Number(value);
   return value?.trim() && Number.isInteger(number)
@@ -25,7 +23,8 @@ function utcDay(value: string | null): string {
 
 export default function CatalogPage() {
   const [events, setEvents] = useState<CatalogDisplayEvent[]>([]);
-  const [downloadedCount, setDownloadedCount] = useState(0);
+  const [totalCount, setTotalCount] = useState(0);
+  const [pageCount, setPageCount] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -36,7 +35,7 @@ export default function CatalogPage() {
   const from = utcDay(searchParams.get('from'));
   const to = utcDay(searchParams.get('to'));
   const pageSize = boundedInteger(searchParams.get('pageSize'), 12, 100);
-  const requestedPage = boundedInteger(searchParams.get('page'), 1, EVENT_LIMIT);
+  const requestedPage = boundedInteger(searchParams.get('page'), 1, 10000);
   const invalidDates = Boolean(
     (searchParams.get('from') && !from) || (searchParams.get('to') && !to) || (from && to && from > to),
   );
@@ -45,12 +44,12 @@ export default function CatalogPage() {
     const controller = new AbortController();
     setLoading(true);
     setError(false);
-    catalogApi.getPublicEvents(controller.signal)
-      .then((list) => {
+    catalogApi.getPublicEventsPaged(q || undefined, category || undefined, from || undefined, to || undefined, requestedPage, pageSize, controller.signal)
+      .then((result) => {
         if (controller.signal.aborted) return;
-        setDownloadedCount(list.length);
-        // ponytail: bound client work to 500; server pagination is needed to bound the download.
-        setEvents(list.slice(0, EVENT_LIMIT).map((event) => ({
+        setTotalCount(result.totalCount);
+        setPageCount(result.totalPages);
+        setEvents((invalidDates ? [] : result.items).map((event) => ({
           ...toDisplayEvent(event),
           category: event.category?.trim() || 'Chưa phân loại',
         })));
@@ -58,25 +57,11 @@ export default function CatalogPage() {
       .catch(() => { if (!controller.signal.aborted) setError(true); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, q, category, from, to, requestedPage, pageSize, invalidDates]);
 
   const categories = useMemo(() => Array.from(new Set(events.map((event) => event.category)))
     .sort((a, b) => a.localeCompare(b, 'vi')), [events]);
-  const filtered = useMemo(() => {
-    if (invalidDates) return [];
-    const term = q.trim().toLowerCase();
-    const start = from ? Date.parse(`${from}T00:00:00Z`) : -Infinity;
-    const end = to ? Date.parse(`${to}T00:00:00Z`) + 86400000 : Infinity;
-    return events.filter((event) => {
-      const time = Date.parse(event.startAt);
-      return (!category || event.category === category)
-        && (!term || `${event.title} ${event.location} ${event.category}`.toLowerCase().includes(term))
-        && (!(from || to) || (time >= start && time < end));
-    }).sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
-  }, [events, q, category, from, to, invalidDates]);
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const page = Math.min(requestedPage, pageCount);
-  const pageEvents = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const page = Math.min(requestedPage, Math.max(pageCount, 1));
 
   // Keep malformed/out-of-range pagination URLs reloadable without adding history entries.
   useEffect(() => {
@@ -103,9 +88,9 @@ export default function CatalogPage() {
           <h1 className="text-2xl font-black text-ink">Sự kiện</h1>
           <p className="mt-2 text-sm text-muted">Khám phá sự kiện đã công bố và đã kết thúc.</p>
           <p className="mt-2 text-sm text-muted">
-            Bộ lọc và phân trang chạy trên trình duyệt, tối đa 500 sự kiện đầu tiên. API vẫn trả về toàn bộ danh sách, chưa hỗ trợ lọc hay phân trang.
+            Lọc và phân trang bằng API server. Kết quả được trả về đã lọc theo bộ tiêu chí.
           </p>
-          {!loading && !error && <p className="mt-2 text-sm text-muted">Đã tải {downloadedCount} sự kiện; tìm kiếm trong {events.length} sự kiện.</p>}
+          {!loading && !error && <p className="mt-2 text-sm text-muted">Tổng cộng {totalCount} sự kiện; hiển thị {events.length} sự kiện trên trang này.</p>}
         </header>
 
         <div className="flex flex-wrap items-end gap-3">
@@ -139,14 +124,14 @@ export default function CatalogPage() {
         {invalidDates && <p role="alert">Ngày không hợp lệ. Chọn ngày bắt đầu không sau ngày kết thúc.</p>}
         {loading && <LoadingState label="Đang tải sự kiện..." />}
         {!loading && error && <ErrorState onRetry={() => setAttempt((value) => value + 1)} />}
-        {!loading && !error && filtered.length === 0 && (
+        {!loading && !error && events.length === 0 && (
           <EmptyState title="Không tìm thấy sự kiện phù hợp" hint="Thử đổi bộ lọc hoặc từ khoá khác nhé!" />
         )}
-        {!loading && !error && filtered.length > 0 && (
+        {!loading && !error && events.length > 0 && (
           <>
-            <p role="status" className="text-sm text-muted">{filtered.length} kết quả · Trang {page} / {pageCount}</p>
+            <p role="status" className="text-sm text-muted">{totalCount} kết quả · Trang {page} / {pageCount}</p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {pageEvents.map((event) => (
+              {events.map((event) => (
                 <CatalogEventCard key={event.id} event={event} onSelect={() => navigate(`/event/${event.id}`)} />
               ))}
             </div>
