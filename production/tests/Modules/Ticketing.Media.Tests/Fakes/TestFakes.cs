@@ -30,9 +30,27 @@ public sealed class FakeHttpContextAccessor : IHttpContextAccessor
 public sealed class FakePublicCatalogEventReader : IPublicCatalogEventReader
 {
     public HashSet<Guid> PublicEventIds { get; } = new();
+    public HashSet<Guid> PublicMapVenueIds { get; } = new();
+    public HashSet<(Guid VenueId, Guid MapVersionId, Guid MediaId)> PublicMapVersionIds { get; } = new();
 
     public Task<bool> IsPublicAsync(Guid eventId, CancellationToken cancellationToken = default)
         => Task.FromResult(PublicEventIds.Contains(eventId));
+
+    public Task<bool> IsPublicVenueAsync(Guid venueId, CancellationToken cancellationToken = default)
+        => Task.FromResult(PublicMapVenueIds.Contains(venueId));
+
+    public Task<bool> IsPublicMapImageAsync(
+        Guid mediaId, Guid venueId, CancellationToken cancellationToken = default)
+        => Task.FromResult(PublicMapVersionIds.Any(entry => entry.VenueId == venueId && entry.MediaId == mediaId));
+}
+
+public sealed class FakeMediaReferenceReader : IMediaReferenceReader
+{
+    public HashSet<Guid> ReferencedMediaIds { get; } = new();
+
+    public Task<bool> IsMapImageReferencedAsync(
+        Guid mediaId, Guid? venueId = null, CancellationToken cancellationToken = default)
+        => Task.FromResult(ReferencedMediaIds.Contains(mediaId));
 }
 
 /// <summary>Fake IOutboxRepository ghi event vào list để assert.</summary>
@@ -68,6 +86,9 @@ public sealed class FakeOutboxRepository : IOutboxRepository
         => Task.CompletedTask;
 
     public Task MarkFailedAsync(Guid id, string error, DateTimeOffset nextAttemptAt, CancellationToken ct = default)
+        => Task.CompletedTask;
+
+    public Task QuarantineAsync(Guid id, string reason, CancellationToken ct = default)
         => Task.CompletedTask;
 
     public Task<long> GetBacklogCountAsync(CancellationToken ct = default)

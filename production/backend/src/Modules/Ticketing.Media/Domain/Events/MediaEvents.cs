@@ -25,7 +25,8 @@ public sealed record MediaDeletedEvent(
     string OwnerModule,
     Guid? OwnerEntityId,
     string StorageKey,
-    DateTimeOffset OccurredAt);
+    DateTimeOffset OccurredAt,
+    IReadOnlyList<string>? StorageKeys = null);
 
 /// <summary>
 /// Event media đã được xử lý xong (thumbnail/transcode) — để các module khác

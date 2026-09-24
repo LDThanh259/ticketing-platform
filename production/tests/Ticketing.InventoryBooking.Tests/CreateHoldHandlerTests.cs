@@ -56,6 +56,7 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
             db.CreateUow(),
             new InventoryReservationService(inv, new NullAvailabilityNotifier()),
             CreateReader(),
+            new FakeShowAccessibilityChecker(),
             bk,
             inv,
             NullLogger<CreateHoldHandler>.Instance);
@@ -156,6 +157,7 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
             db.CreateUow(),
             new InventoryReservationService(inv, new NullAvailabilityNotifier()),
             CreateReader(DateTime.UtcNow.AddMinutes(-1)),
+            new FakeShowAccessibilityChecker(),
             bk,
             inv,
             NullLogger<CreateHoldHandler>.Instance);
@@ -174,6 +176,39 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
         await using var verifyInv = db.CreateInventoryDb();
         Assert.Equal(InventoryUnitStatus.Available, await verifyInv.InventoryUnits.Where(u => u.Id == u1).Select(u => u.Status).FirstAsync());
         Assert.Equal(0, await verifyInv.InventoryBuckets.Where(b => b.Id == bucketId).Select(b => b.HeldQuantity).FirstAsync());
+    }
+
+    [Fact]
+    public async Task CreateHold_ClosedShow_RejectedBeforeInventoryHold()
+    {
+        var (u1, _, bucketId) = await db.GetSeedIdsAsync();
+
+        await using var inv = db.CreateInventoryDb();
+        await using var bk = db.CreateBookingDb();
+        var handler = new CreateHoldHandler(
+            db.CreateUow(),
+            new InventoryReservationService(inv, new NullAvailabilityNotifier()),
+            CreateReader(),
+            new FakeShowAccessibilityChecker(false),
+            bk,
+            inv,
+            NullLogger<CreateHoldHandler>.Instance);
+
+        var result = await handler.HandleAsync(
+            new CreateHoldRequest(
+                Guid.Parse(BookingTestFixture.ShowId),
+                Seats: [new SeatHoldRequest(u1)],
+                GaItems: [new GaHoldRequest(bucketId, 2)]),
+            actorId: Guid.NewGuid(),
+            CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal(BookingErrorCode.TicketTypeNotActive, result.ErrorCode);
+        await using var verifyInv = db.CreateInventoryDb();
+        Assert.Equal(InventoryUnitStatus.Available, await verifyInv.InventoryUnits
+            .Where(u => u.Id == u1).Select(u => u.Status).FirstAsync());
+        Assert.Equal(0, await verifyInv.InventoryBuckets
+            .Where(b => b.Id == bucketId).Select(b => b.HeldQuantity).FirstAsync());
     }
 
     [Fact]

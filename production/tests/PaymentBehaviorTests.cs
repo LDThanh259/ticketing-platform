@@ -1316,6 +1316,9 @@ internal sealed class RecordingOutbox : IOutboxRepository
     public Task MarkFailedAsync(Guid id, string error, DateTimeOffset nextAttemptAt, CancellationToken ct) =>
         _inner.MarkFailedAsync(id, error, nextAttemptAt, ct);
 
+    public Task QuarantineAsync(Guid id, string reason, CancellationToken ct) =>
+        _inner.QuarantineAsync(id, reason, ct);
+
     public Task<long> GetBacklogCountAsync(CancellationToken ct) => _inner.GetBacklogCountAsync(ct);
 }
 

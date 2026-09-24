@@ -8,8 +8,8 @@ namespace Ticketing.Catalog.Domain.Entities;
 /// - SeatMapSectionId null = General Admission (GA), chỉ quản lý số lượng (capacity).
 /// - SeatMapSectionId có giá trị = Reserved Seating, tham chiếu lỏng tới MapDefinition
 ///   section; số ghế cụ thể được gán ở Booking khi giao dịch thành công.
-/// - Capacity là IMMUTABLE sau khi tạo — không có method SetCapacity/UpdateCapacity.
-///   Sai capacity phải tạo TicketType mới hoặc Close() loại vé cũ.
+/// - Capacity phải dương; có thể chỉnh trong Draft/PendingReview qua
+///   SetCapacityBeforePublish, sau đó bất biến khi event publish.
 /// </para>
 /// </summary>
 public class TicketType
@@ -37,6 +37,8 @@ public class TicketType
     public TicketTypeStatus Status { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
+    /// <summary>Monotonic draft mutation token exposed to clients.</summary>
+    public int Revision { get; private set; } = 1;
 
     private TicketType() { }
 
@@ -107,6 +109,12 @@ public class TicketType
         };
     }
 
+    private void Touch(DateTime? now = null)
+    {
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+        Revision++;
+    }
+
     /// <summary>
     /// Đóng bán sớm. Không có method sửa capacity — theo quyết định (5).
     /// </summary>
@@ -118,7 +126,7 @@ public class TicketType
         }
 
         Status = TicketTypeStatus.Closed;
-        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+        Touch(now);
     }
 
     /// <summary>
@@ -134,7 +142,7 @@ public class TicketType
         }
 
         SeatMapSectionId = seatMapSectionId;
-        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+        Touch(now);
     }
 
     /// <summary>
@@ -150,7 +158,7 @@ public class TicketType
         }
 
         Capacity = capacity;
-        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+        Touch(now);
     }
 
     /// <summary>
@@ -164,7 +172,7 @@ public class TicketType
         }
 
         Status = TicketTypeStatus.SoldOut;
-        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+        Touch(now);
     }
 
     /// <summary>
@@ -178,6 +186,6 @@ public class TicketType
         }
 
         Status = TicketTypeStatus.OnSale;
-        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+        Touch(now);
     }
 }

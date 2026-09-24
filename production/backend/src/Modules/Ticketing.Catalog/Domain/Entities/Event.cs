@@ -240,6 +240,12 @@ public class Event
             throw new ArgumentException("Offline event requires a venue.", nameof(venueId));
         }
 
+        if (Mode != mode || VenueId != venueId)
+        {
+            foreach (var show in _shows)
+                show.ClearMapVersion(now);
+        }
+
         Title = title.Trim();
         Description = Sanitize(description);
         Category = category?.Trim();
@@ -290,17 +296,18 @@ public class Event
             throw new InvalidOperationException("Event requires a banner media before review.");
         }
 
-        if (_shows.Count == 0)
+        var activeShows = _shows.Where(s => s.Status is not (ShowStatus.Cancelled or ShowStatus.Completed)).ToList();
+        if (activeShows.Count == 0)
         {
-            throw new InvalidOperationException("Event requires at least one show before review.");
+            throw new InvalidOperationException("Event requires at least one non-closed show before review.");
         }
 
-        if (_shows.Any(s => s.TicketTypes.Count == 0))
+        if (activeShows.Any(s => s.TicketTypes.Count == 0))
         {
-            throw new InvalidOperationException("Every show requires at least one ticket type before review.");
+            throw new InvalidOperationException("Every active show requires at least one ticket type before review.");
         }
 
-        if (_shows.SelectMany(s => s.TicketTypes).Any(t => t.Capacity <= 0))
+        if (activeShows.SelectMany(s => s.TicketTypes).Any(t => t.Capacity <= 0))
         {
             throw new InvalidOperationException("Every ticket type must declare capacity greater than zero before review.");
         }
@@ -325,6 +332,13 @@ public class Event
         if (Status is not (EventStatus.Draft or EventStatus.PendingReview))
         {
             throw new InvalidOperationException($"Cannot approve event in status {Status}.");
+        }
+
+        // Suất có thể bị hủy giữa lúc submit và lúc duyệt. Không publish một event
+        // không còn suất bán được — payload khi đó rỗng và không có gì để provision.
+        if (_shows.All(s => s.Status is (ShowStatus.Cancelled or ShowStatus.Completed)))
+        {
+            throw new InvalidOperationException("Event requires at least one non-closed show before approval.");
         }
 
         EnsureVenueMapVersions();
@@ -363,12 +377,19 @@ public class Event
 
     /// <summary>
     /// Đánh dấu Completed khi show cuối cùng kết thúc.
+    /// Invariant: mọi show phải Completed | Cancelled — aggregate không được biểu diễn
+    /// "event đã xong" khi còn suất chưa kết thúc.
     /// </summary>
     public void MarkCompleted(DateTime? now = null)
     {
         if (Status != EventStatus.Published)
         {
             throw new InvalidOperationException($"Cannot complete event in status {Status}.");
+        }
+
+        if (_shows.Any(show => show.Status is not (ShowStatus.Completed or ShowStatus.Cancelled)))
+        {
+            throw new InvalidOperationException("Cannot complete event while a show is still open.");
         }
 
         Status = EventStatus.Completed;
@@ -385,7 +406,8 @@ public class Event
 
     private void EnsureVenueMapVersions()
     {
-        if (Mode == EventMode.Offline && _shows.Any(show => show.MapVersionId is null))
-            throw new InvalidOperationException("Every offline show requires a map version before publish.");
+        if (Mode == EventMode.Offline && _shows.Any(show =>
+                show.Status is not (ShowStatus.Cancelled or ShowStatus.Completed) && show.MapVersionId is null))
+            throw new InvalidOperationException("Every active offline show requires a map version before publish.");
     }
 }

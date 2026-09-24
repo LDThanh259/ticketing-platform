@@ -17,14 +17,50 @@ jobs:
         with:
           dotnet-version: '9.0.x'
 
-      - name: Restore NuGet packages
-        run: dotnet restore production/backend/Ticketing.Api.csproj
+      - name: Restore solution
+        run: dotnet restore production/Ticketing.sln
 
       - name: Build backend
-        run: dotnet build production/backend/Ticketing.Api.csproj --configuration Release --no-restore
+        run: dotnet build production/Ticketing.sln --configuration Release --no-restore
 
       - name: Run backend tests
-        run: dotnet test production/tests/Ticketing.Api.Tests.csproj --configuration Release --no-build --verbosity normal
+        run: dotnet test production/Ticketing.sln --configuration Release --no-build --verbosity normal -m:1 -nodeReuse:false
+
+  catalog-postgres:
+    name: Catalog PostgreSQL races
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ticketing
+          POSTGRES_PASSWORD: ticketing
+          POSTGRES_DB: ticketing
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ticketing -d ticketing"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_POSTGRES: Host=localhost;Port=5432;Database=ticketing;Username=ticketing;Password=ticketing
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Restore Catalog tests
+        run: dotnet restore production/tests/Modules/Ticketing.Catalog.Tests/Ticketing.Catalog.Tests.csproj
+
+      - name: Build Catalog tests
+        run: dotnet build production/tests/Modules/Ticketing.Catalog.Tests/Ticketing.Catalog.Tests.csproj --configuration Release --no-restore
+
+      - name: Run Catalog tests with PostgreSQL
+        run: dotnet test production/tests/Modules/Ticketing.Catalog.Tests/Ticketing.Catalog.Tests.csproj --configuration Release --no-build --verbosity normal -m:1 -nodeReuse:false
 
   migrate-foundation:
     runs-on: ubuntu-latest
@@ -54,7 +90,7 @@ jobs:
           dotnet-version: '9.0.x'
 
       - name: Apply migrations twice
-        working-directory: production/backend
+        working-directory: production/backend/src/Ticketing.Api
         run: |
           dotnet build Ticketing.Api.csproj -c Release
           dotnet run --no-build -c Release -- --migrate

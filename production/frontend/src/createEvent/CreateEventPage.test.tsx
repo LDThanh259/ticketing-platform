@@ -177,6 +177,65 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     expect(screen.getByText(/Trạng thái: Bản nháp \(Draft\)/i)).toBeInTheDocument();
   });
 
+  it('dùng snapshot đã gán cho dropdown khu vực thay vì live map', async () => {
+    const assignedDraft = {
+      ...mockEventDraft,
+      shows: [{ ...mockEventDraft.shows[0], mapVersionId: 'snapshot-1' }],
+    };
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(assignedDraft);
+      if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
+      if (url.includes('/api/map/versions/snapshot-1')) {
+        return jsonResponse({
+          venueId: 'venue-456',
+          version: 3,
+          sections: [{ id: 'snapshot-section', name: 'Snapshot Zone', type: 0, gaCapacity: 7, seatCount: 0, rows: [] }],
+        });
+      }
+      if (url.includes('/api/map/venues/')) {
+        return jsonResponse({
+          venueId: 'venue-456',
+          version: 4,
+          sections: [{ id: 'live-section', name: 'Live Zone', type: 0, gaCapacity: 99, seatCount: 0, rows: [] }],
+        });
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderEditPage();
+    expect(await screen.findByDisplayValue('Hòa Nhạc Mùa Thu')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/map/versions/snapshot-1'))).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/map/venues/'))).toBe(false);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(await screen.findByTitle('Chỉnh sửa vé'));
+    expect(await screen.findByRole('option', { name: /Snapshot Zone · Tự do · 7 chỗ/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Live Zone/ })).not.toBeInTheDocument();
+  });
+
+  it('từ chối event có nhiều map version thay vì gom về một bản', async () => {
+    const mixedDraft = {
+      ...mockEventDraft,
+      shows: [
+        { ...mockEventDraft.shows[0], mapVersionId: 'map-version-a' },
+        { ...mockEventDraft.shows[0], id: 'show-2', mapVersionId: 'map-version-b' },
+      ],
+    };
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(mixedDraft);
+      if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderEditPage();
+
+    expect(await screen.findByDisplayValue('Hòa Nhạc Mùa Thu')).toBeInTheDocument();
+    expect(await screen.findByText(/nhiều map version/i)).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/map/'))).toBe(false);
+  });
+
   it('does not show the create policy again after a page reload in the same session', async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse(null, 404));
     vi.stubGlobal('fetch', fetchMock);
@@ -452,10 +511,33 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     releaseUpdate?.();
   });
 
-  it('tạo và gán map version trước khi submit event offline', async () => {
+  it('tạo và gán map version trước khi ghi hạng reserved và submit event offline', async () => {
+    const draftWithReservedTicket = {
+      ...mockEventDraft,
+      shows: [{
+        ...mockEventDraft.shows[0],
+        mapVersionId: 'old-map-version',
+        ticketTypes: [
+          ...mockEventDraft.shows[0].ticketTypes,
+          {
+            name: 'Vé Bàn A',
+            price: 300000,
+            capacity: 10,
+            minPerOrder: 1,
+            maxPerOrder: 5,
+            saleStartAt: '2026-09-01T00:00:00Z',
+            saleEndAt: '2026-10-14T23:59:00Z',
+            seatMapSectionId: 'section-1',
+          },
+        ],
+      }],
+    };
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(mockEventDraft);
+      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(draftWithReservedTicket);
       if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
+      if (url.includes('/api/map/versions/old-map-version')) {
+        return jsonResponse({ venueId: 'venue-456', version: 3, sections: [] });
+      }
       if (url.includes('/api/map/venues/venue-456/versions')) {
         return jsonResponse({
           versionId: 'map-version-1',
@@ -466,19 +548,33 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
         }, 201);
       }
       if (url.includes('/api/map/venues/venue-456')) {
-        return jsonResponse({ venueId: 'venue-456', sections: [] });
+        return jsonResponse({ venueId: 'venue-456', version: 4, sections: [] });
       }
       if (init?.method === 'PUT' && url.includes('/api/catalog/events/event-123')) {
-        return jsonResponse(mockEventDraft);
-      }
-      if (init?.method === 'POST' && url.includes('/api/catalog/shows/show-1/map-version')) {
         return jsonResponse({
-          ...mockEventDraft.shows[0],
-          mapVersionId: 'map-version-1',
+          ...draftWithReservedTicket,
+          shows: [{ ...draftWithReservedTicket.shows[0], mapVersionId: null }],
         });
       }
+      if (init?.method === 'POST' && url.includes('/api/catalog/shows/show-1/map-version')) {
+        return jsonResponse({ ...draftWithReservedTicket.shows[0], mapVersionId: 'map-version-1' });
+      }
+      if (init?.method === 'POST' && url.includes('/api/catalog/shows/show-1/ticket-types')) {
+        return jsonResponse({
+          id: 'ticket-new-created',
+          showId: 'show-1',
+          name: 'Vé Bàn A',
+          price: 300000,
+          capacity: 10,
+          minPerOrder: 1,
+          maxPerOrder: 5,
+          saleStartAt: '2026-09-01T00:00:00Z',
+          saleEndAt: '2026-10-14T23:59:00Z',
+          seatMapSectionId: 'section-1',
+        }, 201);
+      }
       if (init?.method === 'POST' && url.includes('/api/catalog/events/event-123/submit')) {
-        return jsonResponse({ ...mockEventDraft, status: 1 });
+        return jsonResponse({ ...draftWithReservedTicket, status: 1 });
       }
       return jsonResponse(null, 404);
     });
@@ -493,12 +589,81 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([url, init]) =>
-        String(url).includes('/api/map/venues/venue-456/versions') && init?.method === 'POST')).toBe(true);
-      expect(fetchMock.mock.calls.some(([url, init]) =>
-        String(url).includes('/api/catalog/shows/show-1/map-version') && init?.method === 'POST')).toBe(true);
-      expect(fetchMock.mock.calls.some(([url, init]) =>
         String(url).includes('/api/catalog/events/event-123/submit') && init?.method === 'POST')).toBe(true);
     });
+
+    const callIndex = (fragment: string, method: string) => fetchMock.mock.calls.findIndex(
+      ([url, init]) => String(url).includes(fragment) && init?.method === method,
+    );
+    const versionIndex = callIndex('/api/map/venues/venue-456/versions', 'POST');
+    const assignIndex = callIndex('/api/catalog/shows/show-1/map-version', 'POST');
+    const ticketIndex = callIndex('/api/catalog/shows/show-1/ticket-types', 'POST');
+    expect(versionIndex).toBeGreaterThanOrEqual(0);
+    expect(versionIndex).toBeLessThan(assignIndex);
+    expect(assignIndex).toBeLessThan(ticketIndex);
+    const versionRequest = fetchMock.mock.calls[versionIndex];
+    const versionBody = JSON.parse(String(versionRequest?.[1]?.body)) as { resourceId?: string; expectedVersion?: number };
+    expect(versionBody.resourceId).toBeTruthy();
+    expect(versionBody.resourceId).not.toBe('event-123');
+    expect(versionBody.expectedVersion).toBe(4);
+    expect(fetchMock.mock.calls.some(([url]) =>
+      String(url).includes('/api/map/versions/old-map-version'))).toBe(true);
+  });
+
+  it('bỏ qua suất đã đóng: không tạo map version và không ghi hạng vé của suất đó', async () => {
+    const closedShowDraft = {
+      ...mockEventDraft,
+      shows: [
+        { ...mockEventDraft.shows[0] },
+        {
+          id: 'show-2',
+          eventId: 'event-123',
+          status: 3, // Cancelled — read-only
+          startAt: '2026-10-15T14:00:00Z',
+          endAt: '2026-10-15T16:00:00Z',
+          mapVersionId: 'map-version-closed',
+          ticketTypes: [{
+            id: 'ticket-2',
+            showId: 'show-2',
+            name: 'Vé Bàn A',
+            price: 300000,
+            capacity: 10,
+            minPerOrder: 1,
+            maxPerOrder: 5,
+            saleStartAt: '2026-09-01T00:00:00Z',
+            saleEndAt: '2026-10-14T23:59:00Z',
+            status: 3,
+            seatMapSectionId: 'section-1',
+          }],
+        },
+      ],
+    };
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(closedShowDraft);
+      if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
+      if (init?.method === 'PUT' && url.includes('/api/catalog/events/event-123')) {
+        return jsonResponse(closedShowDraft);
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderEditPage();
+    await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu$/i }));
+
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([url, init]) =>
+        String(url).includes('/api/catalog/events/event-123') && init?.method === 'PUT')).toBe(true);
+    });
+    // Suất đã hủy không được nhận map version hay ghi hạng vé.
+    expect(fetchMock.mock.calls.some(([url]) =>
+      String(url).includes('/api/map/venues/venue-456/versions'))).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) =>
+      String(url).includes('/api/catalog/shows/show-2/'))).toBe(false);
   });
 
   it('báo rõ khi event offline chưa có sơ đồ venue và không gọi submit', async () => {

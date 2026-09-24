@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Abstractions;
+using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Infrastructure.Persistence;
@@ -26,6 +27,8 @@ namespace Ticketing.Booking.Api;
 ///     /internal/*; compose bind backend port vào loopback; production ingress phải
 ///     chặn /internal/* từ bên ngoài VPC — không dựa hoàn toàn vào auth ở code.
 ///   - Idempotent tự nhiên: hold không ở trạng thái Active -> 409, không double-sell.
+///   - Chặn chốt sau khi hủy: hold còn hạn nhưng suất đã đóng/hủy -> 409
+///     (IShowAccessibilityChecker, cùng cổng chặn mà CreateHold dùng).
 ///   - Chuyển Held→Sold và Hold Active→Converted trong CÙNG transaction
 ///     xuyên module (ADR-006) — fail một nửa là rollback cả hai phía.
 /// </summary>
@@ -40,6 +43,7 @@ public static class BookingInternalEndpoints
             BookingDbContext bookingDb,
             InventoryDbContext inventoryDb,
             IInventoryReservationService inventory,
+            IShowAccessibilityChecker showAccessibility,
             ICurrentUserContext currentUser,
             ILogger<BookingInternalLog> logger,
             CancellationToken ct) =>
@@ -92,6 +96,19 @@ public static class BookingInternalEndpoints
                         "AUDIT hold-confirm: result=expired hold={HoldId} actor={ActorId} ip={SourceIp} expiresAt={ExpiresAt:O}",
                         holdId, actor, sourceIp, hold.ExpiresAt);
                     return Results.Json(new { error = "hold_expired", holdId, expiresAt = hold.ExpiresAt },
+                        statusCode: StatusCodes.Status409Conflict);
+                }
+
+                // Hold tạo trước khi hủy không được chốt sau khi suất đóng/hủy —
+                // cùng contract mà CreateHold dùng, đọc ngoài transaction Booking
+                // (như đã chấp nhận ở luồng tạo hold).
+                if (!await showAccessibility.IsSubscribableAsync(hold.ShowId, ct))
+                {
+                    await uow.RollbackAsync(ct);
+                    logger.LogWarning(
+                        "AUDIT hold-confirm: result=show_unavailable hold={HoldId} actor={ActorId} ip={SourceIp} show={ShowId}",
+                        holdId, actor, sourceIp, hold.ShowId);
+                    return Results.Json(new { error = "show_unavailable", holdId, showId = hold.ShowId },
                         statusCode: StatusCodes.Status409Conflict);
                 }
 

@@ -59,6 +59,8 @@ public static class BusinessErrorCodes
     // ==========================================
     public const int SeatAlreadyLocked = 4001;
     public const int SeatNotAvailable = 4002;
+    public const int MapImmutable = 4003;
+    public const int MapVersionConflict = 4004;
 
     // ==========================================
     // 5000 - 5999: Booking Module

@@ -516,15 +516,23 @@ public class Program
                 attempts integer NOT NULL DEFAULT 0,
                 next_attempt_at timestamp with time zone NOT NULL DEFAULT now(),
                 lease_until timestamp with time zone,
-                last_error text
+                last_error text,
+                quarantined_at timestamp with time zone,
+                quarantine_reason text
             );
 
-            -- Upgrade cho DB đã tồn tại trước khi có cột lease (idempotent).
+            -- Upgrade cho DB đã tồn tại trước khi có cột lease/quarantine (idempotent).
             ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS lease_until timestamp with time zone;
+            ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS quarantined_at timestamp with time zone;
+            ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS quarantine_reason text;
 
             CREATE INDEX IF NOT EXISTS outbox_messages_pending_idx
                 ON outbox_messages (next_attempt_at)
                 WHERE published_at IS NULL;
+
+            CREATE INDEX IF NOT EXISTS outbox_messages_active_pending_idx
+                ON outbox_messages (next_attempt_at)
+                WHERE published_at IS NULL AND quarantined_at IS NULL;
 
             CREATE TABLE IF NOT EXISTS inbox_messages (
                 consumer text NOT NULL,
