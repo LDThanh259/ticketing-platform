@@ -5,7 +5,7 @@ using Ticketing.Core.Resources;
 
 namespace Ticketing.Catalog.Application.Commands;
 
-public sealed record AssignMapVersionCommand(Guid ShowId, Guid OrganizerId, Guid MapVersionId);
+public sealed record AssignMapVersionCommand(Guid ShowId, Guid OrganizerId, Guid MapVersionId, Guid OrganizationId = default);
 
 public sealed class AssignMapVersionCommandHandler(
     ICatalogRepository repository,
@@ -13,9 +13,11 @@ public sealed class AssignMapVersionCommandHandler(
 {
     public async Task<Domain.Entities.Show> HandleAsync(AssignMapVersionCommand command, CancellationToken ct = default)
     {
+        if (command.OrganizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
         var aggregate = await repository.GetEventByShowIdAsync(command.ShowId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, "Show not found.");
-        if (aggregate.OrganizerId != command.OrganizerId)
+        if (aggregate.OrganizerId != command.OrganizerId || (command.OrganizationId != default && aggregate.OrganizationId != command.OrganizationId))
             throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Event is outside the actor scope.");
         if (aggregate.Status is not (Domain.Enums.EventStatus.Draft or Domain.Enums.EventStatus.PendingReview))
             throw new ConflictException(BusinessErrorCodes.ShowNotEditable, "Map version can only be assigned before publish.");

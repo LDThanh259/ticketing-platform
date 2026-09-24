@@ -38,10 +38,13 @@ public class LargeMediaUploadController : ControllerBase
     public async Task<ActionResult<ApiResponse<InitChunkedUploadResponse>>> InitChunked(
         [FromBody] InitChunkedUploadRequest request)
     {
+        var organizationId = ReadOrganizationId(HttpContext);
+        if (organizationId is null) return Forbid();
         var command = new InitChunkedUploadCommand
         {
             OwnerModule = request.OwnerModule,
             OwnerEntityId = request.OwnerEntityId,
+            OrganizationId = organizationId,
             FileName = request.FileName,
             ContentType = request.ContentType,
             SizeBytes = request.SizeBytes
@@ -144,5 +147,13 @@ public class LargeMediaUploadController : ControllerBase
     {
         await _mediaService.AbortChunkedUploadAsync(sessionId, HttpContext.RequestAborted);
         return Ok(ApiResponse<bool>.Ok(true));
+    }
+
+    private static Guid? ReadOrganizationId(HttpContext context)
+    {
+        var value = context.Request.Headers["X-Organization-Id"].FirstOrDefault();
+        return Guid.TryParse(value, out var organizationId) && organizationId != Guid.Empty
+            ? organizationId
+            : null;
     }
 }

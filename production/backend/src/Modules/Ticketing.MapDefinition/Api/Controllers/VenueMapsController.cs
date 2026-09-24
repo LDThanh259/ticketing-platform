@@ -6,6 +6,7 @@ using Ticketing.Core.Exceptions;
 using Ticketing.Core.Models.Responses;
 using Ticketing.Core.Resources;
 using Ticketing.Identity;
+using Ticketing.Identity.Infrastructure;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.MapDefinition.Api;
 using Ticketing.MapDefinition.Application;
@@ -68,10 +69,12 @@ public class VenueMapsController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
 
         try
         {
-            var result = await service.SaveVenueMapAsync(venueId, request, userId.Value, ct);
+            var result = await service.SaveVenueMapAsync(venueId, request, userId.Value, organizationId.Value, ct);
             _logger.LogInformation(
                 "Venue map saved. Venue={VenueId} Sections={Sections} Actor={UserId}",
                 venueId, result.Sections.Count, userId);
@@ -106,9 +109,11 @@ public class VenueMapsController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
         try
         {
-            var version = await service.CreateMapVersionAsync(venueId, userId.Value, request.ResourceId, ct);
+            var version = await service.CreateMapVersionAsync(venueId, userId.Value, request.ResourceId, organizationId.Value, ct);
             return StatusCode(StatusCodes.Status201Created, ApiResponse<MapVersionView>.Ok(version));
         }
         catch (VenueMapValidationException ex)

@@ -54,21 +54,27 @@ public sealed class CatalogRepository : ICatalogRepository
             .FirstOrDefaultAsync(
                 e => e.Shows.Any(s => s.TicketTypes.Any(t => t.Id == ticketTypeId)), ct);
 
-    public async Task<Event?> GetEventForOrganizerAsync(Guid id, Guid organizerId, CancellationToken ct = default)
-        => await _db.Events
+    public async Task<Event?> GetEventForOrganizerAsync(Guid id, Guid organizerId, Guid organizationId = default, CancellationToken ct = default)
+    {
+        if (organizationId == Guid.Empty) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+        return await _db.Events
             .AsSplitQuery()
             .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
             .Include(e => e.Shows)
             .ThenInclude(s => s.TicketTypes)
-            .FirstOrDefaultAsync(e => e.Id == id && e.OrganizerId == organizerId, ct);
+            .FirstOrDefaultAsync(e => e.Id == id && e.OrganizerId == organizerId && e.OrganizationId == organizationId, ct);
+    }
 
-    public async Task<List<Event>> GetEventsForOrganizerAsync(Guid organizerId, CancellationToken ct = default)
-        => await _db.Events
+    public async Task<List<Event>> GetEventsForOrganizerAsync(Guid organizerId, Guid organizationId = default, CancellationToken ct = default)
+    {
+        if (organizationId == Guid.Empty) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+        return await _db.Events
             .AsNoTracking()
             .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
-            .Where(e => e.OrganizerId == organizerId)
+            .Where(e => e.OrganizerId == organizerId && e.OrganizationId == organizationId)
             .OrderByDescending(e => e.CreatedAt)
             .ToListAsync(ct);
+    }
 
     public async Task<List<Event>> GetPublicEventsAsync(CancellationToken ct = default)
         => await _db.Events
@@ -79,6 +85,15 @@ public sealed class CatalogRepository : ICatalogRepository
             .ThenInclude(s => s.TicketTypes)
             .Where(e => e.Status == EventStatus.Published || e.Status == EventStatus.Completed)
             .OrderByDescending(e => e.StartAt)
+            .ToListAsync(ct);
+
+    public async Task<List<Event>> GetAllEventsForAdminAsync(CancellationToken ct = default)
+        => await _db.Events
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
+            .Include(e => e.Shows).ThenInclude(s => s.TicketTypes)
+            .OrderByDescending(e => e.CreatedAt)
             .ToListAsync(ct);
 
     public async Task<PagedResult<PublicEventDto>> SearchPublicEventsAsync(

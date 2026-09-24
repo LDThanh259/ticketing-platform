@@ -26,11 +26,11 @@ public sealed class MediaDeletedConsumer(
         }
         catch (FileNotFoundException)
         {
-            logger.LogInformation("Media object {StorageKey} already deleted.", evt.StorageKey);
+            logger.LogInformation("Media object for asset {MediaId} already deleted.", evt.MediaId);
         }
         catch (DirectoryNotFoundException)
         {
-            logger.LogInformation("Media object {StorageKey} already deleted.", evt.StorageKey);
+            logger.LogInformation("Media object for asset {MediaId} already deleted.", evt.MediaId);
         }
     }
 }

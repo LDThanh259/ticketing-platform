@@ -6,6 +6,7 @@ using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Identity;
+using Ticketing.Identity.Infrastructure;
 
 namespace Ticketing.Catalog.Api.Controllers;
 
@@ -41,9 +42,13 @@ public class ShowsController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
 
         var show = await handler.HandleAsync(
-            new CreateShowCommand(eventId, userId.Value, request.StartAt, request.EndAt), ct);
+            new CreateShowCommand(
+                eventId, userId.Value, request.StartAt, request.EndAt,
+                organizationId.Value, request.ClientId), ct);
         return Ok(ApiResponse<ShowDto>.Ok(show.ToDto(), "Show created."));
     }
 
@@ -60,9 +65,11 @@ public class ShowsController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
 
         var show = await handler.HandleAsync(
-            new CancelShowCommand(showId, userId.Value, request.Reason), ct);
+            new CancelShowCommand(showId, userId.Value, request.Reason, organizationId.Value), ct);
         return Ok(ApiResponse<ShowDto>.Ok(show.ToDto(), "Show cancelled."));
     }
 
@@ -74,7 +81,9 @@ public class ShowsController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
-        var show = await handler.HandleAsync(new AssignMapVersionCommand(showId, userId.Value, request.MapVersionId), ct);
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
+        var show = await handler.HandleAsync(new AssignMapVersionCommand(showId, userId.Value, request.MapVersionId, organizationId.Value), ct);
         return Ok(ApiResponse<ShowDto>.Ok(show.ToDto(), "Map version assigned."));
     }
 }

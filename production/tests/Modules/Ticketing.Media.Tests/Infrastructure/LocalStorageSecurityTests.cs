@@ -24,6 +24,7 @@ public sealed class LocalStorageSecurityTests : IDisposable
     private readonly string _sandbox = Path.Combine(Path.GetTempPath(), "media-security-" + Guid.NewGuid().ToString("N"));
     private readonly EphemeralDataProtectionProvider _protection = new();
     private readonly FakeCurrentUser _user = new();
+    private readonly Guid _organizationId = Guid.NewGuid();
     private readonly FakeMediaRepository _repository = new();
     private readonly LocalStorageUrlSigner _signer;
     private readonly LocalStorageProvider _storage;
@@ -44,6 +45,7 @@ public sealed class LocalStorageSecurityTests : IDisposable
             _user, new FakeOutboxRepository(), new FakeRabbitMqPublisher(), options, NullLogger<MediaService>.Instance);
         _controller = new(_service, _storage, _user, NullLogger<MediaController>.Instance, _repository, _signer);
         _controller.ControllerContext = new() { HttpContext = new DefaultHttpContext() };
+        _controller.HttpContext.Request.Headers["X-Organization-Id"] = _organizationId.ToString();
     }
 
     [Theory]
@@ -126,7 +128,7 @@ public sealed class LocalStorageSecurityTests : IDisposable
     {
         var intent = await _service.CreateUploadIntentAsync(new UploadIntentCommand
         {
-            OwnerModule = "Catalog", FileName = "document.pdf", ContentType = "application/pdf", SizeBytes = 3
+            OwnerModule = "Catalog", OrganizationId = _organizationId, FileName = "document.pdf", ContentType = "application/pdf", SizeBytes = 3
         });
         var asset = _repository.Assets[intent.MediaId];
         var uri = new Uri("http://localhost" + intent.UploadUrl);

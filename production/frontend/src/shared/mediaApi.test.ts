@@ -16,9 +16,13 @@ function json(data: unknown, status = 200) {
 describe('media upload contract', () => {
   beforeEach(() => {
     Object.defineProperty(document, 'cookie', { writable: true, value: 'XSRF-TOKEN=test' });
+    localStorage.setItem('ticketing.currentOrganizationId', 'org-1');
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  });
 
   it('rejects an asset that is not Ready before checkpointing it', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(asset({ status: 2 }))));
@@ -33,8 +37,28 @@ describe('media upload contract', () => {
     vi.stubGlobal('fetch', fetchMock);
     await expect(uploadMediaFile(new File(['x'], 'banner.png', { type: 'image/png' })))
       .rejects.toThrow(/không thuộc actor|không được phép/i);
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('X-Organization-Id')).toBe('org-1');
+    expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get('X-Organization-Id')).toBe('org-1');
   });
 
+  it('sends tenant and CSRF headers when a signed URL points back to the API', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json({
+        mediaId: 'media-1',
+        uploadUrl: `${window.location.origin}/api/media/internal-upload/key`,
+        expiresAt: '2099-01-01T00:00:00Z',
+      }))
+      .mockResolvedValueOnce(new Response('', { status: 200 }))
+      .mockResolvedValueOnce(json(asset()))
+      .mockResolvedValueOnce(json(asset()));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await uploadMediaFilePresigned(new File(['x'], 'large.png', { type: 'image/png' }));
+
+    const rawHeaders = new Headers(fetchMock.mock.calls[1]?.[1]?.headers);
+    expect(rawHeaders.get('X-Organization-Id')).toBe('org-1');
+    expect(rawHeaders.get('X-XSRF-TOKEN')).toBe('test');
+  });
   it('reports an expired signed URL instead of hiding the upload failure', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(json({ mediaId: 'media-1', uploadUrl: '/signed', expiresAt: '2020-01-01T00:00:00Z' }))

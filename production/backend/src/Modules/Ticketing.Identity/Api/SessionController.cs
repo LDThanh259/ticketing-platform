@@ -12,20 +12,20 @@ public class SessionController : ControllerBase
 {
     private readonly ILogger<SessionController> _logger;
     private readonly SessionService _sessionService;
-    private readonly IPermissionCache _permissionCache;
+    private readonly IAuthorizationDecisionService _authorization;
     private readonly MfaOptions _mfaOptions;
     private readonly bool _manualJson;
 
     public SessionController(
         ILogger<SessionController> logger,
         SessionService sessionService,
-        IPermissionCache permissionCache,
+        IAuthorizationDecisionService authorization,
         MfaOptions mfaOptions,
         IConfiguration config)
     {
         _logger = logger;
         _sessionService = sessionService;
-        _permissionCache = permissionCache;
+        _authorization = authorization;
         _mfaOptions = mfaOptions;
         _manualJson = config.GetValue<bool>("ManualJsonFormatting", false);
     }
@@ -96,11 +96,25 @@ public class SessionController : ControllerBase
 
         if (authenticated && session.UserId is not null)
         {
-            var permSet = await _permissionCache.GetUserPermissionSetAsync(session.UserId.Value, null);
-            permissions = permSet.Effects
-                .Where(kv => kv.Value.Contains("allow", StringComparer.OrdinalIgnoreCase) && !kv.Value.Contains("deny", StringComparer.OrdinalIgnoreCase))
-                .Select(kv => kv.Key)
-                .ToList();
+            var global = await _authorization.CollectPermissionEffectsAsync(session.UserId.Value, null, HttpContext.RequestAborted);
+            var currentOrg = OrganizationContext.TryRead(HttpContext);
+            var scoped = currentOrg is { } org
+                ? await _authorization.CollectPermissionEffectsAsync(session.UserId.Value, org, HttpContext.RequestAborted)
+                : new Dictionary<string, IReadOnlyList<string>>();
+            var effects = global.Concat(scoped)
+                .GroupBy(kv => kv.Key, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key,
+                    group => group.SelectMany(kv => kv.Value).ToArray(),
+                    StringComparer.Ordinal);
+            var allowed = new List<string>();
+            foreach (var key in effects.Keys)
+            {
+                if (await _authorization.HasPermissionAsync(session.UserId.Value, key, currentOrg, HttpContext.RequestAborted))
+                {
+                    allowed.Add(key);
+                }
+            }
+            permissions = allowed.OrderBy(key => key, StringComparer.Ordinal).ToList();
         }
 
         var evidence = principal is not null ? AuthenticationStrengthEvaluator.Evaluate(principal, _mfaOptions) : null;

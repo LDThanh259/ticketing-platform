@@ -4,6 +4,7 @@ public sealed record DirectUploadCommand
 {
     public required string OwnerModule { get; init; }
     public Guid? OwnerEntityId { get; init; }
+    public Guid? OrganizationId { get; init; }
     public required string FileName { get; init; }
     public required string ContentType { get; init; }
     public long SizeBytes { get; init; }
@@ -14,6 +15,7 @@ public sealed record UploadIntentCommand
 {
     public required string OwnerModule { get; init; }
     public Guid? OwnerEntityId { get; init; }
+    public Guid? OrganizationId { get; init; }
     public required string FileName { get; init; }
     public required string ContentType { get; init; }
     public long SizeBytes { get; init; }
@@ -30,6 +32,7 @@ public sealed record InitChunkedUploadCommand
 {
     public required string OwnerModule { get; init; }
     public Guid? OwnerEntityId { get; init; }
+    public Guid? OrganizationId { get; init; }
     public required string FileName { get; init; }
     public required string ContentType { get; init; }
     public long SizeBytes { get; init; }

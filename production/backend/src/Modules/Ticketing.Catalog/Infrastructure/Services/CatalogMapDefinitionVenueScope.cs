@@ -26,4 +26,10 @@ public sealed class CatalogMapDefinitionVenueScope(CatalogDbContext db) : IMapDe
             .OrderByDescending(t => t.Capacity)
             .Select(t => (int?)t.Capacity)
             .FirstOrDefaultAsync(ct);
+
+    public Task<Guid?> GetVenueOrganizationIdAsync(Guid venueId, CancellationToken ct = default)
+        => db.Venues.AsNoTracking()
+            .Where(v => v.Id == venueId)
+            .Select(v => (Guid?)v.OrganizationId)
+            .FirstOrDefaultAsync(ct);
 }

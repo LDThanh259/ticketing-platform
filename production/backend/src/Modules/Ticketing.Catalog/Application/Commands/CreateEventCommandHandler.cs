@@ -29,6 +29,35 @@ public sealed class CreateEventCommandHandler
 
     public async Task<Event> HandleAsync(CreateEventCommand command, CancellationToken ct = default)
     {
+        if (command.OrganizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+
+        // The wizard uses the client key as the entity id. Replaying a request after
+        // a lost response therefore returns the already-created event instead of
+        // creating a second event.
+        if (command.ClientId is { } clientId && clientId != Guid.Empty)
+        {
+            var existing = await _repository.GetEventByIdAsync(clientId, ct);
+            if (existing is not null)
+            {
+                if (existing.OrganizerId != command.OrganizerId || existing.OrganizationId != command.OrganizationId)
+                    throw new ConflictException(BusinessErrorCodes.EventNotEditable, "Client event id is already in use.");
+
+                // Repair ownership if the first request committed the event but
+                // lost its response while attaching media.
+                foreach (var mediaId in new[] { existing.BannerMediaId, existing.BannerMobileMediaId, existing.OrganizerLogoMediaId }.OfType<Guid>())
+                {
+                    if (!await _mediaReader.ExistsImageAsync(
+                            mediaId, "Catalog", command.OrganizerId, command.OrganizationId,
+                            ownerEntityId: existing.Id, cancellationToken: ct))
+                        throw new ConflictException(BusinessErrorCodes.EventNotEditable, "Media is no longer available for this event.");
+                    await _mediaReader.AttachOwnerAsync(
+                        mediaId, "Catalog", existing.Id, command.OrganizerId, command.OrganizationId, ct);
+                }
+                return existing;
+            }
+        }
+
         var rawCategorySlugs = command.CategorySlugs;
         var categorySlugs = rawCategorySlugs
             .Where(slug => !string.IsNullOrWhiteSpace(slug))
@@ -53,7 +82,13 @@ public sealed class CreateEventCommandHandler
                 "Banner media is required when creating an event.");
         }
 
-        var bannerExists = await _mediaReader.ExistsImageAsync(command.BannerMediaId.Value, "Catalog", ct);
+        var bannerExists = await _mediaReader.ExistsImageAsync(
+            command.BannerMediaId.Value,
+            "Catalog",
+            command.OrganizerId,
+            command.OrganizationId,
+            ownerEntityId: null,
+            cancellationToken: ct);
         if (!bannerExists)
         {
             throw new ValidationException(
@@ -63,7 +98,13 @@ public sealed class CreateEventCommandHandler
 
         foreach (var mediaId in new[] { command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
         {
-            if (!await _mediaReader.ExistsImageAsync(mediaId, "Catalog", ct))
+            if (!await _mediaReader.ExistsImageAsync(
+                    mediaId,
+                    "Catalog",
+                    command.OrganizerId,
+                    command.OrganizationId,
+                    ownerEntityId: null,
+                    cancellationToken: ct))
             {
                 throw new ValidationException(
                     BusinessErrorCodes.MediaBannerNotFound,
@@ -80,7 +121,7 @@ public sealed class CreateEventCommandHandler
                 BusinessErrorCodes.VenueNotFound,
                 $"Venue {command.VenueId} does not exist.");
         }
-        if (venue is not null && venue.OrganizerId != command.OrganizerId)
+        if (venue is not null && (venue.OrganizerId != command.OrganizerId || venue.OrganizationId != command.OrganizationId))
         {
             throw new NotFoundException(BusinessErrorCodes.VenueNotFound, $"Venue {command.VenueId} does not exist.");
         }
@@ -111,7 +152,9 @@ public sealed class CreateEventCommandHandler
                 command.OrganizerId,
                 command.StartAt,
                 command.EndAt,
-                isFeatured: command.IsFeatured);
+                isFeatured: command.IsFeatured,
+                organizationId: command.OrganizationId,
+                 id: command.ClientId);
             eventAggregate.SetCategories(categories);
         }
         catch (ArgumentException ex)
@@ -124,7 +167,13 @@ public sealed class CreateEventCommandHandler
         // Gán liên kết ngược OwnerEntityId bên Media (orphan cleanup sau này).
         foreach (var mediaId in new[] { command.BannerMediaId, command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
         {
-            await _mediaReader.AttachOwnerAsync(mediaId, "Catalog", eventAggregate.Id, ct);
+            await _mediaReader.AttachOwnerAsync(
+                mediaId,
+                "Catalog",
+                eventAggregate.Id,
+                command.OrganizerId,
+                command.OrganizationId,
+                ct);
         }
 
         _logger.LogInformation("Catalog event {EventId} created by organizer {OrganizerId}.",

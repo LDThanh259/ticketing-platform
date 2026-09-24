@@ -29,6 +29,7 @@ public sealed class CatalogDbContext : DbContext
             e.ToTable("events");
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.OrganizationId).IsRequired();
             e.Property(x => x.OrganizerId);
             e.Property(x => x.Title).IsRequired().HasMaxLength(300);
             e.Property(x => x.Description).HasMaxLength(4000);
@@ -49,6 +50,7 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.IsFeatured).HasDefaultValue(false);
             e.Property(x => x.CancelReason).HasMaxLength(1000);
             e.HasIndex(x => x.OrganizerId);
+            e.HasIndex(x => x.OrganizationId);
             e.HasIndex(x => new { x.Status, x.StartAt });
             e.HasIndex(x => new { x.Status, x.IsFeatured, x.StartAt });
             e.HasMany(x => x.CategoryAssignments)

@@ -6,4 +6,6 @@ public sealed record CreateVenueCommand(
     string? District,
     string? Ward,
     string? AddressDetail,
-    Guid OrganizerId);
+    Guid OrganizerId,
+    Guid OrganizationId = default,
+    Guid? ClientId = null);

@@ -1,0 +1,91 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { EventReviewPage } from './EventReviewPage';
+
+const { getAdminEvents, reviewEvent, authState } = vi.hoisted(() => ({
+  getAdminEvents: vi.fn(),
+  reviewEvent: vi.fn(),
+  authState: { isMfa: false },
+}));
+
+vi.mock('../../shared/auth', () => ({
+  useAuth: () => ({
+    hasPermission: (key: string) => key === 'catalog.events.approve.global',
+    session: { isMfa: authState.isMfa },
+  }),
+}));
+vi.mock('../../shared/catalogApi', () => ({
+  catalogApi: { getAdminEvents, reviewEvent },
+}));
+
+const pendingEvent = {
+  id: 'event-1',
+  title: 'Concert',
+  description: 'A live music event',
+  categoryName: 'Music',
+  mode: 1,
+  organizerId: 'organizer-1',
+  organizerName: 'North Organizer',
+  startAt: '2026-09-24T10:00:00Z',
+  endAt: '2026-09-24T12:00:00Z',
+  status: 1,
+  updatedAt: '2026-09-23T09:30:00Z',
+  createdAt: '2026-09-22T09:00:00Z',
+  shows: [{ id: 'show-1', ticketTypes: [{ id: 'ticket-1' }] }],
+};
+
+describe('EventReviewPage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authState.isMfa = false;
+    getAdminEvents.mockResolvedValue([pendingEvent]);
+    reviewEvent.mockResolvedValue({ ...pendingEvent, status: 2 });
+  });
+
+  it('hides review actions until MFA evidence is present', async () => {
+    render(<EventReviewPage />);
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Concert' })).toBeInTheDocument());
+    expect(screen.getByRole('status')).toHaveTextContent('MFA');
+    expect(screen.queryByRole('button', { name: 'Phê duyệt' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Từ chối' })).not.toBeInTheDocument();
+  });
+
+  it('confirms approval and sends the event version for concurrency protection', async () => {
+    authState.isMfa = true;
+    render(<EventReviewPage />);
+
+    await screen.findByRole('heading', { name: 'Concert' });
+    fireEvent.click(screen.getByRole('button', { name: 'Phê duyệt' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Phê duyệt sự kiện');
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận phê duyệt' }));
+
+    await waitFor(() => expect(reviewEvent).toHaveBeenCalledWith(
+      'event-1',
+      true,
+      undefined,
+      '2026-09-23T09:30:00Z',
+    ));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã phê duyệt');
+  });
+
+  it('requires and sends a rejection reason', async () => {
+    authState.isMfa = true;
+    render(<EventReviewPage />);
+
+    await screen.findByRole('heading', { name: 'Concert' });
+    fireEvent.click(screen.getByRole('button', { name: 'Từ chối' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận từ chối' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Vui lòng nhập lý do từ chối.');
+
+    fireEvent.change(screen.getByRole('textbox', { name: /Lý do từ chối/ }), { target: { value: 'Thiếu thông tin pháp lý' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận từ chối' }));
+
+    await waitFor(() => expect(reviewEvent).toHaveBeenCalledWith(
+      'event-1',
+      false,
+      'Thiếu thông tin pháp lý',
+      '2026-09-23T09:30:00Z',
+    ));
+  });
+});

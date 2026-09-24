@@ -37,10 +37,12 @@ public sealed class CreateTicketTypeCommandHandler
 
     public async Task<TicketType> HandleAsync(CreateTicketTypeCommand command, CancellationToken ct = default)
     {
+        if (command.OrganizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
         var eventAggregate = await _repository.GetEventByShowIdAsync(command.ShowId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event for show {command.ShowId} not found.");
 
-        if (eventAggregate.OrganizerId != command.OrganizerId)
+        if (eventAggregate.OrganizerId != command.OrganizerId || (command.OrganizationId != default && eventAggregate.OrganizationId != command.OrganizationId))
         {
             throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
         }
@@ -48,12 +50,38 @@ public sealed class CreateTicketTypeCommandHandler
         var show = eventAggregate.Shows.FirstOrDefault(s => s.Id == command.ShowId)
             ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, $"Show {command.ShowId} not found.");
 
+        if (command.ClientId is { } clientId && clientId != Guid.Empty)
+        {
+            var existing = show.TicketTypes.FirstOrDefault(t => t.Id == clientId);
+            if (existing is not null)
+            {
+                if (existing.ImageMediaId != command.ImageMediaId)
+                    throw new ConflictException(BusinessErrorCodes.EventNotEditable, "Client ticket id is already in use with different media.");
+                if (command.ImageMediaId is { } replayImageMediaId)
+                {
+                    if (!await _mediaReader.ExistsImageAsync(
+                            replayImageMediaId, "Catalog", command.OrganizerId, command.OrganizationId,
+                            ownerEntityId: eventAggregate.Id, cancellationToken: ct))
+                        throw new ConflictException(BusinessErrorCodes.EventNotEditable, "Ticket image is no longer available for this event.");
+                    await _mediaReader.AttachOwnerAsync(
+                        replayImageMediaId, "Catalog", eventAggregate.Id, command.OrganizerId, command.OrganizationId, ct);
+                }
+                return existing;
+            }
+        }
+
         if (eventAggregate.Status != Domain.Enums.EventStatus.Draft)
             throw new ConflictException(BusinessErrorCodes.ShowNotEditable, "Ticket types can only be added while the event is Draft.");
 
         if (command.ImageMediaId is { } imageMediaId)
         {
-            if (!await _mediaReader.ExistsImageAsync(imageMediaId, "Catalog", ct))
+            if (!await _mediaReader.ExistsImageAsync(
+                    imageMediaId,
+                    "Catalog",
+                    command.OrganizerId,
+                    command.OrganizationId,
+                    ownerEntityId: eventAggregate.Id,
+                    cancellationToken: ct))
             {
                 throw new ValidationException(
                     BusinessErrorCodes.MediaBannerNotFound,
@@ -104,7 +132,8 @@ public sealed class CreateTicketTypeCommandHandler
                 command.Description,
                 command.ImageMediaId,
                 command.SaleStartAt,
-                command.SaleEndAt);
+                command.SaleEndAt,
+                id: command.ClientId);
         }
         catch (ArgumentException ex)
         {
@@ -118,7 +147,13 @@ public sealed class CreateTicketTypeCommandHandler
         await _repository.SaveChangesAsync(ct);
         if (command.ImageMediaId is { } imageId)
         {
-            await _mediaReader.AttachOwnerAsync(imageId, "Catalog", eventAggregate.Id, ct);
+            await _mediaReader.AttachOwnerAsync(
+                imageId,
+                "Catalog",
+                eventAggregate.Id,
+                command.OrganizerId,
+                command.OrganizationId,
+                ct);
         }
         _logger.LogInformation(
             "Catalog ticket type {TicketTypeId} created for show {ShowId} (seatMapSection={SectionId}).",

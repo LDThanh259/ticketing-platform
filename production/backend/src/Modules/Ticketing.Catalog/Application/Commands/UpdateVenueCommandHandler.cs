@@ -17,7 +17,8 @@ public sealed record UpdateVenueCommand(
     string? Province,
     string? District,
     string? Ward,
-    string? AddressDetail);
+    string? AddressDetail,
+    Guid OrganizationId = default);
 
 public sealed class UpdateVenueCommandHandler
 {
@@ -34,6 +35,8 @@ public sealed class UpdateVenueCommandHandler
 
     public async Task<Domain.Entities.Venue> HandleAsync(UpdateVenueCommand command, CancellationToken ct = default)
     {
+        if (command.OrganizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
         if (string.IsNullOrWhiteSpace(command.Name))
         {
             throw new ValidationException(BusinessErrorCodes.ValidationError, "Venue name is required.");
@@ -42,7 +45,7 @@ public sealed class UpdateVenueCommandHandler
         var venue = await _repository.GetVenueByIdAsync(command.Id, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.NotFound, $"Venue {command.Id} không tồn tại.");
 
-        if (venue.OrganizerId != command.OrganizerId)
+        if (venue.OrganizerId != command.OrganizerId || (command.OrganizationId != default && venue.OrganizationId != command.OrganizationId))
             throw new NotFoundException(BusinessErrorCodes.NotFound, $"Venue {command.Id} không tồn tại.");
 
         venue.Update(command.Name.Trim(), command.Province, command.District, command.Ward, command.AddressDetail);

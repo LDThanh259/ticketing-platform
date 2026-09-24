@@ -57,9 +57,11 @@ public sealed class VenueMapService(MapDefinitionDbContext db, IMapDefinitionVen
     }
 
     public async Task<SaveVenueMapResult> SaveVenueMapAsync(
-        Guid venueId, SaveVenueMapRequest request, Guid actorId, CancellationToken ct = default)
+        Guid venueId, SaveVenueMapRequest request, Guid actorId, Guid organizationId = default, CancellationToken ct = default)
     {
-        await EnsureWriteScopeAsync(venueId, actorId, ct);
+        if (organizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+        await EnsureWriteScopeAsync(venueId, actorId, organizationId, ct);
         Validate(request);
 
         var requestSections = request.Sections ?? [];
@@ -199,15 +201,16 @@ public sealed class VenueMapService(MapDefinitionDbContext db, IMapDefinitionVen
     // Kept for module/unit callers that do not have an identity boundary.
     public Task<SaveVenueMapResult> SaveVenueMapAsync(
         Guid venueId, SaveVenueMapRequest request, CancellationToken ct = default)
-        => SaveVenueMapAsync(venueId, request, Guid.Empty, ct);
+        => throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
 
-    private async Task EnsureWriteScopeAsync(Guid venueId, Guid actorId, CancellationToken ct)
+    private async Task EnsureWriteScopeAsync(Guid venueId, Guid actorId, Guid organizationId, CancellationToken ct)
     {
         if (scope is null) return;
         var ownerId = await scope.GetVenueOwnerIdAsync(venueId, ct);
         if (ownerId is null)
             throw new NotFoundException(BusinessErrorCodes.VenueNotFound, "Venue not found.");
-        if (ownerId != actorId)
+        var venueOrganizationId = await scope.GetVenueOrganizationIdAsync(venueId, ct);
+        if (ownerId != actorId || (organizationId != default && venueOrganizationId != organizationId))
             throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Venue is outside the actor scope.");
         if (await scope.HasPublishedEventAsync(venueId, ct))
             throw new ConflictException(BusinessErrorCodes.Conflict,
@@ -510,21 +513,25 @@ public sealed class VenueMapService(MapDefinitionDbContext db, IMapDefinitionVen
         }
     }
 
-    public async Task<MapVersionView> CreateMapVersionAsync(Guid venueId, Guid actorId, Guid resourceId, CancellationToken ct = default)
+    public async Task<MapVersionView> CreateMapVersionAsync(Guid venueId, Guid actorId, Guid resourceId, Guid organizationId = default, CancellationToken ct = default)
     {
+        if (organizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
         if (resourceId == Guid.Empty)
             throw new VenueMapValidationException("resourceId là bắt buộc để đảm bảo idempotency.");
         if (scope is not null)
         {
             var ownerId = await scope.GetVenueOwnerIdAsync(venueId, ct);
             if (ownerId is null) throw new NotFoundException(BusinessErrorCodes.VenueNotFound, "Venue not found.");
-            if (ownerId != actorId) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Venue is outside the actor scope.");
-            if (await scope.HasPublishedEventAsync(venueId, ct))
-                throw new ConflictException(BusinessErrorCodes.Conflict, "Published venue maps are immutable.");
+            var venueOrganizationId = await scope.GetVenueOrganizationIdAsync(venueId, ct);
+            if (ownerId != actorId || (organizationId != default && venueOrganizationId != organizationId)) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Venue is outside the actor scope.");
+            // Snapshot creation is read-only: a new draft event may publish
+            // against an already-used venue. Map edits remain blocked by
+            // EnsureWriteScopeAsync; existing versions stay immutable.
         }
 
-        var map = await GetVenueMapAsync(venueId, ct)
-            ?? throw new NotFoundException(BusinessErrorCodes.NotFound, "Venue map not found.");
+        // Resolve a replay before reading the current map. A successful first
+        // request must remain idempotent even if the live map changed later.
         var existingVersion = await db.MapVersions.AsNoTracking().FirstOrDefaultAsync(v => v.Id == resourceId, ct);
         if (existingVersion is not null)
         {
@@ -533,6 +540,9 @@ public sealed class VenueMapService(MapDefinitionDbContext db, IMapDefinitionVen
             return new MapVersionView(existingVersion.Id, venueId, existingVersion.VersionNumber,
                 existingVersion.SchemaVersion, existingVersion.CreatedAt);
         }
+
+        var map = await GetVenueMapAsync(venueId, ct)
+            ?? throw new NotFoundException(BusinessErrorCodes.NotFound, "Venue map not found.");
         var number = (await db.MapVersions.Where(v => v.CatalogVenueId == venueId)
             .Select(v => (int?)v.VersionNumber).MaxAsync(ct) ?? 0) + 1;
         var version = new MapVersion

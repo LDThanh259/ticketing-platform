@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using Ticketing.Media.Application.Abstractions;
 using Ticketing.Media.Application.Dtos;
@@ -26,6 +27,7 @@ public sealed class MediaService : IMediaService
     private readonly IRabbitMqMessagePublisher _rabbitMq;
     private readonly MediaModuleOptions _options;
     private readonly ILogger<MediaService> _logger;
+    private readonly IHttpContextAccessor? _httpContextAccessor;
 
     public MediaService(
         IStorageProvider storageProvider,
@@ -37,7 +39,8 @@ public sealed class MediaService : IMediaService
         IOutboxRepository outboxRepository,
         IRabbitMqMessagePublisher rabbitMq,
         IOptions<MediaModuleOptions> options,
-        ILogger<MediaService> logger)
+        ILogger<MediaService> logger,
+        IHttpContextAccessor? httpContextAccessor = null)
     {
         _storageProvider = storageProvider;
         _imageProcessingService = imageProcessingService;
@@ -49,11 +52,13 @@ public sealed class MediaService : IMediaService
         _rabbitMq = rabbitMq;
         _options = options.Value;
         _logger = logger;
+        _httpContextAccessor = httpContextAccessor;
     }
 
     public async Task<MediaAsset> CreateDirectUploadAsync(DirectUploadCommand command, CancellationToken ct = default)
     {
         EnsureAuthenticated();
+        var organizationId = RequireOrganization(command.OrganizationId);
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
         ValidateUploadMetadata(command.OwnerModule, command.FileName);
@@ -68,7 +73,8 @@ public sealed class MediaService : IMediaService
             ToMediaKind(command.ContentType),
             _options.StorageProvider,
             key,
-            _currentUser.UserId);
+            _currentUser.UserId,
+            organizationId);
 
         // Lưu binary vào storage provider.
         await _storageProvider.SaveAsync(key, command.Content, command.ContentType, ct);
@@ -106,6 +112,7 @@ public sealed class MediaService : IMediaService
     public async Task<UploadIntentResult> CreateUploadIntentAsync(UploadIntentCommand command, CancellationToken ct = default)
     {
         EnsureAuthenticated();
+        var organizationId = RequireOrganization(command.OrganizationId);
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
         ValidateUploadMetadata(command.OwnerModule, command.FileName);
@@ -126,7 +133,8 @@ public sealed class MediaService : IMediaService
             ToMediaKind(command.ContentType),
             _options.StorageProvider,
             key,
-            _currentUser.UserId);
+            _currentUser.UserId,
+            organizationId);
         await _mediaRepository.AddAsync(asset, ct);
 
         return new UploadIntentResult
@@ -187,9 +195,10 @@ public sealed class MediaService : IMediaService
         {
             return null;
         }
-        // Public discovery: ảnh Ready được tải công khai (banner/logo trên trang
-        // sự kiện public). Các loại khác vẫn yêu cầu đăng nhập + owner scope.
-        if (!_currentUser.IsAuthenticated && await IsPublicCatalogImageAsync(asset, ct))
+        // Public Catalog images are intentionally readable by guests and logged-in
+        // visitors alike. Private assets must use the same tenant-scoped API path
+        // as metadata (the frontend resolves those to a blob with the org header).
+        if (await IsPublicCatalogImageAsync(asset, ct))
         {
             return await _storageProvider.GetAsync(asset.StorageKey, ct);
         }
@@ -210,6 +219,7 @@ public sealed class MediaService : IMediaService
     public async Task<MediaUploadSession> InitiateChunkedUploadAsync(InitChunkedUploadCommand command, CancellationToken ct = default)
     {
         EnsureAuthenticated();
+        var organizationId = RequireOrganization(command.OrganizationId);
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
         ValidateUploadMetadata(command.OwnerModule, command.FileName);
@@ -235,7 +245,8 @@ public sealed class MediaService : IMediaService
             ToMediaKind(command.ContentType),
             _options.StorageProvider,
             key,
-            _currentUser.UserId);
+            _currentUser.UserId,
+            organizationId);
         await _mediaRepository.AddAsync(asset, ct);
 
         var session = MediaUploadSession.New(asset.Id, storageUploadId, _options.ChunkSizeBytes, totalParts, expiresAt);
@@ -419,9 +430,28 @@ public sealed class MediaService : IMediaService
 
     private void EnsureOwner(MediaAsset asset)
     {
-        if (asset.CreatedBy.HasValue && asset.CreatedBy != _currentUser.UserId &&
-            !_currentUser.HasPermission("media.assets.read.global"))
+        if (_currentUser.HasPermission("media.assets.read.global")) return;
+        if (!asset.CreatedBy.HasValue || asset.CreatedBy != _currentUser.UserId ||
+            !asset.CreatedOrganizationId.HasValue)
             throw new ForbiddenException(message: "Media asset is outside the current user scope.");
+        var currentOrganizationId = ReadOrganizationId();
+        if (currentOrganizationId != asset.CreatedOrganizationId.Value)
+            throw new ForbiddenException(message: "Media asset is outside the current organization scope.");
+    }
+
+    private static Guid RequireOrganization(Guid? organizationId)
+    {
+        if (organizationId is not { } id || id == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+        return id;
+    }
+
+    private Guid? ReadOrganizationId()
+    {
+        var value = _httpContextAccessor?.HttpContext?.Request.Headers["X-Organization-Id"].FirstOrDefault();
+        return Guid.TryParse(value, out var organizationId) && organizationId != Guid.Empty
+            ? organizationId
+            : null;
     }
 
     private static void ValidateUploadMetadata(string ownerModule, string fileName)

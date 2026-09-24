@@ -25,4 +25,6 @@ public sealed record CreateEventCommand(
     Guid OrganizerId,
     DateTime StartAt,
     DateTime EndAt,
-    bool IsFeatured = false);
+    bool IsFeatured = false,
+    Guid OrganizationId = default,
+    Guid? ClientId = null);

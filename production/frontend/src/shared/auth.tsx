@@ -1,12 +1,14 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { ApiError } from './apiTypes';
 import { apiFetch, SESSION_UNAUTHORIZED_EVENT } from './apiClient.v2';
+import { getCurrentOrganizationId, setCurrentOrganizationId } from './organizationContext';
 
 export { ApiError, type ApiProblemDetails } from './apiTypes';
 
 export interface UserSessionData {
   authenticated: boolean;
   authStrength: string;
+  isMfa?: boolean;
   subject?: string;
   userName?: string | null;
   roles?: string[];
@@ -41,6 +43,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const request = useRef<AbortController | null>(null);
   const sessionRef = useRef<UserSessionData | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
+  const organizationBootstrapAttempted = useRef(false);
+  const suppressOrganizationReload = useRef(false);
 
   const applySession = useCallback((next: UserSessionData | null) => {
     sessionRef.current = next;
@@ -50,6 +54,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const invalidate = useCallback(() => {
     request.current?.abort();
     applySession(guest);
+    organizationBootstrapAttempted.current = false;
     setSessionError(null);
     setIsLoading(false);
     setRateLimited({ isRateLimited: false });
@@ -72,12 +77,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const data = await apiFetch<UserSessionData>('/api/v1/session', { signal });
       if (signal.aborted) return;
       if (!data || typeof data.authenticated !== 'boolean' || typeof data.authStrength !== 'string'
+        || (data.isMfa != null && typeof data.isMfa !== 'boolean')
         || (data.authenticated && (data.authStrength !== 'oidc' || !data.expiresAt || !Number.isFinite(Date.parse(data.expiresAt))))
         || (data.roles != null && (!Array.isArray(data.roles) || !data.roles.every(role => typeof role === 'string')))
         || (data.permissions != null && (!Array.isArray(data.permissions) || !data.permissions.every(key => typeof key === 'string')))) {
         throw new ApiError(502, 'Phản hồi phiên không hợp lệ.');
       }
-      applySession(data.authenticated && Date.parse(data.expiresAt!) <= Date.now() ? guest : data);
+      const nextSession = data.authenticated && Date.parse(data.expiresAt!) <= Date.now() ? guest : data;
+      applySession(nextSession);
+      if (nextSession.authenticated && !rotate && !organizationBootstrapAttempted.current) {
+        organizationBootstrapAttempted.current = true;
+        try {
+          const organizations = await apiFetch<{ id: string }[]>('/api/v1/identity/my-organizations', { signal });
+          const valid = organizations.filter((organization) => typeof organization?.id === 'string' && organization.id.trim());
+          const current = getCurrentOrganizationId();
+          if (valid.length > 0 && !valid.some((organization) => organization.id === current)) {
+            suppressOrganizationReload.current = true;
+            setCurrentOrganizationId(valid[0].id);
+            suppressOrganizationReload.current = false;
+            await loadSession();
+            return;
+          }
+        } catch (error) {
+          if (signal.aborted) throw error;
+        }
+      }
       setRateLimited({ isRateLimited: false });
       setRetryAt(null);
     } catch (error) {
@@ -108,9 +132,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void reloadSession();
     const onUnauthorized = () => invalidate();
-    const onFocus = () => { if (!request.current || !document.hidden) void reloadSession(); };
+    let wasHidden = document.hidden;
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        wasHidden = true;
+      } else if (wasHidden) {
+        // Refresh only after a real hidden→visible transition. Native file
+        // pickers also fire focus, which must not reset the protected tree.
+        wasHidden = false;
+        void reloadSession();
+      }
+    };
+    const onOrganizationChanged = () => { if (!suppressOrganizationReload.current) void reloadSession(); };
     window.addEventListener(SESSION_UNAUTHORIZED_EVENT, onUnauthorized);
-    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('ticketing:organization-changed', onOrganizationChanged);
     // Only a logout marker crosses tabs; no credentials or session payloads in storage.
     if (typeof BroadcastChannel !== 'undefined') {
       channel.current = new BroadcastChannel('ticketing-session');
@@ -119,7 +155,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       request.current?.abort();
       window.removeEventListener(SESSION_UNAUTHORIZED_EVENT, onUnauthorized);
-      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('ticketing:organization-changed', onOrganizationChanged);
       channel.current?.close();
       channel.current = null;
     };

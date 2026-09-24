@@ -11,6 +11,7 @@ public interface IOrganizationMembershipService
     Task<OrganizationMemberDto> UpdateMemberAsync(Guid orgId, Guid userId, UpdateOrganizationMemberRequest request, CancellationToken cancellationToken = default);
     Task RemoveMemberAsync(Guid orgId, Guid userId, int expectedRowVersion, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<OrganizationSummaryDto>> ListManageableOrganizationsAsync(Guid actorUserId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<OrganizationSummaryDto>> ListForUserAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<OrganizationUserCandidateDto>> ListUserCandidatesAsync(Guid orgId, CancellationToken cancellationToken = default);
 }
 
@@ -56,6 +57,12 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
                 result.Add(new OrganizationSummaryDto(org.Key, org.Value.DisplayName, org.Value.Slug, org.Value.Status));
         return result.OrderBy(x => x.DisplayName).ToList();
     }
+
+    public Task<IReadOnlyList<OrganizationSummaryDto>> ListForUserAsync(Guid userId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<OrganizationSummaryDto>>(store.OrgMembers
+            .Where(x => x.Key.UserId == userId && x.Value.Status == "active" && store.Organizations.TryGetValue(x.Key.OrgId, out var org) && org.Status == "active")
+            .Select(x => new OrganizationSummaryDto(x.Key.OrgId, store.Organizations[x.Key.OrgId].DisplayName, store.Organizations[x.Key.OrgId].Slug, "active"))
+            .OrderBy(x => x.DisplayName).ToList());
 
     public Task<IReadOnlyList<OrganizationUserCandidateDto>> ListUserCandidatesAsync(Guid orgId, CancellationToken cancellationToken = default)
     {
@@ -118,6 +125,17 @@ public sealed class PostgresOrganizationMembershipService(IConfiguration configu
         var all = new List<OrganizationSummaryDto>(); await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken)) all.Add(new(reader.GetGuid(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetString(3)));
         var allowed = new List<OrganizationSummaryDto>(); foreach (var org in all) if (await decisions.HasPermissionAsync(actorUserId, "identity.roles.manage.org", org.Id, cancellationToken)) allowed.Add(org); return allowed;
+    }
+
+    public async Task<IReadOnlyList<OrganizationSummaryDto>> ListForUserAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        await using var c = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var cmd = new NpgsqlCommand("SELECT o.id,o.display_name,o.slug,o.status FROM organizations o JOIN organization_members m ON m.org_id=o.id WHERE m.user_id=@user AND m.status='active' AND o.status='active' ORDER BY o.display_name", c);
+        cmd.Parameters.AddWithValue("user", userId);
+        var result = new List<OrganizationSummaryDto>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetString(3)));
+        return result;
     }
 
     public async Task<IReadOnlyList<OrganizationUserCandidateDto>> ListUserCandidatesAsync(Guid orgId, CancellationToken cancellationToken = default)

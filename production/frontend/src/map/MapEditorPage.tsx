@@ -26,6 +26,7 @@ import type Konva from 'konva';
 import { useToast } from '../components/ui/Toast';
 import { catalogApi, uploadMediaFile } from '../shared/catalogApi';
 import { mapApi, resolveMapImageUrl, type SaveVenueMapRequest } from '../shared/mapApi';
+import { mediaIdFromDownloadUrl, useScopedMediaUrl } from '../shared/ScopedMediaImage';
 import OrganizerLayout from '../organizer/OrganizerLayout';
 import type { OrganizerNavItem } from '../organizer/OrganizerLayout';
 import { LoadingState } from '../components/ui/LoadingState';
@@ -105,6 +106,8 @@ export default function MapEditorPage() {
   // ── Map state ──
   const [zones, setZones] = useState<EditorZone[]>([]);
   const [bgImageUrl, setBgImageUrl] = useState<string | undefined>(undefined);
+  const bgImageMediaId = mediaIdFromDownloadUrl(bgImageUrl);
+  const scopedBgImageUrl = useScopedMediaUrl(bgImageMediaId);
   /** Góc xoay ảnh nền (0|90|180|270) — tọa độ zones đã nằm trong hệ SAU xoay. */
   const [bgRotation, setBgRotation] = useState(0);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
@@ -175,8 +178,8 @@ export default function MapEditorPage() {
         try {
           const venue = await catalogApi.getVenue(vid);
           if (!cancelled) setVenueName(venue.name);
-        } catch {
-          /* best-effort */
+        } catch (error) {
+          if (!cancelled) setLoadError(error instanceof Error ? error.message : 'Không thể tải địa điểm.');
         }
 
         const map = await mapApi.getVenueMap(vid);
@@ -221,7 +224,7 @@ export default function MapEditorPage() {
   }, []);
 
   useEffect(() => {
-    const url = resolveMapImageUrl(bgImageUrl);
+    const url = bgImageMediaId ? scopedBgImageUrl : resolveMapImageUrl(bgImageUrl);
     if (!url) {
       setBgImageObj(null);
       return;
@@ -239,7 +242,7 @@ export default function MapEditorPage() {
     return () => {
       cancelled = true;
     };
-  }, [bgImageUrl]);
+  }, [bgImageUrl, bgImageMediaId, scopedBgImageUrl]);
 
   const canvasSize = useMemo(() => {
     // Kích thước HIỆU QUẢ sau xoay: lẻ 90°/270° thì hoán đổi W/H.
@@ -1254,7 +1257,9 @@ function BackgroundCard({
   onPick: () => void;
   onRemove: () => void;
 }) {
-  const resolved = resolveMapImageUrl(bgImageUrl);
+  const mediaId = mediaIdFromDownloadUrl(bgImageUrl);
+  const scopedUrl = useScopedMediaUrl(mediaId);
+  const resolved = mediaId ? scopedUrl : resolveMapImageUrl(bgImageUrl);
   return (
     <section className="mb-4">
       <h2 className="mb-2 text-[11px] font-black uppercase tracking-wider text-[#6b7280]">Ảnh mặt bằng</h2>

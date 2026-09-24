@@ -35,14 +35,20 @@ public sealed class AuthorizationDecisionService : IAuthorizationDecisionService
 {
     private readonly IPermissionCache _cache;
     private readonly IOrgAuthorizationService _orgAuthorization;
+    private readonly IPermissionService? _permissions;
     private readonly IReadOnlySet<string> _globalOverrides;
 
-    public AuthorizationDecisionService(IPermissionCache cache, IOrgAuthorizationService orgAuthorization, TicketingIdentityOptions options)
+    public AuthorizationDecisionService(IPermissionCache cache, IOrgAuthorizationService orgAuthorization, IPermissionService? permissions, TicketingIdentityOptions options)
     {
         _cache = cache;
         _orgAuthorization = orgAuthorization;
+        _permissions = permissions;
         _globalOverrides = new HashSet<string>(options.GlobalPermissionOverrides, StringComparer.Ordinal);
     }
+
+    // Compatibility for existing unit-test/fake compositions; production DI uses the DB-backed service above.
+    public AuthorizationDecisionService(IPermissionCache cache, IOrgAuthorizationService orgAuthorization, TicketingIdentityOptions options)
+        : this(cache, orgAuthorization, null, options) { }
 
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> CollectPermissionEffectsAsync(Guid userId, Guid? orgId, CancellationToken cancellationToken = default)
     {
@@ -67,6 +73,27 @@ public sealed class AuthorizationDecisionService : IAuthorizationDecisionService
 
     public async Task<bool> HasPermissionAsync(Guid userId, string permissionKey, Guid? orgId, CancellationToken cancellationToken = default)
     {
+        var scope = _permissions is not null
+            ? (await _permissions.GetByKeyAsync(permissionKey, cancellationToken))?.Scope
+            : SeedCatalog.Permissions.FirstOrDefault(x => x.Key == permissionKey)?.Scope;
+        if (scope is not ("global" or "organization" or "both")) return false;
+        var isGlobal = scope == "global";
+        var isOrganization = scope == "organization";
+        if (isGlobal && orgId is not null && !_globalOverrides.Contains(permissionKey))
+        {
+            return false;
+        }
+
+        if (isOrganization && orgId is null)
+        {
+            return false;
+        }
+
+        if (scope == "both" && orgId is null)
+        {
+            // both-scope permissions are valid globally or at an organization scope.
+        }
+
         var effects = await CollectPermissionEffectsAsync(userId, orgId, cancellationToken);
         if (!effects.TryGetValue(permissionKey, out var list))
         {

@@ -29,10 +29,12 @@ public sealed class CloseTicketTypeCommandHandler
 
     public async Task<TicketType> HandleAsync(CloseTicketTypeCommand command, CancellationToken ct = default)
     {
+        if (command.OrganizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
         var eventAggregate = await _repository.GetEventByTicketTypeIdAsync(command.TicketTypeId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event for ticket type {command.TicketTypeId} not found.");
 
-        if (eventAggregate.OrganizerId != command.OrganizerId)
+        if (eventAggregate.OrganizerId != command.OrganizerId || (command.OrganizationId != default && eventAggregate.OrganizationId != command.OrganizationId))
         {
             throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
         }

@@ -19,7 +19,7 @@ import { LoadingState } from '../components/ui/LoadingState';
 import type { EventStatusLabel, OrganizerEventDisplay } from './useOrganizerEvents';
 import OrganizerLayout from './OrganizerLayout';
 import type { OrganizerNavItem } from './OrganizerLayout';
-import { mediaUrl } from '../catalog/catalogUtils';
+import ScopedMediaImage from '../shared/ScopedMediaImage';
 import { catalogApi } from '../shared/catalogApi';
 import { useToast } from '../components/ui/Toast';
 
@@ -126,7 +126,7 @@ function EventCard({
   onSubmitEvent?: (event: OrganizerEventDisplay) => void;
   onCancelEvent?: (event: OrganizerEventDisplay) => void;
 }) {
-  const posterUrl = mediaUrl(event.bannerMediaId) ?? undefined;
+  const posterUrl = event.bannerMediaId;
 
   const handleAction = (key: string) => {
     if (key === 'edit') {
@@ -144,8 +144,8 @@ function EventCard({
         {/* Poster */}
         <div className="aspect-video w-full shrink-0 overflow-hidden rounded-lg bg-[#1c212b] sm:w-44">
           {posterUrl ? (
-            <img
-              src={posterUrl}
+            <ScopedMediaImage
+              mediaId={posterUrl}
               alt={event.title}
               className="h-full w-full object-cover"
             />
@@ -285,9 +285,13 @@ export default function MyEventsPage({
   onSetupSeats,
 }: MyEventsPageProps) {
   const navigate = useNavigate();
-  const { logout: authLogout } = useAuth();
+  const { logout: authLogout, hasPermission } = useAuth();
   const toast = useToast();
-  const { events, loading, error, reload } = useOrganizerEvents();
+  const canRead = hasPermission('catalog.events.read.own');
+  const canCreate = hasPermission('catalog.events.create');
+  const canPublish = hasPermission('catalog.events.publish');
+  const canCancel = hasPermission('catalog.events.cancel');
+  const { events, loading, error, reload } = useOrganizerEvents(canRead);
   const [filters, setFilters] = useState<MyEventsFilters>({
     tab: 'upcoming',
     keyword: '',
@@ -312,6 +316,7 @@ export default function MyEventsPage({
 
   const submitEvent = async (event: OrganizerEventDisplay) => {
     try {
+      if (!canPublish) return;
       await catalogApi.submitEvent(event.id);
       await reload();
       toast.success('Đã gửi sự kiện và đồng bộ trạng thái từ máy chủ.');
@@ -323,6 +328,7 @@ export default function MyEventsPage({
   const cancelEvent = async (event: OrganizerEventDisplay) => {
     if (!window.confirm(`Hủy sự kiện “${event.title}”?`)) return;
     try {
+      if (!canCancel) return;
       await catalogApi.cancelEvent(event.id, 'Organizer cancelled event.');
       await reload();
       toast.success('Đã hủy sự kiện và đồng bộ trạng thái từ máy chủ.');
@@ -372,7 +378,7 @@ export default function MyEventsPage({
           )}
         </div>
       }
-      onCreateEvent={handleCreateEvent}
+      onCreateEvent={canCreate ? handleCreateEvent : undefined}
       onNavigate={handleSidebarNav}
       onNavigateAccount={handleNavigateAccount}
       onLogout={handleLogout}
@@ -468,10 +474,10 @@ export default function MyEventsPage({
                 key={event.id}
                 event={event}
                 onManageEvent={onManageEvent}
-                onEditEvent={handleEditEvent}
+                onEditEvent={hasPermission('catalog.events.update') ? handleEditEvent : undefined}
                 onSetupSeats={handleSetupSeats}
-                onSubmitEvent={submitEvent}
-                onCancelEvent={cancelEvent}
+                onSubmitEvent={canPublish ? submitEvent : undefined}
+                onCancelEvent={canCancel ? cancelEvent : undefined}
               />
             ))
           )}

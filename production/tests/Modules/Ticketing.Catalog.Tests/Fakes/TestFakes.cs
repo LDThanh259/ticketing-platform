@@ -17,16 +17,36 @@ public sealed class StubMediaReader : IMediaReader
 {
     public HashSet<Guid> ReadyAssets { get; } = new();
     public List<(Guid MediaId, string OwnerModule, Guid OwnerEntityId)> AttachCalls { get; } = new();
+    private readonly HashSet<(Guid MediaId, string OwnerModule, Guid OwnerEntityId)> _attachedOwners = new();
 
-    public Task<bool> ExistsAsync(Guid mediaId, string ownerModule, CancellationToken cancellationToken = default)
+    public Task<bool> ExistsAsync(
+        Guid mediaId,
+        string ownerModule,
+        Guid actorId,
+        Guid organizationId,
+        Guid? ownerEntityId,
+        CancellationToken cancellationToken = default)
         => Task.FromResult(ReadyAssets.Contains(mediaId));
 
-    public Task<bool> ExistsImageAsync(Guid mediaId, string ownerModule, CancellationToken cancellationToken = default)
+    public Task<bool> ExistsImageAsync(
+        Guid mediaId,
+        string ownerModule,
+        Guid actorId,
+        Guid organizationId,
+        Guid? ownerEntityId,
+        CancellationToken cancellationToken = default)
         => Task.FromResult(ReadyAssets.Contains(mediaId));
 
-    public Task AttachOwnerAsync(Guid mediaId, string ownerModule, Guid ownerEntityId, CancellationToken cancellationToken = default)
+    public Task AttachOwnerAsync(
+        Guid mediaId,
+        string ownerModule,
+        Guid ownerEntityId,
+        Guid actorId,
+        Guid organizationId,
+        CancellationToken cancellationToken = default)
     {
-        AttachCalls.Add((mediaId, ownerModule, ownerEntityId));
+        if (_attachedOwners.Add((mediaId, ownerModule, ownerEntityId)))
+            AttachCalls.Add((mediaId, ownerModule, ownerEntityId));
         return Task.CompletedTask;
     }
 

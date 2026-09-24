@@ -29,14 +29,18 @@ vi.mock('@tiptap/react', () => ({
 }));
 
 // Mock auth hook to authenticated organizer
-vi.mock('../shared/auth', () => ({
-  useAuth: () => ({
-    isAuthenticated: true,
-    user: { id: 'org-user-1', name: 'Test Organizer' },
-    login: vi.fn(),
-    logout: vi.fn(),
-  }),
-}));
+vi.mock('../shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../shared/auth')>();
+  return {
+    ...actual,
+    useAuth: () => ({
+      isAuthenticated: true,
+      user: { id: 'org-user-1', name: 'Test Organizer' },
+      login: vi.fn(),
+      logout: vi.fn(),
+    }),
+  };
+});
 
 const mockEventDraft = {
   id: 'event-123',
@@ -137,6 +141,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
       writable: true,
       value: 'XSRF-TOKEN=test-csrf-token',
     });
+    sessionStorage.removeItem('ticketing.create-event-policy-acknowledged');
   });
 
   afterEach(() => {
@@ -170,6 +175,80 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 
     // Verify status banner displays Draft status
     expect(screen.getByText(/Trạng thái: Bản nháp \(Draft\)/i)).toBeInTheDocument();
+  });
+
+  it('does not show the create policy again after a page reload in the same session', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse(null, 404));
+    vi.stubGlobal('fetch', fetchMock);
+    const renderCreate = () => render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/create']}>
+          <Routes><Route path="/create" element={<CreateEventPage />} /></Routes>
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    const first = renderCreate();
+    expect(screen.getByText(/LƯU Ý KHI ĐĂNG TẢI SỰ KIỆN/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    first.unmount();
+
+    renderCreate();
+    expect(screen.queryByText(/LƯU Ý KHI ĐĂNG TẢI SỰ KIỆN/i)).not.toBeInTheDocument();
+  });
+
+  it('sends the selected banner file to the media API and renders its preview', async () => {
+    const asset = { id: 'media-1', ownerModule: 'Catalog', fileName: 'banner.png', contentType: 'image/png', sizeBytes: 10, status: 3, storageKey: 'banner.png', createdAt: '' };
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url.endsWith('/api/media')) return jsonResponse(asset);
+      if (url.includes('/api/media/media-1')) return jsonResponse(asset);
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:banner-preview') });
+    sessionStorage.setItem('ticketing.create-event-policy-acknowledged', 'true');
+    localStorage.setItem('ticketing.currentOrganizationId', 'org-1');
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/create']}>
+          <Routes><Route path="/create" element={<CreateEventPage />} /></Routes>
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    const file = new File(['banner'], 'banner.png', { type: 'image/png' });
+    const fileInputs = document.querySelectorAll<HTMLInputElement>('input[type="file"]');
+    fireEvent.change(fileInputs[1], { target: { files: [file] } });
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/media'))).toBe(true));
+    const uploadCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/api/media'));
+    expect(new Headers(uploadCall?.[1]?.headers).get('X-Organization-Id')).toBe('org-1');
+    expect(await screen.findByAltText('PC banner')).toBeInTheDocument();
+  });
+
+  it('renders a local banner preview before rejecting files over the direct upload limit', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(null, 404));
+    vi.stubGlobal('fetch', fetchMock);
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:large-banner-preview') });
+    sessionStorage.setItem('ticketing.create-event-policy-acknowledged', 'true');
+    localStorage.setItem('ticketing.currentOrganizationId', 'org-1');
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/create']}>
+          <Routes><Route path="/create" element={<CreateEventPage />} /></Routes>
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    const file = new File(['banner'], 'banner.png', { type: 'image/png' });
+    Object.defineProperty(file, 'size', { value: 11 * 1024 * 1024 });
+    const fileInputs = document.querySelectorAll<HTMLInputElement>('input[type="file"]');
+    fireEvent.change(fileInputs[1], { target: { files: [file] } });
+
+    expect(await screen.findByAltText('PC banner')).toBeInTheDocument();
+    const calledMediaUpload = fetchMock.mock.calls.some((call) => JSON.stringify(call).includes('/api/media"'));
+    expect(calledMediaUpload).toBe(false);
   });
 
   it('khóa sửa thời gian và nút xóa cho show đã lưu trên backend', async () => {
@@ -371,5 +450,81 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
         String(url).includes('/api/catalog/events/event-123') && init?.method === 'PUT')).toHaveLength(1);
     });
     releaseUpdate?.();
+  });
+
+  it('tạo và gán map version trước khi submit event offline', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(mockEventDraft);
+      if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
+      if (url.includes('/api/map/venues/venue-456/versions')) {
+        return jsonResponse({
+          versionId: 'map-version-1',
+          venueId: 'venue-456',
+          versionNumber: 1,
+          schemaVersion: 1,
+          createdAt: '2026-09-20T00:00:00Z',
+        }, 201);
+      }
+      if (url.includes('/api/map/venues/venue-456')) {
+        return jsonResponse({ venueId: 'venue-456', sections: [] });
+      }
+      if (init?.method === 'PUT' && url.includes('/api/catalog/events/event-123')) {
+        return jsonResponse(mockEventDraft);
+      }
+      if (init?.method === 'POST' && url.includes('/api/catalog/shows/show-1/map-version')) {
+        return jsonResponse({
+          ...mockEventDraft.shows[0],
+          mapVersionId: 'map-version-1',
+        });
+      }
+      if (init?.method === 'POST' && url.includes('/api/catalog/events/event-123/submit')) {
+        return jsonResponse({ ...mockEventDraft, status: 1 });
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderEditPage();
+    await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Gửi duyệt sự kiện/i }));
+
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([url, init]) =>
+        String(url).includes('/api/map/venues/venue-456/versions') && init?.method === 'POST')).toBe(true);
+      expect(fetchMock.mock.calls.some(([url, init]) =>
+        String(url).includes('/api/catalog/shows/show-1/map-version') && init?.method === 'POST')).toBe(true);
+      expect(fetchMock.mock.calls.some(([url, init]) =>
+        String(url).includes('/api/catalog/events/event-123/submit') && init?.method === 'POST')).toBe(true);
+    });
+  });
+
+  it('báo rõ khi event offline chưa có sơ đồ venue và không gọi submit', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(mockEventDraft);
+      if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
+      if (url.includes('/api/map/venues/venue-456')) return jsonResponse(null, 404);
+      if (init?.method === 'PUT' && url.includes('/api/catalog/events/event-123')) {
+        return jsonResponse(mockEventDraft);
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderEditPage();
+    await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    expect(await screen.findByText('Vé VIP')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Gửi duyệt sự kiện/i }));
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
+      String(url).includes('/api/map/venues/venue-456'))).toBe(true));
+    expect((await screen.findAllByText(/Sự kiện offline cần sơ đồ venue trước khi gửi duyệt/i)).length).toBeGreaterThan(0);
+    expect(fetchMock.mock.calls.some(([url, init]) =>
+      String(url).includes('/api/catalog/events/event-123/submit') && init?.method === 'POST')).toBe(false);
   });
 });

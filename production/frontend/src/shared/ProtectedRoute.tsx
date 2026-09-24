@@ -32,9 +32,9 @@ export function ProtectedRoute({ area, permissionKey, roleName, redirectTo, chil
 
   // Route permissions mirror backend controllers; the server still enforces resource scope.
   const areaAllowed = area === 'admin'
-    ? hasRole('admin') || (session?.permissions?.some((key) => key.startsWith('identity.')) ?? false)
+    ? hasRole('admin') || ((session?.permissions?.length ?? 0) > 0)
     : area === 'my-events' && !permissionKey
-      ? hasPermission('catalog.events.read.own')
+      ? true
       : true;
   if (!areaAllowed || (permissionKey && !hasPermission(permissionKey)) || (roleName && !hasRole(roleName))) {
     return <ForbiddenPage />;

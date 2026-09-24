@@ -1,11 +1,14 @@
+using Ticketing.Core.Exceptions;
+using Ticketing.Core.Resources;
 using Ticketing.Media.Application.Abstractions;
+using Ticketing.Media.Domain.Entities;
 using Ticketing.Media.Domain.Enums;
 
 namespace Ticketing.Media.Infrastructure.Services;
 
 /// <summary>
-/// Implementation của <see cref="IMediaReader"/> — dùng repository của Media module.
-/// Được đăng ký trong MediaModuleExtensions để module khác (Catalog) resolve qua DI.
+/// Cross-module media contract. Catalog callers provide the actor and
+/// organization they already validated; an asset is usable only by that scope.
 /// </summary>
 public sealed class MediaReader : IMediaReader
 {
@@ -13,32 +16,95 @@ public sealed class MediaReader : IMediaReader
 
     public MediaReader(IMediaRepository repository) => _repository = repository;
 
-    public async Task<bool> ExistsAsync(Guid mediaId, string ownerModule, CancellationToken cancellationToken = default)
-    {
-        var asset = await _repository.GetByIdAsync(mediaId, cancellationToken);
-        return asset is not null
-               && asset.Status == MediaStatus.Ready
-               && string.Equals(asset.OwnerModule, ownerModule, StringComparison.OrdinalIgnoreCase);
-    }
+    public Task<bool> ExistsAsync(
+        Guid mediaId,
+        string ownerModule,
+        Guid actorId,
+        Guid organizationId,
+        Guid? ownerEntityId,
+        CancellationToken cancellationToken = default)
+        => ExistsAsync(mediaId, ownerModule, actorId, organizationId, ownerEntityId, requireImage: false, cancellationToken: cancellationToken);
 
-    public async Task<bool> ExistsImageAsync(Guid mediaId, string ownerModule, CancellationToken cancellationToken = default)
-    {
-        var asset = await _repository.GetByIdAsync(mediaId, cancellationToken);
-        return asset is not null
-               && asset.Kind == MediaKind.Image
-               && asset.Status == MediaStatus.Ready
-               && string.Equals(asset.OwnerModule, ownerModule, StringComparison.OrdinalIgnoreCase);
-    }
+    public Task<bool> ExistsImageAsync(
+        Guid mediaId,
+        string ownerModule,
+        Guid actorId,
+        Guid organizationId,
+        Guid? ownerEntityId,
+        CancellationToken cancellationToken = default)
+        => ExistsAsync(mediaId, ownerModule, actorId, organizationId, ownerEntityId, requireImage: true, cancellationToken: cancellationToken);
 
-    public async Task AttachOwnerAsync(Guid mediaId, string ownerModule, Guid ownerEntityId, CancellationToken cancellationToken = default)
+    public async Task AttachOwnerAsync(
+        Guid mediaId,
+        string ownerModule,
+        Guid ownerEntityId,
+        Guid actorId,
+        Guid organizationId,
+        CancellationToken cancellationToken = default)
     {
-        var asset = await _repository.GetByIdAsync(mediaId, cancellationToken);
-        if (asset is null)
-        {
-            return;
-        }
+        var asset = await _repository.GetByIdAsync(mediaId, cancellationToken)
+            ?? throw new NotFoundException(BusinessErrorCodes.NotFound, $"Media asset {mediaId} not found.");
+        EnsureActorScope(asset, ownerModule, actorId, organizationId);
+        if (asset.OwnerEntityId == ownerEntityId) return;
+        if (asset.OwnerEntityId.HasValue)
+            throw new ConflictException(BusinessErrorCodes.Conflict, "Media asset is already attached to another owner.");
+        if (!asset.CreatedBy.HasValue || !asset.CreatedOrganizationId.HasValue)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Legacy media asset cannot be claimed by a new owner.");
 
         asset.AttachOwner(ownerModule, ownerEntityId);
         await _repository.UpdateAsync(asset, cancellationToken);
+    }
+
+    private async Task<bool> ExistsAsync(
+        Guid mediaId,
+        string ownerModule,
+        Guid actorId,
+        Guid organizationId,
+        Guid? ownerEntityId,
+        bool requireImage,
+        CancellationToken cancellationToken)
+    {
+        if (actorId == Guid.Empty || organizationId == Guid.Empty) return false;
+        var asset = await _repository.GetByIdAsync(mediaId, cancellationToken);
+        if (asset is null || asset.Status != MediaStatus.Ready) return false;
+        if (requireImage && asset.Kind != MediaKind.Image) return false;
+        return IsInScope(asset, ownerModule, actorId, organizationId, ownerEntityId);
+    }
+
+    private static bool IsInScope(
+        MediaAsset asset,
+        string ownerModule,
+        Guid actorId,
+        Guid organizationId,
+        Guid? ownerEntityId)
+    {
+        if (!string.Equals(asset.OwnerModule, ownerModule, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (asset.CreatedBy.HasValue && asset.CreatedBy.Value != actorId)
+            return false;
+        if (asset.CreatedOrganizationId.HasValue && asset.CreatedOrganizationId.Value != organizationId)
+            return false;
+
+        // Legacy assets have no creator/org. They may only be reused by the
+        // entity they were already attached to; they cannot bootstrap a new owner.
+        if (!asset.CreatedBy.HasValue || !asset.CreatedOrganizationId.HasValue)
+            return ownerEntityId is { } expected && asset.OwnerEntityId == expected;
+
+        return ownerEntityId is { } expectedOwner
+            ? asset.OwnerEntityId is null || asset.OwnerEntityId == expectedOwner
+            : asset.OwnerEntityId is null;
+    }
+
+    private static void EnsureActorScope(
+        MediaAsset asset,
+        string ownerModule,
+        Guid actorId,
+        Guid organizationId)
+    {
+        if (asset.Status != MediaStatus.Ready ||
+            !string.Equals(asset.OwnerModule, ownerModule, StringComparison.OrdinalIgnoreCase) ||
+            (asset.CreatedBy.HasValue && asset.CreatedBy.Value != actorId) ||
+            (asset.CreatedOrganizationId.HasValue && asset.CreatedOrganizationId.Value != organizationId))
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Media asset is outside the actor organization scope.");
     }
 }

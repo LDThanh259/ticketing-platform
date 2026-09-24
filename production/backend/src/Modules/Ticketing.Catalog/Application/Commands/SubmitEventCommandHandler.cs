@@ -34,7 +34,9 @@ public sealed class SubmitEventCommandHandler
 
     public async Task<Event> HandleAsync(SubmitEventCommand command, CancellationToken ct = default)
     {
-        var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, command.OrganizerId, ct)
+        if (command.OrganizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+        var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, command.OrganizerId, command.OrganizationId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
 
         if (eventAggregate.Status == Domain.Enums.EventStatus.Published)

@@ -67,21 +67,11 @@ public static class SeedCatalog
                 "identity.users.lock.global",
                 "identity.users.ban.global",
                 "identity.roles.manage.global",
-                "identity.roles.manage.org",
                 "identity.organizations.read.global",
                 "identity.organizations.manage.global",
                 "identity.permissions.manage.global",
                 "identity.audit.read.global",
                 "media.assets.read.global",
-                // Catalog: admin can manage all events (org permissions are effective
-                // globally for the admin role via user_roles.org_id = null assignments).
-                "catalog.events.create",
-                "catalog.events.update",
-                "catalog.events.publish",
-                "catalog.events.cancel",
-                "catalog.events.read.own",
-                "catalog.shows.manage",
-                "catalog.tickettypes.manage",
                 "catalog.events.read.admin",
                 "catalog.events.approve.global"
             ],

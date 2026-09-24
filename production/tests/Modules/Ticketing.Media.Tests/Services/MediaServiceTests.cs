@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using Ticketing.Core.Exceptions;
 using Ticketing.Media.Application.Dtos;
@@ -20,6 +21,8 @@ public class MediaServiceTests
     private readonly FakeOutboxRepository _outbox = new();
     private readonly FakeRabbitMqPublisher _rabbit = new();
     private readonly FakePublicCatalogEventReader _publicCatalogEventReader = new();
+    private readonly Guid _organizationId = Guid.NewGuid();
+    private readonly FakeHttpContextAccessor _httpContextAccessor = new();
     private readonly MediaModuleOptions _options = new()
     {
         StorageProvider = "Local",
@@ -35,6 +38,8 @@ public class MediaServiceTests
 
     private MediaService CreateService()
     {
+        _httpContextAccessor.HttpContext = new DefaultHttpContext();
+        _httpContextAccessor.HttpContext.Request.Headers["X-Organization-Id"] = _organizationId.ToString();
         return new MediaService(
             _storage,
             new ImageProcessingService(),
@@ -45,7 +50,8 @@ public class MediaServiceTests
             _outbox,
             _rabbit,
             Microsoft.Extensions.Options.Options.Create(_options),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<MediaService>.Instance);
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<MediaService>.Instance,
+            _httpContextAccessor);
     }
     [Fact]
     public async Task CreateDirectUpload_Image_SavesAndMarksReady()
@@ -59,6 +65,7 @@ public class MediaServiceTests
         var asset = await svc.CreateDirectUploadAsync(new DirectUploadCommand
         {
             OwnerModule = "Catalog",
+            OrganizationId = _organizationId,
             OwnerEntityId = Guid.NewGuid(),
             FileName = "photo.png",
             ContentType = "image/png",
@@ -76,6 +83,22 @@ public class MediaServiceTests
     }
 
     [Fact]
+    public async Task CreateDirectUpload_WithoutOrganizationFails()
+    {
+        var svc = CreateService();
+        var content = new MemoryStream(new byte[] { 1 });
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => svc.CreateDirectUploadAsync(new DirectUploadCommand
+        {
+            OwnerModule = "Catalog",
+            FileName = "orphan.png",
+            ContentType = "image/png",
+            SizeBytes = content.Length,
+            Content = content
+        }));
+    }
+
+    [Fact]
     public async Task CreateDirectUpload_DisallowedContentType_Throws()
     {
         var svc = CreateService();
@@ -85,6 +108,7 @@ public class MediaServiceTests
             svc.CreateDirectUploadAsync(new DirectUploadCommand
             {
                 OwnerModule = "Catalog",
+                OrganizationId = _organizationId,
                 FileName = "evil.exe",
                 ContentType = "application/x-msdownload",
                 SizeBytes = 1,
@@ -104,6 +128,7 @@ public class MediaServiceTests
             svc.CreateDirectUploadAsync(new DirectUploadCommand
             {
                 OwnerModule = "Catalog",
+                OrganizationId = _organizationId,
                 FileName = "big.pdf",
                 ContentType = "application/pdf",
                 SizeBytes = _options.MaxFileSizeBytes + 1,
@@ -121,6 +146,7 @@ public class MediaServiceTests
         var result = await svc.CreateUploadIntentAsync(new UploadIntentCommand
         {
             OwnerModule = "Catalog",
+            OrganizationId = _organizationId,
             FileName = "doc.pdf",
             ContentType = "application/pdf",
             SizeBytes = 50 * 1024 * 1024 // 50MB → presigned
@@ -140,6 +166,7 @@ public class MediaServiceTests
         await Assert.ThrowsAsync<ValidationException>(() => svc.CreateUploadIntentAsync(new UploadIntentCommand
         {
             OwnerModule = "Catalog",
+            OrganizationId = _organizationId,
             FileName = "../escape.pdf",
             ContentType = "application/pdf",
             SizeBytes = 3
@@ -158,7 +185,7 @@ public class MediaServiceTests
         var key = "catalog/2026/08/abc.png";
         await _storage.SaveAsync(key, new MemoryStream(png), "image/png", CancellationToken.None);
 
-        var asset = MediaAsset.New("Catalog", null, "photo.png", "image/png", png.Length, MediaKind.Image, "Local", key);
+        var asset = MediaAsset.New("Catalog", null, "photo.png", "image/png", png.Length, MediaKind.Image, "Local", key, _currentUser.UserId, _organizationId);
         _mediaRepo.Assets[asset.Id] = asset;
 
         var result = await svc.ConfirmPresignedUploadAsync(asset.Id);
@@ -174,7 +201,7 @@ public class MediaServiceTests
         var bytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
         var key = "catalog/2026/08/mismatch.pdf";
         await _storage.SaveAsync(key, new MemoryStream(bytes), "application/pdf", CancellationToken.None);
-        var asset = MediaAsset.New("Catalog", null, "document.pdf", "application/pdf", bytes.Length, MediaKind.Document, "Local", key, _currentUser.UserId);
+        var asset = MediaAsset.New("Catalog", null, "document.pdf", "application/pdf", bytes.Length, MediaKind.Document, "Local", key, _currentUser.UserId, _organizationId);
         _mediaRepo.Assets[asset.Id] = asset;
 
         await Assert.ThrowsAsync<ValidationException>(() => svc.ConfirmPresignedUploadAsync(asset.Id));
@@ -185,7 +212,7 @@ public class MediaServiceTests
     public async Task DeleteAsync_SoftDeletesAndWritesOutbox()
     {
         var svc = CreateService();
-        var asset = MediaAsset.New("Catalog", null, "a.pdf", "application/pdf", 100, MediaKind.Document, "Local", "cat/2026/08/a.pdf");
+        var asset = MediaAsset.New("Catalog", null, "a.pdf", "application/pdf", 100, MediaKind.Document, "Local", "cat/2026/08/a.pdf", _currentUser.UserId, _organizationId);
         _mediaRepo.Assets[asset.Id] = asset;
 
         await svc.DeleteAsync(asset.Id);
@@ -219,6 +246,17 @@ public class MediaServiceTests
     }
 
     [Fact]
+    public async Task LegacyUnownedAsset_CannotBeRead()
+    {
+        var svc = CreateService();
+        var asset = MediaAsset.New("Catalog", null, "legacy.pdf", "application/pdf", 1, MediaKind.Document, "Local", "cat/legacy.pdf");
+        _mediaRepo.Assets[asset.Id] = asset;
+        _storage.Objects[asset.StorageKey] = [1];
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => svc.OpenAssetStreamAsync(asset.Id));
+    }
+
+    [Fact]
     public async Task Delete_OtherOwnerIsForbiddenAndDoesNotWriteOutbox()
     {
         var svc = CreateService();
@@ -238,6 +276,7 @@ public class MediaServiceTests
             svc.InitiateChunkedUploadAsync(new InitChunkedUploadCommand
             {
                 OwnerModule = "Catalog",
+            OrganizationId = _organizationId,
                 FileName = "video.mp4",
                 ContentType = "video/mp4",
                 SizeBytes = 10 * 1024 * 1024 // 10MB → not chunked
@@ -248,7 +287,7 @@ public class MediaServiceTests
     public async Task CompleteChunkedUpload_Video_PublishesTranscodeRequest()
     {
         var svc = CreateService();
-        var asset = MediaAsset.New("Catalog", null, "movie.mp4", "video/mp4", 200 * 1024 * 1024, MediaKind.Video, "Local", "cat/2026/08/movie.mp4", _currentUser.UserId);
+        var asset = MediaAsset.New("Catalog", null, "movie.mp4", "video/mp4", 200 * 1024 * 1024, MediaKind.Video, "Local", "cat/2026/08/movie.mp4", _currentUser.UserId, _organizationId);
         _mediaRepo.Assets[asset.Id] = asset;
 
         var session = MediaUploadSession.New(asset.Id, "upload-1", _options.ChunkSizeBytes, 25, DateTime.UtcNow.AddHours(24));
@@ -268,7 +307,7 @@ public class MediaServiceTests
     public async Task CompleteChunkedUpload_Document_MarksReady()
     {
         var svc = CreateService();
-        var asset = MediaAsset.New("Catalog", null, "big.pdf", "application/pdf", 152 * 1024 * 1024, MediaKind.Document, "Local", "cat/2026/08/big.pdf", _currentUser.UserId);
+        var asset = MediaAsset.New("Catalog", null, "big.pdf", "application/pdf", 152 * 1024 * 1024, MediaKind.Document, "Local", "cat/2026/08/big.pdf", _currentUser.UserId, _organizationId);
         _mediaRepo.Assets[asset.Id] = asset;
 
         var session = MediaUploadSession.New(asset.Id, "upload-2", _options.ChunkSizeBytes, 19, DateTime.UtcNow.AddHours(24));
@@ -287,7 +326,7 @@ public class MediaServiceTests
     public async Task CompleteChunkedUpload_MissingPartIsRejected()
     {
         var svc = CreateService();
-        var asset = MediaAsset.New("Catalog", null, "big.pdf", "application/pdf", 16 * 1024 * 1024, MediaKind.Document, "Local", "cat/big.pdf", _currentUser.UserId);
+        var asset = MediaAsset.New("Catalog", null, "big.pdf", "application/pdf", 16 * 1024 * 1024, MediaKind.Document, "Local", "cat/big.pdf", _currentUser.UserId, _organizationId);
         _mediaRepo.Assets[asset.Id] = asset;
         var session = MediaUploadSession.New(asset.Id, "upload-missing", _options.ChunkSizeBytes, 2, DateTime.UtcNow.AddHours(1));
         _sessionRepo.Sessions[session.Id] = session;
@@ -302,7 +341,7 @@ public class MediaServiceTests
     public async Task GetPartUploadUrl_UsesPublicSessionIdRoute()
     {
         var svc = CreateService();
-        var asset = MediaAsset.New("Catalog", null, "big.pdf", "application/pdf", 16 * 1024 * 1024, MediaKind.Document, "Local", "cat/url.pdf", _currentUser.UserId);
+        var asset = MediaAsset.New("Catalog", null, "big.pdf", "application/pdf", 16 * 1024 * 1024, MediaKind.Document, "Local", "cat/url.pdf", _currentUser.UserId, _organizationId);
         _mediaRepo.Assets[asset.Id] = asset;
         var session = MediaUploadSession.New(asset.Id, "upload-url", _options.ChunkSizeBytes, 2, DateTime.UtcNow.AddHours(1));
         _sessionRepo.Sessions[session.Id] = session;
@@ -316,7 +355,7 @@ public class MediaServiceTests
     public async Task TranscodeAsync_WhenFfmpegUnavailable_DoesNotMarkReady()
     {
         _options.Transcode.FfmpegPath = "ffmpeg-not-installed-for-test";
-        var asset = MediaAsset.New("Catalog", null, "movie.mp4", "video/mp4", 10, MediaKind.Video, "Local", "cat/movie.mp4", _currentUser.UserId);
+        var asset = MediaAsset.New("Catalog", null, "movie.mp4", "video/mp4", 10, MediaKind.Video, "Local", "cat/movie.mp4", _currentUser.UserId, _organizationId);
         asset.MarkUploaded(null);
         _mediaRepo.Assets[asset.Id] = asset;
         _storage.Objects[asset.StorageKey] = [0, 1, 2];
