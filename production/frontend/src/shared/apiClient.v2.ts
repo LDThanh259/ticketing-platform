@@ -1,4 +1,5 @@
 import { ApiError, type ApiProblemDetails } from './apiTypes';
+import { organizationHeaders } from './organizationContext';
 
 // Paths below include /api (and BFF /auth). Accept the documented /api setting
 // as well as an origin/root prefix, without producing /api/api or /api/auth.
@@ -62,6 +63,10 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   const url = apiUrl(path);
   options.signal?.throwIfAborted();
   const headers = new Headers(options.headers);
+  if (path.startsWith('/api/v1/session') && !headers.has('X-Organization-Id')) {
+    const organization = organizationHeaders();
+    Object.entries(organization).forEach(([key, value]) => headers.set(key, String(value)));
+  }
   if (!headers.has('Accept')) headers.set('Accept', 'application/json');
   if (!headers.has('X-Correlation-ID')) headers.set('X-Correlation-ID', crypto.randomUUID());
   const method = (options.method ?? 'GET').toUpperCase();

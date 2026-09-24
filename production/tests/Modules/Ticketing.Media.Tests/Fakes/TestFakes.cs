@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Npgsql;
 using Ticketing.Core.Abstractions;
 using Ticketing.Core.Models.Paging;
@@ -19,6 +20,11 @@ public sealed class FakeCurrentUser : ICurrentUserContext
     public IReadOnlyList<string> Roles { get; set; } = Array.Empty<string>();
     public bool HasPermission(string permission) => Permissions.Contains(permission);
     public bool HasRole(string role) => Roles.Contains(role);
+}
+
+public sealed class FakeHttpContextAccessor : IHttpContextAccessor
+{
+    public HttpContext? HttpContext { get; set; }
 }
 
 public sealed class FakePublicCatalogEventReader : IPublicCatalogEventReader

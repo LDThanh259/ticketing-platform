@@ -1,5 +1,6 @@
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
+using Ticketing.Catalog.Domain.Enums;
 using Ticketing.Core.Contracts.IntegrationEvents;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
@@ -28,6 +29,8 @@ public sealed class ReviewEventCommandHandler
     {
         var aggregate = await _repository.GetEventByIdAsync(command.EventId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, "Event not found.");
+        if (aggregate.Status != EventStatus.PendingReview)
+            throw new ConflictException(BusinessErrorCodes.EventNotPublishable, "Only events in PendingReview can be approved or rejected.");
         if (command.ExpectedUpdatedAt is { } expected && TruncateToMicroseconds(aggregate.UpdatedAt) != TruncateToMicroseconds(expected.ToUniversalTime()))
             throw new ConflictException(BusinessErrorCodes.EventNotPublishable, "Event changed; reload before reviewing.");
         try

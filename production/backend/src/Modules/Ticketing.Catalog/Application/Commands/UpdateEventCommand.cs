@@ -25,4 +25,5 @@ public sealed record UpdateEventCommand(
     Guid? OrganizerLogoMediaId,
     DateTime StartAt,
     DateTime EndAt,
-    bool? IsFeatured = null);
+    bool? IsFeatured = null,
+    Guid OrganizationId = default);

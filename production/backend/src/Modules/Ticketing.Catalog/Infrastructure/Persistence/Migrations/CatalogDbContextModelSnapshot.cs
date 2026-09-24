@@ -84,6 +84,9 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("OrganizerId")
                         .HasColumnType("uuid");
 
@@ -134,6 +137,8 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId");
 
                     b.HasIndex("OrganizerId");
 
@@ -317,6 +322,9 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid?>("OrganizerId")
                         .HasColumnType("uuid");

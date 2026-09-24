@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { TextStyle } from '@tiptap/extension-text-style';
@@ -7,6 +7,7 @@ import Underline from '@tiptap/extension-underline';
 import TextAlign from '@tiptap/extension-text-align';
 import { ImagePositionModal } from './ImagePositionModal';
 import { EVENT_CATEGORIES } from '../shared/eventCategories';
+import ScopedMediaImage from '../shared/ScopedMediaImage';
 
 import {
   Loader2,
@@ -75,9 +76,10 @@ const LOCATION_DATA: Record<string, { districts: Record<string, string[]> }> = {
 const COLOR_OPTIONS = ['#ffffff', '#00b156', '#ef4444', '#eab308'];
 
 export default function StepBasicInfo({ data, onChange, onUpload, uploadingType, readOnly = false }: StepBasicInfoProps) {
-  const mobileRef = useRef<HTMLInputElement>(null);
-  const pcRef = useRef<HTMLInputElement>(null);
-  const logoRef = useRef<HTMLInputElement>(null);
+  const fileInputId = useId();
+  const mobileInputId = `${fileInputId}-mobile`;
+  const pcInputId = `${fileInputId}-pc`;
+  const logoInputId = `${fileInputId}-logo`;
   const [mobileDrag, setMobileDrag] = useState(false);
   const [pcDrag, setPcDrag] = useState(false);
   const [imagePosOpen, setImagePosOpen] = useState(false);
@@ -122,7 +124,6 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType,
 
   const pick = (file: File | undefined, type: 'pc' | 'mobile' | 'logo') => {
     if (!file) return;
-    if (file.size > 10 * 1024 * 1024) { alert('Ảnh tối đa 10MB'); return; }
     void onUpload(file, type);
   };
 
@@ -161,14 +162,14 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType,
 
         <div className="grid grid-cols-2 divide-x divide-[#1f2937]">
           {/* Mobile banner */}
-          <div className="relative group cursor-pointer" onClick={() => !data.bannerMobilePreview && mobileRef.current?.click()}
+          <div className="relative group"
             onDragOver={(e) => { e.preventDefault(); setMobileDrag(true); }}
             onDragLeave={() => setMobileDrag(false)}
             onDrop={(e) => { e.preventDefault(); setMobileDrag(false); pick(e.dataTransfer.files?.[0], 'mobile'); }}
           >
-            {data.bannerMobilePreview ? (
+            {data.bannerMobilePreview || data.bannerMobileMediaId ? (
               <div className="relative aspect-[720/350] bg-[#0c0f12]">
-                <img src={data.bannerMobilePreview} alt="Mobile banner" className="w-full h-full object-cover" />
+                <ScopedMediaImage mediaId={data.bannerMobileMediaId} fallbackSrc={data.bannerMobilePreview} alt="Mobile banner" className="w-full h-full object-cover" />
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onChange({ bannerMobileMediaId: undefined, bannerMobilePreview: undefined }); }}
@@ -176,7 +177,7 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType,
                 ><X className="h-4 w-4" /></button>
               </div>
             ) : (
-              <div className={`aspect-[720/350] flex flex-col items-center justify-center gap-2 transition ${mobileDrag ? 'bg-[#00b156]/5' : 'bg-[#0c0f12]'}`}>
+              <label htmlFor={mobileInputId} className={`aspect-[720/350] flex cursor-pointer flex-col items-center justify-center gap-2 transition ${mobileDrag ? 'bg-[#00b156]/5' : 'bg-[#0c0f12]'}`}>
                 {uploadingType === 'mobile' ? (
                   <Loader2 className="h-8 w-8 animate-spin text-[#00b156]" />
                 ) : (
@@ -190,21 +191,24 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType,
                     </p>
                   </>
                 )}
-              </div>
+              </label>
             )}
-            <input ref={mobileRef} type="file" accept="image/*" className="hidden"
-              onChange={(e) => { pick(e.target.files?.[0], 'mobile'); e.target.value = ''; }} />
+            <input id={mobileInputId} type="file" accept="image/*" className="sr-only"
+              onChange={(e) => {
+                pick(e.target.files?.[0], 'mobile');
+                e.target.value = '';
+              }} />
           </div>
 
           {/* PC banner */}
-          <div className="relative group cursor-pointer" onClick={() => !data.bannerPcPreview && pcRef.current?.click()}
+          <div className="relative group"
             onDragOver={(e) => { e.preventDefault(); setPcDrag(true); }}
             onDragLeave={() => setPcDrag(false)}
             onDrop={(e) => { e.preventDefault(); setPcDrag(false); pick(e.dataTransfer.files?.[0], 'pc'); }}
           >
-            {data.bannerPcPreview ? (
+            {data.bannerPcPreview || data.bannerPcMediaId ? (
               <div className="relative aspect-[720/350] bg-[#0c0f12]">
-                <img src={data.bannerPcPreview} alt="PC banner" className="w-full h-full object-cover" />
+                <ScopedMediaImage mediaId={data.bannerPcMediaId} fallbackSrc={data.bannerPcPreview} alt="PC banner" className="w-full h-full object-cover" />
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onChange({ bannerPcMediaId: undefined, bannerPcPreview: undefined }); }}
@@ -212,7 +216,7 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType,
                 ><X className="h-4 w-4" /></button>
               </div>
             ) : (
-              <div className={`aspect-[720/350] flex flex-col items-center justify-center gap-2 transition ${pcDrag ? 'bg-[#00b156]/5' : 'bg-[#111417]'}`}>
+              <label htmlFor={pcInputId} className={`aspect-[720/350] flex cursor-pointer flex-col items-center justify-center gap-2 transition ${pcDrag ? 'bg-[#00b156]/5' : 'bg-[#111417]'}`}>
                 {uploadingType === 'pc' ? (
                   <Loader2 className="h-8 w-8 animate-spin text-[#00b156]" />
                 ) : (
@@ -226,10 +230,13 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType,
                     </p>
                   </>
                 )}
-              </div>
+              </label>
             )}
-            <input ref={pcRef} type="file" accept="image/*" className="hidden"
-              onChange={(e) => { pick(e.target.files?.[0], 'pc'); e.target.value = ''; }} />
+            <input id={pcInputId} type="file" accept="image/*" className="sr-only"
+              onChange={(e) => {
+                pick(e.target.files?.[0], 'pc');
+                e.target.value = '';
+              }} />
           </div>
         </div>
       </div>
@@ -481,12 +488,12 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType,
         </label>
 
         <div className="flex gap-4 items-stretch">
-          <div
+          <label
+            htmlFor={logoInputId}
             className="flex-shrink-0 w-28 rounded-xl border-2 border-dashed border-[#1f2937] bg-[#0c0f12] flex flex-col items-center justify-center cursor-pointer hover:border-[#00b156]/50 transition"
-            onClick={() => logoRef.current?.click()}
           >
-            {data.organizerLogoPreview ? (
-              <img src={data.organizerLogoPreview} alt="Logo" className="h-full w-full rounded-xl object-cover" />
+            {data.organizerLogoPreview || data.organizerLogoMediaId ? (
+              <ScopedMediaImage mediaId={data.organizerLogoMediaId} fallbackSrc={data.organizerLogoPreview} alt="Logo" className="h-full w-full rounded-xl object-cover" />
             ) : uploadingType === 'logo' ? (
               <Loader2 className="h-5 w-5 animate-spin text-[#00b156]" />
             ) : (
@@ -495,9 +502,12 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType,
                 <span className="text-[9px] text-[#6b7280] mt-1">Logo</span>
               </>
             )}
-            <input ref={logoRef} type="file" accept="image/*" className="hidden"
-              onChange={(e) => { pick(e.target.files?.[0], 'logo'); e.target.value = ''; }} />
-          </div>
+          </label>
+          <input id={logoInputId} type="file" accept="image/*" className="sr-only"
+            onChange={(e) => {
+              pick(e.target.files?.[0], 'logo');
+              e.target.value = '';
+            }} />
 
           <div className="flex-1 space-y-2.5">
             <input

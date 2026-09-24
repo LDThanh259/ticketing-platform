@@ -160,6 +160,7 @@ services:
       Cors__AllowedOrigins__0: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
       Cors__AllowedOrigins__1: http://localhost:5173
       Cors__AllowedOrigins__2: http://localhost:5174
+      Cors__AllowedOrigins__3: http://127.0.0.1:3000
       Frontend__BaseUrl: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
 
       # RabbitMQ — graceful disable nếu broker chưa sẵn sàng

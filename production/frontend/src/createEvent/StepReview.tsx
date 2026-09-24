@@ -10,6 +10,7 @@ import type { BasicInfoData } from './StepBasicInfo';
 import type { ShowData } from './StepSchedule';
 import type { SettingsData } from './StepVenue';
 import { getCategoryName } from '../shared/eventCategories';
+import ScopedMediaImage from '../shared/ScopedMediaImage';
 
 export interface BankInfoData {
   bankName: string;
@@ -29,6 +30,7 @@ interface StepReviewProps {
   data: ReviewData;
   onChangeBank: (patch: Partial<BankInfoData>) => void;
   readOnly?: boolean;
+  onOpenMapEditor?: () => void;
 }
 
 function formatLocal(isoLocal: string): string {
@@ -45,7 +47,7 @@ function formatLocal(isoLocal: string): string {
   });
 }
 
-export default function StepReview({ data, onChangeBank, readOnly = false }: StepReviewProps) {
+export default function StepReview({ data, onChangeBank, readOnly = false, onOpenMapEditor }: StepReviewProps) {
   const { basic, shows, settings, bank } = data;
 
   const venueName =
@@ -118,6 +120,27 @@ export default function StepReview({ data, onChangeBank, readOnly = false }: Ste
         </div>
       </div>
 
+      {basic.mode === 'Offline' && onOpenMapEditor && (
+        <div className="rounded-xl border border-accent/25 bg-accent-soft/20 p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
+            <div>
+              <h3 className="text-sm font-bold text-ink">Sơ đồ ghế</h3>
+              <p className="mt-1 text-[11px] text-muted">
+                Sự kiện trực tiếp cần một map version trước khi gửi duyệt. Hãy tạo hoặc cập nhật sơ đồ của venue trước.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenMapEditor}
+            className="shrink-0 rounded-lg border border-accent/50 px-3 py-2 text-xs font-bold text-accent transition hover:bg-accent/10"
+          >
+            Cấu hình sơ đồ ghế
+          </button>
+        </div>
+      )}
+
       {/* SECTION 2: COMPREHENSIVE EVENT SUMMARY */}
       <div className="space-y-4">
         <h3 className="text-sm font-bold text-ink uppercase tracking-wider">XEM LẠI THÔNG TIN SỰ KIỆN</h3>
@@ -126,8 +149,8 @@ export default function StepReview({ data, onChangeBank, readOnly = false }: Ste
         <div className="grid gap-4 grid-cols-2">
           <div>
             <span className="mb-1 block text-[10px] font-bold text-muted uppercase">Banner PC</span>
-            {basic.bannerPcPreview ? (
-              <img src={basic.bannerPcPreview} alt="PC Banner preview" className="aspect-[16/9] w-full object-cover rounded-lg border border-border" />
+            {basic.bannerPcPreview || basic.bannerPcMediaId ? (
+              <ScopedMediaImage mediaId={basic.bannerPcMediaId} fallbackSrc={basic.bannerPcPreview} alt="PC Banner preview" className="aspect-[16/9] w-full object-cover rounded-lg border border-border" />
             ) : (
               <div className="aspect-[16/9] w-full flex items-center justify-center rounded-lg border border-dashed border-border bg-base text-xs text-dim">
                 Chưa có ảnh banner PC
@@ -136,8 +159,8 @@ export default function StepReview({ data, onChangeBank, readOnly = false }: Ste
           </div>
           <div>
             <span className="mb-1 block text-[10px] font-bold text-muted uppercase">Banner Di Động</span>
-            {basic.bannerMobilePreview ? (
-              <img src={basic.bannerMobilePreview} alt="Mobile Banner preview" className="aspect-[16/9] w-full object-cover rounded-lg border border-border" />
+            {basic.bannerMobilePreview || basic.bannerMobileMediaId ? (
+              <ScopedMediaImage mediaId={basic.bannerMobileMediaId} fallbackSrc={basic.bannerMobilePreview} alt="Mobile Banner preview" className="aspect-[16/9] w-full object-cover rounded-lg border border-border" />
             ) : (
               <div className="aspect-[16/9] w-full flex items-center justify-center rounded-lg border border-dashed border-border bg-base text-xs text-dim">
                 Chưa có ảnh banner di động
@@ -171,8 +194,8 @@ export default function StepReview({ data, onChangeBank, readOnly = false }: Ste
           </div>
 
           <div className="pt-3 flex gap-3 items-center">
-            {basic.organizerLogoPreview ? (
-              <img src={basic.organizerLogoPreview} alt="Organizer" className="h-10 w-10 rounded-full object-cover border border-border" />
+            {basic.organizerLogoPreview || basic.organizerLogoMediaId ? (
+              <ScopedMediaImage mediaId={basic.organizerLogoMediaId} fallbackSrc={basic.organizerLogoPreview} alt="Organizer" className="h-10 w-10 rounded-full object-cover border border-border" />
             ) : (
               <div className="h-10 w-10 rounded-full bg-base-dark flex items-center justify-center text-xs font-bold text-accent">
                 {basic.organizerName.slice(0, 2).toUpperCase()}

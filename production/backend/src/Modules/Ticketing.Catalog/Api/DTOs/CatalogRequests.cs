@@ -29,9 +29,9 @@ public sealed record CreateEventRequest
     public Guid? OrganizerLogoMediaId { get; init; }
     public DateTime StartAt { get; init; }
     public DateTime EndAt { get; init; }
+    /// <summary>Stable client key; retries reuse the same entity id.</summary>
+    public Guid? ClientId { get; init; }
 }
-
-/// <summary>PUT /api/catalog/events/{id}</summary>
 public sealed record UpdateEventRequest
 {
     public required string Title { get; init; }
@@ -77,6 +77,7 @@ public sealed record CreateShowRequest
 {
     public DateTime StartAt { get; init; }
     public DateTime EndAt { get; init; }
+    public Guid? ClientId { get; init; }
 }
 
 /// <summary>POST /api/catalog/shows/{showId}/cancel</summary>
@@ -103,6 +104,7 @@ public sealed record CreateTicketTypeRequest
     public Guid? ImageMediaId { get; init; }
     public DateTime SaleStartAt { get; init; }
     public DateTime SaleEndAt { get; init; }
+    public Guid? ClientId { get; init; }
 }
 
 /// <summary>
@@ -128,6 +130,7 @@ public sealed record CreateVenueRequest
     public string? District { get; init; }
     public string? Ward { get; init; }
     public string? AddressDetail { get; init; }
+    public Guid? ClientId { get; init; }
 }
 
 /// <summary>PUT /api/catalog/venues/{id}</summary>

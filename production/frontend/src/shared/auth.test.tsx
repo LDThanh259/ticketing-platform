@@ -52,6 +52,46 @@ describe('AuthProvider (BFF session contract)', () => {
     expect(observed?.hasRole('organizer')).toBe(false);
   });
 
+  it('does not reset the protected page when focus returns from a file picker', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ success: true, data: VALID }));
+    renderAuth();
+    await vi.waitFor(() => expect(observed?.isAuthenticated).toBe(true));
+    const callsBeforeFocus = fetchMock.mock.calls.length;
+
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(fetchMock).toHaveBeenCalledTimes(callsBeforeFocus);
+    expect(observed?.isAuthenticated).toBe(true);
+  });
+
+  it('bootstraps the first organization before exposing the authenticated route', async () => {
+    const orgId = '3a7f2b06-51df-447d-8332-69b3cce7ef78';
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: VALID }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: [{ id: orgId, displayName: 'orgLegalname' }] }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: { ...VALID, permissions: ['catalog.events.create'] } }));
+    renderAuth();
+    await vi.waitFor(() => expect(observed?.hasPermission('catalog.events.create')).toBe(true));
+    expect(localStorage.getItem('ticketing.currentOrganizationId')).toBe(orgId);
+    expect(new Headers(fetchMock.mock.calls[0][1].headers).has('X-Organization-Id')).toBe(false);
+    expect(new Headers(fetchMock.mock.calls[2][1].headers).get('X-Organization-Id')).toBe(orgId);
+  });
+
+  it('replaces an invalid stored organization before reloading the session', async () => {
+    const orgId = 'valid-org';
+    localStorage.setItem('ticketing.currentOrganizationId', 'stale-org');
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: VALID }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: [{ id: orgId, displayName: 'orgLegalname' }] }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: { ...VALID, permissions: ['catalog.events.create'] } }));
+    renderAuth();
+    await vi.waitFor(() => expect(observed?.isAuthenticated).toBe(true));
+    expect(localStorage.getItem('ticketing.currentOrganizationId')).toBe(orgId);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it('rejects a session payload with a fabricated admin role but no permissions', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ success: true, data: { ...VALID, roles: ['admin'], permissions: [] } }));
     renderAuth();

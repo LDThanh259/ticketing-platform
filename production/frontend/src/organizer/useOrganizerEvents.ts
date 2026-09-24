@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { catalogApi } from '../shared/catalogApi';
 import type { CatalogEventDto, VenueDto } from '../shared/catalogApi';
+import { getCurrentOrganizationId } from '../shared/organizationContext';
 
 // ============================================================
 // Venue cache (simple in-memory)
@@ -90,18 +91,32 @@ function aggregateTickets(shows: CatalogEventDto['shows']): { sold: number; reve
 // Hook
 // ============================================================
 
-export function useOrganizerEvents() {
+export function useOrganizerEvents(enabled = true) {
   const [events, setEvents] = useState<OrganizerEventDisplay[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [organizationId, setOrganizationId] = useState(getCurrentOrganizationId());
   const mountedRef = useRef(true);
+  const requestVersion = useRef(0);
 
   const load = useCallback(async () => {
+    const version = ++requestVersion.current;
+    if (!enabled) {
+      setEvents([]);
+      setLoading(false);
+      return;
+    }
+    if (!organizationId) {
+      setEvents([]);
+      setError('Vui lòng chọn organization trước khi tải sự kiện.');
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
       const dtos = await catalogApi.getMyEvents();
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || version !== requestVersion.current) return;
 
       const displays: OrganizerEventDisplay[] = dtos.map((dto) => {
         const { sold, revenue } = aggregateTickets(dto.shows);
@@ -140,16 +155,28 @@ export function useOrganizerEvents() {
         }
       }
 
-      if (mountedRef.current) {
+      if (mountedRef.current && version === requestVersion.current) {
         setEvents(displays);
       }
     } catch (err) {
-      if (mountedRef.current) {
+      if (mountedRef.current && version === requestVersion.current) {
         setError(err instanceof Error ? err.message : 'Không thể tải danh sách sự kiện');
       }
     } finally {
-      if (mountedRef.current) setLoading(false);
+      if (mountedRef.current && version === requestVersion.current) setLoading(false);
     }
+  }, [enabled, organizationId]);
+
+  useEffect(() => {
+    const onOrganizationChanged = () => {
+      requestVersion.current += 1;
+      setEvents([]);
+      setError(null);
+      setLoading(true);
+      setOrganizationId(getCurrentOrganizationId());
+    };
+    window.addEventListener('ticketing:organization-changed', onOrganizationChanged);
+    return () => window.removeEventListener('ticketing:organization-changed', onOrganizationChanged);
   }, []);
 
   useEffect(() => {

@@ -28,7 +28,8 @@ public class Show
         DateTime endAt,
         DateTime eventStartAt,
         DateTime eventEndAt,
-        DateTime? now = null)
+        DateTime? now = null,
+        Guid? id = null)
     {
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
         if (endAt <= startAt)
@@ -43,7 +44,7 @@ public class Show
 
         return new Show
         {
-            Id = Guid.NewGuid(),
+            Id = id ?? Guid.NewGuid(),
             EventId = eventId,
             StartAt = startAt,
             EndAt = endAt,
@@ -69,7 +70,8 @@ public class Show
         Guid? imageMediaId,
         DateTime saleStartAt,
         DateTime saleEndAt,
-        DateTime? now = null)
+        DateTime? now = null,
+        Guid? id = null)
     {
         if (Status == ShowStatus.Cancelled)
         {
@@ -88,7 +90,8 @@ public class Show
             imageMediaId,
             saleStartAt,
             saleEndAt,
-            now);
+            now,
+            id);
         _ticketTypes.Add(ticketType);
         UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
         return ticketType;

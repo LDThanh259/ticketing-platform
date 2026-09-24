@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   ChevronDown,
@@ -10,6 +10,8 @@ import {
   User,
 } from 'lucide-react';
 import { useAuth } from '../shared/auth';
+import { apiFetch } from '../shared/apiClient.v2';
+import { getCurrentOrganizationId, setCurrentOrganizationId } from '../shared/organizationContext';
 
 export type OrganizerNavItem = 'events' | 'reports' | 'terms';
 
@@ -43,6 +45,26 @@ function OrganizerSidebar({
   onNavigate?: (item: OrganizerNavItem) => void;
   userName?: string;
 }) {
+  const [organizations, setOrganizations] = useState<{ id: string; displayName: string }[]>([]);
+  const [organizationId, setOrganizationId] = useState(getCurrentOrganizationId() ?? '');
+  useEffect(() => {
+    let active = true;
+    void apiFetch<{ id: string; displayName: string }[]>('/api/v1/identity/my-organizations')
+      .then((items) => {
+        if (!active) return;
+        setOrganizations(items);
+        const current = getCurrentOrganizationId();
+        const selected = items.find((item) => item.id === current)?.id ?? items[0]?.id;
+        if (selected && selected !== current) {
+          setOrganizationId(selected);
+          setCurrentOrganizationId(selected);
+        }
+      })
+      .catch(() => {
+        // The optional organization selector can remain hidden on network failure.
+      });
+    return () => { active = false; };
+  }, []);
   const items: { key: OrganizerNavItem; label: string; icon: typeof PieChart }[] = [
     { key: 'events', label: 'Sự kiện của tôi', icon: PieChart },
     { key: 'reports', label: 'Quản lý báo cáo', icon: Folder },
@@ -61,7 +83,14 @@ function OrganizerSidebar({
             Organizer Center
           </span>
         </div>
-        <ChevronDown className="h-4 w-4 text-[#6b7280]" />
+        {organizations.length > 0 ? (
+          <select aria-label="Organization" value={organizationId} onChange={(event) => {
+            setOrganizationId(event.target.value);
+            setCurrentOrganizationId(event.target.value);
+          }} className="max-w-28 rounded bg-[#1c212b] px-1 py-1 text-[10px] text-white">
+            {organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.displayName}</option>)}
+          </select>
+        ) : <ChevronDown className="h-4 w-4 text-[#6b7280]" />}
       </div>
 
       {/* Menu */}

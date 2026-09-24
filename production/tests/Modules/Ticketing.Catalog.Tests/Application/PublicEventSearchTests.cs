@@ -19,6 +19,7 @@ namespace Ticketing.Catalog.Tests.Application;
 public sealed class PublicEventSearchTests
 {
     private static readonly Guid Organizer = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static readonly Guid Organization = Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
     private static readonly DateTime BaseDate = new(2030, 3, 1, 0, 0, 0, DateTimeKind.Utc);
 
     [Fact]
@@ -32,7 +33,7 @@ public sealed class PublicEventSearchTests
                 RefundPolicy: null, SupportContactName: null, SupportContactPhone: null, SeoKeywords: null,
                 BankName: null, BankAccountNumber: null, BankAccountHolder: null, BankBranch: null,
                 OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null, OrganizerId: Organizer,
-                StartAt: BaseDate, EndAt: BaseDate.AddDays(1)));
+                StartAt: BaseDate, EndAt: BaseDate.AddDays(1), OrganizationId: Organization));
 
         var dto = created.ToDto();
 
@@ -61,18 +62,18 @@ public sealed class PublicEventSearchTests
                 SupportContactName: null, SupportContactPhone: null, SeoKeywords: null, BankName: null,
                 BankAccountNumber: null, BankAccountHolder: null, BankBranch: null,
                 OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null,
-                OrganizerId: Organizer, StartAt: startAt, EndAt: startAt.AddDays(2), IsFeatured: isFeatured));
+                OrganizerId: Organizer, StartAt: startAt, EndAt: startAt.AddDays(2), IsFeatured: isFeatured, OrganizationId: Organization));
         var show = await new CreateShowCommandHandler(repository, NullLogger<CreateShowCommandHandler>.Instance)
-            .HandleAsync(new CreateShowCommand(ev.Id, Organizer, startAt.AddDays(1), startAt.AddDays(2)));
+            .HandleAsync(new CreateShowCommand(ev.Id, Organizer, startAt.AddDays(1), startAt.AddDays(2), OrganizationId: Organization));
         await new CreateTicketTypeCommandHandler(repository, new StubSeatMapReader(), media, NullLogger<CreateTicketTypeCommandHandler>.Instance)
             .HandleAsync(new CreateTicketTypeCommand(
                 ShowId: show.Id, OrganizerId: Organizer, SeatMapSectionId: null, Name: "GA",
                 Price: 100m, Capacity: 50, MinPerOrder: 1, MaxPerOrder: 4,
                 Description: null, ImageMediaId: null,
-                SaleStartAt: startAt.AddDays(-1), SaleEndAt: startAt.AddDays(2)));
+                SaleStartAt: startAt.AddDays(-1), SaleEndAt: startAt.AddDays(2), OrganizationId: Organization));
         await new SubmitEventCommandHandler(repository, outbox, new Ticketing.Catalog.Options.CatalogOptions(),
             NullLogger<SubmitEventCommandHandler>.Instance)
-            .HandleAsync(new SubmitEventCommand(ev.Id, Organizer));
+            .HandleAsync(new SubmitEventCommand(ev.Id, Organizer, Organization));
     }
 
     [Fact]
@@ -320,7 +321,7 @@ public sealed class PublicEventSearchTests
         var draft = await new CreateEventCommandHandler(repository, media, NullLogger<CreateEventCommandHandler>.Instance)
             .HandleAsync(new CreateEventCommand("Draft", null, ["live-music"], EventMode.Online, null,
                 media.AddReadyBanner(), null, null, null, null, null, null, null, null, null, null, null, null,
-                null, Organizer, BaseDate.AddDays(10), BaseDate.AddDays(12)));
+                null, Organizer, BaseDate.AddDays(10), BaseDate.AddDays(12), OrganizationId: Organization));
 
         var result = await repository.SearchPublicEventsAsync(new PublicEventFilter { CategorySlugs = ["live-music"], PageSize = 50 });
 

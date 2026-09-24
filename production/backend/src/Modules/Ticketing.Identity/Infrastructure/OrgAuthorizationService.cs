@@ -39,7 +39,9 @@ public sealed class InMemoryOrgAuthorizationService : IOrgAuthorizationService
     public Task<bool> IsActiveMemberAsync(Guid userId, Guid orgId, CancellationToken cancellationToken = default)
     {
         var member = _store.OrgMembers.TryGetValue((orgId, userId), out var row) ? row : null;
-        return Task.FromResult(member is not null && string.Equals(member.Status, "active", StringComparison.Ordinal));
+        var activeOrg = _store.Organizations.TryGetValue(orgId, out var organization)
+            && string.Equals(organization.Status, "active", StringComparison.Ordinal);
+        return Task.FromResult(activeOrg && member is not null && string.Equals(member.Status, "active", StringComparison.Ordinal));
     }
 }
 
@@ -67,7 +69,7 @@ public sealed class PostgresOrgAuthorizationService(IConfiguration configuration
     {
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var cmd = new NpgsqlCommand(
-            "SELECT 1 FROM organization_members WHERE org_id = @org AND user_id = @user AND status = 'active' LIMIT 1;",
+            "SELECT 1 FROM organization_members m JOIN organizations o ON o.id = m.org_id WHERE m.org_id = @org AND m.user_id = @user AND m.status = 'active' AND o.status = 'active' LIMIT 1;",
             connection);
         cmd.Parameters.AddWithValue("org", orgId);
         cmd.Parameters.AddWithValue("user", userId);

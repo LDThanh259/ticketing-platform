@@ -17,11 +17,12 @@ public interface ICatalogRepository
 
     // --- Event (aggregate root, load kèm Shows + TicketTypes) ---
     Task<Event?> GetEventByIdAsync(Guid id, CancellationToken ct = default);
-    Task<Event?> GetEventForOrganizerAsync(Guid id, Guid organizerId, CancellationToken ct = default);
+    Task<Event?> GetEventForOrganizerAsync(Guid id, Guid organizerId, Guid organizationId = default, CancellationToken ct = default);
     Task<Event?> GetEventByShowIdAsync(Guid showId, CancellationToken ct = default);
     Task<Event?> GetEventByTicketTypeIdAsync(Guid ticketTypeId, CancellationToken ct = default);
-    Task<List<Event>> GetEventsForOrganizerAsync(Guid organizerId, CancellationToken ct = default);
+    Task<List<Event>> GetEventsForOrganizerAsync(Guid organizerId, Guid organizationId = default, CancellationToken ct = default);
     Task<List<Event>> GetPublicEventsAsync(CancellationToken ct = default);
+    Task<List<Event>> GetAllEventsForAdminAsync(CancellationToken ct = default);
     Task<PagedResult<PublicEventDto>> SearchPublicEventsAsync(Application.Queries.PublicEventFilter filter, CancellationToken ct = default);
     Task AddEventAsync(Event eventAggregate, CancellationToken ct = default);
     Task<List<EventCategory>> GetCategoriesBySlugsAsync(IEnumerable<string> slugs, CancellationToken ct = default);

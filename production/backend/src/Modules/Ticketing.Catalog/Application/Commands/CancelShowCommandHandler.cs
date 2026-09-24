@@ -29,11 +29,13 @@ public sealed class CancelShowCommandHandler
 
     public async Task<Show> HandleAsync(CancelShowCommand command, CancellationToken ct = default)
     {
+        if (command.OrganizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
         // Load Event của Show qua ShowId — ownership check dựa trên Event.OrganizerId.
         var eventAggregate = await _repository.GetEventByShowIdAsync(command.ShowId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event for show {command.ShowId} not found.");
 
-        if (eventAggregate.OrganizerId != command.OrganizerId)
+        if (eventAggregate.OrganizerId != command.OrganizerId || (command.OrganizationId != default && eventAggregate.OrganizationId != command.OrganizationId))
         {
             throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
         }

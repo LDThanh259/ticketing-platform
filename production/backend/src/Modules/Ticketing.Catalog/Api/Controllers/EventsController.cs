@@ -10,6 +10,7 @@ using Ticketing.Catalog.Options;
 using Ticketing.Core.Models.Paging;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Identity;
+using Ticketing.Identity.Infrastructure;
 
 namespace Ticketing.Catalog.Api.Controllers;
 
@@ -34,6 +35,23 @@ public class EventsController : ControllerBase
     // ==========================================
     // Public endpoints
     // ==========================================
+
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.read.admin")]
+    [HttpGet("events/admin")]
+    public async Task<ActionResult<ApiResponse<List<EventDto>>>> GetAdminEvents(
+        [FromServices] OrganizerEventQueries queries,
+        CancellationToken ct)
+        => Ok(ApiResponse<List<EventDto>>.Ok(await queries.GetAdminEventsAsync(ct)));
+
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.read.admin")]
+    [HttpGet("events/admin/{id:guid}")]
+    public async Task<ActionResult<ApiResponse<EventDto>>> GetAdminEvent(
+        Guid id,
+        [FromServices] OrganizerEventQueries queries,
+        CancellationToken ct)
+        => Ok(ApiResponse<EventDto>.Ok(await queries.GetAdminEventAsync(id, ct)));
 
     /// <summary>
     /// GET /api/catalog/events — Public: chỉ trả Published/Completed.
@@ -118,7 +136,9 @@ public class EventsController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
-        var events = await queries.GetMyEventsAsync(userId.Value, ct);
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
+        var events = await queries.GetMyEventsAsync(userId.Value, organizationId.Value, ct);
         return Ok(ApiResponse<List<EventDto>>.Ok(events));
     }
 
@@ -135,7 +155,9 @@ public class EventsController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
-        var eventDto = await queries.GetMyEventAsync(id, userId.Value, ct);
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
+        var eventDto = await queries.GetMyEventAsync(id, userId.Value, organizationId.Value, ct);
         return Ok(ApiResponse<EventDto>.Ok(eventDto));
     }
 
@@ -152,6 +174,8 @@ public class EventsController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
 
         var command = new CreateEventCommand(
             request.Title, request.Description, ResolveCategorySlugs(request.CategorySlugs, request.Category ?? request.CategorySlug),
@@ -160,7 +184,8 @@ public class EventsController : ControllerBase
             request.SupportContactName, request.SupportContactPhone, request.SeoKeywords,
             request.BankName, request.BankAccountNumber, request.BankAccountHolder, request.BankBranch,
             request.OrganizerName, request.OrganizerInfo, request.OrganizerLogoMediaId,
-            userId.Value, request.StartAt, request.EndAt);
+            userId.Value, request.StartAt, request.EndAt,
+            OrganizationId: organizationId.Value, ClientId: request.ClientId);
 
         var eventAggregate = await handler.HandleAsync(command, ct);
         return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), "Event created."));
@@ -180,6 +205,8 @@ public class EventsController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
 
         var command = new UpdateEventCommand(
             id, request.Title, request.Description, ResolveCategorySlugs(request.CategorySlugs, request.Category ?? request.CategorySlug),
@@ -188,7 +215,7 @@ public class EventsController : ControllerBase
             request.SupportContactName, request.SupportContactPhone, request.SeoKeywords,
             request.BankName, request.BankAccountNumber, request.BankAccountHolder, request.BankBranch,
             request.OrganizerName, request.OrganizerInfo, request.OrganizerLogoMediaId,
-            request.StartAt, request.EndAt);
+            request.StartAt, request.EndAt, OrganizationId: organizationId.Value);
 
         var eventAggregate = await handler.HandleAsync(command, userId.Value, ct);
         return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), "Event updated."));
@@ -207,8 +234,10 @@ public class EventsController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
 
-        var eventAggregate = await handler.HandleAsync(new SubmitEventCommand(id, userId.Value), ct);
+        var eventAggregate = await handler.HandleAsync(new SubmitEventCommand(id, userId.Value, organizationId.Value), ct);
         return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), "Event submitted."));
     }
 
@@ -243,8 +272,10 @@ public class EventsController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
 
-        var eventAggregate = await handler.HandleAsync(new CancelEventCommand(id, userId.Value, request.Reason), ct);
+        var eventAggregate = await handler.HandleAsync(new CancelEventCommand(id, userId.Value, request.Reason, organizationId.Value), ct);
         return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), "Event cancelled."));
     }
 

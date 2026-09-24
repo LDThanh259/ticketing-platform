@@ -1,4 +1,4 @@
-import { afterEach } from 'vitest';
+import { afterEach, beforeEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 
@@ -20,4 +20,9 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   sessionStorage.clear();
+});
+
+beforeEach(() => {
+  // Existing component fixtures represent one selected organization.
+  localStorage.setItem('ticketing.currentOrganizationId', 'test-organization');
 });

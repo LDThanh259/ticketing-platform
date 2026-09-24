@@ -9,9 +9,9 @@ import { useAuth } from '../shared/auth';
 import { ApiError } from '../shared/apiTypes';
 import { catalogApi, uploadMediaFile, type VenueDto } from '../shared/catalogApi';
 import { mapApi, type MapSectionDto } from '../shared/mapApi';
+import { getCurrentOrganizationId } from '../shared/organizationContext';
 import OrganizerLayout from '../organizer/OrganizerLayout';
 import type { OrganizerNavItem } from '../organizer/OrganizerLayout';
-import { mediaUrl } from '../catalog/catalogUtils';
 import { useToast } from '../components/ui/Toast';
 import { LoadingState } from '../components/ui/LoadingState';
 import StepBasicInfo, { type BasicInfoData } from './StepBasicInfo';
@@ -25,6 +25,9 @@ const STEPS = [
   { label: 'Cài đặt', short: '3' },
   { label: 'Thông tin thanh toán', short: '4' },
 ];
+const CREATE_POLICY_ACK = 'ticketing.create-event-policy-acknowledged';
+const CREATE_EVENT_CLIENT_ID_KEY = 'ticketing.create-event-client-id';
+const DIRECT_IMAGE_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
 
 /** Convert ISO string → yyyy-MM-ddTHH:mm (local datetime-local value) */
 function toDatetimeLocal(iso: string): string {
@@ -44,22 +47,45 @@ export default function CreateEventPage() {
   const routeEventId = id ?? undefined;
   const [editingEventId, setEditingEventId] = useState<string | undefined>(routeEventId);
   const eventCheckpointRef = useRef<string | undefined>(routeEventId);
+  const createEventClientIdRef = useRef<string | undefined>(undefined);
   const saveInFlightRef = useRef(false);
   const navigate = useNavigate();
   const { isAuthenticated, login, logout: authLogout } = useAuth();
   const toast = useToast();
 
+  const getCreateEventClientId = useCallback(() => {
+    if (createEventClientIdRef.current) return createEventClientIdRef.current;
+    const saved = sessionStorage.getItem(CREATE_EVENT_CLIENT_ID_KEY);
+    if (saved) {
+      createEventClientIdRef.current = saved;
+      return saved;
+    }
+    const clientId = crypto.randomUUID();
+    createEventClientIdRef.current = clientId;
+    sessionStorage.setItem(CREATE_EVENT_CLIENT_ID_KEY, clientId);
+    return clientId;
+  }, []);
+
   // ── Navigation callbacks (stable refs) ──
-  const onClose = useCallback(() => navigate('/my-events'), [navigate]);
+  const onClose = useCallback(() => {
+    sessionStorage.removeItem(CREATE_EVENT_CLIENT_ID_KEY);
+    createEventClientIdRef.current = undefined;
+    navigate('/my-events');
+  }, [navigate]);
   // When submit succeeds we show the success screen (createdId state) and let
   // the user choose where to go next — so no navigate here.
-  const onCreated = useCallback((_eventId: string) => undefined, []);
+  const onCreated = useCallback((_eventId: string) => {
+    sessionStorage.removeItem(CREATE_EVENT_CLIENT_ID_KEY);
+    createEventClientIdRef.current = undefined;
+  }, []);
   const onNavigateAccount = () => navigate('/admin');
   const onLogout = () => { void authLogout().then(() => navigate('/')); };
 
   // Modals and UI States
   // Khi chỉnh sửa sự kiện đã có (routeEventId), không hiện popup lưu ý tạo mới
-  const [showPolicyModal, setShowPolicyModal] = useState(!routeEventId);
+  const [showPolicyModal, setShowPolicyModal] = useState(() =>
+    !routeEventId && sessionStorage.getItem(CREATE_POLICY_ACK) !== 'true'
+  );
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [loadingEvent, setLoadingEvent] = useState(!!routeEventId);
@@ -111,7 +137,7 @@ export default function CreateEventPage() {
   });
 
   // ── Load existing event detail & pre-fill form ──
-  const loadEvent = useCallback(async (eventId: string) => {
+  const loadEvent = useCallback(async (eventId: string, silent = false) => {
     setLoadingEvent(true);
     setSubmitError(null);
     setConflictError(null);
@@ -149,17 +175,18 @@ export default function CreateEventPage() {
         organizerName: dto.organizerName ?? '',
         organizerInfo: dto.organizerInfo ?? '',
         bannerPcMediaId: dto.bannerMediaId ?? undefined,
-        bannerPcPreview: mediaUrl(dto.bannerMediaId),
+        bannerPcPreview: undefined,
         bannerMobileMediaId: dto.bannerMobileMediaId ?? undefined,
-        bannerMobilePreview: mediaUrl(dto.bannerMobileMediaId),
+        bannerMobilePreview: undefined,
         organizerLogoMediaId: dto.organizerLogoMediaId ?? undefined,
-        organizerLogoPreview: mediaUrl(dto.organizerLogoMediaId),
+        organizerLogoPreview: undefined,
       });
 
       // ── Step 2: Shows & Ticket types ──
       const showsData: ShowData[] = (dto.shows ?? []).map((show, si) => ({
         id: `show-${si}-${show.id}`,
         backendId: show.id,
+        mapVersionId: show.mapVersionId ?? undefined,
         startAt: toDatetimeLocal(show.startAt),
         endAt: toDatetimeLocal(show.endAt),
         ticketTypes: (show.ticketTypes ?? []).map((ticket, ti) => ({
@@ -205,8 +232,12 @@ export default function CreateEventPage() {
         accountHolder: dto.bankAccountHolder ?? '',
         bankBranch: dto.bankBranch ?? '',
       });
+      return true;
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Không thể tải thông tin sự kiện');
+      if (!silent) {
+        setSubmitError(err instanceof Error ? err.message : 'Không thể tải thông tin sự kiện');
+      }
+      return false;
     } finally {
       setLoadingEvent(false);
     }
@@ -218,6 +249,24 @@ export default function CreateEventPage() {
     if (routeEventId) {
       void loadEvent(routeEventId);
     }
+  }, [routeEventId, loadEvent]);
+
+  // A POST can succeed even when the browser loses the response. The client id
+  // is also the persisted event id, so a refresh can recover the draft without
+  // creating a second event.
+  useEffect(() => {
+    if (routeEventId) return;
+    const checkpointId = sessionStorage.getItem(CREATE_EVENT_CLIENT_ID_KEY);
+    if (!checkpointId) return;
+    createEventClientIdRef.current = checkpointId;
+    let cancelled = false;
+    void loadEvent(checkpointId, true).then((restored) => {
+      if (!cancelled && restored) {
+        setEditingEventId(checkpointId);
+        eventCheckpointRef.current = checkpointId;
+      }
+    });
+    return () => { cancelled = true; };
   }, [routeEventId, loadEvent]);
 
   // Trạng thái cho phép chỉnh sửa:
@@ -271,7 +320,7 @@ export default function CreateEventPage() {
   };
   const statusBanner = getStatusBanner();
 
-  // Validation (relaxed — allow "Lưu" at any point, "Tiếp tục" requires minimum)
+  // "Lưu" chỉ yêu cầu dữ liệu tối thiểu để backend nhận draft; gửi duyệt áp dụng bộ kiểm tra đầy đủ.
   const canContinue = useCallback(() => {
     if (step === 0) {
       return basic.title.trim().length >= 3;
@@ -290,26 +339,43 @@ export default function CreateEventPage() {
   const handleUpload = useCallback(
     async (file: File, type: 'pc' | 'mobile' | 'logo') => {
       if (!isAuthenticated) { login(); return; }
+      const preview = URL.createObjectURL(file);
+      if (type === 'pc') setBasic((s) => ({ ...s, bannerPcPreview: preview, bannerPcMediaId: undefined }));
+      else if (type === 'mobile') setBasic((s) => ({ ...s, bannerMobilePreview: preview, bannerMobileMediaId: undefined }));
+      else if (type === 'logo') setBasic((s) => ({ ...s, organizerLogoPreview: preview, organizerLogoMediaId: undefined }));
+
+      if (file.size > DIRECT_IMAGE_UPLOAD_MAX_BYTES) {
+        toast.error('Ảnh tối đa 10MB cho upload trực tiếp. Vui lòng nén ảnh rồi thử lại.');
+        return;
+      }
+
+      if (!getCurrentOrganizationId()) {
+        toast.error('Vui lòng chọn organization trước khi tải ảnh lên.');
+        return;
+      }
+
       setUploadingType(type);
       try {
-        const preview = URL.createObjectURL(file);
         const asset = await uploadMediaFile(file, 'Catalog');
         if (type === 'pc') setBasic((s) => ({ ...s, bannerPcPreview: preview, bannerPcMediaId: asset.id }));
         else if (type === 'mobile') setBasic((s) => ({ ...s, bannerMobilePreview: preview, bannerMobileMediaId: asset.id }));
         else if (type === 'logo') setBasic((s) => ({ ...s, organizerLogoPreview: preview, organizerLogoMediaId: asset.id }));
       } catch (err) {
-        alert(err instanceof Error ? err.message : 'Tải ảnh thất bại');
+        toast.error(err instanceof Error ? err.message : 'Tải ảnh thất bại');
       } finally {
         setUploadingType(null);
       }
     },
-    [isAuthenticated, login]
+    [isAuthenticated, login, toast]
   );
 
   /** Upload hình ảnh vé — trả về mediaId để gắn vào ticket */
   const handleUploadTicketImage = useCallback(
     async (file: File): Promise<string> => {
       if (!isAuthenticated) { login(); throw new Error('Vui lòng đăng nhập'); }
+      if (!getCurrentOrganizationId()) {
+        throw new Error('Vui lòng chọn organization trước khi tải ảnh lên.');
+      }
       setUploadingTicket(true);
       try {
         const asset = await uploadMediaFile(file, 'Catalog');
@@ -325,11 +391,11 @@ export default function CreateEventPage() {
 
   // Submit / Save (Lưu = save draft, Gửi duyệt = save + submit)
   const saveEvent = useCallback(
-    async (submit: boolean) => {
-      if (!isAuthenticated) { login(); return; }
+    async (submit: boolean): Promise<boolean> => {
+      if (!isAuthenticated) { login(); return false; }
       // React state updates are asynchronous; this synchronous guard closes
       // the double-click/double-submit window before the first POST resolves.
-      if (saveInFlightRef.current) return;
+      if (saveInFlightRef.current) return false;
       saveInFlightRef.current = true;
       if (submit) {
         setSubmitting(true);
@@ -340,6 +406,7 @@ export default function CreateEventPage() {
       setConflictError(null);
 
       try {
+        const draftClientId = editingEventId ? undefined : (eventCheckpointRef.current ?? getCreateEventClientId());
         if (!canEditEvent && !canEditTicketLinks) {
           throw new Error('Sự kiện không ở trạng thái cho phép chỉnh sửa.');
         }
@@ -348,8 +415,45 @@ export default function CreateEventPage() {
           throw new Error('Chỉ có thể gửi duyệt sự kiện khi đang ở trạng thái Bản nháp (Draft).');
         }
 
+        if (canEditEvent) {
+          if (!basic.title.trim()) throw new Error('Vui lòng nhập tên sự kiện.');
+          if (!basic.bannerPcMediaId) throw new Error('Vui lòng tải ảnh bìa sự kiện trước khi lưu.');
+          if (basic.mode === 'Offline' && !existingVenueId && !basic.venueName.trim()) {
+            throw new Error('Sự kiện offline cần nhập thông tin địa điểm.');
+          }
+          for (const show of shows) {
+            const start = new Date(show.startAt).getTime();
+            const end = new Date(show.endAt).getTime();
+            if (!show.startAt || !show.endAt || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+              throw new Error('Mỗi suất diễn cần có thời gian bắt đầu và kết thúc hợp lệ.');
+            }
+            for (const ticket of show.ticketTypes) {
+              const saleStart = new Date(ticket.saleStartAt).getTime();
+              const saleEnd = new Date(ticket.saleEndAt).getTime();
+              if (!ticket.name.trim() || !Number.isFinite(ticket.price) || ticket.price < 0 ||
+                !Number.isInteger(ticket.capacity) || ticket.capacity <= 0 ||
+                !Number.isInteger(ticket.minPerOrder) || ticket.minPerOrder < 1 ||
+                !Number.isInteger(ticket.maxPerOrder) || ticket.maxPerOrder < ticket.minPerOrder ||
+                !ticket.saleStartAt || !ticket.saleEndAt ||
+                !Number.isFinite(saleStart) || !Number.isFinite(saleEnd) || saleEnd <= saleStart) {
+                throw new Error('Vui lòng nhập đầy đủ thông tin và số lượng cho từng loại vé.');
+              }
+            }
+          }
+        }
+
+        if (submit) {
+          if (!basic.category) throw new Error('Vui lòng chọn danh mục sự kiện.');
+          if (shows.length === 0) throw new Error('Sự kiện cần ít nhất một suất diễn.');
+          for (const show of shows) {
+            if (show.ticketTypes.length === 0) throw new Error('Mỗi suất diễn cần ít nhất một loại vé.');
+          }
+        }
+
         let persistedUpdatesCount = 0;
         let venueId: string | undefined = existingVenueId;
+        let preflightVenueMap: Awaited<ReturnType<typeof mapApi.getVenueMap>> | undefined;
+        const persistedShows: Array<{ id: string; mapVersionId?: string }> = [];
 
         if (canEditEvent && basic.mode === 'Offline' && basic.venueName.trim()) {
           const venuePayload = {
@@ -373,14 +477,28 @@ export default function CreateEventPage() {
             setLoadedVenue(updated);
           } else {
             if (!existingVenueId) {
-              const createdVenue = await catalogApi.createVenue(venuePayload);
+              const createdVenue = await catalogApi.createVenue({
+                ...venuePayload,
+                clientId: eventCheckpointRef.current ?? draftClientId,
+              });
               venueId = createdVenue.id;
               setExistingVenueId(createdVenue.id);
               setLoadedVenue(createdVenue);
             }
           }
         } else if (canEditEvent && basic.mode !== 'Offline') {
+          venueId = undefined;
           setExistingVenueId(undefined);
+        }
+
+        const reusableMapVersion = shows.length > 0
+          && new Set(shows.map((show) => show.mapVersionId).filter(Boolean)).size === 1
+          && shows.every((show) => Boolean(show.mapVersionId));
+        if (submit && basic.mode === 'Offline' && venueId && !reusableMapVersion) {
+          preflightVenueMap = await mapApi.getVenueMap(venueId);
+          if (!preflightVenueMap) {
+            throw new Error('Sự kiện offline cần sơ đồ venue trước khi gửi duyệt. Hãy mở “Cấu hình sơ đồ ghế” để tạo sơ đồ.');
+          }
         }
 
         const startTimes = shows.map((s) => new Date(s.startAt).getTime()).filter(Boolean);
@@ -411,6 +529,7 @@ export default function CreateEventPage() {
           organizerLogoMediaId: basic.organizerLogoMediaId,
           startAt: minStart,
           endAt: maxEnd,
+          ...(draftClientId ? { clientId: draftClientId } : {}),
         };
 
         let eventId = eventCheckpointRef.current;
@@ -443,6 +562,7 @@ export default function CreateEventPage() {
             const createdShow = await catalogApi.createShow(eventId, {
               startAt: new Date(show.startAt).toISOString(),
               endAt: new Date(show.endAt).toISOString(),
+              clientId: show.id,
             });
             showId = createdShow.id;
             persistedUpdatesCount++;
@@ -450,6 +570,7 @@ export default function CreateEventPage() {
               item.id === show.id ? { ...item, backendId: showId } : item
             ));
           }
+          persistedShows.push({ id: showId, mapVersionId: show.mapVersionId });
 
           for (const ticket of show.ticketTypes) {
             if (ticket.backendId) {
@@ -487,6 +608,7 @@ export default function CreateEventPage() {
               imageMediaId: ticket.image || undefined,
               saleStartAt: new Date(ticket.saleStartAt).toISOString(),
               saleEndAt: new Date(ticket.saleEndAt).toISOString(),
+              clientId: ticket.id,
             });
             persistedUpdatesCount++;
             setShows((current) => current.map((item) => item.id !== show.id ? item : {
@@ -500,6 +622,43 @@ export default function CreateEventPage() {
               } : itemTicket
               ),
             }));
+          }
+        }
+
+        if (submit && basic.mode === 'Offline') {
+          if (!venueId) {
+            throw new Error('Sự kiện offline cần có venue trước khi gửi duyệt.');
+          }
+          if (persistedShows.length === 0) {
+            throw new Error('Sự kiện cần ít nhất một suất diễn trước khi gửi duyệt.');
+          }
+
+          const existingVersionIds = new Set(
+            persistedShows
+              .map((show) => show.mapVersionId)
+              .filter((id): id is string => Boolean(id)),
+          );
+          let mapVersionId = existingVersionIds.size === 1
+            ? [...existingVersionIds][0]
+            : undefined;
+
+          if (!mapVersionId) {
+            const venueMap = preflightVenueMap ?? await mapApi.getVenueMap(venueId);
+            if (!venueMap) {
+              throw new Error('Sự kiện offline cần sơ đồ venue trước khi gửi duyệt. Hãy mở “Cấu hình sơ đồ ghế” để tạo sơ đồ.');
+            }
+            // EventId là idempotency key ổn định để retry không tạo version trùng.
+            const version = await mapApi.createMapVersion(venueId, eventId);
+            mapVersionId = version.versionId;
+          }
+
+          for (const show of persistedShows) {
+            if (show.mapVersionId === mapVersionId) continue;
+            const assigned = await catalogApi.assignMapVersion(show.id, mapVersionId);
+            const assignedVersionId = assigned.mapVersionId ?? mapVersionId;
+            setShows((current) => current.map((item) =>
+              item.backendId === show.id ? { ...item, mapVersionId: assignedVersionId } : item
+            ));
           }
         }
 
@@ -520,6 +679,7 @@ export default function CreateEventPage() {
             toast.success('Đã lưu nháp thành công');
           }
         }
+        return true;
       } catch (err: unknown) {
         let isConflict = false;
         let msg = '';
@@ -540,17 +700,56 @@ export default function CreateEventPage() {
           setSubmitError(msg);
           toast.error(msg);
         }
+        return false;
       } finally {
         saveInFlightRef.current = false;
         setSubmitting(false);
         setSavingDraft(false);
       }
     },
-    [isAuthenticated, login, basic, shows, settings, bank, editingEventId, existingVenueId, loadedVenue, canEditEvent, canEditTicketLinks, onCreated]
+    [isAuthenticated, login, basic, shows, settings, bank, editingEventId, existingVenueId, loadedVenue, canEditEvent, canEditTicketLinks, onCreated, getCreateEventClientId]
   );
 
   const handleSubmit = useCallback(() => saveEvent(true), [saveEvent]);
   const handleSaveDraft = useCallback(() => saveEvent(false), [saveEvent]);
+  const handleOpenMapEditor = useCallback(async () => {
+    if (editingEventId) {
+      if (!await saveEvent(false)) return;
+      navigate(`/my-events/${editingEventId}/map`);
+      return;
+    }
+
+    // A brand-new draft has no event route yet. Checkpoint it first so the
+    // Map Editor can load the same event/venue instead of losing the wizard.
+    if (!basic.title.trim()) {
+      const message = 'Vui lòng nhập tên sự kiện trước khi cấu hình sơ đồ ghế.';
+      setSubmitError(message);
+      toast.error(message);
+      return;
+    }
+    if (!basic.bannerPcMediaId) {
+      const message = 'Vui lòng tải ảnh bìa sự kiện trước khi cấu hình sơ đồ ghế.';
+      setSubmitError(message);
+      toast.error(message);
+      return;
+    }
+    if (!existingVenueId && !basic.venueName.trim()) {
+      const message = 'Vui lòng nhập thông tin địa điểm trước khi cấu hình sơ đồ ghế.';
+      setSubmitError(message);
+      toast.error(message);
+      return;
+    }
+
+    if (!await saveEvent(false)) return;
+    const eventId = eventCheckpointRef.current;
+    if (!eventId) {
+      const message = 'Không xác định được sự kiện để mở trình chỉnh sơ đồ.';
+      setSubmitError(message);
+      toast.error(message);
+      return;
+    }
+    navigate(`/my-events/${eventId}/map`);
+  }, [basic, editingEventId, existingVenueId, navigate, saveEvent, toast]);
 
   // ── Loading (edit mode: đang fetch event) ────────────────────────────────
   if (loadingEvent) {
@@ -585,7 +784,10 @@ export default function CreateEventPage() {
           <div className="flex justify-center border-t border-[#e2e8f0] px-6 py-4 bg-[#f8fafc]">
             <button
               type="button"
-              onClick={() => setShowPolicyModal(false)}
+              onClick={() => {
+                sessionStorage.setItem(CREATE_POLICY_ACK, 'true');
+                setShowPolicyModal(false);
+              }}
               className="rounded-lg bg-[#00b156] hover:bg-[#009647] px-10 py-2 text-xs font-bold text-white transition"
             >
               OK
@@ -810,6 +1012,7 @@ export default function CreateEventPage() {
           <StepReview
             data={{ basic, shows, settings, bank }}
             onChangeBank={(patch) => setBank((s) => ({ ...s, ...patch }))}
+             onOpenMapEditor={basic.mode === 'Offline' && canEditEvent ? handleOpenMapEditor : undefined}
             readOnly={!canEditEvent}
           />
         )}

@@ -25,6 +25,7 @@ public class MediaAsset
     public MediaStatus Status { get; private set; }
     public string? Visibility { get; private set; } = "Public";
     public Guid? CreatedBy { get; private set; }
+    public Guid? CreatedOrganizationId { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime? DeletedAt { get; private set; }
 
@@ -41,7 +42,8 @@ public class MediaAsset
         MediaKind kind,
         string storageProvider,
         string storageKey,
-        Guid? createdBy = null)
+        Guid? createdBy = null,
+        Guid? createdOrganizationId = null)
     {
         var now = DateTime.UtcNow;
         return new MediaAsset
@@ -58,6 +60,7 @@ public class MediaAsset
             Status = MediaStatus.Pending,
             Visibility = "Public",
             CreatedBy = createdBy,
+            CreatedOrganizationId = createdOrganizationId,
             CreatedAt = now
         };
     }
@@ -74,7 +77,10 @@ public class MediaAsset
     /// </summary>
     public void AttachOwner(string ownerModule, Guid ownerEntityId)
     {
-        OwnerModule = ownerModule;
+        if (!string.Equals(OwnerModule, ownerModule, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Media asset module does not match the requested owner module.");
+        if (OwnerEntityId.HasValue && OwnerEntityId.Value != ownerEntityId)
+            throw new InvalidOperationException("Media asset is already attached to another owner.");
         OwnerEntityId = ownerEntityId;
     }
 

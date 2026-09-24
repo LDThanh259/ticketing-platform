@@ -27,6 +27,8 @@ export interface TicketTypeData {
 export interface ShowData {
   id: string; // client-side temp id
   backendId?: string;
+  /** Snapshot map bất biến đã được gán cho show. */
+  mapVersionId?: string;
   startAt: string; // yyyy-MM-ddTHH:mm
   endAt: string;
   ticketTypes: TicketTypeData[];

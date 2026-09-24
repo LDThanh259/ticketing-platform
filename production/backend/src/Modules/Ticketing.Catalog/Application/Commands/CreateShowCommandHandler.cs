@@ -23,13 +23,22 @@ public sealed class CreateShowCommandHandler
 
     public async Task<Show> HandleAsync(CreateShowCommand command, CancellationToken ct = default)
     {
-        var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, command.OrganizerId, ct)
+        if (command.OrganizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+        var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, command.OrganizerId, command.OrganizationId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
+
+        if (command.ClientId is { } clientId && clientId != Guid.Empty)
+        {
+            var existing = eventAggregate.Shows.FirstOrDefault(s => s.Id == clientId);
+            if (existing is not null) return existing;
+        }
 
         Show show;
         try
         {
-            show = eventAggregate.AddShow(command.StartAt, command.EndAt);
+            show = eventAggregate.AddShow(
+                command.StartAt, command.EndAt, id: command.ClientId);
         }
         catch (ArgumentException ex)
         {

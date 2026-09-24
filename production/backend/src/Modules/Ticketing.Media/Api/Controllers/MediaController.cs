@@ -51,12 +51,15 @@ public class MediaController : ControllerBase
             return BadRequest(ApiResponse<MediaAssetResponse>.Fail(
                 BusinessErrorCodes.ValidationError, "File is required."));
         }
+        var organizationId = ReadOrganizationId(HttpContext);
+        if (organizationId is null) return Forbid();
 
         await using var stream = request.File.OpenReadStream();
         var command = new DirectUploadCommand
         {
             OwnerModule = request.OwnerModule,
             OwnerEntityId = request.OwnerEntityId,
+            OrganizationId = organizationId,
             FileName = request.File.FileName,
             ContentType = request.File.ContentType,
             SizeBytes = request.File.Length,
@@ -74,10 +77,13 @@ public class MediaController : ControllerBase
     public async Task<ActionResult<ApiResponse<UploadIntentResponse>>> CreateUploadIntent(
         [FromBody] UploadIntentRequest request)
     {
+        var organizationId = ReadOrganizationId(HttpContext);
+        if (organizationId is null) return Forbid();
         var command = new Application.Dtos.UploadIntentCommand
         {
             OwnerModule = request.OwnerModule,
             OwnerEntityId = request.OwnerEntityId,
+            OrganizationId = organizationId,
             FileName = request.FileName,
             ContentType = request.ContentType,
             SizeBytes = request.SizeBytes
@@ -182,6 +188,8 @@ public class MediaController : ControllerBase
                 !string.Equals(asset.StorageProvider, "Local", StringComparison.OrdinalIgnoreCase))
                 return TransferError(404);
             if (asset.CreatedBy != _currentUser.UserId) return TransferError(403);
+            if (asset.CreatedOrganizationId is { } organizationId &&
+                ReadOrganizationId(HttpContext) != organizationId) return TransferError(403);
             if (purpose == "upload")
             {
                 if (asset.Status != MediaStatus.Pending) return TransferError(403);
@@ -197,6 +205,14 @@ public class MediaController : ControllerBase
         catch (DirectoryNotFoundException) { return TransferError(404); }
         catch (UnauthorizedAccessException) { return TransferError(403); }
         catch (IOException) { return TransferError(500); }
+    }
+
+    private static Guid? ReadOrganizationId(HttpContext context)
+    {
+        var value = context.Request.Headers["X-Organization-Id"].FirstOrDefault();
+        return Guid.TryParse(value, out var organizationId) && organizationId != Guid.Empty
+            ? organizationId
+            : null;
     }
 
     private ActionResult TransferError(int status)

@@ -1,5 +1,6 @@
 import { apiFetch, apiBaseUrl } from './apiClient.v2';
 import { ApiError } from './auth';
+import { requireOrganizationHeaders } from './organizationContext';
 
 // ============================================================
 // Types khớp backend Ticketing.MapDefinition (Api/MapApiModels.cs)
@@ -60,6 +61,14 @@ export interface VenueMapDto {
   sections: MapSectionDto[];
 }
 
+export interface MapVersionDto {
+  versionId: string;
+  venueId: string;
+  versionNumber: number;
+  schemaVersion: number;
+  createdAt: string;
+}
+
 export interface SaveVenueMapRequest {
   mapImageUrl?: string;
   mapImageRotation?: number;
@@ -105,8 +114,17 @@ export const mapApi = {
   saveVenueMap(venueId: string, request: SaveVenueMapRequest): Promise<{ venueId: string; sections: MapSectionDto[] }> {
     return apiFetch(`${BASE}/venues/${venueId}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
       body: JSON.stringify(request),
+    });
+  },
+
+  /** Tạo snapshot bất biến của map venue; resourceId là idempotency key. */
+  createMapVersion(venueId: string, resourceId: string): Promise<MapVersionDto> {
+    return apiFetch(`${BASE}/venues/${venueId}/versions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
+      body: JSON.stringify({ resourceId }),
     });
   },
 };

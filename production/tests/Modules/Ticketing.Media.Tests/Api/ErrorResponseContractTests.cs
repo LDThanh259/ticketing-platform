@@ -24,6 +24,7 @@ public sealed class ErrorResponseContractTests
     private readonly FakeUploadSessionRepository _sessions = new();
     private readonly FakeCurrentUser _user = new();
     private readonly FakePublicCatalogEventReader _publicEvents = new();
+    private readonly Guid _organizationId = Guid.NewGuid();
 
     private readonly MediaService _service;
     private readonly MediaController _media;
@@ -84,6 +85,7 @@ public sealed class ErrorResponseContractTests
         var asset = await _service.CreateDirectUploadAsync(new DirectUploadCommand
         {
             OwnerModule = "Catalog",
+            OrganizationId = _organizationId,
             OwnerEntityId = eventId,
             FileName = "banner.png",
             ContentType = "image/png",

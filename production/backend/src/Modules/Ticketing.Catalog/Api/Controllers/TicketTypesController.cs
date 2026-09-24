@@ -6,6 +6,7 @@ using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Identity;
+using Ticketing.Identity.Infrastructure;
 
 namespace Ticketing.Catalog.Api.Controllers;
 
@@ -42,13 +43,16 @@ public class TicketTypesController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
 
         var command = new CreateTicketTypeCommand(
             showId, userId.Value,
             request.SeatMapSectionId, request.Name, request.Price, request.Capacity,
             request.MinPerOrder, request.MaxPerOrder,
             request.Description, request.ImageMediaId,
-            request.SaleStartAt, request.SaleEndAt);
+            request.SaleStartAt, request.SaleEndAt,
+            organizationId.Value, request.ClientId);
 
         var ticketType = await handler.HandleAsync(command, ct);
         return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(), "Ticket type created."));
@@ -68,11 +72,13 @@ public class TicketTypesController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
 
         var ticketType = await handler.HandleAsync(new UpdateTicketTypeCommand(
             id, userId.Value,
             request.SeatMapSectionId, request.SeatMapSectionSpecified,
-            request.Capacity), ct);
+            request.Capacity, organizationId.Value), ct);
         return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(), "Ticket type updated."));
     }
 
@@ -88,8 +94,10 @@ public class TicketTypesController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
 
-        var ticketType = await handler.HandleAsync(new CloseTicketTypeCommand(id, userId.Value), ct);
+        var ticketType = await handler.HandleAsync(new CloseTicketTypeCommand(id, userId.Value, organizationId.Value), ct);
         return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(), "Ticket type closed."));
     }
 }

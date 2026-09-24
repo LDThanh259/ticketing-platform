@@ -52,7 +52,8 @@ public class TicketType
         Guid? imageMediaId,
         DateTime saleStartAt,
         DateTime saleEndAt,
-        DateTime? now = null)
+        DateTime? now = null,
+        Guid? id = null)
     {
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
         if (string.IsNullOrWhiteSpace(name))
@@ -88,7 +89,7 @@ public class TicketType
         var status = saleStartAt > utcNow ? TicketTypeStatus.Scheduled : TicketTypeStatus.OnSale;
         return new TicketType
         {
-            Id = Guid.NewGuid(),
+            Id = id ?? Guid.NewGuid(),
             ShowId = showId,
             SeatMapSectionId = seatMapSectionId,
             Name = name.Trim(),

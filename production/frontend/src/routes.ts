@@ -15,9 +15,17 @@ import DataTables from './views/admin/dataTables';
 import NFTMarketplace from './views/admin/marketplace';
 import Profile from './views/admin/profile';
 import RTL from './views/admin/rtl';
+import { EventReviewPage } from './admin/catalog/EventReviewPage';
 
 // Identity pages follow BE permission policies; remaining admin tools require the admin role.
 export const adminRoutes: (AppRoute & { roleName?: string })[] = [
+  {
+    name: 'Duyệt sự kiện',
+    path: 'event-review',
+    icon: '🗂️',
+    component: EventReviewPage,
+    permissionKey: 'catalog.events.read.admin',
+  },
   {
     name: 'Main Dashboard',
     path: 'dashboard',

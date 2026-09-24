@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Ticketing.Core.Exceptions;
@@ -24,6 +25,8 @@ public sealed class PublicMediaReadTests
     private readonly FakeMediaRepository _repository = new();
     private readonly FakeStorageProvider _storage = new();
     private readonly FakePublicCatalogEventReader _publicCatalogEventReader = new();
+    private readonly Guid _organizationId = Guid.NewGuid();
+    private readonly TestHttpContextAccessor _httpContextAccessor = new();
     private readonly MediaService _service;
 
     public PublicMediaReadTests()
@@ -32,11 +35,15 @@ public sealed class PublicMediaReadTests
         _service = new MediaService(
             _storage, new ImageProcessingService(), _repository, _publicCatalogEventReader,
             new FakeUploadSessionRepository(),
-            _user, new FakeOutboxRepository(), new FakeRabbitMqPublisher(), options, NullLogger<MediaService>.Instance);
+            _user, new FakeOutboxRepository(), new FakeRabbitMqPublisher(), options, NullLogger<MediaService>.Instance,
+            _httpContextAccessor);
     }
 
-    private async Task<MediaAsset> SeedReadyImageAsync(bool authenticated = true)
+    private async Task<MediaAsset> SeedReadyImageAsync(bool authenticated = true, Guid? organizationId = null)
     {
+        var effectiveOrganizationId = organizationId ?? _organizationId;
+        _httpContextAccessor.HttpContext = new DefaultHttpContext();
+        _httpContextAccessor.HttpContext.Request.Headers["X-Organization-Id"] = effectiveOrganizationId.ToString();
         _user.IsAuthenticated = authenticated;
         _user.UserId = authenticated ? Guid.NewGuid() : null;
         await using var png = new MemoryStream(Convert.FromBase64String(
@@ -45,6 +52,7 @@ public sealed class PublicMediaReadTests
         {
             OwnerModule = "Catalog",
             OwnerEntityId = _publicEventId,
+            OrganizationId = effectiveOrganizationId,
             FileName = "banner.png",
             ContentType = "image/png",
             SizeBytes = png.Length,
@@ -85,6 +93,7 @@ public sealed class PublicMediaReadTests
         var document = await _service.CreateDirectUploadAsync(new DirectUploadCommand
         {
             OwnerModule = "Catalog",
+            OrganizationId = _organizationId,
             FileName = "policy.pdf",
             ContentType = "application/pdf",
             SizeBytes = pdf.Length,
@@ -122,5 +131,32 @@ public sealed class PublicMediaReadTests
         _user.UserId = Guid.NewGuid();
 
         await Assert.ThrowsAsync<ForbiddenException>(() => _service.OpenAssetStreamAsync(asset.Id));
+    }
+
+    [Fact]
+    public async Task PrivateAsset_RequiresMatchingOrganization()
+    {
+        var organizationId = Guid.NewGuid();
+        var asset = await SeedReadyImageAsync(organizationId: organizationId);
+        _httpContextAccessor.HttpContext = new DefaultHttpContext();
+        _httpContextAccessor.HttpContext!.Request.Headers["X-Organization-Id"] = Guid.NewGuid().ToString();
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.OpenAssetStreamAsync(asset.Id));
+    }
+
+    [Fact]
+    public async Task LoggedInVisitor_CanReadPublishedCatalogImageWithoutHeader()
+    {
+        var asset = await SeedReadyImageAsync(organizationId: Guid.NewGuid());
+        _publicCatalogEventReader.PublicEventIds.Add(_publicEventId);
+        _httpContextAccessor.HttpContext = null;
+
+        await using var stream = await _service.OpenAssetStreamAsync(asset.Id);
+        Assert.NotNull(stream);
+    }
+
+    private sealed class TestHttpContextAccessor : IHttpContextAccessor
+    {
+        public HttpContext? HttpContext { get; set; }
     }
 }

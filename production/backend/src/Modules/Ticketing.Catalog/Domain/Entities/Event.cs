@@ -68,6 +68,7 @@ public class Event
     public Guid? OrganizerLogoMediaId { get; private set; }
 
     public Guid OrganizerId { get; private set; }
+    public Guid OrganizationId { get; private set; }
     public DateTime StartAt { get; private set; }
     public DateTime EndAt { get; private set; }
     public EventStatus Status { get; private set; }
@@ -142,7 +143,9 @@ public class Event
         DateTime startAt,
         DateTime endAt,
         DateTime? now = null,
-        bool isFeatured = false)
+        bool isFeatured = false,
+        Guid organizationId = default,
+         Guid? id = null)
     {
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
         if (string.IsNullOrWhiteSpace(title))
@@ -162,7 +165,7 @@ public class Event
 
         return new Event
         {
-            Id = Guid.NewGuid(),
+            Id = id ?? Guid.NewGuid(),
             Title = title.Trim(),
             Description = Sanitize(description),
             Category = category?.Trim(),
@@ -183,6 +186,7 @@ public class Event
             OrganizerInfo = organizerInfo,
             OrganizerLogoMediaId = organizerLogoMediaId,
             OrganizerId = organizerId,
+            OrganizationId = organizationId,
             StartAt = startAt,
             EndAt = endAt,
             Status = EventStatus.Draft,
@@ -264,10 +268,10 @@ public class Event
     /// <summary>
     /// Thêm Show — chỉ khi Event còn Draft, và thời gian phải nằm trong khoảng Event.
     /// </summary>
-    public Show AddShow(DateTime startAt, DateTime endAt, DateTime? now = null)
+    public Show AddShow(DateTime startAt, DateTime endAt, DateTime? now = null, Guid? id = null)
     {
         EnsureDraft();
-        var show = Show.Create(Id, startAt, endAt, StartAt, EndAt, now);
+        var show = Show.Create(Id, startAt, endAt, StartAt, EndAt, now, id);
         _shows.Add(show);
         UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
         return show;

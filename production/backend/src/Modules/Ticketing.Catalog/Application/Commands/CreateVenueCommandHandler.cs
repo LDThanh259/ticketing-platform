@@ -23,9 +23,22 @@ public sealed class CreateVenueCommandHandler
 
     public async Task<Venue> HandleAsync(CreateVenueCommand command, CancellationToken ct = default)
     {
+        if (command.OrganizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
         if (string.IsNullOrWhiteSpace(command.Name))
         {
             throw new ValidationException(BusinessErrorCodes.ValidationError, "Venue name is required.");
+        }
+
+        if (command.ClientId is { } clientId && clientId != Guid.Empty)
+        {
+            var existing = await _repository.GetVenueByIdAsync(clientId, ct);
+            if (existing is not null)
+            {
+                if (existing.OrganizerId != command.OrganizerId || existing.OrganizationId != command.OrganizationId)
+                    throw new ConflictException(BusinessErrorCodes.Forbidden, "Client venue id is already in use.");
+                return existing;
+            }
         }
 
         var venue = Venue.Create(
@@ -34,7 +47,9 @@ public sealed class CreateVenueCommandHandler
             command.District,
             command.Ward,
             command.AddressDetail,
-            command.OrganizerId);
+            command.OrganizerId,
+            command.OrganizationId,
+            id: command.ClientId);
 
         await _repository.AddVenueAsync(venue, ct);
         _logger.LogInformation("Catalog venue {VenueId} created.", venue.Id);

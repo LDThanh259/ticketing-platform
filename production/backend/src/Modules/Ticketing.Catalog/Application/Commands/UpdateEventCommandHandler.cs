@@ -28,6 +28,8 @@ public sealed class UpdateEventCommandHandler
 
     public async Task<Event> HandleAsync(UpdateEventCommand command, Guid organizerId, CancellationToken ct = default)
     {
+        if (command.OrganizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
         var rawCategorySlugs = command.CategorySlugs;
         var categorySlugs = rawCategorySlugs
             .Where(slug => !string.IsNullOrWhiteSpace(slug))
@@ -44,7 +46,7 @@ public sealed class UpdateEventCommandHandler
         if (categories.Count != categorySlugs.Length)
             throw new ValidationException(BusinessErrorCodes.ValidationError, "One or more category slugs are inactive or unknown.");
 
-        var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, organizerId, ct)
+        var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, organizerId, command.OrganizationId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
 
         if (command.BannerMediaId is null)
@@ -54,7 +56,13 @@ public sealed class UpdateEventCommandHandler
                 "Banner media is required.");
         }
 
-        var bannerExists = await _mediaReader.ExistsImageAsync(command.BannerMediaId.Value, "Catalog", ct);
+        var bannerExists = await _mediaReader.ExistsImageAsync(
+            command.BannerMediaId.Value,
+            "Catalog",
+            organizerId,
+            command.OrganizationId,
+            ownerEntityId: eventAggregate.Id,
+            cancellationToken: ct);
         if (!bannerExists)
         {
             throw new ValidationException(
@@ -64,7 +72,13 @@ public sealed class UpdateEventCommandHandler
 
         foreach (var mediaId in new[] { command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
         {
-            if (!await _mediaReader.ExistsImageAsync(mediaId, "Catalog", ct))
+            if (!await _mediaReader.ExistsImageAsync(
+                    mediaId,
+                    "Catalog",
+                    organizerId,
+                    command.OrganizationId,
+                    ownerEntityId: eventAggregate.Id,
+                    cancellationToken: ct))
             {
                 throw new ValidationException(
                     BusinessErrorCodes.MediaBannerNotFound,
@@ -75,7 +89,7 @@ public sealed class UpdateEventCommandHandler
         if (command.Mode == Domain.Enums.EventMode.Offline && command.VenueId is not null)
         {
             var venue = await _repository.GetVenueByIdAsync(command.VenueId.Value, ct);
-            if (venue is null || venue.OrganizerId != organizerId)
+            if (venue is null || venue.OrganizerId != organizerId || venue.OrganizationId != command.OrganizationId)
             {
                 throw new ValidationException(
                     BusinessErrorCodes.VenueNotFound,
@@ -122,7 +136,13 @@ public sealed class UpdateEventCommandHandler
         await _repository.SaveChangesAsync(ct);
         foreach (var mediaId in new[] { command.BannerMediaId, command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
         {
-            await _mediaReader.AttachOwnerAsync(mediaId, "Catalog", eventAggregate.Id, ct);
+            await _mediaReader.AttachOwnerAsync(
+                mediaId,
+                "Catalog",
+                eventAggregate.Id,
+                organizerId,
+                command.OrganizationId,
+                ct);
         }
 
         _logger.LogInformation("Catalog event {EventId} updated by organizer {OrganizerId}.",

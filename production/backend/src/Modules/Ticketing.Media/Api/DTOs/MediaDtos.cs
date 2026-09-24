@@ -61,7 +61,6 @@ public sealed record MediaAssetResponse
 public sealed record MediaVariantResponse
 {
     public MediaVariantType VariantType { get; init; }
-    public string StorageKey { get; init; } = null!;
     public int? Width { get; init; }
     public int? Height { get; init; }
     public long SizeBytes { get; init; }
@@ -69,7 +68,6 @@ public sealed record MediaVariantResponse
     public static MediaVariantResponse From(MediaVariant variant) => new()
     {
         VariantType = variant.VariantType,
-        StorageKey = variant.StorageKey,
         Width = variant.Width,
         Height = variant.Height,
         SizeBytes = variant.SizeBytes

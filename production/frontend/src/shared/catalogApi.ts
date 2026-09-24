@@ -1,4 +1,5 @@
-import { apiFetch } from './apiClient.v2';
+import { apiBaseUrl, apiFetch } from './apiClient.v2';
+import { requireOrganizationHeaders } from './organizationContext';
 
 // ============================================================
 // Types matching backend Catalog module DTOs
@@ -66,6 +67,8 @@ export interface ShowDto {
   eventId: string;
   startAt: string;
   endAt: string;
+  /** Map snapshot required before an offline event can be published. */
+  mapVersionId?: string | null;
   /** numeric: 0=Scheduled 1=Ongoing 2=Completed 3=Cancelled */
   status: ShowStatusNumber;
   ticketTypes: TicketTypeDto[];
@@ -156,6 +159,8 @@ export interface CreateEventRequest {
   organizerLogoMediaId?: string;
   startAt: string; // ISO 8601 UTC
   endAt: string; // ISO 8601 UTC
+  /** Stable retry key; the backend uses it as the entity id. */
+  clientId?: string;
 }
 
 /** PUT /api/catalog/events/{id} — UpdateEventRequest (backend) */
@@ -168,6 +173,8 @@ export interface CreateVenueRequest {
   district?: string;
   ward?: string;
   addressDetail?: string;
+  /** Stable retry key; the backend uses it as the venue id. */
+  clientId?: string;
 }
 
 /** Media asset — response of POST /api/media (direct upload) */
@@ -179,7 +186,8 @@ export interface MediaAssetResponse {
   contentType: string;
   sizeBytes: number;
   status: MediaStatusNumber | string;
-  storageKey: string;
+  /** Storage provider is metadata; raw storage keys are intentionally not exposed. */
+  storageProvider?: string;
   url?: string;
   createdAt: string;
 }
@@ -205,6 +213,18 @@ export interface PublicEventsQueryOptions {
 }
 
 export const catalogApi = {
+  getAdminEvents(): Promise<CatalogEventDto[]> {
+    return apiFetch<CatalogEventDto[]>(`${BASE}/events/admin`);
+  },
+
+  reviewEvent(id: string, approve: boolean, reason?: string, expectedUpdatedAt?: string): Promise<CatalogEventDto> {
+    return apiFetch<CatalogEventDto>(`${BASE}/events/${encodeURIComponent(id)}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ approve, reason, expectedUpdatedAt }),
+    });
+  },
+
   /** Public: danh sách event đã công bố, có hỗ trợ lọc và phân trang */
   getPublicEventsPaged({
     q,
@@ -241,12 +261,12 @@ export const catalogApi = {
 
   /** Organizer: danh sách event của chính mình (mọi trạng thái). Cần quyền catalog.events.read.own */
   getMyEvents(signal?: AbortSignal): Promise<CatalogEventDto[]> {
-    return apiFetch<CatalogEventDto[]>(`${BASE}/events/mine`, { signal });
+    return apiFetch<CatalogEventDto[]>(`${BASE}/events/mine`, { signal, headers: requireOrganizationHeaders() });
   },
 
   /** Organizer: chi tiết event của mình (mọi trạng thái) */
   getMyEvent(id: string, signal?: AbortSignal): Promise<CatalogEventDto> {
-    return apiFetch<CatalogEventDto>(`${BASE}/events/mine/${id}`, { signal });
+    return apiFetch<CatalogEventDto>(`${BASE}/events/mine/${id}`, { signal, headers: requireOrganizationHeaders() });
   },
 
   /** Public: chi tiết event */
@@ -263,7 +283,7 @@ export const catalogApi = {
   createEvent(request: CreateEventRequest): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
       body: JSON.stringify(request),
     });
   },
@@ -272,7 +292,7 @@ export const catalogApi = {
   updateEvent(id: string, request: UpdateEventRequest): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
       body: JSON.stringify(request),
     });
   },
@@ -281,21 +301,23 @@ export const catalogApi = {
   cancelEvent(id: string, reason: string): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events/${id}/cancel`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
       body: JSON.stringify({ reason }),
     });
   },
 
   /** Media metadata is owner-scoped by the backend. */
   getMediaAsset(id: string): Promise<MediaAssetResponse> {
-    return apiFetch<MediaAssetResponse>(`/api/media/${encodeURIComponent(id)}`);
+    return apiFetch<MediaAssetResponse>(`/api/media/${encodeURIComponent(id)}`, {
+      headers: requireOrganizationHeaders(),
+    });
   },
 
   /** Tạo Venue. Yêu cầu permission catalog.events.create */
   createVenue(request: CreateVenueRequest): Promise<VenueDto> {
     return apiFetch<VenueDto>(`${BASE}/venues`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
       body: JSON.stringify(request),
     });
   },
@@ -308,7 +330,7 @@ export const catalogApi = {
   updateVenue(id: string, request: CreateVenueRequest): Promise<VenueDto> {
     return apiFetch<VenueDto>(`${BASE}/venues/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
       body: JSON.stringify(request),
     });
   },
@@ -322,7 +344,7 @@ export const catalogApi = {
   }): Promise<TicketTypeDto> {
     return apiFetch<TicketTypeDto>(`${BASE}/ticket-types/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
       body: JSON.stringify(request),
     });
   },
@@ -331,15 +353,25 @@ export const catalogApi = {
   submitEvent(id: string): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events/${id}/submit`, {
       method: 'POST',
+      headers: requireOrganizationHeaders(),
     });
   },
 
   /** Create Show for Event */
-  createShow(eventId: string, request: { startAt: string; endAt: string }): Promise<ShowDto> {
+  createShow(eventId: string, request: { startAt: string; endAt: string; clientId?: string }): Promise<ShowDto> {
     return apiFetch<ShowDto>(`${BASE}/events/${eventId}/shows`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
       body: JSON.stringify(request),
+    });
+  },
+
+  /** Assign the immutable map snapshot used by a show. */
+  assignMapVersion(showId: string, mapVersionId: string): Promise<ShowDto> {
+    return apiFetch<ShowDto>(`${BASE}/shows/${showId}/map-version`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
+      body: JSON.stringify({ mapVersionId }),
     });
   },
 
@@ -355,10 +387,11 @@ export const catalogApi = {
     imageMediaId?: string;
     saleStartAt: string;
     saleEndAt: string;
+    clientId?: string;
   }): Promise<TicketTypeDto> {
     return apiFetch<TicketTypeDto>(`${BASE}/shows/${showId}/ticket-types`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
       body: JSON.stringify(request),
     });
   },
@@ -371,7 +404,12 @@ export async function uploadMediaFile(file: File, ownerModule = 'Catalog'): Prom
   form.append('FileName', file.name);
   form.append('ContentType', file.type || 'application/octet-stream');
   form.append('File', file);
-  const asset = await apiFetch<MediaAssetResponse>('/api/media', { method: 'POST', body: form });
+  const headers = requireOrganizationHeaders();
+  const asset = await apiFetch<MediaAssetResponse>('/api/media', {
+    method: 'POST',
+    headers,
+    body: form,
+  });
   return verifyReadyMediaAsset(asset, ownerModule);
 }
 
@@ -397,15 +435,34 @@ async function verifyReadyMediaAsset(asset: MediaAssetResponse, ownerModule: str
   return verified;
 }
 
+function internalUploadHeaders(uploadUrl: string): HeadersInit {
+  try {
+    const target = new URL(uploadUrl, window.location.origin);
+    const apiOrigin = new URL(apiBaseUrl || window.location.origin, window.location.origin).origin;
+    if (target.origin !== apiOrigin && !target.pathname.startsWith('/api/media/internal-upload/')) return {};
+
+    const headers = new Headers(requireOrganizationHeaders());
+    const csrf = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/);
+    if (csrf) headers.set('X-XSRF-TOKEN', decodeURIComponent(csrf[1]));
+    return headers;
+  } catch {
+    return {};
+  }
+}
+
 /** Presigned flow for larger media; server decides the strategy and owner scope. */
 export async function uploadMediaFilePresigned(file: File, ownerModule = 'Catalog'): Promise<MediaAssetResponse> {
   const intent = await apiFetch<{ mediaId: string; uploadUrl: string; expiresAt: string }>('/api/media/upload-intent', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
     body: JSON.stringify({ ownerModule, fileName: file.name, contentType: file.type, sizeBytes: file.size }),
   });
   try {
-    const response = await fetch(intent.uploadUrl, { method: 'PUT', body: file });
+    const response = await fetch(intent.uploadUrl, {
+      method: 'PUT',
+      body: file,
+      headers: internalUploadHeaders(intent.uploadUrl),
+    });
     if (!response.ok) {
       if ([401, 403, 404].includes(response.status) || Date.parse(intent.expiresAt) <= Date.now()) {
         throw new Error('Signed URL upload đã hết hạn. Vui lòng tạo upload mới.');
@@ -416,6 +473,9 @@ export async function uploadMediaFilePresigned(file: File, ownerModule = 'Catalo
     if (err instanceof Error && /Signed URL/.test(err.message)) throw err;
     throw new Error('Không thể upload media qua signed URL. Vui lòng thử lại.');
   }
-  const asset = await apiFetch<MediaAssetResponse>(`/api/media/${encodeURIComponent(intent.mediaId)}/confirm`, { method: 'POST' });
+  const asset = await apiFetch<MediaAssetResponse>(`/api/media/${encodeURIComponent(intent.mediaId)}/confirm`, {
+    method: 'POST',
+    headers: requireOrganizationHeaders(),
+  });
   return verifyReadyMediaAsset(asset, ownerModule);
 }
