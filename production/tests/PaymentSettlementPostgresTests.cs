@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Ticketing.Booking.Domain;
+using Ticketing.Core.Contracts;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Infrastructure.Persistence;
@@ -205,6 +206,28 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         Assert.Equal(paidAt, state.Attempt.PaidAt);
         Assert.Equal(1, outbox.CountOf("payment.confirmed", seeded.AttemptId));
         Assert.Equal(1, inventory.MarkSoldCalls);
+    }
+
+    [PostgresFact]
+    public async Task VerifiedSuccess_WhenShowCancelled_ParksLateSuccessWithoutSellingInventory()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: false);
+        var outbox = new RecordingOutbox();
+        var inventory = new StubInventoryReservation();
+
+        var result = await SettleAsync(
+            outbox, inventory, seeded, $"paypal:{Guid.NewGuid():N}", showIsSellable: false);
+
+        Assert.Equal(PaymentSettlementOutcome.LateSuccessRefundPending, result.Outcome);
+        Assert.Equal(0, inventory.MarkSoldCalls);
+
+        var state = await ReadStateAsync(seeded);
+        Assert.Equal(PaymentStatus.UnknownPendingReconciliation, state.Attempt.Status);
+        Assert.Null(state.Attempt.PaidAt);
+        Assert.Equal(OrderStatus.LateSuccessRefundPending, state.Order.Status);
+        Assert.Null(state.Order.PaidAt);
+        Assert.Equal(1, outbox.CountOf("payment.late_success_refund_pending", seeded.AttemptId));
+        Assert.Equal(0, outbox.CountOf("payment.confirmed", seeded.AttemptId));
     }
 
     [PostgresFact]
@@ -513,14 +536,15 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
 
     private async Task<PaymentSettlementResult> SettleAsync(
         RecordingOutbox outbox, StubInventoryReservation inventory, Seeded seeded, string eventKey,
-        long? amountMinor = AmountMinor, string? currency = Currency, string? providerReference = null)
+        long? amountMinor = AmountMinor, string? currency = Currency, string? providerReference = null,
+        bool showIsSellable = true)
     {
         await using var db = fixture.CreatePaymentDb();
         await using var booking = fixture.CreateBookingDb();
         await using var inventoryDb = fixture.CreateInventoryDb();
         var uow = fixture.CreateUow();
         var service = new PaymentSettlementService(db, booking, inventoryDb, inventory, outbox, uow,
-            NullLogger<PaymentSettlementService>.Instance);
+            NullLogger<PaymentSettlementService>.Instance, new StubShowAccessibilityChecker(showIsSellable));
         try
         {
             return await service.ApplyVerifiedPaymentSuccessAsync(new VerifiedPaymentSuccess(
@@ -551,7 +575,8 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         await using var inventoryDb = fixture.CreateInventoryDb();
         var uow = fixture.CreateUow();
         var service = new PaymentSettlementService(db, booking, inventoryDb,
-            new StubInventoryReservation(), outbox, uow, NullLogger<PaymentSettlementService>.Instance);
+            new StubInventoryReservation(), outbox, uow, NullLogger<PaymentSettlementService>.Instance,
+            new StubShowAccessibilityChecker(true));
         try
         {
             return await service.ApplyVerifiedRefundAsync(exceptionId, providerRefundReference,
@@ -690,6 +715,16 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
 
     private sealed record Seeded(Guid AttemptId, Guid OrderId, Guid HoldId, string ProviderReference);
     private sealed record PaymentState(PaymentAttempt Attempt, Order Order, Hold Hold);
+}
+
+/// <summary>
+/// Catalog state check stand-in: Payment không có CatalogDbContext, chỉ hỏi qua
+/// contract dùng chung với Booking/Inventory.
+/// </summary>
+internal sealed class StubShowAccessibilityChecker(bool result) : IShowAccessibilityChecker
+{
+    public Task<bool> IsSubscribableAsync(Guid showId, CancellationToken cancellationToken = default)
+        => Task.FromResult(result);
 }
 
 /// <summary>

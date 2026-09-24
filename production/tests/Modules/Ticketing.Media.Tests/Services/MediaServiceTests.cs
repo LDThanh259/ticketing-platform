@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using Ticketing.Core.Exceptions;
+using Ticketing.Media.Application.Abstractions;
 using Ticketing.Media.Application.Dtos;
 using Ticketing.Media.Application.Services;
 using Ticketing.Media.Domain.Entities;
 using Ticketing.Media.Domain.Enums;
+using Ticketing.Media.Domain.Events;
 using Ticketing.Media.Infrastructure.RabbitMq.Messages;
 using Ticketing.Media.Infrastructure.Workers;
 using Ticketing.Media.Options;
@@ -36,7 +38,7 @@ public class MediaServiceTests
         SessionExpiryHours = 24
     };
 
-    private MediaService CreateService()
+    private MediaService CreateService(IMediaReferenceReader? referenceReader = null)
     {
         _httpContextAccessor.HttpContext = new DefaultHttpContext();
         _httpContextAccessor.HttpContext.Request.Headers["X-Organization-Id"] = _organizationId.ToString();
@@ -51,7 +53,8 @@ public class MediaServiceTests
             _rabbit,
             Microsoft.Extensions.Options.Options.Create(_options),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<MediaService>.Instance,
-            _httpContextAccessor);
+            _httpContextAccessor,
+            referenceReader);
     }
     [Fact]
     public async Task CreateDirectUpload_Image_SavesAndMarksReady()
@@ -213,6 +216,8 @@ public class MediaServiceTests
     {
         var svc = CreateService();
         var asset = MediaAsset.New("Catalog", null, "a.pdf", "application/pdf", 100, MediaKind.Document, "Local", "cat/2026/08/a.pdf", _currentUser.UserId, _organizationId);
+        const string variantKey = "cat/2026/08/a.pdf.thumb-200.png";
+        asset.Variants.Add(MediaVariant.New(asset.Id, MediaVariantType.Thumbnail_200, variantKey, null, null, 1));
         _mediaRepo.Assets[asset.Id] = asset;
 
         await svc.DeleteAsync(asset.Id);
@@ -224,6 +229,64 @@ public class MediaServiceTests
         var evt = Assert.Single(_outbox.Written);
         Assert.Equal("media.deleted", evt.EventType);
         Assert.Equal(asset.Id.ToString(), evt.AggregateId);
+        var deleted = Assert.IsType<MediaDeletedEvent>(evt.Payload);
+        Assert.Contains(asset.StorageKey, deleted.StorageKeys!);
+        Assert.Contains(variantKey, deleted.StorageKeys!);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_MapImage_FailsClosedWhenReferenceReaderIsMissing()
+    {
+        var svc = CreateService();
+        var asset = MediaAsset.New(
+            "MapDefinition", Guid.NewGuid(), "map.png", "image/png", 10, MediaKind.Image,
+            "Local", "mapdef/2026/08/map.png", _currentUser.UserId, _organizationId);
+        _mediaRepo.Assets[asset.Id] = asset;
+
+        // A deployment that lost IMediaReferenceReader must not silently delete a
+        // map image that a snapshot may still reference.
+        await Assert.ThrowsAsync<ConflictException>(() => svc.DeleteAsync(asset.Id));
+        Assert.NotEqual(MediaStatus.Deleted, asset.Status);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_MapImage_RejectedWhileSnapshotReferencesIt()
+    {
+        var reader = new FakeMediaReferenceReader();
+        var svc = CreateService(reader);
+        var venueId = Guid.NewGuid();
+        var asset = MediaAsset.New(
+            "MapDefinition", venueId, "map.png", "image/png", 10, MediaKind.Image,
+            "Local", "mapdef/2026/08/map.png", _currentUser.UserId, _organizationId);
+        _mediaRepo.Assets[asset.Id] = asset;
+
+        await svc.DeleteAsync(asset.Id);
+        Assert.Equal(MediaStatus.Deleted, asset.Status);
+
+        var referenced = MediaAsset.New(
+            "MapDefinition", venueId, "map-2.png", "image/png", 10, MediaKind.Image,
+            "Local", "mapdef/2026/08/map-2.png", _currentUser.UserId, _organizationId);
+        _mediaRepo.Assets[referenced.Id] = referenced;
+        reader.ReferencedMediaIds.Add(referenced.Id);
+
+        await Assert.ThrowsAsync<ConflictException>(() => svc.DeleteAsync(referenced.Id));
+        Assert.NotEqual(MediaStatus.Deleted, referenced.Status);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_StaleOwnerModule_StillHonoursMapReference()
+    {
+        var reader = new FakeMediaReferenceReader();
+        var svc = CreateService(reader);
+        // Owner lưu sai: guard không được tin vào cột này để lách qua snapshot còn giữ ảnh.
+        var asset = MediaAsset.New(
+            "Catalog", null, "map.png", "image/png", 10, MediaKind.Image,
+            "Local", "mapdef/2026/08/map.png", _currentUser.UserId, _organizationId);
+        _mediaRepo.Assets[asset.Id] = asset;
+        reader.ReferencedMediaIds.Add(asset.Id);
+
+        await Assert.ThrowsAsync<ConflictException>(() => svc.DeleteAsync(asset.Id));
+        Assert.NotEqual(MediaStatus.Deleted, asset.Status);
     }
 
     [Fact]

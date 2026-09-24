@@ -25,6 +25,7 @@ public sealed class PublicMediaReadTests
     private readonly FakeMediaRepository _repository = new();
     private readonly FakeStorageProvider _storage = new();
     private readonly FakePublicCatalogEventReader _publicCatalogEventReader = new();
+    private readonly FakeMediaReferenceReader _mediaReferenceReader = new();
     private readonly Guid _organizationId = Guid.NewGuid();
     private readonly TestHttpContextAccessor _httpContextAccessor = new();
     private readonly MediaService _service;
@@ -36,10 +37,10 @@ public sealed class PublicMediaReadTests
             _storage, new ImageProcessingService(), _repository, _publicCatalogEventReader,
             new FakeUploadSessionRepository(),
             _user, new FakeOutboxRepository(), new FakeRabbitMqPublisher(), options, NullLogger<MediaService>.Instance,
-            _httpContextAccessor);
+            _httpContextAccessor, _mediaReferenceReader);
     }
 
-    private async Task<MediaAsset> SeedReadyImageAsync(bool authenticated = true, Guid? organizationId = null)
+    private async Task<MediaAsset> SeedReadyImageAsync(bool authenticated = true, Guid? organizationId = null, string ownerModule = "Catalog", Guid? ownerEntityId = null)
     {
         var effectiveOrganizationId = organizationId ?? _organizationId;
         _httpContextAccessor.HttpContext = new DefaultHttpContext();
@@ -50,8 +51,8 @@ public sealed class PublicMediaReadTests
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="));
         var asset = await _service.CreateDirectUploadAsync(new DirectUploadCommand
         {
-            OwnerModule = "Catalog",
-            OwnerEntityId = _publicEventId,
+            OwnerModule = ownerModule,
+            OwnerEntityId = ownerEntityId ?? _publicEventId,
             OrganizationId = effectiveOrganizationId,
             FileName = "banner.png",
             ContentType = "image/png",
@@ -75,6 +76,97 @@ public sealed class PublicMediaReadTests
         Assert.NotNull(stream);
     }
 
+    [Fact]
+    public async Task AnonymousUser_CanReadExplicitlyPublishedMapImageForPublicAssignedMapVenue()
+    {
+        var venueId = Guid.NewGuid();
+        var mapVersionId = Guid.NewGuid();
+        var asset = await SeedReadyImageAsync(ownerModule: "MapDefinition", ownerEntityId: venueId);
+        asset.MarkPublicMapImage(mapVersionId);
+        _publicCatalogEventReader.PublicMapVersionIds.Add((venueId, mapVersionId, asset.Id));
+        _user.IsAuthenticated = false;
+        _user.UserId = null;
+
+        await using var stream = await _service.OpenAssetStreamAsync(asset.Id);
+        Assert.NotNull(stream);
+    }
+
+    [Fact]
+    public async Task AnonymousUser_CanReadMapImageReferencedByAnyPublicVersion()
+    {
+        var venueId = Guid.NewGuid();
+        var publicVersionId = Guid.NewGuid();
+        var newerDraftVersionId = Guid.NewGuid();
+        var asset = await SeedReadyImageAsync(ownerModule: "MapDefinition", ownerEntityId: venueId);
+        asset.MarkPublicMapImage(newerDraftVersionId);
+        _publicCatalogEventReader.PublicMapVersionIds.Add((venueId, publicVersionId, asset.Id));
+        _user.IsAuthenticated = false;
+        _user.UserId = null;
+
+        await using var stream = await _service.OpenAssetStreamAsync(asset.Id);
+        Assert.NotNull(stream);
+    }
+
+    [Fact]
+    public async Task AnonymousUser_CannotReadMarkedMapImageWithoutPublicAssignment()
+    {
+        var venueId = Guid.NewGuid();
+        var asset = await SeedReadyImageAsync(ownerModule: "MapDefinition", ownerEntityId: venueId);
+        asset.MarkPublicMapImage(Guid.NewGuid());
+        _publicCatalogEventReader.PublicMapVenueIds.Add(venueId);
+        _user.IsAuthenticated = false;
+        _user.UserId = null;
+
+        await Assert.ThrowsAsync<UnauthorizedException>(() => _service.OpenAssetStreamAsync(asset.Id));
+    }
+
+    [Fact]
+    public async Task AnonymousUser_CannotReadMapImageWhenAnyAuthorizationIdIsWrong()
+    {
+        var venueId = Guid.NewGuid();
+        var mapVersionId = Guid.NewGuid();
+        var asset = await SeedReadyImageAsync(ownerModule: "MapDefinition", ownerEntityId: venueId);
+        asset.MarkPublicMapImage(mapVersionId);
+        _publicCatalogEventReader.PublicMapVersionIds.Add((Guid.NewGuid(), Guid.NewGuid(), asset.Id));
+        _user.IsAuthenticated = false;
+        _user.UserId = null;
+
+        await Assert.ThrowsAsync<UnauthorizedException>(() => _service.OpenAssetStreamAsync(asset.Id));
+    }
+
+    [Fact]
+    public async Task ReferencedMapImage_CannotBeSoftDeleted()
+    {
+        var venueId = Guid.NewGuid();
+        var asset = await SeedReadyImageAsync(ownerModule: "MapDefinition", ownerEntityId: venueId);
+        asset.MarkPublicMapImage(Guid.NewGuid());
+        _mediaReferenceReader.ReferencedMediaIds.Add(asset.Id);
+
+        await Assert.ThrowsAsync<ConflictException>(() => _service.DeleteAsync(asset.Id));
+        Assert.Equal(MediaStatus.Ready, (await _repository.GetByIdAsync(asset.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task AnonymousUser_CannotReadDraftMapImageEvenWhenVenueHasPublicShow()
+    {
+        var venueId = Guid.NewGuid();
+        var asset = await SeedReadyImageAsync(ownerModule: "MapDefinition", ownerEntityId: venueId);
+        _publicCatalogEventReader.PublicMapVenueIds.Add(venueId);
+        _user.IsAuthenticated = false;
+        _user.UserId = null;
+
+        await Assert.ThrowsAsync<UnauthorizedException>(() => _service.OpenAssetStreamAsync(asset.Id));
+    }
+
+    [Fact]
+    public async Task AnonymousUser_CannotReadMapImageForPrivateVenue()
+    {
+        var asset = await SeedReadyImageAsync(ownerModule: "MapDefinition", ownerEntityId: Guid.NewGuid());
+        _user.IsAuthenticated = false;
+        _user.UserId = null;
+
+        await Assert.ThrowsAsync<UnauthorizedException>(() => _service.OpenAssetStreamAsync(asset.Id));
+    }
     [Fact]
     public async Task AnonymousUser_CannotReadPrivateImageAsset()
     {

@@ -32,7 +32,94 @@ it('renders the public DTO without organizer ID; optional reads cannot hide tick
   expect(screen.getByRole('button', { name: 'Mua vé ngay' })).toBeDisabled();
   expect(screen.getByText(/Booking\/Inventory chưa được tích hợp/)).toBeInTheDocument();
   expect(screen.getByText(/Sơ đồ chưa có/)).toBeInTheDocument();
-  expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/map/venues/venue'))).toBe(true);
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/map/venues/venue'))).toBe(false);
+});
+
+it('renders the assigned immutable map for the selected show', async () => {
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith('/api/catalog/shows/show/map')) return response({
+      venueId: 'venue', sections: [{ id: 'section-public', name: 'A', type: 0, points: [], gaCapacity: 10, seatCount: 0, rows: [] }],
+    });
+    return url.includes('/events/') ? response(event) : response(null, 404);
+  });
+  vi.stubGlobal('fetch', fetch);
+  open();
+
+  expect(await screen.findByText('Public map geometry')).toBeInTheDocument();
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/catalog/shows/show/map'))).toBe(true);
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/catalog/shows/show/legacy-map'))).toBe(false);
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/map/versions/map-version-public'))).toBe(false);
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/map/venues/venue'))).toBe(false);
+});
+
+it('falls back to the explicit legacy/unassigned map after snapshot 404 and labels its mutable semantics', async () => {
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith('/api/catalog/shows/show/legacy-map')) return response({
+      venueId: 'venue', sections: [{ id: 'section-legacy', name: 'Legacy A', type: 0, points: [], gaCapacity: 10, seatCount: 0, rows: [] }],
+    });
+    if (url.endsWith('/api/catalog/shows/show/map')) return response(null, 404);
+    return url.includes('/events/') ? response(event) : response(null, 404);
+  });
+  vi.stubGlobal('fetch', fetch);
+  open();
+
+  expect(await screen.findByText('Public map geometry')).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent(/bản trực tiếp.*không phải ảnh chụp bất biến/i);
+  expect(screen.getByRole('status')).toHaveTextContent(/legacy\/chưa gán.*không giới hạn theo tuổi sự kiện/i);
+  const urls = fetch.mock.calls.map(([url]) => url);
+  const snapshotIndex = urls.findIndex((url) => url.endsWith('/api/catalog/shows/show/map'));
+  const legacyIndex = urls.findIndex((url) => url.endsWith('/api/catalog/shows/show/legacy-map'));
+  expect(snapshotIndex).toBeGreaterThanOrEqual(0);
+  expect(legacyIndex).toBeGreaterThan(snapshotIndex);
+  expect(fetch).toHaveBeenCalledWith(
+    expect.stringMatching(/\/api\/catalog\/shows\/show\/legacy-map$/),
+    expect.objectContaining({ cache: 'no-store' }),
+  );
+});
+
+it('does not use the legacy path when the immutable snapshot request fails', async () => {
+  let resolveSnapshot!: (value: Response) => void;
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith('/api/catalog/shows/show/map')) {
+      return new Promise<Response>((resolve) => { resolveSnapshot = resolve; });
+    }
+    if (url.endsWith('/api/catalog/shows/show/legacy-map')) return response({
+      venueId: 'venue', sections: [{ id: 'section-legacy', name: 'Legacy A', type: 0, points: [], gaCapacity: 10, seatCount: 0, rows: [] }],
+    });
+    return url.includes('/events/') ? response(event) : response(null, 404);
+  });
+  vi.stubGlobal('fetch', fetch);
+  open();
+
+  expect(await screen.findByRole('heading', { name: 'Public concert' })).toBeInTheDocument();
+  await vi.waitFor(() => expect(resolveSnapshot).toBeTypeOf('function'));
+  await act(async () => { resolveSnapshot(response(null, 500)); });
+
+  expect(await screen.findByText(/Sơ đồ chưa có/)).toBeInTheDocument();
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/catalog/shows/show/legacy-map'))).toBe(false);
+});
+
+it('ignores a deferred legacy response after the event changes', async () => {
+  let resolveLegacy!: (value: Response) => void;
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith('/events/next')) return response({ ...event, id: 'next-event', title: 'Next concert', mode: 1, venueId: null });
+    if (url.endsWith('/api/catalog/shows/show/legacy-map')) {
+      return new Promise<Response>((resolve) => { resolveLegacy = resolve; });
+    }
+    if (url.endsWith('/api/catalog/shows/show/map')) return response(null, 404);
+    return url.includes('/events/') ? response(event) : response(null, 404);
+  });
+  vi.stubGlobal('fetch', fetch);
+  open();
+
+  expect(await screen.findByRole('heading', { name: 'Public concert' })).toBeInTheDocument();
+  await vi.waitFor(() => expect(resolveLegacy).toBeTypeOf('function'));
+  fireEvent.click(screen.getByRole('button', { name: 'Next event' }));
+  expect(await screen.findByRole('heading', { name: 'Next concert' })).toBeInTheDocument();
+  await act(async () => { resolveLegacy(response({ venueId: 'venue', sections: [] })); });
+
+  expect(screen.queryByText('Public map geometry')).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
 
 it('shows media placeholders when anonymous media delivery fails or is absent', async () => {

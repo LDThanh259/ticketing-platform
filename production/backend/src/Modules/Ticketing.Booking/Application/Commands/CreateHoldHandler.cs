@@ -20,6 +20,7 @@ public sealed class CreateHoldHandler(
     ICrossModuleUnitOfWork uow,
     IInventoryReservationService inventory,
     ICatalogTicketTypeReader catalogReader,
+    IShowAccessibilityChecker showAccessibility,
     BookingDbContext bookingDb,
     InventoryDbContext inventoryDb,
     ILogger<CreateHoldHandler> logger)
@@ -36,6 +37,10 @@ public sealed class CreateHoldHandler(
     public async Task<CreateHoldResult> HandleAsync(
         CreateHoldRequest request, Guid actorId, CancellationToken ct)
     {
+        // Inventory can outlive a cancelled show; re-check Catalog before holding stock.
+        if (!await showAccessibility.IsSubscribableAsync(request.ShowId, ct))
+            return CreateHoldResult.Fail(BookingErrorCode.TicketTypeNotActive, "Show is no longer available");
+
         // 1. Validate trùng Seat → reject
         var seatIds = request.Seats.Select(s => s.InventoryUnitId).ToList();
         if (seatIds.Distinct().Count() != seatIds.Count)

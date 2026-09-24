@@ -28,6 +28,7 @@ public sealed class MediaService : IMediaService
     private readonly MediaModuleOptions _options;
     private readonly ILogger<MediaService> _logger;
     private readonly IHttpContextAccessor? _httpContextAccessor;
+    private readonly IMediaReferenceReader? _mediaReferenceReader;
 
     public MediaService(
         IStorageProvider storageProvider,
@@ -40,7 +41,8 @@ public sealed class MediaService : IMediaService
         IRabbitMqMessagePublisher rabbitMq,
         IOptions<MediaModuleOptions> options,
         ILogger<MediaService> logger,
-        IHttpContextAccessor? httpContextAccessor = null)
+        IHttpContextAccessor? httpContextAccessor = null,
+        IMediaReferenceReader? mediaReferenceReader = null)
     {
         _storageProvider = storageProvider;
         _imageProcessingService = imageProcessingService;
@@ -53,6 +55,7 @@ public sealed class MediaService : IMediaService
         _options = options.Value;
         _logger = logger;
         _httpContextAccessor = httpContextAccessor;
+        _mediaReferenceReader = mediaReferenceReader;
     }
 
     public async Task<MediaAsset> CreateDirectUploadAsync(DirectUploadCommand command, CancellationToken ct = default)
@@ -209,12 +212,24 @@ public sealed class MediaService : IMediaService
     }
 
     private async Task<bool> IsPublicCatalogImageAsync(MediaAsset asset, CancellationToken ct)
-        => asset.Status == MediaStatus.Ready
-            && asset.Kind == MediaKind.Image
-            && string.Equals(asset.OwnerModule, "Catalog", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(asset.Visibility, "Public", StringComparison.OrdinalIgnoreCase)
-            && asset.OwnerEntityId is Guid eventId
-            && await _publicCatalogEventReader.IsPublicAsync(eventId, ct);
+    {
+        if (asset.Status != MediaStatus.Ready || asset.Kind != MediaKind.Image)
+            return false;
+
+        if (string.Equals(asset.OwnerModule, "Catalog", StringComparison.OrdinalIgnoreCase))
+            return string.Equals(asset.Visibility, "Public", StringComparison.OrdinalIgnoreCase)
+                && asset.OwnerEntityId is Guid eventId
+                && await _publicCatalogEventReader.IsPublicAsync(eventId, ct);
+
+        // Map images require an explicit publication marker and an exact
+        // public-show reference for any assigned version. Venue-level visibility
+        // alone is insufficient.
+        return string.Equals(asset.OwnerModule, "MapDefinition", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(asset.Visibility, MediaAsset.PublicMapImageVisibility, StringComparison.OrdinalIgnoreCase)
+            && asset.PublicMapVersionId is not null
+            && asset.OwnerEntityId is Guid venueId
+            && await _publicCatalogEventReader.IsPublicMapImageAsync(asset.Id, venueId, ct);
+    }
 
     public async Task<MediaUploadSession> InitiateChunkedUploadAsync(InitChunkedUploadCommand command, CancellationToken ct = default)
     {
@@ -378,7 +393,31 @@ public sealed class MediaService : IMediaService
             return;
         }
 
+        if (string.Equals(asset.OwnerModule, "MapDefinition", StringComparison.OrdinalIgnoreCase)
+            && _mediaReferenceReader is null)
+        {
+            // Fail closed: a MapDefinition asset without the reference reader means
+            // the deployment lost the guard, so deletion must not silently proceed.
+            throw new ConflictException(
+                BusinessErrorCodes.Conflict,
+                "Không kiểm tra được tham chiếu map image; không thể xóa ảnh sơ đồ.");
+        }
+
+        // Owner module là metadata: một asset mà owner lưu sai/stale không được lách qua
+        // guard chỉ vì cột đó không phải "MapDefinition". Quét mọi snapshot.
+        if (_mediaReferenceReader is not null
+            && await _mediaReferenceReader.IsMapImageReferencedAsync(id, null, ct))
+        {
+            throw new ConflictException(
+                BusinessErrorCodes.Conflict,
+                "Ảnh vẫn được một map version tham chiếu; không thể xóa vật lý.");
+        }
+
         asset.MarkDeleted();
+        var storageKeys = new[] { asset.StorageKey }
+            .Concat(asset.Variants.Select(variant => variant.StorageKey))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
 
         // Soft delete; vật lý dọn sau. Nếu có cross-module reference,
         // event bắt buộc không mất → Outbox.
@@ -389,14 +428,14 @@ public sealed class MediaService : IMediaService
                     asset.Id.ToString(),
                     "media.deleted",
                     new MediaDeletedEvent(asset.Id, asset.OwnerModule, asset.OwnerEntityId,
-                        asset.StorageKey, DateTimeOffset.UtcNow),
+                        asset.StorageKey, DateTimeOffset.UtcNow, storageKeys),
                     ct)
                 : _outboxRepository.WriteAsync(
                     "media",
                     asset.Id.ToString(),
                     "media.deleted",
                     new MediaDeletedEvent(asset.Id, asset.OwnerModule, asset.OwnerEntityId,
-                        asset.StorageKey, DateTimeOffset.UtcNow),
+                        asset.StorageKey, DateTimeOffset.UtcNow, storageKeys),
                     connection,
                     transaction,
                     ct),

@@ -20,14 +20,24 @@ public interface ICatalogRepository
     Task<Event?> GetEventForOrganizerAsync(Guid id, Guid organizerId, Guid organizationId = default, CancellationToken ct = default);
     Task<Event?> GetEventByShowIdAsync(Guid showId, CancellationToken ct = default);
     Task<Event?> GetEventByTicketTypeIdAsync(Guid ticketTypeId, CancellationToken ct = default);
+    Task<Guid?> GetShowIdForTicketTypeAsync(Guid ticketTypeId, CancellationToken ct = default);
     Task<List<Event>> GetEventsForOrganizerAsync(Guid organizerId, Guid organizationId = default, CancellationToken ct = default);
     Task<List<Event>> GetPublicEventsAsync(CancellationToken ct = default);
+    /// <summary>Checks for a public offline show with an assigned map at the venue.</summary>
+    Task<bool> HasPublicEventForVenueAsync(Guid venueId, CancellationToken ct = default);
+    Task<IReadOnlyList<Guid>> GetPublicAssignedMapVersionIdsAsync(Guid venueId, CancellationToken ct = default);
     Task<List<Event>> GetAllEventsForAdminAsync(CancellationToken ct = default);
     Task<PagedResult<PublicEventDto>> SearchPublicEventsAsync(Application.Queries.PublicEventFilter filter, CancellationToken ct = default);
     Task AddEventAsync(Event eventAggregate, CancellationToken ct = default);
     Task<List<EventCategory>> GetCategoriesBySlugsAsync(IEnumerable<string> slugs, CancellationToken ct = default);
     Task SaveChangesAsync(CancellationToken ct = default);
-    Task CommitWithOutboxAsync(Func<NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox, CancellationToken ct = default);
+    Task CommitEventAsync(
+        Guid eventId,
+        Guid? venueId,
+        Func<Event?, Task> prepare,
+        Func<Event?, NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox,
+        CancellationToken ct = default,
+        Guid? targetVenueId = null); // target is also venue-locked when a draft changes venue
 }
 
 public static class CatalogRepositoryFilters
