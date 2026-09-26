@@ -257,6 +257,17 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
         return await db.Holds.AsNoTracking().Where(h => h.Id == holdId).Select(h => h.Status).FirstAsync();
     }
 
+    /// <summary>Đọc snapshot buyer/consent đã ghi xuống DB cho một order.</summary>
+    public async Task<BuyerConsentRow> ReadBuyerConsentAsync(Guid orderId)
+    {
+        await using var db = CreateBookingDb();
+        return await db.Orders.AsNoTracking().Where(o => o.Id == orderId)
+            .Select(o => new BuyerConsentRow(
+                o.BuyerFullName, o.BuyerEmail, o.BuyerPhone,
+                o.TermsAccepted, o.TermsVersion, o.TermsAcceptedAt))
+            .FirstAsync();
+    }
+
     /// <summary>Thân checkout hợp lệ — buyer/terms mặc định hợp lệ cho mọi happy path.</summary>
     public HttpRequestMessage OrderRequest(Guid holdId, long acceptedTotal, string idempotencyKey) =>
         Json(
@@ -446,3 +457,8 @@ internal sealed class MutableCatalogTicketTypeReader(BookingPublicApiFixture fix
         Guid showId, CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<TicketTypeValidationDto>>(Build().Values.ToList());
 }
+
+/// <summary>Ảnh chụp buyer/consent đọc thẳng từ bảng orders (không qua response).</summary>
+public sealed record BuyerConsentRow(
+    string? FullName, string? Email, string? Phone,
+    bool? TermsAccepted, string? TermsVersion, DateTime? TermsAcceptedAt);

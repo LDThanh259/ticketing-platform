@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
+using System.Net;
 using System.Threading.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
@@ -102,6 +103,7 @@ public class Program
         builder.Services.AddMapDefinitionModule(builder.Configuration);
         builder.Services.AddInventoryModule(builder.Configuration);
         builder.Services.AddBookingModule(builder.Configuration);
+        builder.Services.AddBookingRateLimiter(builder.Configuration);
         builder.Services.AddPaymentModule(builder.Configuration);
         builder.Services.AddTicketingModule(builder.Configuration);
         builder.Services.AddAdmissionModule(builder.Configuration);
@@ -135,6 +137,9 @@ public class Program
                         Window = TimeSpan.FromHours(1),
                         QueueLimit = 0
                     }));
+
+            // Public Booking API — ngưỡng đọc từ cấu hình Booking:RateLimit.
+            options.AddBookingRateLimitPolicies(builder.Configuration);
         });
 
         // Swagger / OpenAPI
@@ -224,11 +229,60 @@ public class Program
         await BootstrapPersistenceAsync(app);
 
         // Global Middleware Pipeline
-        // Preserve the original HTTPS scheme behind the configured reverse proxy.
-        app.UseForwardedHeaders(new ForwardedHeadersOptions
+        // Forwarded headers phải chạy TRƯỚC rate limiter vì partition key theo IP đọc
+        // Connection.RemoteIpAddress.
+        //
+        // Bảo mật: ForwardedHeadersOptions mặc định tin MỌI proxy (KnownProxies/
+        // KnownNetworks rỗng = trust anything). Nếu để nguyên, client tự gửi
+        // X-Forwarded-For sẽ đổi được RemoteIpAddress và lách được mọi giới hạn theo IP.
+        // Vì vậy chỉ xử lý X-Forwarded-For khi reverse proxy được khai báo tường minh.
+        // X-Forwarded-Proto giữ nguyên như cũ để không phá scheme/redirect sau TLS termination.
+        //
+        // QUAN TRỌNG: quyết định dựa trên SỐ ĐỊA ĐÃ PARSE THÀNH CÔNG, không phải độ dài
+        // mảng cấu hình. Nếu để một mục rỗng/hỏng (ví dụ biến môi trường đặt sai) thì
+        // mảng khác rỗng nhưng danh sách vẫn rỗng — mà rỗng nghĩa là "tin tất cả", tức là
+        // quay lại đúng lỗ hổng này.
+        var configuredProxies = app.Configuration.GetSection("ReverseProxy:KnownProxies")
+            .Get<string[]>() ?? [];
+        var configuredNetworks = app.Configuration.GetSection("ReverseProxy:KnownNetworks")
+            .Get<string[]>() ?? [];
+
+        var trustedProxies = configuredProxies
+            .Select(p => IPAddress.TryParse(p?.Trim(), out var ip) ? ip : null)
+            .Where(ip => ip is not null)
+            .ToList();
+        var trustedNetworks = configuredNetworks
+            .Select(n => Microsoft.AspNetCore.HttpOverrides.IPNetwork.TryParse(n?.Trim(), out var net) ? net : null)
+            .Where(net => net is not null)
+            .ToList();
+
+        var hasTrustedProxy = trustedProxies.Count > 0 || trustedNetworks.Count > 0;
+        var misconfigured = configuredProxies.Length + configuredNetworks.Length
+                            - trustedProxies.Count - trustedNetworks.Count;
+
+        var forwarded = new ForwardedHeadersOptions
         {
-            ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
-        });
+            ForwardedHeaders = hasTrustedProxy
+                ? ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+                : ForwardedHeaders.XForwardedProto
+        };
+        foreach (var ip in trustedProxies) forwarded.KnownProxies.Add(ip!);
+        foreach (var net in trustedNetworks) forwarded.KnownNetworks.Add(net!);
+
+        app.UseForwardedHeaders(forwarded);
+
+        if (!hasTrustedProxy)
+        {
+            app.Logger.LogInformation(
+                "ReverseProxy:KnownProxies/KnownNetworks rỗng — bỏ qua X-Forwarded-For để client không giả mạo được IP. Cần cấu hình khi chạy sau reverse proxy.");
+        }
+
+        if (misconfigured > 0)
+        {
+            app.Logger.LogWarning(
+                "ReverseProxy: bỏ qua {Count} mục không phải IP/CIDR hợp lệ. Phải có ít nhất một mục hợp lệ thì mới xử lý X-Forwarded-For.",
+                misconfigured);
+        }
 
         // CORS MUST run before CSRF/auth: the browser sends a preflight OPTIONS
         // for every cross-origin PATCH/PUT/POST/DELETE (custom headers such as

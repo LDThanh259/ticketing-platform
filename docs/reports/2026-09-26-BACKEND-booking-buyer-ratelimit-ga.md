@@ -1,0 +1,336 @@
+# BACKEND — Buyer snapshot, rate limit Public Booking API, kiểm chứng counter GA
+
+Ngày: 2026-09-26
+Branch: `backend-booking-buyer-ratelimit-ga` (tách từ `backend-booking-public-api`, commit `5e17144`)
+Phạm vi: backend + migration + test + tài liệu. **Không đụng frontend, không gọi/thay đổi
+payment gateway, không tự chạy migration trên môi trường dùng chung hoặc đích.**
+
+---
+
+## 0. Tóm tắt
+
+| Việc | Kết quả | Thay đổi code |
+|---|---|---|
+| 1. Buyer snapshot + consent | Xong | `Order.cs`, `BookingDbContext.cs`, `CreateOrderHandler.cs`, migration mới |
+| 2. Rate limit 6 route | Xong | `BookingRateLimiter.cs` (mới), `BookingPublicEndpoints.cs`, `Program.cs`, `appsettings.json` |
+| 3. GA `Held → Sold` | **Không có bug** — tài liệu sai | chỉ sửa tài liệu, **không sửa code** |
+
+Điểm quan trọng nhất của task này nằm ở việc **không sửa code ở mục 3**: mô tả lỗi trong tài
+liệu đã lỗi thời, và bằng chứng thu được không ủng hộ nó.
+
+---
+
+## 1. Buyer snapshot và bằng chứng chấp thuận điều khoản
+
+### Trước khi sửa
+
+`CreateOrderHandler` **đã** validate `buyer`, `termsAccepted`, `termsVersion` rồi **bỏ qua** —
+không ghi ở đâu cả. Bảng `orders` không có cột nào cho buyer hay consent. Nghĩa là khi khách
+hàng chấp nhận điều khoản, hệ thống không lưu lại bất kỳ bằng chứng nào; và khi có khiếu nại
+thì không có dữ liệu để đối chiếu.
+
+### Schema đã chọn
+
+6 cột trên `orders`, **đều nullable**:
+
+```
+BuyerFullName  varchar(200)   BuyerEmail  varchar(254)   BuyerPhone varchar(20)
+TermsAccepted  boolean        TermsVersion varchar(64)   TermsAcceptedAt timestamptz
+```
+
+Kèm `CHECK chk_order_buyer_consent` chỉ cho hai trạng thái:
+
+- cả 6 cột `NULL` → dòng lịch sử, nghĩa là **"hệ thống chưa ghi nhận"**;
+- đủ cả buyer + consent và `TermsAccepted = TRUE` → dòng mới.
+
+Cấm trạng thái nửa vời (có buyer nhưng thiếu consent) và cấm `FALSE`.
+
+### Quyết định về nullability và dữ liệu cũ — và vì sao
+
+Cột nullable là lựa chọn có chủ đích, không phải lười:
+
+- **Dữ liệu cũ KHÔNG CÓ buyer/consent.** Không thể bịa giá trị cho hàng nghìn dòng lịch sử.
+  `NULL` = "chưa ghi nhận" là nghĩa **đúng**; `''` hoặc `false` sẽ là nghĩa **sai**, và khi đọc
+  lại sẽ kết luận nhầm rằng khách từ chối điều khoản.
+- Nếu đặt `NOT NULL` + default, migration sẽ rewrite bảng và tạo dữ liệu giả.
+- Toàn bộ ràng buộc "order mới luôn đủ" được đảm bảo bằng **hai lớp**: `ValidateBuyer()` chặn
+  trước khi ghi trong handler, và CHECK constraint ở DB chặn lần nữa nếu có đường ghi khác.
+
+### Luồng ghi
+
+`CreateOrderHandler.HandleAsync`, ngay sau khi `ValidateBuyer()` đã pass:
+
+```csharp
+BuyerFullName = command.Buyer.FullName,
+BuyerEmail    = command.Buyer.Email,
+BuyerPhone    = command.Buyer.Phone,
+TermsAccepted = true,
+TermsVersion  = command.Buyer.TermsVersion,
+TermsAcceptedAt = dbNow,          // NOW() của DB, KHÔNG phải DateTime.UtcNow
+```
+
+Cùng transaction với order + order items + bản ghi idempotency (`uow.CommitAsync` cuối cùng).
+Dùng `dbNow` nên `TermsAcceptedAt == CreatedAt` — không lệch nhau, không phụ thuộc clock tiến
+trình.
+
+### Replay
+
+Fingerprint idempotency (`ComputeOrderFingerprint`) đã gồm `buyer.*` và `buyer.TermsVersion`:
+
+- replay **cùng** key + **cùng** payload → trả lại order gốc, snapshot giữ nguyên;
+- replay cùng key + payload khác → 409 `IDEMPOTENCY_KEY_REUSED`, không ghi đè.
+
+Đã kiểm bằng test, không chỉ bằng đọc code.
+
+### PII không rò ra
+
+Cả 6 trường **không** xuất hiện trong `OrderView`, GET order/list, hold response, error
+detail, hay log. Test `BookingBuyerConsentTests` quét thẳng chuỗi response của create / get /
+list / hold / cả lỗi validation, và khẳng định body không chứa tên/email/điện thoại/version
+điều khoản/thời điểm chấp thuận (kể cả tên trường). Owner scope và 404 không tiết lộ giữ nguyên.
+Task này **cố ý không mở** endpoint nào đọc PII.
+
+### Migration
+
+`20260926173810_AddOrderBuyerConsent` — 6 `ADD COLUMN` nullable + `ADD CONSTRAINT`.
+
+- Không `NOT NULL` → không rewrite bảng, không cần downtime dài.
+- Chỉ `ADD CONSTRAINT` validate ngay; vì cột mới đều `NULL` nên constraint đúng với mọi dòng
+  cũ, không quét lâu.
+- **Cách áp dụng có kiểm soát:** migration chạy được trực tiếp trên DB đang phục vụ, không
+  cần bảng tạm. Thứ tự đề xuất cho môi trường đích:
+  1. deploy phiên bản cũ (chưa dùng cột mới) — an toàn, không đổi hành vi;
+  2. `dotnet ef database update` (hoặc bước release tương đương) để áp migration;
+  3. deploy phiên bản mới bắt đầu ghi buyer/consent.
+  Bước 1 và 2 có thể đảo thứ tự vì cột nullable, nhưng giữ đúng thứ tự trên thì không bao giờ
+  có downtime.
+- **Chưa áp dụng ở bất kỳ môi trường dùng chung/đích nào** — việc đó thuộc quy trình release.
+- `Down` xoá 6 cột → **dữ liệu buyer đã ghi sẽ mất, không khôi phục được**.
+
+### Lưu giữ / xoá PII — gate chưa đóng
+
+Repo **không** định nghĩa chính sách thời hạn lưu PII, quyền truy cập nội bộ, hay nghĩa vụ
+xoá theo pháp luật cho dữ liệu mua hàng. Vì vậy báo cáo này **không tuyên bố đã tuân thủ**:
+đã ghi đúng dữ liệu và bằng chứng chấp thuận, còn thời hạn lưu / quyền đọc / nghĩa vụ xoá vẫn
+cần quyết định của chủ repo và tư vấn pháp lý. Đây là gate mở, xem mục 4.
+
+---
+
+## 2. Rate limit public Booking API
+
+### Policy và cấu hình
+
+Cấu hình `Booking:RateLimit` trong `appsettings.json`, đọc ở
+`BookingRateLimiterSetup.AddBookingRateLimitPolicies` — **không có số hard-code trong endpoint**.
+
+| Khóa | Mặc định | Override |
+|---|---|---|
+| `WritePermitPerActor` | 20 | `Booking__RateLimit__WritePermitPerActor` |
+| `WritePermitPerIp` | 120 | `Booking__RateLimit__WritePermitPerIp` |
+| `ReadPermitPerActor` | 120 | `Booking__RateLimit__ReadPermitPerActor` |
+| `ReadPermitPerIp` | 600 | `Booking__RateLimit__ReadPermitPerIp` |
+| `Window` | `00:01:00` | `Booking__RateLimit__Window` |
+
+Lý do chọn: người mua thật không tạo hơn vài hold/order mỗi phút, nên 20/phút chặn script spam
+mà vẫn để bấm lại bình thường. Ngưỡng IP phải rộng hơn ngưỡng actor vì một IP có thể phục vụ
+nhiều tài khoản (quán vé, máy POS, NAT).
+
+### Hai ngân sách, cùng áp
+
+Mỗi request bị trấn **một ngân sách theo actor** và **một ngân sách theo IP**, và phải vượt cả
+hai. Hệ quả cần nói rõ:
+
+- tài khoản đổi IP **không** lách được ngưỡng actor (ngân sách actor gắn với tài khoản);
+- một IP gánh nhiều tài khoản **vẫn** bị chặn ở ngưỡng IP.
+
+`RequireRateLimiting` của ASP.NET Core chỉ nhận **một** tên policy, và trên .NET 9
+`PartitionedRateLimiter<T>` không còn là `RateLimiter` nên không dùng được
+`CreateChained` từ `RateLimitPartition`. Vì vậy `TwoBudgetLimiter` là một `RateLimiter` nhỏ tự
+viết gộp hai ngân sách. Bộ đếm nằm trong `BudgetRegistry` **chia sẻ theo key** (actor / IP)
+qua `MemoryCache` có sliding expiration — nếu mỗi partition có bộ đếm riêng thì đổi tài khoản
+trên cùng IP sẽ reset ngưỡng IP và làm mất hết ý nghĩa.
+
+### 429 đúng convention của repo
+
+`OnRejected` bị ghi đè vì mặc định của ASP.NET Core là text thuần. Body là Problem Details
+chuẩn (`code` **số** 1429 `BusinessErrorCodes.RateLimited`, `type`, `title`, `correlationId`)
+và `Retry-After` lấy từ lease thật của fixed window. `QueueLimit = 0` → vượt ngưỡng là 429
+ngay, **không xếp hàng**.
+
+Không rò tài nguyên: limiter chạy trước handler, và body 429 **giống hệt nhau** dù vượt
+ngưỡng actor hay IP, nên không phân biệt được "tài nguyên có tồn tại" — test
+`Limit_DoesNotRevealWhetherResourceExists` khoá lại điều này.
+
+### Forwarded headers — lỗ hổng đã đóng, kèm lỗi tự phát hiện
+
+`ForwardedHeadersOptions` mặc định *tin mọi proxy*: `KnownProxies`/`KnownNetworks` rỗng nghĩa
+là trust anything. Nếu để nguyên, client tự gửi `X-Forwarded-For` sẽ đổi được
+`RemoteIpAddress` và **lách được mọi giới hạn theo IP**. Nay `X-Forwarded-For` chỉ được xử lý
+khi có **ít nhất một** proxy/CIDR **parse hợp lệ** trong `ReverseProxy:KnownProxies` /
+`KnownNetworks`. `X-Forwarded-Proto` giữ nguyên như cũ để không phá scheme/redirect sau TLS
+termination.
+
+> **Lỗi do chính bản sửa đầu tiên gây ra, phát hiện bởi test.** Phiên bản đầu quyết định
+> "có tin XFF không" bằng **độ dài mảng cấu hình** thay vì số địa parse được. Hệ quả: đặt
+> `ReverseProxy__KnownProxies__0=""` (mục rỗng, rất dễ xảy ra khi deploy) làm mảng khác rỗng
+> → `KnownProxies` vẫn rỗng → **quay lại tin mọi proxy**, tức đúng lỗ hổng đang sửa. Test
+> `ClientSpoofedXForwardedFor_DoesNotBypassIpQuota` bắt được đúng tình huống này (trả 200 thay
+> vì 429). Đã sửa thành "ít nhất một mục parse hợp lệ" + log cảnh báo khi có mục hỏng.
+
+`UseForwardedHeaders` phải chạy **trước** `UseRateLimiter` (partition key đọc
+`RemoteIpAddress`) — đã kiểm và giữ nguyên thứ tự trong `Program.cs`.
+
+### Ảnh hưởng tới limiter của Identity — đã xử lý
+
+`IdentityRateLimitMiddleware` cũng partition theo IP và các test cũ mô phỏng nginx bằng
+`X-Forwarded-For`. Với mặc định mới, các test đó sẽ hỏng. Đã khai báo test server (loopback)
+là proxy tin cậy trong `TestSessionFactory.UseInMemoryIdentity` — đúng ngữ nghĩa: trong test,
+"reverse proxy" chính là test server.
+
+### Gate vận hành (cần người triển khai)
+
+`production/docker-compose.yml` đặt nginx trước backend. Nếu **không** khai báo proxy, IP mọi
+người dùng sẽ bị gộp thành địa chỉ IP của container nginx, và các ngưỡng theo IP sẽ
+trở nên vô nghĩa. Cần đặt (qua biến môi trường):
+
+```
+ReverseProxy__KnownNetworks__0=<subnet của docker network trong compose>
+```
+
+hoặc `ReverseProxy__KnownProxies__0=<IP của container nginx>`. Khi thiếu, app ghi log
+mức Information để không bị bỏ qua âm thầm.
+
+---
+
+## 3. GA `HeldQuantity → SoldQuantity` — không tái hiện được lỗi, nên không sửa
+
+### Điều được yêu cầu kiểm và điều thực tế
+
+`docs/module-inventory/02-ky-thuat.md` (mục "Lỗi và edge case") khẳng định: *"MarkSoldAsync chỉ
+đánh bucket_hold Released và không chuyển HeldQuantity sang SoldQuantity; confirm GA vẫn trả
+thành công."*
+
+Đọc code hiện tại cho thấy khẳng định đó **không còn đúng**. `MarkSoldAsync` chạy CTE
+`sold → agg → moved` trong **một** statement:
+
+- `sold` đánh `Released = TRUE` trên các row `inventory_bucket_holds` của hold;
+- `agg` gom `SUM("Quantity")` theo bucket;
+- `moved` trừ `HeldQuantity`, cộng `SoldQuantity`, tăng `Version`, có guard
+  `b."HeldQuantity" >= agg.qty`;
+- hàm kiểm tra `bucketResults.Count != activeBucketQuantities.Count` để fail nếu thiếu bucket.
+
+`GaHoldReleaseTests` cũng đã assert `(0, 2)` sau khi bán. Vậy cơ chế có đúng không?
+
+### Cách kiểm: chạy đúng nhánh chưa từng được chạy
+
+Hai điều khiến việc này dễ kết luận sai:
+
+1. `MarkSoldAsync` rẽ nhánh theo `ownsTransaction = _db.Database.CurrentTransaction is null`.
+   Test cũ gọi trực tiếp với context **chưa** enlist → nhánh `tx = null` (tự mở transaction).
+   `PaymentSettlementService` enlist `inventoryDb` vào UoW (dòng 124) rồi mới gọi
+   `MarkSoldAsync` → nhánh **khác**: không tự mở transaction, mọi CTE chạy trên transaction
+   của UoW.
+2. **Toàn bộ** test settlement của Payment dùng `StubInventoryReservation` — chỉ đếm "gọi
+   MarkSold mấy lần", không hề chạy logic tồn kho thật. Nhánh enlistment vì thế **chưa từng**
+   được chạy trên PostgreSQL thật.
+
+Vì vậy đã viết `GaSettlementCounterTests` (6 case) chạy **đúng** nhánh enlistment, trên
+PostgreSQL thật, có booking + inventory thật:
+
+| Case | Khẳng định |
+|---|---|
+| `GaOnly_Settlement_MovesHeldToSold_ExactlyOnce` | `(held 3 → 0, sold 0 → 3)`, capacity giữ 100, còn lại 97, `Released = TRUE` |
+| `MixedSeatAndGa_Settlement_MovesBoth` | cả bucket lẫn unit chuyển sang Sold; ghế khác không bị đụng |
+| `RepeatedSettlement_SameHold_DoesNotDoubleCount` | settlement lần 2 phải **throw**, `sold` vẫn 4 — không nhân đôi |
+| `ConcurrentSettlement_SameHold_CountsExactlyOnce` | hai settlement song song: đúng 1 thắng, `sold = 5` |
+| `RollbackMidSettlement_LeavesCountersAndHoldUnchanged` | rollback giữa chừng: counter về `(6, 0)`, row chưa `Released`, order vẫn `PendingPayment`, hold vẫn `Active` |
+| `ExpiredHold_IsNotSold_AndSweepStillSeesAllocation` | hold hết hạn không bán được, sweep sau đó hoàn trả **đúng một lần** |
+
+### Kết luận
+
+**Không tái hiện được lỗi. Không sửa code.** Cả 6 case pass ngay từ đầu, không cần sửa gì.
+Invariant đang được giữ đúng. Việc sửa "theo mô tả" lúc này sẽ là sửa đúng thứ đang chạy tốt
+và làm hỏng nó — nên dừng lại và ghi bằng chứng.
+
+Đã sửa tài liệu: đường sai ở `docs/module-inventory/02-ky-thuat.md` được gạch ngang và thay
+bằng mô tả đúng kèm con trỏ tới test.
+
+### Phạm vi đã kiểm và giới hạn
+
+- Đã kiểm: GA-only, seat+GA, retry lặp, đồng thời, rollback, hết hạn, và tương tác với sweep.
+- **Chưa** kiểm: `late success / refund` (đường `LateSuccessRefundPending` của
+  `PaymentSettlementService`) chạy qua đường settlement mà bỏ `MarkSoldAsync`, nên nó không
+  đụng counter — nhưng chưa có test khẳng định điều đó ở cấp DB. Xem gate.
+- **Chưa** kiểm thứ tự khoá giữa settlement và cancel/expiry dưới tải nặng; test đồng thời hiện
+  chỉ chạy 2 luồng.
+
+---
+
+## 4. Test đã chạy
+
+Đều trên PostgreSQL thật (`localhost:5433`) trừ khi ghi khác.
+
+### Mới trong task này
+
+| Lớp test | Số | Nội dung |
+|---|---|---|
+| `BookingBuyerConsentTests` | 15 | ghi snapshot + mốc DB; trim; 6 case thiếu/sai buyer hoặc consent → không ghi gì; replay cùng key không tạo order thứ hai và không ghi đè; create/get/list/hold/lỗi không chứa PII |
+| `BookingBuyerConsentMigrationTests` | 2 | migration chạy trên schema có order cũ (dựng về `InitialBookingSchema`, chèn dữ liệu bằng SQL thô, migrate lên); CHECK chặn nửa vời và `TermsAccepted = FALSE`. Dùng database riêng `ticketing_booking_migration_test` |
+| `BookingRateLimitTests` | 9 | 429 + Problem Details + `Retry-After`; 429 không lộ sự tồn tại; partition actor và IP độc lập; đổi IP không reset quota actor; `X-Forwarded-For` giả mạo không lách được; auth 401 và owner scope không đổi; cả 6 route đều có policy |
+| `GaSettlementCounterTests` | 6 | bảng ở mục 3 |
+
+### Kết quả toàn backend
+
+`Ticketing.sln` **chỉ chứa 3 project test**; `MapDefinition` và `Media` không nằm trong
+solution nên phải chạy riêng. Đã chạy cả 5.
+
+| Project | Cách chạy | Kết quả |
+|---|---|---|
+| Ticketing.Api.Tests | `dotnet test production/Ticketing.sln` | 404 pass / 0 fail |
+| Ticketing.Catalog.Tests | `dotnet test production/Ticketing.sln` | 116 pass / 0 fail |
+| Ticketing.InventoryBooking.Tests | `dotnet test production/Ticketing.sln` | 178 pass / 0 fail |
+| Ticketing.MapDefinition.Tests | chạy riêng (**không có trong solution**) | 65 pass / 0 fail |
+| Ticketing.Media.Tests | chạy riêng (**không có trong solution**) | 107 pass / 0 fail |
+| **Tổng** | | **870 pass / 0 fail** |
+
+`git diff --check`: sạch.
+
+### Về độ ổn định của test — nói thẳng
+
+Lần chạy đầu tiên của `Ticketing.InventoryBooking.Tests` với các test mới **đã fail** (8 case,
+tập case thay đổi giữa các lần chạy: `BookingInternalEndpointTests` → `EventPublishedConsumerTests`
+→ `BookingBuyerConsentTests`). Đã điều tra:
+
+- từng lớp test đều **pass khi chạy riêng**;
+- các fixture dùng database khác nhau (`ticketing_test`, `ticketing_inv_test`,
+  `ticketing_booking_api_test`, `ticketing_confirm_test`, `ticketing_booking_migration_test`);
+- parallelization đã tắt cấp assembly.
+
+Sau khi sửa lỗi `ReverseProxy` nêu ở mục 2 (có liên quan vì nó làm **thay đổi hành vi của host
+dùng chung** giữa các test), đã chạy `Ticketing.InventoryBooking.Tests` **4 lần liên tiếp và
+toàn bộ đều pass 178/178**. Tuy nhiên **không tìm được nguyên nhân gốc có bằng chứng**, nên
+đây là điểm cần theo dõi, không phải kết luận "đã xử lý xong". Nếu gặp lại, hãy bắt log từ
+lần chạy fail thay vì chạy lại.
+
+---
+
+## 5. Gate còn mở
+
+1. **Chính sách lưu giữ/xoá PII chưa được định nghĩa.** Đã ghi buyer + consent nhưng chưa có
+   thời hạn lưu, quyền truy cập nội bộ, hay nghĩa vụ xoá. **Không tuyên bố đã tuân thủ** pháp
+   luật — repo chưa định nghĩa chính sách đó. Cần chủ repo + tư vấn pháp lý.
+2. **Migration chưa được áp dụng ở môi trường dùng chung/đích.** Chỉ mới tạo và test trên
+   database test. Thứ tự triển khai đề xuất ở mục 1.
+3. **`ReverseProxy` chưa được cấu hình cho compose.** Không cấu hình thì mọi người dùng bị gộp
+   về IP của container nginx và ngưỡng theo IP mất tác dụng. Xem mục 2.
+4. **Rate limiter chỉ có hiệu lực trong một tiến trình.** N replica ⇒ ngưỡng thực tế ×N. Cần
+   store dùng chung (Redis) để giới hạn toàn cục; repo chưa có.
+5. **Độ ổn định test chưa được giải thích** (mục 4).
+6. **Chưa chạy E2E.** Không có bằng chứng luồng đầy đủ từ UI.
+7. **Chưa có bằng chứng payment sandbox.** Không gọi gateway trong task này và không sửa
+   gateway. **Không tuyên bố payment sandbox pass.**
+8. **Chưa có smoke test qua reverse proxy thật.** Cấu hình `ReverseProxy` chỉ được kiểm ở
+   mức host + header giả mạo, chưa chạy qua nginx/container thật.
+9. **Luồng late-success/refund chưa có test khẳng định ở cấp DB** rằng nó không tiêu thụ cùng
+   một allocation với settlement (mục 3).
+10. **Chưa kiểm thứ tự khoá dưới tải nặng** giữa settlement và cancel/expiry.

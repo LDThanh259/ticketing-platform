@@ -192,6 +192,18 @@ public sealed class CreateOrderHandler(
                 // Kế thừa deadline của hold — checkout KHÔNG gia hạn TTL.
                 ExpiresAt = hold.ExpiresAt,
                 CreatedAt = dbNow,
+
+                // Snapshot buyer + bằng chứng chấp thuận, ghi CÙNG transaction này.
+                // Mốc thời gian lấy từ dbNow (NOW() của DB) chứ không lấy DateTime.UtcNow
+                // của tiến trình — không tin clock client và không lệch với CreatedAt.
+                // ValidateBuyer() đã chạy ở bước 4 nên 6 trường này luôn đủ và TermsAccepted=true.
+                BuyerFullName = command.Buyer.FullName,
+                BuyerEmail = command.Buyer.Email,
+                BuyerPhone = command.Buyer.Phone,
+                TermsAccepted = true,
+                TermsVersion = command.Buyer.TermsVersion,
+                TermsAcceptedAt = dbNow,
+
                 Items = priced.Items
             };
             bookingDb.Orders.Add(order);

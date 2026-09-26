@@ -12,7 +12,8 @@
 
 **Rủi ro chi phối:** ~~Chưa có API tạo hold công khai và checkout/order handlers; initial migration Booking tồn tại nhưng không nằm trong luồng bootstrap hiện tại; replay TTL sai.~~
 **Cập nhật 2026-09-26**: API hold/order công khai đã mount (BOOKING-003..007) và lỗi replay TTL đã sửa — xem [02-ky-thuat.md § Public Booking API](02-ky-thuat.md) và `docs/reports/2026-09-26-BACKEND-booking-public-api.md`.
-**Còn lại**: initial migration Booking vẫn chưa nằm trong luồng bootstrap có kiểm soát của môi trường đích; chưa có E2E/smoke; buyer chưa được lưu (bảng `orders` không có cột buyer) nên chưa có dữ liệu liên hệ khách hàng; chưa có bằng chứng thanh toán.
+**Còn lại**: initial migration Booking vẫn chưa nằm trong luồng bootstrap có kiểm soát của môi trường đích; chưa có E2E/smoke; chưa có bằng chứng thanh toán.
+**Cập nhật 2026-09-26 (lần 2)**: đã lưu buyer snapshot + bằng chứng chấp thuận điều khoản vào `orders` (cùng transaction tạo order) và đã giới hạn tần suất cho 6 route public. Rate limit đang chỉ trong một tiến trình và `ReverseProxy` chưa được cấu hình cho compose. Chính sách lưu giữ/xoá PII **chưa** được định nghĩa trong repo nên chưa thể khẳng định tuân thủ pháp luật — xem `docs/reports/2026-09-26-BACKEND-booking-buyer-ratelimit-ga.md`.
 
 **Kết luận production-ready:** Chưa. Nhóm này còn 5 chức năng P0 và 5 chức năng chưa triển khai; phải đóng các gate trong tài liệu triển khai và gắn bằng chứng runtime hiện tại trước go-live.
 **Cập nhật 2026-09-26**: BOOKING-003..007 đã có code + integration test PostgreSQL, nhưng **gate go-live vẫn chưa đạt** (chưa smoke qua reverse proxy, chưa E2E, chưa có bằng chứng thanh toán). Xem [03-trien-khai.md](03-trien-khai.md).
