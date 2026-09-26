@@ -62,6 +62,9 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
 
     public bool ShowIsSubscribable { get; set; } = true;
 
+    /// <summary>Tắt ticket type để mô phỏng "trạng thái bán đổi giữa attempt đầu và retry".</summary>
+    public bool SeatIsActive { get; set; } = true;
+
     private IHost Host { get; set; } = null!;
     private bool _schemaInitialized;
 
@@ -160,6 +163,7 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
 
         SeatPriceOverride = null;
         ShowIsSubscribable = true;
+        SeatIsActive = true;
 
         var showId = Guid.Parse(ShowId);
         await using var seed = new InventoryDbContext(invOptions);
@@ -412,7 +416,7 @@ internal sealed class MutableCatalogTicketTypeReader(BookingPublicApiFixture fix
             Guid.Parse(BookingPublicApiFixture.ShowId),
             "VIP Seat",
             (decimal)(fixture.SeatPriceOverride ?? BookingPublicApiFixture.SeatPrice),
-            1, 10, true,
+            1, 10, fixture.SeatIsActive,
             DateTime.UtcNow.AddDays(-1),
             DateTime.UtcNow.AddDays(30)),
         [Guid.Parse(BookingPublicApiFixture.TtGaId)] = new(

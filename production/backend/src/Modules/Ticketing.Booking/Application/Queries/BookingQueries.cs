@@ -76,24 +76,33 @@ public sealed class BookingQueries(BookingDbContext db)
         var scoped = db.Orders.AsNoTracking().Where(o => o.ActorId == actorId);
         var totalCount = await scoped.LongCountAsync(ct);
 
-        var rows = await scoped
-            .OrderByDescending(o => o.CreatedAt)
-            .ThenByDescending(o => o.Id)
-            .Skip((effectivePage - 1) * effectivePageSize)
-            .Take(effectivePageSize)
-            .Select(o => new OrderRow(
-                o.Id,
-                o.HoldId,
-                o.Status,
-                o.AmountMinor,
-                o.Currency,
-                o.ExpiresAt,
-                o.CreatedAt,
-                o.Items
-                    .OrderBy(i => i.TicketTypeId)
-                    .Select(i => new OrderItemRow(i.TicketTypeId, i.Quantity, i.UnitPriceMinor))
-                    .ToList()))
-            .ToListAsync(ct);
+        // Offset tính bằng long: (page-1)*pageSize với page=int.MaxValue và pageSize=100
+        // tràn int, tạo offset âm và PostgreSQL trả lỗi 500. Ngoài ra page vượt quá
+        // trang cuối thì không có dòng nào để lấy — bỏ qua query cho nhẹ.
+        var offset = (long)(effectivePage - 1) * effectivePageSize;
+
+        List<OrderRow> rows = [];
+        if (offset < totalCount)
+        {
+            rows = await scoped
+                .OrderByDescending(o => o.CreatedAt)
+                .ThenByDescending(o => o.Id)
+                .Skip((int)Math.Min(offset, int.MaxValue))
+                .Take(effectivePageSize)
+                .Select(o => new OrderRow(
+                    o.Id,
+                    o.HoldId,
+                    o.Status,
+                    o.AmountMinor,
+                    o.Currency,
+                    o.ExpiresAt,
+                    o.CreatedAt,
+                    o.Items
+                        .OrderBy(i => i.TicketTypeId)
+                        .Select(i => new OrderItemRow(i.TicketTypeId, i.Quantity, i.UnitPriceMinor))
+                        .ToList()))
+                .ToListAsync(ct);
+        }
 
         return new OrderPageResponse(
             rows.Select(ToView).ToList(),

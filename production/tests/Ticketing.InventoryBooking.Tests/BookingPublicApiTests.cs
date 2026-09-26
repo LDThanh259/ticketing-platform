@@ -300,6 +300,85 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
     }
 
     [Fact]
+    public async Task CreateHold_RetryAfterSalesStateChanged_StillReplays()
+    {
+        // Kịch bản: attempt đầu đã tạo hold nhưng client mất response. Giữa hai lần gọi
+        // show ngừng bán. Retry CÙNG key phải replay hold cũ, không được trả 409 —
+        // nếu không client không biết inventory đã bị giữ.
+        var (u1, _, _) = await fixture.GetSeedIdsAsync();
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+
+        HttpRequestMessage Attempt() => fixture.Json(
+            HttpMethod.Post, "/api/booking/holds",
+            new { showId = BookingPublicApiFixture.ShowId, seats = new[] { new { inventoryUnitId = u1 } } },
+            "key-retry-after-close");
+
+        using var first = await client.SendAsync(Attempt());
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var firstHold = (await ReadJsonAsync(first)).RootElement.GetProperty("holdId").GetGuid();
+
+        fixture.SeatIsActive = false;
+        fixture.ShowIsSubscribable = false;
+
+        using var retry = await client.SendAsync(Attempt());
+
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        var body = await ReadJsonAsync(retry);
+        Assert.Equal(firstHold, body.RootElement.GetProperty("holdId").GetGuid());
+
+        // Không tạo hold thứ hai và vẫn giữ ghế.
+        await using var db = fixture.CreateBookingDb();
+        Assert.Equal(1, await db.Holds.CountAsync());
+        Assert.Equal(InventoryUnitStatus.Held, await fixture.ReadSeatStatusAsync(u1));
+    }
+
+    [Fact]
+    public async Task CreateHold_SalesStateClosed_NewKeyStillRejected()
+    {
+        // Bổ sung cho test trên: đóng bán thì key MỚI vẫn phải bị chặn — replay chỉ áp
+        // cho key đã tạo hold, không biến kiểm tra trạng thái bán thành vô hiệu.
+        var (u1, _, _) = await fixture.GetSeedIdsAsync();
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+        fixture.ShowIsSubscribable = false;
+
+        using var response = await client.SendAsync(fixture.Json(
+            HttpMethod.Post, "/api/booking/holds",
+            new { showId = BookingPublicApiFixture.ShowId, seats = new[] { new { inventoryUnitId = u1 } } },
+            "key-fresh-closed"));
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(
+            "TICKET_TYPE_NOT_ACTIVE",
+            (await ReadJsonAsync(response)).RootElement.GetProperty("errorCode").GetString());
+
+        // Bản ghi Processing phải rollback, không chặn key này về sau.
+        Assert.Equal(0, await fixture.CountIdempotencyRecordsAsync(BookingPublicApiFixture.CreateHoldScope));
+    }
+
+    [Fact]
+    public async Task ListOrders_HugePage_DoesNotOverflow_500()
+    {
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+        await CreateOrderForClientAsync(client, "overflow-seed");
+
+        // (int.MaxValue - 1) * 100 tràn int nếu tính offset bằng int.
+        foreach (var page in new[] { "2147483647", "2147483646" })
+        {
+            using var response = await client.GetAsync($"/api/booking/orders?page={page}&pageSize=100");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = await ReadJsonAsync(response);
+            Assert.Equal(0, body.RootElement.GetProperty("items").GetArrayLength());
+            Assert.Equal(1, body.RootElement.GetProperty("totalCount").GetInt32());
+        }
+
+        // Vượt khỏi int: bị model binding chặn 400 trước khi vào handler — vẫn không 500.
+        using var tooBig = await client.GetAsync("/api/booking/orders?page=99999999999");
+        Assert.True(
+            tooBig.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.OK,
+            $"unexpected status {tooBig.StatusCode}");
+    }
+
+    [Fact]
     public async Task CreateHold_InventoryUnavailable_409_AndNoHoldCreated()
     {
         var (u1, u2, _) = await fixture.GetSeedIdsAsync();
