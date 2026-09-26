@@ -49,6 +49,17 @@ Wire DTO nằm ở `Api/BookingContracts.cs`; mô tả đầy đủ ở
 - **GET orders**: envelope phẳng `{ items, totalCount, page, pageSize }`, sort `createdAt desc, id desc`,
   `page < 1 → 1`, `pageSize <= 0 → 20`, còn lại clamp `1..100`. Không bọc `ApiResponse<T>`, không
   dùng `PagedResult<T>` (DTO đó tên field là `pageNumber`).
+
+  > **Lệch envelope duy nhất so với `hop-dong-chung.md`, và có chủ ý.** Đã kiểm tra code thật:
+  > `hop-dong-chung.md` nói *"Controller **phần lớn** dùng `ApiResponse<T>`"* — đúng với các
+  > module Controller (Catalog/Media/Identity/Notification/MapDefinition). Nhưng lớp minimal API
+  > mới hơn không dùng: `PaymentEndpoints.cs:82` trả `Results.Ok(new { items, total, page, pageSize })`
+  > phẳng, `InventoryEndpoints.cs` và `BookingInternalEndpoints.cs` (chính module này) tương tự.
+  > Booking nằm trong cùng lớp đó nên theo cùng cách. `hop-dong-chung.md:13` cho phép lệch khi
+  > tài liệu từng endpoint ghi rõ và có kiểm thử — mục này là nơi ghi rõ, 44 test khoá hình dạng.
+  > Frontend chịu được cả hai: `apiClient.v2.ts:109` chỉ unwrap `data` **khi** body có key `data`.
+  > Thống nhất toàn hệ thống về `ApiResponse<T>` nên là một đợt riêng có contract test, không gộp
+  > vào task này.
 - **Ranh giới PII**: `OrderView` cố tình **không** có `showId`, `paidAt`, `actorId`, idempotency key,
   buyer PII, thông tin payment instrument hay gateway. Test kiểm bằng cách assert các khoá đó
   không xuất hiện trong raw response.
@@ -129,6 +140,8 @@ không update được dòng nào lần hai.
 | `type` ví dụ `https://httpstatuses.com/409` | Đúng, giữ nguyên | — |
 | `/orders/{orderId}/payment-attempts` | Route này **không tồn tại**; Payment thật là `POST /api/payments/attempts` | xoá khỏi openapi, ghi chú hướng sang module Payment |
 | Booking `OrderView` bằng `PagedResult<T>`? | `PagedResult` tên field `pageNumber`, lệch FE | Booking dùng `OrderPageResponse` phẳng; ghi chú ở mục schema `PagedResult` |
+| `hop-dong-chung.md:5` "Controller phần lớn dùng `ApiResponse<T>`" | Lớp minimal API (Payment/Inventory/Booking-internal) đã trả phẳng từ trước | Booking giữ phẳng cho nhất quán với lớp của nó; lý do + bằng chứng ở mục GET orders |
+| `booking_idempotency_records` UNIQUE | Report cũ `2026-09-06-van-hanh-002-booking-migration.md:20` nói snapshot không có unique index | Đã kiểm `BookingDbContext.cs:110` **và** `20260823121358_InitialBookingSchema.Designer.cs:133` — unique `(Scope,ActorId,KeyHash)` có thật; report cũ đã lỗi thời |
 | Audit "chưa có public adapter enum→BusinessErrorCodes" | Đã có `Api/BookingProblem.cs` | trạng thái BOOKING-003..007 → ĐÃ TRIỂN KHAI |
 
 ## Mã lỗi mới
@@ -229,6 +242,11 @@ vì deadline thật của hold (~15 phút) — client đếm ngược sẽ thấ
   suất diễn thì phải mở lại contract.
 - **Chưa rate limit** trên các route public mới (openapi cũ có `429` cho createHold — đã bỏ vì
   code không implement).
+- **Lỗi có sẵn ở module khác, ảnh hưởng luồng GA (ngoài phạm vi task, không sửa):**
+  `docs/module-inventory/02-ky-thuat.md:321` ghi `MarkSoldAsync` chỉ đánh
+  `inventory_bucket_holds.Released = TRUE` mà **không** chuyển `HeldQuantity → SoldQuantity`, và
+  confirm GA vẫn trả thành công. Nghĩa là order GA tạo qua endpoint này sẽ không đóng bộ đếm GA.
+  Cần một task riêng cho Inventory; task này không đụng vào luồng Payment/Inventory.
 - **Còn chỗ trùng lặp nhỏ:** `CreateHoldHandler` và `CreateOrderHandler` đều tự viết vòng
   idempotency quanh store dùng chung. Chấp nhận được ở phạm vi hiện tại, nhưng nếu thêm endpoint
   ghi thứ ba thì nên bọc thành filter/middleware.

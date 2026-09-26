@@ -182,9 +182,26 @@ fields — xem phần gate chưa đạt.
 
 **`OrderPageResponse`** — `{ items, totalCount, page, pageSize }` phẳng, **không** bọc
 `ApiResponse<T>`, **không** dùng `PagedResult<T>` của `Ticketing.Core` (đó là `pageNumber`).
-Đây là quyết định chốt: đúng với BOOKING-007 và với `production/frontend/src/shared/bookingApi.ts`.
 Owner scope lọc trước, đếm sau; `page` `<1` → 1; `pageSize` `<=0` → 20, còn lại clamp `1..100`.
 Sort `CreatedAt DESC, Id DESC` (Id là PK nên tie-break luôn ổn định).
+
+> **Vì sao không bọc `ApiResponse<T>`** — đây là chỗ duy nhất Booking cố ý lệch khỏi
+> [hop-dong-chung.md](../00-tong-quan/hop-dong-chung.md), nên ghi lại lý do và bằng chứng:
+>
+> 1. `hop-dong-chung.md` nói *"Controller **phần lớn** dùng `ApiResponse<T>`"* — đúng là các
+>    module Controller (Catalog, Media, Identity, Notification, MapDefinition). Nhưng các module
+>    minimal API mới hơn **không** dùng nó: `PaymentEndpoints.cs:82` trả
+>    `Results.Ok(new { items, total, page, pageSize })` phẳng, `InventoryEndpoints.cs` và
+>    `BookingInternalEndpoints.cs` (chính module này) cũng vậy. Booking đi cùng lớp minimal API
+>    đó nên theo cùng cách.
+> 2. `hop-dong-chung.md:13` cho phép lệch envelope nếu **tài liệu từng endpoint ghi rõ** và có
+>    kiểm thử — mục này là nơi ghi rõ, và 44 integration test khoá hình dạng response.
+> 3. Frontend chịu được cả hai: `apiClient.v2.ts:109` chỉ unwrap `data` **khi** response có key
+>    `data`, nên body phẳng đi thẳng qua; `production/frontend/src/shared/bookingApi.ts` đọc
+>    `{items,totalCount,page,pageSize}` ở top-level.
+>
+> Nếu sau này muốn thống nhất toàn hệ thống về `ApiResponse<T>` thì phải là một đợt riêng,
+> sửa đồng thời cả Controller lẫn minimal API và có contract test — không gộp vô task này.
 
 ### Tiền
 
