@@ -351,7 +351,7 @@ function EventDetail({ eventId }: { eventId: string }) {
                 </div>
                 <p className="mt-2 text-xs text-muted">{['Chưa mở bán', 'Theo lịch mở bán', 'Hết vé', 'Đã đóng'][ticket.status]}</p>
                 <p className="mt-1 text-xs text-muted">Mỗi đơn: {ticket.minPerOrder}–{ticket.maxPerOrder} vé</p>
-                {!ticket.seatMapSectionId && availability && (() => {
+                {isGeneralAdmissionTicket(ticket.seatMapSectionId, map) && availability && (() => {
                   const bucket = availability.buckets.find((item) => item.ticketTypeId === ticket.id);
                   const quantity = gaQuantities[ticket.id] ?? 0;
                   const max = ticket.status === 1 ? Math.min(ticket.maxPerOrder, bucket?.available ?? 0) : 0;
@@ -390,4 +390,9 @@ function clampGaQuantities(quantities: Record<string, number>, snapshot: Availab
     const next = Math.max(0, Math.min(quantity, ticket?.maxPerOrder ?? 0, bucket?.available ?? 0));
     return next > 0 ? [[ticketId, next]] : [];
   }));
+}
+
+function isGeneralAdmissionTicket(sectionId: string | null | undefined, map: VenueMapDto | null): boolean {
+  if (!sectionId) return true;
+  return map?.sections.some((section) => section.id === sectionId && section.type === 0) ?? false;
 }
