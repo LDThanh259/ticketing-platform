@@ -318,7 +318,16 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Lỗi và edge case
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- MarkSoldAsync chỉ đánh bucket_hold Released và không chuyển HeldQuantity sang SoldQuantity; confirm GA vẫn trả thành công.
+- ~~MarkSoldAsync chỉ đánh bucket_hold Released và không chuyển HeldQuantity sang
+  SoldQuantity; confirm GA vẫn trả thành công.~~ **ĐÃ SAI — đã kiểm chứng lại 2026-09-26.**
+  Dòng này mô tả một lỗi đã được sửa từ trước và giờ là tài liệu sai. Bằng chứng:
+  `InventoryReservationService.MarkSoldAsync` chạy CTE `sold → agg → moved` trong MỘT
+  statement, `moved` trừ `HeldQuantity` và cộng `SoldQuantity` theo `SUM(Quantity)` của
+  chính các row vừa đánh `Released`, có guard `HeldQuantity >= qty`, và hàm kiểm tra
+  `bucketResults.Count != activeBucketQuantities.Count` để fail nếu thiếu bucket nào.
+  Test `GaSettlementCounterTests` (6 case, PostgreSQL thật) xác nhận đúng một lần chuyển
+  cho GA-only, seat+GA, retry lặp, settlement đồng thời, rollback giữa chừng và hold hết
+  hạn. Xem `docs/reports/2026-09-26-BACKEND-booking-buyer-ratelimit-ga.md`.
 
 ### Gọi chéo, transaction, hiệu năng
 

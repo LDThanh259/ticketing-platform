@@ -458,6 +458,15 @@ paths:
   # baseline server). Mirrors production/backend/src/Modules/Ticketing.Booking/
   # Api/BookingPublicEndpoints.cs. Authoritative prose: docs/module-booking/02-ky-thuat.md
   # section "Public Booking API — contract đã mount".
+  #
+  # RATE LIMIT: mọi route dưới đây bị giới hạn trong tiến trình bằng Booking:RateLimit.
+  # Route ghi (POST/DELETE) dùng ngân sách "write", route đọc dùng "read". Mỗi ngân sách
+  # bị TRẤN HAI LẦN — một theo actor đã xác thực, một theo IP client — và request phải
+  # vượt cả hai. Vượt ngưỡng là 429 ngay, không xếp hàng. IP lấy từ RemoteIpAddress:
+  # chỉ phản ánh X-Forwarded-For khi reverse proxy nằm trong
+  # ReverseProxy:KnownProxies / KnownNetworks; nếu không thì dùng IP socket và client
+  # tự gửi X-Forwarded-For không đổi được bucket. Bộ đếm nằm trong tiến trình: N replica
+  # là ngưỡng thực tế nhân N cho tới khi dùng store dùng chung (Redis).
   # ---------------------------------------------------------------------------
   /api/booking/holds:
     servers: [{ url: / }]
@@ -503,6 +512,7 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/BookingConflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api/booking/holds/{holdId}:
     servers: [{ url: / }]
     get:
@@ -521,6 +531,7 @@ paths:
               schema: { $ref: '#/components/schemas/HoldResponse' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     delete:
       tags: [Booking]
       operationId: releaseHold
@@ -542,6 +553,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/BookingConflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api/booking/orders:
     servers: [{ url: / }]
     post:
@@ -576,6 +588,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/BookingConflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     get:
       tags: [Booking]
       operationId: listOrders
@@ -594,6 +607,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/OrderPageResponse' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api/booking/orders/{orderId}:
     servers: [{ url: / }]
     get:
@@ -617,6 +631,7 @@ paths:
   # module and is mounted at POST /api/payments/attempts (and the PayPal
   # variants); Booking never calls a gateway. The Payments contract is not
   # documented in this file yet — see docs/module-payment/ instead.
+        '429': { $ref: '#/components/responses/RateLimited' }
   /me/tickets:
     get:
       tags: [Tickets]
@@ -740,7 +755,21 @@ components:
             concurrentModification:
               value: { type: 'https://httpstatuses.com/409', title: Conflict, status: 409, code: 5006, errorCode: CONCURRENT_MODIFICATION, message: 'A request with the same Idempotency-Key is still in progress.', correlationId: '0f2c...' }
     ValidationError: { description: Request validation or semantic rule failed, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
-    RateLimited: { description: Rate limit exceeded, headers: { Retry-After: { schema: { type: integer } } }, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    RateLimited:
+      description: >-
+        Rate limit exceeded (Booking:RateLimit, or an Identity limiter). Emitted before
+        the endpoint handler runs, so the body is identical whether or not the target
+        resource exists — 429 cannot be used to probe for hold/order ids. `Retry-After`
+        carries the seconds until the current fixed window resets. Over-budget requests
+        are rejected immediately and never queued.
+      headers:
+        Retry-After: { schema: { type: integer, minimum: 1 }, description: 'Seconds to wait before retrying.' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          examples:
+            bookingWrite:
+              value: { type: 'https://httpstatuses.com/429', title: Too Many Requests, status: 429, code: 1429, message: 'Too many requests. Please try again later.', correlationId: '0f2c...' }
   schemas:
     Problem:
       type: object
@@ -1272,26 +1301,42 @@ components:
         `acceptedTotal` is the total the buyer agreed to, used only to detect a price
         change. The server always recomputes the price from Catalog; a mismatch is
         reported as 409 PRICE_CHANGED with the new amountMinor.
+
+        `buyer` and `termsAccepted`/`termsVersion` are INPUT ONLY. They are validated,
+        then written to `orders` as an immutable snapshot in the same transaction that
+        creates the order and its items, together with a server/DB-stamped
+        `termsAcceptedAt` (UTC). `termsAccepted` must be true — a request with false or
+        missing buyer/consent is rejected 400 and no order row is written. None of these
+        values are ever echoed back: see `OrderView` for what clients may read. Replaying
+        the same Idempotency-Key returns the original order and never overwrites the
+        snapshot with retry data (a different payload under the same key is 409
+        IDEMPOTENCY_KEY_REUSED).
       properties:
         holdId: { type: string, format: uuid }
         buyer:
           type: object
           required: [fullName, email, phone]
+          description: 'Persisted as PII for internal reconciliation/tax purposes only. Not returned by any public Booking endpoint.'
           properties:
             fullName: { type: string, minLength: 1, maxLength: 200 }
             email: { type: string, format: email, minLength: 3, maxLength: 254 }
             phone: { type: string, minLength: 8, maxLength: 20 }
-        termsAccepted: { type: boolean, const: true }
-        termsVersion: { type: string, minLength: 1, maxLength: 64 }
+        termsAccepted: { type: boolean, const: true, description: 'Must be true; the order is not created otherwise.' }
+        termsVersion: { type: string, minLength: 1, maxLength: 64, description: 'Version of the terms the buyer accepted. Recorded as evidence of consent.' }
         acceptedTotal: { type: integer, format: int64, minimum: 0 }
     OrderView:
       type: object
       required: [orderId, holdId, status, amountMinor, currency, expiresAt, createdAt, items]
       description: >-
         One shape shared by POST /orders, GET /orders/{id}, and each element of
-        GET /orders. `amountMinor` is integer VND (no minor units). Buyer PII, the
-        actor id, the idempotency key, and any payment/gateway data are deliberately
-        absent and must not be added here without a contract revision.
+        GET /orders. `amountMinor` is integer VND (no minor units).
+
+        Deliberately ABSENT and must not be added without a contract revision: buyer
+        name/email/phone, `termsAccepted`/`termsVersion`/`termsAcceptedAt`, the actor
+        id, the idempotency key, and any payment instrument or gateway secret/token/
+        signature. The buyer snapshot and consent evidence exist in the database for
+        internal reconciliation and are readable by no public Booking endpoint; this
+        task intentionally opens no endpoint that returns them.
       properties:
         orderId: { type: string, format: uuid }
         holdId: { type: string, format: uuid }

@@ -69,6 +69,25 @@ public sealed class BookingDbContext : DbContext
             e.Property(x => x.PaidAt);
             e.Property(x => x.CreatedAt).IsRequired();
 
+            e.Property(x => x.BuyerFullName).HasMaxLength(200);
+            e.Property(x => x.BuyerEmail).HasMaxLength(254);
+            e.Property(x => x.BuyerPhone).HasMaxLength(20);
+            e.Property(x => x.TermsVersion).HasMaxLength(64);
+
+            // Ràng buộc ở DB, lớp cuối cùng sau validate của handler: chỉ cho hai trạng thái.
+            //   (a) dòng lịch sử — tất cả NULL, nghĩa là "chưa ghi nhận"; hoặc
+            //   (b) dòng mới — đủ buyer + consent, và TermsAccepted phải TRUE.
+            // Cấm trạng thái nửa vời (có buyer nhưng thiếu consent) và cấm TermsAccepted=FALSE
+            // vì handler không bao giờ tạo order khi khách chưa chấp thuận.
+            e.ToTable(t => t.HasCheckConstraint(
+                "chk_order_buyer_consent",
+                """
+                (("BuyerFullName" IS NULL) AND ("BuyerEmail" IS NULL) AND ("BuyerPhone" IS NULL)
+                   AND ("TermsAccepted" IS NULL) AND ("TermsVersion" IS NULL) AND ("TermsAcceptedAt" IS NULL))
+                OR (("BuyerFullName" IS NOT NULL) AND ("BuyerEmail" IS NOT NULL) AND ("BuyerPhone" IS NOT NULL)
+                   AND ("TermsVersion" IS NOT NULL) AND ("TermsAcceptedAt" IS NOT NULL) AND ("TermsAccepted" = TRUE))
+                """));
+
             e.HasIndex(x => x.HoldId).IsUnique();
             e.HasOne(x => x.Hold)
                 .WithMany()

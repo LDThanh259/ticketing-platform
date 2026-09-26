@@ -14,10 +14,19 @@ internal static class TestSessionFactory
     /// Trả về factory dùng Identity/Media/Notification/Catalog ở chế độ InMemory
     /// (xóa ConnectionStrings:Postgres) — cần cho các test WebApplicationFactory
     /// resolve InMemoryUserStore / InMemoryRbacStore / InMemorySessionStore v.v.
+    ///
+    /// Đồng thời khai báo test server (loopback) là reverse proxy tin cậy: các test
+    /// mô phỏng nginx bằng cách gửi X-Forwarded-For và dựa vào IP ảo đó để tách
+    /// ngân sách rate limit. Môi trường thật KHÔNG có mặc định này — xem
+    /// ReverseProxy trong appsettings.json.
     /// </summary>
     public static WebApplicationFactory<Program> UseInMemoryIdentity(this WebApplicationFactory<Program> factory)
         => factory.WithWebHostBuilder(builder =>
-            builder.UseSetting("ConnectionStrings:Postgres", ""));
+        {
+            builder.UseSetting("ConnectionStrings:Postgres", "");
+            builder.UseSetting("ReverseProxy:KnownProxies:0", "127.0.0.1");
+            builder.UseSetting("ReverseProxy:KnownProxies:1", "::1");
+        });
 
     /// <summary>
     /// Seeds an OIDC session into the app's session store (InMemory in tests) and

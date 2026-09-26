@@ -240,6 +240,71 @@ trùng với `CreateHold` và `PaymentSettlementService` nên không có vòng c
 và `CancelHoldHandler` đều khoá hold trước, kể cả khi không đụng inventory, để không sinh vòng
 đợi với luồng thanh toán (vốn khoá order trước rồi mới tới hold và không bao giờ đi ngược lại).
 
+### Buyer snapshot và bằng chứng chấp thuận điều khoản
+
+`POST /orders` validate `buyer` + `termsAccepted` + `termsVersion` rồi **ghi xuống `orders`**
+trong CÙNG transaction tạo order và order items. Mốc `termsAcceptedAt` lấy từ `dbNow` (`NOW()`
+của DB) chứ không từ `DateTime.UtcNow` của tiến trình — không tin clock client và không lệch với
+`CreatedAt`. `termsAccepted` chỉ ghi `true`; handler chặn trước khi tạo order nếu không phải
+`true`, nên cột không bao giờ nhận `false`.
+
+`CHECK chk_order_buyer_consent` chỉ cho hai trạng thái: cả 6 cột NULL (dòng lịch sử, tức
+"chưa ghi nhận") hoặc đủ cả buyer + consent với `TermsAccepted = TRUE`. Cấm nửa vời và cấm
+`FALSE`. Cột nullable là **quyết định có chủ đích**: order đã tồn tại không có buyer/consent,
+và `NULL` nghĩa là "hệ thống chưa ghi nhận" chứ không phải "khách từ chối". Đặt `NOT NULL` +
+default (`''`/`false`) sẽ bịa dữ liệu cho dữ liệu lịch sử và làm sai nghĩa khi đọc lại.
+
+Replay cùng `Idempotency-Key` trả về đúng order cũ và **không ghi đè** snapshot bằng dữ liệu
+retry; retry khác payload dưới cùng key bị chặn 409 `IDEMPOTENCY_KEY_REUSED` bởi fingerprint
+đã gồm cả buyer lẫn `termsVersion`.
+
+**Không được trả lại PII/consent.** Cả 6 trường vắng mặt trong `OrderView`, mọi response GET
+order/list, hold response, error detail và log. Task này cố ý **không** mở endpoint đọc PII.
+Xem `docs/api/openapi.yaml` (`CreateOrderRequest` input-only, `OrderView` phải vắng các
+trường này) và test `BookingBuyerConsentTests.AssertNoBuyerPii`.
+
+**Lưu giữ/xoá PII — chưa đóng.** Repo chưa định nghĩa chính sách thời hạn lưu PII, quyền
+truy cập nội bộ, hay nghĩa vụ xoá theo quy định pháp luật (NĐ/PDPD) cho dữ liệu mua hàng.
+Vì vậy ở đây **không** tuyên bố đã tuân thủ: mới chỉ ghi lại dữ liệu và bằng chứng chấp thuận
+đúng chỗ, còn thời hạn lưu, quyền đọc và nghĩa vụ xoá là gate còn mở (xem report).
+
+### Rate limit public Booking API
+
+Cả 6 route gắn policy. Route ghi (POST `/holds`, POST `/orders`, DELETE `/holds/{id}`) dùng
+ngân sách **write**; route đọc (GET) dùng **read**. Ngưỡng đọc từ cấu hình
+`Booking:RateLimit`, không hard-code trong endpoint:
+
+| Khóa | Mặc định | Ý nghĩa |
+|---|---|---|
+| `WritePermitPerActor` | 20/phút | người mua thật không tạo hơn vài hold/order mỗi phút |
+| `WritePermitPerIp` | 120/phút | một IP có thể phục vụ nhiều tài khoản (quán vé, POS, NAT) |
+| `ReadPermitPerActor` | 120/phút | lưới danh sách sự kiện gọi nhiều GET liên tiếp |
+| `ReadPermitPerIp` | 600/phút | rộng hơn vì nhiều người dùng chung IP |
+| `Window` | 1 phút | |
+
+Mỗi request bị **trấn hai ngân sách** — một theo actor, một theo IP — và phải vượt cả hai.
+Nhờ vậy tài khoản đổi IP không lách được ngưỡng actor, và một IP gánh nhiều tài khoản vẫn bị
+chặn ở ngưỡng IP. `QueueLimit = 0`: vượt ngưỡng là 429 ngay, không xếp hàng. Rejection ghi
+đè `OnRejected` để 429 có đúng Problem Details của repo (`code` 1429) kèm `Retry-After`
+lấy từ lease thật, và **body giống hệt nhau** dù vượt ngưỡng actor hay IP — nên 429 không
+tiết lộ việc tài nguyên có tồn tại hay không (limiter chạy trước handler).
+
+Actor lấy qua `ICurrentUserContext` (claims/session) — không đọc từ body hay header tùy ý, nên
+client không tự chọn được partition key để né quota.
+
+**Forwarded headers.** `ForwardedHeadersOptions` mặc định *tin mọi proxy* (`KnownProxies`/
+`KnownNetworks` rỗng = trust anything), nên để nguyên thì client tự gửi `X-Forwarded-For` sẽ
+đổi được `RemoteIpAddress` và lách mọi ngưỡng theo IP. Vì vậy `X-Forwarded-For` chỉ được xử lý
+khi có **ít nhất một** proxy/CIDR parse hợp lệ trong `ReverseProxy:KnownProxies` /
+`KnownNetworks`; cấu hình rỗng hoặc toàn mục hỏng thì bỏ qua header đó và dùng IP socket thật
+(quyết định dựa trên số địa *parse được*, không phải độ dài mảng — nếu không, một mục rỗng sẽ
+âm thầm quay về "tin tất cả"). `X-Forwarded-Proto` giữ nguyên như cũ để không phá
+scheme/redirect sau TLS termination. `UseForwardedHeaders` phải chạy **trước** `UseRateLimiter`
+vì partition key đọc `RemoteIpAddress`.
+
+**Hạn chế đã biết:** limiter sống trong tiến trình. Scale ra N replica thì ngưỡng thực tế
+nhân N. Giới hạn toàn cục cần store dùng chung (Redis) — repo chưa có.
+
 ### Điểm mâu thuẫn đã phát hiện và xử lý
 
 | Nguồn | Sai lệch | Xử lý |

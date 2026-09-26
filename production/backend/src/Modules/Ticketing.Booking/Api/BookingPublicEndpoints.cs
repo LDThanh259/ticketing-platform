@@ -36,12 +36,14 @@ public static class BookingPublicEndpoints
     {
         var group = app.MapGroup("/api/booking").RequireAuthorization().WithTags("Booking");
 
-        group.MapPost("/holds", CreateHoldAsync);
-        group.MapGet("/holds/{id:guid}", GetHoldAsync);
-        group.MapDelete("/holds/{id:guid}", CancelHoldAsync);
-        group.MapPost("/orders", CreateOrderAsync);
-        group.MapGet("/orders", ListOrdersAsync);
-        group.MapGet("/orders/{id:guid}", GetOrderAsync);
+        // Mỗi policy gộp ngân sách theo actor VÀ theo IP: request phải vượt cả hai.
+        // Write = thay đổi trạng thái tồn kho, ngưỡng thấp; Read = rẻ hơn, ngưỡng cao.
+        group.MapPost("/holds", CreateHoldAsync).RequireRateLimiting(BookingRateLimitPolicies.Write);
+        group.MapGet("/holds/{id:guid}", GetHoldAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
+        group.MapDelete("/holds/{id:guid}", CancelHoldAsync).RequireRateLimiting(BookingRateLimitPolicies.Write);
+        group.MapPost("/orders", CreateOrderAsync).RequireRateLimiting(BookingRateLimitPolicies.Write);
+        group.MapGet("/orders", ListOrdersAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
+        group.MapGet("/orders/{id:guid}", GetOrderAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
 
         return app;
     }
