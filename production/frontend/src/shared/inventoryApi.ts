@@ -13,6 +13,7 @@ export interface AvailabilitySeat {
 export interface AvailabilityBucket {
   id: string;
   ticketTypeId: string;
+  version: number;
   available: number;
 }
 

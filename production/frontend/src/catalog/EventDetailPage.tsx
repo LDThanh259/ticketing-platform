@@ -341,7 +341,7 @@ function applyAvailabilityChange(snapshot: AvailabilitySnapshot, change: Availab
     return { ...snapshot, seats: snapshot.seats.map((seat) => seat.id === change.targetId ? { ...seat, status, version: change.version } : seat) };
   }
   if (change.targetType === 'Bucket' && change.availableCount != null) {
-    return { ...snapshot, buckets: snapshot.buckets.map((bucket) => bucket.id === change.targetId ? { ...bucket, available: change.availableCount! } : bucket) };
+    return { ...snapshot, buckets: snapshot.buckets.map((bucket) => bucket.id === change.targetId ? { ...bucket, version: change.version, available: change.availableCount! } : bucket) };
   }
   return snapshot;
 }

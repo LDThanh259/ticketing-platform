@@ -58,6 +58,7 @@ public static class InventoryEndpoints
                 {
                     b.Id,
                     b.TicketTypeId,
+                    b.Version,
                     Available = b.SellableCapacity - b.SoldQuantity - b.HeldQuantity
                 })
                 .ToListAsync(ct);
@@ -67,7 +68,7 @@ public static class InventoryEndpoints
                 ShowId = showId,
                 SnapshotVersion = Math.Max(
                     seats.Count == 0 ? 0L : seats.Max(s => (long)s.Version),
-                    buckets.Count == 0 ? 0L : buckets.Max(b => (long)b.Available)),
+                    buckets.Count == 0 ? 0L : buckets.Max(b => b.Version)),
                 ServerTime = DateTimeOffset.UtcNow,
                 Seats = seats,
                 Buckets = buckets
