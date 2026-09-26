@@ -1,11 +1,9 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
-import { Card } from '../../components/card/Card';
-import { MiniStatistics } from '../../components/card/MiniStatistics';
-import { IconBox } from '../../components/icons/IconBox';
 import { InputField } from '../../components/fields/InputField';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
+import { RefreshCw } from 'lucide-react';
 
 export interface AuditLogEntryDto {
   id: string;
@@ -73,28 +71,30 @@ export function AuditLogsPage() {
   const columns: DataTableColumn<AuditLogEntryDto>[] = [
     {
       key: 'timestamp',
-      header: 'Timestamp',
+      header: 'Thời điểm',
       render: (log) => (
-        <span style={{ whiteSpace: 'nowrap' }}>{new Date(log.createdAt).toLocaleString()}</span>
+        <span style={{ whiteSpace: 'nowrap' }}>
+          {new Date(log.createdAt).toLocaleString('vi-VN')}
+        </span>
       ),
     },
     {
       key: 'action',
-      header: 'Action',
+      header: 'Thao tác',
       render: (log) => <span className="badge badge-active">{log.action}</span>,
     },
     {
       key: 'actor',
-      header: 'Actor User',
+      header: 'Người thực hiện',
       render: (log) => (
         <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-          {log.actorUserId ?? 'System / Anonymous'}
+          {log.actorUserId ?? 'Hệ thống / Ẩn danh'}
         </span>
       ),
     },
     {
       key: 'target',
-      header: 'Target',
+      header: 'Đối tượng',
       render: (log) =>
         log.targetType ? (
           <div>
@@ -104,15 +104,14 @@ export function AuditLogsPage() {
     },
     {
       key: 'metadata',
-      header: 'Metadata',
+      header: 'Chi tiết',
       render: (log) => (
         <code
           style={{
-            fontSize: '0.75rem',
-            color: '#a7f3d0',
-            background: 'rgba(0,0,0,0.3)',
-            padding: '0.2rem 0.4rem',
-            borderRadius: '4px',
+            display: 'block',
+            maxWidth: '420px',
+            overflowWrap: 'anywhere',
+            whiteSpace: 'pre-wrap',
           }}
         >
           {log.metadataJson ?? '{}'}
@@ -122,73 +121,89 @@ export function AuditLogsPage() {
   ];
 
   return (
-    <div>
-      <div className="stat-grid">
-        <MiniStatistics
-          name="Total Entries"
-          value={totalCount.toLocaleString()}
-          startContent={<IconBox>📋</IconBox>}
-        />
-        <MiniStatistics
-          name="Total Pages"
-          value={totalPages.toLocaleString()}
-          startContent={<IconBox>📄</IconBox>}
-        />
-        <MiniStatistics
-          name="Current Page"
-          value={page.toLocaleString()}
-          startContent={<IconBox>🔎</IconBox>}
-        />
+    <section className="t-stack" aria-labelledby="audit-title">
+      <div className="page-header">
+        <div>
+          <h2 id="audit-title" className="page-title">
+            Nhật ký kiểm toán
+          </h2>
+          <p className="page-subtitle">Theo dõi các thao tác và thay đổi trong hệ thống.</p>
+        </div>
       </div>
 
-      <Card>
-        <h3 className="card-heading">Filters</h3>
-        <div className="filter-row">
-          <InputField
-            label="Filter Action"
-            value={actionFilter}
-            onChange={(e) => setActionFilter(e.target.value)}
-            placeholder="e.g. user.lock, role.assign"
-          />
-          <InputField
-            label="Filter Target Type"
-            value={targetTypeFilter}
-            onChange={(e) => setTargetTypeFilter(e.target.value)}
-            placeholder="e.g. user, role"
-          />
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              setPage(1);
-              loadAuditLogs();
-            }}
-          >
-            Search Logs
-          </button>
+      <div className="t-kpis">
+        <div className="t-kpi">
+          <span className="t-kpi-l">Tổng bản ghi</span>
+          <strong className="t-kpi-v">{totalCount.toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Theo bộ lọc hiện tại</span>
         </div>
-      </Card>
+        <div className="t-kpi">
+          <span className="t-kpi-l">Tổng số trang</span>
+          <strong className="t-kpi-v">{totalPages.toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Kích thước trang {pageSize}</span>
+        </div>
+        <div className="t-kpi">
+          <span className="t-kpi-l">Trang hiện tại</span>
+          <strong className="t-kpi-v">{page.toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Trong {totalPages} trang</span>
+        </div>
+      </div>
+
+      <div className="t-panel">
+        <div className="t-panel-hd">
+          <div>
+            <div className="t-panel-t">Lọc nhật ký</div>
+            <div className="t-panel-x">Tìm theo loại thao tác hoặc đối tượng.</div>
+          </div>
+        </div>
+        <div className="t-panel-bd">
+          <div className="filter-row">
+            <InputField
+              label="Loại thao tác"
+              value={actionFilter}
+              onChange={(e) => setActionFilter(e.target.value)}
+              placeholder="Ví dụ: user.lock, role.assign"
+            />
+            <InputField
+              label="Loại đối tượng"
+              value={targetTypeFilter}
+              onChange={(e) => setTargetTypeFilter(e.target.value)}
+              placeholder="Ví dụ: user, role"
+            />
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                setPage(1);
+                loadAuditLogs();
+              }}
+            >
+              Tìm kiếm
+            </button>
+          </div>
+        </div>
+      </div>
 
       {error && <div className="ui-error-banner">{error}</div>}
 
       <DataTable
-        title="Audit Logs Viewer"
-        subtitle={`${totalCount.toLocaleString()} entries, page ${page} of ${totalPages}`}
+        title="Nhật ký hệ thống"
+        subtitle={`${totalCount.toLocaleString('vi-VN')} bản ghi · trang ${page} / ${totalPages}`}
         actions={
           <button className="btn btn-secondary" onClick={loadAuditLogs}>
-            🔄 Refresh Logs
+            <RefreshCw className="t-ic t-ic-s" aria-hidden="true" /> Làm mới
           </button>
         }
         columns={columns}
         rows={logs}
         rowKey={(log) => log.id}
         loading={loading}
-        loadingText="Loading audit logs..."
-        emptyMessage="No audit records found"
+        loadingText="Đang tải nhật ký…"
+        emptyMessage="Chưa có bản ghi nhật ký phù hợp"
       />
 
       <div className="pagination-footer">
         <span>
-          Showing page {page} of {totalPages} ({totalCount} total entries)
+          Trang {page} / {totalPages} · {totalCount.toLocaleString('vi-VN')} bản ghi
         </span>
         <div className="pagination-actions">
           <button
@@ -196,17 +211,17 @@ export function AuditLogsPage() {
             disabled={page <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
           >
-            Previous
+            Trước
           </button>
           <button
             className="btn btn-secondary"
             disabled={page >= totalPages}
             onClick={() => setPage((p) => p + 1)}
           >
-            Next
+            Sau
           </button>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
