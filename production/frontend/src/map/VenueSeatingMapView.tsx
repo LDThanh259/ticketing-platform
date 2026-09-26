@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Image as KonvaImage, Layer, Line, Stage } from 'react-konva';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Circle, Image as KonvaImage, Layer, Line, Stage } from 'react-konva';
 import type Konva from 'konva';
 import { MapPin, ZoomIn, ZoomOut, Maximize } from 'lucide-react';
-import { resolveMapImageUrl, type VenueMapDto, type MapSectionDto } from '../shared/mapApi';
+import { resolveMapImageUrl, type VenueMapDto, type MapSectionDto, type MapSeatDto } from '../shared/mapApi';
 import { formatCurrency } from '../catalog/catalogUtils';
 import { rotatedSize } from './mapModel';
+import { generateSeatPositions } from './mapModel';
+import type { AvailabilitySeat, AvailabilitySnapshot } from '../shared/inventoryApi';
 
 // ============================================================
 // Types
@@ -12,10 +14,12 @@ import { rotatedSize } from './mapModel';
 
 /** Thông tin giá vé hiển thị cho 1 section (từ ticket types tham chiếu section). */
 export interface SectionTicketInfo {
+  id: string;
   name: string;
   price: number;
   /** TicketTypeStatus: 0=Scheduled 1=OnSale 2=SoldOut 3=Closed */
   status?: number;
+  maxPerOrder: number;
 }
 
 export interface VenueSeatingMapViewProps {
@@ -25,12 +29,17 @@ export interface VenueSeatingMapViewProps {
   height?: number;
   selectedSectionId?: string | null;
   onSelectSection?: (sectionId: string | null) => void;
+  availability?: AvailabilitySnapshot;
+  selectedInventoryUnitIds?: string[];
+  onSelectionChange?: (inventoryUnitIds: string[]) => void;
 }
 
 interface TooltipState {
   section: MapSectionDto;
   x: number;
   y: number;
+  seat?: string;
+  seatStatus?: string;
 }
 
 const ZOOM_MIN = 0.15;
@@ -52,6 +61,9 @@ export default function VenueSeatingMapView({
   height = 420,
   selectedSectionId = null,
   onSelectSection,
+  availability,
+  selectedInventoryUnitIds = [],
+  onSelectionChange,
 }: VenueSeatingMapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(800);
@@ -244,7 +256,23 @@ export default function VenueSeatingMapView({
                 (ticketsBySection[section.id]?.every((t) => t.status === 2) ?? false) &&
                 (ticketsBySection[section.id]?.length ?? 0) > 0;
               const baseFill = hexToRgba(section.color ?? '#3b82f6', isSelected ? 0.62 : 0.38);
+              const ticket = ticketsBySection[section.id]?.[0];
+              const positions = generateSeatPositions(section.points ?? [], section.rows.map((row) => ({ label: row.rowLabel, seatCount: row.seatCount })));
+              const seats = section.rows.flatMap((row) => {
+                const fallback = positions.find((position) => position.rowLabel === row.rowLabel)?.seats ?? [];
+                const rowSeats: MapSeatDto[] = row.seats ?? Array.from({ length: row.seatCount }, (_, index) => ({ id: '', seatNumber: String(index + 1), isActive: true }));
+                return rowSeats
+                  .filter((seat) => seat.isActive)
+                  .map((seat, index) => {
+                    const unit = availability?.seats.find((item) => item.seatDefinitionId === seat.id)
+                      ?? availability?.seats.find((item) => item.ticketTypeId === ticket?.id && item.rowLabel === row.rowLabel && item.seatNumber === seat.seatNumber);
+                    const x = seat.positionX ?? fallback[index]?.x;
+                    const y = seat.positionY ?? fallback[index]?.y;
+                    return unit && x != null && y != null ? { unit, x, y } : null;
+                  }).filter((seat): seat is { unit: AvailabilitySeat; x: number; y: number } => seat !== null);
+              });
               return (
+                <Fragment key={section.id}>
                 <Line
                   key={section.id}
                   points={section.points}
@@ -279,6 +307,23 @@ export default function VenueSeatingMapView({
                     setTooltip(null);
                   }}
                 />
+                {seats.filter(({ unit }) => unit.ticketTypeId === ticket?.id).map(({ unit, x, y }) => {
+                  const selected = selectedInventoryUnitIds.includes(unit.id);
+                  const countForTicket = selectedInventoryUnitIds.filter((id) => availability?.seats.find((seat) => seat.id === id)?.ticketTypeId === unit.ticketTypeId).length;
+                  const canSelect = unit.status === 0 && ticket?.status === 1 && (selected || countForTicket < ticket.maxPerOrder);
+                  const reason = unit.status === 1 ? 'Đang được giữ' : unit.status === 2 ? 'Đã bán' : unit.status === 3 ? 'Bị chặn' : unit.status !== 0 ? 'Không khả dụng' : ticket?.status !== 1 ? 'Hạng vé chưa mở bán hoặc đã đóng' : 'Đã đủ giới hạn vé mỗi đơn';
+                  return <Circle key={unit.id} x={x} y={y} radius={Math.max(4, 7 / scale)} fill={selected ? '#fbbf24' : unit.status === 0 ? '#22c55e' : '#64748b'} stroke={selected ? '#fff' : '#0f172a'} strokeWidth={1 / scale} onClick={(event) => {
+                    event.cancelBubble = true;
+                    if (!canSelect) return;
+                    onSelectionChange?.(selected ? selectedInventoryUnitIds.filter((id) => id !== unit.id) : [...selectedInventoryUnitIds, unit.id]);
+                  }} onTap={(event) => { event.cancelBubble = true; if (canSelect) onSelectionChange?.(selected ? selectedInventoryUnitIds.filter((id) => id !== unit.id) : [...selectedInventoryUnitIds, unit.id]); }} onMouseEnter={(event) => {
+                    const stage = event.target.getStage();
+                    if (stage) stage.container().style.cursor = canSelect ? 'pointer' : 'not-allowed';
+                    const pos = stage?.getPointerPosition();
+                    if (pos) setTooltip({ section, x: pos.x, y: pos.y, seat: `${unit.rowLabel}${unit.seatNumber}`, seatStatus: selected ? 'Đã chọn' : unit.status === 0 ? 'Còn trống' : reason });
+                  }} />;
+                })}
+                </Fragment>
               );
             })}
           </Layer>
@@ -330,6 +375,7 @@ export default function VenueSeatingMapView({
           })}
         </div>
       )}
+      {availability && <p className="border-t border-border px-4 py-2 text-xs text-muted">Ghế còn trống màu xanh; đang giữ/đã bán/bị chặn màu xám; ghế đã chọn màu vàng. {selectedInventoryUnitIds.length} ghế đã chọn.</p>}
     </div>
   );
 }
@@ -350,6 +396,7 @@ function TooltipCard({ tooltip, tickets }: { tooltip: TooltipState; tickets?: Se
     >
       <p className="text-xs font-bold text-white">{tooltip.section.name}</p>
       <p className="mt-0.5 text-[11px] text-gray-300">
+        {tooltip.seat && <><span>{tooltip.seat}: {tooltip.seatStatus}</span><br /></>}
         {tooltip.section.type === 0 ? 'Khu vực tự do' : 'Ghế cố định'}
         {capacity != null ? ` · ${capacity.toLocaleString('vi-VN')} chỗ` : ''}
       </p>

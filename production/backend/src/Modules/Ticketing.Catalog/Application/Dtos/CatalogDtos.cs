@@ -79,6 +79,7 @@ public sealed record EventDto
 public sealed record PublicTicketTypeDto
 {
     public Guid Id { get; init; }
+    public Guid? SeatMapSectionId { get; init; }
     public string Name { get; init; } = null!;
     public decimal Price { get; init; }
     public int Capacity { get; init; }

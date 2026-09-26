@@ -119,7 +119,7 @@ public static class CatalogDtoMapper
             Id = s.Id, StartAt = s.StartAt, EndAt = s.EndAt, Status = s.Status,
             TicketTypes = s.TicketTypes.Select(t => new PublicTicketTypeDto
             {
-                Id = t.Id, Name = t.Name, Price = t.Price, Capacity = t.Capacity,
+                Id = t.Id, SeatMapSectionId = t.SeatMapSectionId, Name = t.Name, Price = t.Price, Capacity = t.Capacity,
                 MinPerOrder = t.MinPerOrder, MaxPerOrder = t.MaxPerOrder,
                 Description = t.Description, ImageMediaId = t.ImageMediaId,
                 SaleStartAt = t.SaleStartAt, SaleEndAt = t.SaleEndAt, Status = t.Status
