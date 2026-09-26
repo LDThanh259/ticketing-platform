@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, MapPin, Ticket, User } from 'lucide-react';
 import { useParams } from 'react-router-dom';
 import { catalogApi, type PublicEventDto, type VenueDto } from '../shared/catalogApi';
@@ -12,6 +12,7 @@ import { SafeDescription } from './SafeDescription';
 import { SafeImage } from './SafeImage';
 import { getCategoryName } from '../shared/eventCategories';
 import { inventoryApi, type AvailabilitySnapshot } from '../shared/inventoryApi';
+import { createAvailabilityRealtime, type AvailabilityChangedMessage, type AvailabilityRealtime } from '../shared/realtime/availabilityRealtime';
 
 const checkoutReason = 'Chưa thể mua vé tại đây: luồng giữ chỗ và thanh toán Booking/Inventory chưa được tích hợp.';
 
@@ -30,8 +31,10 @@ function EventDetail({ eventId }: { eventId: string }) {
   const [showId, setShowId] = useState('');
   const [availability, setAvailability] = useState<AvailabilitySnapshot | null>(null);
   const [availabilityError, setAvailabilityError] = useState(false);
+  const [realtimeError, setRealtimeError] = useState(false);
   const [selectedSeatIds, setSelectedSeatIds] = useState<string[]>([]);
   const [gaQuantities, setGaQuantities] = useState<Record<string, number>>({});
+  const availabilityRealtime = useRef<AvailabilityRealtime | null>(null);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -69,20 +72,59 @@ function EventDetail({ eventId }: { eventId: string }) {
     const id = selectedShow?.id;
     setAvailability(null);
     setAvailabilityError(false);
+    setRealtimeError(false);
     setSelectedSeatIds([]);
     setGaQuantities({});
     if (!id) return;
     const abort = new AbortController();
-    inventoryApi.getAvailability(id, abort.signal).then((snapshot) => {
-      if (!abort.signal.aborted && snapshot.showId === id) setAvailability(snapshot);
-    }).catch(() => { if (!abort.signal.aborted) setAvailabilityError(true); });
-    return () => abort.abort();
+    const client = createAvailabilityRealtime({
+      onSnapshot: (snapshot) => {
+        if (snapshot.showId !== id || abort.signal.aborted) return;
+        setAvailability(snapshot);
+        setAvailabilityError(false);
+        setRealtimeError(false);
+      },
+      onChange: (change) => {
+        if (abort.signal.aborted) return;
+        setAvailability((current) => current ? applyAvailabilityChange(current, change) : current);
+      },
+      onDiagnostic: ({ kind }) => {
+        if (kind === 'reconnecting' || kind === 'closed' || kind === 'malformed') setRealtimeError(true);
+        if (kind === 'connected' || kind === 'reconnected') setRealtimeError(false);
+      },
+    });
+    availabilityRealtime.current = client;
+    client.start(id).catch(async () => {
+      if (abort.signal.aborted) return;
+      setRealtimeError(true);
+      try {
+        const snapshot = await inventoryApi.getAvailability(id, abort.signal);
+        if (!abort.signal.aborted && snapshot.showId === id) setAvailability(snapshot);
+      } catch { if (!abort.signal.aborted) setAvailabilityError(true); }
+    });
+    return () => {
+      abort.abort();
+      if (availabilityRealtime.current === client) availabilityRealtime.current = null;
+      void client.stop();
+    };
   }, [selectedShow?.id]);
   const loadAvailability = () => {
     if (!selectedShow) return;
     setAvailabilityError(false);
-    inventoryApi.getAvailability(selectedShow.id).then((snapshot) => {
-      if (snapshot.showId === selectedShow.id) setAvailability(snapshot);
+    const id = selectedShow.id;
+    const client = availabilityRealtime.current;
+    if (client) {
+      client.start(id).then(() => setRealtimeError(false)).catch(async () => {
+        setRealtimeError(true);
+        try {
+          const snapshot = await inventoryApi.getAvailability(id);
+          if (snapshot.showId === id) setAvailability(snapshot);
+        } catch { setAvailabilityError(true); }
+      });
+      return;
+    }
+    inventoryApi.getAvailability(id).then((snapshot) => {
+      if (snapshot.showId === id) { setAvailability(snapshot); setAvailabilityError(false); }
     }).catch(() => setAvailabilityError(true));
   };
   const ticketsBySection = useMemo(() => Object.fromEntries((selectedShow?.ticketTypes ?? [])
@@ -198,6 +240,7 @@ function EventDetail({ eventId }: { eventId: string }) {
           <h2 className="text-xl font-bold text-ink">Sơ đồ địa điểm</h2>
           <p className="text-sm text-muted">Chọn ghế còn trống hoặc số lượng vé GA cho suất diễn đang chọn. Lựa chọn chỉ được giữ trong biểu mẫu này, chưa giữ vé.</p>
           {availabilityError && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200"><span>Không tải được tồn vé. Vui lòng thử lại trước khi chọn.</span><button type="button" onClick={loadAvailability} className="font-bold underline">Thử lại</button></div>}
+          {realtimeError && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200"><span>Kết nối cập nhật trực tiếp đang gián đoạn. Snapshot gần nhất vẫn hiển thị.</span><button type="button" onClick={loadAvailability} className="font-bold underline">Cập nhật lại</button></div>}
           {availability && <p className="text-xs text-muted">Tồn kho cập nhật lúc {new Date(availability.serverTime).toLocaleTimeString('vi-VN')} · phiên bản {availability.snapshotVersion}</p>}
           {map && Array.isArray(map.sections)
             ? availability ? <VenueSeatingMapView map={map} ticketsBySection={ticketsBySection} availability={availability} selectedInventoryUnitIds={selectedSeatIds} onSelectionChange={setSelectedSeatIds} /> : <p className="rounded-lg border border-border p-4 text-sm text-muted">{availabilityError ? 'Tồn kho hiện chưa sẵn sàng.' : 'Đang tải tồn kho suất diễn…'}</p>
@@ -263,4 +306,15 @@ function EventDetail({ eventId }: { eventId: string }) {
       </main>
     </div>
   );
+}
+
+function applyAvailabilityChange(snapshot: AvailabilitySnapshot, change: AvailabilityChangedMessage): AvailabilitySnapshot {
+  const status = ({ available: 0, held: 1, sold: 2, blocked: 3 } as Record<string, number>)[change.newStatus.toLowerCase()];
+  if (change.targetType === 'Seat' && status !== undefined) {
+    return { ...snapshot, seats: snapshot.seats.map((seat) => seat.id === change.targetId ? { ...seat, status, version: change.version } : seat) };
+  }
+  if (change.targetType === 'Bucket' && change.availableCount != null) {
+    return { ...snapshot, buckets: snapshot.buckets.map((bucket) => bucket.id === change.targetId ? { ...bucket, available: change.availableCount! } : bucket) };
+  }
+  return snapshot;
 }

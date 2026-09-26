@@ -17,6 +17,7 @@
 import * as signalR from '@microsoft/signalr';
 
 import { apiBaseUrl, apiFetch } from '../apiClient.v2';
+import type { AvailabilitySnapshot } from '../inventoryApi';
 
 // ---------------------------------------------------------------------------
 // Contracts (mirror AvailabilityHub server contract)
@@ -36,26 +37,7 @@ export interface AvailabilityChangedBatchMessage {
   changes: AvailabilityChangedMessage[];
 }
 
-export interface AvailabilitySnapshotSeat {
-  id: string;
-  status: string;
-  version: number;
-  rowLabel?: string | null;
-  seatNumber?: string | null;
-}
-
-export interface AvailabilitySnapshotBucket {
-  id: string;
-  available: number;
-}
-
-export interface AvailabilitySnapshot {
-  showId: string;
-  snapshotVersion: number;
-  serverTime: string;
-  seats: AvailabilitySnapshotSeat[];
-  buckets: AvailabilitySnapshotBucket[];
-}
+export type { AvailabilitySnapshot } from '../inventoryApi';
 
 export interface AvailabilityRealtimeOptions {
   /** Được gọi cho từng change hợp lệ (đã qua dedupe version) để update UI. */
@@ -157,18 +139,19 @@ export class AvailabilitySignalRClient implements AvailabilityRealtime {
   }
 
   async start(showId: string): Promise<void> {
-    // Initial load: snapshot TRƯỚC khi render ghế (E2E yêu cầu đầu tiên).
-    await this.applySnapshot(showId);
-
+    await this.stop();
     const connection = this.buildConnection();
     this.registerHandlers(connection, showId);
+    this.connection = connection;
 
     await connection.start();
     diag(this.options, 'connected');
 
-    await connection.invoke('SubscribeShow', showId);
+    // Join trước snapshot; buffer event trong lúc đọc để không mất thay đổi nằm
+    // giữa response snapshot và thời điểm subscribe.
     this._currentShowId = showId;
-    this.connection = connection;
+    await connection.invoke('SubscribeShow', showId);
+    await this.applySnapshot(showId);
   }
 
   async switchShow(showId: string): Promise<void> {
@@ -181,13 +164,16 @@ export class AvailabilitySignalRClient implements AvailabilityRealtime {
 
     const previousShowId = this._currentShowId;
 
-    // Reset trạng thái theo-show TRƯỚC khi nhận event của show mới.
-    this.resetPerShowState();
-    await this.applySnapshot(showId);
-
-    // Subscribe show MỚI trước — chỉ unsubscribe show cũ sau khi subscribe thành công (C.6).
-    await this.connection.invoke('SubscribeShow', showId);
+    // Subscribe show MỚI trước — chỉ unsubscribe show cũ sau khi subscribe thành công.
     this._currentShowId = showId;
+    this.resetPerShowState();
+    try {
+      await this.connection.invoke('SubscribeShow', showId);
+    } catch (error) {
+      this._currentShowId = previousShowId;
+      throw error;
+    }
+    await this.applySnapshot(showId);
 
     try {
       await this.connection.invoke('UnsubscribeShow', previousShowId);
@@ -207,10 +193,16 @@ export class AvailabilitySignalRClient implements AvailabilityRealtime {
   async stop(): Promise<void> {
     const connection = this.connection;
     this.connection = null;
+    const showId = this._currentShowId;
     this._currentShowId = undefined;
     if (connection) {
+      if (showId && connection.state === signalR.HubConnectionState.Connected) {
+        try { await connection.invoke('UnsubscribeShow', showId); } catch { /* Stop closes the server group regardless. */ }
+      }
       await connection.stop();
     }
+    this.snapshotting = false;
+    this.pendingChanges = [];
   }
 
   // -------------------------------------------------------------------------
@@ -234,10 +226,10 @@ export class AvailabilitySignalRClient implements AvailabilityRealtime {
 
     connection.onreconnected(async () => {
       try {
-        // Đề án C.3: sau reconnect → snapshot rồi SubscribeShow lại.
+        // Join trước snapshot; applySnapshot buffer event trong khi lấy baseline.
         const showId = this._currentShowId ?? initialShowId;
-        await this.applySnapshot(showId);
         await connection.invoke('SubscribeShow', showId);
+        await this.applySnapshot(showId);
         diag(this.options, 'reconnected');
       } catch (error) {
         diag(this.options, 'malformed', `reconnect resync failed: ${String(error)}`);
@@ -272,7 +264,18 @@ export class AvailabilitySignalRClient implements AvailabilityRealtime {
     if (this.lastSequence !== 0 && message.sequence <= this.lastSequence) return;
     this.lastSequence = message.sequence;
 
-    for (const change of message.changes) {
+    if (this.snapshotting) {
+      this.pendingChanges.push(...message.changes);
+      return;
+    }
+    this.applyChanges(message.changes);
+  }
+
+  private snapshotting = false;
+  private pendingChanges: AvailabilityChangedMessage[] = [];
+
+  private applyChanges(changes: AvailabilityChangedMessage[]): void {
+    for (const change of changes) {
       const key = change.targetId;
       const knownVersion = this.versions.get(key);
       if (knownVersion !== undefined && change.version <= knownVersion) {
@@ -296,15 +299,25 @@ export class AvailabilitySignalRClient implements AvailabilityRealtime {
   }
 
   private async applySnapshot(showId: string): Promise<void> {
-    const snapshot = await fetchSnapshot(showId);
-
-    // Baseline mới: version map được seed lại từ snapshot (seat rows có Version).
-    this.resetPerShowState();
-    for (const seat of snapshot.seats ?? []) {
-      this.versions.set(seat.id, seat.version);
+    this.snapshotting = true;
+    this.pendingChanges = [];
+    try {
+      const snapshot = await fetchSnapshot(showId);
+      const latestSequence = this.lastSequence;
+      this.resetPerShowState();
+      this.lastSequence = latestSequence;
+      for (const seat of snapshot.seats ?? []) this.versions.set(seat.id, seat.version);
+      for (const bucket of snapshot.buckets ?? []) this.versions.set(bucket.id, 0);
+      this.options.onSnapshot(snapshot);
+      const pending = this.pendingChanges;
+      this.pendingChanges = [];
+      this.snapshotting = false;
+      this.applyChanges(pending);
+    } catch (error) {
+      this.snapshotting = false;
+      this.pendingChanges = [];
+      throw error;
     }
-
-    this.options.onSnapshot(snapshot);
   }
 }
 
@@ -316,6 +329,8 @@ export class AvailabilitySseFallback implements AvailabilityRealtime {
   private eventSource: EventSource | null = null;
   private _currentShowId?: string;
   private versions = new Map<string, number>();
+  private snapshotting = false;
+  private pendingChanges: AvailabilityChangedMessage[] = [];
 
   constructor(private readonly options: AvailabilityRealtimeOptions) {}
 
@@ -342,24 +357,34 @@ export class AvailabilitySseFallback implements AvailabilityRealtime {
   async resync(): Promise<void> {
     if (!this._currentShowId) return;
     diag(this.options, 'resync');
-    const snapshot = await fetchSnapshot(this._currentShowId);
-    this.seedFromSnapshot(snapshot);
-    this.options.onSnapshot(snapshot);
+    this.snapshotting = true;
+    this.pendingChanges = [];
+    try {
+      const snapshot = await fetchSnapshot(this._currentShowId);
+      const pending = this.pendingChanges;
+      this.pendingChanges = [];
+      this.seedFromSnapshot(snapshot);
+      this.options.onSnapshot(snapshot);
+      this.snapshotting = false;
+      for (const change of pending) this.applySseChange(change);
+    } catch (error) {
+      this.snapshotting = false;
+      this.pendingChanges = [];
+      throw error;
+    }
   }
 
   async stop(): Promise<void> {
     this.eventSource?.close();
     this.eventSource = null;
     this._currentShowId = undefined;
+    this.snapshotting = false;
+    this.pendingChanges = [];
   }
 
   // -------------------------------------------------------------------------
 
   private async openStream(showId: string): Promise<void> {
-    // Snapshot trước khi mở stream — UI luôn có baseline mới nhất.
-    const snapshot = await fetchSnapshot(showId);
-    this.seedFromSnapshot(snapshot);
-
     this.eventSource?.close();
 
     const source = new EventSource(
@@ -367,36 +392,45 @@ export class AvailabilitySseFallback implements AvailabilityRealtime {
       { withCredentials: true },
     );
 
-    source.onopen = () => diag(this.options, 'connected');
+    let initialSettled = false;
+    let readyResolve!: () => void;
+    const streamReady = new Promise<void>((resolve) => { readyResolve = resolve; });
+    const readyTimeout = setTimeout(() => { initialSettled = true; readyResolve(); }, 5000);
+    source.onopen = () => {
+      const isReconnect = initialSettled;
+      diag(this.options, isReconnect ? 'reconnected' : 'connected');
+      if (!initialSettled) {
+        initialSettled = true;
+        clearTimeout(readyTimeout);
+        readyResolve();
+      } else {
+        void this.resync().catch(() => undefined);
+      }
+    };
     source.onerror = () => {
       // EventSource tự reconnect; sau reconnect bắt buộc resync để không stale.
       diag(this.options, 'reconnecting', 'sse error');
-      source.onopen = () => {
-        source.onopen = null;
-        diag(this.options, 'reconnected');
-        void this.resync().catch(() => undefined);
-      };
+      if (!initialSettled) {
+        initialSettled = true;
+        clearTimeout(readyTimeout);
+        readyResolve();
+      }
     };
-    source.onmessage = (event: MessageEvent<string>) => this.handleSsePayload(event.data);
+    source.onmessage = (event: MessageEvent<string>) => { if (this.eventSource === source) this.handleSsePayload(event.data); };
 
     this.eventSource = source;
     this._currentShowId = showId;
-    this.options.onSnapshot(snapshot);
+    await streamReady;
+    if (this.eventSource === source) await this.resync();
   }
 
   private handleSsePayload(data: string | undefined): void {
     if (!data) return;
     try {
       const change = JSON.parse(data) as AvailabilityChangedMessage;
-      if (typeof change.targetId !== 'string' || typeof change.version !== 'number') throw new Error('bad shape');
-
-      const knownVersion = this.versions.get(change.targetId);
-      if (knownVersion !== undefined && change.version <= knownVersion) {
-        diag(this.options, 'stale-skipped', change.targetId);
-        return;
-      }
-      this.versions.set(change.targetId, change.version);
-      this.options.onChange(change);
+      if (typeof change.targetId !== 'string' || typeof change.version !== 'number' || !['Seat', 'Bucket'].includes(change.targetType)) throw new Error('bad shape');
+      if (this.snapshotting) this.pendingChanges.push(change);
+      else this.applySseChange(change);
     } catch (error) {
       diag(this.options, 'malformed', String(error));
       void this.resync().catch(() => undefined);
@@ -408,6 +442,16 @@ export class AvailabilitySseFallback implements AvailabilityRealtime {
     for (const seat of snapshot.seats ?? []) {
       this.versions.set(seat.id, seat.version);
     }
+  }
+
+  private applySseChange(change: AvailabilityChangedMessage): void {
+    const knownVersion = this.versions.get(change.targetId);
+    if (knownVersion !== undefined && change.version <= knownVersion) {
+      diag(this.options, 'stale-skipped', change.targetId);
+      return;
+    }
+    this.versions.set(change.targetId, change.version);
+    this.options.onChange(change);
   }
 }
 
