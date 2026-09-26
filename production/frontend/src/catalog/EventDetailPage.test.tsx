@@ -5,6 +5,7 @@ import EventDetailPage from './EventDetailPage';
 import { SafeDescription } from './SafeDescription';
 
 vi.mock('../map/VenueSeatingMapView', () => ({ default: () => <p>Public map geometry</p> }));
+vi.mock('../shared/realtime/availabilityRealtime', () => ({ createAvailabilityRealtime: () => ({ start: async () => { throw new Error('realtime unavailable in page tests'); }, stop: async () => undefined, switchShow: async () => undefined, resync: async () => undefined }) }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const event = {
   id: 'public-event', title: 'Public concert', status: 2, mode: 0, venueId: 'venue',

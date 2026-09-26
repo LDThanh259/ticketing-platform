@@ -6,7 +6,7 @@ import { resolveMapImageUrl, type VenueMapDto, type MapSectionDto, type MapSeatD
 import { formatCurrency } from '../catalog/catalogUtils';
 import { rotatedSize } from './mapModel';
 import { generateSeatPositions } from './mapModel';
-import type { AvailabilitySeat, AvailabilitySnapshot } from '../shared/inventoryApi';
+import type { AvailabilitySnapshot } from '../shared/inventoryApi';
 
 // ============================================================
 // Types
@@ -268,8 +268,8 @@ export default function VenueSeatingMapView({
                       ?? availability?.seats.find((item) => item.ticketTypeId === ticket?.id && item.rowLabel === row.rowLabel && item.seatNumber === seat.seatNumber);
                     const x = seat.positionX ?? fallback[index]?.x;
                     const y = seat.positionY ?? fallback[index]?.y;
-                    return unit && x != null && y != null ? { unit, x, y } : null;
-                  }).filter((seat): seat is { unit: AvailabilitySeat; x: number; y: number } => seat !== null);
+                    return x != null && y != null ? { unit, x, y, rowLabel: row.rowLabel, seatNumber: seat.seatNumber, key: `${section.id}:${row.rowLabel}:${seat.seatNumber}` } : null;
+                  }).filter((seat): seat is NonNullable<typeof seat> => seat !== null);
               });
               return (
                 <Fragment key={section.id}>
@@ -307,20 +307,25 @@ export default function VenueSeatingMapView({
                     setTooltip(null);
                   }}
                 />
-                {seats.filter(({ unit }) => unit.ticketTypeId === ticket?.id).map(({ unit, x, y }) => {
-                  const selected = selectedInventoryUnitIds.includes(unit.id);
-                  const countForTicket = selectedInventoryUnitIds.filter((id) => availability?.seats.find((seat) => seat.id === id)?.ticketTypeId === unit.ticketTypeId).length;
-                  const canSelect = unit.status === 0 && ticket?.status === 1 && (selected || countForTicket < ticket.maxPerOrder);
-                  const reason = unit.status === 1 ? 'Đang được giữ' : unit.status === 2 ? 'Đã bán' : unit.status === 3 ? 'Bị chặn' : unit.status !== 0 ? 'Không khả dụng' : ticket?.status !== 1 ? 'Hạng vé chưa mở bán hoặc đã đóng' : 'Đã đủ giới hạn vé mỗi đơn';
-                  return <Circle key={unit.id} x={x} y={y} radius={Math.max(4, 7 / scale)} fill={selected ? '#fbbf24' : unit.status === 0 ? '#22c55e' : '#64748b'} stroke={selected ? '#fff' : '#0f172a'} strokeWidth={1 / scale} onClick={(event) => {
+                {seats.map(({ unit, x, y, rowLabel, seatNumber, key }) => {
+                  const matchingTicket = unit?.ticketTypeId === ticket?.id;
+                  const selected = !!unit && selectedInventoryUnitIds.includes(unit.id);
+                  const countForTicket = selectedInventoryUnitIds.filter((id) => availability?.seats.find((seat) => seat.id === id)?.ticketTypeId === ticket?.id).length;
+                  const canSelect = !!unit && matchingTicket && unit.status === 0 && ticket?.status === 1 && (selected || countForTicket < ticket.maxPerOrder);
+                  const reason = !unit ? 'Không có inventory cho ghế này ở suất diễn' : !matchingTicket ? 'Ghế không thuộc hạng vé của khu vực' : unit.status === 1 ? 'Đang được giữ' : unit.status === 2 ? 'Đã bán' : unit.status === 3 ? 'Bị chặn' : unit.status !== 0 ? 'Không khả dụng' : ticket?.status !== 1 ? 'Hạng vé chưa mở bán hoặc đã đóng' : 'Đã đủ giới hạn vé mỗi đơn';
+                  return <Circle key={key} x={x} y={y} radius={Math.max(4, 7 / scale)} fill={selected ? '#fbbf24' : unit && matchingTicket && unit.status === 0 ? '#22c55e' : '#64748b'} stroke={selected ? '#fff' : '#0f172a'} strokeWidth={1 / scale} onClick={(event) => {
                     event.cancelBubble = true;
-                    if (!canSelect) return;
+                    if (!canSelect || !unit) return;
                     onSelectionChange?.(selected ? selectedInventoryUnitIds.filter((id) => id !== unit.id) : [...selectedInventoryUnitIds, unit.id]);
-                  }} onTap={(event) => { event.cancelBubble = true; if (canSelect) onSelectionChange?.(selected ? selectedInventoryUnitIds.filter((id) => id !== unit.id) : [...selectedInventoryUnitIds, unit.id]); }} onMouseEnter={(event) => {
+                  }} onTap={(event) => {
+                    event.cancelBubble = true;
+                    if (canSelect && unit) onSelectionChange?.(selected ? selectedInventoryUnitIds.filter((id) => id !== unit.id) : [...selectedInventoryUnitIds, unit.id]);
+                    else { const pos = event.target.getStage()?.getPointerPosition(); if (pos) setTooltip({ section, x: pos.x, y: pos.y, seat: `${rowLabel}${seatNumber}`, seatStatus: reason }); }
+                  }} onMouseEnter={(event) => {
                     const stage = event.target.getStage();
                     if (stage) stage.container().style.cursor = canSelect ? 'pointer' : 'not-allowed';
                     const pos = stage?.getPointerPosition();
-                    if (pos) setTooltip({ section, x: pos.x, y: pos.y, seat: `${unit.rowLabel}${unit.seatNumber}`, seatStatus: selected ? 'Đã chọn' : unit.status === 0 ? 'Còn trống' : reason });
+                    if (pos) setTooltip({ section, x: pos.x, y: pos.y, seat: `${rowLabel}${seatNumber}`, seatStatus: selected ? 'Đã chọn' : unit && matchingTicket && unit.status === 0 ? 'Còn trống' : reason });
                   }} />;
                 })}
                 </Fragment>

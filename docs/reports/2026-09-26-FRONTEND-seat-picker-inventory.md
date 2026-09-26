@@ -3,7 +3,7 @@
 ## Phạm vi
 
 - `FRONTEND-013`: nối sơ đồ của selected show với availability inventory, cho phép chọn ghế bằng inventory unit ID và GA bằng bucket ID, hiển thị số vé GA còn lại và giới hạn max/order.
-- `FRONTEND-014`: vòng này dùng REST snapshot theo yêu cầu thu hẹp scope. Tự tải lại snapshot khi đổi show, hủy request cũ và có nút thử lại nếu request lỗi.
+- `FRONTEND-014`: SignalR mặc định và SSE fallback subscribe theo show đang chọn; snapshot REST chạy sau join, event trong lúc lấy snapshot được buffer rồi reconcile. Reconnect/resync và cleanup theo show được xử lý.
 - Không tạo hold/booking; lựa chọn hiện trong biểu mẫu event detail để luồng Booking dùng tiếp.
 
 ## Contract cần bổ sung
@@ -15,7 +15,7 @@
 ## Đã xác minh
 
 - `npm run build` — pass (có cảnh báo bundle JavaScript chính >500 kB như trước).
-- `npm test` — 172 tests pass, gồm snapshot GA và reset state khi đổi selectedShow.
+- `npm test` — 174 tests pass, gồm snapshot GA, selectedShow reset, subscribe-before-snapshot, reconnect/resync và cleanup.
 - `git diff --check` — pass.
 
-Realtime SignalR/SSE, resync/reconnect và thay đổi map checkout/hold nằm ngoài scope REST-only của vòng này.
+Không tạo hold/booking; lựa chọn chỉ được giữ ở UI để luồng form/Booking dùng tiếp.
