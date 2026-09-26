@@ -42,6 +42,8 @@ public static class InventoryEndpoints
                 .Select(u => new
                 {
                     u.Id,
+                    u.TicketTypeId,
+                    u.SeatDefinitionId,
                     u.Status,
                     u.Version,
                     u.RowLabel,
@@ -55,6 +57,7 @@ public static class InventoryEndpoints
                 .Select(b => new
                 {
                     b.Id,
+                    b.TicketTypeId,
                     Available = b.SellableCapacity - b.SoldQuantity - b.HeldQuantity
                 })
                 .ToListAsync(ct);

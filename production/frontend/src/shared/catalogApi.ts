@@ -106,7 +106,7 @@ export interface PagedResult<T> {
 }
 
 // Public contracts deliberately exclude organizer/bank/audit fields and map linkage.
-export type PublicTicketTypeDto = Omit<TicketTypeDto, 'showId' | 'seatMapSectionId'>;
+export type PublicTicketTypeDto = Omit<TicketTypeDto, 'showId'>;
 export type PublicShowDto = Pick<ShowDto, 'id' | 'startAt' | 'endAt' | 'status'> & {
   ticketTypes: PublicTicketTypeDto[];
 };

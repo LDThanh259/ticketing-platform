@@ -11,6 +11,7 @@ import { ErrorState } from '../shared/ErrorState';
 import { SafeDescription } from './SafeDescription';
 import { SafeImage } from './SafeImage';
 import { getCategoryName } from '../shared/eventCategories';
+import { inventoryApi, type AvailabilitySnapshot } from '../shared/inventoryApi';
 
 const checkoutReason = 'Chưa thể mua vé tại đây: luồng giữ chỗ và thanh toán Booking/Inventory chưa được tích hợp.';
 
@@ -27,6 +28,10 @@ function EventDetail({ eventId }: { eventId: string }) {
   const [error, setError] = useState<'not-found' | 'failed' | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [showId, setShowId] = useState('');
+  const [availability, setAvailability] = useState<AvailabilitySnapshot | null>(null);
+  const [availabilityError, setAvailabilityError] = useState(false);
+  const [selectedSeatIds, setSelectedSeatIds] = useState<string[]>([]);
+  const [gaQuantities, setGaQuantities] = useState<Record<string, number>>({});
 
   useEffect(() => {
     const abort = new AbortController();
@@ -60,6 +65,29 @@ function EventDetail({ eventId }: { eventId: string }) {
   }, [eventId, attempt]);
 
   const selectedShow = event?.shows.find((show) => show.id === showId) ?? event?.shows[0];
+  useEffect(() => {
+    const id = selectedShow?.id;
+    setAvailability(null);
+    setAvailabilityError(false);
+    setSelectedSeatIds([]);
+    setGaQuantities({});
+    if (!id) return;
+    const abort = new AbortController();
+    inventoryApi.getAvailability(id, abort.signal).then((snapshot) => {
+      if (!abort.signal.aborted && snapshot.showId === id) setAvailability(snapshot);
+    }).catch(() => { if (!abort.signal.aborted) setAvailabilityError(true); });
+    return () => abort.abort();
+  }, [selectedShow?.id]);
+  const loadAvailability = () => {
+    if (!selectedShow) return;
+    setAvailabilityError(false);
+    inventoryApi.getAvailability(selectedShow.id).then((snapshot) => {
+      if (snapshot.showId === selectedShow.id) setAvailability(snapshot);
+    }).catch(() => setAvailabilityError(true));
+  };
+  const ticketsBySection = useMemo(() => Object.fromEntries((selectedShow?.ticketTypes ?? [])
+    .filter((ticket) => ticket.seatMapSectionId)
+    .map((ticket) => [ticket.seatMapSectionId!, [{ id: ticket.id, name: ticket.name, price: ticket.price, status: ticket.status, maxPerOrder: ticket.maxPerOrder }]])), [selectedShow]);
   const minPrice = useMemo(() => {
     const prices = event?.shows.flatMap((show) => show.ticketTypes.map((ticket) => ticket.price)) ?? [];
     return prices.length ? Math.min(...prices) : null;
@@ -168,9 +196,11 @@ function EventDetail({ eventId }: { eventId: string }) {
 
         <section className="mt-6 space-y-3">
           <h2 className="text-xl font-bold text-ink">Sơ đồ địa điểm</h2>
-          <p className="text-sm text-muted">Sơ đồ tham khảo, không thể hiện tồn vé hoặc giữ chỗ cho suất diễn.</p>
+          <p className="text-sm text-muted">Chọn ghế còn trống hoặc số lượng vé GA cho suất diễn đang chọn. Lựa chọn chỉ được giữ trong biểu mẫu này, chưa giữ vé.</p>
+          {availabilityError && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200"><span>Không tải được tồn vé. Vui lòng thử lại trước khi chọn.</span><button type="button" onClick={loadAvailability} className="font-bold underline">Thử lại</button></div>}
+          {availability && <p className="text-xs text-muted">Tồn kho cập nhật lúc {new Date(availability.serverTime).toLocaleTimeString('vi-VN')} · phiên bản {availability.snapshotVersion}</p>}
           {map && Array.isArray(map.sections)
-            ? <VenueSeatingMapView map={map} />
+            ? availability ? <VenueSeatingMapView map={map} ticketsBySection={ticketsBySection} availability={availability} selectedInventoryUnitIds={selectedSeatIds} onSelectionChange={setSelectedSeatIds} /> : <p className="rounded-lg border border-border p-4 text-sm text-muted">{availabilityError ? 'Tồn kho hiện chưa sẵn sàng.' : 'Đang tải tồn kho suất diễn…'}</p>
             : <p className="text-sm text-muted">Sơ đồ chưa có hoặc hiện không tải được.</p>}
         </section>
 
@@ -214,11 +244,21 @@ function EventDetail({ eventId }: { eventId: string }) {
                 </div>
                 <p className="mt-2 text-xs text-muted">{['Chưa mở bán', 'Theo lịch mở bán', 'Hết vé', 'Đã đóng'][ticket.status]}</p>
                 <p className="mt-1 text-xs text-muted">Mỗi đơn: {ticket.minPerOrder}–{ticket.maxPerOrder} vé</p>
+                {!ticket.seatMapSectionId && availability && (() => {
+                  const bucket = availability.buckets.find((item) => item.ticketTypeId === ticket.id);
+                  const quantity = gaQuantities[ticket.id] ?? 0;
+                  const max = ticket.status === 1 ? Math.min(ticket.maxPerOrder, bucket?.available ?? 0) : 0;
+                  return <div className="mt-3 flex flex-wrap items-center gap-3"><span className="text-sm text-muted">Còn {bucket?.available ?? 0} vé</span><button type="button" aria-label={`Giảm ${ticket.name}`} disabled={quantity === 0} onClick={() => setGaQuantities((q) => ({ ...q, [ticket.id]: quantity - 1 }))} className="h-9 w-9 rounded border border-border disabled:opacity-40">−</button><span aria-live="polite" className="min-w-6 text-center font-bold">{quantity}</span><button type="button" aria-label={`Tăng ${ticket.name}`} disabled={availabilityError || quantity >= max || !bucket} onClick={() => setGaQuantities((q) => ({ ...q, [ticket.id]: quantity + 1 }))} className="h-9 w-9 rounded border border-border disabled:opacity-40">+</button></div>;
+                })()}
                 {ticket.imageMediaId && <SafeImage src={mediaUrl(ticket.imageMediaId)} alt={ticket.name} className="mt-3 h-24 w-24 rounded-lg object-cover" />}
                 {ticket.description && <div className="mt-3 text-sm text-muted"><SafeDescription value={ticket.description} /></div>}
               </article>
             ))}
           </div>
+          {availability && <div aria-live="polite" className="mt-4 rounded-lg border border-border bg-base p-3 text-sm text-muted">
+            <strong className="text-ink">Lựa chọn trong biểu mẫu: </strong>
+            {[...availability.seats.filter((seat) => selectedSeatIds.includes(seat.id)).map((seat) => `${seat.rowLabel}${seat.seatNumber}`), ...Object.entries(gaQuantities).filter(([, quantity]) => quantity > 0).map(([ticketId, quantity]) => `${selectedShow?.ticketTypes.find((ticket) => ticket.id === ticketId)?.name ?? 'GA'} × ${quantity}`)].join(', ') || 'Chưa chọn vé'}
+          </div>}
         </section>
       </main>
     </div>
