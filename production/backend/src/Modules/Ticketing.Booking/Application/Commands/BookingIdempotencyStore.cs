@@ -79,6 +79,15 @@ public sealed class BookingIdempotencyStore(ICrossModuleUnitOfWork uow)
 
         var existing = await ReadAsync(scope, actorId, keyHash, ct);
 
+        // Bản ghi đã quá retention thì vô dụng: xoá NGAY trong transaction này rồi coi
+        // như key chưa từng dùng. Nếu không, unique (Scope,ActorId,KeyHash) giữ key vĩnh
+        // viễn và client không bao giờ tái dùng được key của chính mình.
+        if (existing is not null && existing.ExpiresAt <= dbNow)
+        {
+            await DeleteAsync(scope, actorId, keyHash, ct);
+            existing = null;
+        }
+
         if (existing is not null)
         {
             if (existing.RequestFingerprint.Length > 0
@@ -145,6 +154,27 @@ public sealed class BookingIdempotencyStore(ICrossModuleUnitOfWork uow)
         cmd.Parameters.AddWithValue("keyHash", keyHash);
         cmd.Parameters.AddWithValue("resourceId", resourceId);
         cmd.Parameters.AddWithValue("responseStatus", responseStatus);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>
+    /// Xoá bản ghi đã hết hạn để giải phóng unique key. Chỉ chạy khi đã giữ advisory lock
+    /// của scope/actor/key nên không có race với request cùng key.
+    /// </summary>
+    private async Task DeleteAsync(string scope, Guid actorId, string keyHash, CancellationToken ct)
+    {
+        var conn = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
+        var tx = uow.Transaction;
+
+        await using var cmd = new NpgsqlCommand(
+            """
+            DELETE FROM "booking_idempotency_records"
+            WHERE "Scope" = @scope AND "ActorId" = @actorId AND "KeyHash" = @keyHash
+            """,
+            conn, tx);
+        cmd.Parameters.AddWithValue("scope", scope);
+        cmd.Parameters.AddWithValue("actorId", actorId);
+        cmd.Parameters.AddWithValue("keyHash", keyHash);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
