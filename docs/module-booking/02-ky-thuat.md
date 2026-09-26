@@ -103,6 +103,13 @@ Mount tại `Program.cs` → `app.MapBookingPublicEndpoints()`; nhóm `/api/book
 - Serialise bằng `pg_try_advisory_xact_lock` **không blocking**: request thứ hai nhận
   `CONCURRENT_MODIFICATION` ngay, bản ghi `Processing` nằm cùng transaction nên không bao
   giờ commit ở trạng thái đó. Khi request đầu đã commit, retry thấy `Completed` → replay.
+- **Thứ tự kiểm tra trong `CreateHoldHandler`**: idempotency acquire chạy **trước** mọi điều kiện
+  phụ thuộc thời gian (show còn bán, `IsActive`, cửa sổ `SalesStartAt`/`SalesEndAt`,
+  `MinPerOrder`/`MaxPerOrder`). Nếu attempt đầu đã tạo hold nhưng client mất response, retry
+  cùng key **phải** replay được hold đó. Nếu kiểm tra trạng thái bán trước, thì khi show bị huỷ
+  hoặc hết cửa sổ bán giữa hai lần gọi, retry trả 409 và client không bao giờ biết inventory
+  đã bị giữ. Các nhánh fail sau acquire đều rollback nên bản ghi `Processing` không bị commit.
+  Chỉ validate thuần tuý từ request (ghế trùng, gộp GA) và fingerprint được tính trước.
 - Retention 24h. Bản ghi có `ExpiresAt <= now()` bị **xoá trong chính transaction đang xử lý**
   trước khi quyết định replay/conflict, nên key được giải phóng khỏi unique
   `(Scope, ActorId, KeyHash)` và client tái dùng được key của chính mình. Nếu không xoá, key bị
@@ -189,6 +196,9 @@ fields — xem phần gate chưa đạt.
 `ApiResponse<T>`, **không** dùng `PagedResult<T>` của `Ticketing.Core` (đó là `pageNumber`).
 Owner scope lọc trước, đếm sau; `page` `<1` → 1; `pageSize` `<=0` → 20, còn lại clamp `1..100`.
 Sort `CreatedAt DESC, Id DESC` (Id là PK nên tie-break luôn ổn định).
+Offset tính bằng `long` và **bỏ qua query** khi `offset >= totalCount`: `(page-1) * pageSize`
+với `page = int.MaxValue`, `pageSize = 100` tràn `int`, cho offset âm và PostgreSQL trả 500.
+`page` vượt khỏi `int` bị model binding chặn 400 trước khi vào handler.
 
 > **Vì sao không bọc `ApiResponse<T>`** — đây là chỗ duy nhất Booking cố ý lệch khỏi
 > [hop-dong-chung.md](../00-tong-quan/hop-dong-chung.md), nên ghi lại lý do và bằng chứng:
@@ -200,7 +210,7 @@ Sort `CreatedAt DESC, Id DESC` (Id là PK nên tie-break luôn ổn định).
 >    `BookingInternalEndpoints.cs` (chính module này) cũng vậy. Booking đi cùng lớp minimal API
 >    đó nên theo cùng cách.
 > 2. `hop-dong-chung.md:13` cho phép lệch envelope nếu **tài liệu từng endpoint ghi rõ** và có
->    kiểm thử — mục này là nơi ghi rõ, và 47 integration test khoá hình dạng response.
+>    kiểm thử — mục này là nơi ghi rõ, và 50 integration test khoá hình dạng response.
 > 3. Frontend chịu được cả hai: `apiClient.v2.ts:109` chỉ unwrap `data` **khi** response có key
 >    `data`, nên body phẳng đi thẳng qua; `production/frontend/src/shared/bookingApi.ts` đọc
 >    `{items,totalCount,page,pageSize}` ở top-level.

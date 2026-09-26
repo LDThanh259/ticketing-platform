@@ -36,11 +36,8 @@ public sealed class CreateHoldHandler(
     public async Task<CreateHoldResult> HandleAsync(
         CreateHoldRequest request, Guid actorId, CancellationToken ct)
     {
-        // Inventory can outlive a cancelled show; re-check Catalog before holding stock.
-        if (!await showAccessibility.IsSubscribableAsync(request.ShowId, ct))
-            return CreateHoldResult.Fail(BookingErrorCode.TicketTypeNotActive, "Show is no longer available");
-
-        // 1. Validate trùng Seat → reject
+        // 1. Validate trùng Seat → reject. Thuần tuý từ request, không phụ thuộc trạng
+        //    thái nào theo thời gian nên đặt trước idempotency.
         var seatIds = request.Seats.Select(s => s.InventoryUnitId).ToList();
         if (seatIds.Distinct().Count() != seatIds.Count)
             return CreateHoldResult.Fail(BookingErrorCode.DuplicateSeatInRequest, "Duplicate seat in request");
@@ -52,54 +49,17 @@ public sealed class CreateHoldHandler(
             .Where(g => g.Quantity > 0)
             .ToList();
 
-        // 3. Map ghế → TicketTypeId (từ Inventory — cùng module), gom TicketTypeIds để validate
-        var seatTicketTypeIds = await ResolveSeatTicketTypeIdsAsync(request.ShowId, seatIds, ct);
-        if (seatTicketTypeIds is null)
-            return CreateHoldResult.Fail(BookingErrorCode.InventoryUnavailable, "Seat not found in inventory");
+        // Fingerprint do SERVER canonicalize (hop-dong-chung.md:22) và chỉ phụ thuộc
+        // request, nên tính sẵn trước khi mở transaction. Nếu caller đã truyền
+        // fingerprint thì dùng luôn — giữ tương thích với test cũ.
+        var fingerprint = request.RequestFingerprint
+            ?? BookingIdempotencyStore.ComputeFingerprint(
+                IdempotencyScope,
+                request.ShowId,
+                seatIds,
+                mergedGaItems.Select(g => new KeyValuePair<Guid, int>(g.BucketId, g.Quantity)));
 
-        // Map GA bucket → TicketTypeId (Inventory)
-        var gaTicketTypeIds = await ResolveGaTicketTypeIdsAsync(request.ShowId, mergedGaItems, ct);
-
-        // Validate min/max order theo TicketType (đọc từ Catalog)
-        var allTicketTypeIds = seatTicketTypeIds.Values
-            .Concat(gaTicketTypeIds.Values)
-            .Distinct()
-            .ToArray();
-
-        if (allTicketTypeIds.Length > 0)
-        {
-            var ticketTypes = await catalogReader.GetBatchByIdsAsync(allTicketTypeIds, ct);
-            var now = DateTime.UtcNow;
-
-            // Validate từng ghế theo MinPerOrder/MaxPerOrder của TicketType
-            foreach (var seatId in seatIds)
-            {
-                var ttId = seatTicketTypeIds[seatId];
-                if (!ticketTypes.TryGetValue(ttId, out var tt) || !tt.IsActive || !WithinSaleWindow(tt, now))
-                    return CreateHoldResult.Fail(BookingErrorCode.TicketTypeNotActive, $"TicketType {ttId} not active");
-                // Mỗi ghế = 1 vé — nằm trong Min/Max mặc định (1..N); nếu MaxPerOrder < số ghế request → reject
-                var seatCountForType = seatTicketTypeIds.Values.Count(id => id == ttId);
-                if (tt.MaxPerOrder is not null && seatCountForType > tt.MaxPerOrder.Value)
-                    return CreateHoldResult.Fail(BookingErrorCode.OrderQuantityOutOfRange, "Seat count exceeds MaxPerOrder");
-            }
-
-            // Validate GA theo MinPerOrder/MaxPerOrder
-            foreach (var ga in mergedGaItems)
-            {
-                if (!gaTicketTypeIds.TryGetValue(ga.BucketId, out var ttId)
-                    || !ticketTypes.TryGetValue(ttId, out var tt)
-                    || !tt.IsActive || !WithinSaleWindow(tt, now))
-                    return CreateHoldResult.Fail(BookingErrorCode.TicketTypeNotActive, $"TicketType {ttId} not active");
-
-                var min = tt.MinPerOrder ?? 1;
-                var max = tt.MaxPerOrder ?? int.MaxValue;
-                if (ga.Quantity < min || ga.Quantity > max)
-                    return CreateHoldResult.Fail(BookingErrorCode.OrderQuantityOutOfRange,
-                        $"GA quantity {ga.Quantity} out of range [{min}, {max}]");
-            }
-        }
-
-        // 4. Transaction chung Inventory + Booking (ADR-006)
+        // 3. Transaction chung Inventory + Booking (ADR-006)
         var dbNow = await uow.BeginAsync(ct);
         uow.Enlist(bookingDb);
         uow.Enlist(inventoryDb);
@@ -110,18 +70,14 @@ public sealed class CreateHoldHandler(
 
         try
         {
-            // 5. Idempotency check (ADR-008) — trong cùng transaction
+            // 4. Idempotency check (ADR-008) — TRƯỚC mọi điều kiện phụ thuộc thời gian.
+            //    Lý do thứ tự này quan trọng: nếu attempt đầu đã tạo hold nhưng client
+            //    mất response, retry cùng key PHẢI replay được hold đó. Nếu ta kiểm tra
+            //    "show/ticket type còn bán không" trước, thì khi trạng thái bán đổi giữa
+            //    hai lần gọi (show bị huỷ, hết cửa sổ bán) retry sẽ trả 409 và client
+            //    không bao giờ biết inventory đã bị giữ.
             if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
             {
-                // Fingerprint do SERVER canonicalize (hop-dong-chung.md:22). Nếu caller đã
-                // truyền fingerprint thì dùng luôn — giữ tương thích với test cũ.
-                var fingerprint = request.RequestFingerprint
-                    ?? BookingIdempotencyStore.ComputeFingerprint(
-                        IdempotencyScope,
-                        request.ShowId,
-                        seatIds,
-                        mergedGaItems.Select(g => new KeyValuePair<Guid, int>(g.BucketId, g.Quantity)));
-
                 var check = await idempotency.AcquireAsync(
                     IdempotencyScope, actorId, request.IdempotencyKey, fingerprint, dbNow, ct);
 
@@ -163,6 +119,77 @@ public sealed class CreateHoldHandler(
                 {
                     await uow.RollbackAsync(ct);
                     return decided;
+                }
+            }
+
+            // 5. Từ đây là đường TẠO MỚI. Các điều kiện dưới đây đều phụ thuộc trạng
+            //    thái bán hàng theo thời gian — cố ý chạy SAU idempotency (xem lý do ở bước 4).
+            //    Mọi nhánh fail đều rollback để bản ghi Processing không bị commit.
+            if (!await showAccessibility.IsSubscribableAsync(request.ShowId, ct))
+            {
+                await uow.RollbackAsync(ct);
+                return CreateHoldResult.Fail(BookingErrorCode.TicketTypeNotActive, "Show is no longer available");
+            }
+
+            // Map ghế → TicketTypeId (từ Inventory — cùng module), gom TicketTypeIds để validate
+            var seatTicketTypeIds = await ResolveSeatTicketTypeIdsAsync(request.ShowId, seatIds, ct);
+            if (seatTicketTypeIds is null)
+            {
+                await uow.RollbackAsync(ct);
+                return CreateHoldResult.Fail(BookingErrorCode.InventoryUnavailable, "Seat not found in inventory");
+            }
+
+            // Map GA bucket → TicketTypeId (Inventory)
+            var gaTicketTypeIds = await ResolveGaTicketTypeIdsAsync(request.ShowId, mergedGaItems, ct);
+
+            // Validate min/max order theo TicketType (đọc từ Catalog)
+            var allTicketTypeIds = seatTicketTypeIds.Values
+                .Concat(gaTicketTypeIds.Values)
+                .Distinct()
+                .ToArray();
+
+            if (allTicketTypeIds.Length > 0)
+            {
+                var ticketTypes = await catalogReader.GetBatchByIdsAsync(allTicketTypeIds, ct);
+                var now = DateTime.UtcNow;
+
+                // Validate từng ghế theo MinPerOrder/MaxPerOrder của TicketType
+                foreach (var seatId in seatIds)
+                {
+                    var ttId = seatTicketTypeIds[seatId];
+                    if (!ticketTypes.TryGetValue(ttId, out var tt) || !tt.IsActive || !WithinSaleWindow(tt, now))
+                    {
+                        await uow.RollbackAsync(ct);
+                        return CreateHoldResult.Fail(BookingErrorCode.TicketTypeNotActive, $"TicketType {ttId} not active");
+                    }
+                    // Mỗi ghế = 1 vé — nằm trong Min/Max mặc định (1..N); nếu MaxPerOrder < số ghế request → reject
+                    var seatCountForType = seatTicketTypeIds.Values.Count(id => id == ttId);
+                    if (tt.MaxPerOrder is not null && seatCountForType > tt.MaxPerOrder.Value)
+                    {
+                        await uow.RollbackAsync(ct);
+                        return CreateHoldResult.Fail(BookingErrorCode.OrderQuantityOutOfRange, "Seat count exceeds MaxPerOrder");
+                    }
+                }
+
+                // Validate GA theo MinPerOrder/MaxPerOrder
+                foreach (var ga in mergedGaItems)
+                {
+                    if (!gaTicketTypeIds.TryGetValue(ga.BucketId, out var ttId)
+                        || !ticketTypes.TryGetValue(ttId, out var tt)
+                        || !tt.IsActive || !WithinSaleWindow(tt, now))
+                    {
+                        await uow.RollbackAsync(ct);
+                        return CreateHoldResult.Fail(BookingErrorCode.TicketTypeNotActive, $"TicketType {ttId} not active");
+                    }
+
+                    var min = tt.MinPerOrder ?? 1;
+                    var max = tt.MaxPerOrder ?? int.MaxValue;
+                    if (ga.Quantity < min || ga.Quantity > max)
+                    {
+                        await uow.RollbackAsync(ct);
+                        return CreateHoldResult.Fail(BookingErrorCode.OrderQuantityOutOfRange,
+                            $"GA quantity {ga.Quantity} out of range [{min}, {max}]");
+                    }
                 }
             }
 

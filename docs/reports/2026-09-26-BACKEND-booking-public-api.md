@@ -164,7 +164,7 @@ call site cũ giữ nguyên byte-identical) cùng `Problem(...)` trả `IResult`
 
 Tất cả chạy trên PostgreSQL thật (`TICKETING_TEST_DB`, `localhost:5433`), không mock handler.
 
-**Integration mới — `BookingPublicApiTests` (47 case, xanh hết):**
+**Integration mới — `BookingPublicApiTests` (50 case, xanh hết):**
 `production/tests/Ticketing.InventoryBooking.Tests/BookingPublicApiTests.cs` trên
 `BookingPublicApiFixture` (TestServer + DB `ticketing_booking_api_test` migrate thật, reset
 trước mỗi test).
@@ -194,7 +194,7 @@ trước mỗi test).
   hệt nhau** và không rò `orderId` của người khác.
 - Rò dữ liệu: hold và order response không chứa `actorId`/`userId`/`idempotencyKey`/`fullName`/
   `email`/`phone`/`buyer`/`card`/`gateway`/`token`/`signature`/`secret`/`providerReference`/`termsVersion`.
-- Hết hạn idempotency: bản ghi quá 24h bị bỏ qua và **xoá** (key tái sử dụng được, tạo hold/order
+- Thứ tự idempotency và offset phân trang: xem mục "Sửa lỗi phát hiện được ngoài phạm vi mount".- Hết hạn idempotency: bản ghi quá 24h bị bỏ qua và **xoá** (key tái sử dụng được, tạo hold/order
   mới thay vì replay/conflict); bản ghi còn 23h vẫn replay như cũ. Hai test này được kiểm chứng là
   **fail trước fix** rồi mới xanh sau fix.
 
@@ -204,10 +204,10 @@ trước mỗi test).
 |---|---|
 | Ticketing.Api.Tests | 395 pass |
 | Ticketing.Catalog.Tests | 116 pass |
-| Ticketing.InventoryBooking.Tests | 152 pass (gồm 47 case mới) |
+| Ticketing.InventoryBooking.Tests | 155 pass (gồm 50 case mới) |
 | Ticketing.Media.Tests | 107 pass |
 | Ticketing.MapDefinition.Tests | 65 pass |
-| **Tổng** | **835 pass, 0 fail** |
+| **Tổng** | **838 pass, 0 fail** |
 
 `git diff --check` — pass.
 
@@ -225,10 +225,31 @@ trước mỗi test).
 
 ## Sửa lỗi phát hiện được ngoài phạm vi mount
 
-`CreateHoldHandler` replay trả `ExpiresAt` lấy từ bản ghi idempotency (mốc retention 24h) thay
-vì deadline thật của hold (~15 phút) — client đếm ngược sẽ thấy thời hạn giả. Đã sửa: replay
-đọc lại `holds.ExpiresAt` trong transaction đang mở, trước khi rollback. Có test khoá lại
-(`CreateHold_Replica_200_SameHoldAndSameExpiresAt`).
+Ba lỗi tìm thấy khi đối chiếu và kiểm thử; cả ba đều có test chứng minh **fail trước fix**.
+
+**1. Replay trả sai `ExpiresAt`.** `CreateHoldHandler` lấy `ExpiresAt` từ bản ghi idempotency
+(mốc retention 24h) thay vì deadline thật của hold (~15 phút) — client đếm ngược sẽ thấy thời
+hạn giả. Đã sửa: replay đọc lại `holds.ExpiresAt` trong transaction đang mở, trước khi rollback.
+(`CreateHold_Replica_200_SameHoldAndSameExpiresAt`)
+
+**2. Idempotency chạy SAU các điều kiện phụ thuộc thời gian (P1).** Thứ tự cũ kiểm tra
+"show còn bán / ticket type còn active / cửa sổ bán" **trước** khi tra bản ghi idempotency.
+Kịch bản hỏng: attempt đầu đã tạo hold và giữ inventory thật, client mất response; show bị huỷ
+hoặc hết cửa sổ bán; retry cùng key trả 409 `TICKET_TYPE_NOT_ACTIVE` — client **không bao giờ
+biết ghế đã bị giữ**, dễ sinh thêm hold thứ hai hoặc báo lỗi trong khi tồn kho bị khoá âm thầm.
+Đã sửa: `AcquireAsync` chạy ngay sau khi mở transaction, trước **mọi** điều kiện theo thời gian;
+fingerprint chỉ phụ thuộc request nên tính sẵn trước. Các nhánh fail phía sau đều rollback để
+bản ghi `Processing` không commit. (`CreateHold_RetryAfterSalesStateChanged_StillReplays` — đã
+xác nhận FAIL trên code cũ; `CreateHold_SalesStateClosed_NewKeyStillRejected` bảo vệ việc key
+**mới** vẫn bị chặn khi ngừng bán, để fix không biến kiểm tra trạng thái bán thành vô hiệu.)
+
+**3. Tràn `int` khi tính offset phân trang (P2).** `(page-1) * pageSize` với `page = int.MaxValue`
+và `pageSize = 100` tràn `int`, tạo offset âm và PostgreSQL trả 500. Đã sửa: tính offset bằng
+`long`, clamp khi ép về `int`, và bỏ qua query khi `offset >= totalCount` (vừa an toàn vừa nhẹ).
+(`ListOrders_HugePage_DoesNotOverflow_500` — đã xác nhận FAIL khi bỏ cả hai lớp bảo vệ.)
+
+Bốn lỗi thứ tư nữa đã xử lý ở các commit trước: key idempotency quá retention 24h không được
+xoá nên chiếm unique index vĩnh viễn (`d80aa5b`).
 
 ## Giới hạn và gate chưa đạt
 
