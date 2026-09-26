@@ -22,6 +22,13 @@ flowchart LR
 | [BookingModuleExtensions.cs](../../production/backend/src/Modules/Ticketing.Booking/BookingModuleExtensions.cs) | Điểm vào hoặc thành phần chính của các feature được mô tả bên dưới. |
 | [Order.cs](../../production/backend/src/Modules/Ticketing.Booking/Domain/Order.cs) | Điểm vào hoặc thành phần chính của các feature được mô tả bên dưới. |
 | [BookingInternalEndpoints.cs](../../production/backend/src/Modules/Ticketing.Booking/Api/BookingInternalEndpoints.cs) | Điểm vào hoặc thành phần chính của các feature được mô tả bên dưới. |
+| [BookingPublicEndpoints.cs](../../production/backend/src/Modules/Ticketing.Booking/Api/BookingPublicEndpoints.cs) | Mount 6 route public `/api/booking/*` (BOOKING-003..007). |
+| [BookingContracts.cs](../../production/backend/src/Modules/Ticketing.Booking/Api/BookingContracts.cs) | DTO request/response public; nơi chốt ranh giới PII. |
+| [BookingProblem.cs](../../production/backend/src/Modules/Ticketing.Booking/Api/BookingProblem.cs) | Adapter `BookingErrorCode` → HTTP + `BusinessErrorCodes` + `errorCode` string. |
+| [BookingIdempotencyStore.cs](../../production/backend/src/Modules/Ticketing.Booking/Application/Commands/BookingIdempotencyStore.cs) | Idempotency dùng chung cho tất cả public write (ADR-008). |
+| [CancelHoldHandler.cs](../../production/backend/src/Modules/Ticketing.Booking/Application/Commands/CancelHoldHandler.cs) | Hủy hold idempotent, release inventory đúng một lần. |
+| [CreateOrderHandler.cs](../../production/backend/src/Modules/Ticketing.Booking/Application/Commands/CreateOrderHandler.cs) | Checkout hold → order, giá máy chủ. |
+| [BookingQueries.cs](../../production/backend/src/Modules/Ticketing.Booking/Application/Queries/BookingQueries.cs) | Read-side: đọc hold, list order, chi tiết order. |
 
 Luồng chuẩn đi từ actor/caller qua endpoint, component hoặc worker; application/service áp quy tắc và scope; persistence/external adapter thực hiện tác dụng phụ; response hoặc event được trả/phát sau ranh giới transaction. Những feature “chưa triển khai” chỉ sử dụng sơ đồ này làm pattern đích.
 
@@ -47,6 +54,171 @@ Chi tiết từng cột, kiểu, bắt buộc/default và nguồn snapshot nằm
 ## Quy ước
 
 Envelope, Problem Details, tiền tệ, thời gian, transaction và mã lỗi chung: [Hợp đồng chung](../00-tong-quan/hop-dong-chung.md). Nghiệp vụ: [01-nghiep-vu.md](01-nghiep-vu.md). Triển khai: [03-trien-khai.md](03-trien-khai.md).
+
+<a id="BOOKING-PUBLIC-API"></a>
+## Public Booking API — contract đã mount (BOOKING-003..007)
+
+> **Đây là nguồn chuẩn cho mọi client.** Các mục BOOKING-001..008 bên dưới là audit tĩnh
+> sinh tự động từ một snapshot cũ; chỗ nào mâu thuẫn với mục này thì mục này thắng.
+> OpenAPI tương ứng: [docs/api/openapi.yaml](../api/openapi.yaml) (path `/booking/*`,
+> `servers: /` — phần còn lại của file vẫn là baseline `/api/v1` của MVP, chưa đồng bộ).
+
+Mount tại `Program.cs` → `app.MapBookingPublicEndpoints()`; nhóm `/api/booking` bọc
+`.RequireAuthorization()`. Không route nào nằm trong allow-list admin-only và
+`POST /internal/holds/{holdId}/confirm` **không** thay đổi.
+
+### Bảng route
+
+| Method | Path | 200/201 | Lỗi nghiệp vụ |
+|---|---|---|---|
+| POST | `/api/booking/holds` | 201 `CreateHoldResponse` (tạo mới) / 200 (idempotent replay) | 400, 401, 409 |
+| GET | `/api/booking/holds/{id}` | 200 `HoldResponse` | 401, 404 |
+| DELETE | `/api/booking/holds/{id}` | 200 `CancelHoldResponse` (idempotent) | 401, 404, 409 |
+| POST | `/api/booking/orders` | 201 `OrderView` (tạo mới) / 200 (idempotent replay) | 400, 401, 404, 409 |
+| GET | `/api/booking/orders?page=&pageSize=` | 200 `OrderPageResponse` | 401 |
+| GET | `/api/booking/orders/{id}` | 200 `OrderView` | 401, 404 |
+
+`{id}` là route constraint `:guid` — UUID sai định dạng không tới handler (404 từ router).
+
+### Actor và owner scope
+
+- Actor **luôn** lấy từ `ICurrentUserContext` (session `ticketing_session` → claims `sub`).
+  Request DTO không khai báo field actor/user; client gửi thêm `actorId`/`userId`/`buyer`
+  vào body sẽ bị `System.Text.Json` bỏ qua (test `CreateHold_ActorComesFromSession_BodyCannotOverrideIt`).
+- Owner scope nằm **trong điều kiện SQL** (`WHERE Id = @id AND ActorId = @actor`), không
+  lọc sau khi đã đọc. `SELECT ... FOR UPDATE` của `CreateOrderHandler`/`CancelHoldHandler`
+  cũng mang điều kiện `ActorId` — không khóa được row của người khác.
+- "Không tồn tại" và "thuộc actor khác" trả **cùng một 404** với cùng `message`/`detail`/
+  `errorCode` (`NOT_FOUND`); test so sánh từng field để chống rò sự tồn tại.
+
+### Idempotency
+
+- Header bắt buộc `Idempotency-Key` (1..255 ký tự) cho `POST /holds` và `POST /orders`;
+  thiếu/sai độ dài → 400 `VALIDATION_ERROR`.
+- Key lưu dạng SHA-256; scope = `operation + actorId + keyHash` — key của actor này không
+  bao giờ đụng actor khác. Unique index `(Scope, ActorId, KeyHash)`.
+- **Fingerprint do server canonicalize** ([BookingIdempotencyStore](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Booking/Application/Commands/BookingIdempotencyStore.cs)):
+  scope + `showId` + ghế distinct đã sort + GA đã gộp/sort. Cùng lựa chọn gửi lại với thứ
+  thứ tự khác vẫn replay đúng hold cũ.
+- Serialise bằng `pg_try_advisory_xact_lock` **không blocking**: request thứ hai nhận
+  `CONCURRENT_MODIFICATION` ngay, bản ghi `Processing` nằm cùng transaction nên không bao
+  giờ commit ở trạng thái đó. Khi request đầu đã commit, retry thấy `Completed` → replay.
+- Retention 24h. Replay trả **cùng hold/order identity và cùng `expiresAt`** — `expiresAt`
+  đọc lại từ bảng `holds`, không dùng `ExpiresAt` của bản ghi idempotency (đó là mốc hết hạn
+  retention, dùng nhầm sẽ trả +24h thay vì +15 phút).
+
+| `errorCode` | HTTP | `code` | Nghĩa | Client nên làm gì |
+|---|---:|---:|---|---|
+| `INVENTORY_UNAVAILABLE` | 409 | 5004 | Kết quả **chắc chắn**: không hold nào được tạo, không giữ sót ghế | Sửa lựa chọn / dùng key mới |
+| `HOLD_EXPIRED` | 409 | 5002 | Hold đã quá deadline | Tạo hold mới |
+| `PRICE_CHANGED` | 409 | 5003 | Tổng server khác `acceptedTotal`; Problem Details có `amountMinor`+`currency` mới | Hiển thị lại tổng, khách xác nhận, gọi lại |
+| `ORDER_ALREADY_CREATED` | 409 | 5010 | Hold đã có order, hoặc hold `Converted` | Mở order đã có |
+| `HOLD_NOT_ACTIVE` | 409 | 5011 | Hold `Cancelled`/`Expired` | Tạo hold mới |
+| `IDEMPOTENCY_KEY_REUSED` | 409 | 5005 | Cùng key, payload khác | Dùng key mới cho payload mới |
+| `CONCURRENT_MODIFICATION` | 409 | 5006 | Attempt trước cùng key **còn đang chạy** → kết quả chưa rõ | Retry lại **cùng key** (kèm `Retry-After`) |
+| `TICKET_TYPE_NOT_ACTIVE` | 409 | 5009 | Ticket type không còn bán / không định giá được | Báo khách chọn vé khác |
+| `DUPLICATE_SEAT_IN_REQUEST` | 400 | 5007 | Ghế lặp trong một request | Sửa payload |
+| `ORDER_QUANTITY_OUT_OF_RANGE` | 400 | 5008 | Ngoài `MinPerOrder`/`MaxPerOrder` | Sửa số lượng |
+| `VALIDATION_ERROR` | 400 | 1001 | Body/header sai hình dạng | Sửa payload |
+| `AUTH_REQUIRED` | 401 | 1002 | Không có session | Đăng nhập |
+| `NOT_FOUND` | 404 | 1004 | Không tồn tại **hoặc** thuộc actor khác | Không phân biệt được |
+
+> Phân biệt quan trọng: `INVENTORY_UNAVAILABLE` là thất bại **chắc chắn**; `CONCURRENT_MODIFICATION`
+> là kết quả **chưa rõ** và phải retry cùng key. Cùng HTTP 409 nhưng ngữ nghĩa khác hẳn.
+
+### DTO
+
+**Request tạo hold** — `{ showId, seats:[{inventoryUnitId}], gaItems:[{bucketId,quantity}] }`.
+`seats`+`gaItems` phải có ít nhất 1 phần tử; `quantity > 0`; id phải là UUID khác `Guid.Empty`;
+ghế lặp → 400 `DUPLICATE_SEAT_IN_REQUEST` (GA trùng bucket được **gộp cộng**).
+
+**`CreateHoldResponse`** — `{ holdId, expiresAt, serverTime }`, cả 3 luôn có, ISO-8601 UTC.
+`serverTime` là `NOW()` của DB tại lần xử lý (kể cả lúc replay) — FE đếm ngược bằng
+`expiresAt - serverTime`, không dùng đồng hồ máy.
+
+**`HoldResponse`** (GET) — `{ id, showId, status, effectiveStatus, expiresAt, serverTime, items:[{inventoryUnitId?, bucketId?, quantity}] }`.
+`status` là trạng thái lưu trong DB; `effectiveStatus` = `Expired` nếu `status=Active` mà
+`expiresAt <= now()`, ngược lại bằng `status`. Cả hai đọc cùng một `SELECT NOW()` nên
+không thể lệch nhau. **GET không gia hạn hold.**
+
+**`CancelHoldResponse`** (DELETE) — `{ holdId, status }`. Ma trận trạng thái đã chốt:
+
+| Tình huống | HTTP | `status` | Có release inventory? |
+|---|---|---|---|
+| Không tồn tại / thuộc actor khác | 404 | — | không |
+| `Converted`, hoặc đã có order `PendingPayment`/`Paid`/`LateSuccessRefundPending` | 409 `ORDER_ALREADY_CREATED` | — | không |
+| Đã `Cancelled` (hủy lặp) | 200 | `Cancelled` | **không** — đây là chống double-release |
+| Quá deadline | 200 | `Expired` | **không** — `HoldExpiryWorker`/`GaHoldExpiryWorker` sở hữu release theo `HoldExpiresAt`/`ExpiresAt`; release thêm ở đây là bán quá số |
+| `Active` còn hạn | 200 | `Cancelled` | có, đúng một lần |
+
+Release chạy trong **cùng** transaction của Booking: `UPDATE inventory_units ... WHERE
+ActiveHoldId=@holdId AND Status='Held'` và CTE đánh dấu `inventory_bucket_holds.Released`
+rồi decrement `HeldQuantity` gộp theo bucket. Cả hai có điều kiện idempotent nên chạy
+lại ở tầng DB không update được dòng nào.
+
+**Request tạo order** — `{ holdId, buyer:{fullName,email,phone}, termsAccepted, termsVersion, acceptedTotal }`.
+Validate phía server: `termsAccepted == true`; `fullName` 1..200 sau trim; `email` 3..254 và
+đúng hình dạng; `phone` 8..20; `termsVersion` 1..64; `acceptedTotal >= 0`. Sai bất kỳ cái nào
+→ 400 `VALIDATION_ERROR`, không ghi order.
+
+**`OrderView`** — dùng chung cho POST `/orders`, GET `/orders/{id}` và phần tử của
+GET `/orders` (một shape duy nhất, không suy biến thể):
+
+| Trường | Kiểu | Ghi chú |
+|---|---|---|
+| `orderId` | uuid | khóa chính |
+| `holdId` | uuid | hold nguồn (UNIQUE) |
+| `status` | enum | `PendingPayment` \| `Paid` \| `Expired` \| `Cancelled` \| `LateSuccessRefundPending` |
+| `amountMinor` | int64 | tổng server tính, VND đồng, không phân lẻ |
+| `currency` | string | `VND` |
+| `expiresAt` | date-time | kế thừa deadline của hold — checkout **không** gia hạn TTL |
+| `createdAt` | date-time | dùng cho sort và hiển thị |
+| `items[]` | `{ ticketTypeId, quantity, unitPriceMinor }[]` | snapshot giá lúc checkout, gom theo `ticketTypeId`, sắp ổn định |
+
+Field **không** được trả: buyer PII (`fullName`/`email`/`phone`/`buyer`/`termsVersion`),
+`actorId`, `idempotencyKey`, payment instrument, gateway reference/secret/token/signature,
+mọi dữ liệu nội bộ ngoài contract. Bảng `orders`/`order_items` hiện **không** lưu buyer
+fields — xem phần gate chưa đạt.
+
+**`OrderPageResponse`** — `{ items, totalCount, page, pageSize }` phẳng, **không** bọc
+`ApiResponse<T>`, **không** dùng `PagedResult<T>` của `Ticketing.Core` (đó là `pageNumber`).
+Đây là quyết định chốt: đúng với BOOKING-007 và với `production/frontend/src/shared/bookingApi.ts`.
+Owner scope lọc trước, đếm sau; `page` `<1` → 1; `pageSize` `<=0` → 20, còn lại clamp `1..100`.
+Sort `CreatedAt DESC, Id DESC` (Id là PK nên tie-break luôn ổn định).
+
+### Tiền
+
+`amountMinor` là **số nguyên đồng VND** (`int64`), không có phần lẻ. `TicketType.Price` ở
+Catalog là `numeric(18,2)`, nên `unitPriceMinor = round(price)` theo `MidpointRounding.AwayFromZero`
+— đây là **quyết định chuyển đổi tường minh** mà [hop-dong-chung.md](../00-tong-quan/hop-dong-chung.md)
+yêu cầu phải nêu rõ (thay vì reject phần lẻ). Phép nhân/cộng dùng `checked` để chặn tràn số.
+`acceptedTotal` của client **không phải** giá cuối — nó chỉ dùng để phát hiện giá đổi.
+
+### Ranh giới Payment
+
+`CreateOrderHandler` **không** inject và **không** gọi `IPaymentProvider`/`IPaymentSettlementService`.
+Nó tạo order ở `PendingPayment` và **không** chuyển hold sang `Converted`: transition đó thuộc
+`PaymentSettlementService` (module Payment), vốn khoá `orders` rồi `holds`, gọi `MarkSold` và
+phát vé trong cùng một transaction. Thứ tự khoá của Booking là **hold → units theo Id tăng dần**,
+trùng với `CreateHold` và `PaymentSettlementService` nên không có vòng chờ.
+
+### Thứ tự khoá
+
+`hold FOR UPDATE` → `inventory_units`/`inventory_buckets` theo `Id` tăng dần. `CreateOrderHandler`
+và `CancelHoldHandler` đều khoá hold trước, kể cả khi không đụng inventory, để không sinh vòng
+đợi với luồng thanh toán (vốn khoá order trước rồi mới tới hold và không bao giờ đi ngược lại).
+
+### Điểm mâu thuẫn đã phát hiện và xử lý
+
+| Nguồn | Sai lệch | Xử lý |
+|---|---|---|
+| `docs/api/openapi.yaml` `CreateHoldRequest.selection.mode` | Handler thật nhận `showId` + `seats` + `gaItems`; không có `selection`, không có `ticketTypeId` | openapi đã viết lại theo handler |
+| `docs/api/openapi.yaml` `Hold.status` enum | Có `released`, không có `HoldStatus` thật | openapi dùng đúng `Active\|Converted\|Expired\|Cancelled` |
+| `docs/api/openapi.yaml` `Order` (`orderCode`, `total`, `paymentFailed`) | Không có cột này trong `orders` | openapi dùng `OrderView` |
+| `docs/api/openapi.yaml` `DELETE /holds/{id}` → 204 | FE đọc body; chung contract yêu cầu DELETE trả 200/204 nhất quán | đã đổi thành 200 + `CancelHoldResponse` |
+| `docs/module-booking/02-ky-thuat.md` mục BOOKING-007 ví dụ `pageNumber` | Endpoint dùng `page` | ví dụ đã sửa, envelope chốt là `{items,totalCount,page,pageSize}` |
+| Các mục audit ghi `traceId` trong Problem Details | `ApiProblem` thật ghi `correlationId` | mục này + openapi dùng `correlationId`; `traceId` trong các mục audit là boilerplate |
+| Mục audit "chưa có public adapter enum→BusinessErrorCodes" | Đã có [BookingProblem.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Booking/Api/BookingProblem.cs) | số 5003..5011 cấp mới trong `BusinessErrorCodes` |
 
 <a id="BOOKING-001"></a>
 ## BOOKING-001 — Tạo hold cho ghế và GA
@@ -94,7 +266,8 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Lỗi và edge case
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- HandleAsync bỏ qty<=0 sau gộp, không chặn giỏ rỗng; đọc gaTicketTypeIds bằng indexer không kiểm tra thiếu; số ghế kiểm tra trên toàn giỏ và bỏ MinPerOrder; chưa có POST public.
+- HandleAsync bỏ qty<=0 sau gộp, không chặn giỏ rỗng; đọc gaTicketTypeIds bằng indexer không kiểm tra thiếu; số ghế kiểm tra trên toàn giỏ và bỏ MinPerOrder.
+  → **Cập nhật**: `POST /api/booking/holds` đã mount (xem [Public Booking API](#BOOKING-PUBLIC-API)) và đã chặn giỏ rỗng + `quantity <= 0` ở tầng API. Các ghi chú còn lại của audit vẫn đúng với handler.
 
 ### Gọi chéo, transaction, hiệu năng
 
@@ -210,7 +383,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | CHƯA TRIỂN KHAI |
+| Trạng thái | ĐÃ TRIỂN KHAI — xem [Public Booking API](#BOOKING-PUBLIC-API) |
 | HTTP/event/job | POST /api/booking/holds |
 | Auth | Đề xuất: authenticated và owner/tenant scope trừ khi đặc tả nghiệp vụ nói public. |
 | Điểm vào | [BookingModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Booking/BookingModuleExtensions.cs:1) — `Task<IResult> CreateHoldAsync(CreateHoldRequest request, ICurrentUserContext actor, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất) |
@@ -286,7 +459,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | CHƯA TRIỂN KHAI |
+| Trạng thái | ĐÃ TRIỂN KHAI — xem [Public Booking API](#BOOKING-PUBLIC-API) |
 | HTTP/event/job | GET /api/booking/holds/{id} |
 | Auth | Đề xuất: authenticated và owner/tenant scope trừ khi đặc tả nghiệp vụ nói public. |
 | Điểm vào | [BookingModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Booking/BookingModuleExtensions.cs:1) — `Task<HoldView?> GetHoldAsync(Guid id, Guid actorId, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất) |
@@ -361,7 +534,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | CHƯA TRIỂN KHAI |
+| Trạng thái | ĐÃ TRIỂN KHAI — xem [Public Booking API](#BOOKING-PUBLIC-API) |
 | HTTP/event/job | DELETE /api/booking/holds/{id} |
 | Auth | Đề xuất: authenticated và owner/tenant scope trừ khi đặc tả nghiệp vụ nói public. |
 | Điểm vào | [BookingModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Booking/BookingModuleExtensions.cs:1) — `Task<CancelHoldResult> CancelHoldAsync(Guid id, Guid actorId, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất) |
@@ -390,7 +563,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Lỗi và edge case
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- Không có cancel API, người bỏ giỏ chỉ chờ worker inventory.
+- → **Cập nhật**: `DELETE /api/booking/holds/{id}` đã mount và idempotent (xem [Public Booking API](#BOOKING-PUBLIC-API)). Ma trận trạng thái thực tế khác audit: hold quá deadline trả 200 `Expired` **không** release (worker expiry sở hữu), và hold đã có order sống trả 409 chứ không phải chỉ `Converted`.
 
 ### Gọi chéo, transaction, hiệu năng
 
@@ -448,7 +621,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | CHƯA TRIỂN KHAI |
+| Trạng thái | ĐÃ TRIỂN KHAI — xem [Public Booking API](#BOOKING-PUBLIC-API) |
 | HTTP/event/job | POST /api/booking/orders |
 | Auth | Đề xuất: authenticated và owner/tenant scope trừ khi đặc tả nghiệp vụ nói public. |
 | Điểm vào | [Order.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Booking/Domain/Order.cs:1) — `Task<OrderView> ConvertHoldToOrderAsync(Guid holdId, BuyerDetails buyer, string termsVersion, Guid actorId, string idempotencyKey, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất) |
@@ -497,20 +670,15 @@ Tạo handler với server pricing; giá đổi yêu cầu khách xác nhận l�
 
 Request GET /api/booking/orders và GET /api/booking/orders/{id}: không có request body.
 
-Response thành công minh họa:
+Response thành công minh họa — envelope **phẳng** (không bọc `ApiResponse<T>`; cũng không dùng
+`PagedResult<T>` vì DTO đó đặt tên là `pageNumber` còn endpoint dùng `page`):
 
 ~~~json
 {
-  "success": true,
-  "data": {
-    "items": [],
-    "totalCount": 1,
-    "pageNumber": 1,
-    "pageSize": 1
-  },
-  "errorCode": null,
-  "message": null,
-  "timestamp": "2026-10-01T12:00:00Z"
+  "items": [],
+  "totalCount": 1,
+  "page": 1,
+  "pageSize": 20
 }
 ~~~
 
@@ -525,7 +693,7 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | CHƯA TRIỂN KHAI |
+| Trạng thái | ĐÃ TRIỂN KHAI — xem [Public Booking API](#BOOKING-PUBLIC-API) |
 | HTTP/event/job | GET /api/booking/orders và GET /api/booking/orders/{id} |
 | Auth | Đề xuất: authenticated và owner/tenant scope trừ khi đặc tả nghiệp vụ nói public. |
 | Điểm vào | [Order.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Booking/Domain/Order.cs:1) — `Task<PagedResult<OrderView>> GetOrdersAsync(Guid actorId, int page, int pageSize, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất) |
@@ -679,6 +847,11 @@ Nguồn: [production/backend/src/Modules/Ticketing.Booking/Application/Commands/
 
 <a id="schema-pagedresult"></a>
 ### PagedResult
+
+> **Booking public API không dùng DTO này.** `GET /api/booking/orders` trả
+> `OrderPageResponse` phẳng `{items,totalCount,page,pageSize}` để khớp
+> `production/frontend/src/shared/bookingApi.ts`. `PagedResult<T>` vẫn là kiểu dùng
+> chung của `Ticketing.Core` cho các module khác; đừng dùng nó làm mẫu cho Booking.
 
 Nguồn: [production/backend/src/Ticketing.Core/Models/Paging/PagedResult.cs:6](F:/Learn/ticketing-platform/production/backend/src/Ticketing.Core/Models/Paging/PagedResult.cs:6). Cột yêu cầu phản ánh khai báo C#, chưa chứng minh mọi boundary đã validate runtime. Quy tắc ghi “đích/đề xuất” là yêu cầu bổ sung.
 

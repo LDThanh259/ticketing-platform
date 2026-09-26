@@ -453,10 +453,23 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AvailabilitySnapshot' }
-  /holds:
+  # ---------------------------------------------------------------------------
+  # Public Booking API — mounted at /api/booking/* (NOT under the /api/v1
+  # baseline server). Mirrors production/backend/src/Modules/Ticketing.Booking/
+  # Api/BookingPublicEndpoints.cs. Authoritative prose: docs/module-booking/02-ky-thuat.md
+  # section "Public Booking API — contract đã mount".
+  # ---------------------------------------------------------------------------
+  /api/booking/holds:
+    servers: [{ url: / }]
     post:
       tags: [Booking]
       operationId: createHold
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Reserve seats and/or GA quota for the current actor. The actor comes from the
+        session only; any actor/user field in the body is ignored. Replaying the same
+        Idempotency-Key with an equivalent selection returns the same hold identity and
+        the hold's real expiresAt with 200 instead of 201.
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/CsrfToken' }
@@ -465,41 +478,81 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/CreateHoldRequest' }
+            examples:
+              seatsAndGa:
+                value:
+                  showId: 11111111-1111-1111-1111-111111111111
+                  seats:
+                    - { inventoryUnitId: 22222222-2222-2222-2222-222222222222 }
+                    - { inventoryUnitId: 33333333-3333-3333-3333-333333333333 }
+                  gaItems:
+                    - { bucketId: 44444444-4444-4444-4444-444444444444, quantity: 2 }
       responses:
         '201':
           description: Inventory held atomically
+          headers:
+            Location: { schema: { type: string }, description: '/api/booking/holds/{holdId}' }
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Hold' }
+              schema: { $ref: '#/components/schemas/CreateHoldResponse' }
+        '200':
+          description: Idempotent replay of a completed create — same holdId, same expiresAt, fresh serverTime
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreateHoldResponse' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/RateLimited' }
-  /holds/{holdId}:
+        '409': { $ref: '#/components/responses/BookingConflict' }
+  /api/booking/holds/{holdId}:
+    servers: [{ url: / }]
     get:
       tags: [Booking]
       operationId: getHold
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Owner-only read. A hold that does not exist and a hold owned by another actor
+        return an identical 404 body. This call never extends the hold.
       parameters: [{ $ref: '#/components/parameters/HoldId' }]
       responses:
         '200':
-          description: Hold owned by current actor/session
+          description: Hold state, effective state, and server clock
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Hold' }
+              schema: { $ref: '#/components/schemas/HoldResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
     delete:
       tags: [Booking]
       operationId: releaseHold
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Idempotent cancel. Already-cancelled returns 200 Cancelled without releasing
+        again. Past-deadline returns 200 Expired without releasing — the inventory
+        expiry workers own that release. A hold that already has a live order, or is
+        Converted, returns 409 ORDER_ALREADY_CREATED.
       parameters:
         - { $ref: '#/components/parameters/HoldId' }
         - { $ref: '#/components/parameters/CsrfToken' }
       responses:
-        '204': { description: Released or already terminal }
+        '200':
+          description: Hold is Cancelled or Expired (idempotent, no second release)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CancelHoldResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
-  /orders:
+        '409': { $ref: '#/components/responses/BookingConflict' }
+  /api/booking/orders:
+    servers: [{ url: / }]
     post:
       tags: [Booking]
       operationId: createOrder
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Turn an active hold into a PendingPayment order. Price and amountMinor are
+        recomputed server-side from Catalog; acceptedTotal is only compared, never
+        trusted. Does NOT call a payment gateway and does NOT flip the hold to
+        Converted — PaymentSettlementService owns that transition.
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/CsrfToken' }
@@ -510,39 +563,60 @@ paths:
             schema: { $ref: '#/components/schemas/CreateOrderRequest' }
       responses:
         '201':
-          description: Pending-payment order with server price snapshot
+          description: Order created from the hold
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Order' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '422': { $ref: '#/components/responses/ValidationError' }
-  /orders/{orderId}:
+              schema: { $ref: '#/components/schemas/OrderView' }
+        '200':
+          description: Idempotent replay — same orderId as the original create
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderView' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/BookingConflict' }
+    get:
+      tags: [Booking]
+      operationId: listOrders
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Orders of the current actor only. The owner filter is applied inside the query
+        before counting, so totalCount never leaks system-wide volume. Sorted by
+        createdAt desc then id desc.
+      parameters:
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1, default: 1 }, description: 'Values below 1 are clamped to 1.' }
+        - { name: pageSize, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 }, description: 'Values below 1 become 20; values above 100 are clamped to 100.' }
+      responses:
+        '200':
+          description: Flat page envelope — not wrapped in ApiResponse
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderPageResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/booking/orders/{orderId}:
+    servers: [{ url: / }]
     get:
       tags: [Booking]
       operationId: getOrder
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Owner-only read. Unknown and foreign orders return an identical 404 body, so
+        this endpoint cannot be used to probe for the existence of other people's orders.
       parameters: [{ $ref: '#/components/parameters/OrderId' }]
       responses:
         '200':
-          description: Order visible to owner or authorized operator
+          description: Order visible to its owner
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Order' }
+              schema: { $ref: '#/components/schemas/OrderView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
-  /orders/{orderId}/payment-attempts:
-    post:
-      tags: [Booking]
-      operationId: createPaymentAttempt
-      parameters:
-        - { $ref: '#/components/parameters/OrderId' }
-        - { $ref: '#/components/parameters/IdempotencyKey' }
-        - { $ref: '#/components/parameters/CsrfToken' }
-      responses:
-        '201':
-          description: Provider handoff information
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PaymentHandoff' }
-        '409': { $ref: '#/components/responses/Conflict' }
+  # REMOVED: /orders/{orderId}/payment-attempts did not exist in the backend and is
+  # deliberately not part of Booking. Payment initiation is owned by the Payments
+  # module and is mounted at POST /api/payments/attempts (and the PayPal
+  # variants); Booking never calls a gateway. The Payments contract is not
+  # documented in this file yet — see docs/module-payment/ instead.
   /me/tickets:
     get:
       tags: [Tickets]
@@ -622,13 +696,19 @@ components:
       schema: { type: string }
       examples:
         currentRevision: { value: '4' }
-    HoldId: { name: holdId, in: path, required: true, schema: { type: string } }
-    OrderId: { name: orderId, in: path, required: true, schema: { type: string } }
+    HoldId: { name: holdId, in: path, required: true, schema: { type: string, format: uuid } }
+    OrderId: { name: orderId, in: path, required: true, schema: { type: string, format: uuid } }
     IdempotencyKey:
       name: Idempotency-Key
       in: header
       required: true
-      schema: { type: string, minLength: 16, maxLength: 128 }
+      description: >-
+        Required for POST /api/booking/holds and POST /api/booking/orders. Scoped to
+        the operation and the authenticated actor. Reuse with a different payload is a
+        409 IDEMPOTENCY_KEY_REUSED; reuse with the same payload replays the original
+        result. CONCURRENT_MODIFICATION means an earlier attempt with the same key is
+        still running — retry with the SAME key, not a new one.
+      schema: { type: string, minLength: 1, maxLength: 255 }
     CsrfToken:
       name: X-XSRF-TOKEN
       in: header
@@ -639,19 +719,48 @@ components:
     Forbidden: { description: Insufficient permission or scope, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     NotFound: { description: Resource not found or hidden by scope, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     Conflict: { description: State, availability, concurrency, or idempotency conflict, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    BookingConflict:
+      description: >-
+        Booking conflict. The stable discriminator is the `errorCode` extension member;
+        `code` stays a numeric BusinessErrorCodes value. INVENTORY_UNAVAILABLE,
+        HOLD_EXPIRED, and PRICE_CHANGED are definitive failures (nothing was created).
+        CONCURRENT_MODIFICATION is a retryable "result unknown yet" — retry the SAME
+        Idempotency-Key after the indicated Retry-After. HOLD_NOT_ACTIVE and
+        ORDER_ALREADY_CREATED mean the hold is no longer usable as-is.
+      headers:
+        Retry-After: { schema: { type: integer }, description: 'Present only for CONCURRENT_MODIFICATION.' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          examples:
+            inventoryUnavailable:
+              value: { type: 'https://httpstatuses.com/409', title: Conflict, status: 409, code: 5004, errorCode: INVENTORY_UNAVAILABLE, message: 'One or more requested seats or GA quotas are no longer available.', correlationId: '0f2c...' }
+            priceChanged:
+              value: { type: 'https://httpstatuses.com/409', title: Conflict, status: 409, code: 5003, errorCode: PRICE_CHANGED, message: 'The order total changed.', amountMinor: 1200000, currency: VND, correlationId: '0f2c...' }
+            concurrentModification:
+              value: { type: 'https://httpstatuses.com/409', title: Conflict, status: 409, code: 5006, errorCode: CONCURRENT_MODIFICATION, message: 'A request with the same Idempotency-Key is still in progress.', correlationId: '0f2c...' }
     ValidationError: { description: Request validation or semantic rule failed, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     RateLimited: { description: Rate limit exceeded, headers: { Retry-After: { schema: { type: integer } } }, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   schemas:
     Problem:
       type: object
-      required: [title, status, code, correlationId]
+      required: [type, title, status, code, message, correlationId]
+      description: >-
+        Emitted by Ticketing.Infrastructure/Middleware/ApiProblem.cs. `code` is a
+        numeric BusinessErrorCodes value (NOT a string) — ProblemDetailsAssert in the
+        test suite enforces this repo-wide. Booking additionally sets the string
+        extension member `errorCode` (SCREAMING_SNAKE) so clients have a stable
+        discriminator without parsing numbers. `type` is always
+        `https://httpstatuses.com/{status}`.
       properties:
-        type: { type: string, format: uri }
+        type: { type: string, format: uri, pattern: '^https://httpstatuses\.com/\d+$' }
         title: { type: string }
         status: { type: integer }
-        code: { type: string }
+        code: { type: integer, description: 'BusinessErrorCodes value. Booking: 1001 validation, 1002 auth, 1004 not found, 5002 hold expired, 5003 price changed, 5004 inventory unavailable, 5005 idempotency key reused, 5006 concurrent modification, 5007 duplicate seat, 5008 quantity out of range, 5009 ticket type not active, 5010 order already created, 5011 hold not active.' }
+        message: { type: string }
         detail: { type: string }
         correlationId: { type: string }
+        errorCode: { type: string, description: 'Booking-only stable extension, e.g. INVENTORY_UNAVAILABLE, PRICE_CHANGED, CONCURRENT_MODIFICATION.' }
         errors:
           type: array
           items:
@@ -660,12 +769,8 @@ components:
             properties:
               field: { type: string }
               code: { type: string }
-    Money:
-      type: object
-      required: [amountMinor, currency]
-      properties:
-        amountMinor: { type: integer, format: int64 }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+    # Money was removed: OrderView flattens amountMinor/currency instead of nesting
+    # a Money object, and it was the only reference.
     Session:
       type: object
       required: [authenticated, authStrength]
@@ -1084,71 +1189,145 @@ components:
         resourceVersion: { type: integer, format: int64 }
         generatedAt: { type: string, format: date-time }
         units: { type: array, items: { type: object, additionalProperties: true } }
+    # --- Public Booking API schemas (see /api/booking/*) -------------------------
+    # Note: there is no `selection` object and no `mode` discriminator. The real
+    # handler (CreateHoldHandler) takes showId + seats + gaItems, so a client
+    # sending `selection` would be silently ignored and get an empty cart.
     CreateHoldRequest:
       type: object
-      required: [showId, selection]
+      required: [showId]
+      description: >-
+        Seats and GA items may be combined. At least one of `seats`/`gaItems` must be
+        present. Duplicate seat ids are rejected; GA entries for the same bucket are
+        summed. Actor is never read from this body.
       properties:
-        showId: { type: string }
-        selection:
-          oneOf:
-            - type: object
-              required: [mode, inventoryUnitIds]
-              properties:
-                mode: { const: reservedSeating }
-                inventoryUnitIds: { type: array, minItems: 1, maxItems: 10, uniqueItems: true, items: { type: string } }
-            - type: object
-              required: [mode, items]
-              properties:
-                mode: { const: generalAdmission }
-                items:
-                  type: array
-                  minItems: 1
-                  items:
-                    type: object
-                    required: [ticketTypeId, quantity]
-                    properties:
-                      ticketTypeId: { type: string }
-                      quantity: { type: integer, minimum: 1, maximum: 10 }
-    Hold:
+        showId: { type: string, format: uuid }
+        seats:
+          type: array
+          uniqueItems: true
+          items:
+            type: object
+            required: [inventoryUnitId]
+            properties:
+              inventoryUnitId: { type: string, format: uuid, not: { const: '00000000-0000-0000-0000-000000000000' } }
+        gaItems:
+          type: array
+          items:
+            type: object
+            required: [bucketId, quantity]
+            properties:
+              bucketId: { type: string, format: uuid, not: { const: '00000000-0000-0000-0000-000000000000' } }
+              quantity: { type: integer, minimum: 1 }
+    CreateHoldResponse:
       type: object
-      required: [holdId, showId, status, expiresAt, items]
+      required: [holdId, expiresAt, serverTime]
+      description: >-
+        Identical shape for 201 (created) and 200 (idempotent replay). `serverTime` is
+        the database clock read while serving this request, so the client can render a
+        countdown without trusting its own clock.
       properties:
-        holdId: { type: string }
-        showId: { type: string }
-        status: { type: string, enum: [active, converted, released, expired, cancelled] }
+        holdId: { type: string, format: uuid }
         expiresAt: { type: string, format: date-time }
-        items: { type: array, items: { type: object, additionalProperties: true } }
+        serverTime: { type: string, format: date-time }
+    HoldResponse:
+      type: object
+      required: [id, showId, status, effectiveStatus, expiresAt, serverTime, items]
+      description: >-
+        Owner-only. `status` is the persisted state; `effectiveStatus` additionally
+        reports `Expired` when an Active hold is past its deadline. Never contains
+        buyer or payment data. A GET does not extend the hold.
+      properties:
+        id: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/HoldStatus' }
+        effectiveStatus: { $ref: '#/components/schemas/HoldStatus' }
+        expiresAt: { type: string, format: date-time }
+        serverTime: { type: string, format: date-time }
+        items:
+          type: array
+          items:
+            type: object
+            required: [quantity]
+            properties:
+              inventoryUnitId: { type: [string, 'null'], format: uuid }
+              bucketId: { type: [string, 'null'], format: uuid }
+              quantity: { type: integer, minimum: 1 }
+    HoldStatus:
+      type: string
+      enum: [Active, Converted, Expired, Cancelled]
+    CancelHoldResponse:
+      type: object
+      required: [holdId, status]
+      description: >-
+        `status` is Cancelled for an active hold that was just released or for a
+        repeat cancel, and Expired when the deadline had already passed. The Expired
+        case deliberately does NOT release inventory — the expiry workers do.
+      properties:
+        holdId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/HoldStatus' }
     CreateOrderRequest:
       type: object
-      required: [holdId, buyer, termsVersion]
+      required: [holdId, buyer, termsAccepted, termsVersion, acceptedTotal]
+      description: >-
+        `acceptedTotal` is the total the buyer agreed to, used only to detect a price
+        change. The server always recomputes the price from Catalog; a mismatch is
+        reported as 409 PRICE_CHANGED with the new amountMinor.
       properties:
-        holdId: { type: string }
+        holdId: { type: string, format: uuid }
         buyer:
           type: object
           required: [fullName, email, phone]
           properties:
             fullName: { type: string, minLength: 1, maxLength: 200 }
-            email: { type: string, format: email, maxLength: 320 }
-            phone: { type: string, minLength: 8, maxLength: 32 }
-        termsVersion: { type: string, maxLength: 50 }
-    Order:
+            email: { type: string, format: email, minLength: 3, maxLength: 254 }
+            phone: { type: string, minLength: 8, maxLength: 20 }
+        termsAccepted: { type: boolean, const: true }
+        termsVersion: { type: string, minLength: 1, maxLength: 64 }
+        acceptedTotal: { type: integer, format: int64, minimum: 0 }
+    OrderView:
       type: object
-      required: [orderId, orderCode, status, total, items]
+      required: [orderId, holdId, status, amountMinor, currency, expiresAt, createdAt, items]
+      description: >-
+        One shape shared by POST /orders, GET /orders/{id}, and each element of
+        GET /orders. `amountMinor` is integer VND (no minor units). Buyer PII, the
+        actor id, the idempotency key, and any payment/gateway data are deliberately
+        absent and must not be added here without a contract revision.
       properties:
-        orderId: { type: string }
-        orderCode: { type: string }
-        status: { type: string, enum: [pendingPayment, paid, paymentFailed, expired, cancelled, refunded] }
-        total: { $ref: '#/components/schemas/Money' }
-        expiresAt: { type: [string, 'null'], format: date-time }
-        items: { type: array, items: { type: object, additionalProperties: true } }
-    PaymentHandoff:
+        orderId: { type: string, format: uuid }
+        holdId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        amountMinor: { type: integer, format: int64, minimum: 0, description: 'Integer VND, server-computed.' }
+        currency: { type: string, const: VND }
+        expiresAt: { type: string, format: date-time, description: 'Inherited from the hold; checkout does not extend the TTL.' }
+        createdAt: { type: string, format: date-time }
+        items:
+          type: array
+          items:
+            type: object
+            required: [ticketTypeId, quantity, unitPriceMinor]
+            properties:
+              ticketTypeId: { type: string, format: uuid }
+              quantity: { type: integer, minimum: 1 }
+              unitPriceMinor: { type: integer, format: int64, minimum: 0 }
+    OrderPageResponse:
       type: object
-      required: [paymentAttemptId, method, expiresAt]
+      required: [items, totalCount, page, pageSize]
+      description: >-
+        Flat envelope, NOT wrapped in ApiResponse and NOT the Ticketing.Core
+        PagedResult (which names the field pageNumber). `totalCount` counts only the
+        requesting actor's orders.
       properties:
-        paymentAttemptId: { type: string }
-        method: { type: string, enum: [redirect, qr, embedded] }
-        redirectUrl: { type: [string, 'null'], format: uri }
-        expiresAt: { type: string, format: date-time }
+        items: { type: array, items: { $ref: '#/components/schemas/OrderView' } }
+        totalCount: { type: integer, format: int64, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+    OrderStatus:
+      type: string
+      enum: [PendingPayment, Paid, Expired, Cancelled, LateSuccessRefundPending]
+    # ---------------------------------------------------------------------------
+    # PaymentHandoff was removed with the non-existent /orders/{orderId}/payment-attempts
+    # path. The Payments module's real contract is not documented in this file.
+    # ---------------------------------------------------------------------------
     Ticket:
       type: object
       required: [ticketId, ticketCode, eventId, showId, status]

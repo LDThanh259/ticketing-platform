@@ -67,6 +67,15 @@ public static class BusinessErrorCodes
     // ==========================================
     public const int TicketSoldOut = 5001;
     public const int InventoryHoldExpired = 5002;
+    public const int PriceChanged = 5003;
+    public const int InventoryUnavailable = 5004;
+    public const int IdempotencyKeyReused = 5005;
+    public const int ConcurrentModification = 5006;
+    public const int DuplicateSeatInRequest = 5007;
+    public const int OrderQuantityOutOfRange = 5008;
+    public const int TicketTypeNotActive = 5009;
+    public const int OrderAlreadyCreated = 5010;
+    public const int HoldNotActive = 5011;
 
     // ==========================================
     // 6000 - 6999: Payment Module

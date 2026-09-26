@@ -1,0 +1,268 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Booking.Application.Commands;
+using Ticketing.Booking.Application.Queries;
+using Ticketing.Booking.Domain;
+using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Core.Abstractions;
+
+namespace Ticketing.Booking.Api;
+
+/// <summary>
+/// Public Booking API — contract đã chốt cho buyer journey (BOOKING-003..007).
+///
+///   POST   /api/booking/holds        201 tạo mới / 200 idempotent replay
+///   GET    /api/booking/holds/{id}   200 (chỉ owner; hold lạ và không tồn tại cùng 404)
+///   DELETE /api/booking/holds/{id}   200 idempotent, release inventory đúng một lần
+///   POST   /api/booking/orders       201 tạo mới / 200 idempotent replay
+///   GET    /api/booking/orders       200 { items, totalCount, page, pageSize }
+///   GET    /api/booking/orders/{id}  200 (chỉ owner; đơn lạ và không tồn tại cùng 404)
+///
+/// Auth: RequireAuthorization() trên cả group + resolve actor từ ICurrentUserContext.
+/// Body KHÔNG bao giờ mang actor/user id — client gửi thêm cũng bị bỏ qua.
+/// Không route nào gọi payment gateway: khởi tạo thanh toán là việc của Payments module.
+/// </summary>
+public static class BookingPublicEndpoints
+{
+    private const int IdempotencyKeyMinLength = 1;
+    private const int IdempotencyKeyMaxLength = 255;
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public static IEndpointRouteBuilder MapBookingPublicEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/booking").RequireAuthorization().WithTags("Booking");
+
+        group.MapPost("/holds", CreateHoldAsync);
+        group.MapGet("/holds/{id:guid}", GetHoldAsync);
+        group.MapDelete("/holds/{id:guid}", CancelHoldAsync);
+        group.MapPost("/orders", CreateOrderAsync);
+        group.MapGet("/orders", ListOrdersAsync);
+        group.MapGet("/orders/{id:guid}", GetOrderAsync);
+
+        return app;
+    }
+
+    // ------------------------------------------------------------------
+    // Holds
+    // ------------------------------------------------------------------
+
+    private static async Task<IResult> CreateHoldAsync(
+        HttpContext http,
+        CreateHoldHandler handler,
+        ICurrentUserContext currentUser,
+        CancellationToken ct)
+    {
+        if (currentUser.UserId is not Guid actor)
+        {
+            return BookingProblem.Unauthorized(http);
+        }
+
+        var key = http.Request.Headers["Idempotency-Key"].ToString();
+        if (key.Trim().Length < IdempotencyKeyMinLength || key.Length > IdempotencyKeyMaxLength)
+        {
+            return BookingProblem.Validation(http, "Idempotency-Key header must be 1..255 characters.");
+        }
+
+        CreateHoldBody? body;
+        try
+        {
+            body = await JsonSerializer.DeserializeAsync<CreateHoldBody>(http.Request.Body, JsonOptions, ct);
+        }
+        catch (JsonException)
+        {
+            return BookingProblem.Validation(http, "Request body is not valid JSON.");
+        }
+
+        if (body is null || body.ShowId == Guid.Empty)
+        {
+            return BookingProblem.Validation(http, "showId is required.");
+        }
+
+        var seats = body.Seats ?? [];
+        var gaItems = body.GaItems ?? [];
+        if (seats.Count == 0 && gaItems.Count == 0)
+        {
+            return BookingProblem.Validation(http, "At least one seat or GA item is required.");
+        }
+
+        if (gaItems.Any(g => g.Quantity <= 0))
+        {
+            return BookingProblem.Validation(http, "gaItems[].quantity must be greater than zero.");
+        }
+
+        if (seats.Any(s => s.InventoryUnitId == Guid.Empty) || gaItems.Any(g => g.BucketId == Guid.Empty))
+        {
+            return BookingProblem.Validation(http, "seats[].inventoryUnitId and gaItems[].bucketId must be non-empty UUIDs.");
+        }
+
+        var request = new CreateHoldRequest(
+            body.ShowId,
+            seats.Select(s => new SeatHoldRequest(s.InventoryUnitId)).ToList(),
+            gaItems.Select(g => new GaHoldRequest(g.BucketId, g.Quantity)).ToList(),
+            key);
+
+        var result = await handler.HandleAsync(request, actor, ct);
+
+        if (!result.Success)
+        {
+            return BookingProblem.Result(http, result.ErrorCode ?? BookingErrorCode.Validation);
+        }
+
+        var response = new CreateHoldResponse(
+            result.HoldId!.Value,
+            Utc(result.ExpiresAt!.Value),
+            Utc(result.ServerTime ?? DateTime.UtcNow));
+
+        // 201 khi tạo mới, 200 khi replay — cùng resource/result (hop-dong-chung.md:17).
+        return result.IdempotentReplay
+            ? Results.Ok(response)
+            : Results.Created($"/api/booking/holds/{response.HoldId}", response);
+    }
+
+    private static async Task<IResult> GetHoldAsync(
+        HttpContext http,
+        Guid id,
+        BookingQueries queries,
+        ICurrentUserContext currentUser,
+        CancellationToken ct)
+    {
+        if (currentUser.UserId is not Guid actor)
+        {
+            return BookingProblem.Unauthorized(http);
+        }
+
+        var hold = await queries.GetHoldAsync(id, actor, ct);
+        return hold is null ? BookingProblem.NotFound(http) : Results.Ok(hold);
+    }
+
+    private static async Task<IResult> CancelHoldAsync(
+        HttpContext http,
+        Guid id,
+        CancelHoldHandler handler,
+        ICurrentUserContext currentUser,
+        CancellationToken ct)
+    {
+        if (currentUser.UserId is not Guid actor)
+        {
+            return BookingProblem.Unauthorized(http);
+        }
+
+        var result = await handler.HandleAsync(id, actor, ct);
+        if (!result.Success)
+        {
+            return BookingProblem.Result(http, result.ErrorCode ?? BookingErrorCode.Validation);
+        }
+
+        return Results.Ok(new CancelHoldResponse(result.HoldId!.Value, result.Status!.Value.ToString()));
+    }
+
+    // ------------------------------------------------------------------
+    // Orders
+    // ------------------------------------------------------------------
+
+    private static async Task<IResult> CreateOrderAsync(
+        HttpContext http,
+        CreateOrderHandler handler,
+        BookingQueries queries,
+        ICurrentUserContext currentUser,
+        CancellationToken ct)
+    {
+        if (currentUser.UserId is not Guid actor)
+        {
+            return BookingProblem.Unauthorized(http);
+        }
+
+        var key = http.Request.Headers["Idempotency-Key"].ToString();
+        if (key.Trim().Length < IdempotencyKeyMinLength || key.Length > IdempotencyKeyMaxLength)
+        {
+            return BookingProblem.Validation(http, "Idempotency-Key header must be 1..255 characters.");
+        }
+
+        CreateOrderBody? body;
+        try
+        {
+            body = await JsonSerializer.DeserializeAsync<CreateOrderBody>(http.Request.Body, JsonOptions, ct);
+        }
+        catch (JsonException)
+        {
+            return BookingProblem.Validation(http, "Request body is not valid JSON.");
+        }
+
+        if (body is null || body.HoldId == Guid.Empty)
+        {
+            return BookingProblem.Validation(http, "holdId is required.");
+        }
+
+        var buyer = new BuyerSnapshot(
+            body.Buyer?.FullName?.Trim() ?? string.Empty,
+            body.Buyer?.Email?.Trim() ?? string.Empty,
+            body.Buyer?.Phone?.Trim() ?? string.Empty,
+            body.TermsVersion?.Trim() ?? string.Empty);
+
+        var command = new CreateOrderCommand(body.HoldId, buyer, body.TermsAccepted, body.AcceptedTotal, key);
+        var result = await handler.HandleAsync(command, actor, ct);
+
+        if (!result.Success)
+        {
+            var extensions = result.ErrorCode == BookingErrorCode.PriceChanged
+                ? new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    ["amountMinor"] = result.AmountMinor,
+                    ["currency"] = CreateOrderHandler.Currency
+                }
+                : null;
+
+            return BookingProblem.Result(http, result.ErrorCode ?? BookingErrorCode.Validation, null, extensions);
+        }
+
+        var order = await queries.GetOrderAsync(result.OrderId!.Value, actor, ct);
+        if (order is null)
+        {
+            // Vừa commit xong mà đọc lại không thấy: không giả vờ thành công.
+            return BookingProblem.Result(http, BookingErrorCode.IdempotencyReplayUnavailable);
+        }
+
+        return result.IdempotentReplay
+            ? Results.Ok(order)
+            : Results.Created($"/api/booking/orders/{order.OrderId}", order);
+    }
+
+    private static async Task<IResult> ListOrdersAsync(
+        HttpContext http,
+        BookingQueries queries,
+        ICurrentUserContext currentUser,
+        int? page,
+        int? pageSize,
+        CancellationToken ct)
+    {
+        if (currentUser.UserId is not Guid actor)
+        {
+            return BookingProblem.Unauthorized(http);
+        }
+
+        return Results.Ok(await queries.ListOrdersAsync(actor, page, pageSize, ct));
+    }
+
+    private static async Task<IResult> GetOrderAsync(
+        HttpContext http,
+        Guid id,
+        BookingQueries queries,
+        ICurrentUserContext currentUser,
+        CancellationToken ct)
+    {
+        if (currentUser.UserId is not Guid actor)
+        {
+            return BookingProblem.Unauthorized(http);
+        }
+
+        var order = await queries.GetOrderAsync(id, actor, ct);
+        return order is null ? BookingProblem.NotFound(http) : Results.Ok(order);
+    }
+
+    private static DateTime Utc(DateTime value) =>
+        value.Kind == DateTimeKind.Utc ? value : DateTime.SpecifyKind(value, DateTimeKind.Utc);
+}

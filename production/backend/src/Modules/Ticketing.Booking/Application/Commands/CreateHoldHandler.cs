@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Ticketing.Booking.Domain;
@@ -23,16 +21,17 @@ public sealed class CreateHoldHandler(
     IShowAccessibilityChecker showAccessibility,
     BookingDbContext bookingDb,
     InventoryDbContext inventoryDb,
+    BookingIdempotencyStore idempotency,
     ILogger<CreateHoldHandler> logger)
 {
     /// <summary>Thời gian giữ chỗ mặc định (phút).</summary>
     public static readonly TimeSpan DefaultHoldTtl = TimeSpan.FromMinutes(15);
 
     /// <summary>Thời gian giữ idempotency record (24h — ADR-008).</summary>
-    public static readonly TimeSpan IdempotencyRetention = TimeSpan.FromHours(24);
+    public static readonly TimeSpan IdempotencyRetention = BookingIdempotencyStore.Retention;
 
     /// <summary>Scope idempotency cho luồng tạo Hold.</summary>
-    public const string IdempotencyScope = "holds:create";
+    public const string IdempotencyScope = BookingIdempotencyStore.CreateHoldScope;
 
     public async Task<CreateHoldResult> HandleAsync(
         CreateHoldRequest request, Guid actorId, CancellationToken ct)
@@ -111,20 +110,59 @@ public sealed class CreateHoldHandler(
 
         try
         {
-            // 5. Idempotency check (ADR-008) — trong cùng transaction, FOR UPDATE lock
-            string? keyHash = null;
+            // 5. Idempotency check (ADR-008) — trong cùng transaction
             if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
             {
-                keyHash = ComputeHash(request.IdempotencyKey);
-                var idemResult = await CheckOrInsertIdempotencyAsync(
-                    actorId, keyHash, request.RequestFingerprint, dbNow, ct);
+                // Fingerprint do SERVER canonicalize (hop-dong-chung.md:22). Nếu caller đã
+                // truyền fingerprint thì dùng luôn — giữ tương thích với test cũ.
+                var fingerprint = request.RequestFingerprint
+                    ?? BookingIdempotencyStore.ComputeFingerprint(
+                        IdempotencyScope,
+                        request.ShowId,
+                        seatIds,
+                        mergedGaItems.Select(g => new KeyValuePair<Guid, int>(g.BucketId, g.Quantity)));
 
-                if (idemResult is not null)
+                var check = await idempotency.AcquireAsync(
+                    IdempotencyScope, actorId, request.IdempotencyKey, fingerprint, dbNow, ct);
+
+                // replay / conflict / processing — không tạo Hold mới.
+                // Đóng transaction rõ ràng thay vì trông cậy dispose (NEN_TANG-005).
+                if (check.Decision == IdempotencyDecision.Replay)
                 {
-                    // replay / conflict / processing — không tạo Hold mới.
-                    // Đóng transaction rõ ràng thay vì trông cậy dispose (NEN_TANG-005).
+                    var replayedId = check.Record!.ResourceId!.Value;
+                    // ExpiresAt phải là deadline thật của hold. Đọc trong transaction còn
+                    // sống (bản ghi idempotency đã commit ở transaction trước nên READ
+                    // COMMITTED thấy được) — dùng nhầm ExpiresAt của bản ghi idempotency
+                    // sẽ trả mốc +24h retention thay vì +15 phút.
+                    var replayedExpiresAt = await ReadHoldExpiresAtAsync(replayedId, actorId, ct);
+
                     await uow.RollbackAsync(ct);
-                    return idemResult;
+
+                    if (replayedExpiresAt is null)
+                    {
+                        logger.LogError(
+                            "Idempotent replay for hold {HoldId} has no readable hold; client must use a new key.",
+                            replayedId);
+                        return CreateHoldResult.Fail(BookingErrorCode.IdempotencyReplayUnavailable);
+                    }
+
+                    return CreateHoldResult.Replay(replayedId, replayedExpiresAt.Value, dbNow);
+                }
+
+                var decided = check.Decision switch
+                {
+                    IdempotencyDecision.Conflict => CreateHoldResult.Fail(
+                        BookingErrorCode.IdempotencyKeyReused, "Idempotency key reused with different request"),
+                    IdempotencyDecision.InProgress => CreateHoldResult.Fail(
+                        BookingErrorCode.ConcurrentModification,
+                        "Request with this idempotency key is still processing; retry shortly"),
+                    _ => null
+                };
+
+                if (decided is not null)
+                {
+                    await uow.RollbackAsync(ct);
+                    return decided;
                 }
             }
 
@@ -199,9 +237,10 @@ public sealed class CreateHoldHandler(
             await bookingDb.SaveChangesAsync(ct);
 
             // 9. Complete idempotency record (cùng transaction, cùng commit)
-            if (keyHash is not null)
+            if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
             {
-                await CompleteIdempotencyAsync(actorId, keyHash, holdId, ct);
+                await idempotency.CompleteAsync(
+                    IdempotencyScope, actorId, request.IdempotencyKey, holdId, 201, ct);
             }
 
             await uow.CommitAsync(ct);
@@ -232,149 +271,24 @@ public sealed class CreateHoldHandler(
             }
         }
 
-        return CreateHoldResult.Ok(holdId, expiresAt);
+        return CreateHoldResult.Ok(holdId, expiresAt, dbNow);
+    }
+
+    private async Task<DateTime?> ReadHoldExpiresAtAsync(Guid holdId, Guid actorId, CancellationToken ct)
+    {
+        var conn = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
+        await using var cmd = new NpgsqlCommand(
+            """SELECT "ExpiresAt" FROM "holds" WHERE "Id" = @id AND "ActorId" = @actorId""",
+            conn, uow.Transaction);
+        cmd.Parameters.AddWithValue("id", holdId);
+        cmd.Parameters.AddWithValue("actorId", actorId);
+        var value = await cmd.ExecuteScalarAsync(ct);
+        return value is DateTime expiresAt ? DateTime.SpecifyKind(expiresAt, DateTimeKind.Utc) : null;
     }
 
     private static bool WithinSaleWindow(TicketTypeValidationDto tt, DateTime now) =>
         (!tt.SalesStartAt.HasValue || now >= tt.SalesStartAt.Value.ToUniversalTime())
         && (!tt.SalesEndAt.HasValue || now < tt.SalesEndAt.Value.ToUniversalTime());
-
-    // ------------------------------------------------------------------
-    // Idempotency (ADR-008) — chạy trên shared connection/transaction của UoW
-    // ------------------------------------------------------------------
-
-    private async Task<CreateHoldResult?> CheckOrInsertIdempotencyAsync(
-        Guid actorId, string keyHash, string? requestFingerprint, DateTime dbNow, CancellationToken ct)
-    {
-        var conn = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
-        var tx = uow.Transaction;
-
-        // BƯỚC 1 — Serialise bằng advisory lock KHÔNG blocking.
-        // 2 request cùng key chạy đồng thời: cả 2 đều không thấy row (chưa commit, READ COMMITTED
-        // không thấy row uncommitted) → cả 2 cùng insert sẽ đụng unique index. Advisory lock
-        // (hash theo scope:actor:key) đảm bảo chỉ 1 request đi tiếp; request kia nhận false
-        // NGAY LẬP TỨC (không chờ) → trả lỗi retryable như ADR-008 yêu cầu.
-        await using var lockCmd = new NpgsqlCommand(
-            """
-            SELECT pg_try_advisory_xact_lock(hashtext(@lockKey)::bigint)
-            """,
-            conn, tx);
-        lockCmd.Parameters.AddWithValue("lockKey", $"{IdempotencyScope}:{actorId}:{keyHash}");
-        var lockAcquired = (bool)(await lockCmd.ExecuteScalarAsync(ct))!;
-
-        if (!lockAcquired)
-        {
-            // Request khác đang xử lý key này — retryable, KHÔNG block
-            return CreateHoldResult.Fail(BookingErrorCode.ConcurrentModification,
-                "Request with this idempotency key is still processing; retry shortly");
-        }
-
-        // BƯỚC 2 — Giữ lock rồi mới đọc row (không cần FOR UPDATE: không ai khác đang ghi key này).
-        IdempotencyRecord? existing = null;
-        await using (var cmd = new NpgsqlCommand(
-            """
-            SELECT "Id", "Scope", "ActorId", "KeyHash", "RequestFingerprint", "Status", "ResourceId", "ResponseStatus", "CreatedAt", "ExpiresAt"
-            FROM "booking_idempotency_records"
-            WHERE "Scope" = @scope AND "ActorId" = @actorId AND "KeyHash" = @keyHash
-            """,
-            conn, tx))
-        {
-            cmd.Parameters.AddWithValue("scope", IdempotencyScope);
-            cmd.Parameters.AddWithValue("actorId", actorId);
-            cmd.Parameters.AddWithValue("keyHash", keyHash);
-
-            await using var reader = await cmd.ExecuteReaderAsync(ct);
-            if (await reader.ReadAsync(ct))
-            {
-                existing = new IdempotencyRecord
-                {
-                    Id = reader.GetGuid(0),
-                    Scope = reader.GetString(1),
-                    ActorId = reader.GetGuid(2),
-                    KeyHash = reader.GetString(3),
-                    RequestFingerprint = reader.GetString(4),
-                    Status = Enum.Parse<IdempotencyStatus>(reader.GetString(5)),
-                    ResourceId = reader.IsDBNull(6) ? null : reader.GetGuid(6),
-                    ResponseStatus = reader.IsDBNull(7) ? null : reader.GetInt32(7),
-                    CreatedAt = reader.GetDateTime(8),
-                    ExpiresAt = reader.GetDateTime(9)
-                };
-            }
-        }
-
-        if (existing is not null)
-        {
-            // Fingerprint khác → key bị tái sử dụng với request khác
-            if (!string.IsNullOrWhiteSpace(requestFingerprint)
-                && existing.RequestFingerprint != requestFingerprint)
-            {
-                return CreateHoldResult.Fail(BookingErrorCode.IdempotencyKeyReused,
-                    "Idempotency key reused with different request");
-            }
-
-            // Completed + có resource_id → trả thẳng kết quả cũ (idempotent replay)
-            if (existing.Status == IdempotencyStatus.Completed && existing.ResourceId.HasValue)
-            {
-                return CreateHoldResult.Replay(existing.ResourceId.Value, existing.ExpiresAt);
-            }
-
-            // Processing → đang xử lý, yêu cầu client retry sau
-            if (existing.Status == IdempotencyStatus.Processing)
-            {
-                return CreateHoldResult.Fail(BookingErrorCode.ConcurrentModification,
-                    "Request with this idempotency key is still processing; retry shortly");
-            }
-        }
-
-        // BƯỚC 3 — Chưa tồn tại → insert record Processing. Không thể đụng unique index vì
-        // request cùng key khác đã bị chặn ở advisory lock (BƯỚC 1). Transaction này commit
-        // với status Completed (hoặc rollback toàn bộ) — không bao giờ commit dạng Processing.
-        if (existing is null)
-        {
-            await using var insertCmd = new NpgsqlCommand(
-                """
-                INSERT INTO "booking_idempotency_records"
-                    ("Id", "Scope", "ActorId", "KeyHash", "RequestFingerprint", "Status", "CreatedAt", "ExpiresAt")
-                VALUES (@id, @scope, @actorId, @keyHash, @fingerprint, 'Processing', @createdAt, @expiresAt)
-                """,
-                conn, tx);
-            insertCmd.Parameters.AddWithValue("id", Guid.NewGuid());
-            insertCmd.Parameters.AddWithValue("scope", IdempotencyScope);
-            insertCmd.Parameters.AddWithValue("actorId", actorId);
-            insertCmd.Parameters.AddWithValue("keyHash", keyHash);
-            insertCmd.Parameters.AddWithValue("fingerprint", (object?)requestFingerprint ?? DBNull.Value);
-            insertCmd.Parameters.AddWithValue("createdAt", dbNow);
-            insertCmd.Parameters.AddWithValue("expiresAt", dbNow.Add(IdempotencyRetention));
-            await insertCmd.ExecuteNonQueryAsync(ct);
-        }
-
-        return null; // tiếp tục tạo hold
-    }
-
-    private async Task CompleteIdempotencyAsync(Guid actorId, string keyHash, Guid holdId, CancellationToken ct)
-    {
-        var conn = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
-        var tx = uow.Transaction;
-
-        await using var cmd = new NpgsqlCommand(
-            """
-            UPDATE "booking_idempotency_records"
-            SET "Status" = 'Completed', "ResourceId" = @resourceId, "ResponseStatus" = 201
-            WHERE "Scope" = @scope AND "ActorId" = @actorId AND "KeyHash" = @keyHash
-            """,
-            conn, tx);
-        cmd.Parameters.AddWithValue("scope", IdempotencyScope);
-        cmd.Parameters.AddWithValue("actorId", actorId);
-        cmd.Parameters.AddWithValue("keyHash", keyHash);
-        cmd.Parameters.AddWithValue("resourceId", holdId);
-        await cmd.ExecuteNonQueryAsync(ct);
-    }
-
-    private static string ComputeHash(string input)
-    {
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(input));
-        return Convert.ToHexString(bytes).ToLowerInvariant();
-    }
 
     // ------------------------------------------------------------------
     // Helpers

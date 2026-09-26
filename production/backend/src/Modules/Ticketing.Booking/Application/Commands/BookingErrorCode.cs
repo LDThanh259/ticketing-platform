@@ -17,5 +17,14 @@ public enum BookingErrorCode
     DuplicateSeatInRequest,
     OrderQuantityOutOfRange,
     TicketTypeNotFound,
-    TicketTypeNotActive
+    TicketTypeNotActive,
+
+    /// <summary>Hold đã kết thúc (Cancelled/Expired) nên không thể chuyển thành order.</summary>
+    HoldNotActive,
+
+    /// <summary>Bản ghi idempotency Completed nhưng resource tương ứng không còn đọc được.</summary>
+    IdempotencyReplayUnavailable,
+
+    /// <summary>Dữ liệu request không hợp lệ (buyer, terms, boundary).</summary>
+    Validation
 }

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Booking.Application.Commands;
+using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Infrastructure.Persistence;
 
 namespace Ticketing.Booking;
@@ -37,7 +38,13 @@ public static class BookingModuleExtensions
         });
 
         // Application — command handlers
+        services.AddScoped<BookingIdempotencyStore>();
         services.AddScoped<CreateHoldHandler>();
+        services.AddScoped<CancelHoldHandler>();
+        services.AddScoped<CreateOrderHandler>();
+
+        // Application — read-side của public Booking API
+        services.AddScoped<BookingQueries>();
 
         return services;
     }

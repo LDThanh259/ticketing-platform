@@ -277,6 +277,7 @@ public class Program
         // F1b bản tối giản: confirm hold nội bộ (chốt bán thủ công) trong lúc
         // nhánh Payment→Order đầy đủ chưa có. [Authorize] + audit log.
         app.MapBookingInternalEndpoints();
+        app.MapBookingPublicEndpoints();
         app.MapPaymentEndpoints();
 
         app.MapHub<NotificationHub>("/hubs/notifications");

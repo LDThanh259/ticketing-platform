@@ -1,0 +1,366 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Ticketing.Booking.Domain;
+using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Core.Contracts;
+using Ticketing.Infrastructure.Persistence;
+using Ticketing.Inventory.Infrastructure.Persistence;
+
+namespace Ticketing.Booking.Application.Commands;
+
+/// <summary>Checkout từ hold. Buyer đã được chuẩn hóa (trim) ở tầng API.</summary>
+public sealed record CreateOrderCommand(
+    Guid HoldId,
+    BuyerSnapshot Buyer,
+    bool TermsAccepted,
+    long AcceptedTotal,
+    string? IdempotencyKey);
+
+public sealed record CreateOrderResult(
+    bool Success,
+    Guid? OrderId = null,
+    bool IdempotentReplay = false,
+    BookingErrorCode? ErrorCode = null,
+    string? ErrorMessage = null,
+    long? AmountMinor = null,
+    string? Currency = null)
+{
+    public static CreateOrderResult Ok(Guid orderId, long amountMinor) =>
+        new(true, orderId, AmountMinor: amountMinor);
+
+    public static CreateOrderResult Replay(Guid orderId, long amountMinor) =>
+        new(true, orderId, IdempotentReplay: true, AmountMinor: amountMinor);
+
+    public static CreateOrderResult Fail(
+        BookingErrorCode code, string? message = null, long? amountMinor = null) =>
+        new(false, ErrorCode: code, ErrorMessage: message, AmountMinor: amountMinor);
+}
+
+/// <summary>
+/// Checkout: hold (owner-scoped, còn hạn) → validate buyer/terms → giá máy chủ từ
+/// Catalog → snapshot OrderItem → Order PendingPayment.
+///
+/// Ranh giới Payment: handler này KHÔNG gọi PayPal/VNPay. Payment khởi tạo thanh toán qua
+/// POST /api/payments/attempts và tự đọc amount/currency từ order. Hold KHÔNG chuyển
+/// sang Converted ở bước này — PaymentSettlementService mới là chủ sở hữu transition đó
+/// (kèm MarkSold trong cùng transaction).
+///
+/// Thứ tự khóa (hop-dong-chung.md:36): hold → units theo Id ổn định. Giữ đúng thứ tự
+/// với CancelHold và PaymentSettlementService để không deadlock.
+/// </summary>
+public sealed class CreateOrderHandler(
+    ICrossModuleUnitOfWork uow,
+    BookingIdempotencyStore idempotency,
+    ICatalogTicketTypeReader catalogReader,
+    BookingDbContext bookingDb,
+    InventoryDbContext inventoryDb,
+    ILogger<CreateOrderHandler> logger)
+{
+    public const string Currency = "VND";
+
+    public async Task<CreateOrderResult> HandleAsync(
+        CreateOrderCommand command, Guid actorId, CancellationToken ct)
+    {
+        var dbNow = await uow.BeginAsync(ct);
+        uow.Enlist(bookingDb);
+        uow.Enlist(inventoryDb);
+
+        try
+        {
+            // 1. Idempotency trước mọi ghi — scope riêng "orders:create".
+            if (!string.IsNullOrWhiteSpace(command.IdempotencyKey))
+            {
+                var fingerprint = BookingIdempotencyStore.ComputeOrderFingerprint(
+                    command.HoldId, command.Buyer, command.AcceptedTotal);
+
+                var check = await idempotency.AcquireAsync(
+                    BookingIdempotencyStore.CreateOrderScope,
+                    actorId,
+                    command.IdempotencyKey,
+                    fingerprint,
+                    dbNow,
+                    ct);
+
+                if (check.Decision == IdempotencyDecision.Conflict)
+                {
+                    await uow.RollbackAsync(ct);
+                    return CreateOrderResult.Fail(
+                        BookingErrorCode.IdempotencyKeyReused, "Idempotency key reused with different request");
+                }
+
+                if (check.Decision == IdempotencyDecision.InProgress)
+                {
+                    await uow.RollbackAsync(ct);
+                    return CreateOrderResult.Fail(
+                        BookingErrorCode.ConcurrentModification,
+                        "Request with this idempotency key is still processing; retry shortly");
+                }
+
+                if (check.Decision == IdempotencyDecision.Replay)
+                {
+                    var orderId = check.Record!.ResourceId!.Value;
+                    var replayed = await bookingDb.Orders.AsNoTracking()
+                        .Where(o => o.Id == orderId && o.ActorId == actorId)
+                        .Select(o => (long?)o.AmountMinor)
+                        .FirstOrDefaultAsync(ct);
+
+                    await uow.RollbackAsync(ct);
+
+                    if (replayed is null)
+                    {
+                        // Bản ghi Completed nhưng resource không còn đọc được — KHÔNG tạo
+                        // order mới (sẽ vi phạm "một hold = một order").
+                        logger.LogError(
+                            "Idempotent replay for order {OrderId} has no readable order; client must use a new key.",
+                            orderId);
+                        return CreateOrderResult.Fail(BookingErrorCode.IdempotencyReplayUnavailable);
+                    }
+
+                    return CreateOrderResult.Replay(orderId, replayed.Value);
+                }
+            }
+
+            // 2. Lock hold theo OWNER — vừa chốt race với cancel/settle, vừa chặn đoán ID.
+            if (!await TryLockHoldAsync(command.HoldId, actorId, ct))
+            {
+                await uow.RollbackAsync(ct);
+                return CreateOrderResult.Fail(BookingErrorCode.HoldNotOwned);
+            }
+
+            var hold = await bookingDb.Holds
+                .Include(h => h.Items)
+                .FirstOrDefaultAsync(h => h.Id == command.HoldId, ct);
+            if (hold is null)
+            {
+                await uow.RollbackAsync(ct);
+                return CreateOrderResult.Fail(BookingErrorCode.HoldNotOwned);
+            }
+
+            // 3. Trạng thái hold
+            if (hold.ExpiresAt <= dbNow)
+            {
+                await uow.RollbackAsync(ct);
+                return CreateOrderResult.Fail(BookingErrorCode.HoldExpired);
+            }
+
+            if (hold.Status != HoldStatus.Active)
+            {
+                await uow.RollbackAsync(ct);
+                return CreateOrderResult.Fail(BookingErrorCode.HoldNotActive);
+            }
+
+            if (await bookingDb.Orders.AnyAsync(o => o.HoldId == hold.Id, ct))
+            {
+                await uow.RollbackAsync(ct);
+                return CreateOrderResult.Fail(BookingErrorCode.OrderAlreadyCreated);
+            }
+
+            // 4. Buyer + terms — server validate, không tin client.
+            var validationError = ValidateBuyer(command);
+            if (validationError is not null)
+            {
+                await uow.RollbackAsync(ct);
+                return CreateOrderResult.Fail(BookingErrorCode.Validation, validationError);
+            }
+
+            // 5. Giá máy chủ (authoritative) — client acceptedTotal chỉ để phát hiện đổi giá.
+            var priced = await PriceAsync(hold, ct);
+            if (priced.ErrorCode is not null)
+            {
+                await uow.RollbackAsync(ct);
+                return CreateOrderResult.Fail(priced.ErrorCode.Value, priced.ErrorMessage);
+            }
+
+            if (priced.AmountMinor != command.AcceptedTotal)
+            {
+                await uow.RollbackAsync(ct);
+                return CreateOrderResult.Fail(
+                    BookingErrorCode.PriceChanged,
+                    "Accepted total does not match the server price.",
+                    priced.AmountMinor);
+            }
+
+            // 6. Ghi Order + OrderItems (UNIQUE orders.HoldId chống hai order cho một hold).
+            var order = new Order
+            {
+                Id = Guid.NewGuid(),
+                HoldId = hold.Id,
+                ActorId = actorId,
+                Status = OrderStatus.PendingPayment,
+                AmountMinor = priced.AmountMinor,
+                Currency = Currency,
+                // Kế thừa deadline của hold — checkout KHÔNG gia hạn TTL.
+                ExpiresAt = hold.ExpiresAt,
+                CreatedAt = dbNow,
+                Items = priced.Items
+            };
+            bookingDb.Orders.Add(order);
+
+            try
+            {
+                await bookingDb.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex)
+            {
+                // UNIQUE (HoldId) — hai checkout đồng thời cùng hold: chỉ một thắng.
+                await uow.RollbackAsync(ct);
+                logger.LogInformation(
+                    ex, "Concurrent checkout for hold {HoldId} lost the unique HoldId race.", hold.Id);
+                return CreateOrderResult.Fail(BookingErrorCode.OrderAlreadyCreated);
+            }
+
+            // 7. Complete idempotency record cùng transaction.
+            if (!string.IsNullOrWhiteSpace(command.IdempotencyKey))
+            {
+                await idempotency.CompleteAsync(
+                    BookingIdempotencyStore.CreateOrderScope,
+                    actorId,
+                    command.IdempotencyKey,
+                    order.Id,
+                    201,
+                    ct);
+            }
+
+            await uow.CommitAsync(ct);
+            return CreateOrderResult.Ok(order.Id, order.AmountMinor);
+        }
+        catch
+        {
+            await uow.RollbackAsync(ct);
+            throw;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    /// <summary>SELECT ... FOR UPDATE theo cả Id và ActorId — trả false nếu không có row của actor.</summary>
+    private async Task<bool> TryLockHoldAsync(Guid holdId, Guid actorId, CancellationToken ct)
+    {
+        var conn = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
+        await using var cmd = new NpgsqlCommand(
+            """SELECT "Id" FROM "holds" WHERE "Id" = @id AND "ActorId" = @actorId FOR UPDATE""",
+            conn, uow.Transaction);
+        cmd.Parameters.AddWithValue("id", holdId);
+        cmd.Parameters.AddWithValue("actorId", actorId);
+        return await cmd.ExecuteScalarAsync(ct) is not null;
+    }
+
+    private static string? ValidateBuyer(CreateOrderCommand command)
+    {
+        if (!command.TermsAccepted)
+            return "termsAccepted must be true.";
+
+        var buyer = command.Buyer;
+        if (string.IsNullOrEmpty(buyer.FullName) || buyer.FullName.Length is < 1 or > 200)
+            return "buyer.fullName must be 1..200 characters.";
+
+        if (string.IsNullOrEmpty(buyer.Email) || buyer.Email.Length is < 3 or > 254 || !LooksLikeEmail(buyer.Email))
+            return "buyer.email must be a valid email address of 3..254 characters.";
+
+        if (string.IsNullOrEmpty(buyer.Phone) || buyer.Phone.Length is < 8 or > 20)
+            return "buyer.phone must be 8..20 characters.";
+
+        if (string.IsNullOrEmpty(buyer.TermsVersion) || buyer.TermsVersion.Length is < 1 or > 64)
+            return "termsVersion must be 1..64 characters.";
+
+        if (command.AcceptedTotal < 0)
+            return "acceptedTotal must be zero or greater.";
+
+        return null;
+    }
+
+    private static bool LooksLikeEmail(string email)
+    {
+        var at = email.IndexOf('@');
+        return at > 0
+            && at == email.LastIndexOf('@')
+            && at < email.Length - 1
+            && email.IndexOf(' ') < 0;
+    }
+
+    private readonly record struct PricedOrder(long AmountMinor, List<OrderItem> Items, BookingErrorCode? ErrorCode, string? ErrorMessage);
+
+    /// <summary>
+    /// Gom số lượng theo TicketTypeId rồi chụp đơn giá hiện hành từ Catalog.
+    /// VND không có fraction: quyết định chuyển đổi tường minh (hop-dong-chung.md:26) là
+    /// làm tròn nửa ra xa số 0 — amountMinor luôn là số nguyên đồng.
+    /// </summary>
+    private async Task<PricedOrder> PriceAsync(Hold hold, CancellationToken ct)
+    {
+        var seatIds = hold.Items
+            .Where(i => i.InventoryUnitId.HasValue)
+            .Select(i => i.InventoryUnitId!.Value)
+            .ToArray();
+        var bucketIds = hold.Items
+            .Where(i => i.BucketId.HasValue)
+            .Select(i => i.BucketId!.Value)
+            .Distinct()
+            .ToArray();
+
+        var unitTicketTypes = seatIds.Length == 0
+            ? new Dictionary<Guid, Guid>()
+            : (await inventoryDb.InventoryUnits.AsNoTracking()
+                .Where(u => seatIds.Contains(u.Id))
+                .Select(u => new { u.Id, u.TicketTypeId })
+                .ToListAsync(ct)).ToDictionary(r => r.Id, r => r.TicketTypeId);
+
+        var bucketTicketTypes = bucketIds.Length == 0
+            ? new Dictionary<Guid, Guid>()
+            : (await inventoryDb.InventoryBuckets.AsNoTracking()
+                .Where(b => bucketIds.Contains(b.Id))
+                .Select(b => new { b.Id, b.TicketTypeId })
+                .ToListAsync(ct)).ToDictionary(r => r.Id, r => r.TicketTypeId);
+
+        var quantities = new Dictionary<Guid, int>();
+        foreach (var item in hold.Items)
+        {
+            Guid ticketTypeId;
+            if (item.InventoryUnitId.HasValue)
+            {
+                if (!unitTicketTypes.TryGetValue(item.InventoryUnitId.Value, out var seatTicketType))
+                    return Fail(BookingErrorCode.InventoryUnavailable, "Hold item no longer resolves to inventory.");
+                ticketTypeId = seatTicketType;
+            }
+            else
+            {
+                if (!bucketTicketTypes.TryGetValue(item.BucketId!.Value, out var gaTicketType))
+                    return Fail(BookingErrorCode.InventoryUnavailable, "Hold item no longer resolves to inventory.");
+                ticketTypeId = gaTicketType;
+            }
+
+            quantities[ticketTypeId] = quantities.GetValueOrDefault(ticketTypeId) + item.Quantity;
+        }
+
+        if (quantities.Count == 0)
+            return Fail(BookingErrorCode.InventoryUnavailable, "Hold has no items to price.");
+
+        var ticketTypes = await catalogReader.GetBatchByIdsAsync(quantities.Keys, ct);
+
+        long amount = 0;
+        var items = new List<OrderItem>(quantities.Count);
+        // Sắp theo TicketTypeId để order_items có thứ tự ổn định giữa các lần chạy.
+        foreach (var (ticketTypeId, quantity) in quantities.OrderBy(q => q.Key))
+        {
+            if (!ticketTypes.TryGetValue(ticketTypeId, out var ticketType) || ticketType.Price < 0)
+                return Fail(BookingErrorCode.TicketTypeNotFound, "Ticket type is not available for pricing.");
+
+            var unitPriceMinor = checked((long)Math.Round(ticketType.Price, 0, MidpointRounding.AwayFromZero));
+            amount = checked(amount + checked((long)quantity * unitPriceMinor));
+
+            items.Add(new OrderItem
+            {
+                Id = Guid.NewGuid(),
+                TicketTypeId = ticketTypeId,
+                UnitPriceMinor = unitPriceMinor,
+                Quantity = quantity
+            });
+        }
+
+        return new PricedOrder(amount, items, null, null);
+    }
+
+    private static PricedOrder Fail(BookingErrorCode code, string message) =>
+        new(0, [], code, message);
+}
