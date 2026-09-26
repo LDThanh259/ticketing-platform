@@ -12,6 +12,7 @@ public sealed class MapDefinitionDbContext : DbContext
     public DbSet<SeatDefinition> SeatDefinitions => Set<SeatDefinition>();
     public DbSet<VenueMapImage> VenueMapImages => Set<VenueMapImage>();
     public DbSet<MapVersion> MapVersions => Set<MapVersion>();
+    public DbSet<VenueMapRevision> VenueMapRevisions => Set<VenueMapRevision>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -69,7 +70,7 @@ public sealed class MapDefinitionDbContext : DbContext
             e.Property(x => x.MapImageUrl).IsRequired().HasMaxLength(1000);
             e.Property(x => x.Rotation).IsRequired();
             e.Property(x => x.CreatedAt).IsRequired();
-            e.HasIndex(x => x.CatalogVenueId);
+            e.HasIndex(x => x.CatalogVenueId).IsUnique();
         });
 
         modelBuilder.Entity<MapVersion>(e =>
@@ -84,5 +85,34 @@ public sealed class MapDefinitionDbContext : DbContext
             e.Property(x => x.CreatedAt).IsRequired();
             e.HasIndex(x => new { x.CatalogVenueId, x.VersionNumber }).IsUnique();
         });
+
+        modelBuilder.Entity<VenueMapRevision>(e =>
+        {
+            e.ToTable("map_venue_revisions");
+            e.HasKey(x => x.CatalogVenueId);
+            e.Property(x => x.CatalogVenueId).ValueGeneratedNever();
+            e.Property(x => x.Version).IsConcurrencyToken();
+            e.Property(x => x.UpdatedAt).IsRequired();
+        });
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        GuardMapVersionImmutability();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        GuardMapVersionImmutability();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    // ponytail: application-level guard; raw SQL/DB-role bypass is a deployment gate.
+    private void GuardMapVersionImmutability()
+    {
+        if (ChangeTracker.Entries<MapVersion>().Any(entry =>
+                entry.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("MapVersion snapshots are immutable.");
     }
 }

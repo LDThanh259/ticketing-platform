@@ -123,8 +123,12 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.Price).HasPrecision(18, 2);
             e.Property(x => x.Description).HasMaxLength(1000);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.Revision).HasDefaultValue(1);
             e.HasIndex(x => x.ShowId);
             e.HasIndex(x => x.SeatMapSectionId);
+            e.HasIndex(x => new { x.ShowId, x.SeatMapSectionId })
+                .IsUnique()
+                .HasFilter("\"SeatMapSectionId\" IS NOT NULL");
 
             e.HasOne<Show>()
                 .WithMany(s => s.TicketTypes)

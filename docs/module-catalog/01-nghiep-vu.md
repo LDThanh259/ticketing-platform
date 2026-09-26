@@ -322,7 +322,7 @@ Route: showId: uuid/string theo route constraint Body/query model: [CancelShowRe
 
 Thành công trả envelope chứa [ShowDto](02-ky-thuat.md#schema-showdto), [ApiResponse](02-ky-thuat.md#schema-apiresponse); HTTP status theo controller.
 
-**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [ShowsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/ShowsController.cs:55) — `public async Task<ActionResult<ApiResponse<ShowDto>>> CancelShow( Guid showId, [FromBody] CancelShowRequest request, [FromServices] CancelShowCommandHandler handler, CancellationToken ct)`.
+**Đối chiếu nguồn.** Production có đường xử lý tại nguồn được dẫn. Đây là ghi chú audit lịch sử; trạng thái hiện tại xem dòng **Trạng thái hiện tại** và report Phase 4. Nguồn chính: [ShowsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/ShowsController.cs:101) — `public async Task<ActionResult<ApiResponse<ShowDto>>> CancelShow( Guid showId, [FromBody] CancelShowRequest request, [FromServices] CancelShowCommandHandler handler, CancellationToken ct)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 

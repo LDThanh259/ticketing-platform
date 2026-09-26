@@ -6,6 +6,7 @@ import {
   Hand,
   ImagePlus,
   Loader2,
+  Lock,
   MapPin,
   MousePointer2,
   PenTool,
@@ -25,9 +26,14 @@ import { Image as KonvaImage, Layer, Line, Circle, Stage, Text as KonvaText } fr
 import type Konva from 'konva';
 import { useToast } from '../components/ui/Toast';
 import { catalogApi, uploadMediaFile } from '../shared/catalogApi';
-import { mapApi, resolveMapImageUrl, type SaveVenueMapRequest } from '../shared/mapApi';
-import { mediaIdFromDownloadUrl, useScopedMediaUrl } from '../shared/ScopedMediaImage';
+import { mapApi, resolveMapImageUrl, type MapSectionDto, type SaveVenueMapRequest, type SaveVenueMapResult, type VenueMapDto } from '../shared/mapApi';
+import { ApiError } from '../shared/apiTypes';
+import { mediaIdFromDownloadUrl, useScopedMediaResource } from '../shared/ScopedMediaImage';
+import { validateEditorZones, validationMessage } from './mapValidation';
+import { mapContentMatches } from './mapRecovery';
+import { MAP_LIMITS, MapImportError, parseMapImport } from './mapImportExport';
 import OrganizerLayout from '../organizer/OrganizerLayout';
+import { getCurrentOrganizationId } from '../shared/organizationContext';
 import type { OrganizerNavItem } from '../organizer/OrganizerLayout';
 import { LoadingState } from '../components/ui/LoadingState';
 import VenueSeatingMapView from './VenueSeatingMapView';
@@ -37,6 +43,7 @@ import {
   defaultRowLabel,
   displaySeatRows,
   editorZoneToRequest,
+  editorZonesToVenueMap,
   materializeSeatLayout,
   nextClientId,
   nextSeatNumber,
@@ -63,9 +70,413 @@ type Tool = 'select' | 'draw' | 'pan' | 'addSeat';
 /** Hạng vé của sự kiện (từ getMyEvent) — dùng để liên kết khu vực ↔ hạng vé ngay trong editor. */
 interface EventTicketLink {
   id: string;
+  showId: string;
+  mapVersionId?: string;
   name: string;
   capacity: number;
   seatMapSectionId?: string;
+  revision?: number;
+}
+
+interface PendingRelink {
+  sectionId?: string;
+  sectionClientId?: string;
+  sectionName?: string;
+  /** Original server section; retained so a relink can trigger the safe move phase. */
+  fromSectionId?: string;
+}
+
+type VersionSyncStage = 'first-put' | 'first' | 'second-put' | 'second-sync';
+
+const PENDING_RELINKS_STORAGE_PREFIX = 'ticketing.map-editor.pending-relinks:v2';
+const MAP_DRAFT_STORAGE_PREFIX = 'ticketing.map-editor.draft:v2';
+const PENDING_RELINKS_SCHEMA_VERSION = 2 as const;
+const MAP_DRAFT_SCHEMA_VERSION = 2 as const;
+const MAP_DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const MAP_DRAFT_MAX_BYTES = 512 * 1024;
+const MAP_DRAFT_MAX_TOTAL_BYTES = 2 * 1024 * 1024;
+const MAP_DRAFT_MAX_KEYS = 20;
+const MAP_DRAFT_MAX_RELINKS = 500;
+const MAP_DRAFT_MAX_EXPECTED_VERSION_LENGTH = 512;
+const MAP_DRAFT_FUTURE_SKEW_MS = 5 * 60 * 1000;
+
+function isMapEditorStorageKey(key: string): boolean {
+  return key.startsWith('ticketing.map-editor.draft:')
+    || key.startsWith('ticketing.map-editor.pending-relinks:');
+}
+
+function storageBytes(value: string): number {
+  return new TextEncoder().encode(value).byteLength;
+}
+
+function isFreshSavedAt(value: unknown, now: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    && value <= now + MAP_DRAFT_FUTURE_SKEW_MS
+    && now - value <= MAP_DRAFT_MAX_AGE_MS;
+}
+
+function isStoredExpectedVersion(value: unknown): value is string | number | undefined {
+  if (value === undefined) return true;
+  // Only the canonical MapDefinition token: non-negative int64 as a number or a
+  // digit string. A corrupt draft with "abc"/-1/1.5 could only earn a 400 from
+  // the If-Match check, so it is dropped at the storage boundary instead.
+  if (typeof value === 'number') return Number.isSafeInteger(value) && value >= 0;
+  return typeof value === 'string'
+    && value.length > 0
+    && value.length <= MAP_DRAFT_MAX_EXPECTED_VERSION_LENGTH
+    && /^\d+$/.test(value);
+}
+
+function pruneMapEditorStorage(now: number, protectedKeys: readonly string[] = []): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const entries: Array<{ key: string; bytes: number; savedAt: number }> = [];
+    for (let index = window.sessionStorage.length - 1; index >= 0; index -= 1) {
+      const key = window.sessionStorage.key(index);
+      if (!key || !isMapEditorStorageKey(key)) continue;
+      const raw = window.sessionStorage.getItem(key);
+      if (raw == null) continue;
+      let savedAt: unknown;
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        const envelope = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? (parsed as { scope?: unknown; schemaVersion?: unknown; savedAt?: unknown })
+          : undefined;
+        savedAt = envelope?.savedAt;
+        if (!envelope || typeof envelope.scope !== 'string' || envelope.schemaVersion !== MAP_DRAFT_SCHEMA_VERSION) {
+          window.sessionStorage.removeItem(key);
+          continue;
+        }
+      } catch {
+        window.sessionStorage.removeItem(key);
+        continue;
+      }
+      if (!isFreshSavedAt(savedAt, now)) {
+        window.sessionStorage.removeItem(key);
+        continue;
+      }
+      const bytes = storageBytes(raw);
+      if (bytes > MAP_DRAFT_MAX_BYTES) {
+        window.sessionStorage.removeItem(key);
+        continue;
+      }
+      entries.push({ key, bytes, savedAt });
+    }
+
+    entries.sort((left, right) => left.savedAt - right.savedAt);
+    let totalBytes = entries.reduce((total, entry) => total + entry.bytes, 0);
+    while (entries.length > MAP_DRAFT_MAX_KEYS || totalBytes > MAP_DRAFT_MAX_TOTAL_BYTES) {
+      const oldestIndex = entries.findIndex((entry) => !protectedKeys.includes(entry.key));
+      if (oldestIndex < 0) break;
+      const [oldest] = entries.splice(oldestIndex, 1);
+      window.sessionStorage.removeItem(oldest.key);
+      totalBytes -= oldest.bytes;
+    }
+  } catch {
+    // Storage is best-effort; an unavailable backend must not break the editor.
+  }
+}
+
+// Keep raw tenant identifiers out of storage keys; the server still authorizes every load/save.
+export function mapDraftStorageScope(
+  organizerId: string | undefined,
+  organizationId = getCurrentOrganizationId(),
+): string | undefined {
+  const tenant = organizerId?.trim();
+  if (!tenant) return undefined;
+  const source = JSON.stringify([organizationId?.trim() || null, tenant]);
+  let hash = 2166136261;
+  for (let index = 0; index < source.length; index += 1) {
+    hash ^= source.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+export function pendingRelinkStorageKey(eventId?: string, scope?: string): string | undefined {
+  return eventId && scope ? `${PENDING_RELINKS_STORAGE_PREFIX}:${scope}:${encodeURIComponent(eventId)}` : undefined;
+}
+
+function readPendingRelinks(
+  eventId: string | undefined,
+  scope: string | undefined,
+  ticketIds: ReadonlySet<string>,
+): Map<string, PendingRelink> {
+  const key = pendingRelinkStorageKey(eventId, scope);
+  if (!key || typeof window === 'undefined') return new Map();
+  const now = Date.now();
+  pruneMapEditorStorage(now, [key, mapDraftStorageKey(eventId, scope)!]);
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (raw == null || storageBytes(raw) > MAP_DRAFT_MAX_BYTES) {
+      window.sessionStorage.removeItem(key);
+      return new Map();
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      window.sessionStorage.removeItem(key);
+      return new Map();
+    }
+    const envelope = parsed as { scope?: unknown; schemaVersion?: unknown; savedAt?: unknown; entries?: unknown };
+    if (envelope.scope !== scope || envelope.schemaVersion !== PENDING_RELINKS_SCHEMA_VERSION
+      || !isFreshSavedAt(envelope.savedAt, now)
+      || !Array.isArray(envelope.entries) || envelope.entries.length > MAP_DRAFT_MAX_RELINKS) {
+      window.sessionStorage.removeItem(key);
+      return new Map();
+    }
+    const result = new Map<string, PendingRelink>();
+    let malformed = false;
+    for (const item of envelope.entries) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        malformed = true;
+        continue;
+      }
+      const entry = item as { ticketId?: unknown; sectionId?: unknown; sectionClientId?: unknown; sectionName?: unknown, fromSectionId?: unknown };
+      if (typeof entry.ticketId !== 'string') {
+        malformed = true;
+        continue;
+      }
+      if (!ticketIds.has(entry.ticketId)) continue;
+      if (entry.sectionId !== undefined && typeof entry.sectionId !== 'string') {
+        malformed = true;
+        continue;
+      }
+      if (entry.sectionClientId !== undefined && typeof entry.sectionClientId !== 'string') {
+        malformed = true;
+        continue;
+      }
+      if (entry.sectionName !== undefined && typeof entry.sectionName !== 'string') {
+        malformed = true;
+        continue;
+      }
+      if (entry.fromSectionId !== undefined && typeof entry.fromSectionId !== 'string') {
+        malformed = true;
+        continue;
+      }
+      result.set(entry.ticketId, { sectionId: entry.sectionId, sectionClientId: entry.sectionClientId, sectionName: entry.sectionName, fromSectionId: entry.fromSectionId });
+    }
+    if (malformed) {
+      window.sessionStorage.removeItem(key);
+      return new Map();
+    }
+    return result;
+  } catch {
+    window.sessionStorage.removeItem(key);
+    return new Map();
+  }
+}
+
+function persistPendingRelinks(
+  eventId: string | undefined,
+  scope: string | undefined,
+  pending: ReadonlyMap<string, PendingRelink>,
+): void {
+  const key = pendingRelinkStorageKey(eventId, scope);
+  if (!key || typeof window === 'undefined') return;
+  const now = Date.now();
+  pruneMapEditorStorage(now, [key, mapDraftStorageKey(eventId, scope)!]);
+  try {
+    if (pending.size === 0) {
+      window.sessionStorage.removeItem(key);
+      return;
+    }
+    if (pending.size > MAP_DRAFT_MAX_RELINKS) {
+      window.sessionStorage.removeItem(key);
+      return;
+    }
+    const serialized = JSON.stringify({
+      scope,
+      schemaVersion: PENDING_RELINKS_SCHEMA_VERSION,
+      savedAt: now,
+      entries: [...pending.entries()].map(([ticketId, target]) => ({ ticketId, ...target })),
+    });
+    if (storageBytes(serialized) > MAP_DRAFT_MAX_BYTES) {
+      window.sessionStorage.removeItem(key);
+      return;
+    }
+    window.sessionStorage.setItem(key, serialized);
+    pruneMapEditorStorage(now, [key, mapDraftStorageKey(eventId, scope)!]);
+  } catch {
+    window.sessionStorage.removeItem(key);
+    // Storage is best-effort; the in-memory queue remains authoritative for this tab.
+  }
+}
+
+interface PersistedMapDraft {
+  venueId: string;
+  zones: EditorZone[];
+  mapImageUrl?: string;
+  mapImageRotation: number;
+  expectedVersion?: string | number;
+  mapVersionId?: string;
+  eventShows?: Array<{ id: string; mapVersionId?: string }>;
+  versionResourceId?: string;
+  versionSyncStage?: VersionSyncStage;
+  mapDirty: boolean;
+  pendingRelinks: Array<[string, PendingRelink]>;
+  retiredZones?: EditorZone[];
+}
+
+interface MapDraftEnvelope extends PersistedMapDraft {
+  eventId: string;
+  scope: string;
+  schemaVersion: 2;
+  savedAt: number;
+}
+
+export function mapDraftStorageKey(eventId?: string, scope?: string): string | undefined {
+  return eventId && scope ? `${MAP_DRAFT_STORAGE_PREFIX}:${scope}:${encodeURIComponent(eventId)}` : undefined;
+}
+
+function isStoredRow(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  const seatCount = row.seatCount;
+  if (typeof row.label !== 'string' || typeof seatCount !== 'number'
+    || !Number.isInteger(seatCount) || seatCount < 0 || seatCount > MAP_LIMITS.seatsPerRow) return false;
+  if (row.id != null && typeof row.id !== 'string') return false;
+  if (row.seats != null && (!Array.isArray(row.seats) || row.seats.length > MAP_LIMITS.seatsPerRow || row.seats.some((seat) => {
+    if (!seat || typeof seat !== 'object' || Array.isArray(seat)) return true;
+    const item = seat as Record<string, unknown>;
+    return typeof item.n !== 'string' || typeof item.active !== 'boolean'
+      || typeof item.x !== 'number' || !Number.isFinite(item.x)
+      || typeof item.y !== 'number' || !Number.isFinite(item.y)
+      || (item.id != null && typeof item.id !== 'string')
+      || (item.positioned != null && typeof item.positioned !== 'boolean');
+  }))) return false;
+  return true;
+}
+
+function isStoredZone(value: unknown): value is EditorZone {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const zone = value as Record<string, unknown>;
+  return (zone.id == null || typeof zone.id === 'string')
+    && typeof zone.clientId === 'string'
+    && typeof zone.name === 'string'
+    && (zone.type === 0 || zone.type === 1)
+    && Array.isArray(zone.points)
+    && zone.points.length <= (MAP_LIMITS.polygonVertices + 1) * 2
+    && zone.points.length % 2 === 0
+    && zone.points.every((point) => typeof point === 'number' && Number.isFinite(point)
+      && Math.abs(point) <= MAP_LIMITS.coordinate)
+    && typeof zone.color === 'string'
+    && typeof zone.gaCapacity === 'number'
+    && Number.isFinite(zone.gaCapacity) && zone.gaCapacity >= 0
+    && zone.gaCapacity <= MAP_LIMITS.gaCapacity
+    && Array.isArray(zone.rows)
+    && zone.rows.length <= MAP_LIMITS.rowsPerSection
+    && zone.rows.every(isStoredRow);
+}
+
+function isStoredRelink(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length !== 2 || typeof value[0] !== 'string' || !value[1] || typeof value[1] !== 'object') return false;
+  const target = value[1] as Record<string, unknown>;
+  return (target.sectionId == null || typeof target.sectionId === 'string')
+    && (target.sectionClientId == null || typeof target.sectionClientId === 'string')
+    && (target.sectionName == null || typeof target.sectionName === 'string')
+    && (target.fromSectionId == null || typeof target.fromSectionId === 'string');
+}
+
+function isBoundedStoredDraft(draft: Record<string, unknown>): boolean {
+  if (!Array.isArray(draft.zones) || draft.zones.length > MAP_LIMITS.sections
+    || !draft.zones.every(isStoredZone)
+    || !Array.isArray(draft.pendingRelinks) || draft.pendingRelinks.length > MAP_DRAFT_MAX_RELINKS
+    || !draft.pendingRelinks.every(isStoredRelink)) return false;
+  if (draft.eventShows != null && (!Array.isArray(draft.eventShows) || draft.eventShows.length > MAP_LIMITS.sections)) return false;
+  if (draft.retiredZones != null && (!Array.isArray(draft.retiredZones)
+    || draft.retiredZones.length > MAP_LIMITS.sections
+    || !draft.retiredZones.every(isStoredZone))) return false;
+  let rowCount = 0;
+  let seatCount = 0;
+  for (const zone of draft.zones as EditorZone[]) {
+    rowCount += zone.rows.length;
+    seatCount += zone.rows.reduce((total, row) => total + row.seatCount, 0);
+  }
+  for (const zone of (draft.retiredZones ?? []) as EditorZone[]) {
+    rowCount += zone.rows.length;
+    seatCount += zone.rows.reduce((total, row) => total + row.seatCount, 0);
+  }
+  return rowCount <= MAP_LIMITS.rowsTotal && seatCount <= MAP_LIMITS.seatsTotal;
+}
+
+function readMapDraft(eventId?: string, scope?: string): MapDraftEnvelope | null {
+  const key = mapDraftStorageKey(eventId, scope);
+  if (!key || typeof window === 'undefined') return null;
+  const now = Date.now();
+  pruneMapEditorStorage(now, [key, pendingRelinkStorageKey(eventId, scope)!]);
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (raw == null || storageBytes(raw) > MAP_DRAFT_MAX_BYTES) {
+      window.sessionStorage.removeItem(key);
+      return null;
+    }
+    const value: unknown = JSON.parse(raw);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      window.sessionStorage.removeItem(key);
+      return null;
+    }
+    const draft = value as Record<string, unknown>;
+    if (draft.eventId !== eventId || draft.scope !== scope || draft.schemaVersion !== MAP_DRAFT_SCHEMA_VERSION
+      || !isFreshSavedAt(draft.savedAt, now)
+      || typeof draft.venueId !== 'string'
+      || !isBoundedStoredDraft(draft)
+      || (draft.mapImageUrl != null && typeof draft.mapImageUrl !== 'string')
+      || (draft.mapImageRotation !== 0 && draft.mapImageRotation !== 90
+        && draft.mapImageRotation !== 180 && draft.mapImageRotation !== 270)
+      || !isStoredExpectedVersion(draft.expectedVersion)
+      || (draft.mapVersionId != null && typeof draft.mapVersionId !== 'string')
+      || (draft.versionResourceId != null && typeof draft.versionResourceId !== 'string')
+      || (draft.versionSyncStage != null
+        && draft.versionSyncStage !== 'first-put'
+        && draft.versionSyncStage !== 'first'
+        && draft.versionSyncStage !== 'second-put'
+        && draft.versionSyncStage !== 'second-sync')
+      || (draft.eventShows != null && (!Array.isArray(draft.eventShows) || draft.eventShows.some((show) =>
+        !show || typeof show.id !== 'string' || (show.mapVersionId != null && typeof show.mapVersionId !== 'string'))))
+      || typeof draft.mapDirty !== 'boolean') {
+      window.sessionStorage.removeItem(key);
+      return null;
+    }
+    return value as MapDraftEnvelope;
+  } catch {
+    window.sessionStorage.removeItem(key);
+    return null;
+  }
+}
+
+function persistMapDraft(eventId: string | undefined, scope: string | undefined, draft: PersistedMapDraft | null): void {
+  const key = mapDraftStorageKey(eventId, scope);
+  if (!key || typeof window === 'undefined') return;
+  const now = Date.now();
+  pruneMapEditorStorage(now, [key, pendingRelinkStorageKey(eventId, scope)!]);
+  try {
+    if (draft === null) {
+      window.sessionStorage.removeItem(key);
+      return;
+    }
+    const serialized = JSON.stringify({
+      eventId,
+      scope,
+      schemaVersion: MAP_DRAFT_SCHEMA_VERSION,
+      savedAt: now,
+      ...draft,
+    });
+    if (storageBytes(serialized) > MAP_DRAFT_MAX_BYTES) {
+      window.sessionStorage.removeItem(key);
+      return;
+    }
+    window.sessionStorage.setItem(key, serialized);
+    pruneMapEditorStorage(now, [key, pendingRelinkStorageKey(eventId, scope)!]);
+  } catch {
+    window.sessionStorage.removeItem(key);
+    // In-memory state remains authoritative if session storage is unavailable.
+  }
+}
+
+function newMapVersionResourceId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const suffix = `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`.padEnd(12, '0').slice(0, 12);
+  return `00000000-0000-4000-8000-${suffix}`;
 }
 
 interface AnchorDragState {
@@ -95,25 +506,75 @@ export default function MapEditorPage() {
   // ── Data ──
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [conflictMessage, setConflictMessage] = useState<string | null>(null);
+  const [tokenConflict, setTokenConflict] = useState(false);
   const [eventTitle, setEventTitle] = useState('');
+  const [eventStatus, setEventStatus] = useState<number | null>(null);
   const [venueId, setVenueId] = useState<string | null>(null);
+  const [storageScope, setStorageScope] = useState<string | undefined>(undefined);
+  const storageScopeRef = useRef<string | undefined>(undefined);
+  storageScopeRef.current = storageScope;
+  const [organizationId, setOrganizationId] = useState<string | undefined>(() => getCurrentOrganizationId());
   const [venueName, setVenueName] = useState('');
   /** Hạng vé của sự kiện — nguồn cho liên kết khu vực ↔ hạng vé trong editor. */
   const [eventTickets, setEventTickets] = useState<EventTicketLink[]>([]);
-  /** Thay đổi liên kết chờ lưu: ticketId → sectionId | undefined (bỏ gắn) */
-  const pendingRelinksRef = useRef<Map<string, string | undefined>>(new Map());
+  const [eventShows, setEventShows] = useState<Array<{ id: string; mapVersionId?: string }>>([]);
+  const [closedShowIds, setClosedShowIds] = useState<Set<string>>(new Set());
+  /** Thay đổi liên kết chờ lưu. Giữ cả client id để section mới được map
+   * sang ID server trước khi gọi Catalog. */
+  const pendingRelinksRef = useRef<Map<string, PendingRelink>>(new Map());
+  const knownSectionIdsRef = useRef<Set<string>>(new Set());
+  const knownRowIdsRef = useRef<Set<string>>(new Set());
+  const knownSeatIdsRef = useRef<Set<string>>(new Set());
+  const stableSectionNamesRef = useRef<Map<string, string>>(new Map());
+  const [expectedVersion, setExpectedVersion] = useState<string | number | undefined>();
+  const [mapVersionId, setMapVersionId] = useState<string | undefined>();
+  const [versionSyncPending, setVersionSyncPending] = useState(false);
+  const draftHydratedRef = useRef(false);
+  const versionResourceIdRef = useRef<string | undefined>();
+  const versionSyncStageRef = useRef<VersionSyncStage | undefined>();
+  const [versionSyncStageRevision, setVersionSyncStageRevision] = useState(0);
+  const setVersionSyncStage = useCallback((stage: VersionSyncStage | undefined) => {
+    versionSyncStageRef.current = stage;
+    setVersionSyncStageRevision((revision) => revision + 1);
+  }, []);
+  const retiredZonesRef = useRef<Map<string, EditorZone>>(new Map());
+  const [mapLocked, setMapLocked] = useState(false);
+  const [mapLockReason, setMapLockReason] = useState<string | null>(null);
+  const [backgroundError, setBackgroundError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const instance = ++saveGenerationRef.current;
+    return () => {
+      // An old component instance must not finish a request and persist into
+      // the next instance's sessionStorage slot.
+      if (saveGenerationRef.current === instance) saveGenerationRef.current += 1;
+      saveAbortControllerRef.current?.abort();
+      saveAbortControllerRef.current = null;
+    };
+  }, [eventId]);
+
+  useEffect(() => {
+    const onOrganizationChanged = () => setOrganizationId(getCurrentOrganizationId());
+    window.addEventListener('ticketing:organization-changed', onOrganizationChanged);
+    return () => window.removeEventListener('ticketing:organization-changed', onOrganizationChanged);
+  }, []);
 
   // ── Map state ──
   const [zones, setZones] = useState<EditorZone[]>([]);
   const [bgImageUrl, setBgImageUrl] = useState<string | undefined>(undefined);
   const bgImageMediaId = mediaIdFromDownloadUrl(bgImageUrl);
-  const scopedBgImageUrl = useScopedMediaUrl(bgImageMediaId);
+  const backgroundResource = useScopedMediaResource(bgImageMediaId);
+  const scopedBgImageUrl = backgroundResource.url;
   /** Góc xoay ảnh nền (0|90|180|270) — tọa độ zones đã nằm trong hệ SAU xoay. */
   const [bgRotation, setBgRotation] = useState(0);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>('select');
   const [dirty, setDirty] = useState(false);
+  const [mapDirty, setMapDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const saveAbortControllerRef = useRef<AbortController | null>(null);
+  const saveGenerationRef = useRef(0);
 
   // ── Canvas interaction ──
   const containerRef = useRef<HTMLDivElement>(null);
@@ -137,6 +598,13 @@ export default function MapEditorPage() {
     () => zones.find((z) => z.clientId === selectedClientId) ?? null,
     [zones, selectedClientId],
   );
+  const mixedAssignedVersions = useMemo(() => {
+    const assigned = new Set(eventShows
+      .filter((show) => !closedShowIds.has(show.id))
+      .map((show) => show.mapVersionId)
+      .filter((id): id is string => Boolean(id)));
+    return assigned.size > 1;
+  }, [eventShows, closedShowIds]);
 
   // ============================================================
   // Load event + map
@@ -147,23 +615,68 @@ export default function MapEditorPage() {
     const load = async () => {
       setLoading(true);
       setLoadError(null);
+      setConflictMessage(null);
+      setTokenConflict(false);
+      setBackgroundError(null);
+      setZones([]);
+      setEventTickets([]);
+      setEventShows([]);
+      setClosedShowIds(new Set());
+      setBgImageUrl(undefined);
+      setBgRotation(0);
+      setExpectedVersion(undefined);
+      setMapVersionId(undefined);
+      setVersionSyncPending(false);
+      setVenueId(null);
+      setStorageScope(undefined);
+      setVenueName('');
+      draftHydratedRef.current = false;
+      setVersionSyncStage(undefined);
+      versionResourceIdRef.current = undefined;
+      retiredZonesRef.current.clear();
+      setMapLocked(false);
+      setMapLockReason(null);
+      setDirty(false);
+      setMapDirty(false);
+      pendingRelinksRef.current.clear();
+      knownSectionIdsRef.current.clear();
+      knownRowIdsRef.current.clear();
+      knownSeatIdsRef.current.clear();
+      stableSectionNamesRef.current.clear();
       try {
         if (!eventId) throw new Error('Thiếu mã sự kiện.');
         const ev = await catalogApi.getMyEvent(eventId);
         if (cancelled) return;
+        const scope = mapDraftStorageScope(ev.organizerId, organizationId);
+        if (!scope) throw new Error('Không xác định được tài khoản tổ chức để lưu bản nháp.');
+        setStorageScope(scope);
         setEventTitle(ev.title);
-        setEventTickets(
-          (ev.shows ?? []).flatMap((s) =>
+        setEventStatus(ev.status);
+        // ShowStatus 2/3 are Completed/Cancelled; closed shows cannot receive map assignments.
+        const closedShowIdsFromServer = new Set(
+          (ev.shows ?? [])
+            .filter((show) => show.status === 2 || show.status === 3)
+            .map((show) => show.id),
+        );
+        setClosedShowIds(closedShowIdsFromServer);
+        const tickets: EventTicketLink[] = (ev.shows ?? [])
+          .filter((show) => !closedShowIdsFromServer.has(show.id))
+          .flatMap((s) =>
             (s.ticketTypes ?? []).map((t) => ({
               id: t.id,
+              showId: s.id,
+              mapVersionId: s.mapVersionId ?? undefined,
               name: t.name,
               capacity: Number(t.capacity) || 0,
               seatMapSectionId: t.seatMapSectionId ?? undefined,
+              revision: t.revision,
             })),
-          ),
-        );
-        pendingRelinksRef.current.clear();
-
+          );
+        setEventTickets(tickets);
+        const serverShows = (ev.shows ?? []).map((show) => ({
+          id: show.id,
+          mapVersionId: show.mapVersionId ?? undefined,
+        }));
         if (!ev.venueId) {
           setLoadError(
             ev.mode === 1
@@ -175,6 +688,40 @@ export default function MapEditorPage() {
 
         const vid = ev.venueId.toString();
         setVenueId(vid);
+        const serverPending = readPendingRelinks(eventId, scope, new Set(tickets.map((ticket) => ticket.id)));
+        const draft = readMapDraft(eventId, scope);
+        const restoredDraft = draft?.venueId === vid ? draft : null;
+        const serverShowsWithDraft = serverShows.map((show) => {
+          const draftShow = restoredDraft?.eventShows?.find((candidate) => candidate.id === show.id);
+          return restoredDraft?.versionResourceId && show.mapVersionId == null && draftShow?.mapVersionId
+            ? { ...show, mapVersionId: draftShow.mapVersionId }
+            : show;
+        });
+        setEventShows(serverShowsWithDraft);
+        const assignedVersions = new Set(serverShowsWithDraft
+          .filter((show) => !closedShowIdsFromServer.has(show.id))
+          .map((show) => show.mapVersionId)
+          .filter(Boolean));
+        if (assignedVersions.size > 1 && !restoredDraft?.versionResourceId) {
+          throw new Error('Các suất của sự kiện đang dùng nhiều map version; cần tải lại và đồng bộ trước khi sửa.');
+        }
+        const assignedVersion = assignedVersions.size === 1 ? [...assignedVersions][0] : undefined;
+        setMapVersionId(restoredDraft?.versionResourceId
+          ? restoredDraft.mapVersionId ?? assignedVersion
+          : assignedVersion);
+        if (restoredDraft?.versionResourceId) {
+          versionResourceIdRef.current = restoredDraft.versionResourceId;
+          setVersionSyncStage(restoredDraft.versionSyncStage ?? 'first-put');
+        }
+         pendingRelinksRef.current = new Map(serverPending);
+         if (restoredDraft) {
+           for (const [ticketId, target] of restoredDraft.pendingRelinks) {
+             if (!serverPending.has(ticketId)) pendingRelinksRef.current.set(ticketId, target);
+           }
+           for (const zone of restoredDraft.retiredZones ?? []) {
+             if (zone.id) retiredZonesRef.current.set(zone.id, zone);
+           }
+         }
         try {
           const venue = await catalogApi.getVenue(vid);
           if (!cancelled) setVenueName(venue.name);
@@ -182,14 +729,84 @@ export default function MapEditorPage() {
           if (!cancelled) setLoadError(error instanceof Error ? error.message : 'Không thể tải địa điểm.');
         }
 
-        const map = await mapApi.getVenueMap(vid);
+        // An assigned show version is the editing baseline. The live map is
+         // still read only for its replace-all concurrency token.
+         const liveMap = await mapApi.getVenueMap(vid);
+         const map = assignedVersion
+           ? await mapApi.getMapVersion(assignedVersion)
+           : liveMap;
         if (cancelled) return;
-        if (map) {
-          setZones(map.sections.map(sectionToEditorZone));
-          setBgImageUrl(map.mapImageUrl ?? undefined);
-          setBgRotation(((map.mapImageRotation ?? 0) % 360 + 360) % 360);
+        if (assignedVersion && !map && !(restoredDraft && (restoredDraft.mapDirty
+          || restoredDraft.pendingRelinks.length > 0 || (restoredDraft.retiredZones?.length ?? 0) > 0))) {
+           throw new Error('Map version của show không tồn tại hoặc snapshot không hợp lệ.');
+         }
+         // An assigned snapshot without a revision cannot prove whether it is
+         // stale. Falling back to the live token would silently edit the live
+         // map with an unverified baseline, so fail closed instead.
+         if (assignedVersion && map && restoredDraft?.expectedVersion == null
+           && (map.version ?? map.expectedVersion ?? map.etag) == null) {
+           throw new Error('Snapshot của show không có revision nên không thể kiểm tra xung đột; hãy tải lại sự kiện.');
+         }
+         if (map || restoredDraft) {
+          const loadedZones = restoredDraft?.zones ?? map!.sections.map(sectionToEditorZone);
+          setZones(loadedZones);
+          setBgImageUrl(restoredDraft?.mapImageUrl ?? map?.mapImageUrl ?? undefined);
+          setBgRotation(restoredDraft?.mapImageRotation ?? ((Math.round((map?.mapImageRotation ?? 0) / 90) * 90) % 360 + 360) % 360);
+          for (const zone of loadedZones) {
+            if (zone.id) {
+              knownSectionIdsRef.current.add(zone.id.toLowerCase());
+              stableSectionNamesRef.current.set(zone.name.trim().toLocaleLowerCase('vi-VN'), zone.id);
+            }
+            for (const row of zone.rows) {
+              if (row.id) knownRowIdsRef.current.add(row.id.toLowerCase());
+              for (const seat of row.seats ?? []) {
+                if (seat.id) knownSeatIdsRef.current.add(seat.id.toLowerCase());
+              }
+            }
+          }
+          const liveToken = liveMap?.expectedVersion ?? liveMap?.version ?? liveMap?.etag;
+          const snapshotToken = map?.version ?? map?.expectedVersion ?? map?.etag;
+          setExpectedVersion(restoredDraft?.expectedVersion ?? snapshotToken ?? liveToken);
+          if (restoredDraft?.expectedVersion != null && liveToken != null
+            && String(restoredDraft.expectedVersion) !== String(liveToken)) {
+            setConflictMessage('Bản nháp được tạo từ revision cũ; hãy rebase từ bản live hoặc bỏ bản nháp trước khi tiếp tục.');
+          } else if (assignedVersion && snapshotToken != null && liveToken != null
+            && String(snapshotToken) !== String(liveToken)) {
+            setConflictMessage('Bản snapshot đã cũ hơn bản sơ đồ hiện tại; nếu lưu bị từ chối, hãy rebase từ bản live.');
+           }
+          for (const [ticketId, target] of pendingRelinksRef.current) {
+            if (target.sectionId || !target.sectionName) continue;
+            const loaded = loadedZones.find((zone) =>
+              zone.name.trim().toLocaleLowerCase('vi-VN') === target.sectionName!.trim().toLocaleLowerCase('vi-VN'),
+            );
+            if (loaded?.id) pendingRelinksRef.current.set(ticketId, { ...target, sectionId: loaded.id });
+          }
+          persistPendingRelinks(eventId, scope, pendingRelinksRef.current);
         }
-        setDirty(false);
+
+        // Catalog is the source of truth for the published-event guard.  The
+        // extra read is deliberately best-effort; a 409 from MapDefinition still
+        // locks the editor if this list is unavailable.
+        let venueIsPublished = false;
+        try {
+          venueIsPublished = await catalogApi.getMyEvents()
+            .then((events) => events.some((candidate) => candidate.venueId === vid
+               && (candidate.status === 2 || candidate.status === 3 || (candidate.status === 4 && candidate.approvedAt != null))));
+        } catch {
+          // Optional lock hint; the authoritative MapDefinition 409 is handled on save.
+        }
+        if (!cancelled && (venueIsPublished || ev.status >= 2)) {
+          setMapLocked(true);
+          setMapLockReason(
+            'Sơ đồ venue đã được dùng cho event published nên bất biến. Hãy tạo venue/sơ đồ successor mới rồi rebase từ bản live; chưa thể ghi version mới vào venue đã publish.',
+          );
+        }
+        setDirty(pendingRelinksRef.current.size > 0 || !!restoredDraft?.mapDirty);
+        setMapDirty(!!restoredDraft?.mapDirty);
+        setVersionSyncPending(pendingRelinksRef.current.size > 0
+           || !!restoredDraft?.mapDirty
+           || !!restoredDraft?.versionResourceId);
+        draftHydratedRef.current = true;
       } catch (err) {
         if (!cancelled) {
           setLoadError(err instanceof Error ? err.message : 'Không thể tải sơ đồ sự kiện.');
@@ -203,7 +820,33 @@ export default function MapEditorPage() {
     return () => {
       cancelled = true;
     };
-  }, [eventId]);
+  }, [eventId, organizationId]);
+
+  // Persist the complete unsaved aggregate, not only the Catalog retry queue.
+  // A remount can therefore restore geometry/background and still fail safely
+  // on the server concurrency token if another writer won the race.
+  useEffect(() => {
+    if (!draftHydratedRef.current || !eventId || !venueId || !storageScope) return;
+    if (!mapDirty && pendingRelinksRef.current.size === 0
+      && !versionSyncPending && !versionResourceIdRef.current) {
+      persistMapDraft(eventId, storageScope, null);
+      return;
+    }
+    persistMapDraft(eventId, storageScope, {
+      venueId,
+      zones,
+      mapImageUrl: bgImageUrl,
+      mapImageRotation: bgRotation,
+      expectedVersion,
+      mapVersionId,
+      eventShows,
+      versionResourceId: versionResourceIdRef.current,
+      versionSyncStage: versionSyncStageRef.current,
+      mapDirty,
+      pendingRelinks: [...pendingRelinksRef.current.entries()],
+      retiredZones: [...retiredZonesRef.current.values()],
+    });
+  }, [eventId, storageScope, venueId, zones, bgImageUrl, bgRotation, expectedVersion, mapVersionId, eventShows, versionSyncPending, versionSyncStageRevision, mapDirty, dirty, eventTickets]);
 
   // ============================================================
   // Canvas sizing + background image
@@ -225,10 +868,16 @@ export default function MapEditorPage() {
 
   useEffect(() => {
     const url = bgImageMediaId ? scopedBgImageUrl : resolveMapImageUrl(bgImageUrl);
+    if (bgImageMediaId && backgroundResource.status === 'error') {
+      setBackgroundError(backgroundResource.error ?? 'Ảnh nền không khả dụng.');
+      setBgImageObj(null);
+      return;
+    }
     if (!url) {
       setBgImageObj(null);
       return;
     }
+    setBackgroundError(null);
     let cancelled = false;
     const img = new window.Image();
     // Không đặt crossOrigin — xem ghi chú ở VenueSeatingMapView.
@@ -237,12 +886,15 @@ export default function MapEditorPage() {
       if (!cancelled) setBgImageObj(img);
     };
     img.onerror = () => {
-      if (!cancelled) setBgImageObj(null);
+      if (!cancelled) {
+        setBgImageObj(null);
+        setBackgroundError('Ảnh nền không tải được hoặc URL đã hết hạn (404).');
+      }
     };
     return () => {
       cancelled = true;
     };
-  }, [bgImageUrl, bgImageMediaId, scopedBgImageUrl]);
+  }, [bgImageUrl, bgImageMediaId, scopedBgImageUrl, backgroundResource.status, backgroundResource.error]);
 
   const canvasSize = useMemo(() => {
     // Kích thước HIỆU QUẢ sau xoay: lẻ 90°/270° thì hoán đổi W/H.
@@ -271,24 +923,42 @@ export default function MapEditorPage() {
   // Zone CRUD helpers
   // ============================================================
 
-  const markDirty = useCallback(() => setDirty(true), []);
+  const markDirty = useCallback(() => {
+    if (!mapLocked && !saving) {
+      // A resource id is bound to the committed map payload. Rotate it when
+      // editing resumes after a partial sync, but keep a resumable key so
+      // mixed assignments can be reconciled on the next save.
+      if (versionResourceIdRef.current) {
+        versionResourceIdRef.current = newMapVersionResourceId();
+        setVersionSyncStage('first-put');
+      }
+      setDirty(true);
+      setMapDirty(true);
+    }
+  }, [mapLocked, saving, setVersionSyncStage]);
 
   const patchSelectedZone = useCallback(
     (patch: Partial<EditorZone>) => {
-      if (!selectedClientId) return;
+      if (mapLocked || saving || !selectedClientId) return;
       setZones((zs) => zs.map((z) => (z.clientId === selectedClientId ? { ...z, ...patch } : z)));
       markDirty();
     },
-    [selectedClientId, markDirty],
+    [selectedClientId, markDirty, mapLocked, saving],
   );
 
   const deleteZone = useCallback((clientId: string) => {
-    setZones((zs) => zs.filter((z) => z.clientId !== clientId));
+    if (mapLocked || saving) return;
+    setZones((zs) => {
+      const removed = zs.find((zone) => zone.clientId === clientId);
+      if (removed?.id) retiredZonesRef.current.set(removed.id, removed);
+      return zs.filter((z) => z.clientId !== clientId);
+    });
     setSelectedClientId((id) => (id === clientId ? null : id));
-    setDirty(true);
-  }, []);
+    markDirty();
+  }, [mapLocked, saving, markDirty]);
 
   const finishPolygon = useCallback(() => {
+    if (mapLocked || saving) return;
     if (tempPoints.length < 6) {
       toast.error('Khu vực cần ít nhất 3 đỉnh để tạo đa giác.');
       return;
@@ -307,9 +977,9 @@ export default function MapEditorPage() {
     setTempPoints([]);
     setSelectedClientId(zone.clientId);
     setTool('select');
-    setDirty(true);
+    markDirty();
     toast.success(`Đã tạo "${zone.name}"`);
-  }, [tempPoints, zones.length, toast]);
+  }, [tempPoints, zones.length, toast, mapLocked, saving, markDirty]);
 
   const cancelDrawing = useCallback(() => {
     setTempPoints([]);
@@ -322,9 +992,13 @@ export default function MapEditorPage() {
    * hệ tọa độ mới có kích thước hoán đổi (90°/270°).
    */
   const rotateBackground = useCallback(() => {
+    if (mapLocked || saving) return;
     cancelDrawing();
     setTool((t) => (t === 'draw' || t === 'addSeat' ? 'select' : t));
-    const prevH = bgImageObj ? bgImageObj.height : CANVAS_FALLBACK_HEIGHT;
+    // Use the CURRENT effective frame height. Using the raw image height on
+    // every click makes the second/third rotation drift; four 90° turns then
+    // never return to the original coordinates.
+    const prevH = canvasSize.height;
     setZones((zs) =>
       zs.map((z) => ({
         ...z,
@@ -337,50 +1011,52 @@ export default function MapEditorPage() {
     );
     setBgRotation((r) => (r + 90) % 360);
     setSelectedClientId(null);
-    setDirty(true);
-  }, [bgImageObj, cancelDrawing]);
+    markDirty();
+  }, [mapLocked, saving, canvasSize.height, cancelDrawing, markDirty]);
 
   /** Bật/tắt (xóa/khôi phục) một ghế — tự materialize layout trước khi sửa. */
   const toggleSeat = useCallback(
     (clientId: string, rowLabel: string, seatNumber: string) => {
+      if (mapLocked || saving) return;
       setZones((zs) =>
         zs.map((z) => {
           if (z.clientId !== clientId || z.type !== 1) return z;
           const rows = materializeSeatLayout(z);
           return {
             ...z,
-            rows: rows.map((row) =>
-              row.label === rowLabel && row.seats
-                ? {
-                    ...row,
-                    seats: row.seats.map((s) =>
-                      s.n === seatNumber ? { ...s, active: !s.active } : s,
-                    ),
-                  }
-                : row,
-            ),
+            rows: rows.map((row) => {
+              if (row.label !== rowLabel || !row.seats) return row;
+              const seats = row.seats.map((s) =>
+                s.n === seatNumber ? { ...s, active: !s.active } : s,
+              );
+              return { ...row, seatCount: seats.filter((seat) => seat.active).length, seats };
+            }),
           };
         }),
       );
-      setDirty(true);
+      markDirty();
     },
-    [],
+    [mapLocked, saving, markDirty],
   );
 
   /** Thêm ghế ngoài lưới vào hàng gần điểm click nhất (chế độ addSeat). */
   const addSeatAtPointer = useCallback(
     (pos: { x: number; y: number }) => {
-      if (!selectedZone || selectedZone.type !== 1) return;
+      if (mapLocked || saving || !selectedZone || selectedZone.type !== 1) return;
       const rows = materializeSeatLayout(selectedZone);
-      const displayed = displaySeatRows({ ...selectedZone, rows });
+      const targetRows = rows.length > 0
+        ? rows
+        : [{ label: defaultRowLabel(0), seatCount: 0, seats: [] }];
+      const displayed = displaySeatRows({ ...selectedZone, rows: targetRows });
 
       // Chọn hàng có "tâm ghế" gần điểm click nhất
       let bestIndex = 0;
       let bestDistance = Number.POSITIVE_INFINITY;
       displayed.forEach((row, index) => {
+        const positionedSeats = row.seats.filter((seat) => seat.positioned !== false);
         const centerY =
-          row.seats.length > 0
-            ? row.seats.reduce((sum, s) => sum + s.y, 0) / row.seats.length
+          positionedSeats.length > 0
+            ? positionedSeats.reduce((sum, s) => sum + s.y, 0) / positionedSeats.length
             : pos.y;
         const distance = Math.abs(centerY - pos.y);
         if (distance < bestDistance) {
@@ -394,33 +1070,48 @@ export default function MapEditorPage() {
           if (z.clientId !== selectedZone.clientId) return z;
           return {
             ...z,
-            rows: rows.map((row, index) => {
+            rows: targetRows.map((row, index) => {
               if (index !== bestIndex) return row;
               const seats = [...(row.seats ?? [])];
               seats.push({
                 n: nextSeatNumber(row),
-                x: Math.round(pos.x * 100) / 100,
-                y: Math.round(pos.y * 100) / 100,
+                x: pos.x,
+                y: pos.y,
                 active: true,
+                positioned: true,
               });
-              return { ...row, seats };
+              return { ...row, seatCount: seats.filter((seat) => seat.active).length, seats };
             }),
           };
         }),
       );
-      setDirty(true);
+      markDirty();
     },
-    [selectedZone],
+    [selectedZone, mapLocked, saving, markDirty],
   );
 
   /** Cập nhật liên kết hạng vé ↔ khu vực trong state chờ (lưu cùng lúc với sơ đồ). */
-  const relinkTicket = useCallback((ticketId: string, sectionId: string | undefined) => {
-    pendingRelinksRef.current.set(ticketId, sectionId);
+  const relinkTicket = useCallback((
+    ticketId: string,
+    sectionId: string | undefined,
+    sectionClientId?: string,
+    sectionName?: string,
+  ) => {
+    if (mapLocked || saving) return;
+    const current = eventTickets.find((ticket) => ticket.id === ticketId);
+    const previous = pendingRelinksRef.current.get(ticketId);
+    pendingRelinksRef.current.set(ticketId, {
+      sectionId,
+      sectionClientId,
+      sectionName,
+      fromSectionId: previous?.fromSectionId ?? current?.seatMapSectionId,
+    });
+    persistPendingRelinks(eventId, storageScope, pendingRelinksRef.current);
     setEventTickets((ts) =>
       ts.map((t) => (t.id === ticketId ? { ...t, seatMapSectionId: sectionId } : t)),
     );
     setDirty(true);
-  }, []);
+  }, [eventId, storageScope, mapLocked, saving, eventTickets]);
 
   // ============================================================
   // Rows editor helpers
@@ -456,19 +1147,27 @@ export default function MapEditorPage() {
 
   const handleBgFile = useCallback(
     async (file: File) => {
+      if (mapLocked || saving) {
+        toast.error(mapLockReason ?? 'Sơ đồ đang bất biến, không thể đổi ảnh nền.');
+        return;
+      }
       setUploadingBg(true);
+      setBackgroundError(null);
       try {
-        const asset = await uploadMediaFile(file, 'MapDefinition');
+        const asset = await uploadMediaFile(file, 'MapDefinition', venueId ?? undefined);
+        setBgImageObj(null);
         setBgImageUrl(`/api/media/${asset.id}/download`);
-        setDirty(true);
+        markDirty();
         toast.success('Tải ảnh mặt bằng thành công!');
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Upload ảnh thất bại!');
+        const message = err instanceof Error ? err.message : 'Upload ảnh thất bại!';
+        setBackgroundError(message);
+        toast.error(message);
       } finally {
         setUploadingBg(false);
       }
     },
-    [toast],
+    [mapLocked, mapLockReason, saving, toast, markDirty, venueId],
   );
 
   // ============================================================
@@ -480,36 +1179,243 @@ export default function MapEditorPage() {
    * (state eventTickets đã optimistic, hàm này dùng cho validation).
    */
   const effectiveSectionOf = useCallback(
-    (ticket: EventTicketLink): string | undefined =>
-      pendingRelinksRef.current.has(ticket.id)
-        ? pendingRelinksRef.current.get(ticket.id)
-        : ticket.seatMapSectionId,
-    [],
+    (ticket: EventTicketLink): string | undefined => {
+      const pending = pendingRelinksRef.current.get(ticket.id);
+      if (!pending) return ticket.seatMapSectionId;
+      if (pending.sectionId || pending.sectionClientId) return pending.sectionId ?? pending.sectionClientId;
+      if (!pending.sectionName) return ticket.seatMapSectionId;
+      const targetZone = zones.find((zone) => zone.name.trim().toLocaleLowerCase('vi-VN')
+        === pending.sectionName!.trim().toLocaleLowerCase('vi-VN'));
+      return targetZone?.id ?? targetZone?.clientId;
+    },
+    [zones],
   );
 
+  /** Retry only Catalog links. The optional response is used after a map PUT to
+   * resolve new client sections; an already resolved queue is safe to retry
+   * without touching MapDefinition again. */
+  const runPendingRelinks = useCallback(async (
+    submittedZones: EditorZone[],
+    savedSections?: MapSectionDto[],
+    signal?: AbortSignal,
+  ): Promise<string[]> => {
+    const normalizeName = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
+    const savedByName = new Map((savedSections ?? []).map((section) => [normalizeName(section.name), section.id]));
+    const resolveSavedId = (target: PendingRelink): string | undefined => {
+      if (target.sectionId) {
+        if (!savedSections) return target.sectionId;
+        return savedSections.find((section) => section.id === target.sectionId
+          || section.id.toLowerCase() === target.sectionId!.toLowerCase())?.id;
+      }
+      if (!target.sectionClientId) return undefined;
+      const submitted = submittedZones.find((zone) => zone.clientId === target.sectionClientId);
+      if (submitted) {
+        if (!savedSections) return submitted.id;
+        if (submitted.id) {
+          const byId = savedSections.find((section) => section.id === submitted.id
+            || section.id.toLowerCase() === submitted.id!.toLowerCase());
+          if (byId) return byId.id;
+        }
+        return savedByName.get(normalizeName(submitted.name));
+      }
+      if (!savedSections) {
+        return target.sectionName
+          ? submittedZones.find((zone) => normalizeName(zone.name) === normalizeName(target.sectionName!))?.id
+          : undefined;
+      }
+      return target.sectionName ? savedByName.get(normalizeName(target.sectionName)) : undefined;
+    };
+
+    const failures: string[] = [];
+    for (const [ticketId, target] of [...pendingRelinksRef.current.entries()]) {
+      signal?.throwIfAborted();
+      const ticket = eventTickets.find((candidate) => candidate.id === ticketId);
+      const seatMapSectionId = resolveSavedId(target);
+      const isClear = target.sectionId === undefined
+        && target.sectionClientId === undefined
+        && target.sectionName === undefined;
+      if (!isClear && !seatMapSectionId) {
+        failures.push(ticket?.name ?? ticketId);
+        continue;
+      }
+      if (!ticket) {
+        failures.push(ticketId);
+        continue;
+      }
+      const expectedRevision = ticket.revision;
+      if (expectedRevision === undefined) {
+        failures.push(`${ticket.name}: thiếu revision; hãy tải lại hạng vé.`);
+        continue;
+      }
+      if (!isClear) pendingRelinksRef.current.set(ticketId, { ...target, sectionId: seatMapSectionId });
+      try {
+        const updated = await catalogApi.updateTicketType(ticketId, {
+          seatMapSectionSpecified: true,
+          seatMapSectionId,
+          expectedRevision,
+        }, signal);
+        const returnedSection = updated?.seatMapSectionId ?? undefined;
+        if (!updated || updated.id !== ticketId || updated.showId !== ticket.showId
+          || (returnedSection ?? '').toLowerCase() !== (seatMapSectionId ?? '').toLowerCase()) {
+          throw new Error('Phản hồi Catalog không khớp liên kết yêu cầu; liên kết vẫn được giữ để thử lại.');
+        }
+        setEventTickets((current) => current.map((candidate) => candidate.id === ticketId
+          ? { ...candidate, ...updated, showId: updated.showId ?? candidate.showId }
+          : candidate));
+        pendingRelinksRef.current.delete(ticketId);
+        persistPendingRelinks(eventId, storageScope, pendingRelinksRef.current);
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        const reason = error instanceof Error ? error.message : 'lỗi không xác định';
+        failures.push(`${ticket.name}: ${reason}`);
+        pendingRelinksRef.current.set(ticketId, isClear ? { fromSectionId: target.fromSectionId } : { ...target, sectionId: seatMapSectionId });
+        persistPendingRelinks(eventId, storageScope, pendingRelinksRef.current);
+      }
+    }
+    return failures;
+  }, [eventId, storageScope, eventTickets]);
+
+  const syncAssignedMapVersion = useCallback(async (liveVersion?: string | number, signal?: AbortSignal) => {
+    if (!venueId) return mapVersionId;
+    signal?.throwIfAborted();
+    const syncableShows = eventShows.filter((show) => !closedShowIds.has(show.id));
+    if (syncableShows.length === 0) {
+      setVersionSyncPending(false);
+      return mapVersionId;
+    }
+    const resuming = Boolean(versionResourceIdRef.current);
+    const assignedVersions = new Set(syncableShows.map((show) => show.mapVersionId).filter(Boolean));
+    if (assignedVersions.size > 1 && !resuming) {
+      throw new Error('Các suất đang dùng nhiều map version; cần đồng bộ từng phiên bản trước khi sửa.');
+    }
+    const resourceId = versionResourceIdRef.current ?? newMapVersionResourceId();
+    versionResourceIdRef.current = resourceId;
+    setVersionSyncPending(true);
+    const version = await mapApi.createMapVersion(venueId, resourceId, liveVersion ?? expectedVersion, signal);
+    signal?.throwIfAborted();
+    setMapVersionId(version.versionId);
+    const nextShows = eventShows.map((show) => ({ ...show }));
+    for (const show of nextShows) {
+      if (closedShowIds.has(show.id)) continue;
+      if (show.mapVersionId === version.versionId) continue;
+      const assigned = await catalogApi.assignMapVersion(show.id, version.versionId, signal);
+      signal?.throwIfAborted();
+      if (assigned.mapVersionId !== version.versionId) {
+        throw new Error('Catalog chưa xác nhận map version mới cho show.');
+      }
+      show.mapVersionId = version.versionId;
+      setEventShows(nextShows);
+    }
+    setEventShows(nextShows);
+    setVersionSyncPending(false);
+    // Keep the operation id until the whole save/relink sequence succeeds.
+    // A retry must replay this snapshot instead of creating a new version.
+    return version.versionId;
+  }, [eventShows, closedShowIds, mapVersionId, expectedVersion, venueId, storageScope]);
+
   const saveMap = useCallback(async () => {
-    if (!venueId) return;
-    if (zones.length === 0 && !bgImageUrl) {
-      toast.error('Chưa có ảnh nền hoặc khu vực nào để lưu.');
+    if (!venueId || mapLocked || tokenConflict || uploadingBg || saving) return;
+    const hasSyncableShows = eventShows.some((show) => !closedShowIds.has(show.id));
+    const clearVersionOperation = () => {
+      versionResourceIdRef.current = undefined;
+      setVersionSyncStage(undefined);
+    };
+    if (!dirty && pendingRelinksRef.current.size === 0 && !versionResourceIdRef.current) {
+      toast.info('Không có thay đổi để lưu.');
       return;
     }
-    const invalid = zones.find((z) => !z.name.trim());
-    if (invalid) {
-      toast.error('Mỗi khu vực cần có tên trước khi lưu.');
-      setSelectedClientId(invalid.clientId);
+    if (!mapDirty && pendingRelinksRef.current.size > 0
+      && versionSyncStageRef.current !== 'second-put'
+      && versionSyncStageRef.current !== 'second-sync') {
+      const generation = ++saveGenerationRef.current;
+      const controller = new AbortController();
+      saveAbortControllerRef.current = controller;
+      const signal = controller.signal;
+      const isCurrentSave = () => saveGenerationRef.current === generation
+        && saveAbortControllerRef.current === controller
+        && !signal.aborted;
+      const normalizeName = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
+      const canRetryWithoutMapPut = [...pendingRelinksRef.current.values()].every((target) =>
+        target.sectionId !== undefined
+        || (target.sectionName !== undefined && zones.some((zone) =>
+          zone.id && normalizeName(zone.name) === normalizeName(target.sectionName!))),
+      );
+      if (canRetryWithoutMapPut) {
+        setSaving(true);
+        try {
+          if (!mapVersionId) await syncAssignedMapVersion(undefined, signal);
+          signal.throwIfAborted();
+          const relinkFailures = await runPendingRelinks(zones, undefined, signal);
+          signal.throwIfAborted();
+          if (relinkFailures.length > 0) {
+            if (!isCurrentSave()) return;
+            setDirty(true);
+            toast.info(`Cần thử lại liên kết hạng vé: ${relinkFailures.join(', ')}`);
+          } else {
+            if (!isCurrentSave()) return;
+            setDirty(false);
+            clearVersionOperation();
+            persistMapDraft(eventId, storageScope, null);
+            toast.success('Đã thử lại liên kết hạng vé.');
+          }
+        } catch (error) {
+          if (!isCurrentSave()) return;
+          setDirty(true);
+          toast.error(error instanceof Error ? error.message : 'Không thể thử lại liên kết hạng vé.');
+        } finally {
+          if (isCurrentSave()) setSaving(false);
+          if (saveAbortControllerRef.current === controller) saveAbortControllerRef.current = null;
+        }
+        return;
+      }
+    }
+    const issues = validateEditorZones(zones, {
+      knownSectionIds: knownSectionIdsRef.current,
+      knownRowIds: knownRowIdsRef.current,
+      knownSeatIds: knownSeatIdsRef.current,
+      stableSectionNames: stableSectionNamesRef.current,
+    });
+    if (issues.length > 0) {
+      toast.error(`Không thể lưu: ${validationMessage(issues)}`);
+      const first = issues[0].path.match(/^zones\[(\d+)]/);
+      if (first) setSelectedClientId(zones[Number(first[1])]?.clientId ?? null);
       return;
     }
 
-    // ===== AUTO-VALIDATE: tổng capacity hạng vé gắn khu vực ≤ sức chứa khu vực =====
+    const normalizeRelinkName = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
+    const unresolvedNameRelinks = [...pendingRelinksRef.current.entries()].filter(([, target]) =>
+      target.sectionName !== undefined && !zones.some((zone) =>
+        normalizeRelinkName(zone.name) === normalizeRelinkName(target.sectionName!)),
+    );
+    if (unresolvedNameRelinks.length > 0) {
+      toast.error('Chưa tìm thấy khu vực đích cho một số liên kết hạng vé; hãy chọn lại trước khi lưu.');
+      return;
+    }
+    if (mixedAssignedVersions && !versionResourceIdRef.current) {
+      toast.error('Các suất đang dùng nhiều map version; cần đồng bộ từng phiên bản trước khi lưu.');
+      return;
+    }
+    if (mixedAssignedVersions) {
+      toast.info('Các suất đang dùng nhiều map version; kiểm tra sức chứa sẽ do Catalog thực hiện sau khi đồng bộ.');
+    }
+
+    // Optimistic capacity feedback only. Catalog still revalidates venue/show/status
+    // and capacity; the browser is not allowed to turn this into authority.
     const capacityIssues: string[] = [];
-    for (const zone of zones) {
-      const zoneCap = zone.type === 0 ? Math.max(0, Math.floor(zone.gaCapacity || 0)) : zoneSeatCapacity(zone);
-      const linked = eventTickets.filter((t) => effectiveSectionOf(t) === zone.id);
-      const ticketsCap = linked.reduce((sum, t) => sum + t.capacity, 0);
-      if (ticketsCap > zoneCap) {
-        capacityIssues.push(
-          `"${zone.name}": hạng vé cần ${ticketsCap.toLocaleString('vi-VN')} chỗ nhưng khu vực chỉ có ${zoneCap.toLocaleString('vi-VN')}`,
-        );
+    if (!mixedAssignedVersions) {
+      for (const zone of zones) {
+        const zoneKey = zone.id || zone.clientId;
+        const zoneCap = zone.type === 0 ? Math.max(0, Math.floor(zone.gaCapacity || 0)) : zoneSeatCapacity(zone);
+        const linked = eventTickets.filter((t) => effectiveSectionOf(t) === zoneKey);
+        const byShow = new Map<string, number>();
+        for (const ticket of linked) byShow.set(ticket.showId, (byShow.get(ticket.showId) ?? 0) + ticket.capacity);
+        for (const ticketsCap of byShow.values()) {
+          if (ticketsCap > zoneCap) {
+            capacityIssues.push(
+              `"${zone.name}": một suất cần ${ticketsCap.toLocaleString('vi-VN')} chỗ nhưng khu vực chỉ có ${zoneCap.toLocaleString('vi-VN')}`,
+            );
+          }
+        }
       }
     }
     if (capacityIssues.length > 0) {
@@ -517,96 +1423,390 @@ export default function MapEditorPage() {
       return;
     }
 
-    setSaving(true);
-    try {
-      const payload: SaveVenueMapRequest = {
-        mapImageUrl: bgImageUrl,
-        mapImageRotation: bgRotation,
-        sections: zones.map(editorZoneToRequest),
-      };
-      await mapApi.saveVenueMap(venueId, payload);
+    const removedExistingIds = new Set(
+      [...retiredZonesRef.current.keys()]
+        .filter((id) => !zones.some((zone) => zone.id?.toLowerCase() === id.toLowerCase()))
+        .map((id) => id.toLowerCase()),
+    );
+    const retiredSectionIds = new Set([...retiredZonesRef.current.keys()].map((id) => id.toLowerCase()));
+    const needsTwoPhase = (versionSyncStageRef.current === 'second-put'
+        || versionSyncStageRef.current === 'second-sync')
+      || (retiredSectionIds.size > 0
+        && [...pendingRelinksRef.current.entries()].some(([, target]) => target.fromSectionId
+          && retiredSectionIds.has(target.fromSectionId.toLowerCase())))
+      || (removedExistingIds.size > 0
+        && [...pendingRelinksRef.current.entries()].some(([ticketId, target]) => {
+          const ticket = eventTickets.find((candidate) => candidate.id === ticketId);
+          const fromSectionId = target.fromSectionId ?? ticket?.seatMapSectionId;
+          return !!fromSectionId
+            && removedExistingIds.has(fromSectionId.toLowerCase())
+            && (target.sectionId !== undefined || target.sectionClientId !== undefined || target.sectionName !== undefined);
+        }));
+    const unsafeRetiredTickets = eventTickets.filter((ticket) => {
+      const target = pendingRelinksRef.current.get(ticket.id);
+      const hasResolvableTarget = Boolean(target?.sectionId || target?.sectionClientId
+        || (target?.sectionName && zones.some((zone) =>
+          normalizeRelinkName(zone.name) === normalizeRelinkName(target.sectionName!))));
+      return !!ticket.seatMapSectionId
+        && removedExistingIds.has(ticket.seatMapSectionId.toLowerCase())
+        && !hasResolvableTarget;
+    });
+    if (unsafeRetiredTickets.length > 0) {
+      toast.error(`Chưa thể xoá section đang được hạng vé dùng: ${unsafeRetiredTickets.map((ticket) => ticket.name).join(', ')}. Hãy chuyển liên kết trước.`);
+      return;
+    }
+    const firstZones = needsTwoPhase
+      ? [...zones, ...[...retiredZonesRef.current.values()].filter((zone) => zone.id && removedExistingIds.has(zone.id.toLowerCase()))]
+      : zones;
+    const secondPhaseZones = zones.filter((zone) => !zone.id || !retiredSectionIds.has(zone.id.toLowerCase()));
 
-      // Persist các thay đổi liên kết khu vực ↔ hạng vé (PUT từng hạng vé)
-      const relinkFailures: string[] = [];
-      for (const [ticketId, seatMapSectionId] of pendingRelinksRef.current) {
-        try {
-          await catalogApi.updateTicketType(ticketId, {
-            seatMapSectionSpecified: true,
-            seatMapSectionId,
-          });
-        } catch {
-          const name = eventTickets.find((t) => t.id === ticketId)?.name ?? ticketId;
-          relinkFailures.push(name);
+    const normalizeName = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
+    const applySavedState = (savedZones: EditorZone[], saved: SaveVenueMapResult, token: string | number | undefined) => {
+      setZones(savedZones);
+      setSelectedClientId(null);
+      setExpectedVersion(saved.expectedVersion ?? saved.version ?? saved.etag ?? token);
+      knownSectionIdsRef.current.clear();
+      knownRowIdsRef.current.clear();
+      knownSeatIdsRef.current.clear();
+      stableSectionNamesRef.current.clear();
+      for (const zone of savedZones) {
+        if (zone.id) {
+          knownSectionIdsRef.current.add(zone.id.toLowerCase());
+          stableSectionNamesRef.current.set(normalizeName(zone.name), zone.id);
+        }
+        for (const row of zone.rows) {
+          if (row.id) knownRowIdsRef.current.add(row.id.toLowerCase());
+          for (const seat of row.seats ?? []) if (seat.id) knownSeatIdsRef.current.add(seat.id.toLowerCase());
         }
       }
-      pendingRelinksRef.current.clear();
-
-      // Reload để đồng bộ section/row/seat id do server cấp (stable identity)
-      const refreshed = await mapApi.getVenueMap(venueId);
-      setZones(refreshed?.sections.map(sectionToEditorZone) ?? []);
-      setBgRotation(((refreshed?.mapImageRotation ?? bgRotation) % 360 + 360) % 360);
-      setSelectedClientId(null);
+    };
+    const committedMapState: { current: { zones: EditorZone[]; token: string | number | undefined } | null } = { current: null };
+    const saveOne = async (
+      submittedZones: EditorZone[],
+      token: string | number | undefined,
+      signal: AbortSignal,
+    ) => {
+      const payload: SaveVenueMapRequest = {
+        mapImageUrl: bgImageUrl ?? null,
+        removeMapImage: !bgImageUrl,
+        mapImageRotation: bgRotation,
+        sections: submittedZones.map(editorZoneToRequest),
+      };
+      let saved: SaveVenueMapResult;
+      try {
+        saved = await mapApi.saveVenueMap(venueId, payload, { expectedVersion: token, signal });
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 409 || signal.aborted
+          || Number(error.problem?.code) === 4004) throw error;
+        const reconciled = await mapApi.getVenueMap(venueId, signal);
+        if (!mapContentMatches(venueId, reconciled, payload, submittedZones)) throw error;
+        saved = {
+          venueId,
+          expectedVersion: reconciled?.expectedVersion ?? reconciled?.version ?? reconciled?.etag,
+          version: reconciled?.version,
+          etag: reconciled?.etag,
+          sections: reconciled!.sections,
+        };
+      }
+      signal.throwIfAborted();
+      if (!saved || typeof saved.venueId !== 'string' || !Array.isArray(saved.sections)
+        || saved.sections.length !== submittedZones.length
+        || saved.sections.some((section) => !section || typeof section.id !== 'string' || typeof section.name !== 'string')) {
+        throw new Error('Phản hồi lưu không đúng venue hoặc thiếu section; bản nháp chưa được thay thế.');
+      }
+      if (saved.venueId.toLowerCase() !== venueId.toLowerCase()) {
+        throw new Error('Phản hồi lưu không khớp venue; bản nháp chưa được thay thế.');
+      }
+      if (!submittedZones.every((zone) => saved.sections.some((section) =>
+        Boolean(zone.id && section.id === zone.id) || normalizeName(zone.name) === normalizeName(section.name)))) {
+        throw new Error('Phản hồi lưu không đầy đủ section; bản nháp chưa được thay thế, hãy thử lại.');
+      }
+      const savedZones = saved.sections.map((section) => {
+        const converted = sectionToEditorZone(section);
+        const submitted = submittedZones.find((zone) => (zone.id && zone.id === section.id)
+          || normalizeName(zone.name) === normalizeName(section.name));
+        return submitted ? { ...converted, clientId: submitted.clientId } : converted;
+      });
+      const responseIssues = validateEditorZones(savedZones, {
+        knownSectionIds: new Set(savedZones.flatMap((zone) => zone.id ? [zone.id.toLowerCase()] : [])),
+        knownRowIds: new Set(savedZones.flatMap((zone) => zone.rows.flatMap((row) => row.id ? [row.id.toLowerCase()] : []))),
+        knownSeatIds: new Set(savedZones.flatMap((zone) => zone.rows.flatMap((row) => (row.seats ?? []).flatMap((seat) => seat.id ? [seat.id.toLowerCase()] : [])))),
+      });
+      if (responseIssues.length > 0) throw new Error(`Phản hồi lưu không hợp lệ: ${validationMessage(responseIssues)}`);
+      const committedToken = saved.expectedVersion ?? saved.version ?? saved.etag ?? token;
+      // The response is validated, so the PUT is committed before any later
+      // local-state, version-sync, or relink step can fail.
+      signal.throwIfAborted();
+      committedMapState.current = { zones: savedZones, token: committedToken };
+      applySavedState(savedZones, saved, token);
+      return { saved, savedZones, token: committedToken };
+    };
+    const completeOnePhaseSave = () => {
+      setMapDirty(false);
       setDirty(false);
+      setConflictMessage(null);
+      retiredZonesRef.current.clear();
+      clearVersionOperation();
+      persistMapDraft(eventId, storageScope, null);
+      toast.success('Đã lưu sơ đồ chỗ ngồi!');
+    };
+    const completeTwoPhaseSave = () => {
+      retiredZonesRef.current.clear();
+      setMapDirty(false);
+      setDirty(false);
+      setConflictMessage(null);
+      clearVersionOperation();
+      persistMapDraft(eventId, storageScope, null);
+      toast.success('Đã lưu sơ đồ và hoàn tất chuyển liên kết hạng vé!');
+    };
+    const finishSecondPhase = async (token: string | number | undefined, allocateResourceId: boolean) => {
+      signal.throwIfAborted();
+      if (allocateResourceId) versionResourceIdRef.current = newMapVersionResourceId();
+      setVersionSyncStage('second-put');
+      setVersionSyncPending(true);
+      const second = await saveOne(secondPhaseZones, token, signal);
+      signal.throwIfAborted();
+      setVersionSyncStage('second-sync');
+      setVersionSyncPending(true);
+      await syncAssignedMapVersion(second.token, signal);
+      signal.throwIfAborted();
+      completeTwoPhaseSave();
+    };
+
+    const generation = ++saveGenerationRef.current;
+    saveAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    saveAbortControllerRef.current = controller;
+    const signal = controller.signal;
+    const isCurrentSave = () => saveGenerationRef.current === generation
+      && saveAbortControllerRef.current === controller
+      && !signal.aborted;
+    if (hasSyncableShows && !versionResourceIdRef.current) {
+      versionResourceIdRef.current = newMapVersionResourceId();
+      setVersionSyncStage('first-put');
+    }
+    setVersionSyncPending(hasSyncableShows);
+    setSaving(true);
+    try {
+      if (versionSyncStageRef.current === 'second-sync') {
+        await syncAssignedMapVersion(expectedVersion, signal);
+        signal.throwIfAborted();
+        completeTwoPhaseSave();
+        return;
+      }
+      if (versionSyncStageRef.current === 'first') {
+        await syncAssignedMapVersion(expectedVersion, signal);
+        signal.throwIfAborted();
+        const relinkFailures = pendingRelinksRef.current.size > 0
+          ? await runPendingRelinks(zones, undefined, signal)
+          : [];
+        if (relinkFailures.length > 0) {
+          setDirty(true);
+          setMapDirty(true);
+          setVersionSyncPending(true);
+          toast.info(`Đã lưu sơ đồ nhưng cần thử lại liên kết hạng vé: ${relinkFailures.join(', ')}`);
+          return;
+        }
+        if (!needsTwoPhase) {
+          completeOnePhaseSave();
+          return;
+        }
+        await finishSecondPhase(expectedVersion, true);
+        return;
+      }
+      if (versionSyncStageRef.current === 'second-put') {
+        const awaitingRelinks = pendingRelinksRef.current.size > 0;
+        if (awaitingRelinks) {
+          await syncAssignedMapVersion(expectedVersion, signal);
+          signal.throwIfAborted();
+          const relinkFailures = await runPendingRelinks(zones, undefined, signal);
+          if (relinkFailures.length > 0) {
+            setDirty(true);
+            setMapDirty(true);
+            setVersionSyncPending(true);
+            toast.info(`Đã giữ section cũ để an toàn; cần thử lại liên kết hạng vé: ${relinkFailures.join(', ')}`);
+            return;
+          }
+        }
+        await finishSecondPhase(expectedVersion, awaitingRelinks);
+        return;
+      }
+
+      const first = await saveOne(firstZones, expectedVersion, signal);
+      signal.throwIfAborted();
+      setVersionSyncStage(needsTwoPhase ? 'second-put' : 'first');
+      await syncAssignedMapVersion(first.token, signal);
+      signal.throwIfAborted();
+      if (!needsTwoPhase) {
+        setMapDirty(false);
+        retiredZonesRef.current.clear();
+      }
+      const relinkFailures = await runPendingRelinks(firstZones, first.saved.sections, signal);
+      if (needsTwoPhase) {
+        if (relinkFailures.length > 0) {
+          setZones(first.savedZones);
+          setMapDirty(true);
+          setDirty(true);
+          setVersionSyncPending(true);
+          toast.info(`Đã giữ section cũ để an toàn; cần thử lại liên kết hạng vé: ${relinkFailures.join(', ')}`);
+          return;
+        }
+        // Relinks now point at sections that exist in the first snapshot. The
+        // second replace-all removes the retired section and creates the final
+        // immutable successor snapshot. It gets a new per-snapshot resource ID;
+        // the first ID remains recoverable until this handoff is persisted.
+        await finishSecondPhase(first.token, true);
+        return;
+      }
+
       if (relinkFailures.length > 0) {
-        toast.info(`Đã lưu sơ đồ nhưng không cập nhật được hạng vé: ${relinkFailures.join(', ')}`);
+        setDirty(true);
+        setVersionSyncPending(true);
+        toast.info(`Đã lưu sơ đồ nhưng cần thử lại liên kết hạng vé: ${relinkFailures.join(', ')}`);
       } else {
-        toast.success('Đã lưu sơ đồ chỗ ngồi!');
+        completeOnePhaseSave();
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Lưu sơ đồ thất bại!');
+      if (!isCurrentSave()) return;
+      if (committedMapState.current) {
+        setZones(committedMapState.current.zones);
+        setExpectedVersion(committedMapState.current.token);
+        setMapDirty(true);
+        setDirty(true);
+        setVersionSyncPending(true);
+      } else {
+        setZones(zones);
+        setMapDirty(true);
+        setDirty(true);
+      }
+      if (err instanceof ApiError && err.status === 409) {
+        const message = [
+          err.message,
+          err.problem?.message,
+          err.problem?.detail,
+          err.problem?.title,
+        ].filter((part): part is string => !!part).join(' · ') || 'Sơ đồ đã thay đổi trên server.';
+        const code = Number(err.problem?.code);
+        if (code === 4003) {
+          setMapLocked(true);
+          setMapLockReason(message);
+        }
+        if (code === 4004) {
+           setTokenConflict(true);
+           setConflictMessage(`${message} Bản nháp cục bộ vẫn được giữ, nhưng không thể gửi lại với revision cũ; hãy tải bản mới hoặc bỏ bản nháp.`);
+         } else {
+           setConflictMessage(message);
+         }
+        toast.error(message);
+      } else {
+        toast.error(err instanceof Error ? err.message : 'Lưu sơ đồ thất bại!');
+      }
     } finally {
-      setSaving(false);
+      if (isCurrentSave()) setSaving(false);
+      if (saveAbortControllerRef.current === controller) saveAbortControllerRef.current = null;
     }
-  }, [venueId, zones, bgImageUrl, bgRotation, eventTickets, effectiveSectionOf, toast]);
+  }, [eventId, storageScope, venueId, mapLocked, tokenConflict, uploadingBg, saving, dirty, mapDirty, mapVersionId, zones, expectedVersion, bgImageUrl, bgRotation, eventTickets, effectiveSectionOf, runPendingRelinks, syncAssignedMapVersion, mixedAssignedVersions, closedShowIds, toast]);
 
   const exportJson = useCallback(() => {
-    const json = JSON.stringify(buildExportPayload(bgImageUrl, bgRotation, zones), null, 2);
+    if (!venueId) {
+      toast.error('Không có venue để xuất map JSON.');
+      return;
+    }
+    const issues = validateEditorZones(zones, {
+      knownSectionIds: knownSectionIdsRef.current,
+      knownRowIds: knownRowIdsRef.current,
+      knownSeatIds: knownSeatIdsRef.current,
+      stableSectionNames: stableSectionNamesRef.current,
+    });
+    if (issues.length > 0) {
+      toast.error(`Không thể xuất: ${validationMessage(issues)}`);
+      return;
+    }
+    const json = JSON.stringify(
+      buildExportPayload(bgImageUrl, bgRotation, zones, venueId, undefined, expectedVersion),
+      null,
+      2,
+    );
+    if (new Blob([json]).size > MAP_LIMITS.importBytes) {
+      toast.error(`File xuất quá lớn (tối đa ${Math.floor(MAP_LIMITS.importBytes / 1024 / 1024)} MB).`);
+      return;
+    }
+    try {
+      // Prove the exact exported bytes can be read back before offering a download.
+      parseMapImport(json, {
+        venueId,
+        knownSectionIds: knownSectionIdsRef.current,
+        knownRowIds: knownRowIdsRef.current,
+        knownSeatIds: knownSeatIdsRef.current,
+        currentZones: zones,
+        currentVersion: expectedVersion,
+      });
+    } catch (err) {
+      toast.error(err instanceof MapImportError ? err.message : 'Bản xuất không hợp lệ.');
+      return;
+    }
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `map_${venueId ?? 'draft'}_${Date.now()}.json`;
+    a.download = `map_${venueId}_${Date.now()}.json`;
     a.click();
     URL.revokeObjectURL(url);
     toast.success('Đã xuất file JSON');
-  }, [bgImageUrl, bgRotation, zones, venueId, toast]);
+  }, [bgImageUrl, bgRotation, zones, venueId, expectedVersion, toast]);
 
   const importJson = useCallback(
     async (file: File) => {
+      if (mapLocked || saving) {
+        toast.error(mapLockReason ?? 'Sơ đồ đang bất biến hoặc đang lưu, không thể nhập.');
+        return;
+      }
       try {
-        const text = await file.text();
-        const data = JSON.parse(text) as ReturnType<typeof buildExportPayload>;
-        if (!Array.isArray(data.sections)) throw new Error('Cấu trúc file không hợp lệ.');
-        setZones(data.sections.map((s) => ({
-          clientId: nextClientId(),
-          name: s.name,
-          type: s.type,
-          points: s.points ? [...s.points] : [],
-          color: s.color ?? PRESET_COLORS[0],
-          gaCapacity: s.gaCapacity ?? 0,
-          rows: (s.rows ?? []).map((r) => ({
-            label: r.rowLabel,
-            seatCount: r.seatCount,
-            seats: (r.seats ?? []).map((st) => ({
-              n: st.seatNumber,
-              x: st.positionX ?? 0,
-              y: st.positionY ?? 0,
-              active: st.isActive ?? true,
-            })),
-          })),
-        })));
-        if (data.mapImageUrl) setBgImageUrl(data.mapImageUrl);
-        if (typeof data.mapImageRotation === 'number') {
-          setBgRotation(((data.mapImageRotation % 360) + 360) % 360);
+        if (file.size > MAP_LIMITS.importBytes) {
+          throw new MapImportError(`File quá lớn (tối đa ${Math.floor(MAP_LIMITS.importBytes / 1024 / 1024)} MB).`);
         }
+        const text = await file.text();
+        const parsed = parseMapImport(text, {
+          venueId: venueId ?? undefined,
+          knownSectionIds: knownSectionIdsRef.current,
+          knownRowIds: knownRowIdsRef.current,
+          knownSeatIds: knownSeatIdsRef.current,
+          currentZones: zones,
+          currentVersion: expectedVersion,
+        });
+        const importedIds = new Set(parsed.zones.flatMap((zone) => [
+          zone.id?.toLowerCase(),
+          zone.name.trim().toLowerCase(),
+        ]).filter((value): value is string => !!value));
+        const retirementCandidates = new Map<string, EditorZone>();
+        for (const zone of [...retiredZonesRef.current.values(), ...zones]) {
+          if (zone.id) retirementCandidates.set(zone.id.toLowerCase(), zone);
+        }
+        const preservedRetired = [...retirementCandidates.values()].filter((zone) =>
+          !importedIds.has(zone.id?.toLowerCase() ?? '')
+          && !importedIds.has(zone.name.trim().toLowerCase()),
+        );
+        setZones([...parsed.zones, ...preservedRetired]);
+        if (preservedRetired.length > 0) {
+          toast.info(`Đã giữ ${preservedRetired.length} khu vực đã nghỉ trong map khi nhập.`);
+        }
+        setBgImageObj(null);
+        setBgImageUrl(parsed.mapImageUrl);
+        setBgRotation(parsed.mapImageRotation);
+        setBackgroundError(null);
         setSelectedClientId(null);
-        setDirty(true);
-        toast.success('Đã nhập dữ liệu từ file JSON');
+        markDirty();
+        toast.success('Đã nhập dữ liệu từ file JSON; hãy kiểm tra và bấm Lưu.');
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'File JSON không hợp lệ!');
+        const message = err instanceof MapImportError
+          ? err.message
+          : 'File JSON không hợp lệ!';
+        toast.error(message);
+      } finally {
+        if (importInputRef.current) importInputRef.current.value = '';
       }
     },
-    [toast],
+    [mapLocked, mapLockReason, saving, venueId, zones, expectedVersion, toast, markDirty],
   );
 
   // ============================================================
@@ -622,7 +1822,7 @@ export default function MapEditorPage() {
   };
 
   const handleStageClick = (e: Konva.KonvaEventObject<MouseEvent>) => {
-    if (previewMode) return;
+    if (previewMode || mapLocked || saving) return;
     if (e.evt.button === 2) return;
 
     if (tool === 'draw') {
@@ -644,6 +1844,7 @@ export default function MapEditorPage() {
   };
 
   const handleStageMouseMove = () => {
+    if (mapLocked || saving) return;
     if (tool === 'draw' && tempPoints.length >= 2) {
       const pos = getRelativePointer();
       if (pos) setCursorPos(pos);
@@ -671,6 +1872,7 @@ export default function MapEditorPage() {
   };
 
   const handleAnchorDragMove = (clientId: string, vertexIndex: number, node: Konva.Node) => {
+    if (mapLocked || saving) return;
     setZones((zs) =>
       zs.map((z) => {
         if (z.clientId !== clientId) return z;
@@ -684,6 +1886,7 @@ export default function MapEditorPage() {
 
   const handleAnchorDragEnd = (clientId: string) => {
     anchorDragRef.current = null;
+    if (mapLocked || saving) return;
     markDirty();
     // Chọn lại zone đang kéo để form cập nhật số đỉnh
     setSelectedClientId(clientId);
@@ -700,7 +1903,7 @@ export default function MapEditorPage() {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isTypingTarget() || previewMode) return;
+      if (isTypingTarget() || previewMode || saving || (mapLocked && e.code !== 'Escape')) return;
 
       if (e.code === 'Space') {
         spacePressedRef.current = true;
@@ -751,21 +1954,80 @@ export default function MapEditorPage() {
     tempPoints.length,
     selectedClientId,
     previewMode,
+    mapLocked,
+    saving,
     cancelDrawing,
     finishPolygon,
     deleteZone,
   ]);
 
+  useEffect(() => () => {
+    persistPendingRelinks(eventId, storageScopeRef.current, pendingRelinksRef.current);
+  }, [eventId]);
+
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (dirty) {
+      if (dirty || versionSyncPending || versionResourceIdRef.current) {
         e.preventDefault();
         e.returnValue = '';
       }
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [dirty]);
+  }, [dirty, versionSyncPending]);
+
+  const rebaseFromLive = useCallback(async () => {
+    if (!venueId) return;
+    try {
+      const live = await mapApi.getVenueMap(venueId);
+      if (!live) throw new Error('Venue chưa có bản live để rebase.');
+      const liveZones = live.sections.map(sectionToEditorZone);
+      knownSectionIdsRef.current.clear();
+      knownRowIdsRef.current.clear();
+      knownSeatIdsRef.current.clear();
+      stableSectionNamesRef.current.clear();
+      for (const zone of liveZones) {
+        if (zone.id) {
+          knownSectionIdsRef.current.add(zone.id.toLowerCase());
+          stableSectionNamesRef.current.set(zone.name.trim().toLowerCase(), zone.id);
+        }
+        for (const row of zone.rows) {
+          if (row.id) knownRowIdsRef.current.add(row.id.toLowerCase());
+          for (const seat of row.seats ?? []) {
+            if (seat.id) knownSeatIdsRef.current.add(seat.id.toLowerCase());
+          }
+        }
+      }
+      setZones(liveZones);
+      setBgImageUrl(live.mapImageUrl);
+      setBgRotation(live.mapImageRotation ?? 0);
+      setExpectedVersion(live.expectedVersion ?? live.version ?? live.etag);
+      setMapVersionId(undefined);
+      versionResourceIdRef.current = undefined;
+      versionSyncStageRef.current = undefined;
+      setVersionSyncPending(false);
+      setTokenConflict(false);
+      setConflictMessage(null);
+      setSelectedClientId(null);
+      setDirty(true);
+      setMapDirty(true);
+      toast.success('Đã rebase sang bản live; hãy kiểm tra và lưu lại.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Không thể tải bản live để rebase.');
+    }
+  }, [venueId, toast]);
+
+  const discardConflictDraft = useCallback(() => {
+    persistMapDraft(eventId, storageScope, null);
+    persistPendingRelinks(eventId, storageScope, new Map());
+    pendingRelinksRef.current.clear();
+    retiredZonesRef.current.clear();
+    versionResourceIdRef.current = undefined;
+    versionSyncStageRef.current = undefined;
+    setConflictMessage(null);
+    setTokenConflict(false);
+    navigate(0);
+  }, [eventId, storageScope, navigate]);
 
   // ============================================================
   // Render guards
@@ -815,7 +2077,7 @@ export default function MapEditorPage() {
   ];
 
   const headerActions = (
-    <div className="flex items-center gap-2">
+    <div className="flex min-w-0 max-w-full flex-nowrap items-center justify-end gap-2 whitespace-nowrap">
       <input
         ref={importInputRef}
         type="file"
@@ -830,7 +2092,8 @@ export default function MapEditorPage() {
       <button
         type="button"
         onClick={() => importInputRef.current?.click()}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-[#1f2937] px-3 py-2 text-xs font-bold text-[#9ca3af] transition hover:border-[#22c55e] hover:text-[#22c55e]"
+        disabled={mapLocked || uploadingBg || saving}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-[#1f2937] px-3 py-2 text-xs font-bold text-[#9ca3af] transition hover:border-[#22c55e] hover:text-[#22c55e] disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Download className="h-3.5 w-3.5" /> Nhập JSON
       </button>
@@ -855,7 +2118,7 @@ export default function MapEditorPage() {
       <button
         type="button"
         onClick={() => void saveMap()}
-        disabled={saving}
+        disabled={saving || mapLocked || tokenConflict || uploadingBg}
         className="inline-flex items-center gap-1.5 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110 disabled:opacity-50"
       >
         {saving ? (
@@ -871,6 +2134,10 @@ export default function MapEditorPage() {
     </div>
   );
 
+  const previewMap = venueId
+    ? editorZonesToVenueMap(venueId, bgImageUrl, bgRotation, zones)
+    : null;
+
   return (
     <OrganizerLayout
       activeItem="events"
@@ -878,6 +2145,7 @@ export default function MapEditorPage() {
         <span className="block truncate text-sm font-bold text-white">
           Sơ đồ chỗ ngồi{eventTitle ? ` — ${eventTitle}` : ''}
           {dirty && <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-400">Chưa lưu</span>}
+          {versionSyncPending && <span className="ml-1 text-[10px] text-amber-300">Đang đồng bộ version</span>}
         </span>
       }
       headerActions={headerActions}
@@ -887,6 +2155,32 @@ export default function MapEditorPage() {
       onLogout={() => navigate('/')}
     >
       <div className="flex min-h-[calc(100vh-64px)] flex-col bg-[#0c0f12]">
+        {mapLocked && (
+          <div role="status" className="flex flex-wrap items-start gap-2 border-b border-amber-500/30 bg-amber-500/10 px-5 py-3 text-xs text-amber-200">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+            <span className="min-w-0 font-semibold">{mapLockReason ?? 'Sơ đồ đang ở trạng thái bất biến theo server.'}</span>
+            {eventStatus !== null && <span className="text-amber-200/70">Trạng thái event: {eventStatus}</span>}
+          </div>
+        )}
+        {backgroundError && (
+          <div role="alert" className="border-b border-red-500/30 bg-red-500/10 px-5 py-2 text-xs text-red-200">
+            {backgroundError}
+          </div>
+        )}
+        {conflictMessage && (
+          <div role="alert" className="flex flex-wrap items-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200">
+            <span className="min-w-0 flex-1">{conflictMessage}</span>
+            <button type="button" onClick={rebaseFromLive} disabled={mapLocked || saving} className="rounded border border-sky-400/50 px-2 py-1 font-semibold hover:bg-sky-400/10">
+              Rebase từ live
+            </button>
+            <button type="button" onClick={() => navigate(0)} disabled={tokenConflict} className="rounded border border-amber-400/50 px-2 py-1 font-semibold hover:bg-amber-400/10">
+              Tải lại
+            </button>
+            <button type="button" onClick={discardConflictDraft} className="rounded border border-red-400/50 px-2 py-1 font-semibold hover:bg-red-400/10">
+              {tokenConflict ? 'Tải bản mới & bỏ nháp' : 'Bỏ bản nháp'}
+            </button>
+          </div>
+        )}
         {/* Toolbar */}
         {!previewMode && (
           <div className="flex flex-wrap items-center gap-2 border-b border-[#1f2937] bg-[#111419] px-5 py-2.5">
@@ -903,9 +2197,11 @@ export default function MapEditorPage() {
                 key={key}
                 type="button"
                 onClick={() => {
+                  if (mapLocked) return;
                   setTool(key);
                   if (key !== 'draw') cancelDrawing();
                 }}
+                disabled={mapLocked || saving}
                 title={`${label} (${hotkey})`}
                 className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition ${
                   tool === key ? 'bg-[#22c55e] text-black' : 'text-[#9ca3af] hover:bg-[#2d323f] hover:text-white'
@@ -933,7 +2229,8 @@ export default function MapEditorPage() {
             {bgImageObj && (
               <button type="button" aria-label={`Xoay ảnh nền (${bgRotation}° → ${(bgRotation + 90) % 360}°)`}
                 onClick={rotateBackground} title={`Xoay ảnh nền 90° (hiện tại ${bgRotation}°)`}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-bold text-[#9ca3af] transition hover:bg-[#2d323f] hover:text-white">
+                disabled={mapLocked}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-bold text-[#9ca3af] transition hover:bg-[#2d323f] hover:text-white disabled:cursor-not-allowed disabled:opacity-40">
                 <RotateCw className="h-4 w-4" /> {bgRotation}°
               </button>
             )}
@@ -950,12 +2247,10 @@ export default function MapEditorPage() {
 
         {/* Main area */}
         {previewMode ? (
-          <div className="flex-1 overflow-auto p-5">
+          <div className="min-w-0 flex-1 overflow-auto p-5">
             <PreviewPanel
               venueName={venueName}
-              bgImageUrl={bgImageUrl}
-              bgRotation={bgRotation}
-              zones={zones}
+              map={previewMap}
               onExit={() => setPreviewMode(false)}
             />
           </div>
@@ -964,7 +2259,7 @@ export default function MapEditorPage() {
             {/* Canvas */}
             <div
               ref={containerRef}
-              className={`relative min-h-[420px] flex-1 ${tool === 'pan' ? 'cursor-grab' : tool === 'draw' ? 'cursor-crosshair' : tool === 'addSeat' ? 'cursor-cell' : ''}`}
+              className={`relative min-h-[420px] min-w-0 flex-1 ${tool === 'pan' ? 'cursor-grab' : tool === 'draw' ? 'cursor-crosshair' : tool === 'addSeat' ? 'cursor-cell' : ''}`}
               style={{ backgroundColor: '#14181f' }}
             >
               <Stage
@@ -975,7 +2270,8 @@ export default function MapEditorPage() {
                 scaleY={scale}
                 x={stagePos.x}
                 y={stagePos.y}
-                draggable={tool === 'pan'}
+                draggable={!mapLocked && !saving && tool === 'pan'}
+                listening={!mapLocked && !saving}
                 onDragEnd={(e) => e.target === e.currentTarget && setStagePos({ x: e.target.x(), y: e.target.y() })}
                 onClick={handleStageClick}
                 onTap={handleStageClick}
@@ -1057,7 +2353,7 @@ export default function MapEditorPage() {
                         fill="#ffffff"
                         stroke={selectedZone.color}
                         strokeWidth={2}
-                        draggable
+                        draggable={!mapLocked}
                         hitStrokeWidth={12}
                         onMouseDown={() => {
                           anchorDragRef.current = { clientId: selectedZone.clientId, vertexIndex: i };
@@ -1075,9 +2371,9 @@ export default function MapEditorPage() {
                   {zones.flatMap((zone) => {
                     if (zone.type !== 1) return [];
                     const interactive =
-                      zone.clientId === selectedClientId && tool === 'select' && !previewMode;
+                      zone.clientId === selectedClientId && tool === 'select' && !previewMode && !mapLocked;
                     return displaySeatRows(zone).flatMap((row) =>
-                      row.seats.map((seat) => (
+                      row.seats.filter((seat) => seat.positioned !== false).map((seat) => (
                         <Circle
                           key={`${zone.clientId}:${row.label}:${seat.n}`}
                           x={seat.x}
@@ -1171,17 +2467,22 @@ export default function MapEditorPage() {
             </div>
 
             {/* Sidebar */}
-            <aside className="w-full shrink-0 overflow-y-auto border-l border-[#1f2937] bg-[#111419] p-4 lg:w-[320px]">
+            <aside className="w-full min-w-0 shrink-0 overflow-y-auto border-l border-[#1f2937] bg-[#111419] p-4 lg:w-[320px]">
               <BackgroundCard
-                bgImageUrl={bgImageUrl}
+                resolvedUrl={bgImageMediaId ? scopedBgImageUrl : resolveMapImageUrl(bgImageUrl)}
+                loadError={backgroundError}
+                disabled={mapLocked || saving}
                 uploading={uploadingBg}
                 bgRotation={bgRotation}
                 onRotate={rotateBackground}
                 onPick={() => fileInputRef.current?.click()}
                 onRemove={() => {
+                  if (mapLocked || saving) return;
+                  setBgImageObj(null);
                   setBgImageUrl(undefined);
                   setBgRotation(0);
-                  setDirty(true);
+                  setBackgroundError(null);
+                  markDirty();
                 }}
               />
               <input
@@ -1196,30 +2497,34 @@ export default function MapEditorPage() {
                 }}
               />
 
-              <ZoneFormCard
-                zone={selectedZone}
-                onPatch={patchSelectedZone}
-                onAddRow={addRow}
-                onPatchRow={patchRow}
-                onRemoveRow={removeRow}
-                onDelete={() => selectedZone && deleteZone(selectedZone.clientId)}
-                tickets={eventTickets}
-                effectiveSectionOf={effectiveSectionOf}
-                onRelinkTicket={relinkTicket}
-                addSeatActive={tool === 'addSeat'}
-                onToggleAddSeat={() => setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))}
-              />
+              <fieldset disabled={mapLocked || saving} className="min-w-0 border-0 p-0">
+                <ZoneFormCard
+                  zone={selectedZone}
+                  onPatch={patchSelectedZone}
+                  onAddRow={addRow}
+                  onPatchRow={patchRow}
+                  onRemoveRow={removeRow}
+                  onDelete={() => selectedZone && deleteZone(selectedZone.clientId)}
+                  tickets={eventTickets}
+                  effectiveSectionOf={effectiveSectionOf}
+                   capacityValidationUnavailable={mixedAssignedVersions}
+                  onRelinkTicket={relinkTicket}
+                  addSeatActive={tool === 'addSeat'}
+                  onToggleAddSeat={() => setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))}
+                />
 
-              <ZoneListCard
-                zones={zones}
-                selectedClientId={selectedClientId}
-                onSelect={setSelectedClientId}
-                onFocus={(zone) => {
-                  setSelectedClientId(zone.clientId);
-                  focusOnPolygon(stageRef.current, zone.points, containerSize);
-                }}
-                onDelete={deleteZone}
-              />
+                <ZoneListCard
+                  zones={zones}
+                  selectedClientId={selectedClientId}
+                  onSelect={setSelectedClientId}
+                  onFocus={(zone) => {
+                    setSelectedClientId(zone.clientId);
+                    const position = focusOnPolygon(stageRef.current, zone.points, containerSize);
+                    if (position) setStagePos(position);
+                  }}
+                  onDelete={deleteZone}
+                />
+              </fieldset>
 
               <p className="mt-4 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2.5 text-[11px] leading-relaxed text-[#9ca3af]">
                 Sau khi lưu, dùng ID khu vực làm <strong className="text-white">Seat map section</strong> khi
@@ -1243,26 +2548,29 @@ function KonvaStagePlaceholder({ width }: { width: number }) {
 }
 
 function BackgroundCard({
-  bgImageUrl,
+  resolvedUrl,
+  loadError,
+  disabled,
   uploading,
   bgRotation,
   onRotate,
   onPick,
   onRemove,
 }: {
-  bgImageUrl?: string;
+  resolvedUrl?: string;
+  loadError?: string | null;
+  disabled?: boolean;
   uploading: boolean;
   bgRotation?: number;
   onRotate?: () => void;
   onPick: () => void;
   onRemove: () => void;
 }) {
-  const mediaId = mediaIdFromDownloadUrl(bgImageUrl);
-  const scopedUrl = useScopedMediaUrl(mediaId);
-  const resolved = mediaId ? scopedUrl : resolveMapImageUrl(bgImageUrl);
+  const resolved = resolvedUrl;
   return (
     <section className="mb-4">
       <h2 className="mb-2 text-[11px] font-black uppercase tracking-wider text-[#6b7280]">Ảnh mặt bằng</h2>
+      {loadError && <p role="alert" className="mb-2 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] text-red-200">{loadError}</p>}
       {resolved ? (
         <div className="overflow-hidden rounded-xl border border-[#1f2937] bg-[#1c212b]">
           <img src={resolved} alt="Ảnh mặt bằng" className="h-28 w-full object-cover" />
@@ -1270,14 +2578,16 @@ function BackgroundCard({
             <button
               type="button"
               onClick={onPick}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#9ca3af] transition hover:text-[#22c55e]"
+              disabled={disabled || uploading}
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#9ca3af] transition hover:text-[#22c55e] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ImagePlus className="h-3.5 w-3.5" /> Đổi ảnh
             </button>
             <button
               type="button"
               onClick={onRemove}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-red-400 transition hover:text-red-300"
+              disabled={disabled}
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-red-400 transition hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Trash2 className="h-3.5 w-3.5" /> Gỡ ảnh
             </button>
@@ -1286,8 +2596,9 @@ function BackgroundCard({
             <button
               type="button"
               onClick={onRotate}
+              disabled={disabled}
               title="Xoay ảnh nền 90° theo chiều kim đồng hồ — các khu vực vẽ sẵn xoay theo ảnh"
-              className="flex w-full items-center justify-between text-[11px] font-bold text-[#9ca3af] transition hover:text-white"
+              className="flex w-full items-center justify-between text-[11px] font-bold text-[#9ca3af] transition hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
             >
               <span className="inline-flex items-center gap-1">
                 <RotateCw className="h-3.5 w-3.5" /> Xoay ảnh nền
@@ -1300,8 +2611,8 @@ function BackgroundCard({
         <button
           type="button"
           onClick={onPick}
-          disabled={uploading}
-          className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[#1f2937] bg-[#1c212b] px-4 py-8 text-center transition hover:border-[#22c55e]/50"
+          disabled={disabled || uploading}
+          className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[#1f2937] bg-[#1c212b] px-4 py-8 text-center transition hover:border-[#22c55e]/50 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {uploading ? (
             <Loader2 className="h-5 w-5 animate-spin text-[#22c55e]" />
@@ -1326,6 +2637,7 @@ function ZoneFormCard({
   onDelete,
   tickets = [],
   effectiveSectionOf,
+  capacityValidationUnavailable = false,
   onRelinkTicket,
   addSeatActive = false,
   onToggleAddSeat,
@@ -1339,7 +2651,8 @@ function ZoneFormCard({
   /** Hạng vé sự kiện (đã áp pending relinks ở parent) — nguồn liên kết khu vực */
   tickets?: EventTicketLink[];
   effectiveSectionOf?: (ticket: EventTicketLink) => string | undefined;
-  onRelinkTicket?: (ticketId: string, sectionId: string | undefined) => void;
+  capacityValidationUnavailable?: boolean;
+  onRelinkTicket?: (ticketId: string, sectionId: string | undefined, sectionClientId?: string, sectionName?: string) => void;
   addSeatActive?: boolean;
   onToggleAddSeat?: () => void;
 }) {
@@ -1354,9 +2667,21 @@ function ZoneFormCard({
   }
 
   // ===== Liên kết khu vực ↔ hạng vé + auto-validate capacity =====
-  const linkedTickets = tickets.filter((t) => effectiveSectionOf?.(t) === zone.id);
-  const availableTickets = tickets.filter((t) => effectiveSectionOf?.(t) !== zone.id);
-  const linkedCapacity = linkedTickets.reduce((sum, t) => sum + t.capacity, 0);
+  const zoneKey = zone.id || zone.clientId;
+  // Catalog giữ unique (ShowId, SeatMapSectionId): trừng vé trùng id chỉ làm sai
+  // phép tính sức chứa, và gắn 2 vé của cùng suất vào 1 khu vực sẽ bị backend từ chối.
+  const uniqueTickets = [...new Map((tickets ?? []).map((t) => [t.id, t] as const)).values()];
+  const linkedTickets = uniqueTickets.filter((t) => effectiveSectionOf?.(t) === zoneKey);
+  const linkedShowIds = new Set(linkedTickets.map((t) => t.showId));
+  const availableTickets = uniqueTickets.filter((t) =>
+    effectiveSectionOf?.(t) !== zoneKey && !linkedShowIds.has(t.showId));
+  const linkedByShow = new Map<string, number>();
+  for (const ticket of linkedTickets) {
+    linkedByShow.set(ticket.showId, (linkedByShow.get(ticket.showId) ?? 0) + ticket.capacity);
+  }
+  // A section can be shared by different shows; capacity is consumed once per
+  // show, so the largest show total is the meaningful limit.
+  const linkedCapacity = Math.max(0, ...linkedByShow.values());
   const zoneCap = zone.type === 0 ? Math.max(0, Math.floor(zone.gaCapacity || 0)) : zoneSeatCapacity(zone);
   const overBy = linkedCapacity - zoneCap;
 
@@ -1374,8 +2699,9 @@ function ZoneFormCard({
         </button>
       </div>
 
-      <label className="mb-1 block text-[10px] font-bold uppercase text-[#6b7280]">Tên</label>
+      <label htmlFor="zone-name" className="mb-1 block text-[10px] font-bold uppercase text-[#6b7280]">Tên</label>
       <input
+        id="zone-name"
         value={zone.name}
         onChange={(e) => onPatch({ name: e.target.value })}
         className="mb-3 w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-3 py-2 text-xs text-white outline-none transition focus:border-[#22c55e]"
@@ -1390,7 +2716,9 @@ function ZoneFormCard({
           <button
             key={value}
             type="button"
-            onClick={() => onPatch({ type: value })}
+            onClick={() => onPatch(value === 0
+              ? { type: 0, rows: [] }
+              : { type: 1, rows: zone.rows.length > 0 ? zone.rows : [{ label: defaultRowLabel(0), seatCount: 0 }] })}
             className={`rounded-lg border px-2 py-2 text-[11px] font-bold transition ${
               zone.type === value
                 ? 'border-[#22c55e] bg-[#22c55e]/10 text-[#22c55e]'
@@ -1404,8 +2732,9 @@ function ZoneFormCard({
 
       {zone.type === 0 ? (
         <>
-          <label className="mb-1 block text-[10px] font-bold uppercase text-[#6b7280]">Sức chứa (GA)</label>
+          <label htmlFor="zone-ga-capacity" className="mb-1 block text-[10px] font-bold uppercase text-[#6b7280]">Sức chứa (GA)</label>
           <input
+            id="zone-ga-capacity"
             type="number"
             min={0}
             value={zone.gaCapacity}
@@ -1447,7 +2776,9 @@ function ZoneFormCard({
                   max={200}
                   value={row.seatCount}
                   onChange={(e) => onPatchRow(index, { seatCount: Math.max(0, Math.min(200, Number(e.target.value) || 0)) })}
-                  className="w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-2 py-1.5 text-xs text-white outline-none focus:border-[#22c55e]"
+                  disabled={row.seats != null}
+                  title={row.seats != null ? 'Số ghế được tính từ layout chi tiết; bật/tắt hoặc thêm ghế để thay đổi.' : undefined}
+                  className="w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-2 py-1.5 text-xs text-white outline-none focus:border-[#22c55e] disabled:cursor-not-allowed disabled:opacity-60"
                 />
                 <button
                   type="button"
@@ -1509,7 +2840,7 @@ function ZoneFormCard({
                     <button
                       type="button"
                       aria-label={`Bỏ liên kết ${ticket.name}`}
-                      onClick={() => onRelinkTicket(ticket.id, undefined)}
+                      onClick={() => onRelinkTicket(ticket.id, undefined, undefined)}
                       className="text-[#64748b] transition hover:text-red-400"
                     >
                       <Unlink className="h-3 w-3" />
@@ -1528,7 +2859,7 @@ function ZoneFormCard({
             <select
               value=""
               onChange={(e) => {
-                if (e.target.value) onRelinkTicket(e.target.value, zone.id ?? undefined);
+                if (e.target.value) onRelinkTicket(e.target.value, zone.id || undefined, zone.clientId, zone.name);
               }}
               className="w-full rounded-md border border-[#1f2937] bg-[#0c0f12] px-2 py-1.5 text-[11px] text-white outline-none focus:border-[#38bdf8] [color-scheme:dark]"
             >
@@ -1541,15 +2872,21 @@ function ZoneFormCard({
             </select>
           )}
 
-          <p
-            className={`mt-1.5 text-[10px] font-bold ${
-              overBy > 0 ? 'text-red-400' : linkedCapacity > 0 ? 'text-emerald-400' : 'text-[#64748b]'
-            }`}
-          >
-            {overBy > 0
-              ? `⚠ Vượt ${overBy.toLocaleString('vi-VN')} chỗ — giảm capacity hạng vé hoặc thêm ghế/hàng rồi lưu lại`
-              : `Sức chứa ${zoneCap.toLocaleString('vi-VN')} · hạng vé cần ${linkedCapacity.toLocaleString('vi-VN')}${linkedCapacity > 0 ? ' ✓' : ''}`}
-          </p>
+          {capacityValidationUnavailable ? (
+            <p className="mt-1.5 text-[10px] font-bold text-amber-400">
+              ⚠ Các suất đang dùng nhiều map version; kiểm tra sức chứa sẽ do Catalog thực hiện sau khi đồng bộ.
+            </p>
+          ) : (
+            <p
+              className={`mt-1.5 text-[10px] font-bold ${
+                overBy > 0 ? 'text-red-400' : linkedCapacity > 0 ? 'text-emerald-400' : 'text-[#64748b]'
+              }`}
+            >
+              {overBy > 0
+                ? `⚠ Vượt ${overBy.toLocaleString('vi-VN')} chỗ ở một suất — giảm capacity hạng vé hoặc thêm ghế/hàng rồi lưu lại`
+                : `Sức chứa ${zoneCap.toLocaleString('vi-VN')} / suất · hạng vé cần ${linkedCapacity.toLocaleString('vi-VN')}${linkedCapacity > 0 ? ' ✓' : ''}`}
+            </p>
+          )}
         </div>
       )}
 
@@ -1665,36 +3002,14 @@ function ZoneListCard({
 
 function PreviewPanel({
   venueName,
-  bgImageUrl,
-  bgRotation,
-  zones,
+  map,
   onExit,
 }: {
   venueName: string;
-  bgImageUrl?: string;
-  bgRotation: number;
-  zones: EditorZone[];
+  map: VenueMapDto | null;
   onExit: () => void;
 }) {
-  const previewMap = useMemo(
-    () => ({
-      venueId: 'preview',
-      mapImageUrl: bgImageUrl,
-      mapImageRotation: bgRotation,
-      sections: zones.map((z) => ({
-        id: z.id ?? z.clientId,
-        name: z.name,
-        type: z.type,
-        points: z.points,
-        color: z.color,
-        gaCapacity: z.gaCapacity,
-        seatCount: zoneSeatCapacity(z),
-        rows: z.rows.map((r, i) => ({ id: r.id ?? `row-${i}`, rowLabel: r.label, displayOrder: i, seatCount: r.seatCount })),
-      })),
-    }),
-    [bgImageUrl, bgRotation, zones],
-  );
-
+  if (!map) return null;
   return (
     <div className="mx-auto max-w-4xl">
       <div className="mb-3 flex items-center justify-between">
@@ -1709,7 +3024,7 @@ function PreviewPanel({
           Thoát xem trước
         </button>
       </div>
-      <VenueSeatingMapView map={previewMap} ticketsBySection={{}} height={480} />
+      <VenueSeatingMapView map={map} ticketsBySection={{}} height={480} />
     </div>
   );
 }
@@ -1734,15 +3049,17 @@ function focusOnPolygon(
   stage: Konva.Stage | null,
   points: number[],
   containerSize: { width: number; height: number },
-) {
-  if (!stage || points.length < 2) return;
+): { x: number; y: number } | null {
+  if (!stage || points.length < 2) return null;
   const bbox = polygonBBox(points);
   const centerX = (bbox.minX + bbox.maxX) / 2;
   const centerY = (bbox.minY + bbox.maxY) / 2;
   const s = stage.scaleX();
-  stage.position({
+  const position = {
     x: containerSize.width / 2 - centerX * s,
     y: containerSize.height / 2 - centerY * s,
-  });
+  };
+  stage.position(position);
   stage.batchDraw();
+  return position;
 }

@@ -6,6 +6,8 @@ using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
 using Ticketing.Core.Models.Paging;
+using Ticketing.Core.Exceptions;
+using Ticketing.Core.Resources;
 using Npgsql;
 
 namespace Ticketing.Catalog.Infrastructure.Persistence;
@@ -54,6 +56,12 @@ public sealed class CatalogRepository : ICatalogRepository
             .FirstOrDefaultAsync(
                 e => e.Shows.Any(s => s.TicketTypes.Any(t => t.Id == ticketTypeId)), ct);
 
+    public Task<Guid?> GetShowIdForTicketTypeAsync(Guid ticketTypeId, CancellationToken ct = default)
+        => _db.TicketTypes.AsNoTracking()
+            .Where(ticket => ticket.Id == ticketTypeId)
+            .Select(ticket => (Guid?)ticket.ShowId)
+            .FirstOrDefaultAsync(ct);
+
     public async Task<Event?> GetEventForOrganizerAsync(Guid id, Guid organizerId, Guid organizationId = default, CancellationToken ct = default)
     {
         if (organizationId == Guid.Empty) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
@@ -86,6 +94,30 @@ public sealed class CatalogRepository : ICatalogRepository
             .Where(e => e.Status == EventStatus.Published || e.Status == EventStatus.Completed)
             .OrderByDescending(e => e.StartAt)
             .ToListAsync(ct);
+
+    public Task<bool> HasPublicEventForVenueAsync(Guid venueId, CancellationToken ct = default)
+        => _db.Events.AsNoTracking().AnyAsync(e => e.VenueId == venueId
+            && e.Mode == EventMode.Offline
+            && (e.Status == EventStatus.Published || e.Status == EventStatus.Completed)
+            && e.Shows.Any(show => show.MapVersionId != null
+                && show.Status != ShowStatus.Cancelled), ct);
+
+    public async Task<IReadOnlyList<Guid>> GetPublicAssignedMapVersionIdsAsync(
+        Guid venueId,
+        CancellationToken ct = default)
+    {
+        var query = from show in _db.Shows.AsNoTracking()
+                    join eventAggregate in _db.Events.AsNoTracking()
+                        on show.EventId equals eventAggregate.Id
+                    where eventAggregate.VenueId == venueId
+                        && eventAggregate.Mode == EventMode.Offline
+                        && (eventAggregate.Status == EventStatus.Published
+                            || eventAggregate.Status == EventStatus.Completed)
+                        && show.Status != ShowStatus.Cancelled
+                        && show.MapVersionId != null
+                    select show.MapVersionId!.Value;
+        return await query.Distinct().ToListAsync(ct);
+    }
 
     public async Task<List<Event>> GetAllEventsForAdminAsync(CancellationToken ct = default)
         => await _db.Events
@@ -190,24 +222,111 @@ public sealed class CatalogRepository : ICatalogRepository
     }
 
     public async Task SaveChangesAsync(CancellationToken ct = default)
-        => await _db.SaveChangesAsync(ct);
+    {
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            {
+                SqlState: "23505",
+                ConstraintName: "IX_ticket_types_ShowId_SeatMapSectionId",
+            })
+        {
+            throw new ConflictException(
+                BusinessErrorCodes.ShowNotEditable,
+                "A show can only have one ticket type per seat-map section.");
+        }
+    }
 
-    public async Task CommitWithOutboxAsync(Func<NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox, CancellationToken ct = default)
+    public async Task CommitEventAsync(
+        Guid eventId,
+        Guid? venueId,
+        Func<Event?, Task> prepare,
+        Func<Event?, NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox,
+        CancellationToken ct = default,
+        Guid? targetVenueId = null)
     {
         if (!_db.Database.IsRelational())
         {
+            // ponytail: EF InMemory has no row locks; the relational path is the
+            // production serialization point. Preserve explicit changes, but reload
+            // a clean aggregate so a preflight race cannot leak a stale map version.
+            var hasPendingChanges = _db.ChangeTracker.Entries()
+                .Any(entry => entry.State != EntityState.Unchanged && entry.State != EntityState.Detached);
+            if (!hasPendingChanges) _db.ChangeTracker.Clear();
+            var aggregate = await GetEventByIdAsync(eventId, ct);
+            if (aggregate is not null && aggregate.VenueId != venueId && aggregate.VenueId != targetVenueId)
+                throw new ConflictException(BusinessErrorCodes.EventNotPublishable, "Event venue changed; reload before continuing.");
+            await prepare(aggregate);
             await _db.SaveChangesAsync(ct);
-            await writeOutbox(null, null);
+            await writeOutbox(aggregate, null, null);
             return;
         }
 
+        // ponytail: a small retry handles PostgreSQL serialization/deadlock
+        // aborts without hiding permanent business errors. The venue/event row
+        // locks below are the single serialization point for Catalog mutations.
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await CommitRelationalAsync(eventId, venueId, targetVenueId, prepare, writeOutbox, ct);
+                return;
+            }
+            catch (DbUpdateException ex) when (IsTicketConstraintCollision(ex))
+            {
+                throw new ConflictException(
+                    BusinessErrorCodes.ShowNotEditable,
+                    "A ticket type with the same id or seat-map section already exists for this show.");
+            }
+            catch (Exception ex) when (attempt < 2 && IsRetryablePostgresFailure(ex))
+            {
+                _db.ChangeTracker.Clear();
+                await Task.Delay(TimeSpan.FromMilliseconds(25 * (attempt + 1)), ct);
+            }
+        }
+    }
+
+    private async Task CommitRelationalAsync(
+        Guid eventId,
+        Guid? venueId,
+        Guid? targetVenueId,
+        Func<Event?, Task> prepare,
+        Func<Event?, NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox,
+        CancellationToken ct)
+    {
         await _db.Database.OpenConnectionAsync(ct);
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
         try
         {
+            _db.ChangeTracker.Clear();
+            // Match VenueMapService's venue-first lock so a live-map save cannot
+            // commit between the final publish validation and this transaction.
+            // A draft may move venues: lock both endpoints in stable order first.
+            var lockVenueIds = new[] { venueId, targetVenueId }
+                .Where(id => id.HasValue)
+                .Select(id => id!.Value)
+                .Distinct()
+                .OrderBy(id => id)
+                .ToArray();
+            foreach (var lockVenueId in lockVenueIds)
+            {
+                await _db.Venues
+                    .FromSqlInterpolated($"SELECT * FROM venues WHERE \"Id\" = {lockVenueId} FOR UPDATE")
+                    .SingleOrDefaultAsync(ct);
+            }
+
+            var locked = await _db.Events
+                .FromSqlInterpolated($"SELECT * FROM events WHERE \"Id\" = {eventId} FOR UPDATE")
+                .SingleOrDefaultAsync(ct);
+            if (locked is not null && locked.VenueId != venueId && locked.VenueId != targetVenueId)
+                throw new ConflictException(BusinessErrorCodes.EventNotPublishable, "Event venue changed; reload before continuing.");
+            var aggregate = locked is null ? null : await GetEventByIdAsync(eventId, ct);
+            await prepare(aggregate);
             await _db.SaveChangesAsync(ct);
             var connection = (NpgsqlConnection)_db.Database.GetDbConnection();
-            await writeOutbox(connection, (NpgsqlTransaction)transaction.GetDbTransaction());
+            await writeOutbox(aggregate, connection, (NpgsqlTransaction)transaction.GetDbTransaction());
             await transaction.CommitAsync(ct);
         }
         catch
@@ -216,4 +335,19 @@ public sealed class CatalogRepository : ICatalogRepository
             throw;
         }
     }
+
+    private static bool IsTicketConstraintCollision(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: "23505",
+            ConstraintName: "PK_ticket_types" or "ticket_types_pkey" or "IX_ticket_types_ShowId_SeatMapSectionId"
+        };
+
+    private static bool IsRetryablePostgresFailure(Exception exception) =>
+        exception switch
+        {
+            PostgresException { SqlState: "40001" or "40P01" } => true,
+            DbUpdateException { InnerException: PostgresException { SqlState: "40001" or "40P01" } } => true,
+            _ => false,
+        };
 }

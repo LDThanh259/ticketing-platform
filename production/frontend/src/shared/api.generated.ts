@@ -68,6 +68,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalog/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCatalogEvents"];
+        put?: never;
+        post: operations["createCatalogEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/events/{eventId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateCatalogEvent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/events/{eventId}/shows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createCatalogShow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/shows/{showId}/map-version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["assignCatalogMapVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/shows/{showId}/ticket-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createCatalogTicketType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/ticket-types/{ticketTypeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateCatalogTicketType"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/events/{eventId}": {
         parameters: {
             query?: never;
@@ -84,7 +180,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/shows/{showId}/map": {
+    "/catalog/shows/{showId}/map": {
         parameters: {
             query?: never;
             header?: never;
@@ -94,6 +190,71 @@ export interface paths {
         get: operations["getShowMap"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/shows/{showId}/legacy-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Explicit mutable legacy/unassigned compatibility read for a public offline, non-cancelled show with MapVersionId == null (no age cutoff). This is the current venue live map, not an immutable show snapshot, and returns 404 for assigned, cancelled, online, missing, or non-public shows. */
+        get: operations["getLegacyShowMap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/map/venues/{venueId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getVenueMap"];
+        put: operations["saveVenueMap"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/map/versions/{versionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMapVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/map/venues/{venueId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createMapVersion"];
         delete?: never;
         options?: never;
         head?: never;
@@ -275,6 +436,13 @@ export interface components {
             slug: string;
             /** @enum {string} */
             status: "published" | "salesPaused" | "cancelled" | "completed";
+            /** @description Canonical categories assigned to the event. */
+            categories?: components["schemas"]["EventCategory"][];
+            /**
+             * @deprecated
+             * @description Legacy display-name category. Do not use for filtering.
+             */
+            category?: string;
         };
         EventDetail: components["schemas"]["EventSummary"] & {
             description?: string;
@@ -288,15 +456,331 @@ export interface components {
             nextCursor?: string | null;
             hasMore: boolean;
         };
-        MapSnapshot: {
+        EventCategory: {
+            /**
+             * @description Stable canonical identifier used by API filters and URLs.
+             * @example live-music
+             */
+            slug: string;
+            /**
+             * @description Localized display name.
+             * @example Nhạc sống
+             */
+            name: string;
+        };
+        CreateEventRequest: {
+            title: string;
+            description?: string | null;
+            /** @description Canonical category slugs. Unknown or inactive slugs are rejected. */
+            categorySlugs?: string[];
+            /**
+             * @deprecated
+             * @description Legacy single-slug input. Prefer categorySlugs.
+             */
+            categorySlug?: string;
+            /**
+             * @deprecated
+             * @description Legacy display-name input accepted only for backward compatibility.
+             */
+            category?: string;
+            /** @enum {integer} */
+            mode: 0 | 1;
+            /** Format: uuid */
+            venueId?: string | null;
+            /** Format: uuid */
+            bannerMediaId?: string | null;
+            /** Format: uuid */
+            bannerMobileMediaId?: string | null;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+        };
+        UpdateEventRequest: components["schemas"]["CreateEventRequest"];
+        EventDto: {
+            /** Format: uuid */
+            id?: string;
+            title?: string;
+            description?: string | null;
+            /** @enum {integer} */
+            mode?: 0 | 1;
+            /** Format: uuid */
+            venueId?: string | null;
+            /** Format: uuid */
+            bannerMediaId?: string | null;
+            /** Format: uuid */
+            bannerMobileMediaId?: string | null;
+            deliveryMode?: string | null;
+            refundPolicy?: string | null;
+            supportContactName?: string | null;
+            supportContactPhone?: string | null;
+            seoKeywords?: string | null;
+            bankName?: string | null;
+            bankAccountNumber?: string | null;
+            bankAccountHolder?: string | null;
+            bankBranch?: string | null;
+            organizerName?: string | null;
+            organizerInfo?: string | null;
+            /** Format: uuid */
+            organizerLogoMediaId?: string | null;
+            /** Format: uuid */
+            organizerId?: string;
+            /** Format: date-time */
+            startAt?: string;
+            /** Format: date-time */
+            endAt?: string;
+            status?: number;
+            /** @description Whether the event is included by featured=true. */
+            isFeatured?: boolean;
+            /** Format: date-time */
+            approvedAt?: string | null;
+            cancelReason?: string | null;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+            categorySlugs?: string[];
+            /** @description Display names corresponding to categorySlugs. */
+            categoryNames?: string[];
+            categories?: components["schemas"]["EventCategory"][];
+            shows?: components["schemas"]["ShowDto"][];
+        };
+        CreateShowRequest: {
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            /** Format: uuid */
+            clientId?: string | null;
+        };
+        AssignMapVersionRequest: {
+            /** Format: uuid */
             mapVersionId: string;
+        };
+        CreateTicketTypeRequest: {
+            /** Format: uuid */
+            seatMapSectionId?: string | null;
+            name: string;
+            /** Format: decimal */
+            price: number;
+            capacity: number;
+            /** @default 1 */
+            minPerOrder: number;
+            /** @default 10 */
+            maxPerOrder: number;
+            description?: string | null;
+            /** Format: uuid */
+            imageMediaId?: string | null;
+            /** Format: date-time */
+            saleStartAt: string;
+            /** Format: date-time */
+            saleEndAt: string;
+            /** Format: uuid */
+            clientId?: string | null;
+        };
+        UpdateTicketTypeRequest: {
+            /** Format: uuid */
+            seatMapSectionId?: string | null;
+            /** @default false */
+            seatMapSectionSpecified: boolean;
+            capacity?: number | null;
+            expectedRevision: number;
+        };
+        ShowDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            eventId: string;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            status: number;
+            /** Format: uuid */
+            mapVersionId?: string | null;
+            /** Format: date-time */
+            createdAt?: string;
+            ticketTypes: components["schemas"]["TicketTypeDto"][];
+        };
+        TicketTypeDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            showId: string;
+            /** Format: uuid */
+            seatMapSectionId?: string | null;
+            name: string;
+            /** Format: decimal */
+            price: number;
+            capacity: number;
+            minPerOrder: number;
+            maxPerOrder: number;
+            description?: string | null;
+            /** Format: uuid */
+            imageMediaId?: string | null;
+            /** Format: date-time */
+            saleStartAt?: string;
+            /** Format: date-time */
+            saleEndAt?: string;
+            status: number;
+            /** Format: date-time */
+            createdAt?: string;
+            revision: number;
+        };
+        ShowResponse: {
+            success: boolean;
+            data: components["schemas"]["ShowDto"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        TicketTypeResponse: {
+            success: boolean;
+            data: components["schemas"]["TicketTypeDto"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        PublicEventPage: {
+            items: components["schemas"]["PublicEvent"][];
+            totalCount: number;
+            pageNumber: number;
+            pageSize: number;
+            totalPages: number;
+            hasNext: boolean;
+            hasPrevious: boolean;
+        };
+        PublicEvent: components["schemas"]["EventDto"];
+        SaveVenueMapRequest: {
+            mapImageUrl?: string | null;
+            mapImageRotation?: (0 | 90 | 180 | 270) | null;
+            /** @default false */
+            removeMapImage: boolean;
+            /** @description Numeric JSON token; the If-Match header must carry the same revision. */
+            expectedVersion?: number | string | null;
+            sections: components["schemas"]["MapSectionRequest"][];
+        };
+        MapSectionRequest: {
+            /** Format: uuid */
+            id?: string | null;
+            name: string;
+            /** @enum {integer} */
+            type: 0 | 1;
+            points?: number[] | null;
+            color?: string | null;
+            gaCapacity?: number | null;
+            rows?: components["schemas"]["MapRowRequest"][] | null;
+        };
+        MapRowRequest: {
+            /** Format: uuid */
+            id?: string | null;
+            rowLabel: string;
+            displayOrder: number;
+            seatCount: number;
+            seats?: components["schemas"]["MapSeatRequest"][] | null;
+        };
+        MapSeatRequest: {
+            seatNumber: string;
+            /** Format: double */
+            positionX?: number | null;
+            /** Format: double */
+            positionY?: number | null;
+            /** @default true */
+            isActive: boolean;
+        };
+        SaveVenueMapResponse: {
+            success: boolean;
+            data: components["schemas"]["SaveVenueMapResult"] | null;
+            errorCode?: number | null;
+            message?: string | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        SaveVenueMapResult: {
+            /** Format: uuid */
+            venueId: string;
+            /** Format: int64 */
+            version: number;
+            sections: components["schemas"]["MapSection"][];
+        };
+        CreateMapVersionRequest: {
+            /** Format: uuid */
+            resourceId: string;
+            /** @description Optional source revision token for a new or replayed snapshot request. */
+            expectedVersion?: number | string | null;
+        };
+        MapVersionResponse: {
+            success: boolean;
+            data: components["schemas"]["MapVersion"] | null;
+            errorCode?: number | null;
+            message?: string | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        MapVersion: {
+            /** Format: uuid */
+            versionId: string;
+            /** Format: uuid */
+            venueId: string;
+            versionNumber: number;
             schemaVersion: number;
-            canvas: {
-                [key: string]: unknown;
-            };
-            zones: {
-                [key: string]: unknown;
-            }[];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @description Standard API response envelope returned by the runtime controllers. */
+        MapResponse: {
+            success: boolean;
+            data: components["schemas"]["MapSnapshot"] | null;
+            errorCode?: number | null;
+            message?: string | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        /** @description VenueMapDto payload. It is immutable for getShowMap; the legacy/unassigned getLegacyShowMap compatibility read returns the current mutable venue map. */
+        MapSnapshot: {
+            /** Format: uuid */
+            venueId: string;
+            mapImageUrl?: string | null;
+            /** @enum {integer} */
+            mapImageRotation: 0 | 90 | 180 | 270;
+            /** Format: date-time */
+            updatedAt?: string | null;
+            /** Format: int64 */
+            version: number;
+            sections: components["schemas"]["MapSection"][];
+        };
+        MapSection: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @enum {integer} */
+            type: 0 | 1;
+            points?: number[] | null;
+            color?: string | null;
+            gaCapacity?: number | null;
+            seatCount: number;
+            rows: components["schemas"]["MapRow"][];
+        };
+        MapRow: {
+            /** Format: uuid */
+            id: string;
+            rowLabel: string;
+            displayOrder: number;
+            seatCount: number;
+            isGenerated: boolean;
+            seats: components["schemas"]["MapSeat"][];
+        };
+        MapSeat: {
+            /** Format: uuid */
+            id: string;
+            seatNumber: string;
+            /** Format: double */
+            positionX?: number | null;
+            /** Format: double */
+            positionY?: number | null;
+            isActive: boolean;
         };
         AvailabilitySnapshot: {
             showId: string;
@@ -445,6 +929,11 @@ export interface components {
         Cursor: string;
         EventId: string;
         ShowId: string;
+        TicketTypeId: string;
+        VenueId: string;
+        MapVersionId: string;
+        /** @description Exactly one concrete numeric revision token; wildcard and weak ETag values are rejected. */
+        IfMatch: string;
         HoldId: string;
         OrderId: string;
         IdempotencyKey: string;
@@ -531,6 +1020,10 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 query?: string;
                 city?: string;
+                /** @description Canonical category slug to match. */
+                category?: string;
+                /** @description Comma-separated canonical category slugs; matches any supplied category. */
+                categories?: string;
             };
             header?: never;
             path?: never;
@@ -549,6 +1042,204 @@ export interface operations {
             };
         };
     };
+    listCatalogEvents: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                q?: string;
+                /** @description Canonical category slug to match. */
+                category?: string;
+                /** @description Comma-separated canonical category slugs; matches any supplied category. */
+                categories?: string;
+                from?: string;
+                to?: string;
+                /** @description Return featured events. Until a curated flag exists, uses StartAt ascending as a stable proxy. */
+                featured?: boolean;
+                /** @description Return events without a category assignment. When true, category and categories are ignored. */
+                uncategorized?: boolean;
+                /** @description Sort mode. trending prioritizes events with tickets currently on sale, then StartAt and Id as a proxy. */
+                sort?: "trending";
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Published and completed events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicEventPage"];
+                };
+            };
+        };
+    };
+    createCatalogEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateEventRequest"];
+            };
+        };
+        responses: {
+            /** @description Event created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDto"];
+                };
+            };
+        };
+    };
+    updateCatalogEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateEventRequest"];
+            };
+        };
+        responses: {
+            /** @description Event updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDto"];
+                };
+            };
+        };
+    };
+    createCatalogShow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateShowRequest"];
+            };
+        };
+        responses: {
+            /** @description Show created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowResponse"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+        };
+    };
+    assignCatalogMapVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignMapVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Show assigned to the immutable map snapshot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowResponse"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    createCatalogTicketType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTicketTypeRequest"];
+            };
+        };
+        responses: {
+            /** @description Ticket type created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketTypeResponse"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    updateCatalogTicketType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticketTypeId: components["parameters"]["TicketTypeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTicketTypeRequest"];
+            };
+        };
+        responses: {
+            /** @description Ticket type updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketTypeResponse"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
     getEvent: {
         parameters: {
             query?: never;
@@ -563,7 +1254,6 @@ export interface operations {
             /** @description Published event detail */
             200: {
                 headers: {
-                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -584,17 +1274,254 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Immutable published map revision */
+            /** @description Immutable published map revision in the standard API response envelope */
             200: {
                 headers: {
-                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MapSnapshot"];
+                    "application/json": components["schemas"]["MapResponse"];
                 };
             };
-            404: components["responses"]["NotFound"];
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapResponse"];
+                };
+            };
+        };
+    };
+    getLegacyShowMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current mutable venue map for an eligible legacy/unassigned show */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapResponse"];
+                };
+            };
+            /** @description Resource not found or hidden by scope */
+            404: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getVenueMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                venueId: components["parameters"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authenticated organizer live map; anonymous venue-wide live-map reads are disabled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapResponse"];
+                };
+            };
+        };
+    };
+    saveVenueMap: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Exactly one concrete numeric revision token; wildcard and weak ETag values are rejected. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                venueId: components["parameters"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveVenueMapRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved live map and its new revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveVenueMapResponse"];
+                };
+            };
+            /** @description Invalid request or If-Match */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveVenueMapResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Venue not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveVenueMapResponse"];
+                };
+            };
+            /** @description Revision, idempotency, or referenced-section conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveVenueMapResponse"];
+                };
+            };
+            /** @description Semantic map validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveVenueMapResponse"];
+                };
+            };
+            /** @description Exactly one concrete If-Match revision token is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveVenueMapResponse"];
+                };
+            };
+        };
+    };
+    getMapVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                versionId: components["parameters"]["MapVersionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Immutable map snapshot in the standard API response envelope */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapResponse"];
+                };
+            };
+        };
+    };
+    createMapVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                venueId: components["parameters"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMapVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Created immutable map snapshot */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapVersionResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Venue not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapVersionResponse"];
+                };
+            };
+            /** @description Snapshot source revision or resource-id conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapVersionResponse"];
+                };
+            };
+            /** @description Invalid snapshot request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapVersionResponse"];
+                };
+            };
         };
     };
     getAvailability: {

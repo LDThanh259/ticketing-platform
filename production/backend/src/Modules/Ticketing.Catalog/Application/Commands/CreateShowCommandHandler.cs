@@ -28,28 +28,38 @@ public sealed class CreateShowCommandHandler
         var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, command.OrganizerId, command.OrganizationId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
 
-        if (command.ClientId is { } clientId && clientId != Guid.Empty)
-        {
-            var existing = eventAggregate.Shows.FirstOrDefault(s => s.Id == clientId);
-            if (existing is not null) return existing;
-        }
-
-        Show show;
-        try
-        {
-            show = eventAggregate.AddShow(
-                command.StartAt, command.EndAt, id: command.ClientId);
-        }
-        catch (ArgumentException ex)
-        {
-            throw new ValidationException(BusinessErrorCodes.ShowTimeOutOfEventRange, ex.Message);
-        }
-        catch (InvalidOperationException ex)
-        {
-            throw new ConflictException(BusinessErrorCodes.EventNotEditable, ex.Message);
-        }
-
-        await _repository.SaveChangesAsync(ct);
+        Show? created = null;
+        await _repository.CommitEventAsync(
+            command.EventId,
+            eventAggregate.VenueId,
+            current =>
+            {
+                if (current is null)
+                    throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
+                if (current.OrganizerId != command.OrganizerId || current.OrganizationId != command.OrganizationId)
+                    throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+                if (command.ClientId is { } clientId && clientId != Guid.Empty)
+                {
+                    created = current.Shows.FirstOrDefault(s => s.Id == clientId);
+                    if (created is not null) return Task.CompletedTask;
+                }
+                try
+                {
+                    created = current.AddShow(command.StartAt, command.EndAt, id: command.ClientId);
+                }
+                catch (ArgumentException ex)
+                {
+                    throw new ValidationException(BusinessErrorCodes.ShowTimeOutOfEventRange, ex.Message);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    throw new ConflictException(BusinessErrorCodes.EventNotEditable, ex.Message);
+                }
+                return Task.CompletedTask;
+            },
+            (_, _, _) => Task.CompletedTask,
+            ct);
+        var show = created ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, "Show was not created.");
         _logger.LogInformation("Catalog show {ShowId} added to event {EventId}.",
             show.Id, command.EventId);
         return show;

@@ -13,6 +13,7 @@ tags:
   - name: Booking
   - name: Tickets
   - name: Admission
+  - name: MapDefinition
 paths:
   /session:
     get:
@@ -165,6 +166,86 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EventDto' }
+  /catalog/events/{eventId}/shows:
+    post:
+      tags: [Catalog]
+      operationId: createCatalogShow
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/EventId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateShowRequest' }
+      responses:
+        '201':
+          description: Show created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShowResponse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /catalog/shows/{showId}/map-version:
+    post:
+      tags: [Catalog]
+      operationId: assignCatalogMapVersion
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/ShowId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssignMapVersionRequest' }
+      responses:
+        '200':
+          description: Show assigned to the immutable map snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShowResponse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /catalog/shows/{showId}/ticket-types:
+    post:
+      tags: [Catalog]
+      operationId: createCatalogTicketType
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/ShowId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTicketTypeRequest' }
+      responses:
+        '201':
+          description: Ticket type created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TicketTypeResponse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /catalog/ticket-types/{ticketTypeId}:
+    put:
+      tags: [Catalog]
+      operationId: updateCatalogTicketType
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/TicketTypeId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateTicketTypeRequest' }
+      responses:
+        '200':
+          description: Ticket type updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TicketTypeResponse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
   /events/{eventId}:
     get:
       tags: [Catalog]
@@ -174,27 +255,189 @@ paths:
       responses:
         '200':
           description: Published event detail
-          headers:
-            ETag: { schema: { type: string } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EventDetail' }
         '404': { $ref: '#/components/responses/NotFound' }
-  /shows/{showId}/map:
+  /catalog/shows/{showId}/map:
     get:
       tags: [Catalog]
       operationId: getShowMap
+      servers:
+        - url: /api
       security: []
       parameters: [{ $ref: '#/components/parameters/ShowId' }]
       responses:
         '200':
-          description: Immutable published map revision
-          headers:
-            ETag: { schema: { type: string } }
+          description: Immutable published map revision in the standard API response envelope
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/MapSnapshot' }
-        '404': { $ref: '#/components/responses/NotFound' }
+              schema: { $ref: '#/components/schemas/MapResponse' }
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapResponse' }
+  /catalog/shows/{showId}/legacy-map:
+    get:
+      tags: [Catalog]
+      operationId: getLegacyShowMap
+      description: >-
+        Explicit mutable legacy/unassigned compatibility read for a public offline,
+        non-cancelled show with MapVersionId == null (no age cutoff). This is the current
+        venue live map, not an immutable show snapshot, and returns 404 for assigned,
+        cancelled, online, missing, or non-public shows.
+      servers:
+        - url: /api
+      security: []
+      parameters: [{ $ref: '#/components/parameters/ShowId' }]
+      responses:
+        '200':
+          description: Current mutable venue map for an eligible legacy/unassigned show
+          headers:
+            Cache-Control:
+              schema: { type: string, example: 'no-store' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapResponse' }
+        '404':
+          description: Resource not found or hidden by scope
+          headers:
+            Cache-Control:
+              schema: { type: string, example: 'no-store' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /map/venues/{venueId}:
+    get:
+      tags: [MapDefinition]
+      operationId: getVenueMap
+      servers:
+        - url: /api
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/VenueId' }]
+      responses:
+        '200':
+          description: Authenticated organizer live map; anonymous venue-wide live-map reads are disabled
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapResponse' }
+    put:
+      tags: [MapDefinition]
+      operationId: saveVenueMap
+      servers:
+        - url: /api
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/VenueId' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveVenueMapRequest' }
+      responses:
+        '200':
+          description: Saved live map and its new revision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveVenueMapResponse' }
+        '400':
+          description: Invalid request or If-Match
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveVenueMapResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Venue not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveVenueMapResponse' }
+        '409':
+          description: Revision, idempotency, or referenced-section conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveVenueMapResponse' }
+        '422':
+          description: Semantic map validation failed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveVenueMapResponse' }
+        '428':
+          description: Exactly one concrete If-Match revision token is required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveVenueMapResponse' }
+  /map/versions/{versionId}:
+    get:
+      tags: [MapDefinition]
+      operationId: getMapVersion
+      servers:
+        - url: /api
+      security:
+        - {}
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/MapVersionId' }]
+      responses:
+        '200':
+          description: Immutable map snapshot in the standard API response envelope
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapResponse' }
+  /map/venues/{venueId}/versions:
+    post:
+      tags: [MapDefinition]
+      operationId: createMapVersion
+      servers:
+        - url: /api
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/VenueId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateMapVersionRequest' }
+      responses:
+        '201':
+          description: Created immutable map snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapVersionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Venue not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapVersionResponse' }
+        '409':
+          description: Snapshot source revision or resource-id conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapVersionResponse' }
+        '422':
+          description: Invalid snapshot request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapVersionResponse' }
   /shows/{showId}/availability:
     get:
       tags: [Catalog]
@@ -368,6 +611,17 @@ components:
       schema: { type: string }
     EventId: { name: eventId, in: path, required: true, schema: { type: string } }
     ShowId: { name: showId, in: path, required: true, schema: { type: string } }
+    TicketTypeId: { name: ticketTypeId, in: path, required: true, schema: { type: string, format: uuid } }
+    VenueId: { name: venueId, in: path, required: true, schema: { type: string, format: uuid } }
+    MapVersionId: { name: versionId, in: path, required: true, schema: { type: string, format: uuid } }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Exactly one concrete numeric revision token; wildcard and weak ETag values are rejected.
+      schema: { type: string }
+      examples:
+        currentRevision: { value: '4' }
     HoldId: { name: holdId, in: path, required: true, schema: { type: string } }
     OrderId: { name: orderId, in: path, required: true, schema: { type: string } }
     IdempotencyKey:
@@ -511,6 +765,34 @@ components:
       properties:
         id: { type: string, format: uuid }
         title: { type: string }
+        description: { type: [string, 'null'] }
+        mode: { type: integer, enum: [0, 1] }
+        venueId: { type: [string, 'null'], format: uuid }
+        bannerMediaId: { type: [string, 'null'], format: uuid }
+        bannerMobileMediaId: { type: [string, 'null'], format: uuid }
+        deliveryMode: { type: [string, 'null'] }
+        refundPolicy: { type: [string, 'null'] }
+        supportContactName: { type: [string, 'null'] }
+        supportContactPhone: { type: [string, 'null'] }
+        seoKeywords: { type: [string, 'null'] }
+        bankName: { type: [string, 'null'] }
+        bankAccountNumber: { type: [string, 'null'] }
+        bankAccountHolder: { type: [string, 'null'] }
+        bankBranch: { type: [string, 'null'] }
+        organizerName: { type: [string, 'null'] }
+        organizerInfo: { type: [string, 'null'] }
+        organizerLogoMediaId: { type: [string, 'null'], format: uuid }
+        organizerId: { type: string, format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        status: { type: integer }
+        isFeatured:
+          type: boolean
+          description: Whether the event is included by featured=true.
+        approvedAt: { type: [string, 'null'], format: date-time }
+        cancelReason: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
         categorySlugs:
           type: array
           items: { type: string }
@@ -518,12 +800,102 @@ components:
           type: array
           description: Display names corresponding to categorySlugs.
           items: { type: string }
-        isFeatured:
-          type: boolean
-          description: Whether the event is included by featured=true.
         categories:
           type: array
           items: { $ref: '#/components/schemas/EventCategory' }
+        shows:
+          type: array
+          items: { $ref: '#/components/schemas/ShowDto' }
+    CreateShowRequest:
+      type: object
+      required: [startAt, endAt]
+      properties:
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        clientId: { type: [string, 'null'], format: uuid }
+    AssignMapVersionRequest:
+      type: object
+      required: [mapVersionId]
+      properties:
+        mapVersionId: { type: string, format: uuid }
+    CreateTicketTypeRequest:
+      type: object
+      required: [name, price, capacity, saleStartAt, saleEndAt]
+      properties:
+        seatMapSectionId: { type: [string, 'null'], format: uuid }
+        name: { type: string }
+        price: { type: number, format: decimal }
+        capacity: { type: integer, minimum: 1 }
+        minPerOrder: { type: integer, minimum: 1, default: 1 }
+        maxPerOrder: { type: integer, minimum: 1, default: 10 }
+        description: { type: [string, 'null'] }
+        imageMediaId: { type: [string, 'null'], format: uuid }
+        saleStartAt: { type: string, format: date-time }
+        saleEndAt: { type: string, format: date-time }
+        clientId: { type: [string, 'null'], format: uuid }
+    UpdateTicketTypeRequest:
+      type: object
+      required: [expectedRevision]
+      properties:
+        seatMapSectionId: { type: [string, 'null'], format: uuid }
+        seatMapSectionSpecified: { type: boolean, default: false }
+        capacity: { type: [integer, 'null'], minimum: 1 }
+        expectedRevision: { type: integer, minimum: 1 }
+    ShowDto:
+      type: object
+      required: [id, eventId, startAt, endAt, status, ticketTypes]
+      properties:
+        id: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        status: { type: integer }
+        mapVersionId: { type: [string, 'null'], format: uuid }
+        createdAt: { type: string, format: date-time }
+        ticketTypes: { type: array, items: { $ref: '#/components/schemas/TicketTypeDto' } }
+    TicketTypeDto:
+      type: object
+      required: [id, showId, name, price, capacity, minPerOrder, maxPerOrder, status, revision]
+      properties:
+        id: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        seatMapSectionId: { type: [string, 'null'], format: uuid }
+        name: { type: string }
+        price: { type: number, format: decimal }
+        capacity: { type: integer, minimum: 1 }
+        minPerOrder: { type: integer, minimum: 1 }
+        maxPerOrder: { type: integer, minimum: 1 }
+        description: { type: [string, 'null'] }
+        imageMediaId: { type: [string, 'null'], format: uuid }
+        saleStartAt: { type: string, format: date-time }
+        saleEndAt: { type: string, format: date-time }
+        status: { type: integer }
+        createdAt: { type: string, format: date-time }
+        revision: { type: integer, minimum: 1 }
+    ShowResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/ShowDto' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    TicketTypeResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/TicketTypeDto' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
     PublicEventPage:
       type: object
       required: [items, totalCount, pageNumber, pageSize, totalPages, hasNext, hasPrevious]
@@ -540,14 +912,170 @@ components:
     PublicEvent:
       allOf:
         - { $ref: '#/components/schemas/EventDto' }
-    MapSnapshot:
+    SaveVenueMapRequest:
       type: object
-      required: [mapVersionId, schemaVersion, canvas, zones]
+      required: [sections]
       properties:
-        mapVersionId: { type: string }
+        mapImageUrl: { type: [string, 'null'] }
+        mapImageRotation:
+          oneOf:
+            - { type: integer, enum: [0, 90, 180, 270] }
+            - { type: 'null' }
+        removeMapImage: { type: boolean, default: false }
+        expectedVersion:
+          description: Numeric JSON token; the If-Match header must carry the same revision.
+          oneOf:
+            - { type: integer, format: int64 }
+            - { type: string, pattern: '^[0-9]+$' }
+            - { type: 'null' }
+        sections:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/MapSectionRequest' }
+    MapSectionRequest:
+      type: object
+      required: [name, type]
+      properties:
+        id: { type: [string, 'null'], format: uuid }
+        name: { type: string }
+        type: { type: integer, enum: [0, 1] }
+        points: { type: [array, 'null'], items: { type: number, format: double } }
+        color: { type: [string, 'null'] }
+        gaCapacity: { type: [integer, 'null'] }
+        rows: { type: [array, 'null'], items: { $ref: '#/components/schemas/MapRowRequest' } }
+    MapRowRequest:
+      type: object
+      required: [rowLabel, displayOrder, seatCount]
+      properties:
+        id: { type: [string, 'null'], format: uuid }
+        rowLabel: { type: string }
+        displayOrder: { type: integer }
+        seatCount: { type: integer, minimum: 0 }
+        seats: { type: [array, 'null'], items: { $ref: '#/components/schemas/MapSeatRequest' } }
+    MapSeatRequest:
+      type: object
+      required: [seatNumber]
+      properties:
+        seatNumber: { type: string }
+        positionX: { type: [number, 'null'], format: double }
+        positionY: { type: [number, 'null'], format: double }
+        isActive: { type: boolean, default: true }
+    SaveVenueMapResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/SaveVenueMapResult' }
+            - { type: 'null' }
+        errorCode: { type: [integer, 'null'] }
+        message: { type: [string, 'null'] }
+        timestamp: { type: string, format: date-time }
+    SaveVenueMapResult:
+      type: object
+      required: [venueId, version, sections]
+      properties:
+        venueId: { type: string, format: uuid }
+        version: { type: integer, format: int64 }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/MapSection' }
+    CreateMapVersionRequest:
+      type: object
+      required: [resourceId]
+      properties:
+        resourceId: { type: string, format: uuid }
+        expectedVersion:
+          description: Optional source revision token for a new or replayed snapshot request.
+          oneOf:
+            - { type: integer, format: int64 }
+            - { type: string, pattern: '^[0-9]+$' }
+            - { type: 'null' }
+    MapVersionResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/MapVersion' }
+            - { type: 'null' }
+        errorCode: { type: [integer, 'null'] }
+        message: { type: [string, 'null'] }
+        timestamp: { type: string, format: date-time }
+    MapVersion:
+      type: object
+      required: [versionId, venueId, versionNumber, schemaVersion, createdAt]
+      properties:
+        versionId: { type: string, format: uuid }
+        venueId: { type: string, format: uuid }
+        versionNumber: { type: integer }
         schemaVersion: { type: integer }
-        canvas: { type: object, additionalProperties: true }
-        zones: { type: array, items: { type: object, additionalProperties: true } }
+        createdAt: { type: string, format: date-time }
+    MapResponse:
+      description: Standard API response envelope returned by the runtime controllers.
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/MapSnapshot' }
+            - { type: 'null' }
+        errorCode: { type: [integer, 'null'] }
+        message: { type: [string, 'null'] }
+        timestamp: { type: string, format: date-time }
+    MapSnapshot:
+      description: >-
+        VenueMapDto payload. It is immutable for getShowMap; the legacy/unassigned
+        getLegacyShowMap compatibility read returns the current mutable venue map.
+      type: object
+      required: [venueId, mapImageRotation, version, sections]
+      properties:
+        venueId: { type: string, format: uuid }
+        mapImageUrl: { type: [string, 'null'] }
+        mapImageRotation: { type: integer, enum: [0, 90, 180, 270] }
+        updatedAt: { type: [string, 'null'], format: date-time }
+        version: { type: integer, format: int64 }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/MapSection' }
+    MapSection:
+      type: object
+      required: [id, name, type, seatCount, rows]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        type: { type: integer, enum: [0, 1] }
+        points: { type: [array, 'null'], items: { type: number, format: double } }
+        color: { type: [string, 'null'] }
+        gaCapacity: { type: [integer, 'null'] }
+        seatCount: { type: integer, minimum: 0 }
+        rows:
+          type: array
+          items: { $ref: '#/components/schemas/MapRow' }
+    MapRow:
+      type: object
+      required: [id, rowLabel, displayOrder, seatCount, seats, isGenerated]
+      properties:
+        id: { type: string, format: uuid }
+        rowLabel: { type: string }
+        displayOrder: { type: integer }
+        seatCount: { type: integer, minimum: 0 }
+        isGenerated: { type: boolean }
+        seats:
+          type: array
+          items: { $ref: '#/components/schemas/MapSeat' }
+    MapSeat:
+      type: object
+      required: [id, seatNumber, isActive]
+      properties:
+        id: { type: string, format: uuid }
+        seatNumber: { type: string }
+        positionX: { type: [number, 'null'], format: double }
+        positionY: { type: [number, 'null'], format: double }
+        isActive: { type: boolean }
     AvailabilitySnapshot:
       type: object
       required: [showId, resourceVersion, generatedAt, units]

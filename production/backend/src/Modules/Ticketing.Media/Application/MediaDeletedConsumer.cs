@@ -20,17 +20,21 @@ public sealed class MediaDeletedConsumer(
         var evt = JsonSerializer.Deserialize<MediaDeletedEvent>(message.PayloadJson, JsonOptions)
             ?? throw new InvalidOperationException($"Cannot deserialize MediaDeletedEvent from message {message.Id}");
 
-        try
+        var storageKeys = evt.StorageKeys is { Count: > 0 } ? evt.StorageKeys : [evt.StorageKey];
+        foreach (var storageKey in storageKeys)
         {
-            await storage.DeleteAsync(evt.StorageKey, ct);
-        }
-        catch (FileNotFoundException)
-        {
-            logger.LogInformation("Media object for asset {MediaId} already deleted.", evt.MediaId);
-        }
-        catch (DirectoryNotFoundException)
-        {
-            logger.LogInformation("Media object for asset {MediaId} already deleted.", evt.MediaId);
+            try
+            {
+                await storage.DeleteAsync(storageKey, ct);
+            }
+            catch (FileNotFoundException)
+            {
+                logger.LogInformation("Media object {StorageKey} for asset {MediaId} already deleted.", storageKey, evt.MediaId);
+            }
+            catch (DirectoryNotFoundException)
+            {
+                logger.LogInformation("Media object {StorageKey} for asset {MediaId} already deleted.", storageKey, evt.MediaId);
+            }
         }
     }
 }
