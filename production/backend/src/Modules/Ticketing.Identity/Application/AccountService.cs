@@ -71,7 +71,8 @@ public sealed class AccountService(
     ISessionStore sessions,
     MfaChallengeStore mfaChallenges,
     IAuditLogService audit,
-    IOutboxRepository outbox) : IAccountService
+    IOutboxRepository outbox,
+    MfaOptions? mfaOptions = null) : IAccountService
 {
     private const string Accepted = "Account action accepted.";
     private const string Invalid = "Email confirmation token is invalid.";
@@ -241,7 +242,7 @@ public sealed class AccountService(
         }
 
         await users.ResetAccessFailedCountAsync(user);
-        if (await users.GetTwoFactorEnabledAsync(user))
+        if ((mfaOptions?.Enabled ?? true) && await users.GetTwoFactorEnabledAsync(user))
         {
             var challengeId = mfaChallenges.Create(user.Id, user.Email ?? request.Email, request.ContinueUrl);
             return new AccountLoginResult(StatusCodes.Status202Accepted, 0, "MFA required.", ContinueUrl: request.ContinueUrl, RequiresMfa: true, MfaChallengeId: challengeId);
@@ -447,7 +448,8 @@ public sealed class InMemoryAccountService(
     InMemoryRbacStore rbac,
     IUserRoleService userRoles,
     ISessionStore sessions,
-    IAuditLogService audit) : IAccountService
+    IAuditLogService audit,
+    MfaOptions? mfaOptions = null) : IAccountService
 {
     private sealed record Confirmation(Guid UserId, DateTime ExpiresAt, bool Used);
     private sealed record Reset(Guid UserId, DateTime ExpiresAt, bool Used);
@@ -587,7 +589,7 @@ public sealed class InMemoryAccountService(
             return Task.FromResult(new AccountLoginResult(StatusCodes.Status401Unauthorized, BusinessErrorCodes.LoginFailed, "Login failed."));
         }
 
-        if (_mfaSecrets.ContainsKey(user.Id))
+        if ((mfaOptions?.Enabled ?? true) && _mfaSecrets.ContainsKey(user.Id))
         {
             var challengeId = _mfaChallenges.Create(user.Id, user.Email ?? email, request.ContinueUrl);
             return Task.FromResult(new AccountLoginResult(StatusCodes.Status202Accepted, 0, "MFA required.", ContinueUrl: request.ContinueUrl, RequiresMfa: true, MfaChallengeId: challengeId));

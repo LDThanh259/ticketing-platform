@@ -53,23 +53,29 @@ public class SessionController : ControllerBase
     {
         if (!Request.Cookies.TryGetValue("ticketing_session", out var sessionId))
         {
+            _logger.LogInformation("Session refresh rejected: session cookie is missing. TraceId={TraceId}", HttpContext.TraceIdentifier);
             return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, BusinessErrorCodes.Unauthorized);
         }
 
-        var refreshed = await _sessionService.RefreshSessionAsync(sessionId);
+        var refreshResult = await _sessionService.RefreshSessionWithStatusAsync(sessionId);
+        var refreshed = refreshResult.Session;
         if (refreshed is null)
         {
-            if (_sessionService.LastRefreshFailure is SessionRefreshFailure.IdpRefreshFailed)
+            _logger.LogInformation("Session refresh returned {StatusCode}. Failure={Failure} TraceId={TraceId}",
+                refreshResult.Failure is SessionRefreshFailure.IdpRefreshFailed ? 503 : 401,
+                refreshResult.Failure, HttpContext.TraceIdentifier);
+            if (refreshResult.Failure is SessionRefreshFailure.IdpRefreshFailed)
             {
                 return ApiProblem.Result(HttpContext, StatusCodes.Status503ServiceUnavailable, BusinessErrorCodes.BadGateway, "Identity provider is temporarily unavailable.");
             }
 
-            if (_sessionService.LastRefreshFailure is SessionRefreshFailure.SessionNotFound or SessionRefreshFailure.UserBlocked or SessionRefreshFailure.RefreshTokenMissing or SessionRefreshFailure.InvalidRefreshToken)
+            if (refreshResult.Failure is SessionRefreshFailure.SessionNotFound or SessionRefreshFailure.UserBlocked or SessionRefreshFailure.RefreshTokenMissing or SessionRefreshFailure.InvalidRefreshToken)
             {
                 Response.Cookies.Delete("ticketing_session");
+                await _sessionService.RevokeSessionAsync(sessionId, HttpContext.RequestAborted);
             }
 
-            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, _sessionService.LastRefreshFailure == SessionRefreshFailure.UserBlocked ? BusinessErrorCodes.UserBlocked : BusinessErrorCodes.Unauthorized);
+            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, refreshResult.Failure == SessionRefreshFailure.UserBlocked ? BusinessErrorCodes.UserBlocked : BusinessErrorCodes.Unauthorized);
         }
 
         AppendSessionCookie(refreshed);

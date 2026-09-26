@@ -24,6 +24,7 @@ using Npgsql;
 // ---------------------------------------------------------------- constants
 
 const string OrganizerId = "99000000-0000-0000-0000-00000000d001";
+const string OrganizationId = "00000000-0000-0000-0000-000000000001";
 
 // Venues
 const string Venue1 = "a1000000-0000-0000-0000-000000000001"; // Nhà Văn Hóa Thanh Niên (HCMC)
@@ -298,16 +299,16 @@ await InsertMedia(Guid.Parse(MediaMap3), "phu-my-hung-floorplan.svg", "image/svg
 
 Console.WriteLine("\n== Venues ==");
 await Exec("Nhà Văn Hóa Thanh Niên", $"""
-    INSERT INTO venues ("Id","Name","Province","District","Ward","AddressDetail","CreatedAt","UpdatedAt")
-    VALUES ('{Venue1}', 'Nhà Văn Hóa Thanh Niên', 'TP. Hồ Chí Minh', 'Quận 1', 'Phường Bến Nghé', '05 Phạm Ngọc Thạch', now(), now());
+    INSERT INTO venues ("Id","Name","Province","District","Ward","AddressDetail","OrganizerId","OrganizationId","CreatedAt","UpdatedAt")
+    VALUES ('{Venue1}', 'Nhà Văn Hóa Thanh Niên', 'TP. Hồ Chí Minh', 'Quận 1', 'Phường Bến Nghé', '05 Phạm Ngọc Thạch', '{OrganizerId}', '{OrganizationId}', now(), now());
     """);
 await Exec("Cung Văn Hóa Hữu Nghị", $"""
-    INSERT INTO venues ("Id","Name","Province","District","Ward","AddressDetail","CreatedAt","UpdatedAt")
-    VALUES ('{Venue2}', 'Cung Văn Hóa Hữu Nghị', 'Hà Nội', 'Quận Hoàn Kiếm', 'Phường Chương Dương', '91 Trần Hưng Đạo', now(), now());
+    INSERT INTO venues ("Id","Name","Province","District","Ward","AddressDetail","OrganizerId","OrganizationId","CreatedAt","UpdatedAt")
+    VALUES ('{Venue2}', 'Cung Văn Hóa Hữu Nghị', 'Hà Nội', 'Quận Hoàn Kiếm', 'Phường Chương Dương', '91 Trần Hưng Đạo', '{OrganizerId}', '{OrganizationId}', now(), now());
     """);
 await Exec("Khu Đô Thị Phú Mỹ Hưng", $"""
-    INSERT INTO venues ("Id","Name","Province","District","Ward","AddressDetail","CreatedAt","UpdatedAt")
-    VALUES ('{Venue3}', 'Khu Đô Thị Phú Mỹ Hưng', 'TP. Hồ Chí Minh', 'Quận 7', 'Phường Tân Phong', 'Đại lộ Nguyễn Văn Linh', now(), now());
+    INSERT INTO venues ("Id","Name","Province","District","Ward","AddressDetail","OrganizerId","OrganizationId","CreatedAt","UpdatedAt")
+    VALUES ('{Venue3}', 'Khu Đô Thị Phú Mỹ Hưng', 'TP. Hồ Chí Minh', 'Quận 7', 'Phường Tân Phong', 'Đại lộ Nguyễn Văn Linh', '{OrganizerId}', '{OrganizationId}', now(), now());
     """);
 
 Console.WriteLine("\n== MapDefinition (ảnh nền + sections + rows + seats) ==");
