@@ -55,6 +55,27 @@ public sealed class MediaReader : IMediaReader
         await _repository.UpdateAsync(asset, cancellationToken);
     }
 
+    public async Task MarkPublicMapImageAsync(
+        Guid mediaId,
+        Guid mapVersionId,
+        Guid venueId,
+        Guid actorId,
+        Guid organizationId,
+        CancellationToken cancellationToken = default)
+    {
+        if (mediaId == Guid.Empty || mapVersionId == Guid.Empty || venueId == Guid.Empty)
+            throw new ArgumentException("Media, map version, and venue ids are required.");
+
+        var asset = await _repository.GetByIdAsync(mediaId, cancellationToken)
+            ?? throw new NotFoundException(BusinessErrorCodes.NotFound, $"Media asset {mediaId} not found.");
+        EnsureActorScope(asset, "MapDefinition", actorId, organizationId);
+        if (asset.OwnerEntityId != venueId)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Map image is not owned by the venue.");
+
+        asset.MarkPublicMapImage(mapVersionId);
+        await _repository.UpdateAsync(asset, cancellationToken);
+    }
+
     private async Task<bool> ExistsAsync(
         Guid mediaId,
         string ownerModule,

@@ -37,7 +37,8 @@ public static class CatalogDtoMapper
         SaleStartAt = ticketType.SaleStartAt,
         SaleEndAt = ticketType.SaleEndAt,
         Status = ticketType.Status,
-        CreatedAt = ticketType.CreatedAt
+        CreatedAt = ticketType.CreatedAt,
+        Revision = ticketType.Revision
     };
 
     public static ShowDto ToDto(this Show show) => new()
@@ -114,16 +115,21 @@ public static class CatalogDtoMapper
         OrganizerInfo = e.OrganizerInfo, OrganizerLogoMediaId = e.OrganizerLogoMediaId,
         StartAt = e.StartAt, EndAt = e.EndAt, Status = e.Status,
         IsFeatured = e.IsFeatured,
-        Shows = e.Shows.Select(s => new PublicShowDto
-        {
-            Id = s.Id, StartAt = s.StartAt, EndAt = s.EndAt, Status = s.Status,
-            TicketTypes = s.TicketTypes.Select(t => new PublicTicketTypeDto
+        // Cancelled shows are not sellable anywhere else either (public map scope,
+        // publish payload, booking hold); keeping them here would advertise a
+        // schedule nobody can buy. Completed shows stay as event history.
+        Shows = e.Shows
+            .Where(s => s.Status != Domain.Enums.ShowStatus.Cancelled)
+            .Select(s => new PublicShowDto
             {
-                Id = t.Id, SeatMapSectionId = t.SeatMapSectionId, Name = t.Name, Price = t.Price, Capacity = t.Capacity,
-                MinPerOrder = t.MinPerOrder, MaxPerOrder = t.MaxPerOrder,
-                Description = t.Description, ImageMediaId = t.ImageMediaId,
-                SaleStartAt = t.SaleStartAt, SaleEndAt = t.SaleEndAt, Status = t.Status
+                Id = s.Id, StartAt = s.StartAt, EndAt = s.EndAt, Status = s.Status,
+                TicketTypes = s.TicketTypes.Select(t => new PublicTicketTypeDto
+                {
+                    Id = t.Id, SeatMapSectionId = t.SeatMapSectionId, Name = t.Name, Price = t.Price, Capacity = t.Capacity,
+                    MinPerOrder = t.MinPerOrder, MaxPerOrder = t.MaxPerOrder,
+                    Description = t.Description, ImageMediaId = t.ImageMediaId,
+                    SaleStartAt = t.SaleStartAt, SaleEndAt = t.SaleEndAt, Status = t.Status
+                }).ToList()
             }).ToList()
-        }).ToList()
     };
 }

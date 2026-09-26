@@ -14,6 +14,7 @@ using Ticketing.Booking.Api;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Abstractions;
+using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Domain;
@@ -66,13 +67,33 @@ public sealed class BookingInternalEndpointTests(BookingInternalEndpointFixture 
         foreach (var response in responses)
             response.Dispose();
     }
+
+    [Fact]
+    public async Task Confirm_ShowCancelledAfterHold_ReturnsConflict_AndLeavesHoldUnconverted()
+    {
+        var seatId = Guid.NewGuid();
+        var holdId = await fixture.SeedHeldSeatHoldAsync(seatId);
+        fixture.ShowAccessibility.ShowIsSubscribable = false;
+
+        try
+        {
+            using var response = await fixture.Client.PostAsync($"/internal/holds/{holdId}/confirm", null);
+
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal(HoldStatus.Active, await fixture.ReadHoldStatusAsync(holdId));
+            Assert.Equal(InventoryUnitStatus.Held, await fixture.ReadSeatStatusAsync(seatId));
+        }
+        finally
+        {
+            fixture.ShowAccessibility.ShowIsSubscribable = true;
+        }
+    }
 }
 
 [CollectionDefinition("BookingConfirmEndpoint", DisableParallelization = true)]
 public sealed class BookingConfirmEndpointCollection : ICollectionFixture<BookingInternalEndpointFixture>;
 
-public sealed class BookingInternalEndpointFixture : IAsyncLifetime
-{
+public sealed class BookingInternalEndpointFixture : IAsyncLifetime{
     private const string DatabaseName = "ticketing_confirm_test";
     private const string ActorId = "00000000-0000-0000-0000-000000000001";
 
@@ -81,7 +102,7 @@ public sealed class BookingInternalEndpointFixture : IAsyncLifetime
         ?? $"Host=127.0.0.1;Port=5433;Database={DatabaseName};Username=postgres;Password=postgres";
 
     public HttpClient Client { get; private set; } = null!;
-    private IHost Host { get; set; } = null!;
+    public ToggleShowAccessibilityChecker ShowAccessibility { get; } = new();    private IHost Host { get; set; } = null!;
 
     public async Task InitializeAsync()
     {
@@ -115,6 +136,7 @@ public sealed class BookingInternalEndpointFixture : IAsyncLifetime
                     services.AddScoped<ICrossModuleUnitOfWork, CrossModuleUnitOfWork>();
                     services.AddScoped<IAvailabilityNotifier, NullAvailabilityNotifier>();
                     services.AddScoped<IInventoryReservationService, InventoryReservationService>();
+                    services.AddSingleton<IShowAccessibilityChecker>(ShowAccessibility);
                     services.AddScoped<ICurrentUserContext, TestCurrentUserContext>();
                 })
                 .Configure(app =>
@@ -185,6 +207,13 @@ public sealed class BookingInternalEndpointFixture : IAsyncLifetime
 
     public async Task<HoldStatus> ReadHoldStatusAsync(Guid holdId) => (await ReadHoldAsync(holdId)).Status;
 
+    public async Task<InventoryUnitStatus> ReadSeatStatusAsync(Guid seatId)
+    {
+        await using var db = CreateInventoryDb();
+        var seat = await db.InventoryUnits.AsNoTracking().SingleAsync(x => x.Id == seatId);
+        return seat.Status;
+    }
+
     private async Task<Hold> ReadHoldAsync(Guid holdId)
     {
         await using var db = CreateBookingDb();
@@ -222,6 +251,13 @@ internal sealed class AdminAuthenticationHandler(
         identity.AddClaim(new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "admin"));
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new System.Security.Claims.ClaimsPrincipal(identity), Scheme.Name)));
     }
+}
+
+public sealed class ToggleShowAccessibilityChecker : IShowAccessibilityChecker{
+    public bool ShowIsSubscribable { get; set; } = true;
+
+    public Task<bool> IsSubscribableAsync(Guid showId, CancellationToken cancellationToken = default)
+        => Task.FromResult(ShowIsSubscribable);
 }
 
 internal sealed class TestCurrentUserContext : ICurrentUserContext

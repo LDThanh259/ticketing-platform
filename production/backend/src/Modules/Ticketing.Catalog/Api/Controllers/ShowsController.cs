@@ -4,6 +4,11 @@ using Ticketing.Catalog.Api.DTOs;
 using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Dtos;
+using Ticketing.Catalog.Application.Queries;
+using Ticketing.MapDefinition.Api;
+using Ticketing.MapDefinition.Application;
+using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Resources;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Identity;
 using Ticketing.Identity.Infrastructure;
@@ -29,6 +34,42 @@ public class ShowsController : ControllerBase
         _logger = logger;
     }
 
+    /// <summary>GET /api/catalog/shows/{showId}/map — public show-scoped immutable map.</summary>
+    [AllowAnonymous]
+    [HttpGet("shows/{showId:guid}/map")]
+    public async Task<ActionResult<ApiResponse<VenueMapDto>>> GetPublicShowMap(
+        Guid showId,
+        [FromServices] PublicEventQueries queries,
+        [FromServices] IMapVersionReader mapVersions,
+        CancellationToken ct)
+    {
+        var map = await queries.GetPublicShowMapAsync(showId, mapVersions, ct);
+        if (map is null)
+        {
+            return NotFound(ApiResponse<VenueMapDto>.Fail(
+                BusinessErrorCodes.NotFound, "Show chưa có sơ đồ được gán."));
+        }
+        return Ok(ApiResponse<VenueMapDto>.Ok(map));
+    }
+
+    /// <summary>GET /api/catalog/shows/{showId}/legacy-map — explicit mutable legacy/unassigned compatibility path.</summary>
+    [AllowAnonymous]
+    [HttpGet("shows/{showId:guid}/legacy-map")]
+    public async Task<ActionResult<ApiResponse<VenueMapDto>>> GetPublicLegacyShowMap(
+        Guid showId,
+        [FromServices] PublicEventQueries queries,
+        [FromServices] VenueMapService venueMaps,
+        CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var map = await queries.GetPublicLegacyShowMapAsync(showId, venueMaps, ct);
+        if (map is null)
+        {
+            return Problem(statusCode: 404, title: "Show map not found.");
+        }
+        return Ok(ApiResponse<VenueMapDto>.Ok(map));
+    }
+
     /// <summary>
     /// POST /api/catalog/events/{eventId}/shows — tạo Show (chỉ khi Event còn Draft).
     /// </summary>
@@ -51,7 +92,6 @@ public class ShowsController : ControllerBase
                 organizationId.Value, request.ClientId), ct);
         return Ok(ApiResponse<ShowDto>.Ok(show.ToDto(), "Show created."));
     }
-
     /// <summary>
     /// POST /api/catalog/shows/{showId}/cancel — hủy Show.
     /// </summary>

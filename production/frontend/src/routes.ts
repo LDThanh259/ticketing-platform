@@ -18,59 +18,79 @@ import RTL from './views/admin/rtl';
 import { EventReviewPage } from './admin/catalog/EventReviewPage';
 
 // Identity pages follow BE permission policies; remaining admin tools require the admin role.
-export const adminRoutes: (AppRoute & { roleName?: string })[] = [
+
+/** Nhóm hiển thị trên rail. Thứ tự nhóm là thứ tự xuất hiện lần đầu. */
+export const ADMIN_NAV_GROUPS = ['Vận hành', 'Hệ thống', 'Thông báo', 'Khác'] as const;
+
+export type AdminNavGroup = (typeof ADMIN_NAV_GROUPS)[number];
+
+// `icon` là KHÓA TÊN ICON (không phải ký tự) — xem components/sidebar/routeIcons.tsx.
+// Trước đây ở đây là emoji (🗂️ 🏠 👥 …); thiết kế mới cấm emoji làm icon.
+// `group` chỉ dùng để chia rail thành các khối, không ảnh hưởng quyền hay thứ tự.
+// THỨ TỰ MẢNG GIỮ NGUYÊN: AdminIndex (/admin) điều hướng tới route đầu tiên
+// mà phiên đó được phép — đổi thứ tự sẽ đổi hành vi đó.
+export const adminRoutes: (AppRoute & { roleName?: string; group?: AdminNavGroup })[] = [
+  {
+    name: 'Tổng quan',
+    path: 'dashboard',
+    icon: 'grid',
+    group: 'Vận hành',
+    component: DashboardDefault,
+    permissionKey: 'catalog.events.read.admin',
+  },
   {
     name: 'Duyệt sự kiện',
     path: 'event-review',
-    icon: '🗂️',
+    icon: 'table',
+    group: 'Vận hành',
     component: EventReviewPage,
     permissionKey: 'catalog.events.read.admin',
   },
   {
-    name: 'Main Dashboard',
-    path: 'dashboard',
-    icon: '🏠',
-    component: DashboardDefault,
-  },
-  {
-    name: 'Users',
+    name: 'Người dùng',
     path: 'users',
-    icon: '👥',
+    icon: 'users',
+    group: 'Vận hành',
     component: UsersPage,
     permissionKey: 'identity.users.read.global',
   },
   {
-    name: 'Roles',
+    name: 'Vai trò',
     path: 'roles',
-    icon: '🛡️',
+    icon: 'shield',
+    group: 'Hệ thống',
     component: RolesPage,
     permissionKey: 'identity.roles.manage.global',
   },
   {
-    name: 'Permissions',
+    name: 'Quyền',
     path: 'permissions',
-    icon: '🔑',
+    icon: 'key',
+    group: 'Hệ thống',
     component: PermissionsPage,
     permissionKey: 'identity.permissions.manage.global',
   },
   {
-    name: 'Organizations',
+    name: 'Tổ chức',
     path: 'organizations',
-    icon: '🏢',
+    icon: 'building',
+    group: 'Hệ thống',
     component: OrganizationManagementPage,
     permissionKey: 'identity.organizations.read.global',
   },
   {
-    name: 'Org Members',
+    name: 'Thành viên tổ chức',
     path: 'orgs',
-    icon: '🏢',
+    icon: 'userCog',
+    group: 'Hệ thống',
     component: OrgMembersPage,
     permissionKey: 'identity.roles.manage.org',
   },
   {
-    name: 'Audit Logs',
+    name: 'Nhật ký kiểm toán',
     path: 'audit',
-    icon: '📋',
+    icon: 'audit',
+    group: 'Hệ thống',
     component: AuditLogsPage,
     permissionKey: 'identity.audit.read.global',
     secondary: true,
@@ -78,57 +98,69 @@ export const adminRoutes: (AppRoute & { roleName?: string })[] = [
   {
     name: 'Notifications',
     path: 'notifications',
-    icon: '🔔',
+    icon: 'bell',
+    group: 'Thông báo',
     component: NotificationsPage,
   },
   {
-    name: 'Notification Templates',
+    name: 'Mẫu thông báo',
     path: 'notification-templates',
-    icon: '🎫',
+    icon: 'ticket',
+    group: 'Thông báo',
     component: TemplatesPage,
   },
   {
-    name: 'Notification Preferences',
+    name: 'Tùy chọn thông báo',
     path: 'notification-preferences',
-    icon: '⚙️',
+    icon: 'settings',
+    group: 'Thông báo',
     component: PreferencesPage,
   },
   {
-    name: 'Device Tokens',
+    name: 'Thiết bị nhận thông báo',
     path: 'device-tokens',
-    icon: '📲',
+    icon: 'device',
+    group: 'Thông báo',
     component: DeviceTokensPage,
   },
   {
-    name: 'Data Tables',
+    name: 'Bảng dữ liệu',
     path: 'data-tables',
-    icon: '📊',
+    icon: 'table',
+    group: 'Thông báo',
     component: DataTables,
   },
   {
-    name: 'NFT Marketplace',
+    name: 'Chợ NFT',
     path: 'marketplace',
-    icon: '🛒',
+    icon: 'store',
+    group: 'Khác',
     component: NFTMarketplace,
     secondary: true,
   },
   {
-    name: 'Profile',
+    name: 'Hồ sơ',
     path: 'profile',
-    icon: '👤',
+    icon: 'user',
+    group: 'Khác',
     component: Profile,
   },
   {
-    name: 'RTL Admin',
+    name: 'Quản trị RTL',
     path: 'rtl',
-    icon: '🌐',
+    icon: 'globe',
+    group: 'Khác',
     component: RTL,
   },
   {
-    name: 'Theme Lab',
+    name: 'Thử giao diện',
     path: 'theme-lab',
-    icon: '🎨',
+    icon: 'palette',
+    group: 'Khác',
     component: ThemeLab,
     secondary: true,
   },
-].map((route) => route.permissionKey ? route : { ...route, roleName: 'admin' });
+].map((route) => (route.permissionKey ? route : { ...route, roleName: 'admin' })) as (AppRoute & {
+  roleName?: string;
+  group?: AdminNavGroup;
+})[];

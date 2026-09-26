@@ -1,5 +1,7 @@
 import { apiBaseUrl, apiFetch } from './apiClient.v2';
+import { ApiError } from './apiTypes';
 import { requireOrganizationHeaders } from './organizationContext';
+import type { VenueMapDto } from './mapApi';
 
 // ============================================================
 // Types matching backend Catalog module DTOs
@@ -89,6 +91,7 @@ export interface TicketTypeDto {
   saleEndAt: string;
   /** numeric: 0=Scheduled 1=OnSale 2=SoldOut 3=Closed */
   status: TicketTypeStatusNumber;
+  revision?: number;
 }
 
 /**
@@ -105,7 +108,7 @@ export interface PagedResult<T> {
   hasPrevious: boolean;
 }
 
-// Public contracts deliberately exclude organizer/bank/audit fields and map linkage.
+// Public contracts exclude organizer/bank/audit fields while retaining section linkage for the seat picker.
 export type PublicTicketTypeDto = Omit<TicketTypeDto, 'showId'>;
 export type PublicShowDto = Pick<ShowDto, 'id' | 'startAt' | 'endAt' | 'status'> & {
   ticketTypes: PublicTicketTypeDto[];
@@ -274,6 +277,29 @@ export const catalogApi = {
     return apiFetch<PublicEventDto>(`${BASE}/events/${encodeURIComponent(id)}`, { signal });
   },
 
+  /** Public: resolve the immutable map assigned to one show. */
+  async getPublicShowMap(showId: string, signal?: AbortSignal): Promise<VenueMapDto | null> {
+    try {
+      return await apiFetch<VenueMapDto>(`${BASE}/shows/${encodeURIComponent(showId)}/map`, { signal });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return null;
+      throw err;
+    }
+  },
+
+  /**
+   * Public: explicit mutable legacy/unassigned compatibility read for a public offline,
+   * non-cancelled show with MapVersionId == null; no age cutoff.
+   */
+  async getPublicLegacyShowMap(showId: string, signal?: AbortSignal): Promise<VenueMapDto | null> {
+    try {
+      return await apiFetch<VenueMapDto>(`${BASE}/shows/${encodeURIComponent(showId)}/legacy-map`, { cache: 'no-store', signal });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return null;
+      throw err;
+    }
+  },
+
   /** Venue detail */
   getVenue(id: string, signal?: AbortSignal): Promise<VenueDto> {
     return apiFetch<VenueDto>(`/api/catalog/venues/${id}`, { signal });
@@ -341,11 +367,13 @@ export const catalogApi = {
     seatMapSectionSpecified: boolean;
     seatMapSectionId?: string;
     capacity?: number;
-  }): Promise<TicketTypeDto> {
+    expectedRevision: number;
+  }, signal?: AbortSignal): Promise<TicketTypeDto> {
     return apiFetch<TicketTypeDto>(`${BASE}/ticket-types/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
       body: JSON.stringify(request),
+      signal,
     });
   },
 
@@ -367,11 +395,12 @@ export const catalogApi = {
   },
 
   /** Assign the immutable map snapshot used by a show. */
-  assignMapVersion(showId: string, mapVersionId: string): Promise<ShowDto> {
+  assignMapVersion(showId: string, mapVersionId: string, signal?: AbortSignal): Promise<ShowDto> {
     return apiFetch<ShowDto>(`${BASE}/shows/${showId}/map-version`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
       body: JSON.stringify({ mapVersionId }),
+      signal,
     });
   },
 
@@ -398,9 +427,14 @@ export const catalogApi = {
 };
 
 /** Upload banner qua Media module — POST /api/media (multipart, ≤10MB) */
-export async function uploadMediaFile(file: File, ownerModule = 'Catalog'): Promise<MediaAssetResponse> {
+export async function uploadMediaFile(
+  file: File,
+  ownerModule = 'Catalog',
+  ownerEntityId?: string,
+): Promise<MediaAssetResponse> {
   const form = new FormData();
   form.append('OwnerModule', ownerModule);
+  if (ownerEntityId) form.append('OwnerEntityId', ownerEntityId);
   form.append('FileName', file.name);
   form.append('ContentType', file.type || 'application/octet-stream');
   form.append('File', file);

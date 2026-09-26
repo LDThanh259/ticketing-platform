@@ -73,9 +73,9 @@ public class Show
         DateTime? now = null,
         Guid? id = null)
     {
-        if (Status == ShowStatus.Cancelled)
+        if (Status is ShowStatus.Cancelled or ShowStatus.Completed)
         {
-            throw new InvalidOperationException("Cannot add ticket types to a cancelled show.");
+            throw new InvalidOperationException("Cannot add ticket types to a closed show.");
         }
 
         var ticketType = TicketType.Create(
@@ -102,6 +102,12 @@ public class Show
         if (Status is ShowStatus.Cancelled or ShowStatus.Completed)
             throw new InvalidOperationException("Cannot assign a map version to a closed show.");
         MapVersionId = mapVersionId;
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+
+    public void ClearMapVersion(DateTime? now = null)
+    {
+        MapVersionId = null;
         UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
     }
 
@@ -135,10 +141,11 @@ public class Show
 
     /// <summary>
     /// Chuyển Ongoing → Completed khi qua EndAt (background job).
+    /// Show chưa Ongoing không được nhảy thẳng sang Completed; Cancelled/Completed là no-op.
     /// </summary>
     public void MarkCompleted(DateTime? now = null)
     {
-        if (Status == ShowStatus.Cancelled)
+        if (Status != ShowStatus.Ongoing)
         {
             return;
         }

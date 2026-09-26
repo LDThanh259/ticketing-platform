@@ -78,7 +78,9 @@ public class TicketTypesController : ControllerBase
         var ticketType = await handler.HandleAsync(new UpdateTicketTypeCommand(
             id, userId.Value,
             request.SeatMapSectionId, request.SeatMapSectionSpecified,
-            request.Capacity, organizationId.Value), ct);
+            request.Capacity,
+            organizationId.Value,
+            request.ExpectedRevision), ct);
         return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(), "Ticket type updated."));
     }
 

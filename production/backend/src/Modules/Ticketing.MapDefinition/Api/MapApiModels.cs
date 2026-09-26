@@ -15,7 +15,11 @@ public sealed record SaveVenueMapRequest(
     [property: JsonPropertyName("mapImageUrl")] string? MapImageUrl,
     /// <summary>Góc xoay ảnh nền (0|90|180|270) — client đã xoay sẵn tọa độ polygon.</summary>
     [property: JsonPropertyName("mapImageRotation")] int? MapImageRotation,
-    [property: JsonPropertyName("sections")] IReadOnlyList<SectionRequest> Sections);
+    [property: JsonPropertyName("sections")] IReadOnlyList<SectionRequest> Sections,
+    [property: JsonPropertyName("removeMapImage")] bool RemoveMapImage = false,
+    [property: JsonPropertyName("expectedVersion")]
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    long? ExpectedVersion = null);
 
 public sealed record SectionRequest(
     [property: JsonPropertyName("id")] Guid? Id,
@@ -54,6 +58,7 @@ public sealed record VenueMapDto(
     /// <summary>Góc xoay ảnh nền (0|90|180|270) — viewer vẽ ảnh với góc này.</summary>
     [property: JsonPropertyName("mapImageRotation")] int MapImageRotation,
     [property: JsonPropertyName("updatedAt")] DateTime? UpdatedAt,
+    [property: JsonPropertyName("version")] long Version,
     [property: JsonPropertyName("sections")] IReadOnlyList<MapSectionDto> Sections);
 
 public sealed record MapSectionDto(
@@ -74,7 +79,9 @@ public sealed record MapRowDto(
     /// <summary>Tổng ghế ACTIVE của hàng (ghế bị tắt không tính).</summary>
     [property: JsonPropertyName("seatCount")] int SeatCount,
     /// <summary>Layout ghế chi tiết — editor dùng để khôi phục ghế tắt/thêm ngoài lưới.</summary>
-    [property: JsonPropertyName("seats")] IReadOnlyList<MapSeatDto> Seats);
+    [property: JsonPropertyName("seats")] IReadOnlyList<MapSeatDto> Seats,
+    /// <summary>True when seats are the backend-generated sequential grid.</summary>
+    [property: JsonPropertyName("isGenerated")] bool IsGenerated = false);
 
 public sealed record MapSeatDto(
     [property: JsonPropertyName("id")] Guid Id,
@@ -89,6 +96,11 @@ public sealed record MapSeatDto(
 /// </summary>
 public sealed record SaveVenueMapResult(
     [property: JsonPropertyName("venueId")] Guid VenueId,
+    [property: JsonPropertyName("version")] long Version,
     [property: JsonPropertyName("sections")] IReadOnlyList<MapSectionDto> Sections);
 
-public sealed record CreateMapVersionRequest([property: JsonPropertyName("resourceId")] Guid ResourceId);
+public sealed record CreateMapVersionRequest(
+    [property: JsonPropertyName("resourceId")] Guid ResourceId,
+    [property: JsonPropertyName("expectedVersion")]
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    long? ExpectedVersion = null);

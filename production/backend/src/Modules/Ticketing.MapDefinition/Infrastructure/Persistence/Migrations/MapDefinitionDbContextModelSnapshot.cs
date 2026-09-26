@@ -169,9 +169,27 @@ namespace Ticketing.MapDefinition.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CatalogVenueId");
+                    b.HasIndex("CatalogVenueId")
+                        .IsUnique();
 
                     b.ToTable("map_venue_images", (string)null);
+                });
+
+            modelBuilder.Entity("Ticketing.MapDefinition.Domain.VenueMapRevision", b =>
+                {
+                    b.Property<Guid>("CatalogVenueId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("CatalogVenueId");
+
+                    b.ToTable("map_venue_revisions", (string)null);
                 });
 
             modelBuilder.Entity("Ticketing.MapDefinition.Domain.Row", b =>

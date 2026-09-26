@@ -3,7 +3,7 @@ import { CalendarDays, ChevronDown, MapPin, Ticket, User } from 'lucide-react';
 import { useParams } from 'react-router-dom';
 import { catalogApi, type PublicEventDto, type VenueDto } from '../shared/catalogApi';
 import { ApiError } from '../shared/apiTypes';
-import { mapApi, type VenueMapDto } from '../shared/mapApi';
+import { type VenueMapDto } from '../shared/mapApi';
 import VenueSeatingMapView from '../map/VenueSeatingMapView';
 import { formatCurrency, formatEventTimeRange, mediaUrl } from './catalogUtils';
 import { LoadingState } from '../components/ui/LoadingState';
@@ -25,6 +25,7 @@ function EventDetail({ eventId }: { eventId: string }) {
   const [event, setEvent] = useState<PublicEventDto | null>(null);
   const [venue, setVenue] = useState<VenueDto | null>(null);
   const [map, setMap] = useState<VenueMapDto | null>(null);
+  const [usingLegacyMap, setUsingLegacyMap] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<'not-found' | 'failed' | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -56,9 +57,8 @@ function EventDetail({ eventId }: { eventId: string }) {
         catalogApi.getVenue(value.venueId, abort.signal).then((result) => {
           if (!abort.signal.aborted) setVenue(result);
         }).catch(() => { /* Optional public venue read. */ });
-        mapApi.getVenueMap(value.venueId, abort.signal).then((result) => {
-          if (!abort.signal.aborted) setMap(result);
-        }).catch(() => { /* Missing/unavailable map must not hide the event. */ });
+        // Map resolution starts with the selected show's immutable snapshot below;
+        // only the explicit legacy/unassigned endpoint may return a mutable venue map.
       }
     }).catch((err: unknown) => {
       if (!abort.signal.aborted) setError(err instanceof ApiError && err.status === 404 ? 'not-found' : 'failed');
@@ -157,6 +157,38 @@ function EventDetail({ eventId }: { eventId: string }) {
   const ticketsBySection = useMemo(() => Object.fromEntries((selectedShow?.ticketTypes ?? [])
     .filter((ticket) => ticket.seatMapSectionId)
     .map((ticket) => [ticket.seatMapSectionId!, [{ id: ticket.id, name: ticket.name, price: ticket.price, status: ticket.status, maxPerOrder: ticket.maxPerOrder }]])), [selectedShow]);
+
+  useEffect(() => {
+    const selectedShowId = selectedShow?.id;
+    if (!selectedShowId || event?.mode === 1) {
+      setMap(null);
+      setUsingLegacyMap(false);
+      return;
+    }
+    const abort = new AbortController();
+    setMap(null);
+    setUsingLegacyMap(false);
+    catalogApi.getPublicShowMap(selectedShowId, abort.signal)
+      .then(async (snapshot) => {
+        if (abort.signal.aborted) return;
+        if (snapshot) {
+          setMap(snapshot);
+          return;
+        }
+        const legacyMap = await catalogApi.getPublicLegacyShowMap(selectedShowId, abort.signal);
+        if (!abort.signal.aborted) {
+          setMap(legacyMap);
+          setUsingLegacyMap(legacyMap !== null);
+        }
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) {
+          setMap(null);
+          setUsingLegacyMap(false);
+        }
+      });
+    return () => abort.abort();
+  }, [event?.mode, selectedShow?.id]);
   const minPrice = useMemo(() => {
     const prices = event?.shows.flatMap((show) => show.ticketTypes.map((ticket) => ticket.price)) ?? [];
     return prices.length ? Math.min(...prices) : null;
@@ -269,6 +301,11 @@ function EventDetail({ eventId }: { eventId: string }) {
           {availabilityError && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200"><span>Không tải được tồn vé. Vui lòng thử lại trước khi chọn.</span><button type="button" onClick={loadAvailability} className="font-bold underline">Thử lại</button></div>}
           {realtimeError && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200"><span>Kết nối cập nhật trực tiếp đang gián đoạn. Snapshot gần nhất vẫn hiển thị.</span><button type="button" onClick={loadAvailability} className="font-bold underline">Cập nhật lại</button></div>}
           {availability && <p className="text-xs text-muted">Tồn kho cập nhật lúc {new Date(availability.serverTime).toLocaleTimeString('vi-VN')} · phiên bản {availability.snapshotVersion}</p>}
+          {usingLegacyMap && (
+            <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+              Sơ đồ tương thích legacy/chưa gán (không giới hạn theo tuổi sự kiện): đây là bản trực tiếp của địa điểm, không phải ảnh chụp bất biến của suất diễn.
+            </p>
+          )}
           {map && Array.isArray(map.sections)
             ? availability ? <VenueSeatingMapView map={map} ticketsBySection={ticketsBySection} availability={availability} selectedInventoryUnitIds={selectedSeatIds} onSelectionChange={setSelectedSeatIds} /> : <p className="rounded-lg border border-border p-4 text-sm text-muted">{availabilityError ? 'Tồn kho hiện chưa sẵn sàng.' : 'Đang tải tồn kho suất diễn…'}</p>
             : <p className="text-sm text-muted">Sơ đồ chưa có hoặc hiện không tải được.</p>}
