@@ -123,11 +123,12 @@ public sealed class InventoryReservationService : IInventoryReservationService
         cmd.CommandText = """
             WITH updated AS (
                 UPDATE "inventory_buckets"
-                SET "HeldQuantity" = "HeldQuantity" + @qty
+                SET "HeldQuantity" = "HeldQuantity" + @qty,
+                    "Version" = "Version" + 1
                 WHERE "Id" = @bucketId
                   AND "ShowId" = @showId
                   AND "SellableCapacity" - "SoldQuantity" - "HeldQuantity" >= @qty
-                RETURNING "Id", "SellableCapacity" - "SoldQuantity" - "HeldQuantity" AS remaining
+                RETURNING "Id", "Version", "SellableCapacity" - "SoldQuantity" - "HeldQuantity" AS remaining
             ), inserted AS (
                 INSERT INTO "inventory_bucket_holds"
                     ("HoldId", "BucketId", "Quantity", "ExpiresAt", "Released", "CreatedAt")
@@ -135,7 +136,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
                 FROM updated u
                 RETURNING 1
             )
-            SELECT u."remaining" FROM updated u;
+            SELECT u."remaining", u."Version" FROM updated u;
             """;
         cmd.Parameters.Add(new NpgsqlParameter("qty", quantity));
         cmd.Parameters.Add(new NpgsqlParameter("bucketId", bucketId));
@@ -147,6 +148,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
             await connection.OpenAsync(ct);
 
         var remaining = 0;
+        long version = 0;
         var updated = 0;
         await using (var reader = await cmd.ExecuteReaderAsync(ct))
         {
@@ -154,12 +156,13 @@ public sealed class InventoryReservationService : IInventoryReservationService
             {
                 updated++;
                 remaining = reader.GetInt32(0);
+                version = reader.GetInt64(1);
             }
         }
 
         if (updated > 0)
         {
-            await NotifyBucketChangeAsync(showId, bucketId, remaining, ct);
+            await NotifyBucketChangeAsync(showId, bucketId, remaining, version, ct);
             return new ReserveGaResult(true, remaining);
         }
 
@@ -236,7 +239,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
             unit.Version++;
         }
 
-        var bucketResults = new List<(Guid BucketId, Guid ShowId, int Remaining)>();
+        var bucketResults = new List<(Guid BucketId, Guid ShowId, int Remaining, long Version)>();
         var activeBucketQuantities = new Dictionary<Guid, int>();
         await using (var lockCmd = connection.CreateCommand())
         {
@@ -287,14 +290,15 @@ public sealed class InventoryReservationService : IInventoryReservationService
                 ), moved AS (
                     UPDATE "inventory_buckets" b
                     SET "HeldQuantity" = b."HeldQuantity" - agg.qty,
-                        "SoldQuantity" = b."SoldQuantity" + agg.qty
+                        "SoldQuantity" = b."SoldQuantity" + agg.qty,
+                        "Version" = b."Version" + 1
                     FROM agg
                     WHERE b."Id" = agg."BucketId"
                       AND b."HeldQuantity" >= agg.qty
-                    RETURNING b."Id", b."ShowId",
+                    RETURNING b."Id", b."ShowId", b."Version",
                               b."SellableCapacity" - b."SoldQuantity" - b."HeldQuantity" AS remaining
                 )
-                SELECT "Id", "ShowId", "remaining" FROM moved
+                SELECT "Id", "ShowId", "remaining", "Version" FROM moved
                 """;
             cmd.Parameters.Add(new NpgsqlParameter("holdId", holdId));
             cmd.Parameters.Add(new NpgsqlParameter("dbNow", dbNow));
@@ -302,7 +306,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
             {
-                bucketResults.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetInt32(2)));
+                bucketResults.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetInt32(2), reader.GetInt64(3)));
             }
         }
 
@@ -321,7 +325,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
         }
 
         foreach (var bucket in bucketResults)
-            await NotifyBucketChangeAsync(bucket.ShowId, bucket.BucketId, bucket.Remaining, ct);
+            await NotifyBucketChangeAsync(bucket.ShowId, bucket.BucketId, bucket.Remaining, bucket.Version, ct);
     }
 
     /// <inheritdoc />
@@ -341,7 +345,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
         if (connection.State != System.Data.ConnectionState.Open)
             await connection.OpenAsync(ct);
 
-        var results = new List<(Guid BucketId, Guid ShowId, int Remaining)>();
+        var results = new List<(Guid BucketId, Guid ShowId, int Remaining, long Version)>();
         var releasedRows = 0L;
         await using (var cmd = connection.CreateCommand())
         {
@@ -365,17 +369,16 @@ public sealed class InventoryReservationService : IInventoryReservationService
                     GROUP BY r."BucketId"
                 ), decremented AS (
                     UPDATE "inventory_buckets" AS b
-                    SET "HeldQuantity" = b."HeldQuantity" - agg.total_qty
+                    SET "HeldQuantity" = b."HeldQuantity" - agg.total_qty,
+                        "Version" = b."Version" + 1
                     FROM agg
                     WHERE b."Id" = agg."BucketId"
                     -- RETURNING cua data-modifying statement dung ten cot tran (Postgres).
-                    -- inventory_buckets KHONG co cot Version (chi units co) — FE dedupe
-                    -- cho bucket dua tren AvailableCount.
-                    RETURNING "ShowId", "Id",
+                    RETURNING "ShowId", "Id", "Version",
                               "SellableCapacity" - "SoldQuantity" - "HeldQuantity" AS remaining
                 )
                 SELECT (SELECT COUNT(*) FROM released) AS released_rows,
-                       d."ShowId", d."Id", d."remaining"
+                       d."ShowId", d."Id", d."remaining", d."Version"
                 FROM decremented d;
                 """;
             cmd.Parameters.Add(new NpgsqlParameter("dbNow", dbNow));
@@ -385,7 +388,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
             while (await reader.ReadAsync(ct))
             {
                 releasedRows = reader.GetInt64(0);
-                results.Add((reader.GetGuid(2), reader.GetGuid(1), reader.GetInt32(3)));
+                results.Add((reader.GetGuid(2), reader.GetGuid(1), reader.GetInt32(3), reader.GetInt64(4)));
             }
         }
 
@@ -395,7 +398,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
         {
             foreach (var item in group)
             {
-                await NotifyBucketChangeAsync(group.Key, item.BucketId, item.Remaining, ct);
+                await NotifyBucketChangeAsync(group.Key, item.BucketId, item.Remaining, item.Version, ct);
             }
         }
 
@@ -510,7 +513,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
         await _notifier.NotifyAsync(changes, ct);
     }
 
-    private async Task NotifyBucketChangeAsync(Guid showId, Guid bucketId, int available, CancellationToken ct)
+    private async Task NotifyBucketChangeAsync(Guid showId, Guid bucketId, int available, long version, CancellationToken ct)
     {
         var change = new AvailabilityChangedPayload(
             showId,
@@ -518,7 +521,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
             bucketId,
             "Held",
             available,
-            DateTime.UtcNow.Ticks);
+            version);
 
         await _notifier.NotifyAsync([change], ct);
     }

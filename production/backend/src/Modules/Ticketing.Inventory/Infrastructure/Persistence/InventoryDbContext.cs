@@ -50,6 +50,7 @@ public sealed class InventoryDbContext : DbContext
             e.Property(x => x.SellableCapacity).IsRequired();
             e.Property(x => x.SoldQuantity).IsRequired();
             e.Property(x => x.HeldQuantity).IsRequired();
+            e.Property(x => x.Version).IsRequired().HasDefaultValue(0L);
 
             e.HasIndex(x => x.TicketTypeId).IsUnique();
         });

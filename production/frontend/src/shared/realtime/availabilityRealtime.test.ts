@@ -58,6 +58,22 @@ it('subscribes before taking its baseline and resubscribes with a fresh snapshot
   expect(fake.order.slice(-2)).toEqual(['UnsubscribeShow:show-1', 'stop']);
 });
 
+it('ignores a buffered GA event older than the bucket version in the snapshot', async () => {
+  const baseline: AvailabilitySnapshot = { ...snapshot('show'), snapshotVersion: 3, buckets: [{ id: 'bucket', ticketTypeId: 'ticket', version: 3, available: 1 }] };
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    fake.connections[0].handlers.AvailabilityBatch({ showId: 'show', sequence: 1, changes: [{ targetType: 'Bucket', targetId: 'bucket', newStatus: 'Held', availableCount: 4, version: 2 }] });
+    return response(baseline);
+  }));
+  const onChange = vi.fn();
+  let rendered: AvailabilitySnapshot | undefined;
+  const client = new AvailabilitySignalRClient({ onChange, onSnapshot: (value) => { rendered = value; } });
+  await client.start('show');
+
+  expect(rendered?.buckets[0]).toEqual({ id: 'bucket', ticketTypeId: 'ticket', version: 3, available: 1 });
+  expect(onChange).not.toHaveBeenCalled();
+  await client.stop();
+});
+
 it('switches the active show and ignores batches from the old show', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => response(snapshot('show-1'))));
   const onChange = vi.fn();

@@ -332,7 +332,7 @@ export class AvailabilitySignalRClient implements AvailabilityRealtime {
       this.resetPerShowState();
       this.lastSequence = latestSequence;
       for (const seat of snapshot.seats ?? []) this.versions.set(seat.id, seat.version);
-      for (const bucket of snapshot.buckets ?? []) this.versions.set(bucket.id, 0);
+      for (const bucket of snapshot.buckets ?? []) this.versions.set(bucket.id, bucket.version);
       this.options.onSnapshot(snapshot);
       const pending = this.pendingChanges;
       this.pendingChanges = [];
@@ -468,6 +468,7 @@ export class AvailabilitySseFallback implements AvailabilityRealtime {
     for (const seat of snapshot.seats ?? []) {
       this.versions.set(seat.id, seat.version);
     }
+    for (const bucket of snapshot.buckets ?? []) this.versions.set(bucket.id, bucket.version);
   }
 
   private applySseChange(change: AvailabilityChangedMessage): void {

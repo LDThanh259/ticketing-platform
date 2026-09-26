@@ -39,7 +39,7 @@ it('renders the public DTO without organizer ID; optional reads cannot hide tick
 
 it('loads availability for the selected show, clamps GA quantity after stock changes and enforces order limits', async () => {
   const fetch = vi.fn(async (url: string) => {
-    if (url.endsWith('/availability')) return response({ showId: 'show', snapshotVersion: 8, serverTime: '2026-10-01T10:00:00Z', seats: [], buckets: [{ id: 'bucket-id', ticketTypeId: 'ticket', available: 2 }] });
+    if (url.endsWith('/availability')) return response({ showId: 'show', snapshotVersion: 8, serverTime: '2026-10-01T10:00:00Z', seats: [], buckets: [{ id: 'bucket-id', ticketTypeId: 'ticket', version: 1, available: 2 }] });
     if (url.includes('/events/')) return response({ ...event, shows: [{ ...event.shows[0], ticketTypes: [{ ...event.shows[0].ticketTypes[0], status: 1, maxPerOrder: 4 }] }] });
     return response(null, 404);
   });
@@ -63,7 +63,7 @@ it('discards old-show availability selections when selectedShow changes', async 
   const fetch = vi.fn(async (url: string) => {
     if (url.endsWith('/availability')) {
       const showId = url.includes('/show-2/') ? 'show-2' : 'show';
-      return response({ showId, snapshotVersion: 1, serverTime: '2026-10-01T10:00:00Z', seats: [], buckets: [{ id: `bucket-${showId}`, ticketTypeId: 'ticket', available: 4 }] });
+      return response({ showId, snapshotVersion: 1, serverTime: '2026-10-01T10:00:00Z', seats: [], buckets: [{ id: `bucket-${showId}`, ticketTypeId: 'ticket', version: 1, available: 4 }] });
     }
     if (url.includes('/events/')) return response({ ...event, shows: [...event.shows, secondShow].map((show) => ({ ...show, ticketTypes: [{ ...show.ticketTypes[0], status: 1, maxPerOrder: 4 }] })) });
     return response(null, 404);
