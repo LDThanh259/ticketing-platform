@@ -35,6 +35,7 @@ function EventDetail({ eventId }: { eventId: string }) {
   const [selectedSeatIds, setSelectedSeatIds] = useState<string[]>([]);
   const [gaQuantities, setGaQuantities] = useState<Record<string, number>>({});
   const availabilityRealtime = useRef<AvailabilityRealtime | null>(null);
+  const availabilityRef = useRef<AvailabilitySnapshot | null>(null);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -75,18 +76,28 @@ function EventDetail({ eventId }: { eventId: string }) {
     setRealtimeError(false);
     setSelectedSeatIds([]);
     setGaQuantities({});
+    availabilityRef.current = null;
     if (!id) return;
     const abort = new AbortController();
     const client = createAvailabilityRealtime({
       onSnapshot: (snapshot) => {
         if (snapshot.showId !== id || abort.signal.aborted) return;
+        availabilityRef.current = snapshot;
         setAvailability(snapshot);
         setAvailabilityError(false);
         setRealtimeError(false);
+        setSelectedSeatIds((ids) => ids.filter((seatId) => snapshot.seats.some((seat) => seat.id === seatId && seat.status === 0)));
+        setGaQuantities((quantities) => clampGaQuantities(quantities, snapshot, selectedShow?.ticketTypes ?? []));
       },
       onChange: (change) => {
         if (abort.signal.aborted) return;
-        setAvailability((current) => current ? applyAvailabilityChange(current, change) : current);
+        const current = availabilityRef.current;
+        if (!current) return;
+        const next = applyAvailabilityChange(current, change);
+        availabilityRef.current = next;
+        setAvailability(next);
+        setSelectedSeatIds((ids) => ids.filter((seatId) => next.seats.some((seat) => seat.id === seatId && seat.status === 0)));
+        setGaQuantities((quantities) => clampGaQuantities(quantities, next, selectedShow?.ticketTypes ?? []));
       },
       onDiagnostic: ({ kind }) => {
         if (kind === 'reconnecting' || kind === 'closed' || kind === 'malformed') setRealtimeError(true);
@@ -99,7 +110,12 @@ function EventDetail({ eventId }: { eventId: string }) {
       setRealtimeError(true);
       try {
         const snapshot = await inventoryApi.getAvailability(id, abort.signal);
-        if (!abort.signal.aborted && snapshot.showId === id) setAvailability(snapshot);
+        if (!abort.signal.aborted && snapshot.showId === id) {
+          availabilityRef.current = snapshot;
+          setAvailability(snapshot);
+          setSelectedSeatIds((ids) => ids.filter((seatId) => snapshot.seats.some((seat) => seat.id === seatId && seat.status === 0)));
+          setGaQuantities((quantities) => clampGaQuantities(quantities, snapshot, selectedShow?.ticketTypes ?? []));
+        }
       } catch { if (!abort.signal.aborted) setAvailabilityError(true); }
     });
     return () => {
@@ -118,13 +134,24 @@ function EventDetail({ eventId }: { eventId: string }) {
         setRealtimeError(true);
         try {
           const snapshot = await inventoryApi.getAvailability(id);
-          if (snapshot.showId === id) setAvailability(snapshot);
+          if (snapshot.showId === id) {
+            availabilityRef.current = snapshot;
+            setAvailability(snapshot);
+            setSelectedSeatIds((ids) => ids.filter((seatId) => snapshot.seats.some((seat) => seat.id === seatId && seat.status === 0)));
+            setGaQuantities((quantities) => clampGaQuantities(quantities, snapshot, selectedShow.ticketTypes));
+          }
         } catch { setAvailabilityError(true); }
       });
       return;
     }
     inventoryApi.getAvailability(id).then((snapshot) => {
-      if (snapshot.showId === id) { setAvailability(snapshot); setAvailabilityError(false); }
+      if (snapshot.showId === id) {
+        availabilityRef.current = snapshot;
+        setAvailability(snapshot);
+        setAvailabilityError(false);
+        setSelectedSeatIds((ids) => ids.filter((seatId) => snapshot.seats.some((seat) => seat.id === seatId && seat.status === 0)));
+        setGaQuantities((quantities) => clampGaQuantities(quantities, snapshot, selectedShow.ticketTypes));
+      }
     }).catch(() => setAvailabilityError(true));
   };
   const ticketsBySection = useMemo(() => Object.fromEntries((selectedShow?.ticketTypes ?? [])
@@ -317,4 +344,13 @@ function applyAvailabilityChange(snapshot: AvailabilitySnapshot, change: Availab
     return { ...snapshot, buckets: snapshot.buckets.map((bucket) => bucket.id === change.targetId ? { ...bucket, available: change.availableCount! } : bucket) };
   }
   return snapshot;
+}
+
+function clampGaQuantities(quantities: Record<string, number>, snapshot: AvailabilitySnapshot, tickets: PublicEventDto['shows'][number]['ticketTypes']): Record<string, number> {
+  return Object.fromEntries(Object.entries(quantities).flatMap(([ticketId, quantity]) => {
+    const ticket = tickets.find((item) => item.id === ticketId);
+    const bucket = snapshot.buckets.find((item) => item.ticketTypeId === ticketId);
+    const next = Math.max(0, Math.min(quantity, ticket?.maxPerOrder ?? 0, bucket?.available ?? 0));
+    return next > 0 ? [[ticketId, next]] : [];
+  }));
 }
