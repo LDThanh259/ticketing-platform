@@ -34,15 +34,15 @@ describe('PermissionsPage', () => {
 
     expect(await screen.findByText('identity.users.read.global')).toBeInTheDocument();
     expect(screen.getByText('catalog.events.approve.global')).toBeInTheDocument();
-    expect(screen.getAllByText('global').length).toBeGreaterThan(0);
-    expect(screen.getByRole('tree')).toHaveAttribute('aria-label', 'Cây permission');
+    expect(screen.getAllByText('Toàn hệ thống').length).toBeGreaterThan(0);
+    expect(screen.getByRole('tree')).toHaveAttribute('aria-label', 'Cây quyền');
   });
 
   it('filters the tree by permission key', async () => {
     render(<PermissionsPage />);
 
     await screen.findByText('identity.users.read.global');
-    fireEvent.change(screen.getByLabelText('Tìm permission'), { target: { value: 'catalog.events' } });
+    fireEvent.change(screen.getByLabelText('Tìm quyền'), { target: { value: 'catalog.events' } });
 
     await waitFor(() => expect(screen.queryByText('identity.users.read.global')).not.toBeInTheDocument());
     expect(screen.getByText('catalog.events.approve.global')).toBeInTheDocument();

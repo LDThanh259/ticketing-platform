@@ -1,0 +1,726 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
+using Ticketing.Catalog.Application.Commands;
+using Ticketing.Catalog.Domain;
+using Ticketing.Core.Contracts.IntegrationEvents;
+using Ticketing.Identity.Infrastructure;
+using Ticketing.Catalog.Domain.Entities;
+using Ticketing.Catalog.Domain.Enums;
+using Ticketing.Catalog.Infrastructure.Persistence;
+using Ticketing.Catalog.Options;
+using Ticketing.Catalog.Tests.Fakes;
+using Ticketing.Core.Exceptions;
+using Ticketing.MapDefinition.Api;
+using Ticketing.MapDefinition.Application;
+using Ticketing.MapDefinition.Infrastructure.Persistence;
+using Ticketing.MapDefinition.Infrastructure.Services;
+using Ticketing.Catalog.Infrastructure.Services;
+using Xunit;
+
+namespace Ticketing.Catalog.Tests.Infrastructure;
+
+/// <summary>
+/// These tests intentionally use separate DbContexts and a real PostgreSQL row
+/// lock. They are the release evidence for Catalog mutation races; they skip
+/// only when the test database is not configured.
+/// </summary>
+public sealed class CatalogPostgresRaceTests
+{
+    private static readonly Guid Organizer = Guid.NewGuid();
+    private static readonly Guid Organization = Guid.NewGuid();
+
+    [CatalogPostgresFact]
+    public async Task CreateTicketAndSubmit_AreSerializedAndDoNotLoseTheWinningState()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        var aggregate = await fixture.SeedAsync(includeTicket: true);
+        await using var firstDb = fixture.CreateContext();
+        await using var secondDb = fixture.CreateContext();
+        var first = new CatalogRepository(firstDb);
+        var second = new CatalogRepository(secondDb);
+        var create = new CreateTicketTypeCommandHandler(
+            first, new StubMapVersionReader(), new StubMediaReader(),
+            NullLogger<CreateTicketTypeCommandHandler>.Instance);
+        var submitOutbox = new FakeOutboxRepository();
+        var submitEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSubmit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        submitOutbox.BeforeWriteAsync = _ =>
+        {
+            submitEntered.TrySetResult();
+            return releaseSubmit.Task;
+        };
+        var submit = new SubmitEventCommandHandler(
+            second, submitOutbox, new CatalogOptions { AutoApproveEvents = true },
+            new StubMapVersionReader(), NullLogger<SubmitEventCommandHandler>.Instance);
+
+        var submitTask = submit.HandleAsync(new SubmitEventCommand(aggregate.Id, Organizer, Organization));
+        await submitEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var createTask = create.HandleAsync(new CreateTicketTypeCommand(
+            aggregate.Shows[0].Id, Organizer, null, "Raced GA", 10m, 5, 1, 5,
+            null, null, DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1), Organization));
+        releaseSubmit.TrySetResult();
+
+        var results = await CaptureAsync(createTask, submitTask);
+        await using var verifyDb = fixture.CreateContext();
+        var saved = await verifyDb.Events.AsNoTracking()
+            .Include(e => e.Shows).ThenInclude(s => s.TicketTypes)
+            .SingleAsync(e => e.Id == aggregate.Id);
+        Assert.Contains(results, r => r.Succeeded);
+        Assert.All(results.Where(r => !r.Succeeded), r =>
+            Assert.True(r.FailedWith is ConflictException or InvalidOperationException or ValidationException));
+        Assert.True(saved.Status is EventStatus.Published or EventStatus.Draft or EventStatus.PendingReview);
+        if (saved.Status == EventStatus.Published)
+            Assert.Contains(saved.Shows[0].TicketTypes.Count, new[] { 1, 2 });
+        else
+            Assert.Single(saved.Shows[0].TicketTypes);
+
+        // Winner thay đổi theo thứ tự khoá, nhưng trạng thái cuối và outbox thì
+        // không được lệch nhau: Published <=> đúng một EventPublished khớp DB.
+        var published = submitOutbox.Written
+            .Where(w => w.EventType == CatalogEventTypes.EventPublished)
+            .ToList();
+        Assert.Equal(saved.Status == EventStatus.Published, published.Count == 1);
+        if (published.Count == 1)
+        {
+            var payload = Assert.IsType<EventPublishedIntegrationEvent>(published[0].Payload);
+            var storedIds = saved.Shows.SelectMany(s => s.TicketTypes)
+                .Select(t => t.Id).OrderBy(id => id).ToArray();
+            var payloadIds = payload.TicketTypes.Select(t => t.TicketTypeId)
+                .OrderBy(id => id).ToArray();
+            Assert.Equal(storedIds, payloadIds);
+        }
+    }
+
+    [CatalogPostgresFact]
+    public async Task UpdateTicketAndAssignMap_AreSerializedWithoutAClosedShowMutation()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        var aggregate = await fixture.SeedAsync(includeTicket: true, offline: true);
+        var map = new VenueMapDto(
+            aggregate.VenueId!.Value, null, 0, null, 7, []);
+        var mapReader = new StubMapVersionReader();
+        await using var firstDb = fixture.CreateContext();
+        await using var secondDb = fixture.CreateContext();
+        var update = new UpdateTicketTypeCommandHandler(
+            new CatalogRepository(firstDb), mapReader,
+            NullLogger<UpdateTicketTypeCommandHandler>.Instance);
+        var assign = new AssignMapVersionCommandHandler(
+            new CatalogRepository(secondDb), mapReader);
+        var ticketId = aggregate.Shows[0].TicketTypes[0].Id;
+        var versionId = Guid.NewGuid();
+        mapReader.Seed(versionId, map);
+        var assignEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseAssign = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        mapReader.BeforeRead = _ =>
+        {
+            assignEntered.TrySetResult();
+            return releaseAssign.Task;
+        };
+
+        var assignTask = assign.HandleAsync(new AssignMapVersionCommand(
+            aggregate.Shows[0].Id, Organizer, versionId, Organization));
+        await assignEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var updateTask = update.HandleAsync(new UpdateTicketTypeCommand(
+            ticketId, Organizer, null, false, 12, Organization, 1));
+        releaseAssign.TrySetResult();
+        var results = await CaptureAsync(updateTask, assignTask);
+        Assert.Contains(results, r => r.Succeeded);
+        Assert.All(results.Where(r => !r.Succeeded), r =>
+            Assert.True(r.FailedWith is ConflictException or ValidationException or InvalidOperationException));
+    }
+
+    [CatalogPostgresFact]
+    public async Task UpdateTicketAndSubmit_AreSerializedAndCannotMutateAfterPublish()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        var aggregate = await fixture.SeedAsync(includeTicket: true);
+        await using var firstDb = fixture.CreateContext();
+        await using var secondDb = fixture.CreateContext();
+        var update = new UpdateTicketTypeCommandHandler(
+            new CatalogRepository(firstDb), new StubMapVersionReader(),
+            NullLogger<UpdateTicketTypeCommandHandler>.Instance);
+        var submitOutbox = new FakeOutboxRepository();
+        var submitEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSubmit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        submitOutbox.BeforeWriteAsync = _ =>
+        {
+            submitEntered.TrySetResult();
+            return releaseSubmit.Task;
+        };
+        var submit = new SubmitEventCommandHandler(
+            new CatalogRepository(secondDb), submitOutbox, new CatalogOptions { AutoApproveEvents = true },
+            new StubMapVersionReader(), NullLogger<SubmitEventCommandHandler>.Instance);
+        var ticketId = aggregate.Shows[0].TicketTypes[0].Id;
+        var seedCapacity = aggregate.Shows[0].TicketTypes[0].Capacity;
+
+        var submitTask = submit.HandleAsync(new SubmitEventCommand(aggregate.Id, Organizer, Organization));
+        await submitEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var updateTask = update.HandleAsync(new UpdateTicketTypeCommand(
+            ticketId, Organizer, null, false, 12, Organization, 1));
+        releaseSubmit.TrySetResult();
+        var results = await CaptureAsync(updateTask, submitTask);
+        Assert.Contains(results, r => r.Succeeded);
+        Assert.All(results.Where(r => !r.Succeeded), r =>
+            Assert.True(r.FailedWith is ConflictException or InvalidOperationException or ArgumentException));
+
+        // Không mất cập nhật: thắng thì mang giá trị mới, thua thì giữ nguyên seed.
+        await using var verifyDb = fixture.CreateContext();
+        var savedTicket = await verifyDb.TicketTypes.AsNoTracking().SingleAsync(t => t.Id == ticketId);
+        Assert.Equal(results[0].Succeeded ? 12 : seedCapacity, savedTicket.Capacity);
+
+        var savedEvent = await verifyDb.Events.AsNoTracking().SingleAsync(e => e.Id == aggregate.Id);
+        var published = submitOutbox.Written
+            .Where(w => w.EventType == CatalogEventTypes.EventPublished)
+            .ToList();
+        Assert.Equal(savedEvent.Status == EventStatus.Published, published.Count == 1);
+        if (published.Count == 1)
+        {
+            var payload = Assert.IsType<EventPublishedIntegrationEvent>(published[0].Payload);
+            var storedIds = (await verifyDb.TicketTypes.AsNoTracking()
+                    .Where(t => t.ShowId == aggregate.Shows[0].Id)
+                    .Select(t => t.Id).ToListAsync())
+                .OrderBy(id => id).ToArray();
+            var payloadIds = payload.TicketTypes.Select(t => t.TicketTypeId)
+                .OrderBy(id => id).ToArray();
+            Assert.Equal(storedIds, payloadIds);
+        }
+    }
+
+    [CatalogPostgresFact]
+    public async Task PublishedOfflineShowWithoutMapVersion_BlocksMigration()
+    {
+        // Dừng ngay trước gate, rồi dựng đúng dòng legacy mà backfill chưa xử lý.
+        await using var fixture = await PostgresCatalogFixture.CreateAsync(
+            migrateTo: "20260925125209_AddTicketRevision");
+        var aggregate = await fixture.SeedAsync(includeTicket: false, offline: true);
+
+        await using var db = fixture.CreateContext();
+        // Domain cố ý không cho publish khi thiếu map version, nên dòng legacy chỉ có
+        // thể tạo bằng cách đặt trạng thái trực tiếp — đó chính là thứ backfill phải chữa.
+        await db.Events.Where(e => e.Id == aggregate.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.Status, EventStatus.Published));
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => db.Database.MigrateAsync());
+
+        Assert.Contains("backfill immutable map versions", error.Message, StringComparison.Ordinal);
+    }
+
+    [CatalogPostgresFact]
+    public async Task SameClientIdConcurrentCreates_AreIdempotent()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        var aggregate = await fixture.SeedAsync(includeTicket: true, offline: true);
+        var sectionId = Guid.NewGuid();
+        var versionId = Guid.NewGuid();
+        var mapReader = new StubMapVersionReader();
+        mapReader.Seed(versionId, new VenueMapDto(
+            aggregate.VenueId!.Value, null, 0, null, 1,
+            [new MapSectionDto(sectionId, "GA", 0, [0, 0, 10, 0, 10, 10], null, 1, 0, [])]));
+
+        await using (var setupDb = fixture.CreateContext())
+        {
+            await new AssignMapVersionCommandHandler(
+                    new CatalogRepository(setupDb), mapReader)
+                .HandleAsync(new AssignMapVersionCommand(aggregate.Shows[0].Id, Organizer, versionId, Organization));
+        }
+
+        await using var firstDb = fixture.CreateContext();
+        await using var secondDb = fixture.CreateContext();
+        var first = new CreateTicketTypeCommandHandler(
+            new CatalogRepository(firstDb), mapReader, new StubMediaReader(),
+            NullLogger<CreateTicketTypeCommandHandler>.Instance);
+        var second = new CreateTicketTypeCommandHandler(
+            new CatalogRepository(secondDb), mapReader, new StubMediaReader(),
+            NullLogger<CreateTicketTypeCommandHandler>.Instance);
+        var clientId = Guid.NewGuid();
+        var firstCommand = new CreateTicketTypeCommand(
+            aggregate.Shows[0].Id, Organizer, sectionId, "Raced", 10m, 1, 1, 1,
+            null, null, DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1), Organization, clientId);
+        var secondCommand = firstCommand;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        mapReader.BeforeRead = _ =>
+        {
+            entered.TrySetResult();
+            return release.Task;
+        };
+
+        var firstTask = first.HandleAsync(firstCommand);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var secondTask = second.HandleAsync(secondCommand);
+        release.TrySetResult();
+        var results = await CaptureAsync(firstTask, secondTask);
+
+        Assert.All(results, result => Assert.True(result.Succeeded, result.FailedWith?.ToString()));
+        await using var verifyDb = fixture.CreateContext();
+        var saved = await verifyDb.Shows.AsNoTracking()
+            .Include(show => show.TicketTypes)
+            .SingleAsync(show => show.Id == aggregate.Shows[0].Id);
+        Assert.Equal(2, saved.TicketTypes.Count);
+        Assert.Single(saved.TicketTypes, ticket => ticket.Id == clientId);
+    }
+
+    [CatalogPostgresFact]
+    public async Task SameClientIdConcurrentCreatesAcrossShows_ReturnConflict()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        var aggregate = await fixture.SeedAsync(includeTicket: true, offline: true);
+        Guid secondShowId;
+        await using (var setupDb = fixture.CreateContext())
+        {
+            var handler = new CreateShowCommandHandler(
+                new CatalogRepository(setupDb), NullLogger<CreateShowCommandHandler>.Instance);
+            secondShowId = (await handler.HandleAsync(new CreateShowCommand(
+                aggregate.Id, Organizer, aggregate.StartAt.AddHours(1), aggregate.EndAt.AddHours(-1),
+                OrganizationId: Organization))).Id;
+        }
+        var sectionId = Guid.NewGuid();
+        var versionId = Guid.NewGuid();
+        var mapReader = new StubMapVersionReader();
+        mapReader.Seed(versionId, new VenueMapDto(
+            aggregate.VenueId!.Value, null, 0, null, 1,
+            [new MapSectionDto(sectionId, "GA", 0, [0, 0, 10, 0, 10, 10], null, 1, 0, [])]));
+        await using (var setupDb = fixture.CreateContext())
+        {
+            await new AssignMapVersionCommandHandler(
+                    new CatalogRepository(setupDb), mapReader)
+                .HandleAsync(new AssignMapVersionCommand(aggregate.Shows[0].Id, Organizer, versionId, Organization));
+        }
+
+        await using var firstDb = fixture.CreateContext();
+        await using var secondDb = fixture.CreateContext();
+        var first = new CreateTicketTypeCommandHandler(
+            new CatalogRepository(firstDb), mapReader, new StubMediaReader(),
+            NullLogger<CreateTicketTypeCommandHandler>.Instance);
+        var second = new CreateTicketTypeCommandHandler(
+            new CatalogRepository(secondDb), new StubMapVersionReader(), new StubMediaReader(),
+            NullLogger<CreateTicketTypeCommandHandler>.Instance);
+        var clientId = Guid.NewGuid();
+        var firstCommand = new CreateTicketTypeCommand(
+            aggregate.Shows[0].Id, Organizer, sectionId, "Raced", 10m, 1, 1, 1,
+            null, null, DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1), Organization, clientId);
+        var secondCommand = new CreateTicketTypeCommand(
+            secondShowId, Organizer, null, "Other", 10m, 1, 1, 1,
+            null, null, firstCommand.SaleStartAt, firstCommand.SaleEndAt, Organization, clientId);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        mapReader.BeforeRead = _ =>
+        {
+            entered.TrySetResult();
+            return release.Task;
+        };
+
+        var firstTask = first.HandleAsync(firstCommand);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var secondTask = second.HandleAsync(secondCommand);
+        release.TrySetResult();
+        var results = await CaptureAsync(firstTask, secondTask);
+
+        Assert.Single(results, result => result.Succeeded);
+        Assert.Single(results, result => result.FailedWith is ConflictException);
+        await using var verifyDb = fixture.CreateContext();
+        Assert.Equal(1, await verifyDb.TicketTypes.CountAsync(ticket => ticket.Id == clientId));
+    }
+
+    [CatalogPostgresFact]
+    public async Task SameSectionConcurrentCreates_LeaveOneWinner()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        var aggregate = await fixture.SeedAsync(includeTicket: true, offline: true);
+        var sectionId = Guid.NewGuid();
+        var versionId = Guid.NewGuid();
+        var mapReader = new StubMapVersionReader();
+        mapReader.Seed(versionId, new VenueMapDto(
+            aggregate.VenueId!.Value, null, 0, null, 1,
+            [new MapSectionDto(sectionId, "GA", 0, [0, 0, 10, 0, 10, 10], null, 1, 0, [])]));
+        await using (var setupDb = fixture.CreateContext())
+        {
+            await new AssignMapVersionCommandHandler(
+                    new CatalogRepository(setupDb), mapReader)
+                .HandleAsync(new AssignMapVersionCommand(aggregate.Shows[0].Id, Organizer, versionId, Organization));
+        }
+
+        await using var firstDb = fixture.CreateContext();
+        await using var secondDb = fixture.CreateContext();
+        var first = new CreateTicketTypeCommandHandler(
+            new CatalogRepository(firstDb), mapReader, new StubMediaReader(),
+            NullLogger<CreateTicketTypeCommandHandler>.Instance);
+        var second = new CreateTicketTypeCommandHandler(
+            new CatalogRepository(secondDb), mapReader, new StubMediaReader(),
+            NullLogger<CreateTicketTypeCommandHandler>.Instance);
+        var firstCommand = new CreateTicketTypeCommand(
+            aggregate.Shows[0].Id, Organizer, sectionId, "A", 10m, 1, 1, 1,
+            null, null, DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1), Organization, Guid.NewGuid());
+        var secondCommand = firstCommand with { Name = "B", ClientId = Guid.NewGuid() };
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        mapReader.BeforeRead = _ =>
+        {
+            entered.TrySetResult();
+            return release.Task;
+        };
+
+        var firstTask = first.HandleAsync(firstCommand);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var secondTask = second.HandleAsync(secondCommand);
+        release.TrySetResult();
+        var results = await CaptureAsync(firstTask, secondTask);
+
+        Assert.Single(results, result => result.Succeeded);
+        Assert.Single(results, result => result.FailedWith is ConflictException or ValidationException);
+        await using var verifyDb = fixture.CreateContext();
+        var saved = await verifyDb.Shows.AsNoTracking()
+            .Include(show => show.TicketTypes)
+            .SingleAsync(show => show.Id == aggregate.Shows[0].Id);
+        Assert.Equal(2, saved.TicketTypes.Count);
+        Assert.Single(saved.TicketTypes, ticket => ticket.SeatMapSectionId == sectionId);
+    }
+
+    [CatalogPostgresFact]
+    public async Task ConcurrentSubmit_PublishesExactlyOnce()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        var aggregate = await fixture.SeedAsync(includeTicket: true);
+        await using var firstDb = fixture.CreateContext();
+        await using var secondDb = fixture.CreateContext();
+        var firstOutbox = new FakeOutboxRepository();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        firstOutbox.BeforeWriteAsync = _ =>
+        {
+            entered.TrySetResult();
+            return release.Task;
+        };
+        var first = new SubmitEventCommandHandler(
+            new CatalogRepository(firstDb), firstOutbox,
+            new CatalogOptions { AutoApproveEvents = true }, new StubMapVersionReader(),
+            NullLogger<SubmitEventCommandHandler>.Instance);
+        var second = new SubmitEventCommandHandler(
+            new CatalogRepository(secondDb), new FakeOutboxRepository(),
+            new CatalogOptions { AutoApproveEvents = true }, new StubMapVersionReader(),
+            NullLogger<SubmitEventCommandHandler>.Instance);
+
+        var firstTask = first.HandleAsync(new SubmitEventCommand(aggregate.Id, Organizer, Organization));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var secondTask = second.HandleAsync(new SubmitEventCommand(aggregate.Id, Organizer, Organization));
+        release.TrySetResult();
+        var results = await CaptureAsync(firstTask, secondTask);
+
+        Assert.Single(results, result => result.Succeeded);
+        Assert.Single(results, result => result.FailedWith is ConflictException);
+        await using var verifyDb = fixture.CreateContext();
+        var saved = await verifyDb.Events.AsNoTracking().SingleAsync(catalogEvent => catalogEvent.Id == aggregate.Id);
+        Assert.Equal(EventStatus.Published, saved.Status);
+        Assert.Single(firstOutbox.Written, message => message.EventType == CatalogEventTypes.EventPublished);
+    }
+
+    [CatalogPostgresFact]
+    public async Task UpdateAndReview_AreSerializedAndDoNotMutateAfterPublish()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        var aggregate = await fixture.SeedAsync(includeTicket: true);
+        await using (var setupDb = fixture.CreateContext())
+        {
+            await new SubmitEventCommandHandler(
+                    new CatalogRepository(setupDb), new FakeOutboxRepository(),
+                    new CatalogOptions { AutoApproveEvents = false }, new StubMapVersionReader(),
+                    NullLogger<SubmitEventCommandHandler>.Instance)
+                .HandleAsync(new SubmitEventCommand(aggregate.Id, Organizer, Organization));
+        }
+
+        await using var updateDb = fixture.CreateContext();
+        await using var reviewDb = fixture.CreateContext();
+        var update = new UpdateTicketTypeCommandHandler(
+            new CatalogRepository(updateDb), new StubMapVersionReader(),
+            NullLogger<UpdateTicketTypeCommandHandler>.Instance);
+        var reviewOutbox = new FakeOutboxRepository();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        reviewOutbox.BeforeWriteAsync = _ =>
+        {
+            entered.TrySetResult();
+            return release.Task;
+        };
+        var review = new ReviewEventCommandHandler(
+            new CatalogRepository(reviewDb), reviewOutbox, new InMemoryAuditLogService(),
+            new StubMapVersionReader());
+        var ticketId = aggregate.Shows[0].TicketTypes[0].Id;
+
+        var reviewTask = review.HandleAsync(new ReviewEventCommand(
+            aggregate.Id, Approve: true, Reason: null, ExpectedUpdatedAt: null, ReviewerId: Guid.NewGuid()));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var updateTask = update.HandleAsync(new UpdateTicketTypeCommand(
+            ticketId, Organizer, null, false, 12, Organization, 1));
+        release.TrySetResult();
+        var results = await CaptureAsync(updateTask, reviewTask);
+
+        Assert.Single(results, result => result.Succeeded);
+        Assert.Single(results, result => result.FailedWith is ConflictException);
+        await using var verifyDb = fixture.CreateContext();
+        var saved = await verifyDb.Shows.AsNoTracking()
+            .Include(show => show.TicketTypes)
+            .SingleAsync(show => show.Id == aggregate.Shows[0].Id);
+        Assert.Equal(EventStatus.Published, (await verifyDb.Events.AsNoTracking().SingleAsync(catalogEvent => catalogEvent.Id == aggregate.Id)).Status);
+        Assert.Equal(10, saved.TicketTypes.Single(ticket => ticket.Id == ticketId).Capacity);
+    }
+
+    [CatalogPostgresFact]
+    public async Task SubmitAndMapSave_AreSerializedOnVenueLock()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        var aggregate = await fixture.SeedAsync(includeTicket: true, offline: true);
+        var venueId = aggregate.VenueId!.Value;
+        long initialVersion;
+        await using (var setupMapDb = fixture.CreateMapContext())
+        await using (var setupCatalogDb = fixture.CreateContext())
+        {
+            var setupService = new VenueMapService(
+                setupMapDb,
+                new CatalogMapDefinitionVenueScope(setupCatalogDb),
+                new DbMapVersionReader(setupMapDb),
+                new StubMediaReader());
+            var setupRequest = new SaveVenueMapRequest(
+                null, 0,
+                [new SectionRequest(null, "Race", 0, [0, 0, 10, 0, 10, 10], "#3b82f6", 10, null)],
+                ExpectedVersion: 0);
+            var firstPut = await setupService.SaveVenueMapAsync(venueId, setupRequest, Organizer, Organization);
+            var snapshot = await setupService.CreateMapVersionAsync(
+                venueId, Organizer, Guid.NewGuid(), Organization, firstPut.Version);
+            initialVersion = firstPut.Version;
+            await new AssignMapVersionCommandHandler(
+                    new CatalogRepository(setupCatalogDb), new DbMapVersionReader(setupMapDb))
+                .HandleAsync(new AssignMapVersionCommand(aggregate.Shows[0].Id, Organizer, snapshot.VersionId, Organization));
+        }
+
+        await using var submitCatalogDb = fixture.CreateContext();
+        await using var submitMapDb = fixture.CreateMapContext();
+        await using var saveMapDb = fixture.CreateMapContext();
+        await using var saveCatalogDb = fixture.CreateContext();
+        var submitOutbox = new FakeOutboxRepository();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        submitOutbox.BeforeWriteAsync = _ =>
+        {
+            entered.TrySetResult();
+            return release.Task;
+        };
+        var submit = new SubmitEventCommandHandler(
+            new CatalogRepository(submitCatalogDb), submitOutbox,
+            new CatalogOptions { AutoApproveEvents = true }, new DbMapVersionReader(submitMapDb),
+            NullLogger<SubmitEventCommandHandler>.Instance);
+        var saveService = new VenueMapService(
+            saveMapDb,
+            new CatalogMapDefinitionVenueScope(saveCatalogDb),
+            new DbMapVersionReader(saveMapDb),
+            new StubMediaReader());
+        var saveRequest = new SaveVenueMapRequest(
+            null, 0,
+            [new SectionRequest(null, "Race updated", 0, [0, 0, 10, 0, 10, 10], "#3b82f6", 10, null)],
+            ExpectedVersion: checked((int)initialVersion));
+
+        var submitTask = submit.HandleAsync(new SubmitEventCommand(aggregate.Id, Organizer, Organization));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var saveTask = saveService.SaveVenueMapAsync(venueId, saveRequest, Organizer, Organization);
+        release.TrySetResult();
+        var results = await CaptureAsync(submitTask, saveTask);
+
+        Assert.Single(results, result => result.Succeeded);
+        Assert.Single(results, result => result.FailedWith is ConflictException);
+        await using var verifyDb = fixture.CreateContext();
+        var savedEvent = await verifyDb.Events.AsNoTracking().SingleAsync(catalogEvent => catalogEvent.Id == aggregate.Id);
+        Assert.Equal(EventStatus.Published, savedEvent.Status);
+        await using var verifyMapDb = fixture.CreateMapContext();
+        var revision = await verifyMapDb.VenueMapRevisions.AsNoTracking()
+            .SingleAsync(mapRevision => mapRevision.CatalogVenueId == venueId);
+        Assert.Equal(initialVersion, revision.Version);
+    }
+
+    [CatalogPostgresFact]
+    public async Task PutSnapshotAssignRelinkAndSecondPut_PersistTheSameImmutableLayout()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        var aggregate = await fixture.SeedAsync(includeTicket: true, offline: true);
+        var actor = Organizer;
+        var mapDb = fixture.CreateMapContext();
+        await using (mapDb)
+        {
+            var catalogDb = fixture.CreateContext();
+            await using (catalogDb)
+            {
+                var scope = new CatalogMapDefinitionVenueScope(catalogDb);
+                var mapService = new VenueMapService(
+                    mapDb,
+                    scope,
+                    new DbMapVersionReader(mapDb),
+                    new StubMediaReader());
+                var request = new SaveVenueMapRequest(
+                    null,
+                    0,
+                    [new SectionRequest(null, "End-to-end", 0, [0, 0, 10, 0, 10, 10], "#3b82f6", 10, null)],
+                    ExpectedVersion: 0);
+
+                var firstPut = await mapService.SaveVenueMapAsync(aggregate.VenueId!.Value, request, actor, Organization);
+                Assert.Equal(1, firstPut.Version);
+                var firstSnapshot = await mapService.CreateMapVersionAsync(
+                    aggregate.VenueId.Value, actor, Guid.NewGuid(), Organization, firstPut.Version);
+                var repository = new CatalogRepository(catalogDb);
+                await new AssignMapVersionCommandHandler(repository, new DbMapVersionReader(mapDb))
+                    .HandleAsync(new AssignMapVersionCommand(aggregate.Shows[0].Id, actor, firstSnapshot.VersionId, Organization));
+
+                var ticketId = aggregate.Shows[0].TicketTypes[0].Id;
+                await new UpdateTicketTypeCommandHandler(
+                        repository, new DbMapVersionReader(mapDb), NullLogger<UpdateTicketTypeCommandHandler>.Instance)
+                    .HandleAsync(new UpdateTicketTypeCommand(
+                        ticketId, actor, firstPut.Sections.Single().Id, true, 10, Organization, aggregate.Shows[0].TicketTypes[0].Revision));
+
+                var secondPut = await mapService.SaveVenueMapAsync(
+                    aggregate.VenueId.Value,
+                    request with { ExpectedVersion = firstPut.Version },
+                    actor, Organization);
+                Assert.Equal(2, secondPut.Version);
+                var secondSnapshot = await mapService.CreateMapVersionAsync(
+                    aggregate.VenueId.Value, actor, Guid.NewGuid(), Organization, secondPut.Version);
+                await new AssignMapVersionCommandHandler(repository, new DbMapVersionReader(mapDb))
+                    .HandleAsync(new AssignMapVersionCommand(aggregate.Shows[0].Id, actor, secondSnapshot.VersionId, Organization));
+
+                await catalogDb.SaveChangesAsync();
+                var savedShow = await catalogDb.Shows.AsNoTracking()
+                    .Include(s => s.TicketTypes)
+                    .SingleAsync(s => s.Id == aggregate.Shows[0].Id);
+                Assert.Equal(secondSnapshot.VersionId, savedShow.MapVersionId);
+                Assert.Equal(firstPut.Sections.Single().Id, savedShow.TicketTypes.Single().SeatMapSectionId);
+                await Assert.ThrowsAsync<PostgresException>(async () =>
+                {
+                    await mapDb.Database.ExecuteSqlInterpolatedAsync(
+                        $"UPDATE \"map_versions\" SET \"SchemaVersion\" = \"SchemaVersion\" WHERE \"Id\" = {secondSnapshot.VersionId}");
+                });
+            }
+        }
+    }
+
+    private static async Task<List<Attempt>> CaptureAsync(params Task[] tasks)
+    {
+        var attempts = new List<Attempt>();
+        foreach (var task in tasks)
+        {
+            try { await task; attempts.Add(new Attempt(true, null)); }
+            catch (Exception ex) { attempts.Add(new Attempt(false, ex)); }
+        }
+        return attempts;
+    }
+
+    private sealed record Attempt(bool Succeeded, Exception? FailedWith);
+
+    private sealed class PostgresCatalogFixture : IAsyncDisposable
+    {
+        private readonly string _adminConnectionString;
+        private readonly string _schema;
+        public string ConnectionString { get; }
+        public Guid VenueId { get; } = Guid.NewGuid();
+
+        private PostgresCatalogFixture(string admin, string schema, string connection)
+        {
+            _adminConnectionString = admin;
+            _schema = schema;
+            ConnectionString = connection;
+        }
+
+        public static async Task<PostgresCatalogFixture> CreateAsync(string? migrateTo = null)
+        {
+            var admin = TicketSectionLinkPostgres.ResolveConnectionString();
+            var schema = $"catalog_race_{Guid.NewGuid():N}";
+            await using var connection = new NpgsqlConnection(admin);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"CREATE SCHEMA \"{schema}\"";
+            await command.ExecuteNonQueryAsync();
+            command.CommandText = $"""
+                CREATE TABLE "{schema}".organizations (
+                    id uuid PRIMARY KEY, legal_name text NOT NULL, display_name text NOT NULL,
+                    status text NOT NULL, version integer NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+                );
+                CREATE TABLE "{schema}".organization_members (
+                    org_id uuid NOT NULL, user_id uuid NOT NULL, status text NOT NULL
+                );
+                """;
+            await command.ExecuteNonQueryAsync();
+            var builder = new NpgsqlConnectionStringBuilder(admin) { SearchPath = schema };
+            var fixture = new PostgresCatalogFixture(admin, schema, builder.ConnectionString);
+            await using var db = fixture.CreateContext();
+            await db.Database.MigrateAsync(migrateTo);
+            await db.Database.OpenConnectionAsync();
+            await using var seedOrganization = db.Database.GetDbConnection().CreateCommand();
+            seedOrganization.CommandText = "INSERT INTO \"organizations\" (id, legal_name, display_name, status, version, created_at, updated_at) VALUES (@id, 'Race', 'Race', 'active', 1, now(), now())";
+            var organizationParameter = seedOrganization.CreateParameter();
+            organizationParameter.ParameterName = "id";
+            organizationParameter.Value = Organization;
+            seedOrganization.Parameters.Add(organizationParameter);
+            await seedOrganization.ExecuteNonQueryAsync();
+            await db.Database.CloseConnectionAsync();
+            await using var mapDb = fixture.CreateMapContext();
+            await mapDb.Database.MigrateAsync();
+            return fixture;
+        }
+
+        public CatalogDbContext CreateContext() => new(
+            new DbContextOptionsBuilder<CatalogDbContext>()
+                .UseNpgsql(ConnectionString)
+                .Options);
+
+        public MapDefinitionDbContext CreateMapContext() => new(
+            new DbContextOptionsBuilder<MapDefinitionDbContext>()
+                .UseNpgsql(ConnectionString)
+                .Options);
+
+        public async Task<Event> SeedAsync(bool includeTicket, bool offline = false)
+        {
+            await using var db = CreateContext();
+            var venue = offline
+                ? Venue.Create("Race venue", null, null, null, null, Organizer, Organization, VenueId)
+                : null;
+            if (venue is not null) db.Venues.Add(venue);
+            var start = DateTime.UtcNow.AddHours(1);
+            var aggregate = Event.Create(
+                title: "Race event",
+                description: null,
+                category: null,
+                mode: offline ? EventMode.Offline : EventMode.Online,
+                venueId: offline ? VenueId : null,
+                bannerMediaId: Guid.NewGuid(),
+                bannerMobileMediaId: null,
+                deliveryMode: null,
+                refundPolicy: null,
+                supportContactName: null,
+                supportContactPhone: null,
+                seoKeywords: null,
+                bankName: null,
+                bankAccountNumber: null,
+                bankAccountHolder: null,
+                bankBranch: null,
+                organizerName: null,
+                organizerInfo: null,
+                organizerLogoMediaId: null,
+                organizerId: Organizer,
+                startAt: start.AddHours(-1),
+                endAt: start.AddHours(2),
+                organizationId: Organization);
+            var show = aggregate.AddShow(start, start.AddHours(1));
+            if (includeTicket)
+                show.AddTicketType(null, "Existing GA", 10m, 10, 1, 5, null, null,
+                    DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1));
+            db.Events.Add(aggregate);
+            await db.SaveChangesAsync();
+            return aggregate;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await using var connection = new NpgsqlConnection(_adminConnectionString);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"DROP SCHEMA IF EXISTS \"{_schema}\" CASCADE";
+            await command.ExecuteNonQueryAsync();
+        }
+    }
+}

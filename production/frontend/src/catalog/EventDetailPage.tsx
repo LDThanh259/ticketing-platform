@@ -3,7 +3,7 @@ import { CalendarDays, ChevronDown, MapPin, Ticket, User } from 'lucide-react';
 import { useParams } from 'react-router-dom';
 import { catalogApi, type PublicEventDto, type VenueDto } from '../shared/catalogApi';
 import { ApiError } from '../shared/apiTypes';
-import { mapApi, type VenueMapDto } from '../shared/mapApi';
+import { type VenueMapDto } from '../shared/mapApi';
 import VenueSeatingMapView from '../map/VenueSeatingMapView';
 import { formatCurrency, formatEventTimeRange, mediaUrl } from './catalogUtils';
 import { LoadingState } from '../components/ui/LoadingState';
@@ -23,6 +23,7 @@ function EventDetail({ eventId }: { eventId: string }) {
   const [event, setEvent] = useState<PublicEventDto | null>(null);
   const [venue, setVenue] = useState<VenueDto | null>(null);
   const [map, setMap] = useState<VenueMapDto | null>(null);
+  const [usingLegacyMap, setUsingLegacyMap] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<'not-found' | 'failed' | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -47,9 +48,8 @@ function EventDetail({ eventId }: { eventId: string }) {
         catalogApi.getVenue(value.venueId, abort.signal).then((result) => {
           if (!abort.signal.aborted) setVenue(result);
         }).catch(() => { /* Optional public venue read. */ });
-        mapApi.getVenueMap(value.venueId, abort.signal).then((result) => {
-          if (!abort.signal.aborted) setMap(result);
-        }).catch(() => { /* Missing/unavailable map must not hide the event. */ });
+        // Map resolution starts with the selected show's immutable snapshot below;
+        // only the explicit legacy/unassigned endpoint may return a mutable venue map.
       }
     }).catch((err: unknown) => {
       if (!abort.signal.aborted) setError(err instanceof ApiError && err.status === 404 ? 'not-found' : 'failed');
@@ -60,6 +60,38 @@ function EventDetail({ eventId }: { eventId: string }) {
   }, [eventId, attempt]);
 
   const selectedShow = event?.shows.find((show) => show.id === showId) ?? event?.shows[0];
+
+  useEffect(() => {
+    const selectedShowId = selectedShow?.id;
+    if (!selectedShowId || event?.mode === 1) {
+      setMap(null);
+      setUsingLegacyMap(false);
+      return;
+    }
+    const abort = new AbortController();
+    setMap(null);
+    setUsingLegacyMap(false);
+    catalogApi.getPublicShowMap(selectedShowId, abort.signal)
+      .then(async (snapshot) => {
+        if (abort.signal.aborted) return;
+        if (snapshot) {
+          setMap(snapshot);
+          return;
+        }
+        const legacyMap = await catalogApi.getPublicLegacyShowMap(selectedShowId, abort.signal);
+        if (!abort.signal.aborted) {
+          setMap(legacyMap);
+          setUsingLegacyMap(legacyMap !== null);
+        }
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) {
+          setMap(null);
+          setUsingLegacyMap(false);
+        }
+      });
+    return () => abort.abort();
+  }, [event?.mode, selectedShow?.id]);
   const minPrice = useMemo(() => {
     const prices = event?.shows.flatMap((show) => show.ticketTypes.map((ticket) => ticket.price)) ?? [];
     return prices.length ? Math.min(...prices) : null;
@@ -169,6 +201,11 @@ function EventDetail({ eventId }: { eventId: string }) {
         <section className="mt-6 space-y-3">
           <h2 className="text-xl font-bold text-ink">Sơ đồ địa điểm</h2>
           <p className="text-sm text-muted">Sơ đồ tham khảo, không thể hiện tồn vé hoặc giữ chỗ cho suất diễn.</p>
+          {usingLegacyMap && (
+            <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+              Sơ đồ tương thích legacy/chưa gán (không giới hạn theo tuổi sự kiện): đây là bản trực tiếp của địa điểm, không phải ảnh chụp bất biến của suất diễn.
+            </p>
+          )}
           {map && Array.isArray(map.sections)
             ? <VenueSeatingMapView map={map} />
             : <p className="text-sm text-muted">Sơ đồ chưa có hoặc hiện không tải được.</p>}

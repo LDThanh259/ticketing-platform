@@ -10,10 +10,17 @@
   <ItemGroup>
     <Compile Remove="**\*.cs" />
     <Compile Include="Application\CatalogFlowIntegrationTests.cs" />
+    <Compile Include="Infrastructure\TicketSectionLinkConcurrencyTests.cs" />
+    <Compile Include="Infrastructure\ShowStatusWorkerTests.cs" />
+    <Compile Include="Infrastructure\ShowAccessibilityCheckerTests.cs" />
+    <Compile Include="Infrastructure\CatalogTicketTypeReaderTests.cs" />
+    <Compile Include="Infrastructure\CatalogPostgresRaceTests.cs" />
     <Compile Include="Application\EventShowsIsolationTests.cs" />
     <Compile Include="Application\PublicEventSearchTests.cs" />
+    <Compile Include="Application\LifecycleAckConsumerTests.cs" />
     <Compile Include="Application\MapVersionPublishGateTests.cs" />
     <Compile Include="Domain\EventSanitizerTests.cs" />
+    <Compile Include="Domain\LifecycleInvariantTests.cs" />
     <Compile Include="Fakes\TestFakes.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="xunit" Version="2.9.3" />

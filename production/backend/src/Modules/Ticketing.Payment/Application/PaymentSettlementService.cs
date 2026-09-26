@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Inventory.Application;
@@ -108,7 +109,8 @@ public sealed class PaymentSettlementService(
     IInventoryReservationService inventory,
     IOutboxRepository outbox,
     ICrossModuleUnitOfWork uow,
-    ILogger<PaymentSettlementService> logger) : IPaymentSettlementService
+    ILogger<PaymentSettlementService> logger,
+    IShowAccessibilityChecker showAccessibility) : IPaymentSettlementService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private const string MoneyUnverifiedPrefix = "money_unverified";
@@ -206,7 +208,17 @@ public sealed class PaymentSettlementService(
         await LockAsync(uow, """SELECT "Id" FROM "orders" WHERE "Id" = @id FOR UPDATE""", attempt.OrderId, ct);
         var order = await booking.Orders.SingleAsync(x => x.Id == attempt.OrderId, ct);
 
-        if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= dbNow)
+        // Suất có thể bị hủy trong lúc khách đang thanh toán. Tiền đã về nhưng hàng
+        // không còn bán được thì đi đúng nhánh late-success: không MarkSold, không
+        // Paid, chuyển hàng chờ refund — cùng cách xử lý order hết hạn.
+        var showIsSellable = await showAccessibility.IsSubscribableAsync(
+            await booking.Holds.AsNoTracking()
+                .Where(h => h.Id == order.HoldId)
+                .Select(h => h.ShowId)
+                .SingleAsync(ct),
+            ct);
+
+        if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= dbNow || !showIsSellable)
         {
             // Late/unknown success: tiền đã về nhưng không còn hàng để bán — không MarkSold, không phát vé,
             // chuyển sang hàng chờ refund và KHÔNG tự refund (cần người duyệt).

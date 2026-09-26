@@ -43,4 +43,13 @@ public interface IMediaReader
         Guid actorId,
         Guid organizationId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Marks a ready MapDefinition image public only for an exact immutable version.</summary>
+    Task MarkPublicMapImageAsync(
+        Guid mediaId,
+        Guid mapVersionId,
+        Guid venueId,
+        Guid actorId,
+        Guid organizationId,
+        CancellationToken cancellationToken = default);
 }

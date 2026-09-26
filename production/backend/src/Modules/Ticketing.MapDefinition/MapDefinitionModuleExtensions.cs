@@ -8,7 +8,7 @@ namespace Ticketing.MapDefinition;
 
 /// <summary>
 /// Composition root extension cho module MapDefinition.
-/// Module dependency: (no upstream dependencies)
+/// Module dependency: Media contract for validating and attaching venue images.
 ///
 /// Layer structure (đang được triển khai dần):
 ///   Api/           - Controllers, request/response DTOs
@@ -56,6 +56,7 @@ public static class MapDefinitionModuleExtensions
         // Reader dùng bởi Inventory consumer (ADR-010) — Scoped vì dùng DbContext
         services.AddScoped<IMapDefinitionReader, MapDefinitionReader>();
         services.AddScoped<IMapVersionReader, DbMapVersionReader>();
+        services.AddScoped<Ticketing.Media.Application.Abstractions.IMediaReferenceReader, MapImageReferenceReader>();
 
         // Map Editor / customer viewer application service
         services.AddScoped<VenueMapService>();

@@ -21,6 +21,7 @@ public sealed record TicketTypeDto
     public DateTime SaleEndAt { get; init; }
     public TicketTypeStatus Status { get; init; }
     public DateTime CreatedAt { get; init; }
+    public int Revision { get; init; }
 }
 
 /// <summary>

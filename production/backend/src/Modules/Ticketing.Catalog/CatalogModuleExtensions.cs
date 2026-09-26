@@ -8,6 +8,7 @@ using Ticketing.Catalog.Infrastructure.Services;
 using Ticketing.Catalog.Infrastructure.Workers;
 using Ticketing.Catalog.Options;
 using Ticketing.Core.Contracts;
+using Ticketing.Infrastructure.Outbox;
 using Ticketing.Media.Application.Abstractions;
 using Ticketing.MapDefinition.Application.Abstractions;
 
@@ -15,7 +16,7 @@ namespace Ticketing.Catalog;
 
 /// <summary>
 /// Composition root extension cho module Catalog.
-/// Module dependency: Catalog → MapDefinition (ISeatMapReader), Catalog → Media (IMediaReader).
+/// Module dependency: Catalog → MapDefinition (IMapVersionReader), Catalog → Media (IMediaReader).
 ///
 /// Layer structure:
 ///   Api/           - Controllers, request/response DTOs
@@ -81,6 +82,22 @@ public static class CatalogModuleExtensions
         // Cross-module contracts (Inventory AvailabilityHub → Catalog): validate show
         // trước khi cho connection SignalR vào group availability:show:{showId}
         services.AddScoped<IShowAccessibilityChecker, CatalogShowAccessibilityChecker>();
+
+        // Lifecycle events without a cross-module reaction today get an ack so a
+        // normal cancel/reject/close is not retried and quarantined by the outbox worker.
+        foreach (var eventType in new[]
+                 {
+                     CatalogEventTypes.EventCancelled,
+                     CatalogEventTypes.ShowCancelled,
+                     CatalogEventTypes.EventRejected,
+                     CatalogEventTypes.TicketTypeClosed,
+                 })
+        {
+            var eventTypeConstant = eventType;
+            services.AddScoped<IOutboxMessageConsumer>(sp => new CatalogLifecycleAcknowledgedConsumer(
+                eventTypeConstant,
+                sp.GetRequiredService<ILogger<CatalogLifecycleAcknowledgedConsumer>>()));
+        }
 
         // Background worker: Show/TicketType status transitions
         services.AddHostedService<ShowStatusWorker>();

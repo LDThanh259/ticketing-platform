@@ -19,6 +19,8 @@ export interface TicketTypeData {
    * Bỏ trống = vé GA thuần (không hiển thị trên sơ đồ).
    */
   seatMapSectionId?: string;
+  /** Optimistic token from the last API response; required for ticket PUTs. */
+  revision?: number;
   /** Snapshot from the last API response; used to avoid no-op PUTs. */
   persistedCapacity?: number;
   persistedSeatMapSectionId?: string;
@@ -27,6 +29,8 @@ export interface TicketTypeData {
 export interface ShowData {
   id: string; // client-side temp id
   backendId?: string;
+  /** ShowStatus: 0 Scheduled, 1 Ongoing, 2 Completed, 3 Cancelled. */
+  status?: number;
   /** Snapshot map bất biến đã được gán cho show. */
   mapVersionId?: string;
   startAt: string; // yyyy-MM-ddTHH:mm
@@ -189,11 +193,24 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
     ? shows.find((s) => s.id === targetShowIdForTicket)?.ticketTypes.find((t) => t.id === editingTicketId)
     : undefined;
   const isExistingBackendTicket = !!editingTicket?.backendId;
+  // Catalog giữ unique (ShowId, SeatMapSectionId): 2 vé cùng suất không được
+  // trỏ vào một khu vực. Vé đang sửa giữ quyền với khu vực của chính nó.
+  const usedSectionIds = new Set(
+    (shows.find((s) => s.id === targetShowIdForTicket)?.ticketTypes ?? [])
+      .filter((t) => t.id !== editingTicketId)
+      .map((t) => t.seatMapSectionId)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const selectableSections = mapSections.filter((s) => !usedSectionIds.has(s.id));
 
   const saveTicket = () => {
     if (!targetShowIdForTicket) return;
     if (!ticketForm.name.trim()) {
       alert('Vui lòng nhập tên loại vé');
+      return;
+    }
+    if (ticketForm.seatMapSectionId && usedSectionIds.has(ticketForm.seatMapSectionId)) {
+      alert('Khu vực này đã được gán cho một hạng vé khác trong cùng suất.');
       return;
     }
 
@@ -585,7 +602,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                       className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50 [color-scheme:dark]"
                     >
                       <option value="">— Không gắn (vé tự do / GA) —</option>
-                      {mapSections.map((section) => {
+                      {selectableSections.map((section) => {
                         const cap = section.type === 0 ? section.gaCapacity : section.seatCount;
                         return (
                           <option key={section.id} value={section.id}>

@@ -236,7 +236,7 @@ export default function OrganizerLayout({
             <div className="hidden flex-1 justify-center md:flex">{headerCenter}</div>
           )}
 
-          <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex min-w-0 max-w-[70vw] shrink items-center justify-end gap-2.5 overflow-x-auto">
             {headerActions ?? (
               <button
                 type="button"

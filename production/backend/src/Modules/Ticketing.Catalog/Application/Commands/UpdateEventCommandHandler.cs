@@ -97,43 +97,45 @@ public sealed class UpdateEventCommandHandler
             }
         }
 
-        try
-        {
-            eventAggregate.UpdateDetails(
-                command.Title,
-                command.Description,
-                categorySlugs.FirstOrDefault(),
-                command.Mode,
-                command.VenueId,
-                command.BannerMediaId,
-                command.BannerMobileMediaId,
-                command.DeliveryMode,
-                command.RefundPolicy,
-                command.SupportContactName,
-                command.SupportContactPhone,
-                command.SeoKeywords,
-                command.BankName,
-                command.BankAccountNumber,
-                command.BankAccountHolder,
-                command.BankBranch,
-                command.OrganizerName,
-                command.OrganizerInfo,
-                command.OrganizerLogoMediaId,
-                command.StartAt,
-                command.EndAt,
-                isFeatured: command.IsFeatured ?? eventAggregate.IsFeatured);
-            eventAggregate.SetCategories(categories);
-        }
-        catch (ArgumentException ex)
-        {
-            throw new ValidationException(BusinessErrorCodes.ValidationError, ex.Message);
-        }
-        catch (InvalidOperationException ex)
-        {
-            throw new ConflictException(BusinessErrorCodes.EventNotEditable, ex.Message);
-        }
-
-        await _repository.SaveChangesAsync(ct);
+        Event? updatedAggregate = null;
+        await _repository.CommitEventAsync(
+            command.EventId,
+            eventAggregate.VenueId,
+            async current =>
+            {
+                if (current is null)
+                    throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
+                if (current.OrganizerId != organizerId || current.OrganizationId != command.OrganizationId)
+                    throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+                if (current.Status != Domain.Enums.EventStatus.Draft)
+                    throw new ConflictException(BusinessErrorCodes.EventNotEditable, "Only draft events can be edited.");
+                try
+                {
+                    current.UpdateDetails(
+                        command.Title, command.Description, categorySlugs.FirstOrDefault(), command.Mode,
+                        command.VenueId, command.BannerMediaId, command.BannerMobileMediaId,
+                        command.DeliveryMode, command.RefundPolicy, command.SupportContactName,
+                        command.SupportContactPhone, command.SeoKeywords, command.BankName,
+                        command.BankAccountNumber, command.BankAccountHolder, command.BankBranch,
+                        command.OrganizerName, command.OrganizerInfo, command.OrganizerLogoMediaId,
+                        command.StartAt, command.EndAt,
+                        isFeatured: command.IsFeatured ?? current.IsFeatured);
+                    current.SetCategories(await _repository.GetCategoriesBySlugsAsync(categorySlugs, ct));
+                }
+                catch (ArgumentException ex)
+                {
+                    throw new ValidationException(BusinessErrorCodes.ValidationError, ex.Message);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    throw new ConflictException(BusinessErrorCodes.EventNotEditable, ex.Message);
+                }
+                updatedAggregate = current;
+            },
+            (_, _, _) => Task.CompletedTask,
+            ct,
+            targetVenueId: command.VenueId);
+        eventAggregate = updatedAggregate ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
         foreach (var mediaId in new[] { command.BannerMediaId, command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
         {
             await _mediaReader.AttachOwnerAsync(

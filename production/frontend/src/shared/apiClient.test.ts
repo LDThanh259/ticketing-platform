@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch, apiUrl, SESSION_UNAUTHORIZED_EVENT, statusMessage } from './apiClient.v2';
 import { ApiError } from './apiTypes';
 import { createApiClient } from './generatedApiClient';
+import { mapApi } from './mapApi';
 
 const json = (body: unknown, status = 200, headers = {}) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json', ...headers },
@@ -39,6 +40,14 @@ describe('shared API transport', () => {
     expect(await createApiClient().getSession()).toEqual({ authenticated: false });
     expect(await apiFetch('/api/list')).toEqual([1, 2]);
     expect(await apiFetch('/api/delete', { method: 'DELETE' })).toBeUndefined();
+  });
+
+  it('always sends the map revision in If-Match and the JSON copy', async () => {
+    fetchMock.mockResolvedValueOnce(json({ success: true, data: { venueId: 'venue-1', sections: [] } }));
+    await mapApi.saveVenueMap('venue-1', { sections: [], mapImageUrl: null, removeMapImage: true });
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(new Headers(init.headers).get('If-Match')).toBe('0');
+    expect(JSON.parse(String(init.body)).expectedVersion).toBe(0);
   });
 
   it('rejects failure envelopes and problem+json even on an incorrect 2xx status', async () => {

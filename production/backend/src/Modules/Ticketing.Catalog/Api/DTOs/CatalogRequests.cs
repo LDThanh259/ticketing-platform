@@ -120,6 +120,8 @@ public sealed record UpdateTicketTypeRequest
     public bool SeatMapSectionSpecified { get; init; }
 
     public int? Capacity { get; init; }
+    /// <summary>Revision returned by the last ticket read; stale writes fail closed.</summary>
+    public int? ExpectedRevision { get; init; }
 }
 
 /// <summary>POST /api/catalog/venues</summary>
