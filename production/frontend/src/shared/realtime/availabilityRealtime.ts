@@ -128,6 +128,7 @@ export class AvailabilitySignalRClient implements AvailabilityRealtime {
 
   /** Sequence cuối theo show trên publisher — 0 nghĩa là chưa có baseline. */
   private lastSequence = 0;
+  private lifecycle = 0;
 
   /** Version lớn nhất đã thấy theo targetId — chống event cũ ghi đè event mới (C.4). */
   private versions = new Map<string, number>();
@@ -139,19 +140,31 @@ export class AvailabilitySignalRClient implements AvailabilityRealtime {
   }
 
   async start(showId: string): Promise<void> {
-    await this.stop();
+    const lifecycle = ++this.lifecycle;
+    await this.stopConnection();
+    if (lifecycle !== this.lifecycle) return;
     const connection = this.buildConnection();
-    this.registerHandlers(connection, showId);
+    this.registerHandlers(connection, showId, lifecycle);
     this.connection = connection;
 
-    await connection.start();
-    diag(this.options, 'connected');
+    try {
+      await connection.start();
+      if (lifecycle !== this.lifecycle || this.connection !== connection) return;
+      diag(this.options, 'connected');
 
-    // Join trước snapshot; buffer event trong lúc đọc để không mất thay đổi nằm
-    // giữa response snapshot và thời điểm subscribe.
-    this._currentShowId = showId;
-    await connection.invoke('SubscribeShow', showId);
-    await this.applySnapshot(showId);
+      // Join trước snapshot; buffer event trong lúc đọc để không mất thay đổi nằm
+      // giữa response snapshot và thời điểm subscribe.
+      this._currentShowId = showId;
+      await connection.invoke('SubscribeShow', showId);
+      if (lifecycle !== this.lifecycle || this.connection !== connection) {
+        await this.disposeConnection(connection, showId);
+        return;
+      }
+      await this.applySnapshot(showId, () => lifecycle === this.lifecycle && this.connection === connection);
+    } catch (error) {
+      if (lifecycle === this.lifecycle && this.connection === connection) await this.stopConnection();
+      throw error;
+    }
   }
 
   async switchShow(showId: string): Promise<void> {
@@ -191,18 +204,25 @@ export class AvailabilitySignalRClient implements AvailabilityRealtime {
   }
 
   async stop(): Promise<void> {
+    this.lifecycle++;
+    await this.stopConnection();
+  }
+
+  private async stopConnection(): Promise<void> {
     const connection = this.connection;
     this.connection = null;
     const showId = this._currentShowId;
     this._currentShowId = undefined;
-    if (connection) {
-      if (showId && connection.state === signalR.HubConnectionState.Connected) {
-        try { await connection.invoke('UnsubscribeShow', showId); } catch { /* Stop closes the server group regardless. */ }
-      }
-      await connection.stop();
-    }
+    if (connection) await this.disposeConnection(connection, showId);
     this.snapshotting = false;
     this.pendingChanges = [];
+  }
+
+  private async disposeConnection(connection: signalR.HubConnection, showId?: string): Promise<void> {
+    if (showId && connection.state === signalR.HubConnectionState.Connected) {
+      try { await connection.invoke('UnsubscribeShow', showId); } catch { /* Stop closes the server group regardless. */ }
+    }
+    await connection.stop();
   }
 
   // -------------------------------------------------------------------------
@@ -215,8 +235,10 @@ export class AvailabilitySignalRClient implements AvailabilityRealtime {
       .build();
   }
 
-  private registerHandlers(connection: signalR.HubConnection, initialShowId: string): void {
-    connection.on('AvailabilityBatch', (message: unknown) => this.handleBatch(message));
+  private registerHandlers(connection: signalR.HubConnection, initialShowId: string, lifecycle: number): void {
+    connection.on('AvailabilityBatch', (message: unknown) => {
+      if (lifecycle === this.lifecycle && connection === this.connection) this.handleBatch(message);
+    });
 
     connection.onreconnecting((error) => {
       diag(this.options, 'reconnecting', String(error ?? ''));
@@ -225,11 +247,12 @@ export class AvailabilitySignalRClient implements AvailabilityRealtime {
     });
 
     connection.onreconnected(async () => {
+      if (lifecycle !== this.lifecycle || connection !== this.connection) return;
       try {
         // Join trước snapshot; applySnapshot buffer event trong khi lấy baseline.
         const showId = this._currentShowId ?? initialShowId;
         await connection.invoke('SubscribeShow', showId);
-        await this.applySnapshot(showId);
+        await this.applySnapshot(showId, () => lifecycle === this.lifecycle && connection === this.connection);
         diag(this.options, 'reconnected');
       } catch (error) {
         diag(this.options, 'malformed', `reconnect resync failed: ${String(error)}`);
@@ -237,6 +260,7 @@ export class AvailabilitySignalRClient implements AvailabilityRealtime {
     });
 
     connection.onclose((error) => {
+      if (lifecycle !== this.lifecycle || connection !== this.connection) return;
       diag(this.options, 'closed', String(error ?? ''));
     });
   }
@@ -298,11 +322,12 @@ export class AvailabilitySignalRClient implements AvailabilityRealtime {
     this.versions.clear();
   }
 
-  private async applySnapshot(showId: string): Promise<void> {
+  private async applySnapshot(showId: string, isActive: () => boolean = () => true): Promise<void> {
     this.snapshotting = true;
     this.pendingChanges = [];
     try {
       const snapshot = await fetchSnapshot(showId);
+      if (!isActive()) return;
       const latestSequence = this.lastSequence;
       this.resetPerShowState();
       this.lastSequence = latestSequence;
@@ -314,6 +339,7 @@ export class AvailabilitySignalRClient implements AvailabilityRealtime {
       this.snapshotting = false;
       this.applyChanges(pending);
     } catch (error) {
+      if (!isActive()) return;
       this.snapshotting = false;
       this.pendingChanges = [];
       throw error;

@@ -4,9 +4,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import EventDetailPage from './EventDetailPage';
 import { SafeDescription } from './SafeDescription';
 
+const realtime = vi.hoisted(() => ({ options: [] as Array<{ onChange: (change: { targetType: 'Bucket' | 'Seat'; targetId: string; newStatus: string; availableCount?: number | null; version: number }) => void }> }));
 vi.mock('../map/VenueSeatingMapView', () => ({ default: () => <p>Public map geometry</p> }));
-vi.mock('../shared/realtime/availabilityRealtime', () => ({ createAvailabilityRealtime: () => ({ start: async () => { throw new Error('realtime unavailable in page tests'); }, stop: async () => undefined, switchShow: async () => undefined, resync: async () => undefined }) }));
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+vi.mock('../shared/realtime/availabilityRealtime', () => ({ createAvailabilityRealtime: (options: { onChange: (change: { targetType: 'Bucket' | 'Seat'; targetId: string; newStatus: string; availableCount?: number | null; version: number }) => void }) => { realtime.options.push(options); return { start: async () => { throw new Error('realtime unavailable in page tests'); }, stop: async () => undefined, switchShow: async () => undefined, resync: async () => undefined }; } }));
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); realtime.options = []; });
 const event = {
   id: 'public-event', title: 'Public concert', status: 2, mode: 0, venueId: 'venue',
   startAt: '2026-10-01T10:00:00Z', endAt: '2026-10-01T12:00:00Z',
@@ -36,10 +37,10 @@ it('renders the public DTO without organizer ID; optional reads cannot hide tick
   expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/map/venues/venue'))).toBe(true);
 });
 
-it('loads availability for the selected show and limits GA selection to inventory and order maximum', async () => {
+it('loads availability for the selected show, clamps GA quantity after stock changes and enforces order limits', async () => {
   const fetch = vi.fn(async (url: string) => {
     if (url.endsWith('/availability')) return response({ showId: 'show', snapshotVersion: 8, serverTime: '2026-10-01T10:00:00Z', seats: [], buckets: [{ id: 'bucket-id', ticketTypeId: 'ticket', available: 2 }] });
-    if (url.includes('/events/')) return response({ ...event, shows: [{ ...event.shows[0], ticketTypes: [{ ...event.shows[0].ticketTypes[0], status: 1, maxPerOrder: 1 }] }] });
+    if (url.includes('/events/')) return response({ ...event, shows: [{ ...event.shows[0], ticketTypes: [{ ...event.shows[0].ticketTypes[0], status: 1, maxPerOrder: 4 }] }] });
     return response(null, 404);
   });
   vi.stubGlobal('fetch', fetch);
@@ -49,6 +50,9 @@ it('loads availability for the selected show and limits GA selection to inventor
   const add = screen.getByRole('button', { name: 'Tăng Standard' });
   expect(add).toBeEnabled();
   fireEvent.click(add);
+  fireEvent.click(add);
+  expect(screen.getByText('2', { selector: 'span' })).toBeInTheDocument();
+  act(() => realtime.options[realtime.options.length - 1]?.onChange({ targetType: 'Bucket', targetId: 'bucket-id', newStatus: 'Available', availableCount: 1, version: 2 }));
   expect(screen.getByText('1', { selector: 'span' })).toBeInTheDocument();
   expect(add).toBeDisabled();
   expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/inventory/shows/show/availability'))).toBe(true);

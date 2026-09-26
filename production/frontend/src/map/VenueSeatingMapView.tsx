@@ -309,7 +309,7 @@ export default function VenueSeatingMapView({
                 />
                 {seats.map(({ unit, x, y, rowLabel, seatNumber, key }) => {
                   const matchingTicket = unit?.ticketTypeId === ticket?.id;
-                  const selected = !!unit && selectedInventoryUnitIds.includes(unit.id);
+                  const selected = !!unit && unit.status === 0 && ticket?.status === 1 && selectedInventoryUnitIds.includes(unit.id);
                   const countForTicket = selectedInventoryUnitIds.filter((id) => availability?.seats.find((seat) => seat.id === id)?.ticketTypeId === ticket?.id).length;
                   const canSelect = !!unit && matchingTicket && unit.status === 0 && ticket?.status === 1 && (selected || countForTicket < ticket.maxPerOrder);
                   const reason = !unit ? 'Không có inventory cho ghế này ở suất diễn' : !matchingTicket ? 'Ghế không thuộc hạng vé của khu vực' : unit.status === 1 ? 'Đang được giữ' : unit.status === 2 ? 'Đã bán' : unit.status === 3 ? 'Bị chặn' : unit.status !== 0 ? 'Không khả dụng' : ticket?.status !== 1 ? 'Hạng vé chưa mở bán hoặc đã đóng' : 'Đã đủ giới hạn vé mỗi đơn';

@@ -15,7 +15,7 @@
 ## Đã xác minh
 
 - `npm run build` — pass (có cảnh báo bundle JavaScript chính >500 kB như trước).
-- `npm test` — 174 tests pass, gồm snapshot GA, selectedShow reset, subscribe-before-snapshot, reconnect/resync và cleanup.
+- `npm test` — 175 tests pass, gồm snapshot GA, selectedShow reset, subscribe-before-snapshot, reconnect/resync, cleanup khi `start()` đang chờ và điều chỉnh GA khi tồn giảm.
 - `git diff --check` — pass.
 
 Không tạo hold/booking; lựa chọn chỉ được giữ ở UI để luồng form/Booking dùng tiếp.

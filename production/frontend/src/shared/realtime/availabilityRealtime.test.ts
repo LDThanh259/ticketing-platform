@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { AvailabilitySignalRClient, type AvailabilitySnapshot } from './availabilityRealtime';
 
-const fake = vi.hoisted(() => ({ connections: [] as Array<Record<string, any>>, order: [] as string[] }));
+const fake = vi.hoisted(() => ({ connections: [] as Array<Record<string, any>>, order: [] as string[], startPending: false, resolveStart: undefined as (() => void) | undefined }));
 
 vi.mock('@microsoft/signalr', () => ({
   LogLevel: { Warning: 2 },
@@ -14,7 +14,10 @@ vi.mock('@microsoft/signalr', () => ({
       const connection: Record<string, any> = {
         state: 1,
         handlers: {},
-        start: vi.fn(async () => { fake.order.push('connect'); }),
+        start: vi.fn(() => {
+          fake.order.push('connect');
+          return fake.startPending ? new Promise<void>((resolve) => { fake.resolveStart = resolve; }) : Promise.resolve();
+        }),
         invoke: vi.fn(async (method: string, showId: string) => { fake.order.push(`${method}:${showId}`); }),
         stop: vi.fn(async () => { fake.order.push('stop'); }),
         on: vi.fn((name: string, handler: (...args: unknown[]) => void) => { connection.handlers[name] = handler; }),
@@ -28,7 +31,7 @@ vi.mock('@microsoft/signalr', () => ({
   },
 }));
 
-afterEach(() => { vi.unstubAllGlobals(); fake.connections = []; fake.order = []; });
+afterEach(() => { vi.unstubAllGlobals(); fake.connections = []; fake.order = []; fake.startPending = false; fake.resolveStart = undefined; });
 
 function snapshot(showId: string): AvailabilitySnapshot {
   return { showId, snapshotVersion: 1, serverTime: '2026-09-26T00:00:00Z', seats: [], buckets: [] };
@@ -66,4 +69,21 @@ it('switches the active show and ignores batches from the old show', async () =>
   expect(fake.order).toContain('SubscribeShow:show-2');
   expect(fake.order).toContain('UnsubscribeShow:show-1');
   await client.stop();
+});
+
+it('closes a connection when cleanup runs while start is pending, without subscribing later', async () => {
+  fake.startPending = true;
+  vi.stubGlobal('fetch', vi.fn(async () => response(snapshot('show'))));
+  const client = new AvailabilitySignalRClient({ onChange: vi.fn(), onSnapshot: vi.fn() });
+  const starting = client.start('show');
+  await vi.waitFor(() => expect(fake.connections).toHaveLength(1));
+  const connection = fake.connections[0];
+
+  await client.stop();
+  fake.resolveStart?.();
+  await starting;
+
+  expect(connection.stop).toHaveBeenCalledOnce();
+  expect(connection.invoke).not.toHaveBeenCalledWith('SubscribeShow', 'show');
+  expect(fake.order).not.toContain('snapshot:show');
 });
