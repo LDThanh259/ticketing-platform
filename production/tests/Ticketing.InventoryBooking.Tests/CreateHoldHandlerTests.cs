@@ -48,18 +48,27 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
                 SalesEndAt: salesEndAt ?? DateTime.UtcNow.AddDays(30)),
         ]);
 
-    /// <summary>Tạo handler dùng CHUNG 1 InventoryDbContext cho service + handler (mirror DI Scoped).</summary>
+    /// <summary>
+    /// Tạo handler dùng CHUNG 1 InventoryDbContext cho service + handler (mirror DI Scoped).
+    /// Handler và BookingIdempotencyStore phải dùng CHUNG đúng một ICrossModuleUnitOfWork —
+    /// nếu tách, store sẽ chạy advisory lock trên connection/transaction khác với transaction
+    /// ghi Hold và idempotency sẽ không cùng commit với resource.
+    /// </summary>
     private CreateHoldHandler CreateHandlerSharedContext(
         Ticketing.Inventory.Infrastructure.Persistence.InventoryDbContext inv,
-        Ticketing.Booking.Infrastructure.Persistence.BookingDbContext bk) =>
-        new(
-            db.CreateUow(),
+        Ticketing.Booking.Infrastructure.Persistence.BookingDbContext bk)
+    {
+        var uow = db.CreateUow();
+        return new CreateHoldHandler(
+            uow,
             new InventoryReservationService(inv, new NullAvailabilityNotifier()),
             CreateReader(),
             new FakeShowAccessibilityChecker(),
             bk,
             inv,
+            new BookingIdempotencyStore(uow),
             NullLogger<CreateHoldHandler>.Instance);
+    }
 
     [Fact]
     public async Task CreateHold_SeatsAndGa_Succeeds()
@@ -153,13 +162,15 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
 
         await using var inv = db.CreateInventoryDb();
         await using var bk = db.CreateBookingDb();
+        var uow = db.CreateUow();
         var handler = new CreateHoldHandler(
-            db.CreateUow(),
+            uow,
             new InventoryReservationService(inv, new NullAvailabilityNotifier()),
             CreateReader(DateTime.UtcNow.AddMinutes(-1)),
             new FakeShowAccessibilityChecker(),
             bk,
             inv,
+            new BookingIdempotencyStore(uow),
             NullLogger<CreateHoldHandler>.Instance);
 
         var result = await handler.HandleAsync(
@@ -185,13 +196,15 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
 
         await using var inv = db.CreateInventoryDb();
         await using var bk = db.CreateBookingDb();
+        var uow = db.CreateUow();
         var handler = new CreateHoldHandler(
-            db.CreateUow(),
+            uow,
             new InventoryReservationService(inv, new NullAvailabilityNotifier()),
             CreateReader(),
             new FakeShowAccessibilityChecker(false),
             bk,
             inv,
+            new BookingIdempotencyStore(uow),
             NullLogger<CreateHoldHandler>.Instance);
 
         var result = await handler.HandleAsync(

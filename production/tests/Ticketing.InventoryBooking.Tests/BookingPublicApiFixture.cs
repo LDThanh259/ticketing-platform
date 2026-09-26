@@ -1,0 +1,425 @@
+using System.Net.Http.Headers;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
+using Ticketing.Booking;
+using Ticketing.Booking.Api;
+using Ticketing.Booking.Application.Commands;
+using Ticketing.Booking.Application.Queries;
+using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Core.Abstractions;
+using Ticketing.Core.Contracts;
+using Ticketing.Infrastructure.Auth;
+using Ticketing.Infrastructure.Persistence;
+using Ticketing.Inventory.Application;
+using Ticketing.Inventory.Domain;
+using Ticketing.Inventory.Domain.Enums;
+using Ticketing.Inventory.Infrastructure.Persistence;
+using Xunit;
+
+namespace Ticketing.InventoryBooking.Tests;
+
+/// <summary>
+/// Host thật cho public Booking API: TestServer + PostgreSQL thật + đúng DI production
+/// (BookingIdempotencyStore, CreateHoldHandler, CancelHoldHandler, CreateOrderHandler,
+/// BookingQueries, CrossModuleUnitOfWork). Không mock handler — mọi invariant
+/// transaction/idempotency/owner-scope đều cần DB thật mới kiểm chứng được.
+///
+/// Actor lấy từ header <c>X-Test-Actor</c> để test được "owner" và "foreign actor"
+/// trên cùng một server. Header chỉ tồn tại trong test host này.
+/// </summary>
+public sealed class BookingPublicApiFixture : IAsyncLifetime
+{
+    private const string DatabaseName = "ticketing_booking_api_test";
+
+    public const string ShowId = "5f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a30";
+    public const string TtSeatId = "3f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a21";
+    public const string TtGaId = "3f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a22";
+
+    /// <summary>Giá ghế trong Catalog giả (VND, đồng).</summary>
+    public const long SeatPrice = 500_000;
+
+    /// <summary>Giá vé GA trong Catalog giả (VND, đồng).</summary>
+    public const long GaPrice = 200_000;
+
+    public string ConnectionString { get; } =
+        Environment.GetEnvironmentVariable("TICKETING_BOOKING_API_TEST_DB")
+        ?? $"Host=127.0.0.1;Port=5433;Database={DatabaseName};Username=postgres;Password=postgres";
+
+    public HttpClient Client { get; private set; } = null!;
+
+    /// <summary>Đổi giá Catalog để test PRICE_CHANGED mà không cần sửa DB thật.</summary>
+    public decimal? SeatPriceOverride { get; set; }
+
+    public bool ShowIsSubscribable { get; set; } = true;
+
+    private IHost Host { get; set; } = null!;
+    private bool _schemaInitialized;
+
+    public async Task InitializeAsync() => await StartAsync();
+
+    public async Task DisposeAsync()
+    {
+        Client?.Dispose();
+        if (Host is not null)
+        {
+            await Host.StopAsync();
+            Host.Dispose();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Test helpers
+    // ------------------------------------------------------------------
+
+    public static Guid ActorA => Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
+
+    public static Guid ActorB => Guid.Parse("bbbbbbbb-0000-0000-0000-000000000002");
+
+    /// <summary>HttpClient mới với actor cụ thể — mỗi test dùng client riêng nên header không rò.</summary>
+    public HttpClient CreateClient(Guid actor)
+    {
+        var client = Host.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Test-Actor", actor.ToString());
+        return client;
+    }
+
+    public HttpRequestMessage Json(HttpMethod method, string path, object? body, string? idempotencyKey = null)
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (body is not null)
+        {
+            request.Content = new StringContent(
+                JsonSerializer.Serialize(body, JsonOptions), Encoding.UTF8, "application/json");
+        }
+
+        if (idempotencyKey is not null)
+        {
+            request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
+        }
+
+        return request;
+    }
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public BookingDbContext CreateBookingDb() =>
+        new(new DbContextOptionsBuilder<BookingDbContext>().UseNpgsql(ConnectionString).Options);
+
+    public InventoryDbContext CreateInventoryDb() =>
+        new(new DbContextOptionsBuilder<InventoryDbContext>().UseNpgsql(ConnectionString).Options);
+
+    /// <summary>Reset schema + seed tồn kho cho show/ticket type cố định của fixture.</summary>
+    public async Task ResetAsync()
+    {
+        var ddl = ConnectionString + ";Pooling=false";
+        var invOptions = new DbContextOptionsBuilder<InventoryDbContext>().UseNpgsql(ddl).Options;
+        var bkOptions = new DbContextOptionsBuilder<BookingDbContext>().UseNpgsql(ddl).Options;
+
+        if (!_schemaInitialized)
+        {
+            await EnsureDatabaseExistsAsync();
+            await using (var inv = new InventoryDbContext(invOptions))
+            {
+                await inv.Database.EnsureDeletedAsync();
+            }
+
+            await using (var inv = new InventoryDbContext(invOptions))
+            {
+                await inv.Database.MigrateAsync();
+            }
+
+            await using (var bk = new BookingDbContext(bkOptions))
+            {
+                await bk.Database.MigrateAsync();
+            }
+
+            _schemaInitialized = true;
+        }
+        else
+        {
+            await using (var inv = new InventoryDbContext(invOptions))
+            {
+                await PostgresTestDatabase.TruncateAsync(inv);
+            }
+
+            await using (var bk = new BookingDbContext(bkOptions))
+            {
+                await PostgresTestDatabase.TruncateAsync(bk);
+            }
+        }
+
+        SeatPriceOverride = null;
+        ShowIsSubscribable = true;
+
+        var showId = Guid.Parse(ShowId);
+        await using var seed = new InventoryDbContext(invOptions);
+        seed.InventoryUnits.AddRange(Enumerable.Range(1, 10).Select(i => new InventoryUnit
+        {
+            Id = Guid.NewGuid(),
+            ShowId = showId,
+            TicketTypeId = Guid.Parse(TtSeatId),
+            SeatDefinitionId = Guid.NewGuid(),
+            RowLabel = "B",
+            SeatNumber = i.ToString(),
+            Status = InventoryUnitStatus.Available,
+            Version = 0
+        }));
+        seed.InventoryBuckets.Add(new InventoryBucket
+        {
+            Id = Guid.NewGuid(),
+            ShowId = showId,
+            TicketTypeId = Guid.Parse(TtGaId),
+            SellableCapacity = 100,
+            SoldQuantity = 0,
+            HeldQuantity = 0
+        });
+        await seed.SaveChangesAsync();
+    }
+
+    public async Task<(Guid unitId1, Guid unitId2, Guid bucketId)> GetSeedIdsAsync()
+    {
+        await using var inv = CreateInventoryDb();
+        var units = await inv.InventoryUnits
+            .Where(u => u.ShowId == Guid.Parse(ShowId))
+            .OrderBy(u => u.SeatNumber)
+            .Select(u => u.Id)
+            .Take(2)
+            .ToListAsync();
+        var bucketId = await inv.InventoryBuckets
+            .Where(b => b.ShowId == Guid.Parse(ShowId))
+            .Select(b => b.Id)
+            .FirstAsync();
+        return (units[0], units[1], bucketId);
+    }
+
+    public async Task<List<Guid>> GetFreeSeatIdsAsync(int take)
+    {
+        await using var inv = CreateInventoryDb();
+        return await inv.InventoryUnits
+            .AsNoTracking()
+            .Where(u => u.ShowId == Guid.Parse(ShowId))
+            .OrderBy(u => u.SeatNumber)
+            .Select(u => u.Id)
+            .Take(take)
+            .ToListAsync();
+    }
+
+    public async Task<InventoryUnitStatus> ReadSeatStatusAsync(Guid seatId)
+    {
+        await using var db = CreateInventoryDb();
+        return await db.InventoryUnits.AsNoTracking().Where(u => u.Id == seatId).Select(u => u.Status).FirstAsync();
+    }
+
+    public async Task<int> ReadBucketHeldAsync(Guid bucketId)
+    {
+        await using var db = CreateInventoryDb();
+        return await db.InventoryBuckets.AsNoTracking().Where(b => b.Id == bucketId).Select(b => b.HeldQuantity).FirstAsync();
+    }
+
+    public async Task<int> CountReleasedGaHoldsAsync(Guid holdId)
+    {
+        await using var db = CreateInventoryDb();
+        return await db.InventoryBucketHolds.AsNoTracking().CountAsync(h => h.HoldId == holdId && h.Released);
+    }
+
+    public async Task<Ticketing.Booking.Domain.HoldStatus> ReadHoldStatusAsync(Guid holdId)
+    {
+        await using var db = CreateBookingDb();
+        return await db.Holds.AsNoTracking().Where(h => h.Id == holdId).Select(h => h.Status).FirstAsync();
+    }
+
+    /// <summary>Thân checkout hợp lệ — buyer/terms mặc định hợp lệ cho mọi happy path.</summary>
+    public HttpRequestMessage OrderRequest(Guid holdId, long acceptedTotal, string idempotencyKey) =>
+        Json(
+            HttpMethod.Post, "/api/booking/orders",
+            new
+            {
+                holdId,
+                buyer = new
+                {
+                    fullName = "Nguyen Van A",
+                    email = "buyer@example.test",
+                    phone = "0900123456"
+                },
+                termsAccepted = true,
+                termsVersion = "2026-01",
+                acceptedTotal
+            },
+            idempotencyKey);
+
+    /// <summary>
+    /// Thân checkout với buyer/terms điền thẳng từ tham số (kể cả null/rỗng) để test
+    /// đường validation — không có giá trị thay thế nào bị chèn âm thầm.
+    /// </summary>
+    public HttpRequestMessage RawOrderRequest(
+        Guid holdId, long acceptedTotal, string idempotencyKey,
+        string? fullName = null, string? email = null, string? phone = null,
+        bool termsAccepted = true, string? termsVersion = "2026-01") =>
+        Json(
+            HttpMethod.Post, "/api/booking/orders",
+            new
+            {
+                holdId,
+                buyer = new { fullName, email, phone },
+                termsAccepted,
+                termsVersion,
+                acceptedTotal
+            },
+            idempotencyKey);
+
+    /// <summary>Tổng tiền server tính cho 1 ghế + 2 vé GA (dùng để đối chiếu acceptedTotal).</summary>
+    public long ExpectedTotal(int seats, int ga) => seats * SeatPrice + ga * GaPrice;
+
+    // ------------------------------------------------------------------
+    // Host
+    // ------------------------------------------------------------------
+
+    private async Task StartAsync()
+    {
+        await EnsureDatabaseExistsAsync();
+
+        var catalog = new MutableCatalogTicketTypeReader(this);
+
+        Host = await new HostBuilder()
+            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Postgres"] = ConnectionString
+            }))
+            .ConfigureWebHost(web => web
+                .UseTestServer()
+                .ConfigureServices(services =>
+                {
+                    // Chính fixture là nguồn cấu hình cho các fake cần toggle runtime.
+                    services.AddSingleton(this);
+                    services.AddRouting();
+                    services.AddHttpContextAccessor();
+                    services.AddAuthentication("Test")
+                        .AddScheme<AuthenticationSchemeOptions, HeaderActorAuthenticationHandler>("Test", _ => { });
+                    services.AddAuthorization();
+                    services.AddDbContext<BookingDbContext>(o => o.UseNpgsql(ConnectionString));
+                    services.AddDbContext<InventoryDbContext>(o => o.UseNpgsql(ConnectionString));
+                    services.AddScoped<ICrossModuleUnitOfWork, CrossModuleUnitOfWork>();
+                    services.AddScoped<IAvailabilityNotifier, NullAvailabilityNotifier>();
+                    services.AddScoped<IInventoryReservationService, InventoryReservationService>();
+                    services.AddScoped<ICatalogTicketTypeReader>(_ => catalog);
+                    services.AddScoped<IShowAccessibilityChecker, FixtureShowAccessibilityChecker>();
+                    services.AddScoped<ICurrentUserContext, HttpCurrentUserContext>();
+
+                    // Đúng graph DI của AddBookingModule (module không tự đăng ký DbContext
+                    // ở đây vì host test đã cấu hình Postgres thật).
+                    services.AddScoped<BookingIdempotencyStore>();
+                    services.AddScoped<CreateHoldHandler>();
+                    services.AddScoped<CancelHoldHandler>();
+                    services.AddScoped<CreateOrderHandler>();
+                    services.AddScoped<BookingQueries>();
+                })
+                .Configure(app =>
+                {
+                    app.UseRouting();
+                    app.UseAuthentication();
+                    app.UseAuthorization();
+                    app.UseEndpoints(endpoints => endpoints.MapBookingPublicEndpoints());
+                }))
+            .StartAsync();
+
+        Client = Host.GetTestClient();
+        await ResetAsync();
+    }
+
+    private async Task EnsureDatabaseExistsAsync()
+    {
+        var builder = new NpgsqlConnectionStringBuilder(ConnectionString) { Database = "postgres" };
+        await using var connection = new NpgsqlConnection(builder.ConnectionString);
+        await connection.OpenAsync();
+        await using var check = new NpgsqlCommand("SELECT 1 FROM pg_database WHERE datname = @name", connection);
+        check.Parameters.AddWithValue("name", DatabaseName);
+        if (await check.ExecuteScalarAsync() is null)
+        {
+            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{DatabaseName}\"", connection);
+            await create.ExecuteNonQueryAsync();
+        }
+    }
+}
+
+/// <summary>Actor lấy từ header test; thiếu header thì request 401 như thật.</summary>
+internal sealed class HeaderActorAuthenticationHandler(
+    Microsoft.Extensions.Options.IOptionsMonitor<AuthenticationSchemeOptions> options,
+    Microsoft.Extensions.Logging.ILoggerFactory logger,
+    System.Text.Encodings.Web.UrlEncoder encoder)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+{
+    public const string ActorHeader = "X-Test-Actor";
+
+    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+    {
+        if (!Request.Headers.TryGetValue(ActorHeader, out var raw)
+            || !Guid.TryParse(raw.ToString(), out var actor))
+        {
+            return Task.FromResult(AuthenticateResult.NoResult());
+        }
+
+        var identity = new ClaimsIdentity("Test", ClaimTypes.Name, ClaimTypes.Role);
+        identity.AddClaim(new Claim("sub", actor.ToString()));
+        identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, actor.ToString()));
+        identity.AddClaim(new Claim(ClaimTypes.Role, "customer"));
+        return Task.FromResult(AuthenticateResult.Success(
+            new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name)));
+    }
+}
+
+internal sealed class FixtureShowAccessibilityChecker(BookingPublicApiFixture fixture) : IShowAccessibilityChecker
+{
+    public Task<bool> IsSubscribableAsync(Guid showId, CancellationToken cancellationToken = default)
+        => Task.FromResult(fixture.ShowIsSubscribable);
+}
+
+/// <summary>Catalog giả cho phép test đổi giá để chứng minh giá do server quyết định.</summary>
+internal sealed class MutableCatalogTicketTypeReader(BookingPublicApiFixture fixture) : ICatalogTicketTypeReader
+{
+    private Dictionary<Guid, TicketTypeValidationDto> Build() => new()
+    {
+        [Guid.Parse(BookingPublicApiFixture.TtSeatId)] = new(
+            Guid.Parse(BookingPublicApiFixture.TtSeatId),
+            Guid.Parse(BookingPublicApiFixture.ShowId),
+            "VIP Seat",
+            (decimal)(fixture.SeatPriceOverride ?? BookingPublicApiFixture.SeatPrice),
+            1, 10, true,
+            DateTime.UtcNow.AddDays(-1),
+            DateTime.UtcNow.AddDays(30)),
+        [Guid.Parse(BookingPublicApiFixture.TtGaId)] = new(
+            Guid.Parse(BookingPublicApiFixture.TtGaId),
+            Guid.Parse(BookingPublicApiFixture.ShowId),
+            "GA",
+            BookingPublicApiFixture.GaPrice,
+            1, 10, true,
+            DateTime.UtcNow.AddDays(-1),
+            DateTime.UtcNow.AddDays(30))
+    };
+
+    public Task<TicketTypeValidationDto?> GetByIdAsync(Guid ticketTypeId, CancellationToken cancellationToken = default)
+        => Task.FromResult(Build().GetValueOrDefault(ticketTypeId));
+
+    public Task<IReadOnlyDictionary<Guid, TicketTypeValidationDto>> GetBatchByIdsAsync(
+        IReadOnlyCollection<Guid> ticketTypeIds, CancellationToken cancellationToken = default)
+    {
+        var all = Build();
+        IReadOnlyDictionary<Guid, TicketTypeValidationDto> result = all
+            .Where(kv => ticketTypeIds.Contains(kv.Key))
+            .ToDictionary(kv => kv.Key, kv => kv.Value);
+        return Task.FromResult(result);
+    }
+
+    public Task<IReadOnlyList<TicketTypeValidationDto>> GetByShowAsync(
+        Guid showId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<TicketTypeValidationDto>>(Build().Values.ToList());
+}
