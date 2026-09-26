@@ -103,7 +103,12 @@ Mount tại `Program.cs` → `app.MapBookingPublicEndpoints()`; nhóm `/api/book
 - Serialise bằng `pg_try_advisory_xact_lock` **không blocking**: request thứ hai nhận
   `CONCURRENT_MODIFICATION` ngay, bản ghi `Processing` nằm cùng transaction nên không bao
   giờ commit ở trạng thái đó. Khi request đầu đã commit, retry thấy `Completed` → replay.
-- Retention 24h. Replay trả **cùng hold/order identity và cùng `expiresAt`** — `expiresAt`
+- Retention 24h. Bản ghi có `ExpiresAt <= now()` bị **xoá trong chính transaction đang xử lý**
+  trước khi quyết định replay/conflict, nên key được giải phóng khỏi unique
+  `(Scope, ActorId, KeyHash)` và client tái dùng được key của chính mình. Nếu không xoá, key bị
+  chiếm vĩnh viễn và một key đã quá hạn vẫn replay hoặc trả `IDEMPOTENCY_KEY_REUSED` mãi mãi.
+  So sánh dùng `dbNow` của DB, không dùng đồng hồ ứng dụng.
+- Replay trả **cùng hold/order identity và cùng `expiresAt`** — `expiresAt`
   đọc lại từ bảng `holds`, không dùng `ExpiresAt` của bản ghi idempotency (đó là mốc hết hạn
   retention, dùng nhầm sẽ trả +24h thay vì +15 phút).
 
@@ -195,7 +200,7 @@ Sort `CreatedAt DESC, Id DESC` (Id là PK nên tie-break luôn ổn định).
 >    `BookingInternalEndpoints.cs` (chính module này) cũng vậy. Booking đi cùng lớp minimal API
 >    đó nên theo cùng cách.
 > 2. `hop-dong-chung.md:13` cho phép lệch envelope nếu **tài liệu từng endpoint ghi rõ** và có
->    kiểm thử — mục này là nơi ghi rõ, và 44 integration test khoá hình dạng response.
+>    kiểm thử — mục này là nơi ghi rõ, và 47 integration test khoá hình dạng response.
 > 3. Frontend chịu được cả hai: `apiClient.v2.ts:109` chỉ unwrap `data` **khi** response có key
 >    `data`, nên body phẳng đi thẳng qua; `production/frontend/src/shared/bookingApi.ts` đọc
 >    `{items,totalCount,page,pageSize}` ở top-level.

@@ -232,6 +232,21 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
         return await db.InventoryBucketHolds.AsNoTracking().CountAsync(h => h.HoldId == holdId && h.Released);
     }
 
+    /// <summary>Đẩy bản ghi idempotency về quá khứ để giả lập hết retention (24h).</summary>
+    public async Task AgeIdempotencyRecordAsync(string scope, DateTime expiresAt)
+    {
+        await using var db = CreateBookingDb();
+        await db.IdempotencyRecords
+            .Where(r => r.Scope == scope)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.ExpiresAt, expiresAt));
+    }
+
+    public async Task<int> CountIdempotencyRecordsAsync(string scope)
+    {
+        await using var db = CreateBookingDb();
+        return await db.IdempotencyRecords.AsNoTracking().CountAsync(r => r.Scope == scope);
+    }
+
     public async Task<Ticketing.Booking.Domain.HoldStatus> ReadHoldStatusAsync(Guid holdId)
     {
         await using var db = CreateBookingDb();
@@ -279,6 +294,10 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
 
     /// <summary>Tổng tiền server tính cho 1 ghế + 2 vé GA (dùng để đối chiếu acceptedTotal).</summary>
     public long ExpectedTotal(int seats, int ga) => seats * SeatPrice + ga * GaPrice;
+
+    // Scope idempotency phải khớp hệt với BookingIdempotencyStore.
+    public const string CreateHoldScope = "holds:create";
+    public const string CreateOrderScope = "orders:create";
 
     // ------------------------------------------------------------------
     // Host

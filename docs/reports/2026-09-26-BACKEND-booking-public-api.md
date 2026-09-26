@@ -77,6 +77,9 @@ Wire DTO nằm ở `Api/BookingContracts.cs`; mô tả đầy đủ ở
 - Serialize bằng `pg_try_advisory_xact_lock` không blocking: attempt thứ hai nhận
   `CONCURRENT_MODIFICATION` + `Retry-After: 1`; retry **cùng key**. Bản ghi `Processing` nằm
   cùng transaction nên không bao giờ commit ở trạng thái treo.
+- Retention 24h: bản ghi `ExpiresAt <= now()` bị xoá trong chính transaction đang xử lý trước
+  khi quyết định replay/conflict, giải phóng unique `(Scope, ActorId, KeyHash)` để client tái
+  dùng được key của chính mình. So sánh dùng `dbNow` của DB.
 - Scope tách riêng: `holds:create` (giữ nguyên giá trị cũ để không phá dữ liệu idempotency đang có)
   và `orders:create`. Retention 24h.
 
@@ -161,7 +164,7 @@ call site cũ giữ nguyên byte-identical) cùng `Problem(...)` trả `IResult`
 
 Tất cả chạy trên PostgreSQL thật (`TICKETING_TEST_DB`, `localhost:5433`), không mock handler.
 
-**Integration mới — `BookingPublicApiTests` (44 case, xanh hết):**
+**Integration mới — `BookingPublicApiTests` (47 case, xanh hết):**
 `production/tests/Ticketing.InventoryBooking.Tests/BookingPublicApiTests.cs` trên
 `BookingPublicApiFixture` (TestServer + DB `ticketing_booking_api_test` migrate thật, reset
 trước mỗi test).
@@ -191,6 +194,9 @@ trước mỗi test).
   hệt nhau** và không rò `orderId` của người khác.
 - Rò dữ liệu: hold và order response không chứa `actorId`/`userId`/`idempotencyKey`/`fullName`/
   `email`/`phone`/`buyer`/`card`/`gateway`/`token`/`signature`/`secret`/`providerReference`/`termsVersion`.
+- Hết hạn idempotency: bản ghi quá 24h bị bỏ qua và **xoá** (key tái sử dụng được, tạo hold/order
+  mới thay vì replay/conflict); bản ghi còn 23h vẫn replay như cũ. Hai test này được kiểm chứng là
+  **fail trước fix** rồi mới xanh sau fix.
 
 **Toàn bộ backend (xanh hết):**
 
@@ -198,10 +204,10 @@ trước mỗi test).
 |---|---|
 | Ticketing.Api.Tests | 395 pass |
 | Ticketing.Catalog.Tests | 116 pass |
-| Ticketing.InventoryBooking.Tests | 149 pass (gồm 44 case mới) |
+| Ticketing.InventoryBooking.Tests | 152 pass (gồm 47 case mới) |
 | Ticketing.Media.Tests | 107 pass |
 | Ticketing.MapDefinition.Tests | 65 pass |
-| **Tổng** | **832 pass, 0 fail** |
+| **Tổng** | **835 pass, 0 fail** |
 
 `git diff --check` — pass.
 

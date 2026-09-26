@@ -216,6 +216,90 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
     }
 
     [Fact]
+    public async Task CreateHold_ExpiredIdempotencyRecord_KeyIsReusable_NotReplay()
+    {
+        var (u1, u2, _) = await fixture.GetSeedIdsAsync();
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+
+        using var first = await client.SendAsync(fixture.Json(
+            HttpMethod.Post, "/api/booking/holds",
+            new { showId = BookingPublicApiFixture.ShowId, seats = new[] { new { inventoryUnitId = u1 } } },
+            "key-expired"));
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var firstHold = (await ReadJsonAsync(first)).RootElement.GetProperty("holdId").GetGuid();
+
+        // Bản ghi vượt retention 24h: key phải được giải phóng, không replay hold cũ.
+        await fixture.AgeIdempotencyRecordAsync(
+            BookingPublicApiFixture.CreateHoldScope, DateTime.UtcNow.AddMinutes(-1));
+
+        using var second = await client.SendAsync(fixture.Json(
+            HttpMethod.Post, "/api/booking/holds",
+            new { showId = BookingPublicApiFixture.ShowId, seats = new[] { new { inventoryUnitId = u2 } } },
+            "key-expired"));
+
+        // Tạo mới (201), KHÔNG phải replay (200) và KHÔNG phải IDEMPOTENCY_KEY_REUSED (409).
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        var secondHold = (await ReadJsonAsync(second)).RootElement.GetProperty("holdId").GetGuid();
+        Assert.NotEqual(firstHold, secondHold);
+
+        // Unique (Scope,ActorId,KeyHash) phải vẫn giữ được: bản ghi cũ đã bị xoá,
+        // bản ghi mới thay thế đúng một dòng.
+        Assert.Equal(1, await fixture.CountIdempotencyRecordsAsync(BookingPublicApiFixture.CreateHoldScope));
+    }
+
+    [Fact]
+    public async Task CreateOrder_ExpiredIdempotencyRecord_KeyIsReusable_NotConflict()
+    {
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+        var seats = await fixture.GetFreeSeatIdsAsync(2);
+
+        var firstHold = await CreateHoldAsync(seats[0], null, 0);
+        using var first = await client.SendAsync(
+            fixture.OrderRequest(firstHold, fixture.ExpectedTotal(1, 0), "order-expired"));
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var firstOrder = (await ReadJsonAsync(first)).RootElement.GetProperty("orderId").GetGuid();
+
+        await fixture.AgeIdempotencyRecordAsync(
+            BookingPublicApiFixture.CreateOrderScope, DateTime.UtcNow.AddMinutes(-1));
+
+        // Cùng key, payload KHÁC: trước fix sẽ 409 IDEMPOTENCY_KEY_REUSED vĩnh viễn.
+        var secondHold = await CreateHoldAsync(seats[1], null, 0);
+        using var second = await client.SendAsync(
+            fixture.OrderRequest(secondHold, fixture.ExpectedTotal(1, 0), "order-expired"));
+
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.NotEqual(firstOrder, (await ReadJsonAsync(second)).RootElement.GetProperty("orderId").GetGuid());
+        Assert.Equal(1, await fixture.CountIdempotencyRecordsAsync(BookingPublicApiFixture.CreateOrderScope));
+    }
+
+    [Fact]
+    public async Task CreateHold_NotExpiredIdempotencyRecord_StillReplays()
+    {
+        // Bảo vệ hành vi hiện hữu: chỉ bản ghi QUÁ retention mới bị bỏ qua.
+        var (u1, _, _) = await fixture.GetSeedIdsAsync();
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+
+        using var first = await client.SendAsync(fixture.Json(
+            HttpMethod.Post, "/api/booking/holds",
+            new { showId = BookingPublicApiFixture.ShowId, seats = new[] { new { inventoryUnitId = u1 } } },
+            "key-fresh"));
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+
+        await fixture.AgeIdempotencyRecordAsync(
+            BookingPublicApiFixture.CreateHoldScope, DateTime.UtcNow.AddHours(23));
+
+        using var second = await client.SendAsync(fixture.Json(
+            HttpMethod.Post, "/api/booking/holds",
+            new { showId = BookingPublicApiFixture.ShowId, seats = new[] { new { inventoryUnitId = u1 } } },
+            "key-fresh"));
+
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(
+            (await ReadJsonAsync(first)).RootElement.GetProperty("holdId").GetGuid(),
+            (await ReadJsonAsync(second)).RootElement.GetProperty("holdId").GetGuid());
+    }
+
+    [Fact]
     public async Task CreateHold_InventoryUnavailable_409_AndNoHoldCreated()
     {
         var (u1, u2, _) = await fixture.GetSeedIdsAsync();
