@@ -216,6 +216,10 @@ public class Program
         });
 
         var app = builder.Build();
+        if (!app.Services.GetRequiredService<global::Ticketing.Identity.MfaOptions>().Enabled)
+        {
+            app.Logger.LogWarning("Privileged MFA policy is disabled by Identity:Mfa:Enabled=false.");
+        }
 
         await BootstrapPersistenceAsync(app);
 
@@ -341,12 +345,6 @@ public class Program
             await mediaDb.Database.MigrateAsync(cancellationToken);
         }
 
-        var catalogDb = scope.ServiceProvider.GetService<CatalogDbContext>();
-        if (catalogDb is not null)
-        {
-            await catalogDb.Database.MigrateAsync(cancellationToken);
-        }
-
         // Inventory + MapDefinition: có migrations riêng nhưng trước đây bị thiếu trong
         // bootstrap -> container với DB sạch không có bảng inventory_units/buckets
         // (snapshot availability 500, holds fail). Migrate cùng lúc với các module khác.
@@ -360,6 +358,34 @@ public class Program
         if (mapDefinitionDb is not null)
         {
             await mapDefinitionDb.Database.MigrateAsync(cancellationToken);
+        }
+
+        var catalogDb = scope.ServiceProvider.GetService<CatalogDbContext>();
+        if (catalogDb is not null)
+        {
+            var developmentBackfill = app.Environment.IsDevelopment()
+                && app.Configuration.GetValue<bool>("Catalog:BackfillPublishedShowMapsOnStartup");
+            if (developmentBackfill
+                && (await catalogDb.Database.GetAppliedMigrationsAsync(cancellationToken)).Any())
+            {
+                var pendingCatalogMigrations = catalogDb.Database.GetPendingMigrations().ToList();
+                var rolloutGateIndex = pendingCatalogMigrations.FindIndex(
+                    migration => migration.EndsWith("_GatePublishedMapBackfill", StringComparison.Ordinal));
+                if (rolloutGateIndex > 0)
+                {
+                    await catalogDb.Database.MigrateAsync(
+                        pendingCatalogMigrations[rolloutGateIndex - 1], cancellationToken);
+                }
+
+                await PublishedShowMapBackfill.RunAsync(
+                    catalogDb,
+                    scope.ServiceProvider.GetRequiredService<global::Ticketing.MapDefinition.Application.VenueMapService>(),
+                    scope.ServiceProvider.GetRequiredService<global::Ticketing.MapDefinition.Application.Abstractions.IMapVersionReader>(),
+                    app.Logger,
+                    cancellationToken);
+            }
+
+            await catalogDb.Database.MigrateAsync(cancellationToken);
         }
 
         // Booking (VAN_HANH-002): trước đây bị bỏ sót trong bootstrap nên DB sạch

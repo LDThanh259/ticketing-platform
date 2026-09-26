@@ -203,12 +203,25 @@ public sealed class MediaService : IMediaService
         // as metadata (the frontend resolves those to a blob with the org header).
         if (await IsPublicCatalogImageAsync(asset, ct))
         {
-            return await _storageProvider.GetAsync(asset.StorageKey, ct);
+            return await OpenStoredAssetAsync(asset, ct);
         }
         EnsureAuthenticated();
         EnsureOwner(asset);
 
-        return await _storageProvider.GetAsync(asset.StorageKey, ct);
+        return await OpenStoredAssetAsync(asset, ct);
+    }
+
+    private async Task<Stream?> OpenStoredAssetAsync(MediaAsset asset, CancellationToken ct)
+    {
+        try
+        {
+            return await _storageProvider.GetAsync(asset.StorageKey, ct);
+        }
+        catch (Minio.Exceptions.ObjectNotFoundException ex)
+        {
+            _logger.LogWarning(ex, "Media object is missing from storage. AssetId={AssetId} StorageKey={StorageKey}", asset.Id, asset.StorageKey);
+            return null;
+        }
     }
 
     private async Task<bool> IsPublicCatalogImageAsync(MediaAsset asset, CancellationToken ct)

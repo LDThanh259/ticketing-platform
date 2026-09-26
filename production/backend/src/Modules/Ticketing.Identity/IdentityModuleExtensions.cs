@@ -256,7 +256,8 @@ public static class IdentityModuleExtensions
                 sp.GetRequiredService<InMemoryRbacStore>(),
                 sp.GetRequiredService<IUserRoleService>(),
                 sp.GetRequiredService<ISessionStore>(),
-                sp.GetRequiredService<IAuditLogService>()));
+                sp.GetRequiredService<IAuditLogService>(),
+                sp.GetRequiredService<MfaOptions>()));
             services.AddSingleton<ILegacySessionInvalidationJob>(sp => new InMemoryLegacySessionInvalidationJob(
                 sp.GetRequiredService<InMemorySessionStore>(),
                 sp.GetRequiredService<ICutoverStateStore>(),

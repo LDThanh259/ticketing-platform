@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
+using System.Diagnostics;
 using Microsoft.AspNetCore.DataProtection;
 using Ticketing.Identity.Infrastructure;
 
@@ -20,6 +21,7 @@ public sealed class SessionData
 }
 
 public enum SessionRefreshFailure { None, SessionNotFound, RefreshTokenMissing, UserBlocked, InvalidRefreshToken, IdpRefreshFailed }
+public sealed record SessionRefreshResult(SessionData? Session, SessionRefreshFailure Failure);
 
 public sealed class SessionService
 {
@@ -30,8 +32,6 @@ public sealed class SessionService
     private readonly IUserStatusService _userStatus;
     private readonly IDataProtector _loginStateProtector;
     private readonly ILogger<SessionService> _logger;
-    private static readonly AsyncLocal<SessionRefreshFailure> RefreshFailure = new();
-    public SessionRefreshFailure LastRefreshFailure => RefreshFailure.Value;
 
     public SessionService(
         IHttpClientFactory httpClientFactory,
@@ -92,6 +92,10 @@ public sealed class SessionService
         var refresh = root.TryGetProperty("refresh_token", out var r) ? r.GetString() : null;
         var id = root.TryGetProperty("id_token", out var idt) ? idt.GetString() : null;
         var expiresIn = root.TryGetProperty("expires_in", out var ei) ? ei.GetInt32() : 300;
+        if (string.IsNullOrEmpty(refresh))
+        {
+            _logger.LogWarning("OIDC authorization-code exchange returned no refresh token. Check that offline_access was granted.");
+        }
 
         if (!string.IsNullOrEmpty(_authServerOptions.BffClientSecret)
             && !string.IsNullOrEmpty(access)
@@ -143,15 +147,17 @@ public sealed class SessionService
     public Task<SessionData?> GetSessionAsync(string sessionId) =>
         _sessionStore.GetAsync(sessionId);
 
-    public async Task<SessionData?> RefreshSessionAsync(string sessionId, CancellationToken cancellationToken = default)
+    public async Task<SessionData?> RefreshSessionAsync(string sessionId, CancellationToken cancellationToken = default) =>
+        (await RefreshSessionWithStatusAsync(sessionId, cancellationToken)).Session;
+
+    public async Task<SessionRefreshResult> RefreshSessionWithStatusAsync(string sessionId, CancellationToken cancellationToken = default)
     {
-        RefreshFailure.Value = SessionRefreshFailure.None;
+        var startedAt = Stopwatch.GetTimestamp();
         var data = await _sessionStore.GetAsync(sessionId, cancellationToken);
         if (data is null)
         {
-            RefreshFailure.Value = SessionRefreshFailure.SessionNotFound;
             _logger.LogInformation("Session refresh rejected: session not found or expired.");
-            return null;
+            return new(null, SessionRefreshFailure.SessionNotFound);
         }
 
         if (data.AuthStrength == "guest")
@@ -166,7 +172,7 @@ public sealed class SessionService
                 ExpiresAt = DateTimeOffset.UtcNow.AddHours(6)
             };
             await _sessionStore.SaveAsync(rotated, cancellationToken);
-            return rotated;
+            return new(rotated, SessionRefreshFailure.None);
         }
 
         if (data.UserId is { } userId)
@@ -174,17 +180,15 @@ public sealed class SessionService
             var canContinue = await CanUserContinueAsync(userId, cancellationToken);
             if (!canContinue)
             {
-                RefreshFailure.Value = SessionRefreshFailure.UserBlocked;
                 _logger.LogInformation("Session refresh rejected: user is blocked.");
-                return null;
+                return new(null, SessionRefreshFailure.UserBlocked);
             }
         }
 
         if (string.IsNullOrEmpty(data.RefreshToken))
         {
-            RefreshFailure.Value = SessionRefreshFailure.RefreshTokenMissing;
             _logger.LogInformation("Session refresh rejected: refresh token is missing.");
-            return null;
+            return new(null, SessionRefreshFailure.RefreshTokenMissing);
         }
 
         var client = _httpClientFactory.CreateClient("oidc");
@@ -202,18 +206,21 @@ public sealed class SessionService
             var res = await client.PostAsync(metadata.TokenEndpoint, new FormUrlEncodedContent(form), cancellationToken);
             if (!res.IsSuccessStatusCode)
             {
+                var oauthError = await ReadOAuthErrorAsync(res, cancellationToken);
                 if ((res.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Unauthorized)
                     )
                 {
-                    RefreshFailure.Value = SessionRefreshFailure.InvalidRefreshToken;
-                    _logger.LogInformation("Session refresh rejected by identity provider: invalid refresh grant.");
+                    _logger.LogInformation(
+                        "Session refresh rejected by identity provider. Status={StatusCode} OAuthError={OAuthError} ElapsedMs={ElapsedMs}",
+                        (int)res.StatusCode, oauthError, Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
                 }
                 else
                 {
-                    RefreshFailure.Value = SessionRefreshFailure.IdpRefreshFailed;
-                    _logger.LogWarning("Session refresh failed at identity provider with status {StatusCode}.", (int)res.StatusCode);
+                    _logger.LogWarning(
+                        "Session refresh failed at identity provider. Status={StatusCode} OAuthError={OAuthError} ElapsedMs={ElapsedMs}",
+                        (int)res.StatusCode, oauthError, Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
                 }
-                return null;
+                return new(null, (int)res.StatusCode is 400 or 401 ? SessionRefreshFailure.InvalidRefreshToken : SessionRefreshFailure.IdpRefreshFailed);
             }
 
             var json = await res.Content.ReadAsStringAsync(cancellationToken);
@@ -238,18 +245,31 @@ public sealed class SessionService
         };
 
             await _sessionStore.SaveAsync(updated, cancellationToken);
-            return updated;
+            _logger.LogDebug("Session refresh succeeded. RotatedRefreshToken={RotatedRefreshToken} ElapsedMs={ElapsedMs}",
+                !string.IsNullOrEmpty(refresh) && refresh != data.RefreshToken, Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
+            return new(updated, SessionRefreshFailure.None);
         }
         catch (HttpRequestException ex)
         {
-            RefreshFailure.Value = SessionRefreshFailure.IdpRefreshFailed;
             _logger.LogWarning(ex, "Session refresh could not reach identity provider.");
-            return null;
+            return new(null, SessionRefreshFailure.IdpRefreshFailed);
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            RefreshFailure.Value = SessionRefreshFailure.IdpRefreshFailed;
             _logger.LogWarning("Session refresh timed out at identity provider.");
+            return new(null, SessionRefreshFailure.IdpRefreshFailed);
+        }
+    }
+
+    private static async Task<string?> ReadOAuthErrorAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            return document.RootElement.TryGetProperty("error", out var error) ? error.GetString() : null;
+        }
+        catch (JsonException)
+        {
             return null;
         }
     }

@@ -174,7 +174,8 @@ services:
       # vẫn nhận token do AuthServer nhúng cấp (BearerMode=Dual).
       Jwt__Authority: ${JWT_AUTHORITY:-http://host.docker.internal:8080/realms/ticket-dev}
       Jwt__RequireHttpsMetadata: "false"
-      Identity__Mfa__Enabled: ${IDENTITY_MFA_ENABLED:-true}
+      Identity__Mfa__Enabled: ${IDENTITY_MFA_ENABLED:-false}
+      Catalog__BackfillPublishedShowMapsOnStartup: ${CATALOG_BACKFILL_PUBLISHED_SHOW_MAPS:-true}
 
       # VNPay — chỉ dùng credential sandbox qua production/.env hoặc secret manager.
       VNPay__TmnCode: ${VNPAY_TMN_CODE:-}
