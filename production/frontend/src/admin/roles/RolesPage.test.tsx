@@ -30,7 +30,7 @@ describe('RolesPage', () => {
     render(<RolesPage />);
 
     expect(await screen.findByText('admin')).toBeInTheDocument();
-    expect(screen.getByText('organization')).toBeInTheDocument();
+    expect(screen.getByText('Tổ chức')).toBeInTheDocument();
     expect(screen.queryByText('identity.users.read.global')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText('admin'));

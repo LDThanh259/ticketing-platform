@@ -11,7 +11,8 @@ namespace Ticketing.Inventory.Application;
 /// <summary>
 /// Provisioning — sinh InventoryUnit (Seated) / InventoryBucket (GA) từ layout MapDefinition.
 /// Idempotent nhờ unique index: (ShowId, SeatDefinitionId) cho unit, TicketTypeId cho bucket.
-/// Defense-in-depth: bắt DbUpdateException 23505 (unique violation) → re-read, trả dữ liệu từ winner.
+/// Cả hai đường dùng INSERT ... ON CONFLICT DO NOTHING: một unique violation trong
+/// transaction bao quanh sẽ abort transaction và làm replay trùng thất bại.
 /// </summary>
 public sealed class InventoryProvisioningService(InventoryDbContext db) : IInventoryProvisioningService
 {
@@ -80,54 +81,47 @@ public sealed class InventoryProvisioningService(InventoryDbContext db) : IInven
         if (capacity <= 0)
             throw new ArgumentOutOfRangeException(nameof(capacity), capacity, "GA capacity must be greater than zero.");
 
-        try
+        // ON CONFLICT (như đường seat) thay vì insert rồi bắt DbUpdateException:
+        // trong transaction bao quanh, một unique violation sẽ abort cả transaction
+        // và mọi truy vấn sau đó đều lỗi 25P02 — replay trùng sẽ giết chết cả
+        // message thay vì idempotent.
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        if (connection.State != System.Data.ConnectionState.Open)
+            await connection.OpenAsync(ct);
+        var transaction = (NpgsqlTransaction?)db.Database.CurrentTransaction?.GetDbTransaction();
+
+        var proposedId = Guid.NewGuid();
+        await using (var insert = connection.CreateCommand())
         {
-            var existing = await db.InventoryBuckets
-                .Where(b => b.TicketTypeId == ticketTypeId)
-                .Select(b => new { b.Id, b.ShowId, b.SellableCapacity })
-                .FirstOrDefaultAsync(ct);
+            insert.Transaction = transaction;
+            insert.CommandText = """
+                INSERT INTO "inventory_buckets"
+                    ("Id", "ShowId", "TicketTypeId", "SellableCapacity", "SoldQuantity", "HeldQuantity")
+                VALUES (@id, @showId, @ticketTypeId, @capacity, 0, 0)
+                ON CONFLICT ("TicketTypeId") DO NOTHING
+                RETURNING "Id"
+                """;
+            insert.Parameters.Add(new NpgsqlParameter("id", proposedId));
+            insert.Parameters.Add(new NpgsqlParameter("showId", showId));
+            insert.Parameters.Add(new NpgsqlParameter("ticketTypeId", ticketTypeId));
+            insert.Parameters.Add(new NpgsqlParameter("capacity", capacity));
 
-            if (existing is not null)
-                return ValidateBucketWinner(existing.Id, existing.ShowId, existing.SellableCapacity);
-
-            var bucket = new InventoryBucket
-            {
-                Id = Guid.NewGuid(),
-                ShowId = showId,
-                TicketTypeId = ticketTypeId,
-                SellableCapacity = capacity,
-                SoldQuantity = 0,
-                HeldQuantity = 0
-            };
-
-            db.InventoryBuckets.Add(bucket);
-            await db.SaveChangesAsync(ct);
-            return bucket.Id;
-        }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
-        {
-            db.ChangeTracker.Clear();
-            return await db.InventoryBuckets
-                .Where(b => b.TicketTypeId == ticketTypeId)
-                .Select(b => new { b.Id, b.ShowId, b.SellableCapacity })
-                .FirstOrDefaultAsync(ct) is { } winner
-                    ? ValidateBucketWinner(winner.Id, winner.ShowId, winner.SellableCapacity)
-                    : throw new InvalidOperationException(
-                        $"Concurrent GA bucket conflict for ticket type {ticketTypeId}, but no winner row was found.");
+            if (await insert.ExecuteScalarAsync(ct) is Guid insertedId)
+                return insertedId;
         }
 
-        Guid ValidateBucketWinner(Guid id, Guid actualShowId, int actualCapacity)
+        var winner = await db.InventoryBuckets
+            .Where(b => b.TicketTypeId == ticketTypeId)
+            .Select(b => new { b.Id, b.ShowId, b.SellableCapacity })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new InvalidOperationException(
+                $"Concurrent GA bucket conflict for ticket type {ticketTypeId}, but no winner row was found.");
+        if (winner.ShowId != showId || winner.SellableCapacity != capacity)
         {
-            if (actualShowId != showId || actualCapacity != capacity)
-            {
-                throw new InvalidOperationException(
-                    $"Existing GA bucket {id} does not match show/capacity for ticket type {ticketTypeId}.");
-            }
-
-            return id;
+            throw new InvalidOperationException(
+                $"Existing GA bucket {winner.Id} does not match show/capacity for ticket type {ticketTypeId}.");
         }
+
+        return winner.Id;
     }
-
-    private static bool IsUniqueViolation(DbUpdateException ex) =>
-        ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 }

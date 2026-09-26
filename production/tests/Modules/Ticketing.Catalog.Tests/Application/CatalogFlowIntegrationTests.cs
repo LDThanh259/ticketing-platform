@@ -10,6 +10,7 @@ using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Infrastructure.Persistence;
 using Ticketing.Catalog.Tests.Fakes;
 using Ticketing.Core.Contracts.IntegrationEvents;
+using Ticketing.MapDefinition.Api;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
 using Ticketing.Identity.Infrastructure;
@@ -32,6 +33,7 @@ public class CatalogFlowIntegrationTests
     private static readonly Guid OrganizerB = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
     private static readonly Guid OrganizationA = Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
     private static readonly Guid SectionA1 = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private static readonly Guid VenueA = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
     private readonly ITestOutputHelper _output;
 
@@ -46,14 +48,16 @@ public class CatalogFlowIntegrationTests
     /// </summary>
     private static CatalogTestHarness NewHarness()
     {
+        var databaseName = $"catalog-tests-{Guid.NewGuid():N}";
         var db = new CatalogDbContext(
             new DbContextOptionsBuilder<CatalogDbContext>()
-                .UseInMemoryDatabase($"catalog-tests-{Guid.NewGuid():N}")
+                .UseInMemoryDatabase(databaseName)
                 .Options);
         db.EventCategories.AddRange(CategoryCatalog.All.Select((category, index) =>
             EventCategory.Create(category.Slug, category.Name, index)));
+        db.Venues.Add(Venue.Create("Test Hall", null, null, null, null, OrganizerA, OrganizationA, VenueA));
         db.SaveChanges();
-        return new CatalogTestHarness(new CatalogRepository(db));
+        return new CatalogTestHarness(databaseName, new CatalogRepository(db));
     }
 
     private static CreateEventCommandHandler CreateEvent(CatalogTestHarness h)
@@ -63,10 +67,10 @@ public class CatalogFlowIntegrationTests
         => new(h.Repository, h.Media, NullLogger<UpdateEventCommandHandler>.Instance);
 
     private static SubmitEventCommandHandler SubmitEvent(CatalogTestHarness h)
-        => new(h.Repository, h.Outbox, h.Options, NullLogger<SubmitEventCommandHandler>.Instance);
+        => new(h.Repository, h.Outbox, h.Options, h.MapVersions, NullLogger<SubmitEventCommandHandler>.Instance);
 
     private static ReviewEventCommandHandler ReviewEvent(CatalogTestHarness h)
-        => new(h.Repository, h.Outbox, h.Audit);
+        => new(h.Repository, h.Outbox, h.Audit, h.MapVersions);
 
     private static CancelEventCommandHandler CancelEvent(CatalogTestHarness h)
         => new(h.Repository, h.Outbox, NullLogger<CancelEventCommandHandler>.Instance);
@@ -78,7 +82,13 @@ public class CatalogFlowIntegrationTests
         => new(h.Repository, h.Outbox, NullLogger<CancelShowCommandHandler>.Instance);
 
     private static CreateTicketTypeCommandHandler CreateTicketType(CatalogTestHarness h)
-        => new(h.Repository, h.SeatMap, h.Media, NullLogger<CreateTicketTypeCommandHandler>.Instance);
+        => new(h.Repository, h.MapVersions, h.Media, NullLogger<CreateTicketTypeCommandHandler>.Instance);
+
+    private static UpdateTicketTypeCommandHandler UpdateTicketType(CatalogTestHarness h)
+        => new(h.Repository, h.MapVersions, NullLogger<UpdateTicketTypeCommandHandler>.Instance);
+
+    private static AssignMapVersionCommandHandler AssignMapVersion(CatalogTestHarness h)
+        => new(h.Repository, h.MapVersions);
 
     private static CloseTicketTypeCommandHandler CloseTicketType(CatalogTestHarness h)
         => new(h.Repository, h.Outbox, NullLogger<CloseTicketTypeCommandHandler>.Instance);
@@ -91,6 +101,17 @@ public class CatalogFlowIntegrationTests
             OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null,
             OrganizerId: organizer, StartAt: EvStart, EndAt: EvEnd,
             OrganizationId: OrganizationA, ClientId: clientId);
+
+    private static CreateEventCommand NewOfflineCommand(Guid organizer, Guid banner, Guid venueId, Guid? clientId = null)
+        => NewCreateCommand(organizer, banner, clientId) with { Mode = EventMode.Offline, VenueId = venueId };
+
+    private static MapSectionDto SeatedSnapshotSection(Guid sectionId, int capacity) => new(
+        sectionId, "Section A", 1, [0, 0, 10, 0, 10, 10, 0, 10], null, null, capacity,
+        [new MapRowDto(
+            Guid.NewGuid(), "A", 0, capacity,
+            Enumerable.Range(1, capacity)
+                .Select(number => new MapSeatDto(Guid.NewGuid(), number.ToString(), null, null, true))
+                .ToList(), true)]);
 
     // ======================= 1. Tạo Event — banner bắt buộc =======================
 
@@ -178,6 +199,48 @@ public class CatalogFlowIntegrationTests
         var ex = await Assert.ThrowsAsync<ValidationException>(() => CreateEvent(h).HandleAsync(cmd));
 
         Assert.Equal(BusinessErrorCodes.VenueNotFound, ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task UpdateEvent_ChangingModeClearsMapVersion()
+    {
+        var h = NewHarness();
+        var mapVersionId = Guid.NewGuid();
+        h.MapVersions.Seed(mapVersionId, new VenueMapDto(
+            VenueA, null, 0, null, 1,
+            [SeatedSnapshotSection(SectionA1, 100)]));
+        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
+            ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        await AssignMapVersion(h).HandleAsync(new AssignMapVersionCommand(
+            show.Id, OrganizerA, mapVersionId, OrganizationA));
+
+        var updated = await UpdateEvent(h).HandleAsync(new UpdateEventCommand(
+            EventId: ev.Id,
+            Title: "Rock Fest",
+            Description: "desc",
+            CategorySlugs: ["live-music"],
+            Mode: EventMode.Online,
+            VenueId: null,
+            BannerMediaId: h.Banner(),
+            BannerMobileMediaId: null,
+            DeliveryMode: null,
+            RefundPolicy: null,
+            SupportContactName: null,
+            SupportContactPhone: null,
+            SeoKeywords: null,
+            BankName: null,
+            BankAccountNumber: null,
+            BankAccountHolder: null,
+            BankBranch: null,
+            OrganizerName: null,
+            OrganizerInfo: null,
+            OrganizerLogoMediaId: null,
+            StartAt: EvStart,
+            EndAt: EvEnd,
+            OrganizationId: OrganizationA), OrganizerA);
+
+        Assert.Null(updated.Shows.Single().MapVersionId);
     }
 
     // ======================= 2. Show =======================
@@ -274,14 +337,94 @@ public class CatalogFlowIntegrationTests
     }
 
     [Fact]
-    public async Task CreateTicketType_Reserved_UnknownSection_Rejects()
+    public async Task CreateTicketType_EmptyClientId_DoesNotCreateAnEmptyId()
     {
         var h = NewHarness();
         var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
+            ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        var command = NewGaCommand(show.Id, OrganizerA) with { ClientId = Guid.Empty };
+
+        var first = await CreateTicketType(h).HandleAsync(command);
+        var second = await CreateTicketType(h).HandleAsync(command);
+
+        Assert.NotEqual(Guid.Empty, first.Id);
+        Assert.NotEqual(Guid.Empty, second.Id);
+        Assert.NotEqual(first.Id, second.Id);
+    }
+
+    [Fact]
+    public async Task CreateTicketType_ClientId_CannotBeReusedAcrossShows()
+    {
+        var h = NewHarness();
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var firstShow = await CreateShow(h).HandleAsync(new CreateShowCommand(
+            ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        var secondShow = await CreateShow(h).HandleAsync(new CreateShowCommand(
+            ev.Id, OrganizerA, EvStart.AddDays(3), EvStart.AddDays(4), OrganizationId: OrganizationA));
+        var clientId = Guid.NewGuid();
+        await CreateTicketType(h).HandleAsync(NewGaCommand(firstShow.Id, OrganizerA) with { ClientId = clientId });
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => CreateTicketType(h).HandleAsync(
+            NewGaCommand(secondShow.Id, OrganizerA) with { ClientId = clientId }));
+
+        Assert.Equal(BusinessErrorCodes.EventNotEditable, ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task CreateTicketType_ClientId_RejectsDifferentRequest()
+    {
+        var h = NewHarness();
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
+            ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        var clientId = Guid.NewGuid();
+        var command = NewGaCommand(show.Id, OrganizerA) with { ClientId = clientId };
+        var first = await CreateTicketType(h).HandleAsync(command);
+
+        var mismatches = new[]
+        {
+            command with { SeatMapSectionId = SectionA1 },
+            command with { Name = "GA changed" },
+            command with { Price = 101m },
+            command with { Capacity = 51 },
+            command with { MinPerOrder = 2 },
+            command with { MaxPerOrder = 11 },
+            command with { Description = "changed" },
+            command with { ImageMediaId = Guid.NewGuid() },
+            command with { SaleStartAt = command.SaleStartAt.AddDays(1) },
+            command with { SaleEndAt = command.SaleEndAt.AddDays(1) },
+        };
+
+        foreach (var mismatch in mismatches)
+        {
+            var ex = await Assert.ThrowsAsync<ConflictException>(() => CreateTicketType(h).HandleAsync(mismatch));
+            Assert.Equal(BusinessErrorCodes.EventNotEditable, ex.ErrorCode);
+        }
+
+        var aggregate = await h.Repository.GetEventByIdAsync(ev.Id, default);
+        var saved = aggregate!.Shows.Single(s => s.Id == show.Id).TicketTypes.Single(t => t.Id == first.Id);
+        Assert.Equal(first.Name, saved.Name);
+        Assert.Equal(first.Price, saved.Price);
+        Assert.Equal(first.Capacity, saved.Capacity);
+        Assert.Equal(first.MinPerOrder, saved.MinPerOrder);
+        Assert.Equal(first.MaxPerOrder, saved.MaxPerOrder);
+        Assert.Equal(first.Description, saved.Description);
+        Assert.Equal(first.ImageMediaId, saved.ImageMediaId);
+        Assert.Equal(first.SaleStartAt, saved.SaleStartAt);
+        Assert.Equal(first.SaleEndAt, saved.SaleEndAt);
+        Assert.Null(saved.SeatMapSectionId);
+    }
+
+    [Fact]
+    public async Task CreateTicketType_Reserved_RequiresAssignedMapVersion()
+    {
+        var h = NewHarness();
+        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
         var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
 
         var ex = await Assert.ThrowsAsync<ValidationException>(() =>
-            CreateTicketType(h).HandleAsync(NewReservedCommand(show.Id, OrganizerA, section: Guid.NewGuid(), capacity: 10)));
+            CreateTicketType(h).HandleAsync(NewReservedCommand(show.Id, OrganizerA, SectionA1, capacity: 10)));
 
         Assert.Equal(BusinessErrorCodes.SeatMapSectionNotFound, ex.ErrorCode);
         Assert.Empty(h.Outbox.Written);
@@ -291,9 +434,14 @@ public class CatalogFlowIntegrationTests
     public async Task CreateTicketType_Reserved_CapacityExceedsSection_Rejects()
     {
         var h = NewHarness();
-        h.SeatMap.SeedSection(SectionA1, capacity: 100);
-        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var venueId = VenueA;
+        var mapVersionId = Guid.NewGuid();
+        h.MapVersions.Seed(mapVersionId, new VenueMapDto(
+            venueId, null, 0, null, 1,
+            [SeatedSnapshotSection(SectionA1, 100)]));
+        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), venueId));
         var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        await AssignMapVersion(h).HandleAsync(new AssignMapVersionCommand(show.Id, OrganizerA, mapVersionId, OrganizationA));
 
         var ex = await Assert.ThrowsAsync<ValidationException>(() =>
             CreateTicketType(h).HandleAsync(NewReservedCommand(show.Id, OrganizerA, SectionA1, capacity: 101)));
@@ -306,22 +454,222 @@ public class CatalogFlowIntegrationTests
     public async Task CreateTicketType_Reserved_ValidCapacity_Succeeds()
     {
         var h = NewHarness();
-        h.SeatMap.SeedSection(SectionA1, capacity: 100);
-        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var venueId = VenueA;
+        var mapVersionId = Guid.NewGuid();
+        h.MapVersions.Seed(mapVersionId, new VenueMapDto(
+            venueId, null, 0, null, 1,
+            [SeatedSnapshotSection(SectionA1, 100)]));
+        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), venueId));
         var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        await AssignMapVersion(h).HandleAsync(new AssignMapVersionCommand(show.Id, OrganizerA, mapVersionId, OrganizationA));
 
-        var tt = await CreateTicketType(h).HandleAsync(NewReservedCommand(show.Id, OrganizerA, SectionA1, capacity: 80));
+        var tt = await CreateTicketType(h).HandleAsync(NewReservedCommand(show.Id, OrganizerA, SectionA1, capacity: 100));
 
         Assert.Equal(SectionA1, tt.SeatMapSectionId);
-        Assert.Equal(80, tt.Capacity);
+        Assert.Equal(100, tt.Capacity);
         Assert.Empty(h.Outbox.Written);
+    }
+
+    [Fact]
+    public async Task AssignMapVersion_CandidateCapacityBelowLinkedTicket_Rejects()
+    {
+        var h = NewHarness();
+        var mapVersionId = Guid.NewGuid();
+        h.MapVersions.Seed(mapVersionId, new VenueMapDto(
+            VenueA, null, 0, null, 1,
+            [SeatedSnapshotSection(SectionA1, 50)]));
+        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
+            ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        show.AddTicketType(SectionA1, "VIP", 300m, 80, 1, 5, null, null,
+            EvStart.AddDays(-1), EvStart.AddDays(1));
+
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => AssignMapVersion(h).HandleAsync(
+            new AssignMapVersionCommand(show.Id, OrganizerA, mapVersionId, OrganizationA)));
+
+        Assert.Equal(BusinessErrorCodes.SeatMapSectionCapacityExceeded, ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task AssignMapVersion_RejectsLegacyDuplicateSectionLinks()
+    {
+        var h = NewHarness();
+        var mapVersionId = Guid.NewGuid();
+        h.MapVersions.Seed(mapVersionId, new VenueMapDto(
+            VenueA, null, 0, null, 1,
+            [SeatedSnapshotSection(SectionA1, 100)]));
+        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
+            ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        show.AddTicketType(SectionA1, "VIP A", 300m, 100, 1, 4, null, null,
+            EvStart.AddDays(-1), EvStart.AddDays(1));
+        show.AddTicketType(SectionA1, "VIP B", 300m, 100, 1, 4, null, null,
+            EvStart.AddDays(-1), EvStart.AddDays(1));
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => AssignMapVersion(h).HandleAsync(
+            new AssignMapVersionCommand(show.Id, OrganizerA, mapVersionId, OrganizationA)));
+
+        Assert.Equal(BusinessErrorCodes.ShowNotEditable, ex.ErrorCode);
+        Assert.Null(show.MapVersionId);
+    }
+
+    [Fact]
+    public async Task AssignMapVersion_RejectsCancelledShowAsConflict()
+    {
+        var h = NewHarness();
+        var mapVersionId = Guid.NewGuid();
+        h.MapVersions.Seed(mapVersionId, new VenueMapDto(
+            VenueA, null, 0, null, 1,
+            [SeatedSnapshotSection(SectionA1, 100)]));
+        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
+            ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        show.Cancel(EvStart.AddHours(1));
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => AssignMapVersion(h).HandleAsync(
+            new AssignMapVersionCommand(show.Id, OrganizerA, mapVersionId, OrganizationA)));
+
+        Assert.Equal(BusinessErrorCodes.ShowNotEditable, ex.ErrorCode);
+        Assert.Null(show.MapVersionId);
+    }
+
+    [Fact]
+    public async Task CreateTicketType_AssignedSnapshotWinsOverLiveCapacity()
+    {
+        var h = NewHarness();
+        var mapVersionId = Guid.NewGuid();
+        h.MapVersions.Seed(mapVersionId, new VenueMapDto(
+            VenueA, null, 0, null, 1,
+            [SeatedSnapshotSection(SectionA1, 50)]));
+        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
+            ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        await AssignMapVersion(h).HandleAsync(new AssignMapVersionCommand(show.Id, OrganizerA, mapVersionId, OrganizationA));
+
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => CreateTicketType(h).HandleAsync(
+            NewReservedCommand(show.Id, OrganizerA, SectionA1, 80)));
+
+        Assert.Equal(BusinessErrorCodes.SeatMapSectionCapacityExceeded, ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task UpdateTicketType_SectionRelinkRequiresAssignedMapVersion()
+    {
+        var h = NewHarness();
+        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
+            ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        var ticket = await CreateTicketType(h).HandleAsync(NewGaCommand(show.Id, OrganizerA, capacity: 10));
+
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => UpdateTicketType(h).HandleAsync(
+            new UpdateTicketTypeCommand(ticket.Id, OrganizerA, SectionA1, true, null, OrganizationA, ticket.Revision)));
+
+        Assert.Equal(BusinessErrorCodes.SeatMapSectionNotFound, ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task UpdateTicketType_GAEditDoesNotRequireAssignedMapVersion()
+    {
+        var h = NewHarness();
+        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
+            ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        var ticket = await CreateTicketType(h).HandleAsync(NewGaCommand(show.Id, OrganizerA, capacity: 10));
+
+        var updated = await UpdateTicketType(h).HandleAsync(new UpdateTicketTypeCommand(
+            ticket.Id, OrganizerA, null, false, 20, OrganizationA, ticket.Revision));
+        updated = await UpdateTicketType(h).HandleAsync(new UpdateTicketTypeCommand(
+            ticket.Id, OrganizerA, null, true, 25, OrganizationA, updated.Revision));
+
+        Assert.Null(updated.SeatMapSectionId);
+        Assert.Equal(25, updated.Capacity);
+        var current = await h.Repository.GetEventByShowIdAsync(show.Id);
+        var saved = current!.Shows.Single().TicketTypes.Single(t => t.Id == ticket.Id);
+        Assert.Null(saved.SeatMapSectionId);
+        Assert.Equal(25, saved.Capacity);
+    }
+
+    [Fact]
+    public async Task SectionBackedCapacity_UsesExactSeatedAndUpperBoundGaRules()
+    {
+        var seated = NewHarness();
+        var seatedVersion = Guid.NewGuid();
+        seated.MapVersions.Seed(seatedVersion, new VenueMapDto(
+            VenueA, null, 0, null, 1, [SeatedSnapshotSection(SectionA1, 5)]));
+        var seatedEvent = await CreateEvent(seated).HandleAsync(NewOfflineCommand(OrganizerA, seated.Banner(), VenueA));
+        var seatedShow = await CreateShow(seated).HandleAsync(new CreateShowCommand(
+            seatedEvent.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        await AssignMapVersion(seated).HandleAsync(new AssignMapVersionCommand(seatedShow.Id, OrganizerA, seatedVersion, OrganizationA));
+        await Assert.ThrowsAsync<ValidationException>(() => CreateTicketType(seated).HandleAsync(
+            NewReservedCommand(seatedShow.Id, OrganizerA, SectionA1, 4)));
+        await CreateTicketType(seated).HandleAsync(NewReservedCommand(seatedShow.Id, OrganizerA, SectionA1, 5));
+
+        var ga = NewHarness();
+        var gaSection = Guid.NewGuid();
+        var gaVersion = Guid.NewGuid();
+        ga.MapVersions.Seed(gaVersion, new VenueMapDto(
+            VenueA, null, 0, null, 1,
+            [new MapSectionDto(gaSection, "GA", 0, [0, 0, 10, 0, 10, 10], "#3b82f6", 10, 0, [])]));
+        var gaEvent = await CreateEvent(ga).HandleAsync(NewOfflineCommand(OrganizerA, ga.Banner(), VenueA));
+        var gaShow = await CreateShow(ga).HandleAsync(new CreateShowCommand(
+            gaEvent.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        await AssignMapVersion(ga).HandleAsync(new AssignMapVersionCommand(gaShow.Id, OrganizerA, gaVersion, OrganizationA));
+        await Assert.ThrowsAsync<ValidationException>(() => CreateTicketType(ga).HandleAsync(new CreateTicketTypeCommand(
+            gaShow.Id, OrganizerA, gaSection, "GA too large", 100m, 11, 1, 10, null, null,
+            DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1), OrganizationA)));
+        var gaTicket = await CreateTicketType(ga).HandleAsync(new CreateTicketTypeCommand(
+            gaShow.Id, OrganizerA, gaSection, "GA", 100m, 7, 1, 10, null, null,
+            DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1), OrganizationA));
+        Assert.Equal(7, gaTicket.Capacity);
+    }
+
+    [Fact]
+    public async Task UpdateTicketType_RejectsStaleExpectedRevision()
+    {
+        var h = NewHarness();
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        var ticket = await CreateTicketType(h).HandleAsync(NewGaCommand(show.Id, OrganizerA, capacity: 10));
+
+        var updated = await UpdateTicketType(h).HandleAsync(new UpdateTicketTypeCommand(
+            ticket.Id, OrganizerA, null, false, 12, OrganizationA, ticket.Revision));
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => UpdateTicketType(h).HandleAsync(new UpdateTicketTypeCommand(
+            ticket.Id, OrganizerA, null, false, 13, OrganizationA, ticket.Revision)));
+
+        Assert.Equal(BusinessErrorCodes.MapVersionConflict, ex.ErrorCode);
+        Assert.Equal(12, updated.Capacity);
+        Assert.Equal(2, updated.Revision);
+
+        var missing = await Assert.ThrowsAsync<ConflictException>(() => UpdateTicketType(h).HandleAsync(new UpdateTicketTypeCommand(
+            ticket.Id, OrganizerA, null, false, 14, OrganizationA)));
+        Assert.Equal(BusinessErrorCodes.MapVersionConflict, missing.ErrorCode);
+    }
+
+    [Fact]
+    public async Task UpdateTicketType_RejectsNonPositiveCapacity()
+    {
+        var h = NewHarness();
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
+            ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        var ticket = await CreateTicketType(h).HandleAsync(NewGaCommand(show.Id, OrganizerA, capacity: 10));
+
+        foreach (var capacity in new[] { -1, 0 })
+        {
+            var ex = await Assert.ThrowsAsync<ValidationException>(() => UpdateTicketType(h).HandleAsync(
+                new UpdateTicketTypeCommand(ticket.Id, OrganizerA, null, false, capacity, OrganizationA, ticket.Revision)));
+            Assert.Equal(BusinessErrorCodes.ValidationError, ex.ErrorCode);
+            Assert.Equal(400, ex.StatusCode);
+        }
+
+        var current = await h.Repository.GetEventByShowIdAsync(show.Id);
+        Assert.Equal(10, current!.Shows.Single().TicketTypes.Single(t => t.Id == ticket.Id).Capacity);
     }
 
     [Fact]
     public async Task CreateTicketType_OnlineEvent_RejectsSectionBelongingToVenue()
     {
         var h = NewHarness();
-        h.SeatMap.SeedSection(SectionA1, capacity: 100, venueId: Guid.NewGuid());
         var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
         var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
 
@@ -385,11 +733,16 @@ public class CatalogFlowIntegrationTests
     private async Task<(CatalogTestHarness H, Guid EventId, Guid ShowId, Guid GaId, Guid ReservedId)> BuildPublishableEventAsync()
     {
         var h = NewHarness();
-        h.SeatMap.SeedSection(SectionA1, capacity: 100);
-        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var venueId = VenueA;
+        var mapVersionId = Guid.NewGuid();
+        h.MapVersions.Seed(mapVersionId, new VenueMapDto(
+            venueId, null, 0, null, 1,
+            [SeatedSnapshotSection(SectionA1, 100)]));
+        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), venueId));
         var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
         var ga = await CreateTicketType(h).HandleAsync(NewGaCommand(show.Id, OrganizerA, capacity: 50));
-        var reserved = await CreateTicketType(h).HandleAsync(NewReservedCommand(show.Id, OrganizerA, SectionA1, capacity: 80));
+        await AssignMapVersion(h).HandleAsync(new AssignMapVersionCommand(show.Id, OrganizerA, mapVersionId, OrganizationA));
+        var reserved = await CreateTicketType(h).HandleAsync(NewReservedCommand(show.Id, OrganizerA, SectionA1, capacity: 100));
         return (h, ev.Id, show.Id, ga.Id, reserved.Id);
     }
 
@@ -415,6 +768,262 @@ public class CatalogFlowIntegrationTests
         Assert.Equal(2, payload.TicketTypes.Count);
         Assert.Contains(payload.TicketTypes, t => t.TicketTypeId == gaId && t.SeatMapSectionId is null);
         Assert.Contains(payload.TicketTypes, t => t.TicketTypeId == reservedId && t.SeatMapSectionId == SectionA1);
+        var show = await h.Repository.GetEventByIdAsync(eventId, default);
+        var versionId = show!.Shows.Single().MapVersionId;
+        Assert.Equal(versionId, payload.TicketTypes.Single(t => t.TicketTypeId == gaId).MapVersionId);
+        Assert.Equal(versionId, payload.TicketTypes.Single(t => t.TicketTypeId == reservedId).MapVersionId);
+    }
+
+    [Fact]
+    public async Task Submit_ExcludesCancelledAndCompletedShowsFromPublishedPayload()
+    {
+        var (h, eventId, _, activeGaId, activeReservedId) = await BuildPublishableEventAsync();
+        var aggregate = await h.Repository.GetEventByIdAsync(eventId);
+        var cancelled = aggregate!.AddShow(EvStart.AddDays(10), EvStart.AddDays(11));
+        var cancelledTicket = cancelled.AddTicketType(
+            null, "Cancelled GA", 10m, 5, 1, 5, null, null,
+            DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1));
+        cancelled.Cancel();
+        var completed = aggregate.AddShow(EvStart.AddDays(12), EvStart.AddDays(13));
+        var completedTicket = completed.AddTicketType(
+            null, "Completed GA", 10m, 5, 1, 5, null, null,
+            DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1));
+        completed.MarkOngoing();
+        completed.MarkCompleted();
+        await h.Repository.SaveChangesAsync();
+
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
+
+        var payload = Assert.IsType<EventPublishedIntegrationEvent>(Assert.Single(h.Outbox.Written).Payload);
+        Assert.Contains(payload.TicketTypes, ticket => ticket.TicketTypeId == activeGaId);
+        Assert.Contains(payload.TicketTypes, ticket => ticket.TicketTypeId == activeReservedId);
+        Assert.DoesNotContain(payload.TicketTypes, ticket => ticket.TicketTypeId == cancelledTicket.Id);
+        Assert.DoesNotContain(payload.TicketTypes, ticket => ticket.TicketTypeId == completedTicket.Id);
+    }
+
+    [Fact]
+    public async Task Review_ApproveAfterOnlyShowCancelled_Rejects_AndWritesNoOutbox()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+        h.Options.AutoApproveEvents = false;
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
+
+        // Suất bị hủy sau khi submit, trước lúc duyệt tay.
+        var aggregate = await h.Repository.GetEventByIdAsync(eventId);
+        aggregate!.Shows.Single().Cancel();
+        await h.Repository.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<ConflictException>(() => ReviewEvent(h).HandleAsync(
+            new ReviewEventCommand(eventId, Approve: true, Reason: null, ExpectedUpdatedAt: null, ReviewerId: OrganizerB)));
+
+        var after = await h.Repository.GetEventByIdAsync(eventId);
+        Assert.Equal(EventStatus.PendingReview, after!.Status);
+        Assert.DoesNotContain(h.Outbox.Written, w => w.EventType == CatalogEventTypes.EventPublished);
+    }
+
+    [Fact]
+    public async Task Review_ApproveExcludesCancelledAndCompletedShowsFromPublishedPayload()
+    {
+        var (h, eventId, _, activeGaId, activeReservedId) = await BuildPublishableEventAsync();
+        var aggregate = await h.Repository.GetEventByIdAsync(eventId);
+        var cancelled = aggregate!.AddShow(EvStart.AddDays(10), EvStart.AddDays(11));
+        var cancelledTicket = cancelled.AddTicketType(
+            null, "Cancelled GA", 10m, 5, 1, 5, null, null,
+            DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1));
+        cancelled.Cancel();
+        var completed = aggregate.AddShow(EvStart.AddDays(12), EvStart.AddDays(13));
+        var completedTicket = completed.AddTicketType(
+            null, "Completed GA", 10m, 5, 1, 5, null, null,
+            DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1));
+        completed.MarkOngoing();
+        completed.MarkCompleted();
+        await h.Repository.SaveChangesAsync();
+
+        // Manual approval dựng payload riêng, không dùng lại đường của Submit.
+        h.Options.AutoApproveEvents = false;
+        var pending = await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
+        var expectedAfterPostgresRoundTrip = new DateTime(
+            pending.UpdatedAt.Ticks - pending.UpdatedAt.Ticks % 10 + 9,
+            DateTimeKind.Utc);
+        await ReviewEvent(h).HandleAsync(new ReviewEventCommand(
+            eventId, Approve: true, Reason: null, ExpectedUpdatedAt: expectedAfterPostgresRoundTrip, ReviewerId: OrganizerB));
+
+        var payload = Assert.IsType<EventPublishedIntegrationEvent>(
+            Assert.Single(h.Outbox.Written, x => x.EventType == CatalogEventTypes.EventPublished).Payload);
+        Assert.Contains(payload.TicketTypes, ticket => ticket.TicketTypeId == activeGaId);
+        Assert.Contains(payload.TicketTypes, ticket => ticket.TicketTypeId == activeReservedId);
+        Assert.DoesNotContain(payload.TicketTypes, ticket => ticket.TicketTypeId == cancelledTicket.Id);
+        Assert.DoesNotContain(payload.TicketTypes, ticket => ticket.TicketTypeId == completedTicket.Id);
+    }
+
+    [Fact]
+    public async Task Review_ApproveExcludesClosedTicketTypesFromPublishedPayload()
+    {
+        var (h, eventId, _, activeGaId, activeReservedId) = await BuildPublishableEventAsync();
+        var aggregate = await h.Repository.GetEventByIdAsync(eventId);
+        // Suất vẫn mở, nhưng một loại vé trong đó đã đóng: vé đóng là đã rút khỏi bán.
+        var closedTicket = aggregate!.Shows.Single(s => s.TicketTypes.Count > 0)
+            .AddTicketType(null, "Closed GA", 10m, 5, 1, 5, null, null,
+                DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1));
+        closedTicket.Close();
+        await h.Repository.SaveChangesAsync();
+
+        h.Options.AutoApproveEvents = false;
+        var pending = await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
+        var expectedAfterPostgresRoundTrip = new DateTime(
+            pending.UpdatedAt.Ticks - pending.UpdatedAt.Ticks % 10 + 9,
+            DateTimeKind.Utc);
+        await ReviewEvent(h).HandleAsync(new ReviewEventCommand(
+            eventId, Approve: true, Reason: null, ExpectedUpdatedAt: expectedAfterPostgresRoundTrip, ReviewerId: OrganizerB));
+
+        var payload = Assert.IsType<EventPublishedIntegrationEvent>(
+            Assert.Single(h.Outbox.Written, x => x.EventType == CatalogEventTypes.EventPublished).Payload);
+        Assert.Contains(payload.TicketTypes, ticket => ticket.TicketTypeId == activeGaId);
+        Assert.Contains(payload.TicketTypes, ticket => ticket.TicketTypeId == activeReservedId);
+        Assert.DoesNotContain(payload.TicketTypes, ticket => ticket.TicketTypeId == closedTicket.Id);
+    }
+
+    [Fact]
+    public async Task Submit_WhenLiveRevisionChangesBeforePublish_RejectsStaleSnapshot()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+        var mapReads = 0;
+        h.MapVersions.BeforeRead = _ =>
+        {
+            mapReads++;
+            if (mapReads == 2) h.MapVersions.LiveRevisions[VenueA] = 2;
+            return Task.CompletedTask;
+        };
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
+            SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA)));
+
+        Assert.Equal(BusinessErrorCodes.EventNotPublishable, ex.ErrorCode);
+        Assert.True(mapReads >= 2);
+        Assert.Empty(h.Outbox.Written);
+        var current = await h.Repository.GetEventByIdAsync(eventId);
+        Assert.Equal(EventStatus.Draft, current!.Status);
+    }
+
+    [Fact]
+    public async Task ConcurrentAssignBeforePublish_UsesLockedAggregateForOutbox()
+    {
+        var h = NewHarness();
+        var firstVersionId = Guid.NewGuid();
+        var secondVersionId = Guid.NewGuid();
+        h.MapVersions.Seed(firstVersionId, new VenueMapDto(
+            VenueA, null, 0, null, 1, [SeatedSnapshotSection(SectionA1, 100)]));
+        h.MapVersions.Seed(secondVersionId, new VenueMapDto(
+            VenueA, null, 0, null, 1, [SeatedSnapshotSection(SectionA1, 100)]));
+
+        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
+            ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        await CreateTicketType(h).HandleAsync(NewGaCommand(show.Id, OrganizerA, capacity: 50));
+        await AssignMapVersion(h).HandleAsync(new AssignMapVersionCommand(
+            show.Id, OrganizerA, firstVersionId, OrganizationA));
+        await CreateTicketType(h).HandleAsync(NewReservedCommand(show.Id, OrganizerA, SectionA1, capacity: 100));
+
+        var assignmentRan = false;
+        h.MapVersions.BeforeRead = async versionId =>
+        {
+            if (versionId != firstVersionId || assignmentRan) return;
+            assignmentRan = true;
+
+            // Separate context models the assignment committing after publish
+            // preflight but before the final locked publish transaction reloads.
+            await Task.Run(async () =>
+            {
+                await using var otherDb = new CatalogDbContext(
+                    new DbContextOptionsBuilder<CatalogDbContext>()
+                        .UseInMemoryDatabase(h.DatabaseName)
+                        .Options);
+                var otherRepository = new CatalogRepository(otherDb);
+                await new AssignMapVersionCommandHandler(otherRepository, h.MapVersions).HandleAsync(
+                    new AssignMapVersionCommand(show.Id, OrganizerA, secondVersionId, OrganizationA));
+            });
+        };
+
+        var submitted = await SubmitEvent(h).HandleAsync(new SubmitEventCommand(ev.Id, OrganizerA, OrganizationA));
+        var current = await h.Repository.GetEventByShowIdAsync(show.Id);
+        var payload = Assert.IsType<EventPublishedIntegrationEvent>(Assert.Single(h.Outbox.Written).Payload);
+
+        Assert.Equal(EventStatus.Published, submitted.Status);
+        Assert.True(assignmentRan);
+        Assert.Equal(secondVersionId, current!.Shows.Single(s => s.Id == show.Id).MapVersionId);
+        Assert.All(payload.TicketTypes, ticket => Assert.Equal(secondVersionId, ticket.MapVersionId));
+    }
+
+    [Fact]
+    public async Task Review_WhenLiveRevisionChangesBeforeApproval_RejectsStaleSnapshot()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+        h.Options.AutoApproveEvents = false;
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
+        var mapReads = 0;
+        h.MapVersions.BeforeRead = _ =>
+        {
+            mapReads++;
+            if (mapReads == 2) h.MapVersions.LiveRevisions[VenueA] = 2;
+            return Task.CompletedTask;
+        };
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
+            ReviewEvent(h).HandleAsync(new ReviewEventCommand(
+                eventId, Approve: true, Reason: null, ExpectedUpdatedAt: null, ReviewerId: OrganizerB)));
+
+        Assert.Equal(BusinessErrorCodes.EventNotPublishable, ex.ErrorCode);
+        Assert.True(mapReads >= 2);
+        Assert.Empty(h.Outbox.Written);
+        var current = await h.Repository.GetEventByIdAsync(eventId);
+        Assert.Equal(EventStatus.PendingReview, current!.Status);
+    }
+
+    [Fact]
+    public async Task ConcurrentAssignBeforeReviewApproval_UsesLockedAggregateForOutbox()
+    {
+        var h = NewHarness();
+        var firstVersionId = Guid.NewGuid();
+        var secondVersionId = Guid.NewGuid();
+        h.MapVersions.Seed(firstVersionId, new VenueMapDto(
+            VenueA, null, 0, null, 1, [SeatedSnapshotSection(SectionA1, 100)]));
+        h.MapVersions.Seed(secondVersionId, new VenueMapDto(
+            VenueA, null, 0, null, 1, [SeatedSnapshotSection(SectionA1, 100)]));
+
+        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
+            ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+        await CreateTicketType(h).HandleAsync(NewGaCommand(show.Id, OrganizerA, capacity: 50));
+        await AssignMapVersion(h).HandleAsync(new AssignMapVersionCommand(
+            show.Id, OrganizerA, firstVersionId, OrganizationA));
+        await CreateTicketType(h).HandleAsync(NewReservedCommand(show.Id, OrganizerA, SectionA1, capacity: 100));
+        h.Options.AutoApproveEvents = false;
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(ev.Id, OrganizerA, OrganizationA));
+
+        var assignmentRan = false;
+        h.MapVersions.BeforeRead = async versionId =>
+        {
+            if (versionId != firstVersionId || assignmentRan) return;
+            assignmentRan = true;
+            await Task.Run(async () =>
+            {
+                await using var otherDb = new CatalogDbContext(
+                    new DbContextOptionsBuilder<CatalogDbContext>()
+                        .UseInMemoryDatabase(h.DatabaseName)
+                        .Options);
+                await new AssignMapVersionCommandHandler(new CatalogRepository(otherDb), h.MapVersions).HandleAsync(
+                    new AssignMapVersionCommand(show.Id, OrganizerA, secondVersionId, OrganizationA));
+            });
+        };
+
+        await ReviewEvent(h).HandleAsync(new ReviewEventCommand(
+            ev.Id, Approve: true, Reason: null, ExpectedUpdatedAt: null, ReviewerId: OrganizerB));
+        var current = await h.Repository.GetEventByShowIdAsync(show.Id);
+        var payload = Assert.IsType<EventPublishedIntegrationEvent>(Assert.Single(h.Outbox.Written).Payload);
+
+        Assert.True(assignmentRan);
+        Assert.Equal(secondVersionId, current!.Shows.Single(s => s.Id == show.Id).MapVersionId);
+        Assert.All(payload.TicketTypes, ticket => Assert.Equal(secondVersionId, ticket.MapVersionId));
     }
 
     [Fact]
@@ -443,7 +1052,11 @@ public class CatalogFlowIntegrationTests
         var approved = await ReviewEvent(h).HandleAsync(
             new ReviewEventCommand(eventId, Approve: true, Reason: null, ExpectedUpdatedAt: expectedAfterPostgresRoundTrip, ReviewerId: OrganizerB));
         Assert.Equal(EventStatus.Published, approved.Status);
-        Assert.Single(h.Outbox.Written, x => x.EventType == "catalog.event.published");
+        var publishedMessage = Assert.Single(h.Outbox.Written, x => x.EventType == "catalog.event.published");
+        var publishedPayload = Assert.IsType<EventPublishedIntegrationEvent>(publishedMessage.Payload);
+        var publishedEvent = await h.Repository.GetEventByIdAsync(eventId, default);
+        var publishedVersionId = publishedEvent!.Shows.Single().MapVersionId;
+        Assert.All(publishedPayload.TicketTypes, ticket => Assert.Equal(publishedVersionId, ticket.MapVersionId));
         Assert.Contains(h.Audit.Entries, x => x.Action == "catalog.event.approve" && x.ActorUserId == OrganizerB);
 
         var (h2, eventId2, _, _, _) = await BuildPublishableEventAsync();

@@ -5,6 +5,12 @@ namespace Ticketing.Core.Contracts.IntegrationEvents;
 /// Các module khác (Inventory, Notification) consume để khởi tạo tồn kho / thông báo.
 /// Đặt ở Core để cả Catalog (publisher) và Inventory (consumer) reference được
 /// mà không phải reference chéo module (phase0 decision: event contracts trong Core).
+/// <para>
+/// Compatibility contract: a legacy ticket type may omit MapVersionId only when
+/// SeatMapSectionId is null (GA/online). A section-backed legacy payload is
+/// terminal/quarantined until an authoritative immutable snapshot is backfilled
+/// or the event is republished.
+/// </para>
 /// </summary>
 public sealed record EventPublishedIntegrationEvent(
     Guid EventId,
@@ -62,5 +68,11 @@ public sealed record TicketTypePayload(
     int MinPerOrder,
     int MaxPerOrder,
     Guid? SeatMapSectionId,
+    /// <summary>
+    /// Immutable map version for a section-backed ticket type. Legacy payloads
+    /// may omit it only when SeatMapSectionId is null; reserved legacy payloads
+    /// are quarantined and must be backfilled or republished before replay.
+    /// </summary>
+    Guid? MapVersionId,
     DateTime SaleStartAt,
     DateTime SaleEndAt);

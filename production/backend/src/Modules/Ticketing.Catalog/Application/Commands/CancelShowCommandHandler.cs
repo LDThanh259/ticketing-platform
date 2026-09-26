@@ -40,26 +40,39 @@ public sealed class CancelShowCommandHandler
             throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
         }
 
-        var show = eventAggregate.Shows.FirstOrDefault(s => s.Id == command.ShowId)
-            ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, $"Show {command.ShowId} not found.");
-
-        try
-        {
-            show.Cancel();
-        }
-        catch (InvalidOperationException ex)
-        {
-            throw new ConflictException(BusinessErrorCodes.ShowNotEditable, ex.Message);
-        }
-
-        await _repository.SaveChangesAsync(ct);
-
-        await _outbox.WriteAsync(
-            "show",
-            show.Id.ToString(),
-            CatalogEventTypes.ShowCancelled,
-            new ShowCancelledIntegrationEvent(show.Id, eventAggregate.Id, DateTimeOffset.UtcNow),
+        Show? cancelledShow = null;
+        await _repository.CommitEventAsync(
+            eventAggregate.Id,
+            eventAggregate.VenueId,
+            current =>
+            {
+                if (current is null)
+                    throw new NotFoundException(BusinessErrorCodes.EventNotFound, "Event not found.");
+                if (current.OrganizerId != command.OrganizerId || current.OrganizationId != command.OrganizationId)
+                    throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+                var show = current.Shows.FirstOrDefault(s => s.Id == command.ShowId)
+                    ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, $"Show {command.ShowId} not found.");
+                try
+                {
+                    show.Cancel();
+                }
+                catch (InvalidOperationException ex)
+                {
+                    throw new ConflictException(BusinessErrorCodes.ShowNotEditable, ex.Message);
+                }
+                cancelledShow = show;
+                return Task.CompletedTask;
+            },
+            (_, connection, transaction) => connection is null
+                ? _outbox.WriteAsync(
+                    "show", command.ShowId.ToString(), CatalogEventTypes.ShowCancelled,
+                    new ShowCancelledIntegrationEvent(command.ShowId, eventAggregate.Id, DateTimeOffset.UtcNow), ct)
+                : _outbox.WriteAsync(
+                    "show", command.ShowId.ToString(), CatalogEventTypes.ShowCancelled,
+                    new ShowCancelledIntegrationEvent(command.ShowId, eventAggregate.Id, DateTimeOffset.UtcNow),
+                    connection, transaction, ct),
             ct);
+        var show = cancelledShow ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, $"Show {command.ShowId} not found.");
 
         _logger.LogInformation("Catalog show {ShowId} cancelled by organizer {OrganizerId}.",
             show.Id, command.OrganizerId);

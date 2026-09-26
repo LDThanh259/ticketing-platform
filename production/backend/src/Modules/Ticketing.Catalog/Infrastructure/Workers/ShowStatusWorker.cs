@@ -52,16 +52,25 @@ public sealed class ShowStatusWorker : BackgroundService
         }
     }
 
-    private async Task ProcessAsync(CancellationToken ct)
+    internal async Task ProcessAsync(CancellationToken ct)
     {
         var now = _time.UtcNow;
 
         await using var scope = _scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
 
+        // Event/Show đã hủy thì không được tiếp tục trôi trạng thái: giữ nguyên
+        // terminal state để lịch sử hiển thị nhất quán (và để test được).
+        var closedShowIds = (await db.Shows
+                .Where(s => s.Status == ShowStatus.Cancelled
+                    || db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Cancelled))
+                .Select(s => s.Id)
+                .ToListAsync(ct))
+            .ToHashSet();
+
         // Show: Scheduled → Ongoing
         var toOngoing = await db.Shows
-            .Where(s => s.Status == ShowStatus.Scheduled && s.StartAt <= now)
+            .Where(s => s.Status == ShowStatus.Scheduled && s.StartAt <= now && !closedShowIds.Contains(s.Id))
             .ToListAsync(ct);
         foreach (var show in toOngoing)
         {
@@ -70,7 +79,7 @@ public sealed class ShowStatusWorker : BackgroundService
 
         // Show: Ongoing → Completed
         var toCompleted = await db.Shows
-            .Where(s => s.Status == ShowStatus.Ongoing && s.EndAt <= now)
+            .Where(s => s.Status == ShowStatus.Ongoing && s.EndAt <= now && !closedShowIds.Contains(s.Id))
             .ToListAsync(ct);
         foreach (var show in toCompleted)
         {
@@ -79,7 +88,9 @@ public sealed class ShowStatusWorker : BackgroundService
 
         // TicketType: Scheduled → OnSale
         var toOnSale = await db.TicketTypes
-            .Where(t => t.Status == TicketTypeStatus.Scheduled && t.SaleStartAt <= now)
+            .Where(t => t.Status == TicketTypeStatus.Scheduled
+                && t.SaleStartAt <= now
+                && !closedShowIds.Contains(t.ShowId))
             .ToListAsync(ct);
         foreach (var ticketType in toOnSale)
         {
@@ -88,7 +99,9 @@ public sealed class ShowStatusWorker : BackgroundService
 
         // TicketType: OnSale → Closed khi quá SaleEndAt
         var toClosed = await db.TicketTypes
-            .Where(t => t.Status == TicketTypeStatus.OnSale && t.SaleEndAt <= now)
+            .Where(t => t.Status == TicketTypeStatus.OnSale
+                && t.SaleEndAt <= now
+                && !closedShowIds.Contains(t.ShowId))
             .ToListAsync(ct);
         foreach (var ticketType in toClosed)
         {
@@ -107,7 +120,11 @@ public sealed class ShowStatusWorker : BackgroundService
                 .AllAsync(s => s.Status == ShowStatus.Completed || s.Status == ShowStatus.Cancelled, ct);
             if (allDone)
             {
-                var eventAggregate = await db.Events.FirstOrDefaultAsync(e => e.Id == eventId, ct);
+                // Include để invariant "mọi show đã terminal" của Event.MarkCompleted
+                // được kiểm trên chính aggregate, không dựa vào navigation fixup.
+                var eventAggregate = await db.Events
+                    .Include(e => e.Shows)
+                    .FirstOrDefaultAsync(e => e.Id == eventId, ct);
                 if (eventAggregate is not null)
                 {
                     eventAggregate.MarkCompleted(now);

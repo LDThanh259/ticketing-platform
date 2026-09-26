@@ -92,7 +92,7 @@ public sealed class OutboxLeaseTests
 
         // Lease được giải phóng khi đánh dấu failed; retry do next_attempt_at điều khiển.
         var next = now.AddSeconds(30);
-        await outbox.MarkFailedAsync(claimed.Id, "boom", next);
+        await outbox.MarkFailedAsync(claimed.Id, claimed.Attempts, "boom", next);
 
         Assert.Empty(await outbox.ClaimPendingAsync(10)); // chưa tới giờ retry
 
@@ -130,9 +130,13 @@ public sealed class OutboxLeaseTests
                 attempts integer NOT NULL DEFAULT 0,
                 next_attempt_at timestamp with time zone NOT NULL DEFAULT now(),
                 lease_until timestamp with time zone,
-                last_error text
+                last_error text,
+                quarantined_at timestamp with time zone,
+                quarantine_reason text
             );
             ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS lease_until timestamp with time zone;
+            ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS quarantined_at timestamp with time zone;
+            ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS quarantine_reason text;
             """,
             conn);
         await cmd.ExecuteNonQueryAsync();

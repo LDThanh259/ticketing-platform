@@ -733,7 +733,7 @@ Response thành công minh họa:
 | Trạng thái hiện tại | ĐÃ TRIỂN KHAI — acceptance evidence |
 | HTTP/event/job | POST /api/catalog/shows/{showId:guid}/cancel |
 | Auth | Authenticated; permission `catalog.shows.manage` |
-| Điểm vào | [ShowsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/ShowsController.cs:55) — `public async Task<ActionResult<ApiResponse<ShowDto>>> CancelShow( Guid showId, [FromBody] CancelShowRequest request, [FromServices] CancelShowCommandHandler handler, CancellationToken ct)` |
+| Điểm vào | [ShowsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/ShowsController.cs:101) — `public async Task<ActionResult<ApiResponse<ShowDto>>> CancelShow( Guid showId, [FromBody] CancelShowRequest request, [FromServices] CancelShowCommandHandler handler, CancellationToken ct)` |
 | Chữ ký | `public async Task<ActionResult<ApiResponse<ShowDto>>> CancelShow( Guid showId, [FromBody] CancelShowRequest request, [FromServices] CancelShowCommandHandler handler, CancellationToken ct)` |
 | Schema liên quan | [CancelShowRequest](#schema-cancelshowrequest), [ShowDto](#schema-showdto), [ApiResponse](#schema-apiresponse) |
 
@@ -2138,7 +2138,7 @@ Nguồn: [production/backend/src/Modules/Ticketing.Catalog/Api/DTOs/CatalogReque
 |---|---|---|---|
 | `seatMapSectionId` | `Guid?` | nullable | UUID hợp lệ; tồn tại và thuộc scope của actor; GUID hợp lệ chưa chứng minh được quyền. |
 | `seatMapSectionSpecified` | `bool` | không có required explicit | Theo kiểu/nullability/default; validate nghiệp vụ tại mục chức năng. Chưa suy max length khi nguồn không khai báo. |
-| `capacity` | `int?` | nullable | Không âm; publish cần>0; không vượt sức chứa section và không giảm dưới held+sold. |
+| `capacity` | `int?` | nullable | Khi cập nhật phải >0; không vượt sức chứa section và không giảm dưới held+sold; publish cần>0. |
 
 <a id="schema-updatevenuerequest"></a>
 ### UpdateVenueRequest

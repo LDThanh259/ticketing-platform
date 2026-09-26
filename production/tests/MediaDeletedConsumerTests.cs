@@ -14,28 +14,44 @@ public sealed class MediaDeletedConsumerTests
         var storage = new RecordingStorageProvider();
         var evt = new MediaDeletedEvent(
             Guid.NewGuid(), "Catalog", Guid.NewGuid(), "catalog/2026/09/file.png", DateTimeOffset.UtcNow);
-        var message = new OutboxMessage(
-            Guid.NewGuid(),
-            "media",
-            evt.MediaId.ToString("D"),
-            "media.deleted",
-            JsonSerializer.Serialize(evt),
-            DateTimeOffset.UtcNow,
-            null,
-            0,
-            DateTimeOffset.UtcNow,
-            null,
-            null);
         var consumer = new MediaDeletedConsumer(storage, NullLogger<MediaDeletedConsumer>.Instance);
 
-        await consumer.HandleAsync(message, CancellationToken.None);
+        await consumer.HandleAsync(CreateMessage(evt), CancellationToken.None);
 
         Assert.Equal(evt.StorageKey, storage.DeletedKey);
     }
 
+    [Fact]
+    public async Task HandleAsync_DeletesVariantStorageKeys()
+    {
+        var storage = new RecordingStorageProvider();
+        var keys = new[] { "catalog/2026/09/file.png", "catalog/2026/09/file.png.thumb-200.png" };
+        var evt = new MediaDeletedEvent(
+            Guid.NewGuid(), "Catalog", Guid.NewGuid(), keys[0], DateTimeOffset.UtcNow, keys);
+        var consumer = new MediaDeletedConsumer(storage, NullLogger<MediaDeletedConsumer>.Instance);
+
+        await consumer.HandleAsync(CreateMessage(evt), CancellationToken.None);
+
+        Assert.Equal(keys, storage.DeletedKeys);
+    }
+
+    private static OutboxMessage CreateMessage(MediaDeletedEvent evt) => new(
+        Guid.NewGuid(),
+        "media",
+        evt.MediaId.ToString("D"),
+        "media.deleted",
+        JsonSerializer.Serialize(evt),
+        DateTimeOffset.UtcNow,
+        null,
+        0,
+        DateTimeOffset.UtcNow,
+        null,
+        null);
+
     private sealed class RecordingStorageProvider : IStorageProvider
     {
-        public string? DeletedKey { get; private set; }
+        public List<string> DeletedKeys { get; } = [];
+        public string? DeletedKey => DeletedKeys.LastOrDefault();
 
         public bool SupportsPresignedUrl => false;
 
@@ -47,7 +63,7 @@ public sealed class MediaDeletedConsumerTests
 
         public Task DeleteAsync(string key, CancellationToken ct)
         {
-            DeletedKey = key;
+            DeletedKeys.Add(key);
             return Task.CompletedTask;
         }
 
