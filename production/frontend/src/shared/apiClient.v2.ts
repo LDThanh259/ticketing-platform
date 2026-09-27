@@ -101,7 +101,12 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   }
   const object = body && typeof body === 'object' ? body as ApiResponseEnvelope<T> & ApiProblemDetails : undefined;
   if (!response.ok || object?.success === false || response.headers.get('content-type')?.includes('application/problem+json')) {
-    const problem = object?.error ?? object;
+    // Payment module trả JSON thường `{ error: "code", ...flags }` (không phải problem+json),
+    // ví dụ `retryWithNewIdempotencyKey`. Giữ CẢ object thay vì chỉ giữ chuỗi `error`, nếu không
+    // client mất các cờ đi kèm. Với mọi shape khác (problem+json, envelope `error` là object)
+    // hành vi giữ nguyên.
+    const inner = object?.error;
+    const problem = typeof inner === 'string' ? { ...object, error: inner } : (inner ?? object);
     throw new ApiError(response.status,
       problem?.message ?? problem?.detail ?? problem?.title ?? statusMessage(response.status),
       problem, retryAfter(response.headers.get('Retry-After')));

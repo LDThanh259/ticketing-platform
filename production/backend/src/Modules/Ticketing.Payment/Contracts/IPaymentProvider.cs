@@ -5,6 +5,17 @@ namespace Ticketing.Payment.Contracts;
 public interface IPaymentProvider
 {
     string ProviderName { get; }
+
+    /// <summary>
+    /// Provider có xử lý được <paramref name="currency"/> không.
+    ///
+    /// Endpoint PHẢI hỏi trước khi tạo attempt, không phải để sau khi bị provider từ
+    /// chối: danh sách tiền tệ là thuộc tính của từng cổng, và lỗi "không hỗ trợ" là lỗi
+    /// CẤU HÌNH tất định — retry sẽ không bao giờ thành công. PayPal trả
+    /// `422 CURRENCY_NOT_SUPPORTED` cho VND (xem `PayPalAdapter.SupportedCurrencies`).
+    /// </summary>
+    bool SupportsCurrency(string currency);
+
     Task<PaymentProviderCheckoutResult> CreateCheckoutAsync(PaymentProviderCreateRequest request, CancellationToken ct);
     Task<PaymentProviderCaptureResult> CapturePaymentAsync(string providerReference, CancellationToken ct);
     Task<PaymentProviderWebhookResult?> VerifyWebhookAsync(PaymentProviderWebhookRequest request, CancellationToken ct);

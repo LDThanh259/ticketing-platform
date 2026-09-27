@@ -277,7 +277,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/holds": {
+    "/api/booking/holds": {
         parameters: {
             query?: never;
             header?: never;
@@ -286,6 +286,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description Reserve seats and/or GA quota for the current actor. The actor comes from the session only; any actor/user field in the body is ignored. Replaying the same Idempotency-Key with an equivalent selection returns the same hold identity and the hold's real expiresAt with 200 instead of 201. */
         post: operations["createHold"];
         delete?: never;
         options?: never;
@@ -293,31 +294,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/holds/{holdId}": {
+    "/api/booking/holds/{holdId}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
+        /** @description Owner-only read. A hold that does not exist and a hold owned by another actor return an identical 404 body. This call never extends the hold. */
         get: operations["getHold"];
         put?: never;
         post?: never;
+        /** @description Idempotent cancel. Already-cancelled returns 200 Cancelled without releasing again. Past-deadline returns 200 Expired without releasing — the inventory expiry workers own that release. A hold that already has a live order, or is Converted, returns 409 ORDER_ALREADY_CREATED. */
         delete: operations["releaseHold"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/orders": {
+    "/api/booking/orders": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** @description Orders of the current actor only. The owner filter is applied inside the query before counting, so totalCount never leaks system-wide volume. Sorted by createdAt desc then id desc. */
+        get: operations["listOrders"];
         put?: never;
+        /** @description Turn an active hold into a PendingPayment order. Price and amountMinor are recomputed server-side from Catalog; acceptedTotal is only compared, never trusted. Does NOT call a payment gateway and does NOT flip the hold to Converted — PaymentSettlementService owns that transition. */
         post: operations["createOrder"];
         delete?: never;
         options?: never;
@@ -325,13 +330,14 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/orders/{orderId}": {
+    "/api/booking/orders/{orderId}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
+        /** @description Owner-only read. Unknown and foreign orders return an identical 404 body, so this endpoint cannot be used to probe for the existence of other people's orders. */
         get: operations["getOrder"];
         put?: never;
         post?: never;
@@ -341,7 +347,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/orders/{orderId}/payment-attempts": {
+    "/api/payments/paypal/attempts": {
         parameters: {
             query?: never;
             header?: never;
@@ -350,7 +356,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["createPaymentAttempt"];
+        /**
+         * Start (or resume) a PayPal approval for one order
+         * @description Owner-only. The server resolves the buyer from the session; no `actorId` is ever accepted from the client. `Idempotency-Key` is scoped to (actor, order) — the same key replays the SAME attempt.
+         *     A replay NEVER creates a second attempt and never calls PayPal again: the response is the stored approval URL of the existing attempt, so a buyer who retries the request or comes back to checkout with a fresh key continues the SAME PayPal approval. Amount is always the server-side order amount and is never taken from the request.
+         *     `redirectUrl` is `null` when the attempt is no longer usable (expired, already paid, already refunded) — read the order status instead. A Pending attempt with no stored approval URL yields 409 `approval_url_unavailable`; the client must never invent a URL and this never marks the order paid.
+         *     The approval URL carries a buyer secret: it is returned only to the attempt's owner and is never logged.
+         */
+        post: operations["createPaypalPaymentAttempt"];
         delete?: never;
         options?: never;
         head?: never;
@@ -364,6 +377,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Owner-only, keyset-paginated. The buyer is resolved from the session; no `actorId` is accepted. Tickets exist only after a `payment.confirmed` event issued them for an order the backend had already marked Paid — there is no endpoint that issues a ticket. `nextCursor` is null on the last page. The cursor is opaque and is only valid for the owner: a cursor that is unknown or belongs to someone else yields an empty page, never a 404 that would confirm its existence.
+         *     QR tokens and ticket codes are NOT included — see TICKETING-002.
+         */
         get: operations["listMyTickets"];
         put?: never;
         post?: never;
@@ -393,23 +410,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Emitted by Ticketing.Infrastructure/Middleware/ApiProblem.cs. `code` is a numeric BusinessErrorCodes value (NOT a string) — ProblemDetailsAssert in the test suite enforces this repo-wide. Booking additionally sets the string extension member `errorCode` (SCREAMING_SNAKE) so clients have a stable discriminator without parsing numbers. `type` is always `https://httpstatuses.com/{status}`. */
         Problem: {
             /** Format: uri */
-            type?: string;
+            type: string;
             title: string;
             status: number;
-            code: string;
+            /** @description BusinessErrorCodes value. Booking: 1001 validation, 1002 auth, 1004 not found, 5002 hold expired, 5003 price changed, 5004 inventory unavailable, 5005 idempotency key reused, 5006 concurrent modification, 5007 duplicate seat, 5008 quantity out of range, 5009 ticket type not active, 5010 order already created, 5011 hold not active. */
+            code: number;
+            message: string;
             detail?: string;
             correlationId: string;
+            /** @description Booking-only stable extension, e.g. INVENTORY_UNAVAILABLE, PRICE_CHANGED, CONCURRENT_MODIFICATION. */
+            errorCode?: string;
             errors?: {
                 field?: string;
                 code: string;
             }[];
-        };
-        Money: {
-            /** Format: int64 */
-            amountMinor: number;
-            currency: string;
         };
         Session: {
             authenticated: boolean;
@@ -792,70 +809,189 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /** @description Seats and GA items may be combined. At least one of `seats`/`gaItems` must be present. Duplicate seat ids are rejected; GA entries for the same bucket are summed. Actor is never read from this body. */
         CreateHoldRequest: {
+            /** Format: uuid */
             showId: string;
-            selection: {
-                /** @constant */
-                mode: "reservedSeating";
-                inventoryUnitIds: string[];
-            } | {
-                /** @constant */
-                mode: "generalAdmission";
-                items: {
-                    ticketTypeId: string;
-                    quantity: number;
-                }[];
-            };
-        };
-        Hold: {
-            holdId: string;
-            showId: string;
-            /** @enum {string} */
-            status: "active" | "converted" | "released" | "expired" | "cancelled";
-            /** Format: date-time */
-            expiresAt: string;
-            items: {
-                [key: string]: unknown;
+            seats?: {
+                /** Format: uuid */
+                inventoryUnitId: string;
+            }[];
+            gaItems?: {
+                /** Format: uuid */
+                bucketId: string;
+                quantity: number;
             }[];
         };
-        CreateOrderRequest: {
+        /** @description Identical shape for 201 (created) and 200 (idempotent replay). `serverTime` is the database clock read while serving this request, so the client can render a countdown without trusting its own clock. */
+        CreateHoldResponse: {
+            /** Format: uuid */
             holdId: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            serverTime: string;
+        };
+        /** @description Owner-only. `status` is the persisted state; `effectiveStatus` additionally reports `Expired` when an Active hold is past its deadline. Never contains buyer or payment data. A GET does not extend the hold. */
+        HoldResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            showId: string;
+            status: components["schemas"]["HoldStatus"];
+            effectiveStatus: components["schemas"]["HoldStatus"];
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            serverTime: string;
+            items: {
+                /** Format: uuid */
+                inventoryUnitId?: string | null;
+                /** Format: uuid */
+                bucketId?: string | null;
+                quantity: number;
+            }[];
+        };
+        /** @enum {string} */
+        HoldStatus: "Active" | "Converted" | "Expired" | "Cancelled";
+        /** @description `status` is Cancelled for an active hold that was just released or for a repeat cancel, and Expired when the deadline had already passed. The Expired case deliberately does NOT release inventory — the expiry workers do. */
+        CancelHoldResponse: {
+            /** Format: uuid */
+            holdId: string;
+            status: components["schemas"]["HoldStatus"];
+        };
+        /**
+         * @description `acceptedTotal` is the total the buyer agreed to, used only to detect a price change. The server always recomputes the price from Catalog; a mismatch is reported as 409 PRICE_CHANGED with the new amountMinor.
+         *     `buyer` and `termsAccepted`/`termsVersion` are INPUT ONLY. They are validated, then written to `orders` as an immutable snapshot in the same transaction that creates the order and its items, together with a server/DB-stamped `termsAcceptedAt` (UTC). `termsAccepted` must be true — a request with false or missing buyer/consent is rejected 400 and no order row is written. None of these values are ever echoed back: see `OrderView` for what clients may read. Replaying the same Idempotency-Key returns the original order and never overwrites the snapshot with retry data (a different payload under the same key is 409 IDEMPOTENCY_KEY_REUSED).
+         */
+        CreateOrderRequest: {
+            /** Format: uuid */
+            holdId: string;
+            /** @description Persisted as PII for internal reconciliation/tax purposes only. Not returned by any public Booking endpoint. */
             buyer: {
                 fullName: string;
                 /** Format: email */
                 email: string;
                 phone: string;
             };
+            /**
+             * @description Must be true; the order is not created otherwise.
+             * @constant
+             */
+            termsAccepted: true;
+            /** @description Version of the terms the buyer accepted. Recorded as evidence of consent. */
             termsVersion: string;
+            /** Format: int64 */
+            acceptedTotal: number;
         };
-        Order: {
+        /**
+         * @description One shape shared by POST /orders, GET /orders/{id}, and each element of GET /orders. `amountMinor` is integer VND (no minor units).
+         *     Deliberately ABSENT and must not be added without a contract revision: buyer name/email/phone, `termsAccepted`/`termsVersion`/`termsAcceptedAt`, the actor id, the idempotency key, and any payment instrument or gateway secret/token/ signature. The buyer snapshot and consent evidence exist in the database for internal reconciliation and are readable by no public Booking endpoint; this task intentionally opens no endpoint that returns them.
+         */
+        OrderView: {
+            /** Format: uuid */
             orderId: string;
-            orderCode: string;
-            /** @enum {string} */
-            status: "pendingPayment" | "paid" | "paymentFailed" | "expired" | "cancelled" | "refunded";
-            total: components["schemas"]["Money"];
+            /** Format: uuid */
+            holdId: string;
+            status: components["schemas"]["OrderStatus"];
+            /**
+             * Format: int64
+             * @description Integer VND, server-computed.
+             */
+            amountMinor: number;
+            /** @constant */
+            currency: "VND";
+            /**
+             * Format: date-time
+             * @description Inherited from the hold; checkout does not extend the TTL.
+             */
+            expiresAt: string;
             /** Format: date-time */
-            expiresAt?: string | null;
+            createdAt: string;
             items: {
-                [key: string]: unknown;
+                /** Format: uuid */
+                ticketTypeId: string;
+                quantity: number;
+                /** Format: int64 */
+                unitPriceMinor: number;
             }[];
         };
-        PaymentHandoff: {
-            paymentAttemptId: string;
-            /** @enum {string} */
-            method: "redirect" | "qr" | "embedded";
-            /** Format: uri */
-            redirectUrl?: string | null;
-            /** Format: date-time */
-            expiresAt: string;
+        /** @description Flat envelope, NOT wrapped in ApiResponse and NOT the Ticketing.Core PagedResult (which names the field pageNumber). `totalCount` counts only the requesting actor's orders. */
+        OrderPageResponse: {
+            items: components["schemas"]["OrderView"][];
+            /** Format: int64 */
+            totalCount: number;
+            page: number;
+            pageSize: number;
         };
-        Ticket: {
-            ticketId: string;
-            ticketCode: string;
-            eventId: string;
-            showId: string;
+        /** @enum {string} */
+        OrderStatus: "PendingPayment" | "Paid" | "Expired" | "Cancelled" | "LateSuccessRefundPending";
+        /** @description `orderId` is the only field. Amount, currency and the buyer are taken from the order the server already holds — a client can never influence what is charged. */
+        CreatePaymentAttemptRequest: {
+            /** Format: uuid */
+            orderId: string;
+        };
+        /** @description Identical shape for 201 (new checkout) and 200 (replay / resume), so the client handles one contract. `redirectUrl` is a real approval URL ONLY when it is non-null and the attempt is still Pending and unexpired; `null` means "read the order status instead". Treat the URL as a buyer secret: never log it, never show it to anyone but the signed-in owner. */
+        PaypalAttemptResult: {
+            /** Format: uuid */
+            attemptId: string;
+            /** @example PayPal */
+            provider: string;
+            /** @description Provider-side order id. This is the same value PayPal returns as the `token` query parameter on the return URL, and what POST /api/payments/paypal/capture takes as `orderToken`. */
+            providerReference: string;
+            status: components["schemas"]["PaymentAttemptStatus"];
+            /** Format: uri */
+            redirectUrl: string | null;
+        };
+        /** @enum {string} */
+        PaymentAttemptStatus: "Pending" | "Paid" | "Expired" | "Refunded" | "UnknownPendingReconciliation";
+        /** @description Payments module conflicts are plain JSON, not problem+json, so the discriminator is the `error` string. `retryWithNewIdempotencyKey`, when true, means the same key will keep failing: the client must send a NEW key. */
+        PaymentError: {
             /** @enum {string} */
-            status: "active" | "checkedIn" | "revoked" | "refunded";
+            error: "order_not_payable" | "payment_attempt_active" | "checkout_creation_failed" | "approval_url_unavailable" | "idempotency_key_provider_mismatch" | "currency_not_supported";
+            retryWithNewIdempotencyKey?: boolean;
+            /**
+             * @description The provider the server is refusing to cross: with `payment_attempt_active` it owns the pending attempt blocking this request; with `idempotency_key_provider_mismatch` it already consumed this idempotency key; with `currency_not_supported` it cannot handle the order's currency. Lets the UI say "a VNPay payment is already in progress" or "this key belongs to VNPay" instead of a generic error.
+             * @example VNPay
+             * @example PayPal
+             */
+            provider?: string;
+            /**
+             * @description The order's currency. Only present with `currency_not_supported`.
+             * @example VND
+             */
+            currency?: string;
+        };
+        /**
+         * @description One issued ticket. `ticketId` is deterministic from (orderItemId, ordinal), so a replayed `payment.confirmed` returns the same id instead of minting a second ticket.
+         *     `eventId` and `ticketCode` are deliberately ABSENT: neither has a column in the `tickets` table, and both belong to TICKETING-002 (QR signer with key rotation) — inventing them here would describe a contract the backend does not implement. Adding them is a contract revision, not a quiet addition.
+         */
+        Ticket: {
+            /** Format: uuid */
+            ticketId: string;
+            /** Format: uuid */
+            orderId: string;
+            /** Format: uuid */
+            orderItemId: string;
+            /** @description Position within the order item; unique per (orderItemId, ordinal). */
+            ordinal: number;
+            /** Format: uuid */
+            showId: string;
+            status: components["schemas"]["TicketStatus"];
+            /** @description Bumped when a token must stop validating (TICKETING-003). */
+            tokenVersion: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /**
+         * @description Only `Issued` exists today. `Revoked`/`CheckedIn` belong to TICKETING-003 and Admission check-in, which are not implemented; the enum grows additively.
+         * @enum {string}
+         */
+        TicketStatus: "Issued";
+        TicketPage: {
+            items: components["schemas"]["Ticket"][];
+            nextCursor?: string | null;
+            hasMore: boolean;
         };
         CheckInResult: {
             /** @enum {string} */
@@ -904,6 +1040,17 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Booking conflict. The stable discriminator is the `errorCode` extension member; `code` stays a numeric BusinessErrorCodes value. INVENTORY_UNAVAILABLE, HOLD_EXPIRED, and PRICE_CHANGED are definitive failures (nothing was created). CONCURRENT_MODIFICATION is a retryable "result unknown yet" — retry the SAME Idempotency-Key after the indicated Retry-After. HOLD_NOT_ACTIVE and ORDER_ALREADY_CREATED mean the hold is no longer usable as-is. */
+        BookingConflict: {
+            headers: {
+                /** @description Present only for CONCURRENT_MODIFICATION. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Request validation or semantic rule failed */
         ValidationError: {
             headers: {
@@ -913,9 +1060,10 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Rate limit exceeded */
+        /** @description Rate limit exceeded (Booking:RateLimit, or an Identity limiter). Emitted before the endpoint handler runs, so the body is identical whether or not the target resource exists — 429 cannot be used to probe for hold/order ids. `Retry-After` carries the seconds until the current fixed window resets. Over-budget requests are rejected immediately and never queued. */
         RateLimited: {
             headers: {
+                /** @description Seconds to wait before retrying. */
                 "Retry-After"?: number;
                 [name: string]: unknown;
             };
@@ -936,6 +1084,7 @@ export interface components {
         IfMatch: string;
         HoldId: string;
         OrderId: string;
+        /** @description Required for POST /api/booking/holds and POST /api/booking/orders. Scoped to the operation and the authenticated actor. Reuse with a different payload is a 409 IDEMPOTENCY_KEY_REUSED; reuse with the same payload replays the original result. CONCURRENT_MODIFICATION means an earlier attempt with the same key is still running — retry with the SAME key, not a new one. */
         IdempotencyKey: string;
         CsrfToken: string;
     };
@@ -1551,6 +1700,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Required for POST /api/booking/holds and POST /api/booking/orders. Scoped to the operation and the authenticated actor. Reuse with a different payload is a 409 IDEMPOTENCY_KEY_REUSED; reuse with the same payload replays the original result. CONCURRENT_MODIFICATION means an earlier attempt with the same key is still running — retry with the SAME key, not a new one. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
             };
@@ -1563,18 +1713,29 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Inventory held atomically */
-            201: {
+            /** @description Idempotent replay of a completed create — same holdId, same expiresAt, fresh serverTime */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Hold"];
+                    "application/json": components["schemas"]["CreateHoldResponse"];
+                };
+            };
+            /** @description Inventory held atomically */
+            201: {
+                headers: {
+                    /** @description /api/booking/holds/{holdId} */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateHoldResponse"];
                 };
             };
             400: components["responses"]["ValidationError"];
             401: components["responses"]["Unauthorized"];
-            409: components["responses"]["Conflict"];
+            409: components["responses"]["BookingConflict"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -1589,16 +1750,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Hold owned by current actor/session */
+            /** @description Hold state, effective state, and server clock */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Hold"];
+                    "application/json": components["schemas"]["HoldResponse"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
     releaseHold: {
@@ -1614,20 +1777,53 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Released or already terminal */
-            204: {
+            /** @description Hold is Cancelled or Expired (idempotent, no second release) */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CancelHoldResponse"];
+                };
             };
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BookingConflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listOrders: {
+        parameters: {
+            query?: {
+                /** @description Values below 1 are clamped to 1. */
+                page?: number;
+                /** @description Values below 1 become 20; values above 100 are clamped to 100. */
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Flat page envelope — not wrapped in ApiResponse */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPageResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
         };
     };
     createOrder: {
         parameters: {
             query?: never;
             header: {
+                /** @description Required for POST /api/booking/holds and POST /api/booking/orders. Scoped to the operation and the authenticated actor. Reuse with a different payload is a 409 IDEMPOTENCY_KEY_REUSED; reuse with the same payload replays the original result. CONCURRENT_MODIFICATION means an earlier attempt with the same key is still running — retry with the SAME key, not a new one. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
             };
@@ -1640,17 +1836,29 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Pending-payment order with server price snapshot */
+            /** @description Idempotent replay — same orderId as the original create */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderView"];
+                };
+            };
+            /** @description Order created from the hold */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Order"];
+                    "application/json": components["schemas"]["OrderView"];
                 };
             };
-            409: components["responses"]["Conflict"];
-            422: components["responses"]["ValidationError"];
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BookingConflict"];
+            429: components["responses"]["RateLimited"];
         };
     };
     getOrder: {
@@ -1664,42 +1872,92 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Order visible to owner or authorized operator */
+            /** @description Order visible to its owner */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Order"];
+                    "application/json": components["schemas"]["OrderView"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
         };
     };
-    createPaymentAttempt: {
+    createPaypalPaymentAttempt: {
         parameters: {
             query?: never;
             header: {
+                /** @description Required for POST /api/booking/holds and POST /api/booking/orders. Scoped to the operation and the authenticated actor. Reuse with a different payload is a 409 IDEMPOTENCY_KEY_REUSED; reuse with the same payload replays the original result. CONCURRENT_MODIFICATION means an earlier attempt with the same key is still running — retry with the SAME key, not a new one. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
             };
-            path: {
-                orderId: components["parameters"]["OrderId"];
-            };
+            path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePaymentAttemptRequest"];
+            };
+        };
         responses: {
-            /** @description Provider handoff information */
+            /** @description Existing attempt for the same key, or the order's still-active attempt when a different key was used. No new attempt, no new provider checkout. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaypalAttemptResult"];
+                };
+            };
+            /** @description A new PayPal checkout was created for this order */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PaymentHandoff"];
+                    "application/json": components["schemas"]["PaypalAttemptResult"];
                 };
             };
-            409: components["responses"]["Conflict"];
+            /** @description `{ error: invalid_idempotency_key | order_id_required }` (plain JSON, not problem+json) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description No such order, or the order is not owned by the caller (both answer identically) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Plain JSON `{ error }`, not problem+json. `order_not_payable` — the order is no longer awaiting payment. `checkout_creation_failed` with `retryWithNewIdempotencyKey: true` — checkout creation failed for this key; the client must send a NEW key to retry. `idempotency_key_provider_mismatch` with `provider` and `retryWithNewIdempotencyKey: true` — this key already created an attempt through the other provider, and the uniqueness of (actor, order, key) is not per provider, so the foreign attempt is never rendered as a PayPal one. `approval_url_unavailable` — this caller's own PayPal attempt is still active but has no stored approval URL (created before the column existed, or the process died between provider checkout and the save). `payment_attempt_active` with `provider` — the order already has a pending attempt that this call must not resume: another provider (e.g. a live VNPay session), an expired attempt still holding the one-pending-per-order unique slot, or an attempt whose actor differs. The provider name is returned so the UI can name it; a foreign provider's attempt is never reported as a PayPal approval. `currency_not_supported` with `provider` and `currency` — the provider cannot handle the order's currency at all (PayPal does NOT support VND; the sandbox answers `422 CURRENCY_NOT_SUPPORTED`). This is a permanent configuration limit, not a transient failure: no attempt row is created, no idempotency key is burnt, and the provider is never called. The client should not offer this provider for this currency — retrying with a new key cannot help, so no `retryWithNewIdempotencyKey` is sent. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentError"];
+                };
+            };
+            /** @description The provider was reached but returned no usable approval URL. Money state is unchanged. A 4xx from the provider (e.g. PayPal `422 CURRENCY_NOT_SUPPORTED` reaching this path before the currency guard existed) lands here; the backend logs the attempt id, amount, currency and the provider's status code. The body is empty and is rendered by the global status-code page as the generic code 1502 envelope, so read `correlationId` from it when chasing logs. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The configured provider is not PayPal */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     listMyTickets: {
@@ -1720,19 +1978,17 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["Ticket"][];
-                        nextCursor?: string | null;
-                        hasMore: boolean;
-                    };
+                    "application/json": components["schemas"]["TicketPage"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
         };
     };
     checkInTicket: {
         parameters: {
             query?: never;
             header: {
+                /** @description Required for POST /api/booking/holds and POST /api/booking/orders. Scoped to the operation and the authenticated actor. Reuse with a different payload is a 409 IDEMPOTENCY_KEY_REUSED; reuse with the same payload replays the original result. CONCURRENT_MODIFICATION means an earlier attempt with the same key is still running — retry with the SAME key, not a new one. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
             };

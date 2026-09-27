@@ -1,20 +1,43 @@
 import { useSearchParams } from 'react-router-dom';
+import { checkoutStorage } from '../checkout/checkoutStorage';
+import { OrderStatusCard } from './OrderStatusCard';
 import './payment.css';
 
+/**
+ * VNPay browser return — CHỈ hiển thị, KHÔNG capture.
+ *
+ * Cấu hình `VNPay__ReturnUrl` trỏ về `/payment/return`; provider gửi kèm
+ * `vnp_TxnRef` (= `ProviderReference` của attempt), `vnp_ResponseCode`… Giá trị
+ * trong query KHÔNG phải bằng chứng thanh toán: nguồn xác nhận là IPN mà server
+ * nhận và xử lý. Trang này chỉ đọc trạng thái đơn từ `GET /api/booking/orders/{id}`.
+ */
 export function PaymentReturnPage() {
   const [params] = useSearchParams();
-  const fields = ['vnp_ResponseCode', 'vnp_TransactionStatus', 'vnp_TxnRef', 'vnp_TransactionNo', 'vnp_Amount'];
+  const orderId = checkoutStorage.order()?.orderId ?? '';
 
   return (
     <main className="payment-page">
       <section className="payment-panel">
-        <p className="payment-eyebrow">VNPay return</p>
-        <h1>Payment provider response</h1>
-        <p className="payment-muted">This browser return is informational. The server IPN is the source of truth.</p>
+        <p className="payment-eyebrow">VNPay</p>
+        <h1>Đã quay lại từ VNPay</h1>
+        <p className="payment-muted">
+          Kết quả trên trình duyệt chỉ mang tính thông báo. Máy chủ xác nhận thanh toán qua IPN của VNPay nên trạng
+          thái dưới đây được đọc lại từ máy chủ, không suy ra từ tham số URL.
+        </p>
+
+        {orderId ? (
+          <OrderStatusCard orderId={orderId} />
+        ) : (
+          <p role="alert" className="payment-error">
+            Không có thông tin đơn hàng trong phiên trình duyệt này. Vui lòng mở danh sách đơn để kiểm tra trạng
+            thái thanh toán.
+          </p>
+        )}
+
         <dl className="payment-fields">
-          {fields.map((field) => <div key={field}><dt>{field}</dt><dd>{params.get(field) ?? '-'}</dd></div>)}
+          <div><dt>Mã giao dịch VNPay</dt><dd>{params.get('vnp_TxnRef') ?? '-'}</dd></div>
+          <div><dt>Mã giao dịch</dt><dd>{params.get('vnp_TransactionNo') ?? '-'}</dd></div>
         </dl>
-        <a href="/payment/test">Back to payment test</a>
       </section>
     </main>
   );

@@ -1181,14 +1181,23 @@ internal sealed class ScriptedPaymentProvider : IPaymentProvider
     public List<PaymentProviderRefundRequest> RefundRequests { get; } = [];
 
     public Exception? CheckoutFailure { get; set; }
+    /// <summary>Approval URL trả về cho lần tạo checkout kế tiếp (kịch bản được test đặt).</summary>
+    public string CheckoutRedirectUrl { get; set; } = "https://example.invalid/approve";
+    /// <summary>Currency provider double nhận được. Test VND đặt false để chặn trước.</summary>
+    public bool AcceptsVnd { get; set; } = true;
     public int CheckoutCalls { get; private set; }
+
+    public bool SupportsCurrency(string currency) =>
+        AcceptsVnd || !string.Equals(currency, "VND", StringComparison.OrdinalIgnoreCase);
+
     public Task<PaymentProviderCheckoutResult> CreateCheckoutAsync(
         PaymentProviderCreateRequest request, CancellationToken ct)
     {
         CheckoutCalls++;
         return CheckoutFailure is not null
             ? Task.FromException<PaymentProviderCheckoutResult>(CheckoutFailure)
-            : Task.FromResult(new PaymentProviderCheckoutResult("https://example.invalid/approve", $"ORDER-{request.AttemptId:N}", "{}"));
+            : Task.FromResult(new PaymentProviderCheckoutResult(
+                CheckoutRedirectUrl, $"ORDER-{request.AttemptId:N}", "{}"));
     }
 
     public Task<PaymentProviderCaptureResult> CapturePaymentAsync(

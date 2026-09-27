@@ -96,11 +96,26 @@ describe('real application route matching', () => {
   it.each([
     ['/catalog?q=music', 'Catalog page'], ['/event/abc', 'Event detail'],
     ['/auth/confirm-email', 'Confirm email'], ['/auth/reset-password', 'Reset password'],
-    ['/payment/return', 'Payment return'], ['/payment/paypal/cancel', 'PayPal return'],
   ])('opens public deep link %s', (path, heading) => {
     open(path);
     expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
     expect(screen.getByText('Public header')).toBeInTheDocument();
+  });
+
+  // Payment return đọc đơn owner-scoped nên cần phiên: khách chưa đăng nhập phải qua
+  // auth flow thay vì thấy trạng thái thanh toán của người khác.
+  it.each(['/payment/return', '/payment/paypal/cancel', '/payment/paypal/return'])(
+    'guards the owner-scoped payment return at %s', (path) => {
+      open(path);
+      expect(screen.getByTestId('url')).toHaveTextContent(`/auth?redirect=${encodeURIComponent(path)}`);
+    });
+
+  it.each([
+    ['/payment/return', 'Payment return'], ['/payment/paypal/cancel', 'PayPal return'],
+  ])('opens the signed-in payment return %s', (path, heading) => {
+    signIn();
+    open(path);
+    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
   });
 
   it.each(['/missing', '/admin/not-real', '/admin/users/extra', '/my-events/unknown'])('shows 404 at %s without fallback navigation', (path) => {

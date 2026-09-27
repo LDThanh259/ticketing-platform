@@ -1,0 +1,214 @@
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PaymentReturnPage } from './PaymentReturnPage';
+import { PayPalReturnPage } from './PayPalReturnPage';
+import { checkoutStorage } from '../checkout/checkoutStorage';
+
+const raw = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+const order = (status: string) => ({
+  orderId: 'order-1', holdId: 'hold-1', status,
+  amountMinor: 500000, currency: 'VND',
+  expiresAt: '2026-10-01T10:15:00Z', createdAt: '2026-10-01T10:01:00Z',
+  items: [{ ticketTypeId: 'tt-vip', quantity: 1, unitPriceMinor: 500000 }],
+});
+
+const fetchMock = vi.fn();
+beforeEach(() => {
+  document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
+  vi.stubGlobal('fetch', fetchMock);
+  fetchMock.mockReset();
+  checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const paths = (url: string) => String(url);
+const orderCalls = () => fetchMock.mock.calls.filter(([url]) => paths(url).endsWith('/api/booking/orders/order-1'));
+const bodyOf = (call: unknown[]) => JSON.parse(String((call[1] as RequestInit).body));
+const methodOf = (call: unknown[]) => (call[1] as RequestInit).method;
+
+function renderAt(path: string, element: JSX.Element) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes><Route path={path.split('?')[0]} element={element} /></Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe('VNPay browser return', () => {
+  it('never calls capture and shows the backend order status, not the query params', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (paths(url).endsWith('/api/booking/orders/order-1')) return raw(order('Paid'));
+      throw new Error(`unexpected request ${url}`);
+    });
+    // vnp_ResponseCode=00 nói "thành công" nhưng nguồn sự thật vẫn là order status.
+    renderAt('/payment/return?vnp_ResponseCode=00&vnp_TxnRef=TP123&vnp_TransactionNo=9', <PaymentReturnPage />);
+
+    expect(await screen.findByText('Đã thanh toán')).toBeInTheDocument();
+    expect(orderCalls()).toHaveLength(1);
+    expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit)?.method === 'POST')).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) => paths(url).includes('/capture'))).toBe(false);
+  });
+
+  it('shows "đang xác minh" while the backend still reports PendingPayment', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (paths(url).endsWith('/api/booking/orders/order-1')) return raw(order('PendingPayment'));
+      throw new Error(`unexpected request ${url}`);
+    });
+    renderAt('/payment/return?vnp_ResponseCode=00', <PaymentReturnPage />);
+
+    expect(await screen.findByText('Chờ thanh toán')).toBeInTheDocument();
+    expect(screen.getByText(/Đang xác minh thanh toán/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tải lại trạng thái' })).toBeInTheDocument();
+    // Không tuyên bố Paid dù provider báo mã 00.
+    expect(screen.queryByText('Đã thanh toán')).not.toBeInTheDocument();
+  });
+
+  it('re-reads the order on demand instead of trusting the previous render', async () => {
+    let calls = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (paths(url).endsWith('/api/booking/orders/order-1')) {
+        calls += 1;
+        return raw(order(calls === 1 ? 'PendingPayment' : 'Paid'));
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+    renderAt('/payment/return', <PaymentReturnPage />);
+    await screen.findByText('Chờ thanh toán');
+
+    (await screen.findByRole('button', { name: 'Tải lại trạng thái' })).click();
+    expect(await screen.findByText('Đã thanh toán')).toBeInTheDocument();
+    expect(orderCalls()).toHaveLength(2);
+  });
+
+  it('reports a network failure instead of showing a payment state', async () => {
+    fetchMock.mockImplementation(async () => { throw new TypeError('offline'); });
+    renderAt('/payment/return', <PaymentReturnPage />);
+
+    expect(await screen.findByText(/Không tải được trạng thái đơn/)).toBeInTheDocument();
+    expect(screen.queryByText('Đã thanh toán')).not.toBeInTheDocument();
+  });
+
+  it('tells the buyer to check their orders when the redirect carries no session pointer', async () => {
+    fetchMock.mockImplementation(async () => { throw new Error('should not call the API'); });
+    checkoutStorage.forgetOrder();
+    renderAt('/payment/return', <PaymentReturnPage />);
+
+    expect(await screen.findByText(/Không có thông tin đơn hàng/)).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('PayPal browser return', () => {
+  it('captures with the provider token, then reads the order status from the backend', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (paths(url).endsWith('/api/payments/paypal/capture')) {
+        return raw({ status: 'Pending', transactionReference: null });
+      }
+      if (paths(url).endsWith('/api/booking/orders/order-1')) return raw(order('Paid'));
+      throw new Error(`unexpected request ${url}`);
+    });
+    renderAt('/payment/paypal/return?token=PAYPAL-ORDER-1&PayerID=PAYER1', <PayPalReturnPage />);
+
+    expect(await screen.findByText('Đã thanh toán')).toBeInTheDocument();
+    const capture = fetchMock.mock.calls.find(([url]) => paths(url).endsWith('/capture'))!;
+    // `orderToken` là ProviderReference (token của PayPal), KHÔNG phải orderId hệ thống.
+    expect(bodyOf(capture)).toEqual({ orderToken: 'PAYPAL-ORDER-1' });
+    expect(methodOf(capture)).toBe('POST');
+    expect(orderCalls()).toHaveLength(1);
+  });
+
+  it('does not mark Paid from a capture result — the order status is the only display source', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (paths(url).endsWith('/api/payments/paypal/capture')) {
+        return raw({ status: 'Succeeded', transactionReference: 'CAP-1' });
+      }
+      if (paths(url).endsWith('/api/booking/orders/order-1')) return raw(order('PendingPayment'));
+      throw new Error(`unexpected request ${url}`);
+    });
+    renderAt('/payment/paypal/return?token=PAYPAL-ORDER-1', <PayPalReturnPage />);
+
+    expect(await screen.findByText(/Đã gửi yêu cầu capture \(Succeeded\)/)).toBeInTheDocument();
+    expect(screen.getByText('Chờ thanh toán')).toBeInTheDocument();
+    expect(screen.queryByText('Đã thanh toán')).not.toBeInTheDocument();
+  });
+
+  it('treats an unknown capture outcome as still-pending, not as a failure', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (paths(url).endsWith('/api/payments/paypal/capture')) {
+        return raw({ status: 'UnknownPendingReconciliation' }, 202);
+      }
+      if (paths(url).endsWith('/api/booking/orders/order-1')) return raw(order('PendingPayment'));
+      throw new Error(`unexpected request ${url}`);
+    });
+    renderAt('/payment/paypal/return?token=PAYPAL-ORDER-1', <PayPalReturnPage />);
+
+    expect(await screen.findByText(/UnknownPendingReconciliation/)).toBeInTheDocument();
+    expect(screen.getByText(/Đang xác minh thanh toán/)).toBeInTheDocument();
+  });
+
+  it('never captures on cancel and only reads the order status', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (paths(url).endsWith('/api/booking/orders/order-1')) return raw(order('PendingPayment'));
+      throw new Error(`unexpected request ${url}`);
+    });
+    renderAt('/payment/paypal/cancel?token=PAYPAL-ORDER-1', <PayPalReturnPage />);
+
+    expect(await screen.findByText('Đã hủy thanh toán tại PayPal')).toBeInTheDocument();
+    await waitFor(() => expect(orderCalls()).toHaveLength(1));
+    expect(fetchMock.mock.calls.some(([url]) => paths(url).includes('/capture'))).toBe(false);
+  });
+
+  it('skips capture when PayPal returned no token', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (paths(url).endsWith('/api/booking/orders/order-1')) return raw(order('PendingPayment'));
+      throw new Error(`unexpected request ${url}`);
+    });
+    renderAt('/payment/paypal/return', <PayPalReturnPage />);
+
+    await screen.findByText('Chờ thanh toán');
+    expect(fetchMock.mock.calls.some(([url]) => paths(url).includes('/capture'))).toBe(false);
+  });
+
+  it('asks the user to re-check when capture itself fails, without inventing a status', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (paths(url).endsWith('/api/payments/paypal/capture')) return raw({ error: 'order_token_required' }, 400);
+      if (paths(url).endsWith('/api/booking/orders/order-1')) return raw(order('PendingPayment'));
+      throw new Error(`unexpected request ${url}`);
+    });
+    renderAt('/payment/paypal/return?token=PAYPAL-ORDER-1', <PayPalReturnPage />);
+
+    expect(await screen.findByText(/Không gửi được yêu cầu capture/)).toBeInTheDocument();
+    expect(screen.getByText('Chờ thanh toán')).toBeInTheDocument();
+  });
+
+  it('still captures when the session lost the order id — capture only needs the token', async () => {
+    checkoutStorage.forgetOrder();
+    fetchMock.mockImplementation(async (url: string) => {
+      if (paths(url).endsWith('/api/payments/paypal/capture')) return raw({ status: 'Succeeded', transactionReference: 'TX-9' });
+      throw new Error(`unexpected request ${url}`);
+    });
+    renderAt('/payment/paypal/return?token=PAYPAL-ORDER-1', <PayPalReturnPage />);
+
+    // Backend tra attempt bằng orderToken + session ⇒ bỏ qua capture là bỏ lỡ bước hợp lệ.
+    expect(await screen.findByText(/Đã gửi yêu cầu capture \(Succeeded\)/)).toBeInTheDocument();
+    const capture = fetchMock.mock.calls.find(([url]) => paths(url).endsWith('/capture'))!;
+    expect(bodyOf(capture)).toEqual({ orderToken: 'PAYPAL-ORDER-1' });
+    // Chỉ bước đọc trạng thái đơn mới thiếu được, và phải nói rõ là thiếu mã đơn.
+    expect(orderCalls()).toHaveLength(0);
+    expect(screen.getByRole('alert')).toHaveTextContent(/không còn mã đơn/);
+  });
+
+  it('does not capture on cancel even when the order id is missing', async () => {
+    checkoutStorage.forgetOrder();
+    fetchMock.mockImplementation(async (url: string) => {
+      throw new Error(`unexpected request ${url}`);
+    });
+    renderAt('/payment/paypal/cancel?token=PAYPAL-ORDER-1', <PayPalReturnPage />);
+
+    await screen.findByText('Đã hủy thanh toán tại PayPal');
+    expect(fetchMock.mock.calls.some(([url]) => paths(url).includes('/capture'))).toBe(false);
+  });
+});

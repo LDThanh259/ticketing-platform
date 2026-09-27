@@ -1,15 +1,21 @@
-﻿namespace Ticketing.Ticketing;
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Ticketing.Application;
+using Ticketing.Ticketing.Persistence;
+using Ticketing.Infrastructure.Outbox;
+
+namespace Ticketing.Ticketing;
 
 /// <summary>
 /// Composition root extension for the Ticketing module.
-/// Module dependency: Ticketing -> Booking, Inventory
+/// Module dependency: Ticketing -> Booking (order/order_items là nguồn sự thật của vé).
+/// Payment đến qua outbox event, không gọi trực tiếp.
 ///
-/// Layer structure (to be populated as features are implemented):
-///   Api/           - Controllers, request/response DTOs
-///   Application/   - Use cases, commands, queries, handlers
-///   Domain/        - Aggregates, entities, value objects, domain events
-///   Infrastructure - Repositories, database access, external adapters
-///   Contracts/     - Public interfaces and integration events for other modules
+/// Layer structure:
+///   Api/           - Endpoints, response DTOs
+///   Application/   - Use cases, queries, outbox consumers
+///   Domain/        - Aggregates, value objects
+///   Infrastructure - Repositories, database access
+///   Contracts/     - Public interfaces và integration events cho module khác
 /// </summary>
 public static class TicketingModuleExtensions
 {
@@ -17,7 +23,23 @@ public static class TicketingModuleExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // Register module services here as features are implemented.
+        // Persistence — Postgres khi có connection string, InMemory fallback cho dev/test.
+        var postgresConnection = configuration.GetConnectionString("Postgres");
+        services.AddDbContext<TicketingDbContext>(options =>
+        {
+            if (!string.IsNullOrWhiteSpace(postgresConnection))
+                options.UseNpgsql(postgresConnection);
+            else
+                options.UseInMemoryDatabase("ticketing_inmemory");
+        });
+
+        // TICKETING-001: consumer THẬT cho payment.confirmed. Trước đây event này không có
+        // consumer nào nên RoutingOutboxPublisher ném OutboxConsumerMissingException và mọi
+        // message bị quarantine — tiền đã thu mà khách không có vé.
+        services.AddScoped<ITicketIssuer, TicketIssuer>();
+        services.AddScoped<IOutboxMessageConsumer, PaymentConfirmedConsumer>();
+        services.AddScoped<TicketQueries>();
+
         return services;
     }
 }
