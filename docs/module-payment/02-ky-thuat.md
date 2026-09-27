@@ -442,6 +442,76 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 
 Tạo batch100 mỗi5phút là giả định khởi đầu; retry exponential tối đa5 rồi operator queue; không hoàn/phát vé bằng browser return; số lần/query timeout cấu hình.
 
+<a id="SETTLEMENT-HELD-SOLD"></a>
+## Hợp đồng `Held → Sold` khi settlement (ranh giới Payment ↔ Inventory)
+
+Đây là phần Payment **sở hữu** trong luồng giữ vé, nên tài liệu này ghi lại dù luồng bắt đầu ở Booking.
+
+### Mọi thay đổi trạng thái tiền đi qua một cửa duy nhất
+
+`IPaymentSettlementService.ApplyVerifiedPaymentSuccessAsync` là **điểm vào duy nhất** được
+phép đổi trạng thái tài chính. Cả ba nơi đều gọi nó, không có đường tắt nào khác:
+
+| Nơi gọi | File |
+|---|---|
+| IPN webhook | `Api/PaymentEndpoints.cs` |
+| Provider query (xác minh thủ công) | `Api/PaymentEndpoints.cs` |
+| Reconciliation worker | `Infrastructure/PaymentReconciliationWorker.cs` |
+
+Thêm một đường mới mà gọi thẳng `MarkSoldAsync` là phá invariant: bỏ qua dedup, bỏ qua
+transition, bỏ qua outbox.
+
+### Trình tự trong settlement thành công
+
+1. Khoá dòng hold: `SELECT "Id" FROM "holds" WHERE "Id" = @id FOR UPDATE`.
+2. Đọc hold kèm items; tách ra `seatIds` ( vé có chỗ) và `buckets` (GA, gộp theo bucket).
+3. `inventory.MarkSoldAsync(hold.Id, dbNow, seatIds, buckets, ct)`.
+4. `hold.Status = Converted`, `order.Status = Paid`, `order.PaidAt = dbNow`.
+
+Bước 3 phải nằm trong **cùng transaction** với bước 4. Đó là lý do bước 1 khoá trước: nếu không
+khoá, một hold có thể vừa bị sweep giải phóng vừa bị settlement bán.
+
+### Hai điều khoá được bên trong `MarkSoldAsync`
+
+**(a) Chuyển số là MỘT statement.** `HeldQuantity` trừ và `SoldQuantity` cộng trong cùng một
+CTE (`Inventory/Application/InventoryReservationService.cs`), kèm guard `HeldQuantity >= qty`.
+Không được tách thành hai lệnh update — sẽ có lúc đọc được trạng thái trung gian mà
+`chk_bucket_capacity` (`Held + Sold <= SellableCapacity`) hoặc lệnh khác nhìn thấy.
+
+**(b) `Released = true` đánh dấu NGAY, không trừ thêm lần nữa.** `HeldQuantity` ở đây được
+trừ đúng một lần (ở (a)). `inventory_bucket_holds.Released` chỉ là **cờ chặn sweep trừ nhầm
+lần hai**, tuyệt đối không đi kèm một phép trừ riêng. Nếu ai đó hiểu nhầm rằng cờ đó đòi hỏi
+trừ thêm, sweep sau sẽ trừ lần nữa và **rò capacity vĩnh viễn** — số GA bị giữ mà không ai
+giải phóng, và số đó không tự hồi phục. Đây là lý do `InventoryBucketHold` tồn tại.
+
+### Hỏng thì phải rollback, không bán một phần
+
+`MarkSoldAsync` ném `InvalidOperationException` / `DbUpdateException` / `NpgsqlException` khi
+hold không còn sở hữu đủ inventory. Settlement bắt, `RollbackAsync`, ghi log, và trả
+`InventoryUnavailable` với `Detail = "inventory_not_owned"`. Attempt vẫn ở `Pending` để retry
+hoặc đưa vào manual review. Đây là hành vi **cố ý**: bán một phần sẽ tạo ra vé không khớp với
+tiền đã thu.
+
+Riêng trường hợp thanh toán đến muộn, trả về `LateSuccessRefundPending` và **không** gọi
+`MarkSoldAsync` — vé đã hết giờ thì không bán, tiền phải hoàn.
+
+### Kết quả kiểm chứng (2026-09-26)
+
+Đã thêm `GaSettlementCounterTests` phủ 8 tình huống: GA thuần, seat + GA, retry lặp, thanh toán
+đồng thời, rollback, hold hết hạn, và tương tác với sweep. **Không tái hiện được lỗi
+`HeldQuantity → SoldQuantity`.** Kết luận: tài liệu cũ mô tả sai, code đúng — **không sửa code**.
+Báo cáo đầy đủ: `docs/reports/2026-09-26-BACKEND-booking-buyer-ratelimit-ga.md`, mục 3.
+
+Còn mở: chưa có test khẳng định ở **cấp DB** rằng settlement và cancel/expiry không tranh nhau
+khoá dưới tải nặng.
+
+### Ranh giới PII
+
+`orders` nay mang buyer snapshot (`BuyerFullName`, `BuyerEmail`, `BuyerPhone`) cho đối soát và
+thuế. Payment **đọc** bảng `orders` (qua `BookingDbContext`) nhưng các response của Payment —
+gồm cả exception query và refund — **không được** đưa các trường đó ra ngoài. Chúng chỉ dùng
+để đối soát nội bộ. Quyết định lưu giữ/xoá PII vẫn là gate mở, xem mục 5 của report trên.
+
 ## Phụ lục schema DTO/model
 
 Không nhận diện DTO C# trực tiếp cho nhóm này; contract đề xuất nằm ở từng chức năng.
