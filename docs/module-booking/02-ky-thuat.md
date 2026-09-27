@@ -317,12 +317,20 @@ riêng cho cùng một actor/IP — mỗi cái một bộ đếm, nên burst đ�
 dùng `ConcurrentDictionary.GetOrAdd` thay thế: factory vẫn có thể chạy nhiều lần nhưng mọi
 luồng đều nhận **cùng một** instance, instance thua bị `Dispose` ngay.
 
-**Timer phải sống cùng entry.** Mỗi limiter tạo một timer nạp lại permit. Nếu để cache tự hết
-hạn mà không dispose thì timer giữ limiter sống mãi — số actor/IP mới tăng dần thì tài nguyên
-tiến trình tăng mãi, dù cache có `SizeLimit`. Ở đây registry tự quét: entry không được chạm quá
-**hai window** thì bị loại **kèm `Dispose`**, kèm trần cứng `MaxTrackedBudgets` để một loạt IP
-mới không làm bộ nhớ phình vô hạn. Bộ đếm được `Touch()` trên **mỗi lần acquire** (không chỉ
-lúc tạo partition) nên một partition sống lâu không bị coi là rảnh.
+**Không dispose khi loại entry.** Nếu kho tự quét và `Dispose` limiter, một entry vừa bị loại
+vẫn có thể đang được một partition đã tạo từ trước dùng — request đó gặp
+`ObjectDisposedException` và thành 500. Nhánh trần cứng nguy hiểm hơn: nó loại theo thứ tự
+rảnh nhất **không kiểm tra lại** sau khi gỡ, nên loại được cả bộ đếm đang chạy.
+
+Cách tránh ở đây là **không còn gì để dispose**: `FixedWindowRateLimiter` với
+`AutoReplenishment = true` tạo timer nạp permit và timer giữ limiter sống mãi, nên mới sinh
+ra nhu cầu dispose. Bộ đếm fixed-window tự viết (`FixedWindowBudget`) không có timer: sang
+window mới thì tự đầy lại khi có request chạm tới. Không timer ⇒ không rò, và loại entry khỏi
+kho chỉ là bỏ tham chiếu, luôn an toàn với request đang chạy.
+
+**Bộ đếm được tra cứu ở mỗi lần acquire**, không giữ tham chiếu cố định từ lúc tạo partition.
+Nếu partition giữ tham chiếu cũ, sau khi kho gỡ entry thì partition đó dùng một bộ đếm tách
+rời với các partition mới của cùng actor/IP — ngân sách bị chia đôi.
 
 **Không hoàn permit.** `FixedWindowRateLimiter` không trả lại permit khi lease bị dispose (đã
 kiểm chứng: acquire hết quota rồi dispose, lần acquire sau vẫn bị từ chối). Một request bị IP
