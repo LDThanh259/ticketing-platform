@@ -117,10 +117,15 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
             setCookie[prefix.Length..(end < 0 ? setCookie.Length : end)]);
     }
 
-    private static Task<HttpResponseMessage> GetOrderListAsync(HttpClient client, string? forwardedFor = null)
+    private static Task<HttpResponseMessage> GetOrderListAsync(
+        HttpClient client, string? forwardedFor = null, string? sessionSecret = null)
     {
         var req = new HttpRequestMessage(HttpMethod.Get, "/api/booking/orders");
         if (forwardedFor is not null) req.Headers.Add("X-Forwarded-For", forwardedFor);
+        // Cookie ghi trực tiếp trên request (không phải DefaultRequestHeaders) để một
+        // client có thể mang nhiều session khác nhau — cần cho test đồng thời.
+        if (sessionSecret is not null)
+            req.Headers.TryAddWithoutValidation("Cookie", $"ticketing_session={sessionSecret}");
         return client.SendAsync(req);
     }
 
@@ -465,6 +470,135 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
         // mất sạch) và việc chặn là do IP, không phải do actor.
         using var otherIp = await GetOrderListAsync(client, "198.51.100.71");
         Assert.Equal(HttpStatusCode.OK, otherIp.StatusCode);
+    }
+
+    // ======================================================================
+    // Bộ đếm dùng chung phải là MỘT thể hiện, và request ẩn danh cũng phải bị tính
+    // ======================================================================
+
+    [Fact]
+    public async Task ConcurrentBurst_SameActorFromManyIps_CountsOnceAgainstTheActorBudget()
+    {
+        await using var factory = LimitedFactory();
+        var actor = Guid.NewGuid();
+
+        // Cùng MỘT tài khoản, đồng thời, từ nhiều IP khác nhau. Mỗi cặp (actor, ip) là một
+        // partition riêng nên đều chạy đồng thồi — nếu mỗi partition tạo riêng một bộ đếm
+        // actor thì ngân sách WritePerActor bị nhân lên số partition và burst đầu lọt.
+        // Ngân sách IP không phải yếu tố chặn ở đây (mỗi IP chỉ dùng đúng một lần).
+        //
+        // Mỗi request một client (khác session trong phải khác IP để tách partition) —
+        // ngân sách đo ở đây là ngân sách ACTOR nên nó không phụ thuộc IP của client.
+        const int parallel = 8;
+        var gate = new TaskCompletionSource();
+        var posts = Enumerable.Range(0, parallel).Select(async i =>
+        {
+            using var client = await ClientAsync(factory, actor, withCsrf: true);
+            await gate.Task;
+            return await client.PostAsync("/api/booking/holds", HoldBody());
+        }).ToArray();
+
+        gate.SetResult();
+        var responses = await Task.WhenAll(posts);
+        try
+        {
+            // WritePerActor = 2: nhiều nhất 2 request được qua limiter, phần còn lại 429
+            // dù chạy song song từ bao nhiêu IP.
+            var passed = responses.Count(r => r.StatusCode != HttpStatusCode.TooManyRequests);
+            var dist = string.Join(",", responses
+                .GroupBy(r => (int)r.StatusCode)
+                .OrderBy(g => g.Key)
+                .Select(g => $"{g.Key}x{g.Count()}"));
+            Assert.True(passed <= WritePerActor,
+                $"Cho qua {passed} request trong khi ngân sách actor chỉ có {WritePerActor}. [{dist}]");
+
+            var blocked = responses.Count(r => r.StatusCode == HttpStatusCode.TooManyRequests);
+            Assert.Equal(parallel - passed, blocked);
+        }
+        finally
+        {
+            foreach (var r in responses) r.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task ConcurrentBurst_ManyActorsFromSameIp_CountsOnceAgainstTheIpBudget()
+    {
+        await using var factory = LimitedFactory();
+
+        // Chiều ngược lại: nhiều tài khoản khác nhau cùng một IP, chạy song song. Ngân sách IP
+        // phải là MỘT bộ đếm dùng chung cho mọi partition — nếu mỗi partition tự tạo bộ đếm
+        // IP riêng thì cả 12 tài khoản đều được ngân sách đầy đủ và IP budget vô hiệu.
+        //
+        // Dùng CHUNG một client, chỉ đổi session cookie từng request, và ép IP bằng
+        // X-Forwarded-For để cả burst chắc chắn nằm trong một bucket IP.
+        //
+        // Test này BẮT ĐƯỢC đúng lỗi MemoryCache.GetOrCreate không atomic: với bản
+        // GetOrCreate cũ, 12 partition tạo đồng thời thì vài partition nhận bộ đếm IP
+        // riêng và cho qua 9-11 request thay vì 8. Đo được 3/8 lần chạy vượt ngưỡng.
+        const int parallel = 12;
+        using var shared = factory.CreateClient();
+        var secrets = new Task<string>[parallel];
+        for (var i = 0; i < parallel; i++)
+            secrets[i] = TestSessionFactory.CreateOidcSessionAsync(factory, Guid.NewGuid());
+        var resolved = await Task.WhenAll(secrets);
+
+        var gate = new TaskCompletionSource();
+        var gets = resolved.Select(async secret =>
+        {
+            await gate.Task;
+            return await GetOrderListAsync(shared, "203.0.113.7", secret);
+        }).ToArray();
+
+        gate.SetResult();
+        var responses = await Task.WhenAll(gets);
+        try
+        {
+            var passed = responses.Count(r => r.StatusCode == HttpStatusCode.OK);
+            var dist = string.Join(",", responses
+                .GroupBy(r => (int)r.StatusCode)
+                .OrderBy(g => g.Key)
+                .Select(g => $"{g.Key}x{g.Count()}"));
+            Assert.True(passed <= ReadPerIp,
+                $"Cho qua {passed} request từ cùng một IP trong khi ngân sách IP chỉ có {ReadPerIp}. [{dist}]");
+            Assert.True(passed > 0, "Không request nào lọt qua — ngân sách IP có vẻ bị siết quá mức.");
+        }
+        finally
+        {
+            foreach (var r in responses) r.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task AnonymousRequests_AreChargedToTheIpBudget()
+    {
+        await using var factory = LimitedFactory();
+        using var client = factory.CreateClient();
+
+        // UseRateLimiter đứng TRƯỚC UseAuthorization: nếu không, request không có session
+        // bị 401 ngay và KHÔNG request nào bị trừ ngân sách — tức kẻ gọi ẩn danh gõi bao
+        // nhiêu lần cũng không bị chặn.
+        //
+        // Với request ẩn danh, ActorKey rơi về "actor:anon:{ip}" — tức ngân sách actor
+        // cũng khoá theo IP và là ngân sách CHẶT HƠN (3 < 8). Nên số 401 chỉ bằng
+        // ReadPerActor, rồi từ đó trở đi đều là 429.
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < ReadPerIp + 2; i++)
+        {
+            using var res = await client.GetAsync("/api/booking/orders");
+            statuses.Add(res.StatusCode);
+        }
+
+        Assert.Equal(ReadPerActor, statuses.Count(s => s == HttpStatusCode.Unauthorized));
+        Assert.Equal(
+            ReadPerIp + 2 - ReadPerActor,
+            statuses.Count(s => s == HttpStatusCode.TooManyRequests));
+
+        // Sau khi hết quota thì không còn 401 nào nữa — bằng chứng request ẩn danh thật sự
+        // bị tính vào ngân sách chứ không lọt qua vô hạn.
+        Assert.Equal(
+            ReadPerIp + 2 - ReadPerActor,
+            statuses.Skip(ReadPerActor).Count(s => s == HttpStatusCode.TooManyRequests));
     }
 
     [Fact]

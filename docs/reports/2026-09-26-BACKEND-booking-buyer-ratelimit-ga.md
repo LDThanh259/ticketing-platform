@@ -172,6 +172,33 @@ lease thì hết hạn sau một window không hoạt động. Không hỏi lạ
 hiệu được. Bộ đếm thật nằm ở `BudgetRegistry` nên dọn partition chỉ hủy object bọc, **không
 làm mất số đếm**.
 
+**Bộ đếm phải tạo nguyên tử — đã đo, không phải suy đoán.** `MemoryCache.GetOrCreate` KHÔNG
+atomic: probe 16 luồng đồng thời cùng một key cho thấy factory chạy **16 lần**. Hệ quả có thật
+trong hệ thống: 12 request đồng thời cùng IP tạo 12 partition, vài partition nhận bộ đếm IP
+riêng nên **9-11 request lọt** thay vì 8 (đo được 3/8 lần chạy vượt ngưỡng). Thay bằng
+`ConcurrentDictionary.GetOrAdd`: factory vẫn có thể chạy nhiều lần nhưng mọi luồng đều nhận
+**cùng một** instance, instance thua bị `Dispose` ngay. Sau khi sửa, 6/6 lần chạy cho đúng 8.
+
+**Timer phải sống cùng entry.** `AutoReplenishment = true` tạo timer nạp permit.
+`MemoryCache` hết hạn entry mà không gọi gì, nên timer vẫn giữ limiter sống mãi — số actor/IP
+mới tăng dần thì tài nguyên tiến trình tăng mãi, dù `SizeLimit` có hạn số entry. Đã bỏ
+`MemoryCache`: registry tự quét và **luôn `Dispose`** limiter khi loại entry. Bộ đếm được
+`Touch()` trên **mỗi lần acquire** (không chỉ lúc tạo partition) nên một partition sống lâu
+không bị coi là rảnh — nếu chỉ chạm lúc tạo, entry của partition đó sẽ bị loại dù vẫn nhận
+request và các request sau sẽ đụng limiter đã dispose. Kèm trần cứng `MaxTrackedBudgets`
+(mặc định 50 000) để một loạt IP mới không làm bộ nhớ phình vô hạn trong lúc chờ đủ điều kiện
+rảnh.
+
+**Rate limiter chạy TRƯỚC authorization.** `RequireAuthorization()` nằm trên group booking, nên
+với `UseRateLimiter()` đứng sau `UseAuthorization()`, request không có session bị 401 trước khi
+policy chạy — tức **không request ẩn danh nào bị tính quota IP**. Đã đo: 10/10 request ẩn danh
+trả 401, không request nào bị chặn. Đã chuyển `UseRateLimiter()` lên trước `UseAuthorization()`.
+Đánh đổi có chủ đích và đã ghi trong `Program.cs`: request ẩn danh hết quota nhận **429 thay
+vì 401**. `SessionAuthenticationMiddleware` chạy trước nên partition key theo actor vẫn lấy
+được từ claims; request ẩn danh rơi về `actor:anon:{ip}` nên chỉ còn một chiều IP. Với cấu hình
+test, actor-ẩn-danh dùng chung ngân sách với IP và chặt hơn (3 < 8), nên 3 request 401 rồi 7
+request 429 — test ghim đúng số đếm này.
+
 **Không hoàn permit.** Đã kiểm chứng trực tiếp: `FixedWindowRateLimiter` không trả permit khi
 lease bị dispose (acquire hết quota rồi dispose, lần acquire sau vẫn bị từ chối). Nên một
 request bị IP từ chối vẫn tiêu hao một permit của actor, và API `RateLimiter` không có cách
@@ -305,7 +332,7 @@ bằng mô tả đúng kèm con trỏ tới test.
 |---|---|---|
 | `BookingBuyerConsentTests` | 15 | ghi snapshot + mốc DB; trim; 6 case thiếu/sai buyer hoặc consent → không ghi gì; replay cùng key không tạo order thứ hai và không ghi đè; create/get/list/hold/lỗi không chứa PII |
 | `BookingBuyerConsentMigrationTests` | 3 | migration chạy trên schema có order cũ (dựng về `InitialBookingSchema`, chèn dữ liệu bằng SQL thô, migrate lên); CHECK chặn nửa vời, `TermsAccepted = FALSE`, và **`TermsAccepted = NULL`**. Dùng database riêng `ticketing_booking_migration_test` |
-| `BookingRateLimitTests` | 13 | 429 + Problem Details + `Retry-After`; 429 không lộ sự tồn tại; partition actor và IP độc lập; đổi IP không reset quota actor; `X-Forwarded-For` giả mạo không lách được; auth 401 và owner scope không đổi; cả 6 route đều có policy; **read và write là hai ngân sách riêng** (cả hai thứ tự GET→POST và POST→GET); bị IP từ chối vẫn tiêu hao permit actor (hành vi được ghim); 25 cặp actor/IP khác nhau vẫn giới hạn đúng |
+| `BookingRateLimitTests` | 16 | 429 + Problem Details + `Retry-After`; 429 không lộ sự tồn tại; partition actor và IP độc lập; đổi IP không reset quota actor; `X-Forwarded-For` giả mạo không lách được; auth 401 và owner scope không đổi; cả 6 route đều có policy; **read và write là hai ngân sách riêng** (cả hai thứ tự GET→POST và POST→GET); bị IP từ chối vẫn tiêu hao permit actor (hành vi được ghim); 25 cặp actor/IP khác nhau vẫn giới hạn đúng; **burst đồng thời: cùng actor từ nhiều IP** và **nhiều actor từ cùng một IP** — bắt đúng lỗi tạo bộ đếm không nguyên tử; **request ẩn danh bị tính quota** (trước fix: 10/10 request 401, không request nào bị chặn) |
 | `GaSettlementCounterTests` | 6 | bảng ở mục 3 |
 
 ### Kết quả toàn backend
@@ -315,12 +342,16 @@ solution nên phải chạy riêng. Đã chạy cả 5.
 
 | Project | Cách chạy | Kết quả |
 |---|---|---|
-| Ticketing.Api.Tests | `dotnet test production/Ticketing.sln` | 408 pass / 0 fail |
+| Ticketing.Api.Tests | `dotnet test production/Ticketing.sln` | 411 pass / 0 fail |
 | Ticketing.Catalog.Tests | `dotnet test production/Ticketing.sln` | 116 pass / 0 fail |
 | Ticketing.InventoryBooking.Tests | `dotnet test production/Ticketing.sln` | 179 pass / 0 fail |
 | Ticketing.MapDefinition.Tests | chạy riêng (**không có trong solution**) | 65 pass / 0 fail |
 | Ticketing.Media.Tests | chạy riêng (**không có trong solution**) | 107 pass / 0 fail |
-| **Tổng** | | **875 pass / 0 fail** |
+| **Tổng** | | **878 pass / 0 fail** |
+
+Chạy solution một mình là xanh toàn bộ. Nếu chạy **song song** các project khác trong lúc đó
+thì `Ticketing.InventoryBooking.Tests` rớt 8-83 test, tất cả với cùng một lỗi
+`53300: sorry, too many clients already` — xem gate 5.
 
 `git diff --check`: sạch. Build: 0 error; 0 warning trong code của task này (còn 1 warning
 `xUnit2029` có sẵn ở `MigrationCutoverTests.cs:71`, không thuộc task này).
@@ -355,11 +386,23 @@ lần chạy fail thay vì chạy lại.
    về IP của container nginx và ngưỡng theo IP mất tác dụng. Xem mục 2.
 4. **Rate limiter chỉ có hiệu lực trong một tiến trình.** N replica ⇒ ngưỡng thực tế ×N. Cần
    store dùng chung (Redis) để giới hạn toàn cục; repo chưa có.
-5. **Độ ổn định test chưa được giải thích** (mục 4). Ngoài ra, một lần nữa trong vòng sửa
-   review này, hai test read/write **fail khi build bị cũ** — `Move-Item` giữ timestamp cũ nên
-   MSBuild bỏ qua biên dịch lại, và test chạy đúng DLL của code lỗi. Bài học vận hành: sau khi
-   khôi phục file bằng `Move-Item`/`Copy-Item`, phải ép rebuild (`-t:Rebuild`) trước khi tin kết
-   quả test.
+5. **Flakiness của `Ticketing.InventoryBooking.Tests` — ĐÃ TÌM RA NGUYÊN NHÂN, CHƯA SỬA.**
+   Test này **không liên quan** tới thay đổi rate limiter: `BookingPublicApiFixture` tự dựng
+   host riêng và **không** đăng ký rate limiting, nên `Program.cs` và `BookingRateLimiter.cs`
+   không ảnh hưởng tới nó (đã kiểm tra bằng grep: fixture chỉ có `UseAuthentication` /
+   `UseAuthorization`, không `AddRateLimiter`). Nguyên nhân thật là **cạn connection
+   PostgreSQL**: `Npgsql.PostgresException 53300: sorry, too many clients already`.
+   - chạy một mình: 8/179 fail, đều là lỗi 53300;
+   - chạy song song với các project khác: 83/179 fail (cùng một dấu hiệu).
+   Khuyến nghị: nâng `max_connections` của DB test, hoặc giới hạn `Maximum Pool Size` trong
+   connection string của test. **Chưa sửa trong task này** vì nằm ngoài phạm vi.
+
+   Bài học vận hành (xảy ra hai lần trong vòng sửa review này): hai test read/write **fail khi
+   build bị cũ** — `Move-Item` giữ timestamp cũ nên MSBuild bỏ qua biên dịch lại, và test chạy
+   đúng DLL của code lỗi. Lần này nặng hơn: dùng `git checkout -- <file>` để hoàn tác thử
+   nghiệm đã **xoá mất** toàn bộ sửa đổi chưa commit trong file đó, và mất tiếp ~20 phút đi
+   tái tạo. Bài học: thử nghiệm tạm **không được** dùng `git checkout` trên file đang sửa;
+   phải dùng `edit` để hoàn tác, và luôn `-t:Rebuild` trước khi tin kết quả test.
 6. **Chưa chạy E2E.** Không có bằng chứng luồng đầy đủ từ UI.
 7. **Chưa có bằng chứng payment sandbox.** Không gọi gateway trong task này và không sửa
    gateway. **Không tuyên bố payment sandbox pass.**
