@@ -350,7 +350,7 @@ solution nên phải chạy riêng. Đã chạy cả 5.
 | **Tổng** | | **878 pass / 0 fail** |
 
 Chạy solution một mình là xanh toàn bộ. Nếu chạy **song song** các project khác trong lúc đó
-thì `Ticketing.InventoryBooking.Tests` rớt 8-83 test, tất cả với cùng một lỗi
+thì `Ticketing.InventoryBooking.Tests` có thể rớt 8-83 test, đều với lỗi
 `53300: sorry, too many clients already` — xem gate 5.
 
 `git diff --check`: sạch. Build: 0 error; 0 warning trong code của task này (còn 1 warning
@@ -386,16 +386,36 @@ lần chạy fail thay vì chạy lại.
    về IP của container nginx và ngưỡng theo IP mất tác dụng. Xem mục 2.
 4. **Rate limiter chỉ có hiệu lực trong một tiến trình.** N replica ⇒ ngưỡng thực tế ×N. Cần
    store dùng chung (Redis) để giới hạn toàn cục; repo chưa có.
-5. **Flakiness của `Ticketing.InventoryBooking.Tests` — ĐÃ TÌM RA NGUYÊN NHÂN, CHƯA SỬA.**
-   Test này **không liên quan** tới thay đổi rate limiter: `BookingPublicApiFixture` tự dựng
-   host riêng và **không** đăng ký rate limiting, nên `Program.cs` và `BookingRateLimiter.cs`
-   không ảnh hưởng tới nó (đã kiểm tra bằng grep: fixture chỉ có `UseAuthentication` /
-   `UseAuthorization`, không `AddRateLimiter`). Nguyên nhân thật là **cạn connection
-   PostgreSQL**: `Npgsql.PostgresException 53300: sorry, too many clients already`.
-   - chạy một mình: 8/179 fail, đều là lỗi 53300;
-   - chạy song song với các project khác: 83/179 fail (cùng một dấu hiệu).
-   Khuyến nghị: nâng `max_connections` của DB test, hoặc giới hạn `Maximum Pool Size` trong
-   connection string của test. **Chưa sửa trong task này** vì nằm ngoài phạm vi.
+5. **Flakiness của `Ticketing.InventoryBooking.Tests` — đã khoanh vùng, CHƯA sửa và CHƯA tái
+   hiện được.**
+   - **Không liên quan** tới thay đổi rate limiter: `BookingPublicApiFixture` tự dựng host riêng
+     và **không** đăng ký rate limiting (grep: chỉ có `UseAuthentication` / `UseAuthorization`,
+     không `AddRateLimiter`), nên `Program.cs` và `BookingRateLimiter.cs` không đi vào nó.
+   - **Lỗi quan sát được** là `Npgsql.PostgresException 53300: sorry, too many clients already`
+     (lấy từ TRX của một lần chạy 8/179 fail; tất cả test fail đều có lỗi này).
+   - **Chạy một mình**: 8/179 fail ở một lần; các lần khác 179/179 xanh.
+   - **Chạy song song project khác**: 83/179 fail, cùng dấu hiệu.
+   - **Số liệu môi trường**: `max_connections = 100` (truy vấn trực tiếp; `docker-compose.yml`
+     không override, nên đây là mặc định của image Postgres). `AssemblyInfo.cs` của project đã
+     **tắt parallel test với đúng lý do này** (comment dòng 3: "tránh vượt max_connections
+     Postgres (100)").
+   - **Rủi ro cấu hình**: Npgsql gộp pool theo *đúng chuỗi kết nối*. Các fixture dùng chuỗi
+     khác nhau (khác hậu tố pool size, `Host=localhost` vs `Host=127.0.0.1`, khác database) nên
+     **mỗi chuỗi là một pool riêng**, các trần khai báo không cộng dồn:
+     `BookingTestFixture` / `InventoryTestFixture` / `MapDefinitionTestFixture` = 50;
+     `AvailabilityNotifyIntegrationTests` / `SseEndpointTests` = 20; `DbConstraintViolationTests`
+     = 10; `BookingBuyerConsentMigrationTests` = `Pooling=false`;
+     **`BookingPublicApiFixture` không khai báo pool size → mặc định Npgsql = 100, tức bằng đúng
+     trần của server**.
+   - **Phần chưa rõ, không được nói quá**: ở một lần chạy sạch có mẫu `pg_stat_activity` đỉnh
+     chỉ **23/100** và kết quả 179/179 xanh, **không** có 53300. Nghĩa là chuỗi "tổng trần pool
+     vượt 100 ⇒ cạn connection" là **giả thuyết hợp lý chứ chưa phải chuỗi nhân quả đã chứng
+     minh**; điều kiện khởi phát cụ thể chưa bắt được.
+   - **Hướng xử lý đề xuất** (chưa làm vì ngoài phạm vi task này): đặt trần pool cho
+     `BookingPublicApiFixture` (nên có `Maximum Pool Size` tường minh như các fixture khác),
+     dùng `Host=` thống nhất để các pool dùng chung thay vì tách nhau, và không chạy song song
+     nhiều project test trên cùng một database. Tăng `max_connections` chỉ nên là biện pháp
+     cuối cùng — nó che triệu chứng chứ không xử lý việc mỗi chuỗi kết nối là một pool riêng.
 
    Bài học vận hành (xảy ra hai lần trong vòng sửa review này): hai test read/write **fail khi
    build bị cũ** — `Move-Item` giữ timestamp cũ nên MSBuild bỏ qua biên dịch lại, và test chạy
