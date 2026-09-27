@@ -344,6 +344,19 @@ thêm cùng key, key đó có thể biến mất trước khi ta đọc lại (s
 `_entries[key]` sẽ ném `KeyNotFoundException` và biến một request thành 500. Lặp lại tra cứu
 là cách đúng: trạng thái luôn được đọc lại từ dictionary.
 
+**Chỉ một sweep chạy tại một thời điểm, và gỡ đúng entry đã kiểm tra.** Throttle kiểu
+check-rồi-ghi mốc (`if (now < _nextSweepAt) return;` rồi mới `Exchange`) **không** phải mutex —
+hai luồng đều có thể vượt qua rồi cùng quét. Với hai sweep song song, cả hai có thể đã thấy cùng
+một entry hết hạn; sweep thứ hai gỡ nhầm entry **mới** vừa được tạo thay thế tại cùng key rồi
+thêm lại entry cũ — lần thêm lại thất bại vì key đã có người mới. Kết quả là **hai ngân sách
+cùng sống cho một key** và quota bị chia đôi.
+
+Vì vậy sweep dùng cờ `Interlocked.CompareExchange` làm mutex, và gỡ bằng
+`ICollection<KeyValuePair<…>>.Remove(pair)` — so khớp **cả key và value**, nên không bao giờ
+gỡ nhầm entry khác. Thêm nữa, `Entry` có trạng thái *retired*: `TryTouch` trả false cho
+entry đã bị đánh dấu hết hạn, nên `Get` bỏ qua nó thay vì giữ một bộ đếm đang bị gỡ; và bước
+kiểm tra hết hạn nằm trong **cùng khoá** với `Touch` nên không thể gỡ một entry vừa được chạm.
+
 **Không hoàn permit.** `FixedWindowRateLimiter` không trả lại permit khi lease bị dispose (đã
 kiểm chứng: acquire hết quota rồi dispose, lần acquire sau vẫn bị từ chối). Một request bị IP
 từ chối vẫn tiêu hao một permit của actor, và API `RateLimiter` không có cách "xem trước rồi

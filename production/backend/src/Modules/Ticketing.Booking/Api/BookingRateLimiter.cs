@@ -150,6 +150,7 @@ public static class BookingRateLimiterSetup
     {
         private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
         private long _nextSweepAt;
+        private int _sweeping;
 
         public Entry ForActor(string policy, string actor, int permit) =>
             Get(policy + "|a:" + actor, permit);
@@ -185,7 +186,10 @@ public static class BookingRateLimiterSetup
 
             while (true)
             {
-                if (_entries.TryGetValue(key, out var existing)) return existing.Touch();
+                // TryTouch trả false nghĩa là entry vừa được sweep đánh dấu hết hạn và đang
+                // bị gỡ — bỏ qua nó, lấy bộ đếm mới. Lấy bản cũ đi sẽ tạo ra hai ngân sách
+                // cùng sống cho một key.
+                if (_entries.TryGetValue(key, out var existing) && existing.TryTouch()) return existing;
 
                 // Không cần Dispose cho bản thua race: bộ đếm không giữ timer hay handle.
                 var created = new Entry(new FixedWindowBudget(permit, window));
@@ -210,50 +214,104 @@ public static class BookingRateLimiterSetup
         ///
         /// Ràng buộc bộ nhớ thực tế vẫn có: số entry tăng theo tốc độ key mới × 2 window,
         /// và mỗi entry chỉ vài chục byte. Xem gate về Redis cho giới hạn toàn cục.
+        ///
+        /// CHỈ MỘT SWEEP CHẠY MỘT LẦN. Cờ <c>_sweeping</c> là mutex thật: throttle bên
+        /// dưới dùng check-rồi-ghi mốc nên KHÔNG chặn được hai sweep chạy song song. Với
+        /// hai sweep cùng lúc, cả hai có thể đã thấy cùng một entry hết hạn; sweep thứ hai
+        /// gỡ nhầm entry MỚI vừa được tạo thay thế tại cùng key rồi thêm lại entry cũ —
+        /// lần thêm lại thất bại vì key đã có người mới. Kết quả là hai ngân sách cùng
+        /// sống cho một key và quota bị chia đôi.
         /// </summary>
         private void Sweep()
         {
-            var now = Environment.TickCount64;
+            // Mutex: chỉ một sweep tại một thời điểm. Cờ phải được BẢO VỆ quanh cả thân
+            // vòng lặp, không chỉ quanh lúc lấy mốc thời gian.
+            if (Interlocked.CompareExchange(ref _sweeping, 1, 0) != 0) return;
 
-            // Vượt trần thì quét nhanh hơn để kịp thu hồi; dưới trần thì mỗi window một
-            // lần là đủ. Suy ra giá trị phải đọc TRƯỚC khi ghi mốc, không phải sau.
-            var overCap = maxEntries > 0 && _entries.Count > maxEntries;
-            var interval = overCap
-                ? Math.Max(1, (long)window.TotalMilliseconds / 10)
-                : (long)window.TotalMilliseconds;
-            if (now < Interlocked.Read(ref _nextSweepAt)) return;
-            Interlocked.Exchange(ref _nextSweepAt, now + interval);
-
-            var idleCutoff = TimeSpan.FromTicks(window.Ticks * 2);
-
-            foreach (var pair in _entries)
+            try
             {
-                if (pair.Value.Idle <= idleCutoff) continue;
+                var now = Environment.TickCount64;
 
-                // Gỡ trước rồi đo lại: nếu entry vừa được chạm trong lúc quét thì trả lại,
-                // tránh loại nhầm một ngân sách đang chạy.
-                if (_entries.TryRemove(pair.Key, out var removed) && removed.Idle <= idleCutoff)
-                    _entries.TryAdd(pair.Key, removed);
+                // Vượt trần thì quét nhanh hơn để kịp thu hồi; dưới trần thì mỗi window
+                // một lần là đủ.
+                var overCap = maxEntries > 0 && _entries.Count > maxEntries;
+                var interval = overCap
+                    ? Math.Max(1, (long)window.TotalMilliseconds / 10)
+                    : (long)window.TotalMilliseconds;
+                if (now < Interlocked.Read(ref _nextSweepAt)) return;
+                Interlocked.Exchange(ref _nextSweepAt, now + interval);
+
+                var idleCutoffMs = window.TotalMilliseconds * 2;
+
+                foreach (var pair in _entries)
+                {
+                    // Đánh dấu "hết hạn, được phép loại" và kiểm tra rảnh TRONG CÙNG MỘT
+                    // khoá với Touch(), để không thể loại một entry vừa được chạm.
+                    if (!pair.Value.TryRetire(idleCutoffMs)) continue;
+
+                    // Gỡ CHÍNH entry vừa kiểm tra: khớp cả key lẫn value, nên không bao giờ
+                    // gỡ nhầm entry khác vừa được tạo tại cùng key.
+                    var removed = ((ICollection<KeyValuePair<string, Entry>>)_entries).Remove(pair);
+
+                    // Gỡ hỏng thì phải bỏ dấu "hết hạn" lại, nếu không entry ấy nằm lại
+                    // trong kho ở trạng thái không ai chạm được nữa và Get sẽ quay vòng
+                    // vô tận.
+                    if (!removed) pair.Value.Unretire();
+                }
+            }
+            finally
+            {
+                Volatile.Write(ref _sweeping, 0);
             }
         }
 
         internal sealed class Entry(FixedWindowBudget budget)
         {
+            private readonly object _gate = new();
             private long _lastTouch = Environment.TickCount64;
+            private bool _retired;
 
             public FixedWindowBudget Budget { get; } = budget;
 
-            /// <summary>Đánh dấu đang dùng. Gọi trên MỖI lần tra cứu, không chỉ lúc tạo
-            /// partition — nếu không thì một partition sống lâu sẽ bị coi là rảnh và bị
-            /// loại dù vẫn nhận request.</summary>
-            public Entry Touch()
+            /// <summary>
+            /// Đánh dấu đang dùng. Gọi trên MỖI lần tra cứu, không chỉ lúc tạo partition —
+            /// nếu không thì một partition sống lâu sẽ bị coi là rảnh và bị loại dù vẫn
+            /// nhận request.
+            ///
+            /// Trả false nếu entry đã bị đánh dấu hết hạn: lúc đó KHÔNG được dùng nữa,
+            /// vì sweep đang gỡ nó và người gọi phải lấy bộ đếm mới thay vì giữ một bộ
+            /// đếm đã rời khỏi kho (hai bộ đếm một key là quota bị chia đôi).
+            /// </summary>
+            public bool TryTouch()
             {
-                Interlocked.Exchange(ref _lastTouch, Environment.TickCount64);
-                return this;
+                lock (_gate)
+                {
+                    if (_retired) return false;
+                    _lastTouch = Environment.TickCount64;
+                    return true;
+                }
             }
 
-            public TimeSpan Idle =>
-                TimeSpan.FromMilliseconds(Environment.TickCount64 - Interlocked.Read(ref _lastTouch));
+            /// <summary>
+            /// Đánh dấu entry là hết hạn để được gỡ. Trả false nếu nó vừa được chạm, hoặc
+            /// đã bị đánh dấu từ trước.
+            /// </summary>
+            public bool TryRetire(double idleCutoffMs)
+            {
+                lock (_gate)
+                {
+                    if (_retired) return false;
+                    if (Environment.TickCount64 - _lastTouch <= idleCutoffMs) return false;
+                    _retired = true;
+                    return true;
+                }
+            }
+
+            /// <summary>Bỏ dấu hết hạn khi gỡ khỏi kho không thành công.</summary>
+            public void Unretire()
+            {
+                lock (_gate) { _retired = false; }
+            }
         }
     }
 
