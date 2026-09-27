@@ -26,6 +26,27 @@ public sealed class PayPalAdapter(
     private readonly PayPalOptions _options = options.Value;
     public string ProviderName => "PayPal";
 
+    /// <summary>
+    /// PayPal KHÔNG hỗ trợ VND. Cổng cho VND là VNPay.
+    ///
+    /// Xác minh 2026-09-27 trên sandbox: `POST /v2/checkout/orders` với
+    /// `currency_code: "VND"` trả `422 UNPROCESSABLE_ENTITY` /
+    /// `CURRENCY_NOT_SUPPORTED`. Ngoài ra VND là tiền tệ 0 chữ số thập phân nên
+    /// <see cref="FormatAmount"/> (luôn 2 chữ số) vốn đã sai định dạng cho VND.
+    ///
+    /// Danh sách đầy đủ của PayPal:
+    /// https://developer.paypal.com/docs/integration/direct/rest/currency-codes/
+    /// Chỉ liệt kê loại tiền tệ mà adapter này thực sự dùng được cho checkout một bước;
+    /// thêm loại khác phải kiểm lại số chữ số thập phân của nó.
+    /// </summary>
+    private static readonly HashSet<string> Supported = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "USD", "EUR", "GBP", "AUD", "CAD", "JPY", "SGD", "HKD", "THB", "MYR", "PHP", "TWD", "KRW", "CNY", "INR"
+    };
+
+    public bool SupportsCurrency(string currency) =>
+        !string.IsNullOrWhiteSpace(currency) && Supported.Contains(currency.Trim());
+
     public async Task<PaymentProviderCheckoutResult> CreateCheckoutAsync(
         PaymentProviderCreateRequest request, CancellationToken ct)
     {

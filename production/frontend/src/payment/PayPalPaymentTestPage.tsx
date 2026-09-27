@@ -7,7 +7,9 @@ type AttemptResponse = {
   attemptId: string;
   provider: string;
   providerReference: string;
-  redirectUrl: string;
+  status: string;
+  // null khi attempt không còn dùng được — server KHÔNG bao giờ bịa URL.
+  redirectUrl: string | null;
 };
 
 export function PayPalPaymentTestPage() {
@@ -26,6 +28,13 @@ export function PayPalPaymentTestPage() {
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
         body: JSON.stringify({ orderId }),
       });
+      if (!response.redirectUrl) {
+        setError(
+          `Attempt is ${response.status} and has no approval URL to continue. Read the order status instead.`,
+        );
+        setLoading(false);
+        return;
+      }
       window.location.assign(response.redirectUrl);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'PayPal checkout failed');

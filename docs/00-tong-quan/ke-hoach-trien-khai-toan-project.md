@@ -57,7 +57,7 @@ PaymentDbContext, schema migration, create-attempt, VNPAY signature/IPN, late-su
 
 ### Phase 8B — hardening PayPal (2026-09-17)
 
-PayPal sandbox checkout/capture/verified webhook flow **closed** theo evidence local trước. Production readiness vẫn **gated**: đang hoàn thiện reconciliation và behavior tests, chưa có staging webhook/reconciliation thật, migration/rollback rehearsal và downstream phát hành/thu hồi vé. `payment.confirmed` và `payment.refunded` chưa có consumer, Ticketing vẫn placeholder (Phase 9). Xem [report hardening](../reports/2026-09-17-payment-paypal-hardening.md); không dùng build/test local để đóng go-live.
+PayPal sandbox checkout/capture/verified webhook flow **closed** theo evidence local trước. Production readiness vẫn **gated**: đang hoàn thiện reconciliation và behavior tests, chưa có staging webhook/reconciliation thật, migration/rollback rehearsal và downstream thu hồi vé. `payment.confirmed` đã có consumer thật (TICKETING-001, báo cáo 2026-09-27) và PayPal đã lưu approval URL để buyer tiếp tục được approval; `payment.refunded` vẫn chưa có consumer nên **chưa thu hồi được vé**. Xem [report hardening](../reports/2026-09-17-payment-paypal-hardening.md); không dùng build/test local để đóng go-live.
 
 ### Điều chỉnh SSOT 2026-09-10 — Identity/Media chưa được overclaim
 

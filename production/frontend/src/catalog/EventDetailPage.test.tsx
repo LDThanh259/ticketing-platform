@@ -5,6 +5,9 @@ import EventDetailPage from './EventDetailPage';
 import { SafeDescription } from './SafeDescription';
 
 const realtime = vi.hoisted(() => ({ options: [] as Array<{ onChange: (change: { targetType: 'Bucket' | 'Seat'; targetId: string; newStatus: string; availableCount?: number | null; version: number }) => void }> }));
+// Trang dùng `useAuth()` chỉ để biết có cần đăng nhập trước khi giữ chỗ; các test
+// này tập trung vào render nên giả lập session thay vì bọc AuthProvider.
+vi.mock('../shared/auth', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
 vi.mock('../map/VenueSeatingMapView', () => ({ default: () => <p>Public map geometry</p> }));
 vi.mock('../shared/realtime/availabilityRealtime', () => ({ createAvailabilityRealtime: (options: { onChange: (change: { targetType: 'Bucket' | 'Seat'; targetId: string; newStatus: string; availableCount?: number | null; version: number }) => void }) => { realtime.options.push(options); return { start: async () => { throw new Error('realtime unavailable in page tests'); }, stop: async () => undefined, switchShow: async () => undefined, resync: async () => undefined }; } }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); realtime.options = []; });
@@ -31,8 +34,9 @@ it('renders the public DTO without organizer ID; optional reads cannot hide tick
   expect(screen.getByText('Nhạc sống')).toBeInTheDocument();
   expect(screen.getByText('Standard — 100 ₫')).toBeInTheDocument();
   expect(screen.getByText('Ban tổ chức đang cập nhật')).toBeInTheDocument();
+  // Chưa chọn vé và tồn kho chưa sẵn sàng ⇒ CTA vẫn khoá, nhưng vì lý do thật.
   expect(screen.getByRole('button', { name: 'Mua vé ngay' })).toBeDisabled();
-  expect(screen.getByText(/Booking\/Inventory chưa được tích hợp/)).toBeInTheDocument();
+  expect(screen.getByText(/Chọn ghế hoặc số lượng vé GA/)).toBeInTheDocument();
   expect(screen.getByText(/Sơ đồ chưa có/)).toBeInTheDocument();
   expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/map/venues/venue'))).toBe(false);
 });

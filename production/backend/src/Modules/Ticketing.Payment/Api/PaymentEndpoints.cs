@@ -95,23 +95,34 @@ public static class PaymentEndpoints
             cancellationToken: ct);
         if (request?.OrderId is not Guid orderId) return Results.BadRequest(new { error = "order_id_required" });
 
-        var replay = await db.PaymentAttempts.FirstOrDefaultAsync(
-            x => x.ActorId == actor && x.OrderId == orderId && x.IdempotencyKey == key, ct);
-        if (replay is not null)
-            return Results.Ok(new
-            {
-                attemptId = replay.Id,
-                redirectUrl = vnpay.CreateUrl(replay.ProviderReference, replay.AmountMinor, replay.Currency, orderId)
-            });
+        // Replay chỉ hợp lệ khi cùng (actor, order, key) VÀ CÙNG PROVIDER. UNIQUE
+        // (ActorId, OrderId, IdempotencyKey) không phân biệt provider nên một key chỉ dùng
+        // được cho một provider; cùng key gửi tới cả hai route là vi phạm, không phải
+        // replay. Không chặn thì VNPay sẽ dựng URL từ một ProviderReference không thuộc về
+        // nó và trả cho buyer một link chết.
+        var sameKey = await db.PaymentAttempts.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.ActorId == actor && x.OrderId == orderId && x.IdempotencyKey == key, ct);
+        if (sameKey is not null)
+            return IsProviderMismatch(sameKey, "VNPay")
+                ? IdempotencyKeyProviderConflict(sameKey.Provider)
+                : Results.Ok(new
+                {
+                    attemptId = sameKey.Id,
+                    redirectUrl = vnpay.CreateUrl(sameKey.ProviderReference, sameKey.AmountMinor, sameKey.Currency, orderId)
+                });
 
         var order = await booking.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
         if (order is null || order.ActorId != actor) return Results.NotFound();
         if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= DateTime.UtcNow)
             return Results.Conflict(new { error = "order_not_payable" });
-        if (await db.PaymentAttempts.AnyAsync(
-                x => x.OrderId == orderId && x.Status == PaymentStatus.Pending
-                    && x.ExpiresAt > DateTime.UtcNow, ct))
-            return Results.Conflict(new { error = "payment_attempt_active" });
+        // Attempt Pending còn hạn của bất kỳ provider nào đang giữ chỗ "một phiên mở trên
+        // mỗi order". Báo kèm provider để UI nói đúng phiên nào đang treo (ví dụ buyer mở
+        // PayPal rồi đổi sang VNPay) thay vì thông báo chung.
+        var blocking = await db.PaymentAttempts.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.OrderId == orderId && x.Status == PaymentStatus.Pending
+                && x.ExpiresAt > DateTime.UtcNow, ct);
+        if (blocking is not null)
+            return Results.Conflict(new { error = "payment_attempt_active", provider = blocking.Provider });
 
         var attempt = new PaymentAttempt
         {
@@ -128,15 +139,21 @@ public static class PaymentEndpoints
         catch (DbUpdateException)
         {
             db.ChangeTracker.Clear();
-            replay = await db.PaymentAttempts.FirstOrDefaultAsync(
+            var concurrent = await db.PaymentAttempts.AsNoTracking().FirstOrDefaultAsync(
                 x => x.ActorId == actor && x.OrderId == orderId && x.IdempotencyKey == key, ct);
-            if (replay is not null)
-                return Results.Ok(new
-                {
-                    attemptId = replay.Id,
-                    redirectUrl = vnpay.CreateUrl(replay.ProviderReference, replay.AmountMinor, replay.Currency, orderId)
-                });
-            return Results.Conflict(new { error = "payment_attempt_active" });
+            if (concurrent is not null)
+                return IsProviderMismatch(concurrent, "VNPay")
+                    ? IdempotencyKeyProviderConflict(concurrent.Provider)
+                    : Results.Ok(new
+                    {
+                        attemptId = concurrent.Id,
+                        redirectUrl = vnpay.CreateUrl(concurrent.ProviderReference, concurrent.AmountMinor, concurrent.Currency, orderId)
+                    });
+            // INSERT thua: attempt Pending của provider khác đã chiếm chỗ. Báo provider
+            // thật thay vì trả attempt đó như thể là VNPay.
+            var raced = await db.PaymentAttempts.AsNoTracking()
+                .FirstOrDefaultAsync(x => x.OrderId == orderId && x.Status == PaymentStatus.Pending, ct);
+            return Results.Conflict(new { error = "payment_attempt_active", provider = raced?.Provider });
         }
         return Results.Created($"/api/payments/attempts/{attempt.Id}", new
         {
@@ -147,8 +164,11 @@ public static class PaymentEndpoints
 
     private static async Task<IResult> CreatePayPalAttempt(
         HttpContext http, PaymentDbContext db, BookingDbContext booking, IPaymentProvider provider,
-        ICurrentUserContext user, LinkGenerator links, CancellationToken ct)
+        ICurrentUserContext user, LinkGenerator links, ILoggerFactory loggerFactory, CancellationToken ct)
     {
+        // Module này không có type riêng để làm category (endpoint là static method), nên
+        // đặt tên rõ để log grep được: "PayPal.CreateAttempt".
+        var logger = loggerFactory.CreateLogger("PayPal.CreateAttempt");
         if (!string.Equals(provider.ProviderName, "PayPal", StringComparison.OrdinalIgnoreCase))
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (user.UserId is not Guid actor) return Results.Unauthorized();
@@ -157,18 +177,40 @@ public static class PaymentEndpoints
         var request = await JsonSerializer.DeserializeAsync<CreateAttemptRequest>(http.Request.Body,
             new JsonSerializerOptions(JsonSerializerDefaults.Web), ct);
         if (request?.OrderId is not Guid orderId) return Results.BadRequest(new { error = "order_id_required" });
-        var replay = await db.PaymentAttempts.FirstOrDefaultAsync(
-            x => x.ActorId == actor && x.OrderId == orderId && x.IdempotencyKey == key, ct);
-        if (replay is not null)
-            return replay.ReconciliationNote == "checkout_creation_failed_no_approval_url"
-                ? Results.Conflict(new { error = "checkout_creation_failed", retryWithNewIdempotencyKey = true })
-                : Results.Ok(new { attemptId = replay.Id, providerReference = replay.ProviderReference, status = replay.Status.ToString() });
+        // Một mốc thời gian cho cả request: đọc `now` nhiều lần giữa các nhánh có thể lệch
+        // vài mili-giây, đủ để hết hạn giữa lúc kiểm tra và lúc trả lời.
+        var now = DateTime.UtcNow;
+        // Replay chỉ hợp lệ khi cùng (actor, order, key) VÀ cùng provider — lý do xem
+        // `IsProviderMismatch`.
+        var sameKey = await db.PaymentAttempts.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.ActorId == actor && x.OrderId == orderId && x.IdempotencyKey == key, ct);
+        if (sameKey is not null)
+            return IsProviderMismatch(sameKey, "PayPal")
+                ? IdempotencyKeyProviderConflict(sameKey.Provider)
+                : sameKey.ReconciliationNote == "checkout_creation_failed_no_approval_url"
+                    ? Results.Conflict(new { error = "checkout_creation_failed", retryWithNewIdempotencyKey = true })
+                    : AttemptResponse(sameKey, now);
         var order = await booking.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
         if (order is null || order.ActorId != actor) return Results.NotFound();
-        if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= DateTime.UtcNow)
+        if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= now)
             return Results.Conflict(new { error = "order_not_payable" });
-        if (await db.PaymentAttempts.AnyAsync(x => x.OrderId == orderId && x.Status == PaymentStatus.Pending, ct))
-            return Results.Conflict(new { error = "payment_attempt_active" });
+
+        // Provider phải hỗ trợ tiền tệ của order. Không có VND ở PayPal: sandbox trả
+        // `422 CURRENCY_NOT_SUPPORTED`, tức lỗi CẤU HÌNH tất định — retry vô ích, và
+        // để tới đó thì mỗi lần bấm lại đều đốt một idempotency key cùng một dòng
+        // attempt rác. Chặn ở đây, TRƯỚC khi tạo attempt.
+        if (!provider.SupportsCurrency(order.Currency))
+            return Results.Conflict(new
+            {
+                error = "currency_not_supported",
+                provider = provider.ProviderName,
+                currency = order.Currency
+            });
+
+        // Order đã có attempt Pending (cùng provider để tiếp tục, hoặc provider khác thì
+        // báo rõ) ⇒ không tạo attempt mới, không gọi PayPal tạo checkout mới.
+        if (await PendingAttemptResponseAsync(db, actor, orderId, now, ct) is { } existing)
+            return existing;
 
         var attempt = new PaymentAttempt
         {
@@ -186,11 +228,17 @@ public static class PaymentEndpoints
         catch (DbUpdateException)
         {
             db.ChangeTracker.Clear();
-            var concurrent = await db.PaymentAttempts.FirstOrDefaultAsync(
+            var concurrent = await db.PaymentAttempts.AsNoTracking().FirstOrDefaultAsync(
                 x => x.ActorId == actor && x.OrderId == orderId && x.IdempotencyKey == key, ct);
-            return concurrent is null
-                ? Results.Conflict(new { error = "payment_attempt_active" })
-                : Results.Ok(new { attemptId = concurrent.Id, providerReference = concurrent.ProviderReference, status = concurrent.Status.ToString() });
+            if (concurrent is not null)
+                return IsProviderMismatch(concurrent, "PayPal")
+                    ? IdempotencyKeyProviderConflict(concurrent.Provider)
+                    : AttemptResponse(concurrent, now);
+            // INSERT thua cho một attempt Pending đã có sẵn (unique index trên OrderId khi
+            // Status='Pending'). Quyết định lại bằng ĐÚNG quy tắc của nhánh thường — nếu
+            // không, một attempt của provider khác sẽ bị trả như thể là PayPal.
+            if (await PendingAttemptResponseAsync(db, actor, orderId, now, ct) is { } raced) return raced;
+            return Results.Conflict(new { error = "payment_attempt_active" });
         }
         var webhookUrl = links.GetUriByName(http, "PayPalWebhook") ?? "/api/payments/webhooks/paypal";
         PaymentProviderCheckoutResult checkout;
@@ -203,6 +251,14 @@ public static class PaymentEndpoints
         catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException
             or InvalidOperationException or JsonException)
         {
+            // Không log ProviderApprovalUrl/RedirectUrl: đó là secret của buyer. `ex.Message`
+            // của PayPalAdapter chỉ chứa mã HTTP ("PayPal returned 422.") hoặc tên property
+            // thiếu — không có credential, không có body của provider.
+            logger.LogWarning(
+                ex,
+                "PayPal checkout creation failed for attempt {AttemptId} order {OrderId} buyer {ActorId} " +
+                "amount {AmountMinor} {Currency}: {Reason}",
+                attempt.Id, orderId, actor, order.AmountMinor, order.Currency, ex.Message);
             // Creation may have reached PayPal, but no approval URL was returned to the buyer.
             // Retain the local request/reference for audit; release the Pending/order constraint.
             // Cleanup must survive cancellation of the original HTTP request.
@@ -228,11 +284,109 @@ public static class PaymentEndpoints
         if (attempt.Status != PaymentStatus.Pending)
             return Results.Conflict(new { error = "payment_attempt_active" });
         attempt.ProviderReference = checkout.ProviderReference;
+        // Lưu approval URL cùng lúc với reference: đây là lần DUY NHẤT provider trả nó, và
+        // buyer cần dùng lại đúng URL này khi retry/quay lại checkout.
+        attempt.ProviderApprovalUrl = checkout.RedirectUrl;
         await db.SaveChangesAsync(ct);
         return Results.Created($"/api/payments/paypal/attempts/{attempt.Id}", new
         {
             attemptId = attempt.Id, provider = provider.ProviderName,
-            providerReference = attempt.ProviderReference, redirectUrl = checkout.RedirectUrl
+            providerReference = attempt.ProviderReference, status = attempt.Status.ToString(),
+            redirectUrl = checkout.RedirectUrl
+        });
+    }
+
+    /// <summary>
+    /// Attempt tìm được theo key nhưng thuộc provider KHÁC. Đây KHÔNG phải replay.
+    ///
+    /// Unique index <c>(ActorId, OrderId, IdempotencyKey)</c> không phân biệt provider, nên
+    /// một key chỉ dùng được cho một provider. Nếu route này render attempt đó như của
+    /// mình thì: route PayPal trả <c>attemptId</c>/<c>status</c> của provider khác (và báo
+    /// nhầm <c>approval_url_unavailable</c>), còn route VNPay dựng URL từ một
+    /// <c>ProviderReference</c> không thuộc về nó — tức trả cho buyer một link chết.
+    /// </summary>
+    private static bool IsProviderMismatch(PaymentAttempt attempt, string provider) =>
+        !string.Equals(attempt.Provider, provider, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 409 khi key đã bị dùng cho provider khác. Cờ <c>retryWithNewIdempotencyKey</c> đúng
+    /// nghĩa ở đây: gửi lại y hệt key vẫn hỏng, client phải sinh key mới (khi đó sẽ gặp
+    /// <c>payment_attempt_active</c> nếu provider kia còn phiên mở — cũng là câu trả lời
+    /// đúng cho tình huống đó).
+    /// </summary>
+    private static IResult IdempotencyKeyProviderConflict(string otherProvider) =>
+        Results.Conflict(new
+        {
+            error = "idempotency_key_provider_mismatch",
+            provider = otherProvider,
+            retryWithNewIdempotencyKey = true
+        });
+
+    /// <summary>
+    /// Quyết định khi order ĐÃ có attempt Pending. Unique index
+    /// <c>IX_payment_attempts_OrderId_Pending</c> (UNIQUE trên <c>OrderId</c>, lọc
+    /// <c>Status = 'Pending'</c>) bảo đảm mỗi order có TỐI ĐA MỘT attempt Pending, bất kể
+    /// provider — nên một truy vấn là đủ và không có trường hợp mơ hồ.
+    ///
+    ///   - Attempt PayPal của CHÍNH buyer và còn hạn → trả lại đúng approval đã lưu (tiếp tục
+    ///     phiên đó, không tạo attempt/checkout mới, không đổi amount).
+    ///   - Mọi trường hợp còn lại → <c>409 payment_attempt_active</c> kèm provider đang chặn.
+    ///     Đặc biệt KHÔNG đưa attempt của provider KHÁC vào <see cref="AttemptResponse"/>:
+    ///     nó không có approval URL của PayPal nên buyer sẽ nhận
+    ///     <c>approval_url_unavailable</c> — sai nguyên nhân, và tệ hơn là che mất việc
+    ///     phiên của provider kia vẫn đang mở.
+    ///
+    /// Trả <c>null</c> nghĩa là order chưa có attempt Pending nào ⇒ được phép tạo attempt mới.
+    /// Owner scoping nằm trong điều kiện của <see cref="AttemptResponse"/> path: URL chỉ đi ra
+    /// khi chính actor đã được xác nhận là chủ order (đã kiểm ở trên) VÀ là chủ attempt.
+    /// </summary>
+    private static async Task<IResult?> PendingAttemptResponseAsync(
+        PaymentDbContext db, Guid actor, Guid orderId, DateTime now, CancellationToken ct)
+    {
+        var pending = await db.PaymentAttempts.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.OrderId == orderId && x.Status == PaymentStatus.Pending, ct);
+        if (pending is null) return null;
+
+        return pending.ActorId == actor
+            && string.Equals(pending.Provider, "PayPal", StringComparison.OrdinalIgnoreCase)
+            && pending.ExpiresAt > now
+            ? AttemptResponse(pending, now)
+            : Results.Conflict(new { error = "payment_attempt_active", provider = pending.Provider });
+    }
+
+    /// <summary>
+    /// Contract chung cho mọi nhánh "trả lại attempt PayPal đã có" (replay cùng key, key mới
+    /// khi còn attempt Pending, và race khi INSERT thua):
+    ///   - Attempt còn dùng được + đã lưu approval URL → 200 kèm `redirectUrl` để buyer tiếp tục
+    ///     đúng PayPal approval đó. KHÔNG gọi provider, không tạo checkout/attempt mới.
+    ///   - Attempt còn dùng được nhưng KHÔNG có URL (attempt tạo trước khi cột này tồn tại, hoặc
+    ///     tiến trình chết giữa chừng) → 409 `approval_url_unavailable`. Tuyệt đối không bịa URL.
+    ///   - Attempt đã hết hạn / đã thanh toán / đã hoàn tiền → 200 với `redirectUrl: null`:
+    ///     buyer cần xem trạng thái đơn, không được đẩy lại vào một approval không còn hiệu lực.
+    /// </summary>
+    private static IResult AttemptResponse(PaymentAttempt attempt, DateTime now)
+    {
+        if (attempt.Status == PaymentStatus.Pending && attempt.ExpiresAt > now)
+        {
+            return string.IsNullOrWhiteSpace(attempt.ProviderApprovalUrl)
+                ? Results.Conflict(new
+                {
+                    error = "approval_url_unavailable", attemptId = attempt.Id,
+                    status = attempt.Status.ToString()
+                })
+                : Results.Ok(new
+                {
+                    attemptId = attempt.Id, provider = attempt.Provider,
+                    providerReference = attempt.ProviderReference,
+                    status = attempt.Status.ToString(), redirectUrl = attempt.ProviderApprovalUrl
+                });
+        }
+
+        return Results.Ok(new
+        {
+            attemptId = attempt.Id, provider = attempt.Provider,
+            providerReference = attempt.ProviderReference, status = attempt.Status.ToString(),
+            redirectUrl = (string?)null
         });
     }
 

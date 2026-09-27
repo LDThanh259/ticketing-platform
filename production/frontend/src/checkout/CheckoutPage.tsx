@@ -1,0 +1,663 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  blockingPaymentProvider,
+  bookingApi,
+  bookingErrorCode,
+  paymentApi,
+  paymentErrorCode,
+  priceChangedAmount,
+  retryWithNewKey,
+  type HoldView,
+  type OrderView,
+} from '../shared/bookingApi';
+import { ApiError } from '../shared/apiTypes';
+import { catalogApi, type PublicTicketTypeDto } from '../shared/catalogApi';
+import { inventoryApi } from '../shared/inventoryApi';
+import { LoadingState } from '../components/ui/LoadingState';
+import { formatCurrency, formatDateOnly, formatTimeOnly } from '../catalog/catalogUtils';
+import {
+  CHECKOUT_TERMS_VERSION,
+  IdempotencyKey,
+  formatRemaining,
+  holdRemainingMs,
+  isAwaitingVerification,
+  orderFingerprint,
+  priceSelection,
+  validateBuyer,
+  type BuyerErrors,
+} from './checkoutFlow';
+import { checkoutStorage } from './checkoutStorage';
+import { redirectToProvider } from './redirect';
+
+type LoadState =
+  | { phase: 'loading' }
+  | { phase: 'unavailable'; message: string; retryable?: boolean }
+  | { phase: 'ready' };
+
+export function CheckoutPage() {
+  const { holdId = '' } = useParams<{ holdId: string }>();
+  const navigate = useNavigate();
+  const [load, setLoad] = useState<LoadState>({ phase: 'loading' });
+  const [order, setOrder] = useState<OrderView | null>(null);
+  const [notice, setNotice] = useState('');
+  const [formError, setFormError] = useState('');
+  const [pendingPrice, setPendingPrice] = useState<{ amountMinor: number; currency?: string } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [payingWith, setPayingWith] = useState<'vnpay' | 'paypal' | null>(null);
+  const [buyer, setBuyer] = useState({ fullName: '', email: '', phone: '' });
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [errors, setErrors] = useState<BuyerErrors>({});
+  const [remainingMs, setRemainingMs] = useState(0);
+  const [cancelling, setCancelling] = useState(false);
+  const [loadedAt, setLoadedAt] = useState(0);
+  // Tăng để chạy lại effect tải phiên (nút "Thử lại" khi lỗi tạm thời).
+  const [reload, setReload] = useState(0);
+  const [pricing, setPricing] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  const [priced, setPriced] = useState<{ lines: { label: string; quantity: number; unitPriceMinor: number }[]; totalMinor: number; complete: boolean } | null>(null);
+
+  const pointer = useMemo(() => checkoutStorage.hold(), []);
+  const orderKey = useRef(new IdempotencyKey());
+  const paymentKey = useRef<Record<'vnpay' | 'paypal', IdempotencyKey>>({
+    vnpay: new IdempotencyKey(),
+    paypal: new IdempotencyKey(),
+  });
+  const holdRef = useRef<{ expiresAt: string; serverTime: string } | null>(null);
+
+  // Định giá lại lựa chọn từ đúng nguồn server dùng: inventory → ticket type → giá Catalog.
+  // Không đọc được (mất sessionStorage, sự kiện không còn công khai…) thì báo thay vì đoán.
+  async function priceFromCatalog(
+    target: { showId: string; eventId: string },
+    items: { inventoryUnitId: string | null; bucketId: string | null; quantity: number }[],
+    signal: AbortSignal,
+  ) {
+    try {
+      const [availability, event] = await Promise.all([
+        inventoryApi.getAvailability(target.showId, signal),
+        catalogApi.getPublicEvent(target.eventId, signal),
+      ]);
+      const ticketTypes: PublicTicketTypeDto[] =
+        event.shows.find((show) => show.id === target.showId)?.ticketTypes ?? [];
+      setPriced(
+        priceSelection(items, availability, ticketTypes, (unitId) => {
+          const seat = availability.seats.find((candidate) => candidate.id === unitId);
+          return seat ? `${seat.rowLabel}${seat.seatNumber}` : unitId;
+        }),
+      );
+      setPricing('ready');
+    } catch {
+      if (!signal.aborted) {
+        setPriced(null);
+        setPricing('unavailable');
+        setNotice('Không tải được giá vé từ máy chủ. Vui lòng quay lại sự kiện và chọn vé lại.');
+      }
+    }
+  }
+
+  /**
+   * Nhánh chưa tạo order: kiểm tra hold rồi định giá lựa chọn.
+   * Tách riêng để nhánh khôi phục đơn có thể quay lại đây khi con trỏ đơn không dùng được.
+   */
+  function continueWithHold(hold: HoldView, signal: AbortSignal) {
+    if (hold.effectiveStatus !== 'Active') {
+      setLoad({
+        phase: 'unavailable',
+        message:
+          hold.effectiveStatus === 'Expired'
+            ? 'Phiên giữ chỗ đã hết hạn. Vé đã được trả về tồn kho — vui lòng chọn lại.'
+            : 'Phiên giữ chỗ không còn hiệu lực. Vui lòng chọn vé lại.',
+      });
+      return;
+    }
+    if (pointer && pointer.holdId !== hold.id) {
+      setLoad({ phase: 'unavailable', message: 'Vui lòng chọn vé lại từ trang sự kiện để tiếp tục.' });
+      return;
+    }
+    setLoad({ phase: 'ready' });
+    if (pointer) {
+      void priceFromCatalog(pointer, hold.items, signal);
+    } else {
+      setPriced(null);
+      setPricing('unavailable');
+      setNotice('Không có dữ liệu giá đã lưu cho phiên giữ chỗ này. Vui lòng quay lại sự kiện và chọn vé để xem tổng tiền.');
+    }
+  }
+
+  /**
+   * Khôi phục đơn đã tạo của chính phiên này.
+   *
+   * Backend KHÔNG chuyển hold sang `Converted` lúc tạo order (`CreateOrderHandler` cố ý
+   * để `PaymentSettlementService` sở hữu transition đó) và chặn order thứ hai bằng
+   * `ORDER_ALREADY_CREATED`. Nên nếu chỉ nhìn trạng thái hold thì reload trang sẽ bắt
+   * buyer điền form và tạo đơn lần hai (bị từ chối), hoặc báo "không thể tiếp tục" khi
+   * hold đã Converted sau khi thanh toán. Đọc `GET /orders/{id}` trước, đơn là nguồn
+   * sự thật và đã mang sẵn amount/status để hiển thị.
+   *
+   * Con trỏ hỏng (404) thì bỏ đi và rơi về luồng hold bình thường. Lỗi tạm thời thì
+   * GIỮ con trỏ và cho buyer thử lại — xem `restoreMessage`.
+   */
+  function restoreOrder(orderId: string, hold: HoldView, signal: AbortSignal) {
+    return bookingApi
+      .getOrder(orderId, signal)
+      .then((value) => {
+        if (signal.aborted) return;
+        // Đồng bộ lại con trỏ: `order.holdId` do server trả là nguồn chuẩn.
+        checkoutStorage.rememberOrder({ orderId: value.orderId, holdId: value.holdId });
+        setOrder(value);
+        setPendingPrice(null);
+        setLoad({ phase: 'ready' });
+      })
+      .catch((error: unknown) => {
+        if (signal.aborted) return;
+        // CHỈ 404 mới là "đơn không tồn tại / không thuộc bạn" ⇒ mới xoá con trỏ.
+        // Lỗi tạm thời (mạng `status 0`, 401, 5xx) giữ mã đơn: nếu xoá rồi rơi về form
+        // buyer thì họ sẽ tạo đơn thứ hai và bị backend từ chối ORDER_ALREADY_CREATED.
+        if (error instanceof ApiError && error.status === 404) {
+          checkoutStorage.forgetOrder();
+          continueWithHold(hold, signal);
+          return;
+        }
+        setLoad({ phase: 'unavailable', message: restoreMessage(error), retryable: true });
+      });
+  }
+
+  // Hold là nguồn sự thật cho việc còn hạn hay không; client chỉ đếm ngược từ nó.
+  useEffect(() => {
+    if (!holdId) {
+      setLoad({ phase: 'unavailable', message: 'Thiếu mã giữ chỗ. Vui lòng chọn vé lại từ trang sự kiện.' });
+      return;
+    }
+    const abort = new AbortController();
+    setLoad({ phase: 'loading' });
+    bookingApi
+      .getHold(holdId, abort.signal)
+      .then((hold) => {
+        if (abort.signal.aborted) return;
+        holdRef.current = { expiresAt: hold.expiresAt, serverTime: hold.serverTime };
+        setLoadedAt(Date.now());
+        setRemainingMs(holdRemainingMs(hold.expiresAt, hold.serverTime, Date.now(), Date.now()));
+
+        // Ưu tiên đơn đã tạo: bỏ qua cả nhánh hold hết hạn lẫn form buyer.
+        const stored = checkoutStorage.order();
+        if (stored && stored.holdId === holdId) {
+          void restoreOrder(stored.orderId, hold, abort.signal);
+          return;
+        }
+        continueWithHold(hold, abort.signal);
+      })
+      .catch((error: unknown) => {
+        if (abort.signal.aborted) return;
+        setLoad({ phase: 'unavailable', message: holdLoadMessage(error) });
+      });
+    return () => abort.abort();
+
+  }, [holdId, reload]);
+
+  // Đếm ngược theo đồng hồ server. Không có đường nào gia hạn TTL ở client.
+  useEffect(() => {
+    if (load.phase !== 'ready') return;
+    const timer = window.setInterval(() => {
+      const hold = holdRef.current;
+      if (!hold) return;
+      setRemainingMs(holdRemainingMs(hold.expiresAt, hold.serverTime, loadedAt, Date.now()));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [load.phase, loadedAt]);
+
+  const acceptedTotal = pendingPrice?.amountMinor ?? priced?.totalMinor ?? 0;
+  const expired = load.phase === 'ready' && remainingMs <= 0;
+
+  const submitOrder = useCallback(
+    async (overridePrice?: number) => {
+      if (submitting) return;
+      const validation = validateBuyer(buyer, termsAccepted);
+      setErrors(validation);
+      if (Object.keys(validation).length > 0) return;
+      if (!priced?.complete) {
+        setFormError('Chưa xác định được tổng tiền từ dữ liệu vé. Vui lòng quay lại sự kiện và chọn vé lại.');
+        return;
+      }
+      if (remainingMs <= 0) {
+        setFormError('Phiên giữ chỗ đã hết hạn. Vui lòng chọn vé lại.');
+        return;
+      }
+
+      const request = {
+        holdId,
+        buyer: {
+          fullName: buyer.fullName.trim(),
+          email: buyer.email.trim(),
+          phone: buyer.phone.trim(),
+        },
+        termsAccepted,
+        termsVersion: CHECKOUT_TERMS_VERSION,
+        acceptedTotal: overridePrice ?? acceptedTotal,
+      };
+      // Payload đổi (giá mới) => fingerprint đổi => key mới, tránh IDEMPOTENCY_KEY_REUSED.
+      const key = orderKey.current.forRequest(orderFingerprint(request));
+      setSubmitting(true);
+      setFormError('');
+      setNotice('');
+      try {
+        const created = await bookingApi.createOrder(request, key);
+        setPendingPrice(null);
+        setOrder(created);
+        checkoutStorage.rememberOrder({ orderId: created.orderId, holdId });
+      } catch (error: unknown) {
+        const changed = priceChangedAmount(error);
+        if (changed) {
+          setPendingPrice(changed);
+          setFormError('');
+          return;
+        }
+        setFormError(orderErrorMessage(error));
+      } finally {
+        setSubmitting(false);
+      }
+    },
+
+    [acceptedTotal, buyer, holdId, priced, remainingMs, submitting, termsAccepted],
+  );
+
+  const startPayment = useCallback(
+    async (provider: 'vnpay' | 'paypal') => {
+      if (payingWith || !order) return;
+      setPayingWith(provider);
+      setNotice('');
+      const key = paymentKey.current[provider].forRequest(`${provider}|${order.orderId}`);
+      try {
+        if (provider === 'vnpay') {
+          const attempt = await paymentApi.createVnpayAttempt(order.orderId, key);
+          redirectToProvider(attempt.redirectUrl);
+          return;
+        }
+        const attempt = await paymentApi.createPaypalAttempt(order.orderId, key);
+        if (attempt.redirectUrl) {
+          // Replay cùng key, hoặc attempt Pending sẵn có khi quay lại checkout với key mới:
+          // server trả lại ĐÚNG approval URL đã lưu của attempt đó. Tiếp tục với nó.
+          redirectToProvider(attempt.redirectUrl);
+          return;
+        }
+        // Attempt không còn dùng được (hết hạn / đã trả / đã hoàn tiền) → URL cũ không còn
+        // hiệu lực. Không được bịa URL; đưa buyer về bước đọc trạng thái đơn.
+        setNotice(
+          `Yêu cầu thanh toán PayPal cho đơn này đang ở trạng thái "${attempt.status}" nên không thể mở lại đường dẫn phê duyệt. Vui lòng kiểm tra trạng thái đơn.`,
+        );
+      } catch (error: unknown) {
+        // checkout_creation_failed giữ nguyên key sẽ fail mãi — phải xoá key để lần bấm
+        // sau sinh key mới, đúng như server yêu cầu.
+        if (retryWithNewKey(error)) paymentKey.current[provider].reset();
+        setNotice(paymentErrorMessage(error));
+      } finally {
+        setPayingWith(null);
+      }
+    },
+    [order, payingWith],
+  );
+
+  const cancelHold = useCallback(async () => {
+    setCancelling(true);
+    try {
+      await bookingApi.cancelHold(holdId);
+      checkoutStorage.forgetHold();
+      navigate(pointer ? `/event/${pointer.eventId}` : '/catalog', { replace: true });
+    } catch (error: unknown) {
+      setNotice(cancelMessage(error));
+      setCancelling(false);
+    }
+  }, [holdId, navigate, pointer]);
+
+  if (load.phase === 'loading') return <main className="page"><LoadingState label="Đang tải phiên giữ chỗ..." /></main>;
+
+  if (load.phase === 'unavailable') {
+    return (
+      <main className="page">
+        <section className="mx-auto max-w-2xl rounded-2xl border border-border bg-surface p-6 text-center">
+          <h1 className="text-lg font-bold text-ink">
+            {load.retryable ? 'Tạm thời chưa tải được đơn hàng' : 'Không thể tiếp tục thanh toán'}
+          </h1>
+          <p className="mt-2 text-sm text-muted">{load.message}</p>
+          <div className="mt-4 flex flex-wrap justify-center gap-3">
+            {load.retryable && (
+              <button
+                type="button"
+                onClick={() => setReload((value) => value + 1)}
+                className="rounded-lg bg-accent px-4 py-2 text-sm font-bold text-black"
+              >
+                Thử lại
+              </button>
+            )}
+            <Link to="/catalog" className="rounded-lg border border-border px-4 py-2 text-sm font-semibold text-ink">Danh sách sự kiện</Link>
+            {pointer && <Link to={`/event/${pointer.eventId}`} className="rounded-lg bg-accent px-4 py-2 text-sm font-bold text-black">Chọn vé lại</Link>}
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="page">
+      <div className="mx-auto max-w-3xl space-y-5">
+        <header className="rounded-2xl border border-border bg-surface p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-lg font-bold text-ink">Hoàn tất đơn hàng</h1>
+            {order ? (
+              // Đã có order: deadline của hold không còn ý nghĩa, hiện hạn của đơn.
+              <span className="rounded-lg bg-accent-soft px-3 py-1 text-sm font-semibold text-accent">
+                Hạn thanh toán {formatDateOnly(order.expiresAt)} · {formatTimeOnly(order.expiresAt)}
+              </span>
+            ) : (
+              <span
+                role="timer"
+                aria-live="off"
+                className={`rounded-lg px-3 py-1 text-sm font-bold tabular-nums ${expired ? 'bg-red-500/20 text-red-400' : 'bg-accent-soft text-accent'}`}
+              >
+                {expired ? 'Hết hạn' : `Còn ${formatRemaining(remainingMs)}`}
+              </span>
+            )}
+          </div>
+          <p className="mt-2 text-xs text-muted">
+            Mã giữ chỗ <code className="text-ink">{holdId}</code> · thời hạn do máy chủ quyết định, trang này không gia hạn.
+          </p>
+        </header>
+
+        {expired && (
+          <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+            Phiên giữ chỗ đã hết hạn. Không thể tạo đơn với chỗ này.
+          </div>
+        )}
+
+        {notice && (
+          <p role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+            {notice}
+          </p>
+        )}
+
+        {!order && (
+          <section className="rounded-2xl border border-border bg-surface p-5">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-ink">Vé đang giữ</h2>
+            {priced && priced.complete ? (
+              <>
+                <ul className="mt-3 space-y-2 text-sm text-muted">
+                  {priced.lines.map((line) => (
+                    <li key={line.label} className="flex justify-between gap-3">
+                      <span>{line.label}{line.quantity > 1 ? ` × ${line.quantity}` : ''}</span>
+                      <span className="tabular-nums text-ink">{formatCurrency(line.quantity * line.unitPriceMinor)}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-4 flex justify-between border-t border-border pt-3 text-base font-bold text-ink">
+                  <span>Tổng tiền</span>
+                  <span className="tabular-nums">{formatCurrency(priced.totalMinor)}</span>
+                </p>
+              </>
+            ) : (
+              <p className="mt-3 text-sm text-muted">
+                {pricing === 'loading' ? 'Đang xác định giá vé…' : 'Chưa xác định được giá vé — không thể tạo đơn từ phiên này.'}
+              </p>
+            )}
+
+            <form
+              className="mt-5 space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submitOrder();
+              }}
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  id="buyer-fullName"
+                  label="Họ và tên"
+                  value={buyer.fullName}
+                  error={errors.fullName}
+                  onChange={(value) => setBuyer((state) => ({ ...state, fullName: value }))}
+                />
+                <Field
+                  id="buyer-email"
+                  label="Email nhận vé"
+                  type="email"
+                  value={buyer.email}
+                  error={errors.email}
+                  onChange={(value) => setBuyer((state) => ({ ...state, email: value }))}
+                />
+              </div>
+              <Field
+                id="buyer-phone"
+                label="Số điện thoại"
+                value={buyer.phone}
+                error={errors.phone}
+                onChange={(value) => setBuyer((state) => ({ ...state, phone: value }))}
+              />
+
+              <label className="flex items-start gap-2 text-sm text-muted">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={termsAccepted}
+                  onChange={(event) => setTermsAccepted(event.target.checked)}
+                />
+                <span>
+                  Tôi đồng ý với điều khoản mua vé phiên bản <code className="text-ink">{CHECKOUT_TERMS_VERSION}</code>.
+                </span>
+              </label>
+              {errors.terms && <p role="alert" className="text-sm text-red-400">{errors.terms}</p>}
+
+              {pendingPrice && (
+                <div role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">
+                  <p>
+                    Giá vé trên máy chủ đã thay đổi:{' '}
+                    <strong className="tabular-nums">{formatCurrency(pendingPrice.amountMinor)}</strong>
+                    {pendingPrice.currency ? ` ${pendingPrice.currency}` : ''}. Số tiền bạn đang xác nhận trước đó không còn khớp.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={submitting || expired}
+                    onClick={() => void submitOrder(pendingPrice.amountMinor)}
+                    className="mt-2 rounded-lg bg-accent px-3 py-1.5 text-sm font-bold text-black disabled:opacity-50"
+                  >
+                    Xác nhận giá mới và tạo đơn
+                  </button>
+                </div>
+              )}
+
+              {formError && <p role="alert" className="text-sm text-red-400">{formError}</p>}
+
+              <button
+                type="submit"
+                disabled={submitting || expired}
+                className="w-full rounded-lg bg-accent px-5 py-3 text-sm font-bold text-black disabled:opacity-50"
+              >
+                {submitting ? 'Đang tạo đơn...' : `Tạo đơn · ${formatCurrency(acceptedTotal)}`}
+              </button>
+            </form>
+          </section>
+        )}
+
+        {order && (
+          <section className="rounded-2xl border border-border bg-surface p-5">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-ink">Đơn hàng đã tạo</h2>
+            <p className="mt-2 text-sm text-muted">
+              Mã đơn <code className="text-ink">{order.orderId}</code> ·{' '}
+              <strong className="tabular-nums text-ink">{formatCurrency(order.amountMinor)} {order.currency}</strong>
+            </p>
+            <p className="mt-1 text-sm text-muted">
+              Trạng thái: <strong className="text-ink">{order.status}</strong>
+              {isAwaitingVerification(order.status) ? ' — chờ xác nhận từ nhà cung cấp thanh toán.' : '.'}
+            </p>
+
+            <div className="mt-4 space-y-2">
+              <button
+                type="button"
+                disabled={payingWith !== null || !isAwaitingVerification(order.status)}
+                onClick={() => void startPayment('vnpay')}
+                className="w-full rounded-lg bg-accent px-5 py-3 text-sm font-bold text-black disabled:opacity-50"
+              >
+                {payingWith === 'vnpay' ? 'Đang chuyển tới VNPay...' : 'Thanh toán bằng VNPay'}
+              </button>
+              <button
+                type="button"
+                disabled={payingWith !== null || !isAwaitingVerification(order.status)}
+                onClick={() => void startPayment('paypal')}
+                className="w-full rounded-lg border border-border px-5 py-3 text-sm font-bold text-ink disabled:opacity-50"
+              >
+                {payingWith === 'paypal' ? 'Đang chuyển tới PayPal...' : 'Thanh toán bằng PayPal'}
+              </button>
+            </div>
+
+            <p className="mt-4 text-xs text-muted">
+              Số tiền và loại tiền luôn do máy chủ đọc từ đơn — trang này không thể sửa.
+            </p>
+          </section>
+        )}
+
+        {!order && (
+          <button
+            type="button"
+            onClick={() => void cancelHold()}
+            disabled={cancelling || expired}
+            className="w-full rounded-lg border border-border px-5 py-2.5 text-sm font-semibold text-muted disabled:opacity-50"
+          >
+            {cancelling ? 'Đang hủy...' : 'Hủy giữ chỗ và trả vé lại tồn kho'}
+          </button>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Field({
+  id,
+  label,
+  value,
+  onChange,
+  error,
+  type = 'text',
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+  type?: string;
+}) {
+  return (
+    <div>
+      <label htmlFor={id} className="block text-sm font-semibold text-ink">{label}</label>
+      <input
+        id={id}
+        type={type}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-1 w-full rounded-lg border border-border bg-base px-3 py-2.5 text-sm text-ink outline-none focus:border-accent"
+      />
+      {error && <p className="mt-1 text-sm text-red-400">{error}</p>}
+    </div>
+  );
+}
+
+/**
+ * Lỗi tạm thời khi tải lại đơn đã tạo. Con trỏ vẫn còn nên thông điệp phải nói rõ
+ * "đơn chưa mất" — nếu buyer hiểu là mất đơn thì họ sẽ đi tạo đơn mới và bị từ chối.
+ */
+function restoreMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 401) {
+    return 'Phiên đăng nhập đã hết hạn nên chưa đọc được đơn hàng. Mã đơn vẫn được giữ trong trình duyệt — đăng nhập lại rồi thử tải lại.';
+  }
+  return 'Chưa đọc được đơn hàng đã tạo. Đơn vẫn còn hiệu lực và mã đơn vẫn được giữ trong trình duyệt — vui lòng thử lại.';
+}
+
+function holdLoadMessage(error: unknown): string {  if (error instanceof ApiError && error.status === 404) {
+    return 'Không tìm thấy phiên giữ chỗ này. Vui lòng chọn vé lại.';
+  }
+  if (error instanceof ApiError && error.status === 401) {
+    return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.';
+  }
+  return 'Không tải được phiên giữ chỗ. Vui lòng thử lại.';
+}
+
+function orderErrorMessage(error: unknown): string {
+  switch (bookingErrorCode(error)) {
+    case 'HOLD_EXPIRED':
+    case 'HOLD_EXPIRING_TOO_SOON':
+      return 'Phiên giữ chỗ đã hết hạn. Vui lòng chọn vé lại.';
+    case 'HOLD_NOT_ACTIVE':
+      return 'Phiên giữ chỗ không còn hiệu lực. Vui lòng chọn vé lại.';
+    case 'INVENTORY_UNAVAILABLE':
+      return 'Vé đã chọn không còn khả dụng. Vui lòng quay lại sự kiện và chọn lại.';
+    case 'TICKET_TYPE_NOT_ACTIVE':
+      return 'Hạng vé không còn mở bán. Vui lòng chọn hạng vé khác.';
+    case 'ORDER_ALREADY_CREATED':
+      return 'Phiên giữ chỗ này đã có đơn. Vui lòng kiểm tra đơn của bạn.';
+    case 'ORDER_QUANTITY_OUT_OF_RANGE':
+      return 'Số lượng vé vượt quá giới hạn cho phép. Vui lòng chọn lại.';
+    case 'CONCURRENT_MODIFICATION':
+      return 'Yêu cầu trước với cùng mã đang xử lý. Vui lòng thử lại sau vài giây.';
+    case 'IDEMPOTENCY_KEY_REUSED':
+      return 'Mã yêu cầu đã dùng cho nội dung khác. Vui lòng thử lại.';
+    case 'VALIDATION_ERROR':
+      return 'Thông tin thanh toán không hợp lệ. Vui lòng kiểm tra lại.';
+    case 'AUTH_REQUIRED':
+      return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
+    default:
+      return 'Không tạo được đơn hàng. Vui lòng thử lại.';
+  }
+}
+
+function paymentErrorMessage(error: unknown): string {
+  switch (paymentErrorCode(error)) {
+    case 'order_not_payable':
+      return 'Đơn hàng không còn ở trạng thái chờ thanh toán. Vui lòng tải lại trạng thái đơn.';
+    case 'payment_attempt_active':
+      return blockingProviderMessage(error);
+    case 'checkout_creation_failed':
+      return retryWithNewKey(error)
+        ? 'Không khởi tạo được phiên thanh toán PayPal. Bấm lại để bắt đầu phiên mới.'
+        : 'Không khởi tạo được phiên thanh toán PayPal. Vui lòng thử lại sau.';
+    case 'approval_url_unavailable':
+      return 'Yêu cầu thanh toán PayPal đang chờ nhưng máy chủ không còn lưu đường dẫn phê duyệt. Vui lòng kiểm tra trạng thái đơn hoặc thử lại sau.';
+    case 'idempotency_key_provider_mismatch': {
+      // Server trả cờ retryWithNewIdempotencyKey nên khoá đã được xoay tự động ở catch;
+      // thông báo chỉ cần nói rõ vì sao lần này bị chặn.
+      const owner = knownProvider(blockingPaymentProvider(error));
+      return owner === null
+        ? 'Khóa yêu cầu thanh toán này đã được dùng cho phương thức thanh toán khác. Bấm lại để bắt đầu phiên mới.'
+        : `Khóa yêu cầu thanh toán này đã được dùng cho ${owner}. Bấm lại để bắt đầu phiên thanh toán mới.`;
+    }
+    case 'currency_not_supported': {
+      // Không phải lỗi tạm thời: provider không hỗ trợ tiền tệ của đơn nên không có cách
+      // nào làm nó thành công. Nói rõ để buyer chuyển cổng thay vì bấm lại vô ích.
+      const label = knownProvider(blockingPaymentProvider(error)) ?? 'thanh toán này';
+      return `Cổng ${label} không hỗ trợ loại tiền tệ của đơn này. Vui lòng chọn phương thức thanh toán khác.`;
+    }
+    default:
+      return 'Không khởi tạo được yêu cầu thanh toán. Vui lòng thử lại.';
+  }
+}
+
+/**
+ * Tên provider server gửi kèm, nếu client này nhận diện được. Provider lạ (client mới hơn
+ * server) trả null để rơi về thông báo chung — không đoán màn hình nào đang hiện.
+ */
+function knownProvider(provider: string | undefined): string | null {
+  return provider === 'VNPay' || provider === 'PayPal' ? provider : null;
+}
+
+/**
+ * Server trả kèm `provider` khi attempt Pending đang chặn thuộc provider khác (ví dụ
+ * buyer mở phiên VNPay rồi đổi sang PayPal). Gọi tên provider giúp buyer biết phải đi hoàn
+ * tất hoặc chờ hết hạn phiên nào, thay vì một thông báo chung chung.
+ */
+function blockingProviderMessage(error: unknown): string {
+  const known = knownProvider(blockingPaymentProvider(error));
+  if (known === null) {
+    return 'Đang có một yêu cầu thanh toán chưa hoàn tất cho đơn này và không thể mở lại. Vui lòng kiểm tra trạng thái đơn trước khi thử lại.';
+  }
+  return `Đơn này đang có một phiên thanh toán ${known} chưa hoàn tất. Vui lòng hoàn tất phiên ${known} đó hoặc chờ nó hết hạn trước khi thanh toán bằng PayPal.`;
+}
+
+function cancelMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 401) {
+    return 'Phiên đăng nhập đã hết hạn nên không hủy được giữ chỗ. Vui lòng đăng nhập lại.';
+  }
+  return 'Không hủy được phiên giữ chỗ. Vui lòng thử lại.';
+}

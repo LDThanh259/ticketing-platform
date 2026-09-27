@@ -51,7 +51,7 @@ Smoke bắt buộc: paid event lặp, số vé đúng admission units, QR verify
 
 | ID | Smoke tối thiểu | Gate trước go-live | Rollback chức năng |
 |---|---|---|---|
-| <a id="TICKETING-001"></a>[TICKETING-001](02-ky-thuat.md#TICKETING-001) | Consumer order.paid, không có public POST phát vé: happy path, auth, validation, retry/concurrency | Đóng thiếu sót P0; test integration PostgreSQL và security pass | Giữ feature flag/route tắt; không tạo dữ liệu mới |
+| <a id="TICKETING-001"></a>[TICKETING-001](02-ky-thuat.md#TICKETING-001) | Consumer `payment.confirmed`, không có public POST phát vé: happy path, owner scoping, chỉ khi Paid, duplicate + concurrent (PostgreSQL thật) — **đã chạy local 2026-09-27** | Đã đóng ở mức local. **Còn thiếu:** staging evidence, migration/rollback trên DB dùng chung, smoke 2 replica, và consumer `payment.refunded` để thu hồi vé (TICKETING-003) | Bảng `tickets` rỗng; `Down` migration đã rehearsal pass trên PostgreSQL 16 local. Rollback binary giữ schema additive an toàn hơn `Down` |
 | <a id="TICKETING-002"></a>[TICKETING-002](02-ky-thuat.md#TICKETING-002) | GET /api/tickets; GET /api/tickets/{id}: happy path, auth, validation, retry/concurrency | Đóng thiếu sót P0; test integration PostgreSQL và security pass | Giữ feature flag/route tắt; không tạo dữ liệu mới |
 | <a id="TICKETING-003"></a>[TICKETING-003](02-ky-thuat.md#TICKETING-003) | POST /api/admin/tickets/{id}/revoke: happy path, auth, validation, retry/concurrency | Acceptance và regression luồng phụ thuộc pass | Giữ feature flag/route tắt; không tạo dữ liệu mới |
 

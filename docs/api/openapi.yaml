@@ -11,6 +11,7 @@ tags:
   - name: Session
   - name: Catalog
   - name: Booking
+  - name: Payments
   - name: Tickets
   - name: Admission
   - name: MapDefinition
@@ -629,13 +630,107 @@ paths:
   # REMOVED: /orders/{orderId}/payment-attempts did not exist in the backend and is
   # deliberately not part of Booking. Payment initiation is owned by the Payments
   # module and is mounted at POST /api/payments/attempts (and the PayPal
-  # variants); Booking never calls a gateway. The Payments contract is not
-  # documented in this file yet — see docs/module-payment/ instead.
-        '429': { $ref: '#/components/responses/RateLimited' }
+  # variants); Booking never calls a gateway.
+  /api/payments/paypal/attempts:
+    servers: [{ url: / }]
+    post:
+      tags: [Payments]
+      operationId: createPaypalPaymentAttempt
+      security: [{ sessionCookie: [] }]
+      summary: Start (or resume) a PayPal approval for one order
+      description: >-
+        Owner-only. The server resolves the buyer from the session; no `actorId` is ever
+        accepted from the client. `Idempotency-Key` is scoped to (actor, order) — the same key
+        replays the SAME attempt.
+
+        A replay NEVER creates a second attempt and never calls PayPal again: the response is
+        the stored approval URL of the existing attempt, so a buyer who retries the request or
+        comes back to checkout with a fresh key continues the SAME PayPal approval. Amount is
+        always the server-side order amount and is never taken from the request.
+
+        `redirectUrl` is `null` when the attempt is no longer usable (expired, already paid,
+        already refunded) — read the order status instead. A Pending attempt with no stored
+        approval URL yields 409 `approval_url_unavailable`; the client must never invent a URL
+        and this never marks the order paid.
+
+        The approval URL carries a buyer secret: it is returned only to the attempt's owner
+        and is never logged.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePaymentAttemptRequest' }
+      responses:
+        '201':
+          description: A new PayPal checkout was created for this order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaypalAttemptResult' }
+        '200':
+          description: >-
+            Existing attempt for the same key, or the order's still-active attempt when a
+            different key was used. No new attempt, no new provider checkout.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaypalAttemptResult' }
+        '400':
+          description: '`{ error: invalid_idempotency_key | order_id_required }` (plain JSON, not problem+json)'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: 'No such order, or the order is not owned by the caller (both answer identically)'
+        '409':
+          description: >-
+            Plain JSON `{ error }`, not problem+json. `order_not_payable` — the order is no
+            longer awaiting payment. `checkout_creation_failed` with
+            `retryWithNewIdempotencyKey: true` — checkout creation failed for this key; the
+            client must send a NEW key to retry. `idempotency_key_provider_mismatch` with
+            `provider` and `retryWithNewIdempotencyKey: true` — this key already created an
+            attempt through the other provider, and the uniqueness of
+            (actor, order, key) is not per provider, so the foreign attempt is never
+            rendered as a PayPal one. `approval_url_unavailable` — this caller's
+            own PayPal attempt is still active but has no stored approval URL (created before
+            the column existed, or the process died between provider checkout and the save).
+            `payment_attempt_active` with `provider` — the order already has a pending
+            attempt that this call must not resume: another provider (e.g. a live VNPay
+            session), an expired attempt still holding the one-pending-per-order unique slot,
+            or an attempt whose actor differs. The provider name is returned so the UI can
+            name it; a foreign provider's attempt is never reported as a PayPal approval.
+            `currency_not_supported` with `provider` and `currency` — the provider cannot
+            handle the order's currency at all (PayPal does NOT support VND; the sandbox
+            answers `422 CURRENCY_NOT_SUPPORTED`). This is a permanent configuration limit,
+            not a transient failure: no attempt row is created, no idempotency key is burnt,
+            and the provider is never called. The client should not offer this provider for
+            this currency — retrying with a new key cannot help, so no
+            `retryWithNewIdempotencyKey` is sent.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentError' }
+        '502':
+          description: >-
+            The provider was reached but returned no usable approval URL. Money state is
+            unchanged. A 4xx from the provider (e.g. PayPal `422 CURRENCY_NOT_SUPPORTED`
+            reaching this path before the currency guard existed) lands here; the backend logs
+            the attempt id, amount, currency and the provider's status code. The body is
+            empty and is rendered by the global status-code page as the generic code 1502
+            envelope, so read `correlationId` from it when chasing logs.
+        '503': { description: The configured provider is not PayPal }
   /me/tickets:
     get:
       tags: [Tickets]
       operationId: listMyTickets
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Owner-only, keyset-paginated. The buyer is resolved from the session; no `actorId` is
+        accepted. Tickets exist only after a `payment.confirmed` event issued them for an order
+        the backend had already marked Paid — there is no endpoint that issues a ticket.
+        `nextCursor` is null on the last page. The cursor is opaque and is only valid for the
+        owner: a cursor that is unknown or belongs to someone else yields an empty page, never
+        a 404 that would confirm its existence.
+
+        QR tokens and ticket codes are NOT included — see TICKETING-002.
       parameters:
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/Cursor' }
@@ -644,13 +739,8 @@ paths:
           description: Tickets owned by current customer
           content:
             application/json:
-              schema:
-                type: object
-                required: [items, hasMore]
-                properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/Ticket' } }
-                  nextCursor: { type: [string, 'null'] }
-                  hasMore: { type: boolean }
+              schema: { $ref: '#/components/schemas/TicketPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /check-ins:
     post:
       tags: [Admission]
@@ -1371,17 +1461,107 @@ components:
       enum: [PendingPayment, Paid, Expired, Cancelled, LateSuccessRefundPending]
     # ---------------------------------------------------------------------------
     # PaymentHandoff was removed with the non-existent /orders/{orderId}/payment-attempts
-    # path. The Payments module's real contract is not documented in this file.
+    # path. The Payments module contract is documented above under
+    # /api/payments/paypal/attempts.
     # ---------------------------------------------------------------------------
+    CreatePaymentAttemptRequest:
+      type: object
+      required: [orderId]
+      description: >-
+        `orderId` is the only field. Amount, currency and the buyer are taken from the order
+        the server already holds — a client can never influence what is charged.
+      properties:
+        orderId: { type: string, format: uuid }
+    PaypalAttemptResult:
+      type: object
+      required: [attemptId, provider, providerReference, status, redirectUrl]
+      description: >-
+        Identical shape for 201 (new checkout) and 200 (replay / resume), so the client
+        handles one contract. `redirectUrl` is a real approval URL ONLY when it is non-null
+        and the attempt is still Pending and unexpired; `null` means "read the order status
+        instead". Treat the URL as a buyer secret: never log it, never show it to anyone but
+        the signed-in owner.
+      properties:
+        attemptId: { type: string, format: uuid }
+        provider: { type: string, examples: [PayPal] }
+        providerReference:
+          type: string
+          description: >-
+            Provider-side order id. This is the same value PayPal returns as the `token` query
+            parameter on the return URL, and what POST /api/payments/paypal/capture takes as
+            `orderToken`.
+        status: { $ref: '#/components/schemas/PaymentAttemptStatus' }
+        redirectUrl: { type: [string, 'null'], format: uri }
+    PaymentAttemptStatus:
+      type: string
+      enum: [Pending, Paid, Expired, Refunded, UnknownPendingReconciliation]
+    PaymentError:
+      type: object
+      required: [error]
+      description: >-
+        Payments module conflicts are plain JSON, not problem+json, so the discriminator is
+        the `error` string. `retryWithNewIdempotencyKey`, when true, means the same key will
+        keep failing: the client must send a NEW key.
+      properties:
+        error:
+          type: string
+          enum:
+            [
+              order_not_payable,
+              payment_attempt_active,
+              checkout_creation_failed,
+              approval_url_unavailable,
+              idempotency_key_provider_mismatch,
+              currency_not_supported,
+            ]
+        retryWithNewIdempotencyKey: { type: boolean }
+        provider:
+          type: string
+          description: >-
+            The provider the server is refusing to cross: with `payment_attempt_active` it
+            owns the pending attempt blocking this request; with `idempotency_key_provider_mismatch`
+            it already consumed this idempotency key; with `currency_not_supported` it cannot
+            handle the order's currency. Lets the UI say "a VNPay payment is already in
+            progress" or "this key belongs to VNPay" instead of a generic error.
+          examples: [VNPay, PayPal]
+        currency:
+          type: string
+          description: >-
+            The order's currency. Only present with `currency_not_supported`.
+          examples: [VND]
     Ticket:
       type: object
-      required: [ticketId, ticketCode, eventId, showId, status]
+      required: [ticketId, orderId, orderItemId, ordinal, showId, status, tokenVersion, createdAt]
+      description: >-
+        One issued ticket. `ticketId` is deterministic from (orderItemId, ordinal), so a
+        replayed `payment.confirmed` returns the same id instead of minting a second ticket.
+
+        `eventId` and `ticketCode` are deliberately ABSENT: neither has a column in the
+        `tickets` table, and both belong to TICKETING-002 (QR signer with key rotation) —
+        inventing them here would describe a contract the backend does not implement. Adding
+        them is a contract revision, not a quiet addition.
       properties:
-        ticketId: { type: string }
-        ticketCode: { type: string }
-        eventId: { type: string }
-        showId: { type: string }
-        status: { type: string, enum: [active, checkedIn, revoked, refunded] }
+        ticketId: { type: string, format: uuid }
+        orderId: { type: string, format: uuid }
+        orderItemId: { type: string, format: uuid }
+        ordinal: { type: integer, minimum: 1, description: 'Position within the order item; unique per (orderItemId, ordinal).' }
+        showId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/TicketStatus' }
+        tokenVersion: { type: integer, minimum: 1, description: 'Bumped when a token must stop validating (TICKETING-003).' }
+        createdAt: { type: string, format: date-time }
+    TicketStatus:
+      type: string
+      description: >-
+        Only `Issued` exists today. `Revoked`/`CheckedIn` belong to TICKETING-003 and Admission
+        check-in, which are not implemented; the enum grows additively.
+      enum: [Issued]
+    TicketPage:
+      type: object
+      required: [items, hasMore]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Ticket' } }
+        nextCursor: { type: [string, 'null'] }
+        hasMore: { type: boolean }
     CheckInResult:
       type: object
       required: [decision, reasonCode, occurredAt]

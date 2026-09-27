@@ -1,0 +1,643 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CheckoutPage } from './CheckoutPage';
+import { checkoutStorage } from './checkoutStorage';
+
+const redirect = vi.hoisted(() => ({ calls: [] as string[] }));
+vi.mock('./redirect', () => ({ redirectToProvider: (url: string) => { redirect.calls.push(url); } }));
+
+// `formatCurrency` dùng khoảng trắng không ngắt dòng (U+00A0) trước ký hiệu ₫
+// nên phải match bằng regex thay vì so chuỗi thẳng.
+const PRICE = /500\.000\s*₫/;
+const NEW_PRICE = /650\.000\s*₫/;
+
+const raw = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const problem = (status: number, extra: Record<string, unknown>) =>
+  new Response(JSON.stringify({ status, message: 'conflict', correlationId: 'c1', ...extra }), {
+    status, headers: { 'Content-Type': 'application/problem+json' },
+  });
+
+const EVENT = {
+  id: 'event-1', title: 'Concert', status: 2, mode: 0,
+  shows: [{ id: 'show-1', startAt: '2026-10-01T10:00:00Z', endAt: '2026-10-01T12:00:00Z',
+    ticketTypes: [{ id: 'tt-vip', name: 'VIP', price: 500000, status: 1, minPerOrder: 1, maxPerOrder: 4 }] }],
+};
+const AVAILABILITY = {
+  showId: 'show-1', snapshotVersion: 3, serverTime: '2026-10-01T10:00:00Z',
+  seats: [{ id: 'unit-1', ticketTypeId: 'tt-vip', seatDefinitionId: 'sd-1', status: 0, version: 1, rowLabel: 'A', seatNumber: '1' }],
+  buckets: [],
+};
+const HOLD = {
+  id: 'hold-1', showId: 'show-1', status: 'Active', effectiveStatus: 'Active',
+  expiresAt: '2026-10-01T10:15:00Z', serverTime: '2026-10-01T10:00:00Z',
+  items: [{ inventoryUnitId: 'unit-1', bucketId: null, quantity: 1 }],
+};
+const ORDER = {
+  orderId: 'order-1', holdId: 'hold-1', status: 'PendingPayment',
+  amountMinor: 500000, currency: 'VND',
+  expiresAt: '2026-10-01T10:15:00Z', createdAt: '2026-10-01T10:01:00Z',
+  items: [{ ticketTypeId: 'tt-vip', quantity: 1, unitPriceMinor: 500000 }],
+};
+
+const fetchMock = vi.fn();
+type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
+beforeEach(() => {
+  redirect.calls = [];
+  document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
+  vi.stubGlobal('fetch', fetchMock);
+  fetchMock.mockReset();
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+/** Mặc định: hold hợp lệ, giá đọc được từ catalog, POST /orders trả 201. */
+function defaultRoutes(order?: () => Response) {
+  return async (url: string) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    if (url.endsWith('/api/booking/orders')) return order ? order() : raw(ORDER, 201);
+    throw new Error(`unexpected request ${url}`);
+  };
+}
+
+function renderCheckout() {
+  return render(
+    <MemoryRouter initialEntries={['/checkout/hold-1']}>
+      <Routes><Route path="/checkout/:holdId" element={<CheckoutPage />} /></Routes>
+    </MemoryRouter>,
+  );
+}
+
+function open() {
+  checkoutStorage.rememberHold({ holdId: 'hold-1', showId: 'show-1', eventId: 'event-1' });
+  return renderCheckout();
+}
+
+function fillBuyer() {
+  fireEvent.change(screen.getByLabelText('Họ và tên'), { target: { value: 'Nguyễn Văn A' } });
+  fireEvent.change(screen.getByLabelText('Email nhận vé'), { target: { value: 'a@example.com' } });
+  fireEvent.change(screen.getByLabelText('Số điện thoại'), { target: { value: '0987654321' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+}
+
+const orderCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/booking/orders'));
+const initOf = (call: unknown[]) => call[1] as RequestInit;
+const bodyOf = (call: unknown[]) => JSON.parse(String(initOf(call).body));
+const keyOf = (call: unknown[]) => new Headers(initOf(call).headers).get('Idempotency-Key');
+/** Tổng tiền xuất hiện ở cả dòng tiền tạm tính và nút submit nên dùng findAll. */
+const waitForPrice = () => screen.findAllByText(PRICE);
+
+/** Route mặc định cộng thêm `GET /orders/{id}` — dùng cho nhánh khôi phục đơn. */
+function withOrderLookup(hold: typeof HOLD = HOLD, order: typeof ORDER = ORDER): FetchImpl {
+  return async (url: string) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(hold);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    if (url.endsWith('/api/booking/orders/order-1')) return raw(order);
+    throw new Error(`unexpected request ${url}`);
+  };
+}
+
+it('sends the verified checkout contract: buyer, terms, termsVersion and the confirmed total', async () => {
+  fetchMock.mockImplementation(defaultRoutes());
+  open();
+
+  await waitForPrice();
+  // Deadline 15 phút kể từ `serverTime` của DB, không phụ thuộc đồng hồ trình duyệt.
+  expect(screen.getByRole('timer')).toHaveTextContent(/Còn 1[45]:\d\d/);
+
+  fillBuyer();
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+
+  await screen.findByText(/Mã đơn/);
+  expect(bodyOf(orderCalls()[0])).toEqual({
+    holdId: 'hold-1',
+    buyer: { fullName: 'Nguyễn Văn A', email: 'a@example.com', phone: '0987654321' },
+    termsAccepted: true,
+    termsVersion: 'terms-2026-09',
+    acceptedTotal: 500000,
+  });
+  // Client không bao giờ gửi actorId — server tự resolve từ session.
+  expect(bodyOf(orderCalls()[0]).actorId).toBeUndefined();
+  expect(keyOf(orderCalls()[0])).toBeTruthy();
+});
+
+it('blocks submit until terms are accepted and validates buyer fields before calling the API', async () => {
+  fetchMock.mockImplementation(defaultRoutes());
+  open();
+  await waitForPrice();
+
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  expect(await screen.findByText('Bạn cần đồng ý với điều khoản trước khi thanh toán.')).toBeInTheDocument();
+  expect(orderCalls()).toHaveLength(0);
+
+  fireEvent.change(screen.getByLabelText('Email nhận vé'), { target: { value: 'khong-hop-le' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  expect(await screen.findByText('Email không hợp lệ.')).toBeInTheDocument();
+  expect(orderCalls()).toHaveLength(0);
+});
+
+it('reuses one idempotency key for a retried identical checkout and blocks double-submit', async () => {
+  let failNext = true;
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    if (url.endsWith('/api/booking/orders')) {
+      if (failNext) { failNext = false; return problem(409, { errorCode: 'CONCURRENT_MODIFICATION' }); }
+      return raw(ORDER, 201);
+    }
+    throw new Error(`unexpected request ${url}`);
+  });
+  open();
+  await waitForPrice();
+  fillBuyer();
+
+  const submit = screen.getByRole('button', { name: /Tạo đơn/ });
+  // Double click khi request đang bay: chỉ một request thoát ra ngoài.
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  await screen.findByText(/đang xử lý/);
+  expect(orderCalls()).toHaveLength(1);
+
+  fireEvent.click(submit);
+  await screen.findByText(/Mã đơn/);
+  // Payload giống nhau ⇒ tái dùng đúng key cũ để server replay, không tạo đơn trùng.
+  expect(keyOf(orderCalls()[1])).toBe(keyOf(orderCalls()[0]));
+  expect(orderCalls()).toHaveLength(2);
+});
+
+it('shows the server price on PRICE_CHANGED and only re-sends after the buyer confirms, with a new key', async () => {
+  let attempt = 0;
+  fetchMock.mockImplementation(defaultRoutes(() => (attempt++ === 0
+    ? problem(409, { errorCode: 'PRICE_CHANGED', amountMinor: 650000, currency: 'VND' })
+    : raw({ ...ORDER, amountMinor: 650000, items: [{ ...ORDER.items[0], unitPriceMinor: 650000 }] }, 201))));
+  open();
+  await waitForPrice();
+  fillBuyer();
+
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  expect(await screen.findByText(/Giá vé trên máy chủ đã thay đổi/)).toBeInTheDocument();
+  // Giá server hiện ở cả bảng báo và nút submit nên dùng findAll.
+  expect((await screen.findAllByText(NEW_PRICE)).length).toBeGreaterThan(0);
+  // Chưa tự gửi lại trước khi buyer xác nhận.
+  expect(orderCalls()).toHaveLength(1);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận giá mới và tạo đơn' }));
+  await screen.findByText(/Mã đơn/);
+  expect(bodyOf(orderCalls()[1]).acceptedTotal).toBe(650000);
+  // Payload đổi ⇒ key mới, tránh IDEMPOTENCY_KEY_REUSED.
+  expect(keyOf(orderCalls()[1])).not.toBe(keyOf(orderCalls()[0]));
+});
+
+it('redirects to the VNPay redirectUrl and sends no amount the client could tamper with', async () => {
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    if (url.endsWith('/api/booking/orders')) return raw(ORDER, 201);
+    if (url.endsWith('/api/payments/attempts')) return raw({ attemptId: 'att-1', redirectUrl: 'https://sandbox.vnpay.vn/pay?abc' }, 201);
+    throw new Error(`unexpected request ${url}`);
+  });
+  open();
+  await waitForPrice();
+  fillBuyer();
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  await screen.findByRole('button', { name: 'Thanh toán bằng VNPay' });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng VNPay' }));
+  await waitFor(() => expect(redirect.calls).toEqual(['https://sandbox.vnpay.vn/pay?abc']));
+
+  const attempt = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/api/payments/attempts'))!;
+  expect(bodyOf(attempt)).toEqual({ orderId: 'order-1' });
+  expect(bodyOf(attempt).amountMinor).toBeUndefined();
+  expect(keyOf(attempt)).toBeTruthy();
+  expect(checkoutStorage.order()).toEqual({ orderId: 'order-1', holdId: 'hold-1' });
+});
+
+it('continues the SAME PayPal approval when the server replays the attempt', async () => {
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    if (url.endsWith('/api/booking/orders')) return raw(ORDER, 201);
+    // Replay 200: server trả lại approval URL ĐÃ LƯU của attempt đó.
+    if (url.endsWith('/api/payments/paypal/attempts')) {
+      return raw({
+        attemptId: 'att-2', provider: 'PayPal', providerReference: 'PAYPAL-1',
+        status: 'Pending', redirectUrl: 'https://www.sandbox.paypal.com/checkoutnow?token=PAYPAL-1',
+      });
+    }
+    throw new Error(`unexpected request ${url}`);
+  });
+  open();
+  await waitForPrice();
+  fillBuyer();
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  await waitFor(() =>
+    expect(redirect.calls).toEqual(['https://www.sandbox.paypal.com/checkoutnow?token=PAYPAL-1']));
+  const attempt = fetchMock.mock.calls.find(([url]) =>
+    String(url).endsWith('/api/payments/paypal/attempts'))!;
+  expect(bodyOf(attempt)).toEqual({ orderId: 'order-1' });
+  expect(keyOf(attempt)).toBeTruthy();
+});
+
+it('does not invent a PayPal approval URL when the attempt is no longer usable', async () => {
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    if (url.endsWith('/api/booking/orders')) return raw(ORDER, 201);
+    // redirectUrl null = attempt đã hết hạn/đã trả. URL cũ không còn hiệu lực.
+    if (url.endsWith('/api/payments/paypal/attempts')) {
+      return raw({
+        attemptId: 'att-2', provider: 'PayPal', providerReference: 'PAYPAL-1',
+        status: 'Paid', redirectUrl: null,
+      });
+    }
+    throw new Error(`unexpected request ${url}`);
+  });
+  open();
+  await waitForPrice();
+  fillBuyer();
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  expect(await screen.findByText(/đang ở trạng thái "Paid"/)).toBeInTheDocument();
+  expect(redirect.calls).toEqual([]);
+});
+
+it('reports approval_url_unavailable instead of inventing a URL or claiming success', async () => {
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    if (url.endsWith('/api/booking/orders')) return raw(ORDER, 201);
+    if (url.endsWith('/api/payments/paypal/attempts')) {
+      return raw({ error: 'approval_url_unavailable', attemptId: 'att-2', status: 'Pending' }, 409);
+    }
+    throw new Error(`unexpected request ${url}`);
+  });
+  open();
+  await waitForPrice();
+  fillBuyer();
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  expect(await screen.findByText(/không còn lưu đường dẫn phê duyệt/)).toBeInTheDocument();
+  expect(redirect.calls).toEqual([]);
+});
+
+it('rotates the PayPal idempotency key after checkout_creation_failed so the retry can succeed', async () => {
+  const keys: string[] = [];
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    if (url.endsWith('/api/booking/orders')) return raw(ORDER, 201);
+    if (url.endsWith('/api/payments/paypal/attempts')) {
+      const key = new Headers(init?.headers).get('Idempotency-Key');
+      keys.push(String(key));
+      if (keys.length === 1) {
+        return raw({ error: 'checkout_creation_failed', retryWithNewIdempotencyKey: true }, 409);
+      }
+      return raw({
+        attemptId: 'att-3', provider: 'PayPal', providerReference: 'PAYPAL-3',
+        status: 'Pending', redirectUrl: 'https://www.sandbox.paypal.com/checkoutnow?token=PAYPAL-3',
+      }, 201);
+    }
+    throw new Error(`unexpected request ${url}`);
+  });
+  open();
+  await waitForPrice();
+  fillBuyer();
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  const paypal = await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
+
+  fireEvent.click(paypal);
+  expect(await screen.findByText(/bắt đầu phiên mới/i)).toBeInTheDocument();
+  expect(redirect.calls).toEqual([]);
+
+  // Dùng lại đúng key cũ sẽ fail mãi; lần bấm sau phải dùng key MỚI.
+  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  await waitFor(() =>
+    expect(redirect.calls).toEqual(['https://www.sandbox.paypal.com/checkoutnow?token=PAYPAL-3']));
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).not.toBe(keys[0]);
+});
+
+it('surfaces the payment conflict instead of retrying blindly', async () => {
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    if (url.endsWith('/api/booking/orders')) return raw(ORDER, 201);
+    if (url.endsWith('/api/payments/attempts')) return raw({ error: 'payment_attempt_active' }, 409);
+    throw new Error(`unexpected request ${url}`);
+  });
+  open();
+  await waitForPrice();
+  fillBuyer();
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  await screen.findByRole('button', { name: 'Thanh toán bằng VNPay' });
+  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng VNPay' }));
+
+  expect(await screen.findByText(/Đang có một yêu cầu thanh toán chưa hoàn tất/)).toBeInTheDocument();
+  expect(redirect.calls).toEqual([]);
+});
+
+it('names the blocking provider when another one is still in progress', async () => {  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    if (url.endsWith('/api/booking/orders')) return raw(ORDER, 201);
+    // Buyer mở phiên VNPay rồi đổi sang PayPal: server báo provider đang chặn.
+    if (url.endsWith('/api/payments/paypal/attempts')) {
+      return raw({ error: 'payment_attempt_active', provider: 'VNPay' }, 409);
+    }
+    throw new Error(`unexpected request ${url}`);
+  });
+  open();
+  await waitForPrice();
+  fillBuyer();
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
+  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+
+  expect(await screen.findByText(/phiên thanh toán VNPay chưa hoàn tất/)).toBeInTheDocument();
+  // KHÔNG điều hướng tới PayPal khi phiên của provider khác vẫn đang mở.
+  expect(redirect.calls).toEqual([]);
+});
+
+it('falls back to the generic conflict message for an unrecognised provider', async () => {  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    if (url.endsWith('/api/booking/orders')) return raw(ORDER, 201);
+    if (url.endsWith('/api/payments/paypal/attempts')) {
+      return raw({ error: 'payment_attempt_active', provider: 'MoMo' }, 409);
+    }
+    throw new Error(`unexpected request ${url}`);
+  });
+  open();
+  await waitForPrice();
+  fillBuyer();
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
+  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+
+  expect(await screen.findByText(/Đang có một yêu cầu thanh toán chưa hoàn tất/)).toBeInTheDocument();
+  expect(redirect.calls).toEqual([]);
+});
+
+it('explains an unsupported currency instead of inviting a pointless retry', async () => {
+  // PayPal không hỗ trợ VND. Server chặn trước khi tạo attempt, không gọi provider, và
+  // KHÔNG bật cờ xoay khoá — key mới cũng hỏng y hệt nên phải nói đúng điều đó.
+  let calls = 0;
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    if (url.endsWith('/api/booking/orders')) return raw(ORDER, 201);
+    if (url.endsWith('/api/payments/paypal/attempts')) {
+      calls += 1;
+      return raw({ error: 'currency_not_supported', provider: 'PayPal', currency: 'VND' }, 409);
+    }
+    throw new Error(`unexpected request ${url}`);
+  });
+  open();
+  await waitForPrice();
+  fillBuyer();
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  expect(await screen.findByText(/Cổng PayPal không hỗ trợ loại tiền tệ/)).toBeInTheDocument();
+  expect(redirect.calls).toEqual([]);
+  // Bấm lại sẽ dùng CÙNG một khoá (không có cờ retry) — thông điệp không được hứa là bấm
+  // lại được, và cũng không được tự xoay khoá trong lúc này.
+  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  await waitFor(() => expect(calls).toBe(2));
+  expect(await screen.findByText(/Cổng PayPal không hỗ trợ loại tiền tệ/)).toBeInTheDocument();
+});
+
+it('explains a key already consumed by the other provider and recovers on retry', async () => {
+  // Cùng Idempotency-Key đã dùng cho route VNPay: server từ chối băng qua, trả provider
+  // và cờ retry. Lần bấm lại phải tạo được phiên PayPal thật.
+  let calls = 0;
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    if (url.endsWith('/api/booking/orders')) return raw(ORDER, 201);
+    if (url.endsWith('/api/payments/paypal/attempts')) {
+      calls += 1;
+      return calls === 1
+        ? raw(
+            { error: 'idempotency_key_provider_mismatch', provider: 'VNPay', retryWithNewIdempotencyKey: true },
+            409,
+          )
+        : raw(
+            {
+              attemptId: 'a-1',
+              provider: 'PayPal',
+              providerReference: 'PP-1',
+              status: 'Pending',
+              redirectUrl: 'https://www.sandbox.paypal.com/checkoutnow?token=PAYPAL-KEY',
+            },
+            201,
+          );
+    }
+    throw new Error(`unexpected request ${url}`);
+  });
+  open();
+  await waitForPrice();
+  fillBuyer();
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  expect(await screen.findByText(/đã được dùng cho VNPay/)).toBeInTheDocument();
+  expect(redirect.calls).toEqual([]);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  await waitFor(() =>
+    expect(redirect.calls).toEqual(['https://www.sandbox.paypal.com/checkoutnow?token=PAYPAL-KEY']));
+});
+
+it('stops the checkout on an expired hold without creating an order', async () => {
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw({ ...HOLD, effectiveStatus: 'Expired' });
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    throw new Error(`unexpected request ${url}`);
+  });
+  open();
+
+  expect(await screen.findByText(/giữ chỗ đã hết hạn/)).toBeInTheDocument();
+  expect(orderCalls()).toHaveLength(0);
+  expect(screen.getByRole('link', { name: 'Chọn vé lại' })).toHaveAttribute('href', '/event/event-1');
+});
+
+it('reports an availability conflict and never claims an order was created', async () => {
+  fetchMock.mockImplementation(defaultRoutes(() => problem(409, { errorCode: 'INVENTORY_UNAVAILABLE' })));
+  open();
+  await waitForPrice();
+  fillBuyer();
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+
+  expect(await screen.findByText(/không còn khả dụng/)).toBeInTheDocument();
+  expect(screen.queryByText(/Mã đơn/)).not.toBeInTheDocument();
+});
+
+it('asks the buyer to re-select when the hold cannot be priced after a restore', async () => {
+  fetchMock.mockImplementation(defaultRoutes());
+  // Không có sessionStorage ⇒ không giá định ra được ⇒ không gửi acceptedTotal bịa.
+  renderCheckout();
+
+  expect(await screen.findByText(/Không có dữ liệu giá đã lưu/)).toBeInTheDocument();
+  expect(orderCalls()).toHaveLength(0);
+});
+
+it('cancels the hold through DELETE and forgets the stored pointer', async () => {
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'DELETE' && url.endsWith('/api/booking/holds/hold-1')) {
+      return raw({ holdId: 'hold-1', status: 'Cancelled' });
+    }
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    throw new Error(`unexpected request ${url}`);
+  });
+  open();
+  await waitForPrice();
+  fireEvent.click(screen.getByRole('button', { name: /Hủy giữ chỗ/ }));
+
+  await waitFor(() => {
+    const deleted = fetchMock.mock.calls.find(
+      ([url, init]) => String(url).endsWith('/api/booking/holds/hold-1') && (init as RequestInit)?.method === 'DELETE',
+    );
+    expect(deleted).toBeDefined();
+  });
+  expect(checkoutStorage.hold()).toBeNull();
+});
+
+describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
+  it('shows the existing order and payment choices instead of the buyer form', async () => {
+    fetchMock.mockImplementation(withOrderLookup());
+    checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+    open();
+
+    expect(await screen.findByText(/Mã đơn/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Thanh toán bằng VNPay' })).toBeInTheDocument();
+    // Không bắt buyer tạo đơn thứ hai — server sẽ trả ORDER_ALREADY_CREATED.
+    expect(screen.queryByRole('button', { name: /Tạo đơn/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Họ và tên')).not.toBeInTheDocument();
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+    // `orderCalls()` chỉ khớp POST /orders — GET order-1 có hậu tố khác.
+    expect(orderCalls()).toHaveLength(0);
+  });
+
+  it('restores a Paid order after settlement converted the hold, instead of refusing', async () => {
+    fetchMock.mockImplementation(withOrderLookup(
+      { ...HOLD, status: 'Converted', effectiveStatus: 'Converted' },
+      { ...ORDER, status: 'Paid' },
+    ));
+    checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+    open();
+
+    expect(await screen.findByText('Paid')).toBeInTheDocument();
+    expect(screen.queryByText(/không thể tiếp tục|Không thể tiếp tục thanh toán/)).not.toBeInTheDocument();
+    // Đã trả tiền thì không còn cho chọn cổng thanh toán.
+    expect(screen.getByRole('button', { name: 'Thanh toán bằng VNPay' })).toBeDisabled();
+  });
+
+  it('ignores a stored order that belongs to a different hold', async () => {
+    fetchMock.mockImplementation(withOrderLookup());
+    checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-KHAC' });
+    open();
+
+    await waitForPrice();
+    expect(screen.getByRole('button', { name: /Tạo đơn/ })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/booking/orders/order-1'))).toBe(false);
+  });
+
+  it('drops a stale order pointer and falls back to the normal hold flow', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+      if (url.endsWith('/api/booking/orders/order-1')) return raw({ detail: 'not found' }, 404);
+      if (url.endsWith('/availability')) return raw(AVAILABILITY);
+      if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+      throw new Error(`unexpected request ${url}`);
+    });
+    checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+    open();
+
+    await waitForPrice();
+    expect(screen.getByRole('button', { name: /Tạo đơn/ })).toBeInTheDocument();
+    expect(checkoutStorage.order()).toBeNull();
+  });
+
+  it('keeps the order pointer when the network fails and never offers a second checkout', async () => {
+    // `apiFetch` bọc lỗi transport thành ApiError(0) — không phải 404 nên không được xoá.
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+      if (url.endsWith('/api/booking/orders/order-1')) throw new TypeError('Failed to fetch');
+      if (url.endsWith('/availability')) return raw(AVAILABILITY);
+      if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+      throw new Error(`unexpected request ${url}`);
+    });
+    checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+    open();
+
+    expect(await screen.findByText('Tạm thời chưa tải được đơn hàng')).toBeInTheDocument();
+    expect(screen.getByText(/mã đơn vẫn được giữ/i)).toBeInTheDocument();
+    // Hold vẫn Active nhưng KHÔNG được đẩy về form tạo đơn lần hai.
+    expect(screen.queryByRole('button', { name: /Tạo đơn/ })).not.toBeInTheDocument();
+    expect(checkoutStorage.order()).toEqual({ orderId: 'order-1', holdId: 'hold-1' });
+  });
+
+  it('retries the restore on demand and recovers the order', async () => {
+    let failing = true;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+      if (url.endsWith('/api/booking/orders/order-1')) {
+        if (failing) return raw({ detail: 'service unavailable' }, 503);
+        return raw(ORDER);
+      }
+      if (url.endsWith('/availability')) return raw(AVAILABILITY);
+      if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+      throw new Error(`unexpected request ${url}`);
+    });
+    checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+    open();
+
+    await screen.findByText('Tạm thời chưa tải được đơn hàng');
+    failing = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+
+    expect(await screen.findByRole('button', { name: 'Thanh toán bằng VNPay' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Họ và tên')).not.toBeInTheDocument();
+  });
+
+  it('does not offer a retry when the hold itself is genuinely unusable', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/api/booking/holds/hold-1')) return raw({ ...HOLD, effectiveStatus: 'Expired' });
+      if (url.endsWith('/availability')) return raw(AVAILABILITY);
+      if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+      throw new Error(`unexpected request ${url}`);
+    });
+    open();
+
+    expect(await screen.findByText('Không thể tiếp tục thanh toán')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Thử lại' })).not.toBeInTheDocument();
+  });
+});

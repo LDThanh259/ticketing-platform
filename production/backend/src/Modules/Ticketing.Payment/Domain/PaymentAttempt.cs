@@ -9,6 +9,21 @@ public sealed class PaymentAttempt
     public string Provider { get; set; } = "VNPay";
     public string ProviderReference { get; set; } = "";
     public string? ProviderTransactionReference { get; set; }
+
+    /// <summary>
+    /// Approval URL (PayPal `approve` link) trả về đúng một lần lúc tạo checkout, lưu lại để
+    /// buyer CÓ THỂ TIẾP TỤC đúng approval đó khi request được retry hoặc khi quay lại
+    /// checkout với key mới.
+    ///
+    /// KHÔNG dựng lại được: PayPal chỉ trả `links[rel=approve]` trong response tạo order, và
+    /// `GET /v2/checkout/orders/{id}` không bảo đảm trả lại link đó cho mọi trạng thái —
+    /// không có cơ sở để coi đó là "tái dựng an toàn và ổn định". Vì vậy URL được lưu bền
+    /// vững, và chỉ ghi khi provider thật sự trả về.
+    ///
+    /// Đây là bí mật của buyer: chỉ chủ attempt được đọc lại qua endpoint đã owner-scoped,
+    /// KHÔNG bao giờ ghi log hay trả cho actor khác.
+    /// </summary>
+    public string? ProviderApprovalUrl { get; set; }
     public long AmountMinor { get; set; }
     public string Currency { get; set; } = "VND";
     public PaymentStatus Status { get; set; }

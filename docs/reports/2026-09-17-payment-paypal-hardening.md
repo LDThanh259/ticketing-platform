@@ -24,11 +24,11 @@
 
 | Event | Producer | Consumer thực tế | Gate |
 |---|---|---|---|
-| `payment.confirmed` | Payment settlement | **Không có** | Phase 9 / TICKETING-001: phát hành idempotent, chỉ khi order Paid, unique order item + ordinal |
+| `payment.confirmed` | Payment settlement | `PaymentConfirmedConsumer` (`ticketing:payment-confirmed`) — triển khai 2026-09-27 | Đã đóng ở mức **local evidence** (PostgreSQL thật); staging chưa |
 | `payment.refunded` | Payment settlement | **Không có** | TICKETING-003: revoke/void vé chưa check-in, vé đã check-in operator review; Admission kiểm tra trạng thái DB |
 | `payment.late_success_refund_pending` | Payment settlement | **Không có** | Consumer thông báo vận hành hoặc quy trình admin queue có SLA/alert |
 
-`TicketingModuleExtensions.AddTicketingModule` vẫn là placeholder, không có ticket domain/persistence/service. Không thêm consumer no-op để giả vờ đã phát hành/thu hồi. `RoutingOutboxPublisher` ném `OutboxConsumerMissingException` khi business event không có consumer: retry/quarantine, không drop âm thầm. Cần theo dõi outbox backlog và replay sau khi triển khai consumer; không mark published bằng tay.
+> **Cập nhật 2026-09-27:** dòng `payment.confirmed` ở trên đã lỗi thời — `AddTicketingModule` không còn là placeholder, nay đăng ký consumer thật, `TicketingDbContext` + migration `tickets`, và `TicketIssuer` phát hành idempotent (khoá order, UNIQUE `(OrderItemId, Ordinal)`, id deterministic). `payment.refunded` và `payment.late_success_refund_pending` **vẫn không có consumer** ⇒ vé chưa thể bị thu hồi khi hoàn tiền. Chi tiết và ranh giới evidence: [báo cáo 2026-09-27](2026-09-27-ticketing-001-tickets-paypal-approval.md).
 
 ## Migration và rollback
 

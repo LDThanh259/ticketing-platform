@@ -20,6 +20,12 @@ export interface ApiProblemDetails {
   instance?: string;
   traceId?: string;
   errors?: Record<string, string[]>;
+  /**
+   * Module trả JSON thường thay vì problem+json dùng chuỗi này làm discriminator
+   * (Payment: `order_not_payable`, `approval_url_unavailable`, …). Các field anh em
+   * của body vẫn được giữ lại — ví dụ `retryWithNewIdempotencyKey`.
+   */
+  error?: string;
 }
 
 export class ApiError extends Error {

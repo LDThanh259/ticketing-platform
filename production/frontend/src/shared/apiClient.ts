@@ -1,5 +1,3 @@
-import { apiFetch } from './apiClient.v2';
-
 export interface ProblemDetails {
   title?: string;
   status?: number;
@@ -7,26 +5,9 @@ export interface ProblemDetails {
   correlationId?: string;
 }
 
-export interface HoldRequest {
-  showId: string;
-  inventoryUnitIds: string[];
-  idempotencyKey: string;
-}
-
-export interface HoldResponse {
-  holdId: string;
-  expiresAt: string;
-}
-
 export * from './apiClient.v2';
 
-export function useApiClient() {
-  function createReservedHold(request: HoldRequest): Promise<HoldResponse> {
-    return apiFetch('/api/holds/reserved', {
-      method: 'POST',
-      headers: { 'Idempotency-Key': request.idempotencyKey },
-      body: JSON.stringify(request),
-    });
-  }
-  return { createReservedHold };
-}
+// Ghi chú: `useApiClient().createReservedHold` từng POST tới `/api/holds/reserved` với
+// body `{ showId, inventoryUnitIds }` — KHÔNG route nào tồn tại ở backend và body sai
+// contract. Đã gỡ cùng `HoldRequest`/`HoldResponse`. Hành trình mua vé dùng `bookingApi`
+// trong ./bookingApi.ts (đã đối chiếu BookingPublicEndpoints/BookingContracts).

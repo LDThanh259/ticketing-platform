@@ -33,6 +33,8 @@ using Ticketing.Payment;
 using Ticketing.Payment.Api;
 using Ticketing.Payment.Persistence;
 using Ticketing.Ticketing;
+using Ticketing.Ticketing.Api;
+using Ticketing.Ticketing.Persistence;
 
 namespace Ticketing.Api;
 
@@ -348,6 +350,7 @@ public class Program
         app.MapBookingInternalEndpoints();
         app.MapBookingPublicEndpoints();
         app.MapPaymentEndpoints();
+        app.MapTicketingEndpoints();
 
         app.MapHub<NotificationHub>("/hubs/notifications");
 
@@ -473,6 +476,14 @@ public class Program
         if (paymentDb is not null)
         {
             await paymentDb.Database.MigrateAsync(cancellationToken);
+        }
+
+        // Ticketing: `tickets` có FK sang `order_items` của Booking, nên PHẢI migrate sau
+        // Booking — container với DB sạch không có bảng order_items thì FK không tạo được.
+        var ticketingDb = scope.ServiceProvider.GetService<TicketingDbContext>();
+        if (ticketingDb is not null)
+        {
+            await ticketingDb.Database.MigrateAsync(cancellationToken);
         }
 
         await EnsureInboxOutboxTablesAsync(app.Configuration, cancellationToken);

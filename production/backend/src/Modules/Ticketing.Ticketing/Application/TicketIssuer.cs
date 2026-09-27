@@ -1,0 +1,153 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Ticketing.Booking.Domain;
+using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Infrastructure.Persistence;
+using Ticketing.Infrastructure.Outbox;
+using Ticketing.Ticketing.Domain;
+using Ticketing.Ticketing.Persistence;
+
+namespace Ticketing.Ticketing.Application;
+
+/// <summary>Kết quả một lần phát hành — `Created` là số vé mới thực sự được ghi.</summary>
+public sealed record TicketIssuanceResult(int Created, int AlreadyIssued);
+
+public interface ITicketIssuer
+{
+    /// <summary>
+    /// Phát hành vé cho một order ĐÃ ĐƯỢC BACKEND XÁC NHẬN Paid. Idempotent: gọi lại với cùng
+    /// order (kể cả từ message khác, replica khác, retry sau lỗi) không tạo vé trùng.
+    /// </summary>
+    Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct);
+}
+
+/// <summary>
+/// TICKETING-001 — phát hành vé từ <c>payment.confirmed</c>.
+///
+/// Nguyên tắc:
+///  - CHỈ đọc dữ liệu từ DB (order/order_items/holds). Amount, actor và item data do
+///    provider/frontend gửi lại trong payload event đều KHÔNG được tin.
+///  - Chỉ phát hành khi order.Status == Paid (và PaidAt khác null) — trạng thái do chính
+///    PaymentSettlementService ghi trong CÙNG transaction với outbox message, nên đọc được
+///    message nghĩa là đọc được Paid.
+///  - Idempotency KHÔNG dựa vào kiểm tra ở tầng application:
+///      (1) khóa row `orders` bằng SELECT ... FOR UPDATE để serialize mọi lần phát hành cho
+///          cùng order, kể cả giữa nhiều replica;
+///      (2) UNIQUE (order_item_id, ordinal) ở DB là hàng rào cuối cùng;
+///      (3) Id vé là deterministic → replay trả lại đúng id cũ, không sinh id mới.
+///  - Dữ liệu vi phạm (order không Paid, order/item sai, payload hỏng) ném
+///    <see cref="OutboxPermanentException"/> để outbox quarantine thay vì retry vô hạn.
+///    Lỗi hạ tầng và chạm UNIQUE do đường ghi khác vẫn nổi lên để outbox retry.
+/// </summary>
+public sealed class TicketIssuer(
+    TicketingDbContext db,
+    BookingDbContext booking,
+    ICrossModuleUnitOfWork uow,
+    ILogger<TicketIssuer> logger) : ITicketIssuer
+{
+    public async Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct)
+    {
+        await using var unit = uow;
+        var dbNow = await uow.BeginAsync(ct);
+        uow.Enlist(db);
+        uow.Enlist(booking);
+
+        // Serialize mọi lần phát hành cho order này: consumer thứ hai (message khác, replica
+        // khác) chờ ở đây rồi đọc thấy vé đã có và không ghi gì thêm.
+        // PaymentSettlementService cũng khoá orders nhưng đã commit trước khi message tới
+        // đây, nên không có deadlock với nó.
+        if (booking.Database.IsRelational())
+            await LockOrderAsync(orderId, ct);
+
+        var order = await booking.Orders
+            .AsNoTracking()
+            .Include(x => x.Items)
+            .Include(x => x.Hold)
+            .SingleOrDefaultAsync(x => x.Id == orderId, ct);
+        if (order is null)
+            throw new OutboxPermanentException(
+                $"payment.confirmed references order {orderId} which does not exist.");
+        if (order.Status != OrderStatus.Paid || order.PaidAt is null)
+            throw new OutboxPermanentException(
+                $"Order {orderId} is {order.Status}, not Paid. Refusing to issue tickets.");
+        if (order.Hold is null)
+            throw new OutboxPermanentException(
+                $"Order {orderId} has no hold; the ticket show cannot be resolved.");
+        if (order.Items.Count == 0)
+            throw new OutboxPermanentException(
+                $"Order {orderId} is Paid but has no items; nothing to issue.");
+        if (order.Items.Any(x => x.Quantity <= 0))
+            throw new OutboxPermanentException(
+                $"Order {orderId} has an item with non-positive quantity.");
+
+        var itemIds = order.Items.Select(x => x.Id).ToArray();
+        var taken = (await db.Tickets.AsNoTracking()
+                .Where(x => itemIds.Contains(x.OrderItemId))
+                .Select(x => new { x.OrderItemId, x.Ordinal })
+                .ToListAsync(ct))
+            .Select(x => (x.OrderItemId, x.Ordinal))
+            .ToHashSet();
+
+        var created = 0;
+        foreach (var item in order.Items)
+        {
+            for (var ordinal = 1; ordinal <= item.Quantity; ordinal++)
+            {
+                if (!taken.Add((item.Id, ordinal))) continue;   // admission unit này đã có vé
+                db.Tickets.Add(new Ticket
+                {
+                    // Deterministic: cùng (order item, ordinal) luôn cho cùng id, nên replay
+                    // trả về đúng vé cũ thay vì tạo vé thứ hai.
+                    Id = TicketId(item.Id, ordinal),
+                    OrderItemId = item.Id,
+                    Ordinal = ordinal,
+                    ShowId = order.Hold.ShowId,
+                    ActorId = order.ActorId,
+                    Status = TicketStatus.Issued,
+                    TokenVersion = 1,
+                    CreatedAt = dbNow
+                });
+                created++;
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        await uow.CommitAsync(ct);
+
+        if (created > 0)
+        {
+            // KHÔNG log actor/tokens/URL provider — chỉ id nội bộ đã chuẩn hoá.
+            logger.LogInformation(
+                "Issued {Created} tickets for order {OrderId} (show {ShowId}); {Existing} already existed.",
+                created, orderId, order.Hold.ShowId, taken.Count - created);
+        }
+
+        return new TicketIssuanceResult(created, taken.Count - created);
+    }
+
+    /// <summary>
+    /// UUID version 5 (SHA-256, namespace "ticketing:ticket:v1") lấy từ (orderItemId, ordinal).
+    /// Không dùng <see cref="Guid.NewGuid"/>: replay phải trả lại CÙNG id, và id là một nửa
+    /// của ràng buộc duy nhất ở DB.
+    /// </summary>
+    public static Guid TicketId(Guid orderItemId, int ordinal)
+    {
+        var hash = SHA256.HashData(
+            Encoding.UTF8.GetBytes($"ticketing:ticket:v1:{orderItemId:N}:{ordinal}"));
+        Span<byte> bytes = stackalloc byte[16];
+        hash.AsSpan(0, 16).CopyTo(bytes);
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x50);   // version 5
+        bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);   // variant RFC 4122
+        return new Guid(bytes);
+    }
+
+    private async Task LockOrderAsync(Guid orderId, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand(
+            """SELECT "Id" FROM "orders" WHERE "Id" = @id FOR UPDATE""", uow.Connection, uow.Transaction);
+        command.Parameters.Add(new NpgsqlParameter("id", orderId));
+        await command.ExecuteNonQueryAsync(ct);
+    }
+}

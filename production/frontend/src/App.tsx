@@ -22,6 +22,7 @@ import { PaymentTestPage } from './payment/PaymentTestPage';
 import { PaymentReturnPage } from './payment/PaymentReturnPage';
 import { PayPalPaymentTestPage } from './payment/PayPalPaymentTestPage';
 import { PayPalReturnPage } from './payment/PayPalReturnPage';
+import { CheckoutPage } from './checkout/CheckoutPage';
 
 const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 const MapEditorPage = lazy(() => import('./map/MapEditorPage'));
@@ -60,14 +61,21 @@ export function App() {
             <Route path="/auth/resend-confirmation" element={<ResendConfirmationPage />} />
             <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
-            <Route path="/payment/return" element={<PaymentReturnPage />} />
-            <Route path="/payment/paypal/return" element={<PayPalReturnPage />} />
-            <Route path="/payment/paypal/cancel" element={<PayPalReturnPage />} />
             {/* Buyer account pages require a session, not an organizer/admin role. */}
             <Route element={<ProtectedRoute />}>
               <Route path="/account/security" element={<AccountSecurityPage />} />
             </Route>
             <Route path="*" element={<NotFoundPage />} />
+          </Route>
+
+          {/* Checkout và các trang quay lại từ provider đều đọc tài nguyên owner-scoped
+              nên cần phiên. ProtectedRoute đưa buyer qua /auth rồi quay lại đúng URL;
+              sessionStorage giữ mã đơn/hold (chỉ resource id) xuyên suốt. */}
+          <Route element={<ProtectedRoute />}>
+            <Route path="/checkout/:holdId" element={<CheckoutPage />} />
+            <Route path="/payment/return" element={<PaymentReturnPage />} />
+            <Route path="/payment/paypal/return" element={<PayPalReturnPage />} />
+            <Route path="/payment/paypal/cancel" element={<PayPalReturnPage />} />
           </Route>
 
           <Route element={<ProtectedRoute />}>

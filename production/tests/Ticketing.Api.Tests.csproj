@@ -38,6 +38,8 @@
     <ProjectReference Include="..\backend\src\Modules\Ticketing.Media\Ticketing.Media.csproj" />
     <ProjectReference Include="..\backend\src\Modules\Ticketing.Catalog\Ticketing.Catalog.csproj" />
     <ProjectReference Include="..\backend\src\Modules\Ticketing.Payment\Ticketing.Payment.csproj" />
+    <!-- TICKETING-001: TicketingDbContext / TicketIssuer / PaymentConfirmedConsumer. -->
+    <ProjectReference Include="..\backend\src\Modules\Ticketing.Ticketing\Ticketing.Ticketing.csproj" />
   </ItemGroup>
 
 </Project>

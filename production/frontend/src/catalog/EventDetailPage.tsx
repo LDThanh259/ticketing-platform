@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, MapPin, Ticket, User } from 'lucide-react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { catalogApi, type PublicEventDto, type VenueDto } from '../shared/catalogApi';
 import { ApiError } from '../shared/apiTypes';
 import { type VenueMapDto } from '../shared/mapApi';
@@ -13,8 +13,10 @@ import { SafeImage } from './SafeImage';
 import { getCategoryName } from '../shared/eventCategories';
 import { inventoryApi, type AvailabilitySnapshot } from '../shared/inventoryApi';
 import { createAvailabilityRealtime, type AvailabilityChangedMessage, type AvailabilityRealtime } from '../shared/realtime/availabilityRealtime';
-
-const checkoutReason = 'Chưa thể mua vé tại đây: luồng giữ chỗ và thanh toán Booking/Inventory chưa được tích hợp.';
+import { useAuth } from '../shared/auth';
+import { bookingApi, bookingErrorCode } from '../shared/bookingApi';
+import { IdempotencyKey, buildHoldRequest } from '../checkout/checkoutFlow';
+import { checkoutStorage } from '../checkout/checkoutStorage';
 
 export default function EventDetailPage() {
   const { id = '' } = useParams<{ id: string }>();
@@ -35,8 +37,13 @@ function EventDetail({ eventId }: { eventId: string }) {
   const [realtimeError, setRealtimeError] = useState(false);
   const [selectedSeatIds, setSelectedSeatIds] = useState<string[]>([]);
   const [gaQuantities, setGaQuantities] = useState<Record<string, number>>({});
+  const [holding, setHolding] = useState(false);
+  const [holdError, setHoldError] = useState('');
   const availabilityRealtime = useRef<AvailabilityRealtime | null>(null);
   const availabilityRef = useRef<AvailabilitySnapshot | null>(null);
+  const holdKey = useRef(new IdempotencyKey());
+  const navigate = useNavigate();
+  const { isAuthenticated } = useAuth();
 
   useEffect(() => {
     const abort = new AbortController();
@@ -194,6 +201,52 @@ function EventDetail({ eventId }: { eventId: string }) {
     return prices.length ? Math.min(...prices) : null;
   }, [event]);
 
+  // Chuyển lựa chọn → POST /api/booking/holds. Chặn double click bằng `holding` và tái
+  // dùng idempotency key khi payload không đổi (retry an toàn sau timeout).
+  const startCheckout = useCallback(async () => {
+    if (holding) return;
+    if (!selectedShow || !event || !availability || availabilityError) return;
+    if (event.status !== 2) return;
+
+    const selection = buildHoldRequest({
+      showId: selectedShow.id,
+      seatIds: selectedSeatIds,
+      gaQuantities,
+      availability,
+      ticketTypes: selectedShow.ticketTypes,
+    });
+    // Lựa chọn rỗng / đã không còn hợp lệ → KHÔNG gọi API.
+    if (selection.reason) {
+      setHoldError(selectionMessage(selection.reason));
+      return;
+    }
+    if (!isAuthenticated) {
+      navigate(`/auth?redirect=${encodeURIComponent(`/event/${eventId}`)}`);
+      return;
+    }
+
+    const key = holdKey.current.forRequest(JSON.stringify(selection.request));
+    setHolding(true);
+    setHoldError('');
+    try {
+      const hold = await bookingApi.createHold(selection.request, key);
+      // Chỉ lưu resource id để khôi phục qua redirect — không có PII buyer.
+      checkoutStorage.rememberHold({ holdId: hold.holdId, showId: selectedShow.id, eventId });
+      navigate(`/checkout/${hold.holdId}`);
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 401) {
+        navigate(`/auth?redirect=${encodeURIComponent(`/event/${eventId}`)}`);
+        return;
+      }
+      setHoldError(holdErrorMessage(err));
+    } finally {
+      setHolding(false);
+    }
+  }, [availability, availabilityError, event, eventId, gaQuantities, holding, isAuthenticated, navigate, selectedSeatIds, selectedShow]);
+
+  const hasSelection = selectedSeatIds.length > 0 || Object.values(gaQuantities).some((quantity) => quantity > 0);
+  const checkoutDisabled = holding || !hasSelection || !availability || availabilityError || event?.status !== 2;
+
   if (loading) return <main className="page"><LoadingState label="Đang tải sự kiện..." /></main>;
   if (error === 'not-found') return (
     <main className="mx-auto max-w-page px-4 py-16 text-center">
@@ -249,13 +302,20 @@ function EventDetail({ eventId }: { eventId: string }) {
               {event.status === 3 && <p className="mt-2 text-sm font-semibold text-muted">Sự kiện đã kết thúc</p>}
               <button
                 type="button"
-                disabled
+                onClick={() => void startCheckout()}
+                disabled={checkoutDisabled}
                 aria-describedby="checkout-reason"
-                className="mt-4 w-full rounded-lg bg-accent px-6 py-3 text-sm font-bold text-black opacity-50"
+                className="mt-4 w-full rounded-lg bg-accent px-6 py-3 text-sm font-bold text-black disabled:opacity-50"
               >
-                Mua vé ngay
+                {holding ? 'Đang giữ chỗ...' : 'Mua vé ngay'}
               </button>
-              <p id="checkout-reason" className="mt-2 text-xs text-muted">{checkoutReason}</p>
+              <p id="checkout-reason" className="mt-2 text-xs text-muted">
+                {holdError || (!hasSelection
+                  ? 'Chọn ghế hoặc số lượng vé GA ở sơ đồ bên dưới để giữ chỗ.'
+                  : !isAuthenticated
+                    ? 'Bạn sẽ được đưa tới đăng nhập trước khi giữ chỗ.'
+                    : 'Giữ chỗ trước khi thanh toán. Vé được giữ trong 15 phút.')}
+              </p>
             </div>
 
             <div className="relative md:w-[320px]">
@@ -326,8 +386,21 @@ function EventDetail({ eventId }: { eventId: string }) {
               </select>
               <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
             </div>
-            <button type="button" disabled className="rounded-lg bg-accent px-5 py-2.5 text-sm font-bold text-black opacity-50">Chưa thể mua vé</button>
+            <button
+              type="button"
+              onClick={() => void startCheckout()}
+              disabled={checkoutDisabled}
+              className="rounded-lg bg-accent px-5 py-2.5 text-sm font-bold text-black disabled:opacity-50"
+            >
+              {holding ? 'Đang giữ chỗ...' : 'Giữ chỗ và thanh toán'}
+            </button>
           </div>
+
+          {holdError && (
+            <p role="alert" className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+              {holdError}
+            </p>
+          )}
 
           <div className="mt-6 flex items-center gap-3">
             <h2 className="shrink-0 text-base font-bold text-ink">Thông tin vé</h2>
@@ -395,4 +468,31 @@ function clampGaQuantities(quantities: Record<string, number>, snapshot: Availab
 function isGeneralAdmissionTicket(sectionId: string | null | undefined, map: VenueMapDto | null): boolean {
   if (!sectionId) return true;
   return map?.sections.some((section) => section.id === sectionId && section.type === 0) ?? false;
+}
+
+function selectionMessage(reason: 'empty' | 'stale-seat' | 'no-bucket'): string {
+  if (reason === 'stale-seat') return 'Ghế bạn chọn vừa có người khác giữ. Vui lòng chọn lại trên sơ đồ.';
+  if (reason === 'no-bucket') return 'Hạng vé GA bạn chọn không còn tồn kho. Vui lòng chọn lại.';
+  return 'Vui lòng chọn ít nhất một ghế hoặc một vé GA trước khi mua.';
+}
+
+function holdErrorMessage(error: unknown): string {
+  switch (bookingErrorCode(error)) {
+    case 'INVENTORY_UNAVAILABLE':
+      return 'Vé vừa được người khác giữ. Vui lòng chọn lại trên sơ đồ.';
+    case 'TICKET_TYPE_NOT_ACTIVE':
+      return 'Hạng vé không còn mở bán. Vui lòng chọn hạng vé khác.';
+    case 'ORDER_QUANTITY_OUT_OF_RANGE':
+      return 'Số lượng vé vượt quá giới hạn cho phép. Vui lòng chọn lại.';
+    case 'DUPLICATE_SEAT_IN_REQUEST':
+      return 'Lựa chọn chứa ghế trùng lặp. Vui lòng chọn lại.';
+    case 'CONCURRENT_MODIFICATION':
+      return 'Yêu cầu giữ chỗ trước với cùng mã đang xử lý. Vui lòng thử lại sau vài giây.';
+    case 'IDEMPOTENCY_KEY_REUSED':
+      return 'Mã yêu cầu đã dùng cho nội dung khác. Vui lòng thử lại.';
+    case 'VALIDATION_ERROR':
+      return 'Lựa chọn vé không hợp lệ. Vui lòng chọn lại.';
+    default:
+      return 'Không giữ được chỗ. Vui lòng thử lại.';
+  }
 }

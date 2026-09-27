@@ -18,6 +18,9 @@ public sealed class PaymentDbContext(DbContextOptions<PaymentDbContext> options)
             e.Property(x => x.Provider).HasMaxLength(32).IsRequired();
             e.Property(x => x.ProviderReference).HasMaxLength(100).IsRequired();
             e.Property(x => x.ProviderTransactionReference).HasMaxLength(100);
+            // Approval URL của buyer (PayPal `approve` link có token) — chỉ đọc lại qua
+            // endpoint owner-scoped, không bao giờ log.
+            e.Property(x => x.ProviderApprovalUrl).HasMaxLength(2048);
             e.Property(x => x.Currency).HasMaxLength(10).IsRequired();
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(40).IsConcurrencyToken();
             e.Property(x => x.ReconciliationAttempts).IsConcurrencyToken();
