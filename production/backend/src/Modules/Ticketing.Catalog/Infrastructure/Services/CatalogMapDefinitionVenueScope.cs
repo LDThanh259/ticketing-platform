@@ -76,7 +76,9 @@ public sealed class CatalogMapDefinitionVenueScope(CatalogDbContext db) : IMapDe
     {
         if (!db.Database.IsRelational()) return await action();
 
-        await db.Database.OpenConnectionAsync(ct);
+        // No OpenConnectionAsync: an ambient transaction already holds the connection open,
+        // and BeginTransactionAsync below opens it otherwise. Opening here would pin a pool
+        // slot for the rest of the scope.
         if (db.Database.CurrentTransaction is not null)
         {
             await LockVenueAsync(venueId, ct);
