@@ -311,12 +311,33 @@ lease thì hết hạn sau một window không hoạt động. Không hỏi lạ
 hiệu được. Bộ đếm thật nằm ở `BudgetRegistry` (`MemoryCache` có `SizeLimit` và sliding
 expiration) nên dọn partition chỉ hủy object bọc, **không làm mất số đếm**.
 
+**Bộ đếm phải được tạo nguyên tử.** `MemoryCache.GetOrCreate` **không** atomic: đo được 16
+luồng gọi đồng thời cùng một key thì factory chạy **16 lần**, tức 16 `FixedWindowRateLimiter`
+riêng cho cùng một actor/IP — mỗi cái một bộ đếm, nên burst đầu lọt gấp số luồng. Registry
+dùng `ConcurrentDictionary.GetOrAdd` thay thế: factory vẫn có thể chạy nhiều lần nhưng mọi
+luồng đều nhận **cùng một** instance, instance thua bị `Dispose` ngay.
+
+**Timer phải sống cùng entry.** Mỗi limiter tạo một timer nạp lại permit. Nếu để cache tự hết
+hạn mà không dispose thì timer giữ limiter sống mãi — số actor/IP mới tăng dần thì tài nguyên
+tiến trình tăng mãi, dù cache có `SizeLimit`. Ở đây registry tự quét: entry không được chạm quá
+**hai window** thì bị loại **kèm `Dispose`**, kèm trần cứng `MaxTrackedBudgets` để một loạt IP
+mới không làm bộ nhớ phình vô hạn. Bộ đếm được `Touch()` trên **mỗi lần acquire** (không chỉ
+lúc tạo partition) nên một partition sống lâu không bị coi là rảnh.
+
 **Không hoàn permit.** `FixedWindowRateLimiter` không trả lại permit khi lease bị dispose (đã
 kiểm chứng: acquire hết quota rồi dispose, lần acquire sau vẫn bị từ chối). Một request bị IP
 từ chối vẫn tiêu hao một permit của actor, và API `RateLimiter` không có cách "xem trước rồi
 mới trừ" (`RateLimiterStatistics` là số liệu thống kê, đọc rồi hành động vẫn là race). Hệ quả là
 giới hạn **chặt hơn**, không lỏng hơn — không tạo đường lách. Hành vi này được ghim bằng test
 `IpRejection_ConsumesAnActorPermit...`.
+
+**Rate limiter chạy TRƯỚC authorization.** Nếu `UseRateLimiter()` đứng sau `UseAuthorization()`
+thì request không có session bị trả 401 trước khi policy của endpoint kịp chạy — kẻ gọi ẩn
+danh gõi bao nhiêu lần cũng không bị trừ ngân sách IP. Đã đo: với limiter đứng sau, **10/10**
+request ẩn danh đều 401 và không request nào bị tính quota. Đánh đổi có chủ đích: request ẩn
+danh hết quota nhận 429 thay vì 401. `SessionAuthenticationMiddleware` đã chạy trước nên
+partition key theo actor vẫn lấy được từ claims; request ẩn danh rơi về `actor:anon:{ip}`,
+tức chỉ còn một chiều IP — đúng như mong muốn.
 
 **Forwarded headers.** `ForwardedHeadersOptions` mặc định *tin mọi proxy* (`KnownProxies`/
 `KnownNetworks` rỗng = trust anything), nên để nguyên thì client tự gửi `X-Forwarded-For` sẽ

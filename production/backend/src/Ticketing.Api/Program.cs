@@ -307,8 +307,23 @@ public class Program
         app.UseMiddleware<IdentityRateLimitMiddleware>();
 
         app.UseAuthentication();
-        app.UseAuthorization();
+
+        // Rate limiter ĐỨNG TRƯỚC authorization, cố ý.
+        //
+        // Nếu đặt sau UseAuthorization() thì request không có session / session hỏng bị
+        // trả 401 trước khi policy của endpoint kịp chạy — tức một kẻ gọi ẩn danh gõi
+        // booking API bao nhiêu lần cũng KHÔNG bị trừ ngân sách IP nào. Chỉ request đã
+        // đăng nhập mới đếm, còn đúng nhóm cần bảo vệ (quét tài nguyên, spam) thì không.
+        //
+        // Hệ quả cần biết: request ẩn danh hết quota sẽ nhận 429 thay vì 401. Đây là
+        // đánh đổi có chủ đích — IP budget chỉ có tác dụng nếu nó chạy trước lớp xác thực.
+        //
+        // SessionAuthenticationMiddleware đã chạy ở trên nên partition key theo actor vẫn
+        // lấy được từ claims cho request đã đăng nhập; request ẩn danh rơi về
+        // "actor:anon:{ip}", tức chỉ còn một chiều IP — đúng như mong muốn.
         app.UseRateLimiter();
+
+        app.UseAuthorization();
 
         // Swagger UI — chỉ bật ở môi trường Development bằng mặc định; có thể ép
         // bật qua cấu hình "Swagger:Enabled".
