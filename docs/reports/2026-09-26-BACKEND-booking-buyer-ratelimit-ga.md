@@ -361,6 +361,23 @@ bằng mô tả đúng kèm con trỏ tới test.
 - **Chưa** kiểm thứ tự khoá giữa settlement và cancel/expiry dưới tải nặng; test đồng thời hiện
   chỉ chạy 2 luồng.
 
+### Hợp đồng này thuộc về Payment, đã ghi lại trong docs Payment
+
+Điểm vào duy nhất đổi trạng thái tiền là
+`IPaymentSettlementService.ApplyVerifiedPaymentSuccessAsync`, và **chính nó** gọi
+`inventory.MarkSoldAsync` — tức `HeldQuantity → SoldQuantity` nằm trong luồng Payment, không
+phải Booking. Đã bổ sung `docs/module-payment/02-ky-thuat.md` mục
+"Hợp đồng `Held → Sold` khi settlement": cửa vào duy nhất, thứ tự khoá, hai điều khoá bên trong
+`MarkSoldAsync` (chuyển số bằng MỘT statement; `Released = true` chỉ là cờ chặn sweep trừ
+nhầm, tuyệt đối không trừ thêm lần nữa — sai chỗ này là rò capacity vĩnh viễn), xử lý lỗi
+rollback, và ranh giới PII.
+
+**Không sửa code Payment.** Đã kiểm: 6 cột mới trên `orders` đều `nullable: true`; Payment chỉ
+đọc `orders` chứ không ghi nên CHECK constraint mới không vướng; Payment gọi Booking **in-process**
+qua `BookingDbContext` chứ không qua HTTP nên rate limiter của Booking không áp lên Payment;
+các field Payment đọc (`Status`, `ExpiresAt`, `ActorId`) không đổi. Build sạch, 880 test pass
+sau khi merge vào `develop`.
+
 ---
 
 ## 4. Test đã chạy
