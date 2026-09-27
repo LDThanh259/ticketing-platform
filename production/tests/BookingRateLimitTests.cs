@@ -522,6 +522,51 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
     }
 
     [Fact]
+    public async Task RegistryEviction_UnderLoad_NeverProducesA500()
+    {
+        // MaxTrackedBudgets = 4 nghĩa là kho liên tục vượt trần và phải loại bỏ entry để
+        // đi tới nhánh hard-cap — đúng nhánh trước đây dispose mà không kiểm tra idle lần
+        // hai, nên loại được cả bộ đếm đang được dùng.
+        await using var factory = _factory
+            .UseInMemoryIdentity()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseSetting("Booking:RateLimit:ReadPermitPerActor", "1000");
+                builder.UseSetting("Booking:RateLimit:ReadPermitPerIp", "1000");
+                builder.UseSetting("Booking:RateLimit:Window", "00:10:00");
+                builder.UseSetting("Booking:RateLimit:MaxTrackedBudgets", "4");
+            });
+
+        const int parallel = 40;
+        var gate = new TaskCompletionSource();
+        var gets = Enumerable.Range(0, parallel).Select(async _ =>
+        {
+            using var client = await ClientAsync(factory, Guid.NewGuid());
+            await gate.Task;
+            return await GetOrderListAsync(client, "198.51.100.55");
+        }).ToArray();
+
+        gate.SetResult();
+        var responses = await Task.WhenAll(gets);
+        try
+        {
+            // Ngưỡng rất rộng nên mọi request đều phải qua limiter. Nếu bộ đếm bị loại
+            // rồi dispose trong lúc đang dùng thì ta thấy 500 (ObjectDisposedException
+            // ném ra khỏi handler) — đó là lỗi mà test này chặn.
+            var failures = responses
+                .Where(r => r.IsSuccessStatusCode
+                            || r.StatusCode == HttpStatusCode.TooManyRequests
+                            || r.StatusCode == HttpStatusCode.Unauthorized)
+                .Count();
+            Assert.Equal(parallel, failures);
+        }
+        finally
+        {
+            foreach (var r in responses) r.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task ConcurrentBurst_ManyActorsFromSameIp_CountsOnceAgainstTheIpBudget()
     {
         await using var factory = LimitedFactory();

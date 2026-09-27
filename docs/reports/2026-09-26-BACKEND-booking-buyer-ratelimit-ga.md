@@ -179,15 +179,30 @@ riêng nên **9-11 request lọt** thay vì 8 (đo được 3/8 lần chạy vư
 `ConcurrentDictionary.GetOrAdd`: factory vẫn có thể chạy nhiều lần nhưng mọi luồng đều nhận
 **cùng một** instance, instance thua bị `Dispose` ngay. Sau khi sửa, 6/6 lần chạy cho đúng 8.
 
-**Timer phải sống cùng entry.** `AutoReplenishment = true` tạo timer nạp permit.
-`MemoryCache` hết hạn entry mà không gọi gì, nên timer vẫn giữ limiter sống mãi — số actor/IP
-mới tăng dần thì tài nguyên tiến trình tăng mãi, dù `SizeLimit` có hạn số entry. Đã bỏ
-`MemoryCache`: registry tự quét và **luôn `Dispose`** limiter khi loại entry. Bộ đếm được
-`Touch()` trên **mỗi lần acquire** (không chỉ lúc tạo partition) nên một partition sống lâu
-không bị coi là rảnh — nếu chỉ chạm lúc tạo, entry của partition đó sẽ bị loại dù vẫn nhận
-request và các request sau sẽ đụng limiter đã dispose. Kèm trần cứng `MaxTrackedBudgets`
-(mặc định 50 000) để một loạt IP mới không làm bộ nhớ phình vô hạn trong lúc chờ đủ điều kiện
-rảnh.
+**Loại entry không được dispose.** Nếu kho tự quét rồi `Dispose` limiter, một entry vừa bị loại
+vẫn có thể đang được một partition đã tạo từ trước dùng → `ObjectDisposedException` → 500. Nhánh
+trần cứng nguy hiểm hơn: loại theo thứ tự rảnh nhất **không kiểm tra lại** sau khi gỡ, nên loại
+được cả bộ đếm đang chạy.
+
+Cách tránh: **không còn gì để dispose**. `FixedWindowRateLimiter` với `AutoReplenishment = true`
+tạo timer nạp permit và timer giữ limiter sống mãi — chính vì thế mới sinh ra nhu cầu dispose,
+và dispose lại mở ra race với request đang chạy. Bộ đếm fixed-window tự viết
+(`FixedWindowBudget`) không có timer: sang window mới thì tự đầy lại khi có request chạm tới.
+Không timer ⇒ không rò tài nguyên, và loại entry chỉ là bỏ tham chiếu nên **luôn** an toàn với
+request đang chạy — race biến mất theo kiểu dữ liệu chứ không phải bằng điều phối phức tạp.
+
+Kèm theo đó, `TwoBudgetLimiter` giờ **tra cứu lại bộ đếm ở mỗi lần acquire** thay vì giữ tham
+chiếu cố định từ lúc tạo partition. Nếu giữ tham chiếu cũ, sau khi kho gỡ entry thì partition
+đó dùng một bộ đếm tách rời với các partition mới của cùng actor/IP — ngân sách bị chia đôi.
+
+Trần cứng `MaxTrackedBudgets` (mặc định 50 000) giữ lại, nay chỉ **gỡ khỏi kho** chứ không
+dispose: loại bỏ có thể làm một ngân sách bắt đầu lại nếu entry vừa hết hạn đúng lúc có
+traffic, nhưng đó là ngữ nghĩa hết hạn như mọi cache trượt (ngưỡng mặc định 1 phút, điều kiện
+loại là 2 window không hoạt động).
+
+Test chặn: `RegistryEviction_UnderLoad_NeverProducesA500` — 40 request đồng thời với
+`MaxTrackedBudgets = 4` để kho liên tục đi qua cả nhánh loại theo idle lẫn nhánh trần cứng;
+mọi response phải là 2xx/401/429, tuyệt đối không 500.
 
 **Rate limiter chạy TRƯỚC authorization.** `RequireAuthorization()` nằm trên group booking, nên
 với `UseRateLimiter()` đứng sau `UseAuthorization()`, request không có session bị 401 trước khi
@@ -332,7 +347,7 @@ bằng mô tả đúng kèm con trỏ tới test.
 |---|---|---|
 | `BookingBuyerConsentTests` | 15 | ghi snapshot + mốc DB; trim; 6 case thiếu/sai buyer hoặc consent → không ghi gì; replay cùng key không tạo order thứ hai và không ghi đè; create/get/list/hold/lỗi không chứa PII |
 | `BookingBuyerConsentMigrationTests` | 3 | migration chạy trên schema có order cũ (dựng về `InitialBookingSchema`, chèn dữ liệu bằng SQL thô, migrate lên); CHECK chặn nửa vời, `TermsAccepted = FALSE`, và **`TermsAccepted = NULL`**. Dùng database riêng `ticketing_booking_migration_test` |
-| `BookingRateLimitTests` | 16 | 429 + Problem Details + `Retry-After`; 429 không lộ sự tồn tại; partition actor và IP độc lập; đổi IP không reset quota actor; `X-Forwarded-For` giả mạo không lách được; auth 401 và owner scope không đổi; cả 6 route đều có policy; **read và write là hai ngân sách riêng** (cả hai thứ tự GET→POST và POST→GET); bị IP từ chối vẫn tiêu hao permit actor (hành vi được ghim); 25 cặp actor/IP khác nhau vẫn giới hạn đúng; **burst đồng thời: cùng actor từ nhiều IP** và **nhiều actor từ cùng một IP** — bắt đúng lỗi tạo bộ đếm không nguyên tử; **request ẩn danh bị tính quota** (trước fix: 10/10 request 401, không request nào bị chặn) |
+| `BookingRateLimitTests` | 17 | 429 + Problem Details + `Retry-After`; 429 không lộ sự tồn tại; partition actor và IP độc lập; đổi IP không reset quota actor; `X-Forwarded-For` giả mạo không lách được; auth 401 và owner scope không đổi; cả 6 route đều có policy; **read và write là hai ngân sách riêng** (cả hai thứ tự GET→POST và POST→GET); bị IP từ chối vẫn tiêu hao permit actor (hành vi được ghim); 25 cặp actor/IP khác nhau vẫn giới hạn đúng; **burst đồng thời: cùng actor từ nhiều IP** và **nhiều actor từ cùng một IP** — bắt đúng lỗi tạo bộ đếm không nguyên tử; **request ẩn danh bị tính quota** (trước fix: 10/10 request 401, không request nào bị chặn); **loại entry dưới tải đồng thời không sinh 500** (vượt trần kho liên tục) |
 | `GaSettlementCounterTests` | 6 | bảng ở mục 3 |
 
 ### Kết quả toàn backend
@@ -342,12 +357,12 @@ solution nên phải chạy riêng. Đã chạy cả 5.
 
 | Project | Cách chạy | Kết quả |
 |---|---|---|
-| Ticketing.Api.Tests | `dotnet test production/Ticketing.sln` | 411 pass / 0 fail |
+| Ticketing.Api.Tests | `dotnet test production/Ticketing.sln` | 412 pass / 0 fail |
 | Ticketing.Catalog.Tests | `dotnet test production/Ticketing.sln` | 116 pass / 0 fail |
 | Ticketing.InventoryBooking.Tests | `dotnet test production/Ticketing.sln` | 179 pass / 0 fail |
 | Ticketing.MapDefinition.Tests | chạy riêng (**không có trong solution**) | 65 pass / 0 fail |
 | Ticketing.Media.Tests | chạy riêng (**không có trong solution**) | 107 pass / 0 fail |
-| **Tổng** | | **878 pass / 0 fail** |
+| **Tổng** | | **879 pass / 0 fail** |
 
 Chạy solution một mình là xanh toàn bộ. Nếu chạy **song song** các project khác trong lúc đó
 thì `Ticketing.InventoryBooking.Tests` có thể rớt 8-83 test, đều với lỗi
@@ -386,11 +401,20 @@ lần chạy fail thay vì chạy lại.
    về IP của container nginx và ngưỡng theo IP mất tác dụng. Xem mục 2.
 4. **Rate limiter chỉ có hiệu lực trong một tiến trình.** N replica ⇒ ngưỡng thực tế ×N. Cần
    store dùng chung (Redis) để giới hạn toàn cục; repo chưa có.
-5. **Flakiness của `Ticketing.InventoryBooking.Tests` — đã khoanh vùng, CHƯA sửa và CHƯA tái
-   hiện được.**
+5. **Flakiness của `Ticketing.InventoryBooking.Tests` — đã khoanh vùng, có giảm thiểu cấu hình;
+   chưa tái hiện sau sửa nên chưa xác nhận hết lỗi.**
+   - **Phạm vi xác minh**: các đường dẫn và dòng dưới đây là bằng chứng tĩnh có thể kiểm tra
+     tại commit `8414eef`. Số lần fail và số liệu `pg_stat_activity` là ghi nhận từ các lần
+     chạy đã diễn ra, không phải kết quả tái chạy trong báo cáo này; TRX tương ứng không được
+     lưu trong repo. Vì vậy chúng xác nhận mẫu quan sát, không xác nhận nguyên nhân.
    - **Không liên quan** tới thay đổi rate limiter: `BookingPublicApiFixture` tự dựng host riêng
-     và **không** đăng ký rate limiting (grep: chỉ có `UseAuthentication` / `UseAuthorization`,
-     không `AddRateLimiter`), nên `Program.cs` và `BookingRateLimiter.cs` không đi vào nó.
+     và **không** đăng ký rate limiting: middleware của fixture chỉ gọi
+     `UseAuthentication()` / `UseAuthorization()` tại
+     `production/tests/Ticketing.InventoryBooking.Tests/BookingPublicApiFixture.cs:363-364`.
+     Có thể đối chiếu với đăng ký `AddRateLimiter` trong `production/backend/Program.cs:118`
+     và middleware production quanh dòng 309-326. Host fixture không chạy `Program.cs`, nên
+     thay đổi thứ tự middleware production và `BookingRateLimiter.cs` không nằm trên đường chạy
+     này.
    - **Lỗi quan sát được** là `Npgsql.PostgresException 53300: sorry, too many clients already`
      (lấy từ TRX của một lần chạy 8/179 fail; tất cả test fail đều có lỗi này).
    - **Chạy một mình**: 8/179 fail ở một lần; các lần khác 179/179 xanh.
@@ -407,15 +431,32 @@ lần chạy fail thay vì chạy lại.
      = 10; `BookingBuyerConsentMigrationTests` = `Pooling=false`;
      **`BookingPublicApiFixture` không khai báo pool size → mặc định Npgsql = 100, tức bằng đúng
      trần của server**.
+     Các khai báo có thể đối chiếu tại `BookingTestFixture.cs:27-28`,
+     `InventoryTestFixture.cs:24`, `MapDefinitionTestFixture.cs:37`,
+     `AvailabilityNotifyIntegrationTests.cs:26`, `SseEndpointTests.cs:30`,
+     `DbConstraintViolationTests.cs:11`, `BookingBuyerConsentMigrationTests.cs:25-27` và
+     `BookingPublicApiFixture.cs:54-56`. Fixture public API dùng default connection string
+     `Host=127.0.0.1;...;Database=ticketing_booking_api_test`, trong khi fixture booking thường
+     dùng `Host=localhost;...;Database=ticketing_test`.
+   - **Cách agent khác có thể kiểm tra lại dữ kiện tại checkout**: `git rev-parse --short HEAD`
+     để xác nhận commit; `rg -n "UseAuthentication|UseAuthorization|AddRateLimiter"`
+     trên hai file nêu trên để xác nhận phạm vi middleware; `rg -n "Maximum Pool Size|Pooling=false|ConnectionString ="`
+     trong thư mục test để đối chiếu bảng pool; và `docker exec <postgres-container> psql -U postgres
+     -tAc "SHOW max_connections;"` để đọc giới hạn server hiện tại. Để xác nhận số liệu sự cố,
+     cần TRX/log gốc của đúng lượt chạy: số 8/179 và 83/179 không thể được suy ra từ source.
+     Để đo đỉnh hoạt động, cần lấy mẫu `SELECT count(*) FROM pg_stat_activity;` lặp trong lúc
+     chạy; kết quả một lần chạy sạch đã ghi nhận 23/100 cùng 179/179 pass, không có 53300.
    - **Phần chưa rõ, không được nói quá**: ở một lần chạy sạch có mẫu `pg_stat_activity` đỉnh
      chỉ **23/100** và kết quả 179/179 xanh, **không** có 53300. Nghĩa là chuỗi "tổng trần pool
      vượt 100 ⇒ cạn connection" là **giả thuyết hợp lý chứ chưa phải chuỗi nhân quả đã chứng
      minh**; điều kiện khởi phát cụ thể chưa bắt được.
-   - **Hướng xử lý đề xuất** (chưa làm vì ngoài phạm vi task này): đặt trần pool cho
-     `BookingPublicApiFixture` (nên có `Maximum Pool Size` tường minh như các fixture khác),
-     dùng `Host=` thống nhất để các pool dùng chung thay vì tách nhau, và không chạy song song
-     nhiều project test trên cùng một database. Tăng `max_connections` chỉ nên là biện pháp
-     cuối cùng — nó che triệu chứng chứ không xử lý việc mỗi chuỗi kết nối là một pool riêng.
+   - **Giảm thiểu đã áp dụng sau commit `8414eef`**: `BookingPublicApiFixture` hiện ép
+     `MaximumPoolSize=20` và `ConnectionIdleLifetime=60` trên cả chuỗi mặc định lẫn biến môi
+     trường tại `BookingPublicApiFixture.cs:54-59`. Việc này giới hạn pool bất thường từng có
+     mặc định 100; chưa tái chạy để xác nhận hết lỗi và không chứng minh đó là nguyên nhân.
+     Còn đề xuất thống nhất `Host=` để tránh pool tách rời và tránh chạy song song nhiều project
+     test trên cùng server. Tăng `max_connections` chỉ nên là biện pháp cuối cùng — nó che triệu
+     chứng chứ không xử lý việc mỗi chuỗi kết nối là một pool riêng.
 
    Bài học vận hành (xảy ra hai lần trong vòng sửa review này): hai test read/write **fail khi
    build bị cũ** — `Move-Item` giữ timestamp cũ nên MSBuild bỏ qua biên dịch lại, và test chạy

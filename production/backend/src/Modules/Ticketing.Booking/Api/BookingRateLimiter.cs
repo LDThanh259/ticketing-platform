@@ -115,9 +115,7 @@ public static class BookingRateLimiterSetup
                 // Policy nằm TRONG khoá bộ đếm: đọc và ghi là hai ngân sách khác nhau.
                 // Nếu không, bộ đếm đầu tiên được tạo ra sẽ quyết định ngưỡng cho cả hai
                 // (một GET đầu tiên sẽ khiến POST sau đó chạy với ngưỡng đọc rộng hơn).
-                budgets.ForActor(policy, actor, actorLimit),
-                budgets.ForIp(policy, ip, ipLimit),
-                window));
+                budgets, policy, actor, ip, actorLimit, ipLimit, window));
         });
     }
 
@@ -156,47 +154,46 @@ public static class BookingRateLimiterSetup
         public Entry ForIp(string policy, string ip, int permit) =>
             Get(policy + "|i:" + ip, permit);
 
+        public Entry? FindActor(string policy, string actor) =>
+            _entries.TryGetValue(policy + "|a:" + actor, out var entry) ? entry : null;
+
+        public Entry? FindIp(string policy, string ip) =>
+            _entries.TryGetValue(policy + "|i:" + ip, out var entry) ? entry : null;
+
         /// <summary>
         /// Vì sao KHÔNG dùng <c>MemoryCache.GetOrCreate</c>: hàm đó KHÔNG atomic — đã đo
-        /// được 16 luồng gọi đồng thời cùng một key thì factory chạy 16 lần, tức 16
-        /// <see cref="FixedWindowRateLimiter"/> riêng cho cùng một actor/IP. Mỗi instance
-        /// mang một bộ đếm riêng nên burst đầu lọt qua gấp số luồng. Ở đây dùng
-        /// <see cref="ConcurrentDictionary{TKey,TValue}"/>: factory có thể chạy nhiều
-        /// lần nhưng mọi luồng đều nhận CÙNG một instance, và instance thua bị dispose ngay.
-        ///
-        /// Vì sao phải tự quét thay vì để cache tự hết hạn: mỗi limiter tạo một timer nạp
-        /// lại permit. Nếu cache loại entry mà không dispose thì timer vẫn giữ limiter sống
-        /// mãi, rò dần theo số actor/IP mới. Ở đây entry bị loại thì LUÔN được dispose.
+        /// được 16 luồng gọi đồng thời cùng một key thì factory chạy 16 lần, tức 16 bộ đếm
+        /// riêng cho cùng một actor/IP. Mỗi instance mang một bộ đếm riêng nên burst đầu
+        /// lọt qua gấp số luồng. Ở đây dùng <see cref="ConcurrentDictionary{TKey,TValue}"/>:
+        /// factory có thể chạy nhiều lần nhưng mọi luồng đều nhận CÙNG một instance.
         /// </summary>
         private Entry Get(string key, int permit)
         {
             if (_entries.TryGetValue(key, out var existing)) return existing.Touch();
 
-            var created = new Entry(new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = permit,
-                Window = window,
-                // Không xếp hàng: vượt ngưỡng là 429 ngay. Giữ request trong hàng
-                // rồi xả ra sau chỉ biến burst thành độ trễ mà không giảm tải.
-                QueueLimit = 0,
-                AutoReplenishment = true
-            }));
-
+            var created = new Entry(new FixedWindowBudget(permit, window));
             if (_entries.TryAdd(key, created))
             {
                 Sweep();
                 return created;
             }
 
-            // Thua race: instance này không ai dùng, phải dispose để không rò timer.
-            created.Dispose();
+            // Thua race: bản tạo ra không ai dùng. Bỏ đi — không cần Dispose vì bộ đếm
+            // không giữ timer hay handle nào (xem FixedWindowBudget).
             return _entries[key].Touch();
         }
 
         /// <summary>
-        /// Loại entry rảnh và luôn dispose limiter kèm theo. Có trần cứng <c>maxEntries</c>
-        /// để một loạt IP/actor mới không làm bộ nhớ phình vô hạn trong lúc chờ đủ điều
-        /// kiện rảnh. Quét tối đa một lần mỗi window để không quét O(n) trên mỗi lần miss.
+        /// Loại entry rảnh. CÓ CHỈ GỠ KHỎI KHO, KHÔNG BAO GIỜ DISPOSE.
+        ///
+        /// Đây là điểm mấu chốt của thiết kế: một entry vừa bị gỡ vẫn có thể đang được một
+        /// partition đã tạo từ trước dùng. Nếu dispose ở đây thì request đó gặp
+        /// <see cref="ObjectDisposedException"/> và thành 500. Bộ đếm không giữ timer hay
+        /// handle nào nên khi không còn tham chiếu, GC tự thu hồi — gỡ là đủ và an toàn.
+        ///
+        /// Việc loại bỏ có thể làm một ngân sách bắt đầu lại nếu entry vừa hết hạn đúng
+        /// lúc có traffic. Đây là ngữ nghĩa hết hạn như mọi cache trượt: ngưỡng mặc định
+        /// 1 phút, điều kiện loại là 2 window không hoạt động.
         /// </summary>
         private void Sweep()
         {
@@ -205,45 +202,35 @@ public static class BookingRateLimiterSetup
             Interlocked.Exchange(ref _nextSweepAt, now + (long)window.TotalMilliseconds);
 
             var idleCutoff = TimeSpan.FromTicks(window.Ticks * 2);
-            List<Entry>? survivors = null;
 
             foreach (var pair in _entries)
             {
-                if (pair.Value.Idle <= idleCutoff)
-                {
-                    (survivors ??= new List<Entry>()).Add(pair.Value);
-                    continue;
-                }
+                if (pair.Value.Idle <= idleCutoff) continue;
 
-                // Gỡ khỏi kho trước RỒI mới đo lại: nếu entry vừa được chạm trong lúc
-                // quét thì trả lại, tránh dispose nhầm limiter đang được dùng.
-                if (_entries.TryRemove(pair.Key, out var removed))
-                {
-                    if (removed.Idle <= idleCutoff && _entries.TryAdd(pair.Key, removed))
-                        (survivors ??= new List<Entry>()).Add(removed);
-                    else
-                        removed.Dispose();
-                }
+                // Gỡ trước rồi đo lại: nếu entry vừa được chạm trong lúc quét thì trả lại,
+                // tránh loại nhầm một ngân sách đang chạy.
+                if (_entries.TryRemove(pair.Key, out var removed) && removed.Idle <= idleCutoff)
+                    _entries.TryAdd(pair.Key, removed);
             }
 
-            if (maxEntries <= 0 || _entries.Count <= maxEntries || survivors is null) return;
+            if (maxEntries <= 0 || _entries.Count <= maxEntries) return;
 
-            // Vẫn vượt trần: loại bỏ entry rảnh nhất trước.
-            foreach (var entry in survivors.OrderByDescending(e => e.Idle).ToList())
+            // Vẫn vượt trần: loại bỏ entry rảnh nhất trước. Chỉ gỡ, không dispose —
+            // xem ghi chú ở trên.
+            foreach (var pair in _entries.OrderByDescending(p => p.Value.Idle).ToList())
             {
                 if (_entries.Count <= maxEntries) break;
-                var key = _entries.FirstOrDefault(p => ReferenceEquals(p.Value, entry)).Key;
-                if (key is not null && _entries.TryRemove(key, out var removed)) removed.Dispose();
+                _entries.TryRemove(pair.Key, out _);
             }
         }
 
-        internal sealed class Entry(FixedWindowRateLimiter limiter) : IDisposable
+        internal sealed class Entry(FixedWindowBudget budget)
         {
             private long _lastTouch = Environment.TickCount64;
 
-            public FixedWindowRateLimiter Limiter { get; } = limiter;
+            public FixedWindowBudget Budget { get; } = budget;
 
-            /// <summary>Đánh dấu đang dùng. Gọi trên MỖI lần acquire, không chỉ lúc tạo
+            /// <summary>Đánh dấu đang dùng. Gọi trên MỖI lần tra cứu, không chỉ lúc tạo
             /// partition — nếu không thì một partition sống lâu sẽ bị coi là rảnh và bị
             /// loại dù vẫn nhận request.</summary>
             public Entry Touch()
@@ -254,8 +241,76 @@ public static class BookingRateLimiterSetup
 
             public TimeSpan Idle =>
                 TimeSpan.FromMilliseconds(Environment.TickCount64 - Interlocked.Read(ref _lastTouch));
+        }
+    }
 
-            public void Dispose() => Limiter.Dispose();
+    /// <summary>
+    /// Bộ đếm fixed-window tự viết.
+    ///
+    /// KHÔNG dùng <see cref="FixedWindowRateLimiter"/> vì bản đó với
+    /// <c>AutoReplenishment = true</c> tạo một timer nạp lại permit, và timer giữ limiter
+    /// sống mãi. Muốn dọn thì phải <c>Dispose</c>, mà <c>Dispose</c> khi đang có request
+    /// dùng sẽ ném <see cref="ObjectDisposedException"/> ra ngoài thành 500 — đúng cái lỗi
+    /// mà một registry phải tự quét rất dễ mắc phải.
+    ///
+    /// Ở đây không có timer: sang window mới thì bộ đếm tự đầy lại khi có request chạm
+    /// tới. Không có timer nghĩa là không có gì để dispose, nên loại entry khỏi kho luôn an
+    /// toàn với request đang chạy và không rò tài nguyên.
+    /// </summary>
+    private sealed class FixedWindowBudget
+    {
+        private readonly int _permitLimit;
+        private readonly long _windowMs;
+        private readonly object _gate = new();
+        private int _available;
+        private long _windowEndsAt;
+        private long _granted;
+        private long _rejected;
+
+        public FixedWindowBudget(int permitLimit, TimeSpan window)
+        {
+            _permitLimit = permitLimit;
+            _windowMs = Math.Max(1, (long)window.TotalMilliseconds);
+            _available = permitLimit;
+            _windowEndsAt = Environment.TickCount64 + _windowMs;
+        }
+
+        /// <summary>Không xếp hàng: hết permit là từ chối ngay (chính là 429).</summary>
+        public bool TryAcquire(int requested)
+        {
+            lock (_gate)
+            {
+                var now = Environment.TickCount64;
+                if (now >= _windowEndsAt)
+                {
+                    // Nhảy thẳng tới đầu window hiện hành, bỏ qua các window đã trôi qua.
+                    _windowEndsAt += ((now - _windowEndsAt) / _windowMs + 1) * _windowMs;
+                    _available = _permitLimit;
+                }
+
+                if (requested < 1 || requested > _available)
+                {
+                    _rejected++;
+                    return false;
+                }
+
+                _available -= requested;
+                _granted++;
+                return true;
+            }
+        }
+
+        public RateLimiterStatistics GetStatistics()
+        {
+            lock (_gate)
+            {
+                return new RateLimiterStatistics
+                {
+                    CurrentAvailablePermits = _available,
+                    TotalSuccessfulLeases = _granted,
+                    TotalFailedLeases = _rejected
+                };
+            }
         }
     }
 
@@ -266,19 +321,18 @@ public static class BookingRateLimiterSetup
     /// <c>Dictionary</c> partition và dọn theo <see cref="RateLimiter.IdleDuration"/> —
     /// trả null nghĩa là "không bao giờ idle", tức partition KHÔNG BAO GIỜ bị dọn. Vì
     /// khoá partition ghép actor + IP nên cardinality có thể lớn, nên ta báo idle theo
-    /// SỐ LEASE ĐANG GIỮ thay vì hỏi lại limiter con (FixedWindowRateLimiter trả null
-    /// sau khi từng cấp permit, không dùng làm tín hiệu đáng tin).
+    /// SỐ LEASE ĐANG GIỮ thay vì hỏi lại limiter con.
     ///
-    /// Bộ đếm thật nằm ở <see cref="BudgetRegistry"/> nên việc dọn partition chỉ hủy
-    /// object bọc, KHÔNG làm mất số đếm.
+    /// Bộ đếm thật nẽi ở <see cref="BudgetRegistry"/> và được TRA CỨU LẠI ở mỗi lần
+    /// acquire, không giữ tham chiếu cố định từ lúc tạo partition. Lý do: kho có thể đã
+    /// gỡ entry; giữ tham chiếu cũ nghĩa là partition dùng một bộ đếm tách rời với các
+    /// partition mới của cùng actor/IP.
     /// </summary>
     private sealed class TwoBudgetLimiter(
-        BudgetRegistry.Entry actor, BudgetRegistry.Entry ip, TimeSpan window) : RateLimiter
+        BudgetRegistry budgets, string policy, string actor, string ip,
+        int actorLimit, int ipLimit, TimeSpan window) : RateLimiter
     {
         private int _outstanding;
-
-        private FixedWindowRateLimiter ActorLimiter => actor.Limiter;
-        private FixedWindowRateLimiter IpLimiter => ip.Limiter;
 
         /// <summary>
         /// Null khi còn lease đang giữ; ngược lại báo hết hạn sau một window không hoạt
@@ -289,8 +343,10 @@ public static class BookingRateLimiterSetup
 
         public override RateLimiterStatistics GetStatistics()
         {
-            var a = ActorLimiter.GetStatistics();
-            var i = IpLimiter.GetStatistics();
+            // Find chứ không phải Get: đọc số liệu không được tạo mới bộ đếm cho một
+            // partition chưa từng có traffic.
+            var a = budgets.FindActor(policy, actor)?.Budget.GetStatistics();
+            var i = budgets.FindIp(policy, ip)?.Budget.GetStatistics();
             if (a is null) return i ?? new RateLimiterStatistics();
             if (i is null) return a;
 
@@ -309,55 +365,66 @@ public static class BookingRateLimiterSetup
 
         protected override RateLimitLease AttemptAcquireCore(int leaseRequested)
         {
-            // Chạm BỘ ĐẾM trước khi dùng: registry loại entry rảnh, nếu chỉ chạm lúc tạo
-            // partition thì một partition sống lâu sẽ bị loại dù vẫn nhận request.
-            actor.Touch();
-            ip.Touch();
+            // Tra cứu lại ở MỖI lần acquire: vừa để dùng bộ đếm hiện hành của kho, vừa
+            // chạm nó để kho không loại nhầm một ngân sách đang chạy.
+            var actorBudget = budgets.ForActor(policy, actor, actorLimit).Budget;
+            var ipBudget = budgets.ForIp(policy, ip, ipLimit).Budget;
 
-            var actorLease = ActorLimiter.AttemptAcquire(leaseRequested);
-            if (!actorLease.IsAcquired) return actorLease;
+            if (!actorBudget.TryAcquire(leaseRequested)) return RejectedLease.Instance;
 
-            var ipLease = IpLimiter.AttemptAcquire(leaseRequested);
-            if (!ipLease.IsAcquired)
+            if (!ipBudget.TryAcquire(leaseRequested))
             {
-                // FixedWindowRateLimiter KHÔNG hoàn permit khi lease được dispose — đã
-                // kiểm chứng: acquire hết quota rồi dispose, lần acquire sau vẫn bị từ chối.
-                // Nên permit của actor đã mất ở đây và KHÔNG có cách lấy lại: API
-                // RateLimiter không cho "xem trước rồi mới trừ" (RateLimiterStatistics là
-                // số liệu thống kê, đọc rồi hành động vẫn là race).
+                // KHÔNG HOÀN được permit của actor. Đã kiểm chứng trên
+                // FixedWindowRateLimiter: acquire hết quota rồi dispose lease, lần acquire
+                // sau vẫn bị từ chối. Bộ đếm ở đây cũng vậy — nó chỉ có một con số, không
+                // có khái niệm hoàn. API RateLimiter cũng không cho "xem trước rồi mới
+                // trừ" (RateLimiterStatistics là số liệu thống kê, đọc rồi hành động vẫn
+                // là race).
                 //
                 // Hệ quả đã được chấp nhận và ghim bằng test: một request bị chặn theo IP
                 // vẫn tiêu hao một permit của actor. Điều này làm giới hạn CHẶT HƠN chứ
-                // không lỏng hơn — không tạo đường lách. Lease actor vẫn phải dispose để
-                // không rò tài nguyên.
-                actorLease.Dispose();
-                return ipLease;
+                // không lỏng hơn — không tạo đường lách.
+                return RejectedLease.Instance;
             }
 
             // Giữ một lease đang sống: partition này chưa idle nên framework chưa dọn.
             Interlocked.Increment(ref _outstanding);
-            return new BothLease(actorLease, ipLease, this);
+            return new BothLease(this);
         }
 
-        private sealed class BothLease(RateLimitLease actor, RateLimitLease ip, TwoBudgetLimiter owner) : RateLimitLease
+        private sealed class RejectedLease : RateLimitLease
+        {
+            public static readonly RejectedLease Instance = new();
+
+            public override bool IsAcquired => false;
+
+            public override IEnumerable<string> MetadataNames => Array.Empty<string>();
+
+            public override bool TryGetMetadata(string metadataName, out object? metadata)
+            {
+                metadata = null;
+                return false;
+            }
+        }
+
+        private sealed class BothLease(TwoBudgetLimiter owner) : RateLimitLease
         {
             private int _disposed;
 
-            public override bool IsAcquired => actor.IsAcquired && ip.IsAcquired;
+            public override bool IsAcquired => true;
 
-            public override IEnumerable<string> MetadataNames =>
-                actor.MetadataNames.Concat(ip.MetadataNames).Distinct();
+            public override IEnumerable<string> MetadataNames => Array.Empty<string>();
 
-            public override bool TryGetMetadata(string metadataName, out object? metadata) =>
-                actor.TryGetMetadata(metadataName, out metadata)
-                || ip.TryGetMetadata(metadataName, out metadata);
+            public override bool TryGetMetadata(string metadataName, out object? metadata)
+            {
+                metadata = null;
+                return false;
+            }
 
             protected override void Dispose(bool disposing)
             {
                 if (Interlocked.Exchange(ref _disposed, 1) == 0)
                 {
-                    actor.Dispose();
-                    ip.Dispose();
                     // Báo hết idle ngay khi không còn lease nào giữ, để partition được dọn.
                     Interlocked.Decrement(ref owner._outstanding);
                 }

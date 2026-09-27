@@ -51,9 +51,13 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
     /// <summary>Giá vé GA trong Catalog giả (VND, đồng).</summary>
     public const long GaPrice = 200_000;
 
-    public string ConnectionString { get; } =
+    public string ConnectionString { get; } = new NpgsqlConnectionStringBuilder(
         Environment.GetEnvironmentVariable("TICKETING_BOOKING_API_TEST_DB")
-        ?? $"Host=127.0.0.1;Port=5433;Database={DatabaseName};Username=postgres;Password=postgres";
+        ?? $"Host=127.0.0.1;Port=5433;Database={DatabaseName};Username=postgres;Password=postgres")
+    {
+        MaxPoolSize = 20,
+        ConnectionIdleLifetime = 60
+    }.ConnectionString;
 
     public HttpClient Client { get; private set; } = null!;
 
