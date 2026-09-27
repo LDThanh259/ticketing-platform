@@ -60,7 +60,8 @@ public class BookingBuyerConsentMigrationTests(ITestOutputHelper output) : IAsyn
         await using var conn = new NpgsqlConnection(builder.ConnectionString);
         await conn.OpenAsync();
         await using var check = new NpgsqlCommand("SELECT 1 FROM pg_database WHERE datname = @name", conn);
-        check.Parameters.AddWithValue("name", (object)dbName);
+        check.Parameters.AddWithValue("name", (object)(dbName ?? throw new InvalidOperationException(
+            "ConnectionString phải có Database=... để test này biết tạo database nào.")));
         if (await check.ExecuteScalarAsync() is null)
         {
             await using var create = new NpgsqlCommand($"CREATE DATABASE \"{dbName}\"", conn);
@@ -130,14 +131,6 @@ public class BookingBuyerConsentMigrationTests(ITestOutputHelper output) : IAsyn
         });
         await ctx.SaveChangesAsync();
 
-        const string insert = """
-            INSERT INTO "orders"
-              ("Id","HoldId","ActorId","Status","AmountMinor","Currency","ExpiresAt","CreatedAt",
-               "BuyerFullName","BuyerEmail","BuyerPhone","TermsAccepted","TermsVersion","TermsAcceptedAt")
-            VALUES (@id,@holdId,@actorId,'PendingPayment',250000,'VND',@now,@now,
-                    @fullName,@email,@phone,@termsAccepted,@termsVersion,@termsAcceptedAt)
-            """;
-
         // Nửa vời: có buyer + termsVersion nhưng thiếu TermsAcceptedAt -> phải bị DB chặn.
         await Assert.ThrowsAsync<PostgresException>(() => InsertAsync(
             holdId, now, "Nguyen Van A", "a@example.test", "0900123456", true, "2026-01", null));
@@ -151,9 +144,37 @@ public class BookingBuyerConsentMigrationTests(ITestOutputHelper output) : IAsyn
         Assert.Equal(1, await ctx.Orders.CountAsync());
     }
 
+    [Fact]
+    public async Task Constraint_RejectsConsentThatIsNullWhileEverythingElseIsPresent()
+    {
+        await using var ctx = new BookingDbContext(Options());
+        await ctx.GetService<IMigrator>().MigrateAsync();
+
+        var holdId = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        ctx.Holds.Add(new Hold
+        {
+            Id = holdId, ShowId = ShowId, ActorId = ActorId,
+            Status = HoldStatus.Converted, ExpiresAt = now.AddMinutes(15), CreatedAt = now
+        });
+        await ctx.SaveChangesAsync();
+
+        // Buyer + version + timestamp đều có, chỉ thiếu consent (NULL).
+        //
+        // Với biểu thức `"TermsAccepted" = TRUE`, phép so sánh NULL = TRUE cho NULL, cả
+        // nhánh (b) lẫn nhánh (a) đều không FALSE, mà PostgreSQL coi CHECK là THỎA khi
+        // kết quả khác FALSE -> dòng lọt qua. Test này vỡ với `= TRUE` và xanh với
+        // `IS TRUE`, nên nó giữ đúng lỗ mà reviewer nêu.
+        await Assert.ThrowsAsync<PostgresException>(() => InsertAsync(
+            holdId, now, "Nguyen Van A", "a@example.test", "0900123456", null, "2026-01", now));
+
+        // Chứng minh chỉ một dòng hợp lệ tồn tại sau khi các trường hợp xấu bị chặn.
+        Assert.Equal(0, await ctx.Orders.CountAsync());
+    }
+
     private async Task InsertAsync(
         Guid holdId, DateTime now, string fullName, string email, string phone,
-        bool termsAccepted, string termsVersion, DateTime? termsAcceptedAt)
+        bool? termsAccepted, string termsVersion, DateTime? termsAcceptedAt)
     {
         await using var conn = new NpgsqlConnection(ConnectionString);
         await conn.OpenAsync();
@@ -165,7 +186,8 @@ public class BookingBuyerConsentMigrationTests(ITestOutputHelper output) : IAsyn
         cmd.Parameters.AddWithValue("fullName", fullName);
         cmd.Parameters.AddWithValue("email", email);
         cmd.Parameters.AddWithValue("phone", phone);
-        cmd.Parameters.AddWithValue("termsAccepted", termsAccepted);
+        cmd.Parameters.AddWithValue("termsAccepted",
+            termsAccepted.HasValue ? termsAccepted.Value : DBNull.Value);
         cmd.Parameters.AddWithValue("termsVersion", termsVersion);
         cmd.Parameters.AddWithValue("termsAcceptedAt",
             termsAcceptedAt.HasValue ? termsAcceptedAt.Value : DBNull.Value);

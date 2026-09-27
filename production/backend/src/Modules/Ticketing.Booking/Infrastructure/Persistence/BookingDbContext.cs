@@ -79,13 +79,20 @@ public sealed class BookingDbContext : DbContext
             //   (b) dòng mới — đủ buyer + consent, và TermsAccepted phải TRUE.
             // Cấm trạng thái nửa vời (có buyer nhưng thiếu consent) và cấm TermsAccepted=FALSE
             // vì handler không bao giờ tạo order khi khách chưa chấp thuận.
+            //
+            // "IS TRUE" chứ không phải "= TRUE": PostgreSQL coi CHECK thỏa khi kết quả
+            // KHÔNG phải FALSE, và NULL là "thỏa". Với "= TRUE" mà TermsAccepted IS NULL
+            // thì biểu thức cho NULL, cả nhánh (b) lẫn nhánh (a) đều không FALSE nên dòng
+            // mang đủ buyer + version + timestamp nhưng consent chưa xác nhận vẫn lọt qua —
+            // đúng cái lỗ mà ràng buộc này sinh ra để chặn. "IS TRUE" chỉ trả TRUE khi
+            // cột thật sự là TRUE, còn lại trả FALSE => bị chặn.
             e.ToTable(t => t.HasCheckConstraint(
                 "chk_order_buyer_consent",
                 """
                 (("BuyerFullName" IS NULL) AND ("BuyerEmail" IS NULL) AND ("BuyerPhone" IS NULL)
                    AND ("TermsAccepted" IS NULL) AND ("TermsVersion" IS NULL) AND ("TermsAcceptedAt" IS NULL))
                 OR (("BuyerFullName" IS NOT NULL) AND ("BuyerEmail" IS NOT NULL) AND ("BuyerPhone" IS NOT NULL)
-                   AND ("TermsVersion" IS NOT NULL) AND ("TermsAcceptedAt" IS NOT NULL) AND ("TermsAccepted" = TRUE))
+                   AND ("TermsVersion" IS NOT NULL) AND ("TermsAcceptedAt" IS NOT NULL) AND ("TermsAccepted" IS TRUE))
                 """));
 
             e.HasIndex(x => x.HoldId).IsUnique();

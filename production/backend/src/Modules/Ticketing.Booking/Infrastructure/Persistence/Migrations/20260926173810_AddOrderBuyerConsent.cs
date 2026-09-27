@@ -17,6 +17,13 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
     /// cả buyer + consent với TermsAccepted = TRUE. Nửa vời không được phép, và
     /// TermsAccepted = FALSE không bao giờ xảy ra vì CreateOrderHandler chặn trước đó.
     ///
+    /// Vế consent dùng "TermsAccepted" IS TRUE chứ không phải "= TRUE": PostgreSQL coi
+    /// CHECK là thỏa khi kết quả KHÔNG phải FALSE, mà NULL thì không phải FALSE. Nên với
+    /// "= TRUE", một dòng đủ buyer + version + timestamp nhưng TermsAccepted NULL sẽ cho
+    /// biểu thức NULL và LỌT QUA ràng buộc — tức consent chưa xác nhận vẫn ghi được nếu
+    /// có đường ghi khác ngoài handler. "IS TRUE" trả FALSE cho NULL nên bị chặn đúng.
+    /// Đã sửa và ghim bằng test trước khi migration được áp dụng ở bất kỳ đâu.
+    ///
     /// Áp dụng có kiểm soát: migration chỉ ADD COLUMN (không NOT NULL nên không rewrite
     /// bảng, không cần ACCESS EXCLUSIVE lâu) + ADD CONSTRAINT (validate ngay, nhưng cột
     /// mới NULL nên constraint đúng với mọi dòng cũ nên không quét lâu). Nên chạy được
@@ -75,7 +82,7 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
             migrationBuilder.AddCheckConstraint(
                 name: "chk_order_buyer_consent",
                 table: "orders",
-                sql: "((\"BuyerFullName\" IS NULL) AND (\"BuyerEmail\" IS NULL) AND (\"BuyerPhone\" IS NULL)\r\n   AND (\"TermsAccepted\" IS NULL) AND (\"TermsVersion\" IS NULL) AND (\"TermsAcceptedAt\" IS NULL))\r\nOR ((\"BuyerFullName\" IS NOT NULL) AND (\"BuyerEmail\" IS NOT NULL) AND (\"BuyerPhone\" IS NOT NULL)\r\n   AND (\"TermsVersion\" IS NOT NULL) AND (\"TermsAcceptedAt\" IS NOT NULL) AND (\"TermsAccepted\" = TRUE))");
+                sql: "((\"BuyerFullName\" IS NULL) AND (\"BuyerEmail\" IS NULL) AND (\"BuyerPhone\" IS NULL)\r\n   AND (\"TermsAccepted\" IS NULL) AND (\"TermsVersion\" IS NULL) AND (\"TermsAcceptedAt\" IS NULL))\r\nOR ((\"BuyerFullName\" IS NOT NULL) AND (\"BuyerEmail\" IS NOT NULL) AND (\"BuyerPhone\" IS NOT NULL)\r\n   AND (\"TermsVersion\" IS NOT NULL) AND (\"TermsAcceptedAt\" IS NOT NULL) AND (\"TermsAccepted\" IS TRUE))");
         }
 
         /// <inheritdoc />

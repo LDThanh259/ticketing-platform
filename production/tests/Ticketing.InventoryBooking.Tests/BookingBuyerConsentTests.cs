@@ -14,7 +14,7 @@ namespace Ticketing.InventoryBooking.Tests;
 /// chấp thuận, và không bao giờ rò ra ngoài.
 /// </summary>
 [Collection("BookingPublicApi")]
-public class BookingBuyerConsentTests(BookingPublicApiFixture fixture, ITestOutputHelper output) : IAsyncLifetime
+public class BookingBuyerConsentTests(BookingPublicApiFixture fixture) : IAsyncLifetime
 {
     public async Task InitializeAsync() => await fixture.ResetAsync();
     public Task DisposeAsync() => Task.CompletedTask;
