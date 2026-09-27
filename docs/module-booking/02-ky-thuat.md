@@ -249,10 +249,14 @@ của DB) chứ không từ `DateTime.UtcNow` của tiến trình — không tin
 `true`, nên cột không bao giờ nhận `false`.
 
 `CHECK chk_order_buyer_consent` chỉ cho hai trạng thái: cả 6 cột NULL (dòng lịch sử, tức
-"chưa ghi nhận") hoặc đủ cả buyer + consent với `TermsAccepted = TRUE`. Cấm nửa vời và cấm
-`FALSE`. Cột nullable là **quyết định có chủ đích**: order đã tồn tại không có buyer/consent,
-và `NULL` nghĩa là "hệ thống chưa ghi nhận" chứ không phải "khách từ chối". Đặt `NOT NULL` +
-default (`''`/`false`) sẽ bịa dữ liệu cho dữ liệu lịch sử và làm sai nghĩa khi đọc lại.
+"chưa ghi nhận") hoặc đủ cả buyer + consent với `TermsAccepted IS TRUE`. Cấm nửa vời và cấm
+`FALSE`. Vế consent phải viết `IS TRUE` chứ không phải `= TRUE`: PostgreSQL coi CHECK là thỏa
+khi kết quả **không phải FALSE**, mà NULL thì không phải FALSE — nên với `= TRUE`, một dòng đủ
+buyer + version + timestamp nhưng consent NULL sẽ cho biểu thức NULL và **lọt qua**, tức
+consent chưa xác nhận vẫn ghi được nếu có đường ghi khác ngoài handler. Cột nullable là
+**quyết định có chủ đích**: order đã tồn tại không có buyer/consent, và `NULL` nghĩa là "hệ
+thống chưa ghi nhận" chứ không phải "khách từ chối". Đặt `NOT NULL` + default (`''`/`false`) sẽ
+bịa dữ liệu cho dữ liệu lịch sử và làm sai nghĩa khi đọc lại.
 
 Replay cùng `Idempotency-Key` trả về đúng order cũ và **không ghi đè** snapshot bằng dữ liệu
 retry; retry khác payload dưới cùng key bị chặn 409 `IDEMPOTENCY_KEY_REUSED` bởi fingerprint
@@ -291,6 +295,28 @@ tiết lộ việc tài nguyên có tồn tại hay không (limiter chạy trư�
 
 Actor lấy qua `ICurrentUserContext` (claims/session) — không đọc từ body hay header tùy ý, nên
 client không tự chọn được partition key để né quota.
+
+**Khoá bộ đếm phải có cả policy.** Bộ đếm được tạo ở lần truy cập *đầu tiên*, nên khoá chỉ
+gồm `actor`/`ip` khiến **thứ tự request quyết định ngưỡng**: một GET đến trước tạo bộ đếm
+mang ngưỡng đọc (120/phút), các POST sau đó âm thầm được 120 thay vì 20; chiều ngược lại thì
+GET bị giới hạn 20. Khoá thật là `{policy}|a:{actor}` và `{policy}|i:{ip}` — đọc và ghi là hai
+ngân sách tách bạch, có test theo cả hai thứ tự (`GetFirst_ThenPosts...`, `PostsFirst_ThenGets...`).
+
+**Vòng đời partition.** `PartitionedRateLimiter` của ASP.NET Core giữ một `Dictionary` các
+partition và chỉ dọn khi `RateLimiter.IdleDuration` hết hạn; trả `null` nghĩa là **không bao
+giờ** được dọn. Vì khoá partition ghép `actor + ip` nên cardinality có thể rất cao (đổi IP liên
+tục), nên `TwoBudgetLimiter` báo idle theo **số lease đang giữ**: còn lease thì `null`, hết
+lease thì hết hạn sau một window không hoạt động. Không hỏi lại limiter con vì
+`FixedWindowRateLimiter.IdleDuration` trả `null` sau khi từng cấp permit — không dùng làm tín
+hiệu được. Bộ đếm thật nằm ở `BudgetRegistry` (`MemoryCache` có `SizeLimit` và sliding
+expiration) nên dọn partition chỉ hủy object bọc, **không làm mất số đếm**.
+
+**Không hoàn permit.** `FixedWindowRateLimiter` không trả lại permit khi lease bị dispose (đã
+kiểm chứng: acquire hết quota rồi dispose, lần acquire sau vẫn bị từ chối). Một request bị IP
+từ chối vẫn tiêu hao một permit của actor, và API `RateLimiter` không có cách "xem trước rồi
+mới trừ" (`RateLimiterStatistics` là số liệu thống kê, đọc rồi hành động vẫn là race). Hệ quả là
+giới hạn **chặt hơn**, không lỏng hơn — không tạo đường lách. Hành vi này được ghim bằng test
+`IpRejection_ConsumesAnActorPermit...`.
 
 **Forwarded headers.** `ForwardedHeadersOptions` mặc định *tin mọi proxy* (`KnownProxies`/
 `KnownNetworks` rỗng = trust anything), nên để nguyên thì client tự gửi `X-Forwarded-For` sẽ

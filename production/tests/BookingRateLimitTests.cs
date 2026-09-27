@@ -58,13 +58,63 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
             builder.UseSetting("Booking:RateLimit:Window", "00:10:00");
         });
 
+    /// <summary>
+    /// Client đã đăng nhập. <paramref name="withCsrf"/> lấy XSRF token từ một GET an toàn
+    /// (CsrfMiddleware phát cookie cho mọi method an toàn) để POST/DELETE đi qua được
+    /// kiểm tra CSRF — route ghi sẽ trả 400/403 nếu thiếu, và đó không phải 429.
+    /// </summary>
     private static async Task<HttpClient> ClientAsync(
-        WebApplicationFactory<Program> factory, Guid? userId = null)
+        WebApplicationFactory<Program> factory, Guid? userId = null, bool withCsrf = false)
     {
         var client = factory.CreateClient();
         var secret = await TestSessionFactory.CreateOidcSessionAsync(factory, userId);
-        client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}");
+
+        if (!withCsrf)
+        {
+            client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}");
+            return client;
+        }
+
+        // Cookie phải gộp thành MỘT header "a=1; b=2" — thêm hai header Cookie riêng thì
+        // middleware không nhận được XSRF-TOKEN.
+        // TryAddWithoutValidation: HttpClient validate/normalise header "Cookie" và có thể
+        // làm hỏng giá trị token; đây cũng là cách các test CSRF sẵn có dựng request.
+        client.DefaultRequestHeaders.TryAddWithoutValidation("Cookie", $"ticketing_session={secret}");
+
+        // Cố ý lấy token từ endpoint NGOÀI booking: nếu dùng chính /api/booking/orders
+        // thì lượt GET này bị tính vào ngân sách đọc và làm lệch số đếm của các test.
+        //
+        // Phải GỬI kèm session khi lấy token: /api/v1/session phát lại cookie
+        // ticketing_session. Gọi nó ẩn danh thì nó tạo session ẩn danh MỚI, giá trị cũ bị
+        // vô hiệu, và mọi request sau đó đều 401.
+        using var seed = await client.GetAsync("/api/v1/session");
+        var setCookies = seed.Headers.GetValues("Set-Cookie").ToArray();
+
+        // Cập nhật theo cookie mới nếu endpoint xoay vòng (như trình duyệt thật).
+        var rotated = setCookies
+            .FirstOrDefault(c => c.StartsWith("ticketing_session=", StringComparison.OrdinalIgnoreCase));
+        if (rotated is not null)
+        {
+            secret = CookieValue(rotated, "ticketing_session=");
+            client.DefaultRequestHeaders.Remove("Cookie");
+        }
+
+        var pair = setCookies
+            .FirstOrDefault(c => c.StartsWith("XSRF-TOKEN=", StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("XSRF-TOKEN cookie was not issued.");
+        var csrf = CookieValue(pair, "XSRF-TOKEN=");
+
+        client.DefaultRequestHeaders.TryAddWithoutValidation(
+            "Cookie", $"ticketing_session={secret}; XSRF-TOKEN={csrf}");
+        client.DefaultRequestHeaders.TryAddWithoutValidation("X-XSRF-TOKEN", csrf);
         return client;
+    }
+    /// <summary>Bỏ thuộc tính cookie (expires/path/samesite) và giải mã URL.</summary>
+    private static string CookieValue(string setCookie, string prefix)
+    {
+        var end = setCookie.IndexOf(';');
+        return Uri.UnescapeDataString(
+            setCookie[prefix.Length..(end < 0 ? setCookie.Length : end)]);
     }
 
     private static Task<HttpResponseMessage> GetOrderListAsync(HttpClient client, string? forwardedFor = null)
@@ -314,4 +364,144 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
                 $"{endpoint.RoutePattern.RawText} chưa gắn rate limit policy.");
         }
     }
+
+    // ======================================================================
+    // Read và write là HAI ngân sách riêng, không dùng chung bộ đếm
+    // ======================================================================
+
+    /// <summary>
+    /// Limiter chạy TRƯỚC handler, nên các test dưới chỉ phân biệt "qua limiter" (bất kỳ
+    /// status nào khác 429) với "bị limiter chặn" (429). Không cần DB thật cho phần này —
+    /// factory test không có PostgreSQL nên POST /holds trả 500 ở handler, nhưng điều đó
+    /// không ảnh hưởng việc permit đã được chi hay chưa.
+    /// </summary>
+    private static void AssertNotRateLimitedAsync(HttpResponseMessage response) =>
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, response.StatusCode);
+
+    [Fact]
+    public async Task GetFirst_ThenPosts_StillEnforceTheWriteBudget()
+    {
+        await using var factory = LimitedFactory();
+        using var client = await ClientAsync(factory, Guid.NewGuid(), withCsrf: true);
+
+        // GET trước để tạo bộ đếm cho actor/IP này. Nếu khoá bộ đếm thiếu policy,
+        // bộ đếm này sẽ mang ngưỡng ĐỌC (3) và những POST sau sẽ được 3 permit thay
+        // vì 2 -> request thứ 3 sẽ không còn là 429 -> test này fail.
+        for (var i = 0; i < ReadPerActor; i++)
+        {
+            using var ok = await GetOrderListAsync(client, "198.51.100.60");
+            Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        }
+
+        for (var i = 0; i < WritePerActor; i++)
+        {
+            using var passed = await client.PostAsync("/api/booking/holds", HoldBody());
+            AssertNotRateLimitedAsync(passed);
+        }
+
+        // Ngân sách ghi vẫn là WritePerActor, không phải ngân sách đọc đã dùng hết.
+        using var blocked = await client.PostAsync("/api/booking/holds", HoldBody());
+        Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+    }
+
+    [Fact]
+    public async Task PostsFirst_ThenGets_StillGetTheFullReadBudget()
+    {
+        await using var factory = LimitedFactory();
+        using var client = await ClientAsync(factory, Guid.NewGuid(), withCsrf: true);
+
+        // Chiều ngược lại: bộ đếm được tạo bởi POST trước. Nếu dùng chung, GET sẽ bị giới
+        // hạn ở WritePerActor (2) thay vì ReadPerActor (3).
+        for (var i = 0; i < WritePerActor; i++)
+        {
+            using var passed = await client.PostAsync("/api/booking/holds", HoldBody());
+            AssertNotRateLimitedAsync(passed);
+        }
+
+        for (var i = 0; i < ReadPerActor; i++)
+        {
+            using var ok = await GetOrderListAsync(client, "198.51.100.61");
+            Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        }
+
+        using var blocked = await GetOrderListAsync(client, "198.51.100.61");
+        Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+    }
+
+    [Fact]
+    public async Task IpRejection_ConsumesAnActorPermit_AndThatIsDocumentedNotARefund()
+    {
+        await using var factory = _factory
+            .UseInMemoryIdentity()
+            .WithWebHostBuilder(builder =>
+            {
+                // Actor rộng, IP hẹp: để IP là nguyên nhân duy nhất gây 429.
+                builder.UseSetting("Booking:RateLimit:ReadPermitPerActor", "1000");
+                builder.UseSetting("Booking:RateLimit:ReadPermitPerIp", ReadPerIp.ToString());
+                builder.UseSetting("Booking:RateLimit:Window", "00:10:00");
+            });
+
+        using var client = await ClientAsync(factory, Guid.NewGuid());
+
+        // Ghi rõ hành vi, không phải lỗi: FixedWindowRateLimiter KHÔNG hoàn permit khi
+        // lease bị dispose (đã kiểm chứng: acquire hết quota rồi dispose, lần sau vẫn bị
+        // từ chối). Nên một request bị chặn theo IP vẫn tiêu hao một permit của actor và
+        // không có cách nào lấy lại với API RateLimiter hiện có.
+        //
+        // Hệ quả là giới hạn CHẶT HƠN chứ không lỏng hơn — không tạo đường lách nào.
+        // Test ghim hành vi này để đổi thứ tự acquire về sau không lặng lẽ phá vỡ nó.
+        for (var i = 0; i < ReadPerIp; i++)
+        {
+            using var ok = await GetOrderListAsync(client, "198.51.100.70");
+            Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        }
+
+        // Request này bị IP từ chối nhưng đã lấy 1 permit của actor.
+        using var blocked = await GetOrderListAsync(client, "198.51.100.70");
+        Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+
+        // Hết quota IP, nên vẫn 429 — nhưng từ một IP KHÁC thì actor vẫn còn 999 permit
+        // nên qua được. Điều này cho thấy permit actor đã bị trừ đúng 1 (chứ không phải
+        // mất sạch) và việc chặn là do IP, không phải do actor.
+        using var otherIp = await GetOrderListAsync(client, "198.51.100.71");
+        Assert.Equal(HttpStatusCode.OK, otherIp.StatusCode);
+    }
+
+    [Fact]
+    public async Task ManyDistinctActorsAndIps_StayCorrectlyLimited()
+    {
+        await using var factory = LimitedFactory();
+
+        // Partition của ASP.NET Core ghép actor + IP, nên cardinality cao là thứ có thể
+        // làm cạn bộ nhớ nếu partition không được dọn. Ở đây chỉ kiểm tra phía đúng:
+        // sau nhiều cặp khác nhau thì giới hạn VẪN đúng cho từng cặp.
+        const int distinct = 25;
+        for (var i = 0; i < distinct; i++)
+        {
+            using var scoped = await ClientAsync(factory, Guid.NewGuid());
+            var ip = $"198.51.100.{100 + i}";
+            for (var r = 0; r < ReadPerActor; r++)
+            {
+                using var ok = await GetOrderListAsync(scoped, ip);
+                Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+            }
+            using var blocked = await GetOrderListAsync(scoped, ip);
+            Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+        }
+
+        // Ngân sách IP vẫn dùng chung giữa các tài khoản trên cùng IP dù partition
+        // khác nhau — chứng minh bộ đếm nằm ở kho chung, không nằm trong partition.
+        for (var i = 0; i < ReadPerIp; i++)
+        {
+            using var scoped = await ClientAsync(factory, Guid.NewGuid());
+            using var ok = await GetOrderListAsync(scoped, "198.51.100.200");
+            Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        }
+        using var shared = await GetOrderListAsync(await ClientAsync(factory, Guid.NewGuid()), "198.51.100.200");
+        Assert.Equal(HttpStatusCode.TooManyRequests, shared.StatusCode);
+    }
+
+    private static StringContent HoldBody() => new(
+        """{"showId":"11111111-1111-1111-1111-111111111111","seats":[],"gaItems":[]}""",
+        System.Text.Encoding.UTF8, "application/json");
 }

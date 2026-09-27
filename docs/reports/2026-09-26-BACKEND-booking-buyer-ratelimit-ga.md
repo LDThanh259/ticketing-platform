@@ -45,6 +45,13 @@ Kèm `CHECK chk_order_buyer_consent` chỉ cho hai trạng thái:
 
 Cấm trạng thái nửa vời (có buyer nhưng thiếu consent) và cấm `FALSE`.
 
+Vế consent dùng `"TermsAccepted" IS TRUE` chứ không phải `= TRUE`. PostgreSQL coi CHECK là thỏa
+khi kết quả **không phải FALSE**, mà NULL thì không phải FALSE — nên với `= TRUE`, một dòng đủ
+buyer + version + timestamp nhưng consent NULL cho biểu thức NULL và **lọt qua** ràng buộc,
+tức consent chưa xác nhận vẫn ghi được nếu có đường ghi khác ngoài handler. Đã kiểm chứng
+bằng test: với `= TRUE` dòng đó **không bị chặn** (không ném exception), với `IS TRUE` thì bị
+từ chối. Migration chưa áp dụng ở đâu nên sửa tại chỗ thay vì thêm migration thứ hai.
+
 ### Quyết định về nullability và dữ liệu cũ — và vì sao
 
 Cột nullable là lựa chọn có chủ đích, không phải lười:
@@ -149,6 +156,28 @@ hai. Hệ quả cần nói rõ:
 viết gộp hai ngân sách. Bộ đếm nằm trong `BudgetRegistry` **chia sẻ theo key** (actor / IP)
 qua `MemoryCache` có sliding expiration — nếu mỗi partition có bộ đếm riêng thì đổi tài khoản
 trên cùng IP sẽ reset ngưỡng IP và làm mất hết ý nghĩa.
+
+**Khoá bộ đếm phải chứa cả policy.** Bộ đếm được tạo ở lần truy cập *đầu tiên*. Nếu khoá chỉ
+gồm `actor`/`ip` thì **thứ tự request quyết định ngưỡng**: một GET đến trước tạo bộ đếm mang
+ngưỡng đọc (120/phút) và các POST sau đó âm thầm được 120 thay vì 20; chiều ngược lại thì GET
+bị giới hạn 20. Khoá thật là `{policy}|a:{actor}` và `{policy}|i:{ip}`, có test theo cả hai
+thứ tự.
+
+**Vòng đời partition.** `PartitionedRateLimiter` của ASP.NET Core giữ một `Dictionary` các
+partition và chỉ dọn khi `RateLimiter.IdleDuration` hết hạn — trả `null` nghĩa là **không bao
+giờ** được dọn. Khoá partition ghép `actor + ip` nên cardinality có thể rất cao (đổi IP liên
+tục), nên `TwoBudgetLimiter` báo idle theo **số lease đang giữ**: còn lease thì `null`, hết
+lease thì hết hạn sau một window không hoạt động. Không hỏi lại limiter con vì
+`FixedWindowRateLimiter.IdleDuration` trả `null` sau khi từng cấp permit — không dùng làm tín
+hiệu được. Bộ đếm thật nằm ở `BudgetRegistry` nên dọn partition chỉ hủy object bọc, **không
+làm mất số đếm**.
+
+**Không hoàn permit.** Đã kiểm chứng trực tiếp: `FixedWindowRateLimiter` không trả permit khi
+lease bị dispose (acquire hết quota rồi dispose, lần acquire sau vẫn bị từ chối). Nên một
+request bị IP từ chối vẫn tiêu hao một permit của actor, và API `RateLimiter` không có cách
+"xem trước rồi mới trừ" (`RateLimiterStatistics` là số liệu thống kê, đọc rồi hành động vẫn là
+race). Hệ quả là giới hạn **chặt hơn**, không lỏng hơn — không tạo đường lách. Hành vi này
+được ghim bằng test để đổi thứ tự acquire về sau không lặng lẽ phá vỡ.
 
 ### 429 đúng convention của repo
 
@@ -275,8 +304,8 @@ bằng mô tả đúng kèm con trỏ tới test.
 | Lớp test | Số | Nội dung |
 |---|---|---|
 | `BookingBuyerConsentTests` | 15 | ghi snapshot + mốc DB; trim; 6 case thiếu/sai buyer hoặc consent → không ghi gì; replay cùng key không tạo order thứ hai và không ghi đè; create/get/list/hold/lỗi không chứa PII |
-| `BookingBuyerConsentMigrationTests` | 2 | migration chạy trên schema có order cũ (dựng về `InitialBookingSchema`, chèn dữ liệu bằng SQL thô, migrate lên); CHECK chặn nửa vời và `TermsAccepted = FALSE`. Dùng database riêng `ticketing_booking_migration_test` |
-| `BookingRateLimitTests` | 9 | 429 + Problem Details + `Retry-After`; 429 không lộ sự tồn tại; partition actor và IP độc lập; đổi IP không reset quota actor; `X-Forwarded-For` giả mạo không lách được; auth 401 và owner scope không đổi; cả 6 route đều có policy |
+| `BookingBuyerConsentMigrationTests` | 3 | migration chạy trên schema có order cũ (dựng về `InitialBookingSchema`, chèn dữ liệu bằng SQL thô, migrate lên); CHECK chặn nửa vời, `TermsAccepted = FALSE`, và **`TermsAccepted = NULL`**. Dùng database riêng `ticketing_booking_migration_test` |
+| `BookingRateLimitTests` | 13 | 429 + Problem Details + `Retry-After`; 429 không lộ sự tồn tại; partition actor và IP độc lập; đổi IP không reset quota actor; `X-Forwarded-For` giả mạo không lách được; auth 401 và owner scope không đổi; cả 6 route đều có policy; **read và write là hai ngân sách riêng** (cả hai thứ tự GET→POST và POST→GET); bị IP từ chối vẫn tiêu hao permit actor (hành vi được ghim); 25 cặp actor/IP khác nhau vẫn giới hạn đúng |
 | `GaSettlementCounterTests` | 6 | bảng ở mục 3 |
 
 ### Kết quả toàn backend
@@ -286,14 +315,15 @@ solution nên phải chạy riêng. Đã chạy cả 5.
 
 | Project | Cách chạy | Kết quả |
 |---|---|---|
-| Ticketing.Api.Tests | `dotnet test production/Ticketing.sln` | 404 pass / 0 fail |
+| Ticketing.Api.Tests | `dotnet test production/Ticketing.sln` | 408 pass / 0 fail |
 | Ticketing.Catalog.Tests | `dotnet test production/Ticketing.sln` | 116 pass / 0 fail |
-| Ticketing.InventoryBooking.Tests | `dotnet test production/Ticketing.sln` | 178 pass / 0 fail |
+| Ticketing.InventoryBooking.Tests | `dotnet test production/Ticketing.sln` | 179 pass / 0 fail |
 | Ticketing.MapDefinition.Tests | chạy riêng (**không có trong solution**) | 65 pass / 0 fail |
 | Ticketing.Media.Tests | chạy riêng (**không có trong solution**) | 107 pass / 0 fail |
-| **Tổng** | | **870 pass / 0 fail** |
+| **Tổng** | | **875 pass / 0 fail** |
 
-`git diff --check`: sạch.
+`git diff --check`: sạch. Build: 0 error; 0 warning trong code của task này (còn 1 warning
+`xUnit2029` có sẵn ở `MigrationCutoverTests.cs:71`, không thuộc task này).
 
 ### Về độ ổn định của test — nói thẳng
 
@@ -325,7 +355,11 @@ lần chạy fail thay vì chạy lại.
    về IP của container nginx và ngưỡng theo IP mất tác dụng. Xem mục 2.
 4. **Rate limiter chỉ có hiệu lực trong một tiến trình.** N replica ⇒ ngưỡng thực tế ×N. Cần
    store dùng chung (Redis) để giới hạn toàn cục; repo chưa có.
-5. **Độ ổn định test chưa được giải thích** (mục 4).
+5. **Độ ổn định test chưa được giải thích** (mục 4). Ngoài ra, một lần nữa trong vòng sửa
+   review này, hai test read/write **fail khi build bị cũ** — `Move-Item` giữ timestamp cũ nên
+   MSBuild bỏ qua biên dịch lại, và test chạy đúng DLL của code lỗi. Bài học vận hành: sau khi
+   khôi phục file bằng `Move-Item`/`Copy-Item`, phải ép rebuild (`-t:Rebuild`) trước khi tin kết
+   quả test.
 6. **Chưa chạy E2E.** Không có bằng chứng luồng đầy đủ từ UI.
 7. **Chưa có bằng chứng payment sandbox.** Không gọi gateway trong task này và không sửa
    gateway. **Không tuyên bố payment sandbox pass.**

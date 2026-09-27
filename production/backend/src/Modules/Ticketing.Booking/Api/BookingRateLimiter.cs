@@ -69,7 +69,6 @@ public static class BookingRateLimiterSetup
         var budgets = new BudgetRegistry(window);
         Add(options, BookingRateLimitPolicies.Write, cfg.WritePermitPerActor, cfg.WritePermitPerIp, window, budgets);
         Add(options, BookingRateLimitPolicies.Read, cfg.ReadPermitPerActor, cfg.ReadPermitPerIp, window, budgets);
-
         // Rejection mặc định của ASP.NET Core là text thuần, lệch với Problem Details mà
         // mọi endpoint khác trong repo trả về. Ghi đè để 429 cùng shape với phần còn lại.
         options.OnRejected = async (rejected, _) =>
@@ -107,8 +106,12 @@ public static class BookingRateLimiterSetup
             var ip = IpKey(httpContext);
 
             return RateLimitPartition.Get(actor + "|" + ip, _ => (RateLimiter)new TwoBudgetLimiter(
-                budgets.ForActor(actor, actorLimit),
-                budgets.ForIp(ip, ipLimit)));
+                // Policy nằm TRONG khoá bộ đếm: đọc và ghi là hai ngân sách khác nhau.
+                // Nếu không, bộ đếm đầu tiên được tạo ra sẽ quyết định ngưỡng cho cả hai
+                // (một GET đầu tiên sẽ khiến POST sau đó chạy với ngưỡng đọc rộng hơn).
+                budgets.ForActor(policy, actor, actorLimit),
+                budgets.ForIp(policy, ip, ipLimit),
+                window));
         });
     }
 
@@ -131,6 +134,10 @@ public static class BookingRateLimiterSetup
     /// (actor / IP) chứ không tạo mới mỗi partition: nếu mỗi cặp (actor, ip) có một bộ đếm
     /// IP riêng thì đổi tài khoản trên cùng một IP sẽ reset ngân sách IP — mất hết ý nghĩa.
     /// Cache trượt để key rác không tích tụ vô hạn trong tiến trình.
+    ///
+    /// Khoá gồm CẢ policy: đọc và ghi là hai ngân sách riêng biệt, và bộ đếm được tạo
+    /// ở lần truy cập ĐẦU TIÊN nên thứ tự request quyết định ngưỡng nếu thiếu policy
+    /// trong khoá.
     /// </summary>
     private sealed class BudgetRegistry(TimeSpan window)
     {
@@ -140,8 +147,11 @@ public static class BookingRateLimiterSetup
             ExpirationScanFrequency = TimeSpan.FromMinutes(1)
         });
 
-        public FixedWindowRateLimiter ForActor(string actor, int permit) => Get("a:" + actor, permit);
-        public FixedWindowRateLimiter ForIp(string ip, int permit) => Get("i:" + ip, permit);
+        public FixedWindowRateLimiter ForActor(string policy, string actor, int permit) =>
+            Get(policy + "|a:" + actor, permit);
+
+        public FixedWindowRateLimiter ForIp(string policy, string ip, int permit) =>
+            Get(policy + "|i:" + ip, permit);
 
         private FixedWindowRateLimiter Get(string key, int permit) =>
             _cache.GetOrCreate(key, entry =>
@@ -162,10 +172,28 @@ public static class BookingRateLimiterSetup
 
     /// <summary>
     /// Một request chỉ được đi tiếp khi vượt được CẢ ngân sách actor và ngân sách IP.
+    ///
+    /// Vòng đời partition: <c>PartitionedRateLimiter</c> của ASP.NET Core giữ một
+    /// <c>Dictionary</c> partition và dọn theo <see cref="RateLimiter.IdleDuration"/> —
+    /// trả null nghĩa là "không bao giờ idle", tức partition KHÔNG BAO GIỜ bị dọn. Vì
+    /// khoá partition ghép actor + IP nên cardinality có thể lớn, nên ta báo idle theo
+    /// SỐ LEASE ĐANG GIỮ thay vì hỏi lại limiter con (FixedWindowRateLimiter trả null
+    /// sau khi từng cấp permit, không dùng làm tín hiệu đáng tin).
+    ///
+    /// Bộ đếm thật nằm ở <see cref="BudgetRegistry"/> nên việc dọn partition chỉ hủy
+    /// object bọc, KHÔNG làm mất số đếm.
     /// </summary>
-    private sealed class TwoBudgetLimiter(FixedWindowRateLimiter actor, FixedWindowRateLimiter ip) : RateLimiter
+    private sealed class TwoBudgetLimiter(
+        FixedWindowRateLimiter actor, FixedWindowRateLimiter ip, TimeSpan window) : RateLimiter
     {
-        public override TimeSpan? IdleDuration => null;
+        private int _outstanding;
+
+        /// <summary>
+        /// Null khi còn lease đang giữ; ngược lại báo hết hạn sau một window không hoạt
+        /// động để framework dọn partition.
+        /// </summary>
+        public override TimeSpan? IdleDuration =>
+            Volatile.Read(ref _outstanding) == 0 ? window : null;
 
         public override RateLimiterStatistics GetStatistics()
         {
@@ -195,15 +223,26 @@ public static class BookingRateLimiterSetup
             var ipLease = ip.AttemptAcquire(leaseRequested);
             if (!ipLease.IsAcquired)
             {
-                // Trả lease của actor về cho request đã bị chặn: không hao thêm ngân sách actor.
+                // FixedWindowRateLimiter KHÔNG hoàn permit khi lease được dispose — đã
+                // kiểm chứng: acquire hết quota rồi dispose, lần acquire sau vẫn bị từ chối.
+                // Nên permit của actor đã mất ở đây và KHÔNG có cách lấy lại: API
+                // RateLimiter không cho "xem trước rồi mới trừ" (RateLimiterStatistics là
+                // số liệu thống kê, đọc rồi hành động vẫn là race).
+                //
+                // Hệ quả đã được chấp nhận và ghim bằng test: một request bị chặn theo IP
+                // vẫn tiêu hao một permit của actor. Điều này làm giới hạn CHẶT HƠN chứ
+                // không lỏng hơn — không tạo đường lách. Lease actor vẫn phải dispose để
+                // không rò tài nguyên.
                 actorLease.Dispose();
                 return ipLease;
             }
 
-            return new BothLease(actorLease, ipLease);
+            // Giữ một lease đang sống: partition này chưa idle nên framework chưa dọn.
+            Interlocked.Increment(ref _outstanding);
+            return new BothLease(actorLease, ipLease, this);
         }
 
-        private sealed class BothLease(RateLimitLease actor, RateLimitLease ip) : RateLimitLease
+        private sealed class BothLease(RateLimitLease actor, RateLimitLease ip, TwoBudgetLimiter owner) : RateLimitLease
         {
             private int _disposed;
 
@@ -222,6 +261,8 @@ public static class BookingRateLimiterSetup
                 {
                     actor.Dispose();
                     ip.Dispose();
+                    // Báo hết idle ngay khi không còn lease nào giữ, để partition được dọn.
+                    Interlocked.Decrement(ref owner._outstanding);
                 }
             }
         }
