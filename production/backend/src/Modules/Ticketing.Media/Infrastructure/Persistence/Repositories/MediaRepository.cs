@@ -45,7 +45,8 @@ public sealed class MediaRepository : IMediaRepository, IUploadSessionRepository
             return;
         }
 
-        await _db.Database.OpenConnectionAsync(ct);
+        // BeginTransactionAsync opens the connection itself — an extra OpenConnectionAsync
+        // would leave the connection open after commit, pinning a pool slot for the scope.
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
         try
         {

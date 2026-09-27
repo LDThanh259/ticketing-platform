@@ -296,7 +296,8 @@ public sealed class CatalogRepository : ICatalogRepository
         Func<Event?, NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox,
         CancellationToken ct)
     {
-        await _db.Database.OpenConnectionAsync(ct);
+        // BeginTransactionAsync opens the connection itself — no manual OpenConnectionAsync,
+        // or the open would outlive this transaction and pin a pool slot for the whole scope.
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
         try
         {
