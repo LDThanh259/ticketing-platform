@@ -67,7 +67,8 @@ it('renders only real public API cards in honest categories, including Completed
   expect(screen.getAllByRole('heading', { name: 'API uncategorized' }).length).toBeGreaterThan(0);
   expect(screen.queryByText(/SAY HI|Grab|HDBank/i)).not.toBeInTheDocument();
   expect(screen.getAllByAltText('API concert')[0]).toHaveAttribute('src', expect.stringContaining('/api/media/banner/download'));
-  expect(screen.getAllByText('250.000').length).toBeGreaterThan(0);
+  // Thẻ giá nay mang nhãn tiền tệ đầy đủ (khoảng trắng trước ₫ là U+00A0 nên phải regex).
+  expect(screen.getAllByText(/250\.000\s*₫/).length).toBeGreaterThan(0);
   expect(screen.getAllByRole('link', { name: 'Xem thêm' }).map((link) => link.getAttribute('href')))
     .toContain('/catalog?category=live-music');
   expect(fetchStub).toHaveBeenCalled();
@@ -190,4 +191,33 @@ it('loads the next home page on infinite scroll and appends unique events', asyn
   const pageTwoRequest = fetchStub.mock.calls.find(([input]) => String(input).includes('page=2'));
   expect(pageTwoRequest?.[0]).toMatch(/page=2/);
   expect(pageTwoRequest?.[0]).toMatch(/pageSize=20/);
+});
+
+it('labels a trending card with the currency the API returned, not a hardcoded ₫', async () => {
+  // Thẻ "Sự kiện xu hướng" từng nối chữ "đ" vào `price.toLocaleString('vi-VN')`, nên một
+  // sự kiện bán USD sẽ hiện "500đ" — nhãn sai. Giá phải mang theo currency từ Catalog.
+  fetchStub.mockResolvedValueOnce(respond([event({
+    currency: 'USD',
+    shows: [{
+      id: 'show', startAt: '2026-08-28T13:00:00Z', endAt: '2026-08-28T15:00:00Z', status: 0,
+      ticketTypes: [{ id: 'ticket', name: 'General', price: 50, capacity: 100, minPerOrder: 1,
+        maxPerOrder: 4, saleStartAt: '2026-08-01T00:00:00Z', saleEndAt: '2026-08-28T13:00:00Z', status: 1 }],
+    }],
+  })]));
+  mount();
+
+  await screen.findAllByRole('heading', { name: 'API concert' });
+
+  // 50 USD = 50,00 US$ — không phải "50đ".
+  expect(screen.getAllByText(/50,00\s*US\$/).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/50đ/)).not.toBeInTheDocument();
+});
+
+it('falls back to VND on the trending card when a legacy event has no currency', async () => {
+  fetchStub.mockResolvedValueOnce(respond([event()])); // không có `currency`
+  mount();
+
+  await screen.findAllByRole('heading', { name: 'API concert' });
+
+  expect(screen.getAllByText(/250\.000\s*₫/).length).toBeGreaterThan(0);
 });

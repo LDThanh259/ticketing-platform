@@ -63,6 +63,13 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("VND");
+
                     b.Property<string>("DeliveryMode")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");

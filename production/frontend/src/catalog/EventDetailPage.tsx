@@ -6,6 +6,7 @@ import { ApiError } from '../shared/apiTypes';
 import { type VenueMapDto } from '../shared/mapApi';
 import VenueSeatingMapView from '../map/VenueSeatingMapView';
 import { formatCurrency, formatEventTimeRange, mediaUrl } from './catalogUtils';
+import { resolveCurrency } from '../shared/money';
 import { LoadingState } from '../components/ui/LoadingState';
 import { ErrorState } from '../shared/ErrorState';
 import { SafeDescription } from './SafeDescription';
@@ -200,6 +201,9 @@ function EventDetail({ eventId }: { eventId: string }) {
     const prices = event?.shows.flatMap((show) => show.ticketTypes.map((ticket) => ticket.price)) ?? [];
     return prices.length ? Math.min(...prices) : null;
   }, [event]);
+  // Mọi giá vé của sự kiện cùng một currency, nên lấy từ event là đủ. Hạng vé cũng
+  // mang `currency` riêng và được ưu tiên tại chỗ hiển thị để không phụ thuộc event.
+  const eventCurrency = resolveCurrency(event?.currency);
 
   // Chuyển lựa chọn → POST /api/booking/holds. Chặn double click bằng `holding` và tái
   // dùng idempotency key khi payload không đổi (retry an toàn sau timeout).
@@ -295,7 +299,7 @@ function EventDetail({ eventId }: { eventId: string }) {
               <div className="flex items-baseline gap-2">
                 <span className="text-sm text-muted">Giá từ</span>
                 <span className="text-xl font-extrabold text-accent">
-                  {minPrice !== null ? formatCurrency(minPrice) : 'Đang cập nhật'}
+                  {minPrice !== null ? formatCurrency(minPrice, eventCurrency) : 'Đang cập nhật'}
                 </span>
               </div>
 
@@ -367,7 +371,7 @@ function EventDetail({ eventId }: { eventId: string }) {
             </p>
           )}
           {map && Array.isArray(map.sections)
-            ? availability ? <VenueSeatingMapView map={map} ticketsBySection={ticketsBySection} availability={availability} selectedInventoryUnitIds={selectedSeatIds} onSelectionChange={setSelectedSeatIds} /> : <p className="rounded-lg border border-border p-4 text-sm text-muted">{availabilityError ? 'Tồn kho hiện chưa sẵn sàng.' : 'Đang tải tồn kho suất diễn…'}</p>
+            ? availability ? <VenueSeatingMapView map={map} ticketsBySection={ticketsBySection} availability={availability} selectedInventoryUnitIds={selectedSeatIds} onSelectionChange={setSelectedSeatIds} currency={eventCurrency} /> : <p className="rounded-lg border border-border p-4 text-sm text-muted">{availabilityError ? 'Tồn kho hiện chưa sẵn sàng.' : 'Đang tải tồn kho suất diễn…'}</p>
             : <p className="text-sm text-muted">Sơ đồ chưa có hoặc hiện không tải được.</p>}
         </section>
 
@@ -417,10 +421,10 @@ function EventDetail({ eventId }: { eventId: string }) {
               <article key={ticket.id} className="rounded-lg bg-[#2d323f] px-4 py-4">
                 <div className="flex items-center justify-between gap-4">
                   <h3 className="text-sm font-bold uppercase tracking-wide text-white">
-                    {ticket.name} — {formatCurrency(ticket.price)}
+                    {ticket.name} — {formatCurrency(ticket.price, ticket.currency ?? eventCurrency)}
                     {ticket.status === 2 && <span className="ml-2 rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-bold text-red-400">Hết vé</span>}
                   </h3>
-                  <span className="text-sm font-bold text-accent">{formatCurrency(ticket.price)}</span>
+                  <span className="text-sm font-bold text-accent">{formatCurrency(ticket.price, ticket.currency ?? eventCurrency)}</span>
                 </div>
                 <p className="mt-2 text-xs text-muted">{['Chưa mở bán', 'Theo lịch mở bán', 'Hết vé', 'Đã đóng'][ticket.status]}</p>
                 <p className="mt-1 text-xs text-muted">Mỗi đơn: {ticket.minPerOrder}–{ticket.maxPerOrder} vé</p>

@@ -27,4 +27,5 @@ public sealed record CreateEventCommand(
     DateTime EndAt,
     bool IsFeatured = false,
     Guid OrganizationId = default,
-    Guid? ClientId = null);
+    Guid? ClientId = null,
+    string? Currency = null);

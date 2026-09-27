@@ -2,6 +2,7 @@ using Ganss.Xss;
 using Ticketing.Catalog.Domain;
 using Ticketing.Catalog.Domain.Events;
 using Ticketing.Catalog.Domain.Enums;
+using Ticketing.Core.Money;
 
 namespace Ticketing.Catalog.Domain.Entities;
 
@@ -14,6 +15,9 @@ namespace Ticketing.Catalog.Domain.Entities;
 /// 2. Bắt buộc có ít nhất 1 banner media trước khi SubmitForReview.
 /// 3. Publish chỉ khi tất cả TicketType đã khai báo capacity đầy đủ (capacity &gt; 0).
 /// 4. BannerMediaId tham chiếu lỏng tới Media module (không FK xuyên module).
+/// 5. Một Event có đúng MỘT <see cref="Currency"/> cho mọi hạng vé; đổi currency chỉ
+///    được phép khi sự kiện chưa có giao dịch (kiểm ở application handler vì Booking
+///    giữ order, Catalog không đọc được bảng đó).
 /// </para>
 /// </summary>
 public class Event
@@ -67,6 +71,16 @@ public class Event
     /// <summary>Logo ban tổ chức — tham chiếu tới Media module.</summary>
     public Guid? OrganizerLogoMediaId { get; private set; }
 
+    /// <summary>
+    /// Tiền tệ của TOÀN BỘ giá vé của sự kiện (ISO 4217). Một sự kiện chỉ có đúng một
+    /// currency — TicketType KHÔNG tự mang currency, nên "hai hạng vé khác currency" là
+    /// điều không thể biểu diễn, không phải thứ phải validate.
+    ///
+    /// <para>Null/blank khi tạo = <see cref="CurrencyCatalog.DefaultCode"/>. Dữ liệu cũ
+    /// đọc ra là VND vì cột NOT NULL default 'VND'.</para>
+    /// </summary>
+    public string Currency { get; private set; } = CurrencyCatalog.DefaultCode;
+
     public Guid OrganizerId { get; private set; }
     public Guid OrganizationId { get; private set; }
     public DateTime StartAt { get; private set; }
@@ -119,6 +133,22 @@ public class Event
 
     private Event() { }
 
+    /// <summary>
+    /// null/blank = mặc định VND. Mã không nằm trong danh sách cho phép thì ném
+    /// ArgumentException để tầng trên đổi thành ValidationException — không lặng lẽ
+    /// thay bằng VND, vì làm vậy là ghi sai tiền tệ vào một sự kiện đã chọn.
+    /// </summary>
+    private static string ResolveCurrency(string? currency)
+    {
+        if (string.IsNullOrWhiteSpace(currency))
+            return CurrencyCatalog.DefaultCode;
+
+        return CurrencyCatalog.Find(currency)?.Code
+            ?? throw new ArgumentException(
+                $"Currency {currency} is not supported. Allowed: {string.Join(", ", CurrencyCatalog.Supported.Select(c => c.Code))}.",
+                nameof(currency));
+    }
+
     public static Event Create(
         string title,
         string? description,
@@ -145,7 +175,8 @@ public class Event
         DateTime? now = null,
         bool isFeatured = false,
         Guid organizationId = default,
-         Guid? id = null)
+        Guid? id = null,
+        string? currency = null)
     {
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
         if (string.IsNullOrWhiteSpace(title))
@@ -185,6 +216,7 @@ public class Event
             OrganizerName = organizerName,
             OrganizerInfo = organizerInfo,
             OrganizerLogoMediaId = organizerLogoMediaId,
+            Currency = ResolveCurrency(currency),
             OrganizerId = organizerId,
             OrganizationId = organizationId,
             StartAt = startAt,
@@ -222,7 +254,8 @@ public class Event
         DateTime startAt,
         DateTime endAt,
         DateTime? now = null,
-        bool isFeatured = false)
+        bool isFeatured = false,
+        string? currency = null)
     {
         EnsureDraft();
         if (string.IsNullOrWhiteSpace(title))
@@ -239,6 +272,11 @@ public class Event
         {
             throw new ArgumentException("Offline event requires a venue.", nameof(venueId));
         }
+
+        // null/blank = giữ nguyên currency hiện tại. Đổi currency là đổi đơn vị của
+        // mọi TicketType.Price đã khai báo, nên handler phải chặn khi sự kiện đã có
+        // giao dịch TRƯỚC khi gọi vào đây.
+        var resolvedCurrency = string.IsNullOrWhiteSpace(currency) ? Currency : ResolveCurrency(currency);
 
         if (Mode != mode || VenueId != venueId)
         {
@@ -265,6 +303,7 @@ public class Event
         OrganizerName = organizerName;
         OrganizerInfo = organizerInfo;
         OrganizerLogoMediaId = organizerLogoMediaId;
+        Currency = resolvedCurrency;
         StartAt = startAt;
         EndAt = endAt;
         IsFeatured = isFeatured;

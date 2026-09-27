@@ -9,6 +9,7 @@ import project1 from '../assets/img/profile/Project1.png';
 import project2 from '../assets/img/profile/Project2.png';
 import project3 from '../assets/img/profile/Project3.png';
 import { EVENT_CATEGORIES } from '../shared/eventCategories';
+import { formatTicketPrice, type SupportedCurrency } from '../shared/money';
 
 export interface TicketingEvent {
   id: string;
@@ -20,6 +21,8 @@ export interface TicketingEvent {
   dateDay: string;
   dateMonth: string;
   priceFrom: number; // 0 = miễn phí
+  /** Tiền tệ của `priceFrom`; thiếu = VND, đúng như server ghi cho sự kiện cũ. */
+  currency?: SupportedCurrency;
   image: string;
   featured?: boolean;
 }
@@ -160,9 +163,9 @@ export const events: TicketingEvent[] = [
 
 export const featuredEvents = events.filter((event) => event.featured);
 
-export function formatPrice(priceFrom: number): string {
+export function formatPrice(priceFrom: number, currency?: SupportedCurrency): string {
   if (priceFrom <= 0) {
     return 'Miễn phí';
   }
-  return `${priceFrom.toLocaleString('vi-VN')}đ`;
+  return formatTicketPrice(priceFrom, currency);
 }

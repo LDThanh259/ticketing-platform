@@ -347,6 +347,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/payments/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start (or resume) a VNPay payment for one order
+         * @description Owner-only. The buyer comes from the session; no `actorId` is accepted from the client. `Idempotency-Key` is scoped to (actor, order) — the same key replays the SAME attempt. Amount and currency always come from the stored order.
+         *     VNPay settles in VND only, and its contract multiplies the amount by 100, so a 2-decimal currency would be sent 100× off. The currency is therefore checked BEFORE any attempt row is written, exactly like the PayPal route, and the failure uses the same stable `currency_not_supported` code.
+         */
+        post: operations["createVnpayPaymentAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/payments/paypal/attempts": {
         parameters: {
             query?: never;
@@ -512,8 +533,16 @@ export interface components {
             startAt: string;
             /** Format: date-time */
             endAt: string;
+            currency?: components["schemas"]["Currency"];
         };
         UpdateEventRequest: components["schemas"]["CreateEventRequest"];
+        /**
+         * @description ISO 4217 code of the event's single ticket-pricing currency. One event prices every ticket type in one currency. Omit on create to get the default VND; on update, omit or send the current value to keep it. An unknown code is rejected with error code 3019 (EventCurrencyNotSupported) and is never silently replaced by VND. Once the event has orders or payments, changing it is rejected with error code 3020 (EventCurrencyChangeLocked) because orders captured their currency at checkout. There is no FX conversion: the code is the unit, not a rate.
+         * @default VND
+         * @example VND
+         * @enum {string}
+         */
+        Currency: "VND" | "USD" | "EUR" | "GBP";
         EventDto: {
             /** Format: uuid */
             id?: string;
@@ -542,6 +571,7 @@ export interface components {
             organizerLogoMediaId?: string | null;
             /** Format: uuid */
             organizerId?: string;
+            currency?: components["schemas"]["Currency"];
             /** Format: date-time */
             startAt?: string;
             /** Format: date-time */
@@ -627,8 +657,12 @@ export interface components {
             /** Format: uuid */
             seatMapSectionId?: string | null;
             name: string;
-            /** Format: decimal */
+            /**
+             * Format: decimal
+             * @description Unit price in the owning event's `currency`; meaningless without it, which is why ticket types carry it on every response.
+             */
             price: number;
+            currency?: components["schemas"]["Currency"];
             capacity: number;
             minPerOrder: number;
             maxPerOrder: number;
@@ -861,7 +895,7 @@ export interface components {
             status: components["schemas"]["HoldStatus"];
         };
         /**
-         * @description `acceptedTotal` is the total the buyer agreed to, used only to detect a price change. The server always recomputes the price from Catalog; a mismatch is reported as 409 PRICE_CHANGED with the new amountMinor.
+         * @description `acceptedTotal` is the total the buyer agreed to, used only to detect a price change. The server always recomputes the price from Catalog; a mismatch is reported as 409 PRICE_CHANGED with the new amountMinor. `acceptedCurrency` is the optional same-idea companion for the currency.
          *     `buyer` and `termsAccepted`/`termsVersion` are INPUT ONLY. They are validated, then written to `orders` as an immutable snapshot in the same transaction that creates the order and its items, together with a server/DB-stamped `termsAcceptedAt` (UTC). `termsAccepted` must be true — a request with false or missing buyer/consent is rejected 400 and no order row is written. None of these values are ever echoed back: see `OrderView` for what clients may read. Replaying the same Idempotency-Key returns the original order and never overwrites the snapshot with retry data (a different payload under the same key is 409 IDEMPOTENCY_KEY_REUSED).
          */
         CreateOrderRequest: {
@@ -883,9 +917,11 @@ export interface components {
             termsVersion: string;
             /** Format: int64 */
             acceptedTotal: number;
+            /** @description Optional. Currency the buyer confirmed. When present and different from the server price, the checkout is rejected 409 PRICE_CHANGED exactly like a mismatched `acceptedTotal`. The stored order currency always comes from the server regardless of this field. */
+            acceptedCurrency?: components["schemas"]["Currency"];
         };
         /**
-         * @description One shape shared by POST /orders, GET /orders/{id}, and each element of GET /orders. `amountMinor` is integer VND (no minor units).
+         * @description One shape shared by POST /orders, GET /orders/{id}, and each element of GET /orders. `amountMinor` is an integer in the minor units of `currency` (VND has 0 decimals, so 1 đồng = 1 minor unit; a 2-decimal currency stores cents). Both values are captured server-side from the event's currency and are never taken from the request.
          *     Deliberately ABSENT and must not be added without a contract revision: buyer name/email/phone, `termsAccepted`/`termsVersion`/`termsAcceptedAt`, the actor id, the idempotency key, and any payment instrument or gateway secret/token/ signature. The buyer snapshot and consent evidence exist in the database for internal reconciliation and are readable by no public Booking endpoint; this task intentionally opens no endpoint that returns them.
          */
         OrderView: {
@@ -896,11 +932,10 @@ export interface components {
             status: components["schemas"]["OrderStatus"];
             /**
              * Format: int64
-             * @description Integer VND, server-computed.
+             * @description Server-computed total in the minor units of `currency`.
              */
             amountMinor: number;
-            /** @constant */
-            currency: "VND";
+            currency: components["schemas"]["Currency"];
             /**
              * Format: date-time
              * @description Inherited from the hold; checkout does not extend the TTL.
@@ -942,6 +977,13 @@ export interface components {
             status: components["schemas"]["PaymentAttemptStatus"];
             /** Format: uri */
             redirectUrl: string | null;
+        };
+        /** @description Same shape for 201 (new checkout) and 200 (replay). The URL is signed by the merchant and is rebuilt from the STORED attempt amount and currency, never from request data. Amount and currency are not echoed — read them from the order. */
+        VnpayAttemptResult: {
+            /** Format: uuid */
+            attemptId: string;
+            /** Format: uri */
+            redirectUrl: string;
         };
         /** @enum {string} */
         PaymentAttemptStatus: "Pending" | "Paid" | "Expired" | "Refunded" | "UnknownPendingReconciliation";
@@ -1883,6 +1925,67 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    createVnpayPaymentAttempt: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required for POST /api/booking/holds and POST /api/booking/orders. Scoped to the operation and the authenticated actor. Reuse with a different payload is a 409 IDEMPOTENCY_KEY_REUSED; reuse with the same payload replays the original result. CONCURRENT_MODIFICATION means an earlier attempt with the same key is still running — retry with the SAME key, not a new one. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePaymentAttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Existing attempt for the same key. No new attempt row, no new provider call. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VnpayAttemptResult"];
+                };
+            };
+            /** @description A new VNPay checkout URL was created for this order */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VnpayAttemptResult"];
+                };
+            };
+            /** @description `{ error: invalid_idempotency_key | order_id_required }` (plain JSON, not problem+json) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description No such order, or the order is not owned by the caller (both answer identically) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Plain JSON `{ error }`, not problem+json. `currency_not_supported` with `provider` and `currency` — VNPay settles VND only, so an order priced in another currency cannot be started here. No attempt row is created, no idempotency key is burnt and VNPay is never called; retrying cannot help. `order_not_payable` — the order is no longer awaiting payment. `payment_attempt_active` with `provider` — the order already has a pending attempt that this call must not resume. `idempotency_key_provider_mismatch` with `provider` — this key already created an attempt through the other provider. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentError"];
+                };
+            };
         };
     };
     createPaypalPaymentAttempt: {

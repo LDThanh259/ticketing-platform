@@ -1,6 +1,7 @@
 import type { CreateHoldRequest, CreateOrderRequest, HoldItemView, OrderStatusName } from '../shared/bookingApi';
 import type { AvailabilitySnapshot } from '../shared/inventoryApi';
 import type { PublicTicketTypeDto } from '../shared/catalogApi';
+import { resolveCurrency, toMinor, type SupportedCurrency } from '../shared/money';
 
 // =====================================================================================
 // Thuần logic của hành trình mua vé. Tách khỏi component để test được không cần DOM.
@@ -72,7 +73,7 @@ export function buildHoldRequest(input: SelectionInput): SelectionResult {
 }
 
 export type PricedLine = { label: string; quantity: number; unitPriceMinor: number };
-export type PricedSelection = { lines: PricedLine[]; totalMinor: number; complete: boolean };
+export type PricedSelection = { lines: PricedLine[]; totalMinor: number; complete: boolean; currency: SupportedCurrency };
 
 /**
  * Định giá lựa chọn từ đúng nguồn server dùng: `inventory_unit.ticket_type_id` /
@@ -85,7 +86,9 @@ export function priceSelection(
   availability: AvailabilitySnapshot,
   ticketTypes: readonly PublicTicketTypeDto[],
   seatLabel: (inventoryUnitId: string) => string,
+  currency?: string | null,
 ): PricedSelection {
+  const resolved = resolveCurrency(currency);
   const priceOf = (ticketTypeId: string) => ticketTypes.find((ticket) => ticket.id === ticketTypeId)?.price;
   const byTicketType = new Map<string, PricedLine>();
 
@@ -97,13 +100,15 @@ export function priceSelection(
       ? availability.buckets.find((candidate) => candidate.id === item.bucketId)
       : undefined;
     const ticketTypeId = seat?.ticketTypeId ?? bucket?.ticketTypeId;
-    if (!ticketTypeId) return { lines: [], totalMinor: 0, complete: false };
+    if (!ticketTypeId) return { lines: [], totalMinor: 0, complete: false, currency: resolved };
 
     const price = priceOf(ticketTypeId);
-    if (price === undefined) return { lines: [], totalMinor: 0, complete: false };
+    if (price === undefined) return { lines: [], totalMinor: 0, complete: false, currency: resolved };
 
-    // Server: Math.Round(price, 0, AwayFromZero) rồi nhân quantity.
-    const unitPriceMinor = Math.sign(price) * Math.round(Math.abs(price));
+    // `toMinor` dùng chung quy tắc với backend `CurrencyCatalog.ToMinor`:
+    // VND 0 chữ số nên bằng `Math.round(price)`, còn USD/EUR/GBP nhân 100.
+    // Nếu để mặc định VND, một vé $350.50 sẽ bị tính thành 350 cent ($3.50).
+    const unitPriceMinor = toMinor(price, resolved);
     const line = byTicketType.get(ticketTypeId);
     if (line) {
       line.quantity += item.quantity;
@@ -122,6 +127,7 @@ export function priceSelection(
     lines,
     totalMinor: lines.reduce((sum, line) => sum + line.quantity * line.unitPriceMinor, 0),
     complete: lines.length > 0,
+    currency: resolved,
   };
 }
 

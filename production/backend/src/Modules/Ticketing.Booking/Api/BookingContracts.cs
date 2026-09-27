@@ -33,7 +33,12 @@ public sealed record CreateOrderBody(
     BuyerBody? Buyer,
     bool TermsAccepted,
     string? TermsVersion,
-    long AcceptedTotal);
+    long AcceptedTotal,
+    /// <summary>
+    /// Currency buyer đã xác nhận (ISO 4217). TUỲ chọn: bỏ trống thì không kiểm tra.
+    /// Có giá trị mà lệch với giá máy chủ thì trả PriceChanged, y hệt acceptedTotal.
+    /// </summary>
+    string? AcceptedCurrency = null);
 
 public sealed record BuyerBody(string? FullName, string? Email, string? Phone);
 

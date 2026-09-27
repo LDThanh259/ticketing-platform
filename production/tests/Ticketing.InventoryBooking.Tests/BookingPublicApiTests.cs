@@ -22,6 +22,119 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
     public Task DisposeAsync() => Task.CompletedTask;
 
     // ==================================================================================
+    // Tiền tệ của order — luôn do server chụp từ Catalog
+    // ==================================================================================
+
+    [Fact]
+    public async Task CreateOrder_KeepsTheEventCurrency_ServerSide()
+    {
+        fixture.Currency = "USD";
+        var (u1, _, _) = await fixture.GetSeedIdsAsync();
+        var holdId = await CreateHoldAsync(u1, null, 0);
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+
+        // Client KHÔNG gửi acceptedCurrency ở đây: số tiền và currency phải hoàn toàn
+        // do server quyết định từ Catalog.
+        using var response = await client.SendAsync(
+            fixture.OrderRequest(holdId, fixture.ExpectedTotal(1, 0, "USD"), "order-usd"));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var body = (await ReadJsonAsync(response)).RootElement;
+        Assert.Equal("USD", body.GetProperty("currency").GetString());
+        // 500.000 USD = 50.000.000 cent, không phải 500.000.
+        Assert.Equal(50_000_000L, body.GetProperty("amountMinor").GetInt64());
+
+        await using var db = fixture.CreateBookingDb();
+        var order = await db.Orders.SingleAsync();
+        Assert.Equal("USD", order.Currency);
+        Assert.Equal(50_000_000L, order.AmountMinor);
+        Assert.All(order.Items, item => Assert.Equal(50_000_000L, item.UnitPriceMinor));
+    }
+
+    [Fact]
+    public async Task CreateOrder_VndEvent_KeepsTheExistingDongAmount()
+    {
+        // Dữ liệu VND sẵn có không được dịch một đơn vị nào.
+        fixture.Currency = "VND";
+        var (u1, _, _) = await fixture.GetSeedIdsAsync();
+        var holdId = await CreateHoldAsync(u1, null, 0);
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+
+        using var response = await client.SendAsync(
+            fixture.OrderRequest(holdId, fixture.ExpectedTotal(1, 0), "order-vnd"));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var body = (await ReadJsonAsync(response)).RootElement;
+        Assert.Equal("VND", body.GetProperty("currency").GetString());
+        Assert.Equal(500_000L, body.GetProperty("amountMinor").GetInt64());
+    }
+
+    [Fact]
+    public async Task CreateOrder_ClientClaimsAnotherCurrency_409_PriceChanged()
+    {
+        // Client xác nhận nhầm VND trong khi sự kiện bán USD → phải từ chối thay vì ghi
+        // currency của client vào order.
+        fixture.Currency = "USD";
+        var (u1, _, _) = await fixture.GetSeedIdsAsync();
+        var holdId = await CreateHoldAsync(u1, null, 0);
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+
+        using var response = await client.SendAsync(
+            fixture.OrderRequest(holdId, fixture.ExpectedTotal(1, 0, "USD"), "order-wrong-cur", "VND"));
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = (await ReadJsonAsync(response)).RootElement;
+        Assert.Equal("PRICE_CHANGED", problem.GetProperty("errorCode").GetString());
+        // Tổng mới trả về phải mang currency ĐÚNG của sự kiện, không phải của client.
+        Assert.Equal("USD", problem.GetProperty("currency").GetString());
+        Assert.Equal(50_000_000L, problem.GetProperty("amountMinor").GetInt64());
+
+        await using var db = fixture.CreateBookingDb();
+        Assert.Equal(0, await db.Orders.CountAsync());
+    }
+
+    [Fact]
+    public async Task CreateOrder_ClientConfirmsTheRightCurrency_Proceeds()
+    {
+        fixture.Currency = "EUR";
+        var (u1, _, _) = await fixture.GetSeedIdsAsync();
+        var holdId = await CreateHoldAsync(u1, null, 0);
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+
+        using var response = await client.SendAsync(
+            fixture.OrderRequest(holdId, fixture.ExpectedTotal(1, 0, "EUR"), "order-ok-cur", "EUR"));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal("EUR", (await ReadJsonAsync(response)).RootElement.GetProperty("currency").GetString());
+    }
+
+    [Fact]
+    public async Task ReplayedOrder_ReturnsTheOriginalCurrency_NotTheNewRequest()
+    {
+        fixture.Currency = "VND";
+        var (u1, _, _) = await fixture.GetSeedIdsAsync();
+        var holdId = await CreateHoldAsync(u1, null, 0);
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+        using var first = await client.SendAsync(
+            fixture.OrderRequest(holdId, fixture.ExpectedTotal(1, 0), "order-replay"));
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var orderId = (await ReadJsonAsync(first)).RootElement.GetProperty("orderId").GetGuid();
+
+        // Lần retry dùng LẠI ĐÚNG payload và key (đổi payload dưới cùng key là
+        // IDEMPOTENCY_KEY_REUSED theo hợp đồng). Trong lúc đó Catalog đã đổi sang USD:
+        // replay phải trả lại đơn cũ nguyên vẹn chứ không được định giá lại.
+        fixture.Currency = "USD";
+        using var replay = await client.SendAsync(
+            fixture.OrderRequest(holdId, fixture.ExpectedTotal(1, 0), "order-replay"));
+
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        var body = (await ReadJsonAsync(replay)).RootElement;
+        Assert.Equal(orderId, body.GetProperty("orderId").GetGuid());
+        Assert.Equal("VND", body.GetProperty("currency").GetString());
+        Assert.Equal(500_000L, body.GetProperty("amountMinor").GetInt64());
+    }
+
+    // ==================================================================================
     // POST /api/booking/holds
     // ==================================================================================
 

@@ -2,6 +2,7 @@ import { apiBaseUrl, apiFetch } from './apiClient.v2';
 import { ApiError } from './apiTypes';
 import { requireOrganizationHeaders } from './organizationContext';
 import type { VenueMapDto } from './mapApi';
+import type { SupportedCurrency } from './money';
 
 // ============================================================
 // Types matching backend Catalog module DTOs
@@ -54,6 +55,12 @@ export interface CatalogEventDto {
   organizerLogoMediaId?: string;
   startAt: string;
   endAt: string;
+  /**
+   * Tiền tệ của TOÀN BỘ giá vé sự kiện. Một sự kiện chỉ có một currency.
+   * Bắt buộc trong response; optional ở đây vì các fixture cũ chưa có field này và
+   * `resolveCurrency` sẽ đọc thiếu là VND — đúng như server đang ghi.
+   */
+  currency?: SupportedCurrency;
   /** numeric: 0=Draft 1=PendingReview 2=Published 3=Completed 4=Cancelled */
   status: EventStatusNumber;
   isFeatured?: boolean;
@@ -82,6 +89,8 @@ export interface TicketTypeDto {
   seatMapSectionId?: string;
   name: string;
   price: number;
+  /** Currency của event sở hữu hạng vé — `price` vô nghĩa nếu thiếu nó. */
+  currency?: SupportedCurrency;
   capacity: number;
   minPerOrder: number;
   maxPerOrder: number;
@@ -123,6 +132,8 @@ export type PublicEventDto = Pick<CatalogEventDto,
   'supportContactName' | 'supportContactPhone' | 'organizerName' | 'organizerInfo' |
   'organizerLogoMediaId' | 'startAt' | 'endAt' | 'status'> & {
   isFeatured?: boolean;
+  /** Giá vé của sự kiện luôn đi kèm currency. */
+  currency?: SupportedCurrency;
   categories?: PublicEventCategoryDto[];
   shows: PublicShowDto[];
 };
@@ -162,6 +173,11 @@ export interface CreateEventRequest {
   organizerLogoMediaId?: string;
   startAt: string; // ISO 8601 UTC
   endAt: string; // ISO 8601 UTC
+  /**
+   * ISO 4217 của toàn bộ giá vé. Bỏ trống = VND. Server từ chối mã lạ (error 3019)
+   * và từ chối đổi khi sự kiện đã có giao dịch (error 3020) — không tự đổi hộ.
+   */
+  currency?: SupportedCurrency;
   /** Stable retry key; the backend uses it as the entity id. */
   clientId?: string;
 }

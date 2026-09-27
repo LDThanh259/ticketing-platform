@@ -3,6 +3,7 @@ using Npgsql;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Contracts;
+using Ticketing.Core.Money;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Inventory.Infrastructure.Persistence;
 
@@ -14,7 +15,13 @@ public sealed record CreateOrderCommand(
     BuyerSnapshot Buyer,
     bool TermsAccepted,
     long AcceptedTotal,
-    string? IdempotencyKey);
+    string? IdempotencyKey,
+    /// <summary>
+    /// Currency buyer đã thấy khi xác nhận. TUỲ chọn: thiếu thì bỏ qua kiểm tra
+    /// (client cũ vẫn chạy được), có thì lệch với giá máy chủ là PriceChanged — đúng
+    /// như cách <c>acceptedTotal</c> đã bắt đổi giá.
+    /// </summary>
+    string? AcceptedCurrency = null);
 
 public sealed record CreateOrderResult(
     bool Success,
@@ -25,15 +32,15 @@ public sealed record CreateOrderResult(
     long? AmountMinor = null,
     string? Currency = null)
 {
-    public static CreateOrderResult Ok(Guid orderId, long amountMinor) =>
-        new(true, orderId, AmountMinor: amountMinor);
+    public static CreateOrderResult Ok(Guid orderId, long amountMinor, string currency) =>
+        new(true, orderId, AmountMinor: amountMinor, Currency: currency);
 
-    public static CreateOrderResult Replay(Guid orderId, long amountMinor) =>
-        new(true, orderId, IdempotentReplay: true, AmountMinor: amountMinor);
+    public static CreateOrderResult Replay(Guid orderId, long amountMinor, string currency) =>
+        new(true, orderId, IdempotentReplay: true, AmountMinor: amountMinor, Currency: currency);
 
     public static CreateOrderResult Fail(
-        BookingErrorCode code, string? message = null, long? amountMinor = null) =>
-        new(false, ErrorCode: code, ErrorMessage: message, AmountMinor: amountMinor);
+        BookingErrorCode code, string? message = null, long? amountMinor = null, string? currency = null) =>
+        new(false, ErrorCode: code, ErrorMessage: message, AmountMinor: amountMinor, Currency: currency);
 }
 
 /// <summary>
@@ -56,8 +63,6 @@ public sealed class CreateOrderHandler(
     InventoryDbContext inventoryDb,
     ILogger<CreateOrderHandler> logger)
 {
-    public const string Currency = "VND";
-
     public async Task<CreateOrderResult> HandleAsync(
         CreateOrderCommand command, Guid actorId, CancellationToken ct)
     {
@@ -101,7 +106,7 @@ public sealed class CreateOrderHandler(
                     var orderId = check.Record!.ResourceId!.Value;
                     var replayed = await bookingDb.Orders.AsNoTracking()
                         .Where(o => o.Id == orderId && o.ActorId == actorId)
-                        .Select(o => (long?)o.AmountMinor)
+                        .Select(o => new { o.AmountMinor, o.Currency })
                         .FirstOrDefaultAsync(ct);
 
                     await uow.RollbackAsync(ct);
@@ -116,7 +121,7 @@ public sealed class CreateOrderHandler(
                         return CreateOrderResult.Fail(BookingErrorCode.IdempotencyReplayUnavailable);
                     }
 
-                    return CreateOrderResult.Replay(orderId, replayed.Value);
+                    return CreateOrderResult.Replay(orderId, replayed.AmountMinor, replayed.Currency);
                 }
             }
 
@@ -171,13 +176,15 @@ public sealed class CreateOrderHandler(
                 return CreateOrderResult.Fail(priced.ErrorCode.Value, priced.ErrorMessage);
             }
 
-            if (priced.AmountMinor != command.AcceptedTotal)
+            if (priced.AmountMinor != command.AcceptedTotal
+                || (command.AcceptedCurrency is { Length: > 0 } accepted
+                    && !string.Equals(accepted.Trim(), priced.Currency, StringComparison.OrdinalIgnoreCase)))
             {
                 await uow.RollbackAsync(ct);
                 return CreateOrderResult.Fail(
                     BookingErrorCode.PriceChanged,
-                    "Accepted total does not match the server price.",
-                    priced.AmountMinor);
+                    "Accepted total or currency does not match the server price.",
+                    priced.AmountMinor, priced.Currency);
             }
 
             // 6. Ghi Order + OrderItems (UNIQUE orders.HoldId chống hai order cho một hold).
@@ -188,7 +195,9 @@ public sealed class CreateOrderHandler(
                 ActorId = actorId,
                 Status = OrderStatus.PendingPayment,
                 AmountMinor = priced.AmountMinor,
-                Currency = Currency,
+                // Currency chụp từ Catalog cùng lúc với giá. Order là bản ghi tài chính
+                // tự đủ: đổi Event.Currency về sau không được làm nó sai nghĩa.
+                Currency = priced.Currency,
                 // Kế thừa deadline của hold — checkout KHÔNG gia hạn TTL.
                 ExpiresAt = hold.ExpiresAt,
                 CreatedAt = dbNow,
@@ -234,7 +243,7 @@ public sealed class CreateOrderHandler(
             }
 
             await uow.CommitAsync(ct);
-            return CreateOrderResult.Ok(order.Id, order.AmountMinor);
+            return CreateOrderResult.Ok(order.Id, order.AmountMinor, order.Currency);
         }
         catch
         {
@@ -292,12 +301,22 @@ public sealed class CreateOrderHandler(
             && email.IndexOf(' ') < 0;
     }
 
-    private readonly record struct PricedOrder(long AmountMinor, List<OrderItem> Items, BookingErrorCode? ErrorCode, string? ErrorMessage);
+    private readonly record struct PricedOrder(
+        long AmountMinor, string Currency, List<OrderItem> Items, BookingErrorCode? ErrorCode, string? ErrorMessage);
 
     /// <summary>
-    /// Gom số lượng theo TicketTypeId rồi chụp đơn giá hiện hành từ Catalog.
-    /// VND không có fraction: quyết định chuyển đổi tường minh (hop-dong-chung.md:26) là
-    /// làm tròn nửa ra xa số 0 — amountMinor luôn là số nguyên đồng.
+    /// Gom số lượng theo TicketTypeId rồi chụp đơn giá + currency hiện hành từ Catalog.
+    ///
+    /// <para><b>Đơn vị.</b> <c>amountMinor</c> là số nguyên theo minor unit CỦA CHÍNH
+    /// currency đó (VND 0 chữ số → 1 đồng = 1 minor unit; 2 chữ số → ×100). Hệ số do
+    /// <see cref="CurrencyCatalog"/> quyết định, không nhân 100 trong domain; làm tròn
+    /// nửa ra xa số 0 là quyết định đã có cho VND và giữ nguyên cho currency mới.</para>
+    ///
+    /// <para><b>Một order = một currency.</b> Order chỉ lưu được một cột currency, nên
+    /// nếu các hạng vé trong hold không thống nhất thì phải từ chối chứ không tự chọn một
+    /// currency để ghi — nếu không, số tiền sẽ mang nghĩa sai. (Với dữ liệu hợp lệ mọi
+    /// hạng vé của một show đều cùng event nên cùng currency; đây là lưới an toàn cho
+    /// dữ liệu lệch.)</para>
     /// </summary>
     private async Task<PricedOrder> PriceAsync(Hold hold, CancellationToken ct)
     {
@@ -351,6 +370,7 @@ public sealed class CreateOrderHandler(
         var ticketTypes = await catalogReader.GetBatchByIdsAsync(quantities.Keys, ct);
 
         long amount = 0;
+        string? currency = null;
         var items = new List<OrderItem>(quantities.Count);
         // Sắp theo TicketTypeId để order_items có thứ tự ổn định giữa các lần chạy.
         foreach (var (ticketTypeId, quantity) in quantities.OrderBy(q => q.Key))
@@ -358,7 +378,18 @@ public sealed class CreateOrderHandler(
             if (!ticketTypes.TryGetValue(ticketTypeId, out var ticketType) || ticketType.Price < 0)
                 return Fail(BookingErrorCode.TicketTypeNotFound, "Ticket type is not available for pricing.");
 
-            var unitPriceMinor = checked((long)Math.Round(ticketType.Price, 0, MidpointRounding.AwayFromZero));
+            if (currency is null) currency = ticketType.Currency;
+            else if (!string.Equals(currency, ticketType.Currency, StringComparison.OrdinalIgnoreCase))
+                return Fail(
+                    BookingErrorCode.CurrencyMismatch,
+                    "Ticket types in the same order must use a single currency.");
+
+            if (!CurrencyCatalog.IsSupported(currency))
+                return Fail(
+                    BookingErrorCode.CurrencyMismatch,
+                    $"Ticket type currency '{currency}' is not supported.");
+
+            var unitPriceMinor = CurrencyCatalog.ToMinor(ticketType.Price, currency);
             amount = checked(amount + checked((long)quantity * unitPriceMinor));
 
             items.Add(new OrderItem
@@ -370,9 +401,9 @@ public sealed class CreateOrderHandler(
             });
         }
 
-        return new PricedOrder(amount, items, null, null);
+        return new PricedOrder(amount, currency!, items, null, null);
     }
 
     private static PricedOrder Fail(BookingErrorCode code, string message) =>
-        new(0, [], code, message);
+        new(0, string.Empty, [], code, message);
 }

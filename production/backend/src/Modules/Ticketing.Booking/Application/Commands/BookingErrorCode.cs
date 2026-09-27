@@ -26,5 +26,12 @@ public enum BookingErrorCode
     IdempotencyReplayUnavailable,
 
     /// <summary>Dữ liệu request không hợp lệ (buyer, terms, boundary).</summary>
-    Validation
+    Validation,
+
+    /// <summary>
+    /// Các hạng vé trong cùng order không thống nhất currency, hoặc currency đó không
+    /// có trong CurrencyCatalog. Order chỉ chứa được một currency nên phải từ chối
+    /// chứ không tự chọn — nếu không số tiền sẽ mang nghĩa sai.
+    /// </summary>
+    CurrencyMismatch
 }

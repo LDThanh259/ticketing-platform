@@ -50,7 +50,7 @@ export function EventCard({ event, onSelect }: EventCardProps) {
           <span
             className={`tb-price-value${event.priceFrom <= 0 ? ' tb-price-free' : ''}`}
           >
-            {formatPrice(event.priceFrom)}
+            {formatPrice(event.priceFrom, event.currency)}
           </span>
         </div>
       </div>

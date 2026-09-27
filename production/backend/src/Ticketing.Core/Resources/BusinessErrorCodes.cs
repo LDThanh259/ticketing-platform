@@ -53,6 +53,8 @@ public static class BusinessErrorCodes
     public const int EventNotOwned = 3016;         // Organizer không sở hữu Event
     public const int EventAlreadyPublished = 3017;
     public const int InvalidEventStatusTransition = 3018;
+    public const int EventCurrencyNotSupported = 3019;  // currency không có trong CurrencyCatalog
+    public const int EventCurrencyChangeLocked = 3020; // đã có order/payment → không đổi currency
 
     // ==========================================
     // 4000 - 4999: Inventory & MapDefinition Module

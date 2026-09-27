@@ -2,8 +2,10 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Catalog.Api.DTOs;
 using Ticketing.Catalog.Application;
+using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Dtos;
+using Ticketing.Core.Money;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Identity;
 using Ticketing.Identity.Infrastructure;
@@ -20,15 +22,24 @@ namespace Ticketing.Catalog.Api.Controllers;
 public class TicketTypesController : ControllerBase
 {
     private readonly ICurrentUserContext _currentUser;
+    private readonly ICatalogRepository _repository;
     private readonly ILogger<TicketTypesController> _logger;
 
     public TicketTypesController(
         ICurrentUserContext currentUser,
+        ICatalogRepository repository,
         ILogger<TicketTypesController> logger)
     {
         _currentUser = currentUser;
+        _repository = repository;
         _logger = logger;
     }
+
+    // Hạng vé không tự mang currency — nó thuộc event. Mapper cần đơn vị đó để price
+    // trong response không bị đọc sai. Handler đã bảo đảm hạng vé tồn tại; null ở đây
+    // là dữ liệu hỏng, nên trả VND cho đúng hành vi của dữ liệu cũ thay vì 500.
+    private async Task<string> ResolveCurrencyAsync(Guid ticketTypeId, CancellationToken ct) =>
+        await _repository.GetEventCurrencyByTicketTypeIdAsync(ticketTypeId, ct) ?? CurrencyCatalog.DefaultCode;
 
     /// <summary>
     /// POST /api/catalog/shows/{showId}/ticket-types — tạo TicketType (GA hoặc Reserved).
@@ -55,7 +66,8 @@ public class TicketTypesController : ControllerBase
             organizationId.Value, request.ClientId);
 
         var ticketType = await handler.HandleAsync(command, ct);
-        return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(), "Ticket type created."));
+        var currency = await ResolveCurrencyAsync(ticketType.Id, ct);
+        return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(currency), "Ticket type created."));
     }
 
     /// <summary>
@@ -81,7 +93,8 @@ public class TicketTypesController : ControllerBase
             request.Capacity,
             organizationId.Value,
             request.ExpectedRevision), ct);
-        return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(), "Ticket type updated."));
+        var currency = await ResolveCurrencyAsync(ticketType.Id, ct);
+        return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(currency), "Ticket type updated."));
     }
 
     /// <summary>
@@ -100,6 +113,7 @@ public class TicketTypesController : ControllerBase
         if (organizationId is null) return Forbid();
 
         var ticketType = await handler.HandleAsync(new CloseTicketTypeCommand(id, userId.Value, organizationId.Value), ct);
-        return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(), "Ticket type closed."));
+        var currency = await ResolveCurrencyAsync(ticketType.Id, ct);
+        return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(currency), "Ticket type closed."));
     }
 }

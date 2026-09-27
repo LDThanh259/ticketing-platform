@@ -1,6 +1,7 @@
 import { CalendarDays } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Event } from '../../types'
+import { formatPrice } from '../../home/eventsData'
 import SectionHeader from '../common/SectionHeader'
 import Badge from '../common/Badge'
 
@@ -52,7 +53,7 @@ export default function TrendingEvents({ filter, events, moreHref = '/catalog?so
                 {ev.title}
               </h3>
               <p className="text-sm font-bold text-brand">
-                Từ&nbsp;<span className="text-base">{ev.price.toLocaleString('vi-VN')}</span>đ
+                Từ&nbsp;<span className="text-base">{formatPrice(ev.price, ev.currency)}</span>
               </p>
               <p className="flex items-center gap-1.5 text-xs text-muted">
                 <CalendarDays className="h-3.5 w-3.5 text-brand" />

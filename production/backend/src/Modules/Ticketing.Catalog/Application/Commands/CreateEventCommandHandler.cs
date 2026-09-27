@@ -2,6 +2,7 @@ using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain;
 using Ticketing.Core.Exceptions;
+using Ticketing.Core.Money;
 using Ticketing.Core.Resources;
 using Ticketing.Media.Application.Abstractions;
 
@@ -31,6 +32,10 @@ public sealed class CreateEventCommandHandler
     {
         if (command.OrganizationId == Guid.Empty)
             throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+
+        // null/blank = VND. Mã lạ bị từ chối với mã lỗi riêng để client hiện thông báo
+        // đúng nguyên nhân, thay vì lỗi validation chung chung.
+        var currency = EventCurrencyPolicy.Resolve(command.Currency);
 
         // The wizard uses the client key as the entity id. Replaying a request after
         // a lost response therefore returns the already-created event instead of
@@ -114,8 +119,7 @@ public sealed class CreateEventCommandHandler
 
         var venue = command.VenueId is { } venueId
             ? await _repository.GetVenueByIdAsync(venueId, ct)
-            : null;
-        if (command.Mode == Domain.Enums.EventMode.Offline && venue is null)
+            : null;        if (command.Mode == Domain.Enums.EventMode.Offline && venue is null)
         {
             throw new ValidationException(
                 BusinessErrorCodes.VenueNotFound,
@@ -154,7 +158,8 @@ public sealed class CreateEventCommandHandler
                 command.EndAt,
                 isFeatured: command.IsFeatured,
                 organizationId: command.OrganizationId,
-                 id: command.ClientId);
+                 id: command.ClientId,
+                currency: currency);
             eventAggregate.SetCategories(categories);
         }
         catch (ArgumentException ex)

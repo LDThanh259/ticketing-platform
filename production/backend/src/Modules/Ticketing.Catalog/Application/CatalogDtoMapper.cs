@@ -22,13 +22,17 @@ public static class CatalogDtoMapper
             : [];
     }
 
-    public static TicketTypeDto ToDto(this TicketType ticketType) => new()
+    // TicketType không tự mang currency: mapper nhận của event sở hữu để mỗi price
+    // đi ra cùng đơn vị với nó. Bỏ tham số này là mọi price trong response thành vô
+    // nghĩa (client sẽ tự đoán VND).
+    public static TicketTypeDto ToDto(this TicketType ticketType, string currency) => new()
     {
         Id = ticketType.Id,
         ShowId = ticketType.ShowId,
         SeatMapSectionId = ticketType.SeatMapSectionId,
         Name = ticketType.Name,
         Price = ticketType.Price,
+        Currency = currency,
         Capacity = ticketType.Capacity,
         MinPerOrder = ticketType.MinPerOrder,
         MaxPerOrder = ticketType.MaxPerOrder,
@@ -41,7 +45,7 @@ public static class CatalogDtoMapper
         Revision = ticketType.Revision
     };
 
-    public static ShowDto ToDto(this Show show) => new()
+    public static ShowDto ToDto(this Show show, string currency) => new()
     {
         Id = show.Id,
         EventId = show.EventId,
@@ -50,7 +54,7 @@ public static class CatalogDtoMapper
         Status = show.Status,
         MapVersionId = show.MapVersionId,
         CreatedAt = show.CreatedAt,
-        TicketTypes = show.TicketTypes.Select(ToDto).ToList()
+        TicketTypes = show.TicketTypes.Select(t => t.ToDto(currency)).ToList()
     };
 
     public static EventDto ToDto(this Event eventAggregate) => new()
@@ -78,6 +82,7 @@ public static class CatalogDtoMapper
         OrganizerInfo = eventAggregate.OrganizerInfo,
         OrganizerLogoMediaId = eventAggregate.OrganizerLogoMediaId,
         OrganizerId = eventAggregate.OrganizerId,
+        Currency = eventAggregate.Currency,
         StartAt = eventAggregate.StartAt,
         EndAt = eventAggregate.EndAt,
         Status = eventAggregate.Status,
@@ -86,7 +91,7 @@ public static class CatalogDtoMapper
         CancelReason = eventAggregate.CancelReason,
         CreatedAt = eventAggregate.CreatedAt,
         UpdatedAt = eventAggregate.UpdatedAt,
-        Shows = eventAggregate.Shows.Select(ToDto).ToList()
+        Shows = eventAggregate.Shows.Select(s => s.ToDto(eventAggregate.Currency)).ToList()
     };
 
     public static VenueDto ToDto(this Venue venue) => new()
@@ -115,6 +120,7 @@ public static class CatalogDtoMapper
         OrganizerInfo = e.OrganizerInfo, OrganizerLogoMediaId = e.OrganizerLogoMediaId,
         StartAt = e.StartAt, EndAt = e.EndAt, Status = e.Status,
         IsFeatured = e.IsFeatured,
+        Currency = e.Currency,
         // Cancelled shows are not sellable anywhere else either (public map scope,
         // publish payload, booking hold); keeping them here would advertise a
         // schedule nobody can buy. Completed shows stay as event history.
@@ -125,7 +131,8 @@ public static class CatalogDtoMapper
                 Id = s.Id, StartAt = s.StartAt, EndAt = s.EndAt, Status = s.Status,
                 TicketTypes = s.TicketTypes.Select(t => new PublicTicketTypeDto
                 {
-                    Id = t.Id, SeatMapSectionId = t.SeatMapSectionId, Name = t.Name, Price = t.Price, Capacity = t.Capacity,
+                    Id = t.Id, SeatMapSectionId = t.SeatMapSectionId, Name = t.Name, Price = t.Price,
+                    Currency = e.Currency, Capacity = t.Capacity,
                     MinPerOrder = t.MinPerOrder, MaxPerOrder = t.MaxPerOrder,
                     Description = t.Description, ImageMediaId = t.ImageMediaId,
                     SaleStartAt = t.SaleStartAt, SaleEndAt = t.SaleEndAt, Status = t.Status

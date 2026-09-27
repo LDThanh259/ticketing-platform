@@ -24,10 +24,24 @@ public sealed class VnpayAdapter(IOptions<VnpayOptions> options)
     private readonly VnpayOptions _options = options.Value;
     public string MerchantCode => _options.TmnCode;
 
+    /// <summary>
+    /// VNPay chỉ thanh toán bằng VND. Ngoài ra hợp đồng của VNPay yêu cầu
+    /// <c>vnp_Amount</c> theo đơn vị ×100 — chỉ đúng khi minor unit là 1 đồng, tức VND.
+    /// Một currency 2 chữ số đi qua đây sẽ nhân sai 100 lần, nên phải chặn ở endpoint
+    /// TRƯỚC khi tạo attempt chứ không đợi provider từ chối.
+    /// </summary>
+    public bool SupportsCurrency(string currency) =>
+        string.Equals(currency?.Trim(), Ticketing.Core.Money.CurrencyCatalog.Vnd.Code, StringComparison.OrdinalIgnoreCase);
+
     public string CreateUrl(string reference, long amountMinor, string currency, Guid orderId)
     {
+        if (!SupportsCurrency(currency))
+            throw new InvalidOperationException($"VNPay does not support currency {currency}.");
+
         var fields = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
+            // VNPay contract: vnp_Amount = số tiền ×100 (VND không có phần lẻ, nên đây
+            // chính là minor unit của CurrencyCatalog cho VND — xem SupportsCurrency).
             ["vnp_Amount"] = checked(amountMinor * 100).ToString(CultureInfo.InvariantCulture),
             ["vnp_Command"] = _options.Command, ["vnp_CreateDate"] = DateTime.UtcNow.ToString("yyyyMMddHHmmss"),
             ["vnp_CurrCode"] = currency, ["vnp_IpAddr"] = "0.0.0.0", ["vnp_Locale"] = "vn",

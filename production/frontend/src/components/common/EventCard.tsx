@@ -1,5 +1,6 @@
 import { CalendarDays } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { formatAmount, type SupportedCurrency } from '../../shared/money'
 import Badge from './Badge'
 
 interface EventCardProps {
@@ -7,13 +8,15 @@ interface EventCardProps {
   image: string
   title: string
   price: number
+  /** Tiền tệ của `price`; thiếu = VND. */
+  currency?: SupportedCurrency
   date: string
   badge?: string
   rank?: number
   location?: string
 }
 
-const formatPrice = (price: number) => price.toLocaleString('vi-VN')
+const formatPrice = (price: number, currency?: SupportedCurrency) => formatAmount(price, currency)
 
 /**
  * Reusable event card: 4:3 image (with optional rank number overlapped),
@@ -25,6 +28,7 @@ export default function EventCard({
   image,
   title,
   price,
+  currency,
   date,
   badge,
   rank,
@@ -66,7 +70,7 @@ export default function EventCard({
           {title}
         </h3>
         <p className="text-sm font-bold text-brand">
-          Từ&nbsp;<span className="text-base">{formatPrice(price)}</span>đ
+          Từ&nbsp;<span className="text-base">{formatPrice(price, currency)}</span>
         </p>
         <div className="flex items-center gap-1.5 text-xs text-muted">
           <CalendarDays className="h-3.5 w-3.5 text-brand" />

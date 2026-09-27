@@ -72,7 +72,7 @@ export default function CatalogEventCard({ event, onSelect }: CatalogEventCardPr
         <div className="mt-auto flex items-baseline justify-between border-t border-dashed border-border pt-2.5">
           <span className="text-[11px] text-muted">Giá vé từ</span>
           <span className={`text-[15px] font-extrabold ${event.priceFrom <= 0 ? 'text-accent' : 'text-accent'}`}>
-            {formatPrice(event.priceFrom)}
+            {formatPrice(event.priceFrom, event.currency)}
           </span>
         </div>
       </div>

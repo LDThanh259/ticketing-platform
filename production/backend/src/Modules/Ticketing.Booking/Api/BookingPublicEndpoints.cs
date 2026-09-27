@@ -205,16 +205,19 @@ public static class BookingPublicEndpoints
             body.Buyer?.Phone?.Trim() ?? string.Empty,
             body.TermsVersion?.Trim() ?? string.Empty);
 
-        var command = new CreateOrderCommand(body.HoldId, buyer, body.TermsAccepted, body.AcceptedTotal, key);
+        var command = new CreateOrderCommand(
+            body.HoldId, buyer, body.TermsAccepted, body.AcceptedTotal, key, body.AcceptedCurrency);
         var result = await handler.HandleAsync(command, actor, ct);
 
         if (!result.Success)
         {
+            // PriceChanged trả kèm GIÁ MÁY CHỦ, không phải giá client gửi lên: buyer
+            // cần thấy đúng amountMinor + currency mới để xác nhận lại.
             var extensions = result.ErrorCode == BookingErrorCode.PriceChanged
                 ? new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
                     ["amountMinor"] = result.AmountMinor,
-                    ["currency"] = CreateOrderHandler.Currency
+                    ["currency"] = result.Currency
                 }
                 : null;
 

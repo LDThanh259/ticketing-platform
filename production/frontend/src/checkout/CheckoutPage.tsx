@@ -8,6 +8,7 @@ import {
   paymentErrorCode,
   priceChangedAmount,
   retryWithNewKey,
+  unsupportedPaymentCurrency,
   type HoldView,
   type OrderView,
 } from '../shared/bookingApi';
@@ -15,7 +16,8 @@ import { ApiError } from '../shared/apiTypes';
 import { catalogApi, type PublicTicketTypeDto } from '../shared/catalogApi';
 import { inventoryApi } from '../shared/inventoryApi';
 import { LoadingState } from '../components/ui/LoadingState';
-import { formatCurrency, formatDateOnly, formatTimeOnly } from '../catalog/catalogUtils';
+import { formatDateOnly, formatTimeOnly } from '../catalog/catalogUtils';
+import { formatMinor, resolveCurrency, type SupportedCurrency } from '../shared/money';
 import {
   CHECKOUT_TERMS_VERSION,
   IdempotencyKey,
@@ -26,6 +28,7 @@ import {
   priceSelection,
   validateBuyer,
   type BuyerErrors,
+  type PricedSelection,
 } from './checkoutFlow';
 import { checkoutStorage } from './checkoutStorage';
 import { redirectToProvider } from './redirect';
@@ -42,7 +45,7 @@ export function CheckoutPage() {
   const [order, setOrder] = useState<OrderView | null>(null);
   const [notice, setNotice] = useState('');
   const [formError, setFormError] = useState('');
-  const [pendingPrice, setPendingPrice] = useState<{ amountMinor: number; currency?: string } | null>(null);
+  const [pendingPrice, setPendingPrice] = useState<{ amountMinor: number; currency: SupportedCurrency } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [payingWith, setPayingWith] = useState<'vnpay' | 'paypal' | null>(null);
   const [buyer, setBuyer] = useState({ fullName: '', email: '', phone: '' });
@@ -54,7 +57,7 @@ export function CheckoutPage() {
   // Tăng để chạy lại effect tải phiên (nút "Thử lại" khi lỗi tạm thời).
   const [reload, setReload] = useState(0);
   const [pricing, setPricing] = useState<'loading' | 'ready' | 'unavailable'>('loading');
-  const [priced, setPriced] = useState<{ lines: { label: string; quantity: number; unitPriceMinor: number }[]; totalMinor: number; complete: boolean } | null>(null);
+  const [priced, setPriced] = useState<PricedSelection | null>(null);
 
   const pointer = useMemo(() => checkoutStorage.hold(), []);
   const orderKey = useRef(new IdempotencyKey());
@@ -82,7 +85,7 @@ export function CheckoutPage() {
         priceSelection(items, availability, ticketTypes, (unitId) => {
           const seat = availability.seats.find((candidate) => candidate.id === unitId);
           return seat ? `${seat.rowLabel}${seat.seatNumber}` : unitId;
-        }),
+        }, event.currency),
       );
       setPricing('ready');
     } catch {
@@ -205,6 +208,9 @@ export function CheckoutPage() {
   }, [load.phase, loadedAt]);
 
   const acceptedTotal = pendingPrice?.amountMinor ?? priced?.totalMinor ?? 0;
+  // Nút "Tạo đơn" hiển thị `acceptedTotal` (minor unit) nên phải biết currency của nó:
+  // khi vừa bị PRICE_CHANGED thì lấy currency server trả kèm, ngược lại lấy của sự kiện.
+  const acceptedCurrency = pendingPrice?.currency ?? priced?.currency;
   const expired = load.phase === 'ready' && remainingMs <= 0;
 
   const submitOrder = useCallback(
@@ -232,6 +238,9 @@ export function CheckoutPage() {
         termsAccepted,
         termsVersion: CHECKOUT_TERMS_VERSION,
         acceptedTotal: overridePrice ?? acceptedTotal,
+        // Chỉ để server so sánh với giá của mình; KHÔNG phải nơi lấy tiền — số tiền và
+        // currency ghi vào order luôn do server quyết định từ Catalog.
+        acceptedCurrency,
       };
       // Payload đổi (giá mới) => fingerprint đổi => key mới, tránh IDEMPOTENCY_KEY_REUSED.
       const key = orderKey.current.forRequest(orderFingerprint(request));
@@ -246,7 +255,9 @@ export function CheckoutPage() {
       } catch (error: unknown) {
         const changed = priceChangedAmount(error);
         if (changed) {
-          setPendingPrice(changed);
+          // Server gửi kèm currency; chuẩn hoá về mã hợp lệ để formatter dùng đúng
+          // quy tắc thập phân thay vì tin bừa chuỗi lạ.
+          setPendingPrice({ amountMinor: changed.amountMinor, currency: resolveCurrency(changed.currency) });
           setFormError('');
           return;
         }
@@ -256,7 +267,7 @@ export function CheckoutPage() {
       }
     },
 
-    [acceptedTotal, buyer, holdId, priced, remainingMs, submitting, termsAccepted],
+    [acceptedCurrency, acceptedTotal, buyer, holdId, priced, remainingMs, submitting, termsAccepted],
   );
 
   const startPayment = useCallback(
@@ -382,13 +393,13 @@ export function CheckoutPage() {
                   {priced.lines.map((line) => (
                     <li key={line.label} className="flex justify-between gap-3">
                       <span>{line.label}{line.quantity > 1 ? ` × ${line.quantity}` : ''}</span>
-                      <span className="tabular-nums text-ink">{formatCurrency(line.quantity * line.unitPriceMinor)}</span>
+                      <span className="tabular-nums text-ink">{formatMinor(line.quantity * line.unitPriceMinor, priced.currency)}</span>
                     </li>
                   ))}
                 </ul>
                 <p className="mt-4 flex justify-between border-t border-border pt-3 text-base font-bold text-ink">
                   <span>Tổng tiền</span>
-                  <span className="tabular-nums">{formatCurrency(priced.totalMinor)}</span>
+                  <span className="tabular-nums">{formatMinor(priced.totalMinor, priced.currency)}</span>
                 </p>
               </>
             ) : (
@@ -446,8 +457,7 @@ export function CheckoutPage() {
                 <div role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">
                   <p>
                     Giá vé trên máy chủ đã thay đổi:{' '}
-                    <strong className="tabular-nums">{formatCurrency(pendingPrice.amountMinor)}</strong>
-                    {pendingPrice.currency ? ` ${pendingPrice.currency}` : ''}. Số tiền bạn đang xác nhận trước đó không còn khớp.
+                    <strong className="tabular-nums">{formatMinor(pendingPrice.amountMinor, pendingPrice.currency)}</strong>. Số tiền bạn đang xác nhận trước đó không còn khớp.
                   </p>
                   <button
                     type="button"
@@ -467,7 +477,7 @@ export function CheckoutPage() {
                 disabled={submitting || expired}
                 className="w-full rounded-lg bg-accent px-5 py-3 text-sm font-bold text-black disabled:opacity-50"
               >
-                {submitting ? 'Đang tạo đơn...' : `Tạo đơn · ${formatCurrency(acceptedTotal)}`}
+                {submitting ? 'Đang tạo đơn...' : `Tạo đơn · ${formatMinor(acceptedTotal, acceptedCurrency)}`}
               </button>
             </form>
           </section>
@@ -478,7 +488,7 @@ export function CheckoutPage() {
             <h2 className="text-sm font-bold uppercase tracking-wider text-ink">Đơn hàng đã tạo</h2>
             <p className="mt-2 text-sm text-muted">
               Mã đơn <code className="text-ink">{order.orderId}</code> ·{' '}
-              <strong className="tabular-nums text-ink">{formatCurrency(order.amountMinor)} {order.currency}</strong>
+              <strong className="tabular-nums text-ink">{formatMinor(order.amountMinor, order.currency)}</strong>
             </p>
             <p className="mt-1 text-sm text-muted">
               Trạng thái: <strong className="text-ink">{order.status}</strong>
@@ -625,9 +635,13 @@ function paymentErrorMessage(error: unknown): string {
     }
     case 'currency_not_supported': {
       // Không phải lỗi tạm thời: provider không hỗ trợ tiền tệ của đơn nên không có cách
-      // nào làm nó thành công. Nói rõ để buyer chuyển cổng thay vì bấm lại vô ích.
+      // nào làm nó thành công. Nói rõ cổng + tiền tệ để buyer chuyển cổng thay vì bấm lại
+      // vô ích. Server không tạo attempt nào cho lỗi này nên cũng không mất idempotency key.
       const label = knownProvider(blockingPaymentProvider(error)) ?? 'thanh toán này';
-      return `Cổng ${label} không hỗ trợ loại tiền tệ của đơn này. Vui lòng chọn phương thức thanh toán khác.`;
+      const code = unsupportedPaymentCurrency(error);
+      return code
+        ? `Cổng ${label} không hỗ trợ loại tiền tệ ${code} của đơn này. Vui lòng chọn phương thức thanh toán khác.`
+        : `Cổng ${label} không hỗ trợ loại tiền tệ của đơn này. Vui lòng chọn phương thức thanh toán khác.`;
     }
     default:
       return 'Không khởi tạo được yêu cầu thanh toán. Vui lòng thử lại.';

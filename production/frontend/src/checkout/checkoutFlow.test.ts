@@ -101,7 +101,43 @@ describe('priceSelection', () => {
       ticketTypes,
       () => '?',
     );
-    expect(priced).toEqual({ lines: [], totalMinor: 0, complete: false });
+    expect(priced).toEqual({ lines: [], totalMinor: 0, complete: false, currency: 'VND' });
+  });
+
+  it('scales minor units by the event currency: USD prices are cents, VND prices are dong', () => {
+    // Cùng một giá 500.00 nhưng đơn vị khác nhau phải ra hai con số khác nhau 100 lần.
+    // Nếu client cứ làm tròn như VND thì một vé $500 sẽ bị thành $5.
+    const fiveHundred = [{ id: 'tt-vip', name: 'VIP', price: 500 }] as PublicTicketTypeDto[];
+    const usd = priceSelection(
+      [{ inventoryUnitId: 'unit-1', bucketId: null, quantity: 2 }],
+      availability(),
+      fiveHundred,
+      () => 'A1',
+      'USD',
+    );
+    expect(usd.totalMinor).toBe(100_000);
+    expect(usd.currency).toBe('USD');
+
+    const vnd = priceSelection(
+      [{ inventoryUnitId: 'unit-1', bucketId: null, quantity: 2 }],
+      availability(),
+      fiveHundred,
+      () => 'A1',
+      'VND',
+    );
+    expect(vnd.totalMinor).toBe(1_000);
+    expect(vnd.currency).toBe('VND');
+  });
+
+  it('falls back to VND when the event has no currency field (legacy events)', () => {
+    const priced = priceSelection(
+      [{ inventoryUnitId: 'unit-1', bucketId: null, quantity: 1 }],
+      availability(),
+      ticketTypes,
+      () => 'A1',
+    );
+    expect(priced.currency).toBe('VND');
+    expect(priced.totalMinor).toBe(500_000);
   });
 });
 

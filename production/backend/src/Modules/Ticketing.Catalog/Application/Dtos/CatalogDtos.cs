@@ -1,4 +1,5 @@
 using Ticketing.Catalog.Domain.Enums;
+using Ticketing.Core.Money;
 
 namespace Ticketing.Catalog.Application.Dtos;
 
@@ -12,6 +13,9 @@ public sealed record TicketTypeDto
     public Guid? SeatMapSectionId { get; init; }
     public string Name { get; init; } = null!;
     public decimal Price { get; init; }
+
+    /// <summary>Currency của event sở hữu hạng vé — price không có nghĩa nếu thiếu nó.</summary>
+    public string Currency { get; init; } = CurrencyCatalog.DefaultCode;
     public int Capacity { get; init; }
     public int MinPerOrder { get; init; }
     public int MaxPerOrder { get; init; }
@@ -66,6 +70,10 @@ public sealed record EventDto
     public string? OrganizerInfo { get; init; }
     public Guid? OrganizerLogoMediaId { get; init; }
     public Guid OrganizerId { get; init; }
+
+    /// <summary>Tiền tệ của toàn bộ giá vé của sự kiện. Xem <see cref="CurrencyCatalog"/>.</summary>
+    public string Currency { get; init; } = CurrencyCatalog.DefaultCode;
+
     public DateTime StartAt { get; init; }
     public DateTime EndAt { get; init; }
     public EventStatus Status { get; init; }
@@ -83,6 +91,7 @@ public sealed record PublicTicketTypeDto
     public Guid? SeatMapSectionId { get; init; }
     public string Name { get; init; } = null!;
     public decimal Price { get; init; }
+    public string Currency { get; init; } = CurrencyCatalog.DefaultCode;
     public int Capacity { get; init; }
     public int MinPerOrder { get; init; }
     public int MaxPerOrder { get; init; }
@@ -133,6 +142,10 @@ public sealed record PublicEventDto
     public DateTime EndAt { get; init; }
     public EventStatus Status { get; init; }
     public bool IsFeatured { get; init; }
+
+    /// <summary>Tiền tệ của toàn bộ giá vé của sự kiện.</summary>
+    public string Currency { get; init; } = CurrencyCatalog.DefaultCode;
+
     public List<PublicShowDto> Shows { get; init; } = new();
 }
 

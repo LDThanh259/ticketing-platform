@@ -88,31 +88,10 @@ export function formatDay(value?: string): string {
 }
 
 const compactNumber = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
-const compactVnd = new Intl.NumberFormat('vi-VN', {
-  style: 'currency',
-  currency: 'VND',
-  notation: 'compact',
-  maximumFractionDigits: 1,
-});
-const fullVnd = new Intl.NumberFormat('vi-VN', {
-  style: 'currency',
-  currency: 'VND',
-  maximumFractionDigits: 0,
-});
 
 /** "1.234" — số đếm, tabular để cột không nhảy. */
 export function formatCount(value: number): string {
   return Number.isFinite(value) ? compactNumber.format(value) : '—';
-}
-
-/** "1,2 triệu ₫" — cho KPI và trục biểu đồ. */
-export function formatCompactVnd(value: number): string {
-  return Number.isFinite(value) ? compactVnd.format(value) : '—';
-}
-
-/** "1.200.000 ₫" — số tiền đầy đủ, dùng trong bảng và hàng tổng. */
-export function formatVnd(value: number): string {
-  return Number.isFinite(value) ? fullVnd.format(value) : '—';
 }
 
 const relativeFormatter = new Intl.RelativeTimeFormat('vi-VN', { numeric: 'auto' });

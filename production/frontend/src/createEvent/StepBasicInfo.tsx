@@ -7,6 +7,7 @@ import Underline from '@tiptap/extension-underline';
 import TextAlign from '@tiptap/extension-text-align';
 import { ImagePositionModal } from './ImagePositionModal';
 import { EVENT_CATEGORIES } from '../shared/eventCategories';
+import { CURRENCY_OPTIONS, type SupportedCurrency } from '../shared/money';
 import ScopedMediaImage from '../shared/ScopedMediaImage';
 
 import {
@@ -47,6 +48,8 @@ export interface BasicInfoData {
   bannerMobilePreview?: string;
   organizerLogoMediaId?: string;
   organizerLogoPreview?: string;
+  /** Tiền tệ của MỌI giá vé sự kiện. Mặc định VND — khớp `events.Currency` phía server. */
+  currency: SupportedCurrency;
 }
 
 interface StepBasicInfoProps {
@@ -331,6 +334,35 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType,
             />
           </div>
         )}
+      </div>
+
+      {/* ── SECTION: Tiền tệ ── */}
+      <div className="rounded-xl bg-[#14181f] border border-[#1f2937] px-5 py-4 space-y-2">
+        <label className="block text-xs font-bold text-white" htmlFor="event-currency">
+          Tiền tệ giá vé <span className="text-red-500">*</span>
+        </label>
+        <div className="relative">
+          <select
+            id="event-currency"
+            name="currency"
+            value={data.currency}
+            disabled={readOnly}
+            onChange={(e) => onChange({ currency: e.target.value as SupportedCurrency })}
+            className="w-full appearance-none rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-sm text-white outline-none focus:border-[#00b156] transition pr-10 [color-scheme:dark] disabled:opacity-50"
+          >
+            {CURRENCY_OPTIONS.map((option) => (
+              <option key={option.code} value={option.code}>
+                {option.code} — {option.label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6b7280]" />
+        </div>
+        <p className="text-[11px] text-muted">
+          {readOnly
+            ? 'Chỉ sửa được khi sự kiện còn ở bản nháp — giữ nguyên tiền tệ đã chốt cùng đơn hàng và thanh toán.'
+            : 'Một sự kiện dùng chung một tiền tệ cho mọi hạng vé. Hệ thống không quy đổi tỷ giá: giá nhập ở bước "Suất diễn & giá vé" là số tiền thật theo loại tiền này.'}
+        </p>
       </div>
 
       {/* ── SECTION: Thể loại ── */}

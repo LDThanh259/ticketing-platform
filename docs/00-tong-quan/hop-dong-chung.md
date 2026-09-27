@@ -25,6 +25,8 @@ Mẫu chỉ minh họa cấu trúc. Số code phải lấy bảng BusinessErrorC
 
 Giả định bàn giao MVP: VND lưu số nguyên đồng, amountMinor:int64>=0 và không có fraction; đơn giá Catalog hiện decimal nên phải reject phần lẻ hoặc có quyết định chuyển đổi rõ ràng. Không tự nhân100 trong domain. Chỉ adapter provider chuyển sang đơn vị mà hợp đồng VNPAY yêu cầu, có fixture sandbox xác nhận.
 
+Tiền tệ đã mở rộng thành danh mục có kiểm soát, nhưng **không có tỷ giá quy đổi**: mỗi sự kiện mang đúng một `events.Currency` (varchar(10), NOT NULL, default `'VND'`), áp cho MỌI loại vé của sự kiện đó; `TicketType` cố tình không lưu currency nên trạng thái "vé khác tiền tệ trong cùng sự kiện" không biểu diễn được chứ không chỉ là bị validate. Danh mục hợp lệ do [CurrencyCatalog.cs](F:/Learn/ticketing-platform/production/backend/src/Ticketing.Core/Money/CurrencyCatalog.cs) khai báo: VND (0 chữ số, mặc định), USD, EUR, GBP (2 chữ số). `TicketType.Price` vẫn là decimal(18,2) ở đơn vị lớn; `amountMinor` là số nguyên đơn vị nhỏ của currency sự kiện (VND ×1, loại 2 chữ số ×100, làm tròn half-away-from-zero), nên dữ liệu VND sẵn có đọc/ghi y hệt. Client gửi `acceptedCurrency` chỉ để so sánh, không bao giờ được ghi vào order; order, payment attempt, webhook/capture và refund đều giữ amount+currency do server tính. Đổi currency sau khi sự kiện đã có đơn trả `EventCurrencyChangeLocked` (3020); currency không hợp lệ trả `EventCurrencyNotSupported` (3019). Cổng thanh toán phải từ chối trước khi gọi provider nếu không hỗ trợ currency của order (`currency_not_supported`): VNPay chỉ nhận VND, PayPal adapter chỉ qua được loại 2 chữ số vì nó format/parse cứng ×100.
+
 Tổng order = tổng quantity × unitPriceMinor bằng phép toán kiểm tra overflow. Phí/discount mặc định0 cho MVP đến khi có requirement được chấp nhận; không tạo promotion engine. Giá do server đọc; client acceptedTotal chỉ để phát hiện giá đổi.
 
 Timestamp UTC. TTL hold15phút từ DB `NOW()`, không từ browser. Hết hạn tại expiresAt<=dbNow. Không gia hạn hold ở MVP. Payment success tới muộn → LateSuccessRefundPending, không chiếm lại inventory. Refund không tự mở bán lại inventory.
@@ -93,6 +95,8 @@ Nguồn authoritative: [production/backend/src/Ticketing.Core/Resources/Business
 | EventNotOwned | 3016 |
 | EventAlreadyPublished | 3017 |
 | InvalidEventStatusTransition | 3018 |
+| EventCurrencyNotSupported | 3019 |
+| EventCurrencyChangeLocked | 3020 |
 | SeatAlreadyLocked | 4001 |
 | SeatNotAvailable | 4002 |
 | TicketSoldOut | 5001 |

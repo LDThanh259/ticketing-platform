@@ -66,13 +66,7 @@ public sealed class PaymentSchemaTests
     [Fact]
     public void VnpayAdapter_CreatesVerifiableSandboxUrlWithMinorAmountInProviderUnits()
     {
-        var adapter = new VnpayAdapter(Options.Create(new VnpayOptions
-        {
-            TmnCode = "SANDBOX",
-            HashSecret = "secret",
-            BaseUrl = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
-            ReturnUrl = "http://localhost:5173/payment/return"
-        }));
+        var adapter = NewVnpayAdapter();
 
         var url = adapter.CreateUrl("TP123", 12500, "VND", Guid.NewGuid());
         var query = QueryHelpers.ParseQuery(new Uri(url).Query)
@@ -82,6 +76,54 @@ public sealed class PaymentSchemaTests
         Assert.StartsWith("https://sandbox.vnpayment.vn/", url);
         Assert.True(adapter.Verify(query));
     }
+
+    // ---------------- Currency support ----------------
+    // VNPay chỉ thanh toán VND, và hợp đồng của nó nhân amountMinor × 100. Gửi một
+    // loại 2 chữ số qua đây sẽ sai 100 lần, nên adapter phải từ chối TRƯỚC khi dựng URL.
+
+    [Fact]
+    public void VnpayAdapter_AcceptsVnd()
+    {
+        var adapter = NewVnpayAdapter();
+
+        Assert.True(adapter.SupportsCurrency("VND"));
+        Assert.True(adapter.SupportsCurrency("vnd"));
+        Assert.True(adapter.SupportsCurrency(" VND "));
+    }
+
+    [Theory]
+    [InlineData("USD")]
+    [InlineData("EUR")]
+    [InlineData("GBP")]
+    [InlineData("JPY")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void VnpayAdapter_RejectsEveryNonVndCurrency(string? code)
+    {
+        Assert.False(NewVnpayAdapter().SupportsCurrency(code!));
+    }
+
+    [Theory]
+    [InlineData("USD")]
+    [InlineData("EUR")]
+    public void VnpayAdapter_RefusesToBuildAUrlForANonVndOrder(string code)
+    {
+        // Endpoint đã chặn bằng `currency_not_supported` trước khi gọi adapter; đây là
+        // lớp phòng thủ thứ hai để một call site khác không lọt số tiền sai lên VNPay.
+        var adapter = NewVnpayAdapter();
+
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => adapter.CreateUrl("TP123", 12500, code, Guid.NewGuid()));
+        Assert.Contains(code, ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static VnpayAdapter NewVnpayAdapter() => new(Options.Create(new VnpayOptions
+    {
+        TmnCode = "SANDBOX",
+        HashSecret = "secret",
+        BaseUrl = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
+        ReturnUrl = "http://localhost:5173/payment/return"
+    }));
 
     private static PaymentDbContext NewContext()
     {

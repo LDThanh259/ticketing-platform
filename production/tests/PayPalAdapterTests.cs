@@ -60,6 +60,74 @@ public sealed class PayPalAdapterTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.QueryPaymentAsync("OTHER", default));
     }
 
+    // ---------------- Currency support ----------------
+    // Adapter format/parse luôn *100, nên chỉ loại 2 chữ số mới đi qua được. Danh sách
+    // cũ liệt kê tay và có JPY/KRW (0 chữ số) — những mã đó sẽ bị gửi sai 100 lần.
+
+    [Theory]
+    [InlineData("USD")]
+    [InlineData("EUR")]
+    [InlineData("GBP")]
+    public void SupportsCurrency_AcceptsTwoDecimalCurrencies(string code)
+    {
+        var (adapter, _) = Adapter(Order("COMPLETED", "12.34"));
+        Assert.True(adapter.SupportsCurrency(code));
+    }
+
+    [Theory]
+    [InlineData("VND")]   // PayPal không hỗ trợ; VNPay mới là cổng của VND
+    [InlineData("JPY")]   // 0 chữ số → adapter chia 100 sẽ sai
+    [InlineData("KRW")]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public void SupportsCurrency_RejectsEverythingTheAdapterWouldMisformat(string? code)
+    {
+        var (adapter, _) = Adapter(Order("COMPLETED", "12.34"));
+        Assert.False(adapter.SupportsCurrency(code!));
+    }
+
+    [Fact]
+    public void SupportsCurrency_IgnoresCaseAndPadding()
+    {
+        var (adapter, _) = Adapter(Order("COMPLETED", "12.34"));
+        Assert.True(adapter.SupportsCurrency("usd"));
+        Assert.True(adapter.SupportsCurrency(" USD "));
+    }
+
+    [Fact]
+    public async Task CreateCheckout_SendsMinorUnitsAsCentsForATwoDecimalCurrency()
+    {
+        var (adapter, handler) = Adapter(CheckoutCreated());
+        var result = await adapter.CreateCheckoutAsync(
+            new PaymentProviderCreateRequest(
+                Guid.NewGuid(), Guid.NewGuid(), "ORDER-REF", 1234L, "USD",
+                "https://back/return", "https://back/webhook"), default);
+
+        Assert.Equal("PROVIDER-ORDER", result.ProviderReference);
+        // 1234 cent phải ra đúng "12.34" — nếu không là mất 100 lần tiền.
+        Assert.Contains("\"value\":\"12.34\"", handler.LastBody);
+        Assert.Contains("\"currency_code\":\"USD\"", handler.LastBody);
+    }
+
+    [Fact]
+    public async Task CreateCheckout_UsesTheRequestCurrencyWithoutSubstitutingAnother()
+    {
+        var (adapter, handler) = Adapter(CheckoutCreated());
+        await adapter.CreateCheckoutAsync(
+            new PaymentProviderCreateRequest(
+                Guid.NewGuid(), Guid.NewGuid(), "ORDER-REF", 1234L, "EUR",
+                "https://back/return", "https://back/webhook"), default);
+
+        Assert.Contains("\"currency_code\":\"EUR\"", handler.LastBody);
+        Assert.DoesNotContain("USD", handler.LastBody);
+    }
+
+    private static string CheckoutCreated() => """
+        {"id":"PROVIDER-ORDER","status":"CREATED",
+         "links":[{"rel":"approve","href":"https://paypal.test/approve/PROVIDER-ORDER"}]}
+        """;
+
     [Fact]
     public async Task QueryPayment_RejectsMultiplePurchaseUnits()
     {
@@ -158,14 +226,17 @@ public sealed class PayPalAdapterTests
     {
         public string? LastPath { get; private set; }
         public string? RequestId { get; private set; }
+        /// <summary>Body JSON của request gần nhất — cần để assert số tiền đã format.</summary>
+        public string? LastBody { get; private set; }
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false) { BaseAddress = new Uri("https://example.invalid") };
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             if (request.RequestUri!.AbsolutePath == "/v1/oauth2/token")
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"access_token\":\"test-token\"}") });
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"access_token\":\"test-token\"}") };
             LastPath = request.RequestUri.AbsolutePath;
+            LastBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
             RequestId = request.Headers.TryGetValues("PayPal-Request-Id", out var values) ? values.Single() : null;
-            return Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(json) });
+            return new HttpResponseMessage(code) { Content = new StringContent(json) };
         }
     }
 }

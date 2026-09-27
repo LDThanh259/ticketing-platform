@@ -18,6 +18,7 @@ using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
+using Ticketing.Core.Money;
 using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Inventory.Application;
@@ -68,6 +69,12 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
 
     /// <summary>Tắt ticket type để mô phỏng "trạng thái bán đổi giữa attempt đầu và retry".</summary>
     public bool SeatIsActive { get; set; } = true;
+
+    /// <summary>
+    /// Currency mà hạng vé giả trả về. Test đổi sang USD/EUR để chứng minh order chụp
+    /// đúng currency của Catalog và quy đổi minor unit theo số chữ số thập phân.
+    /// </summary>
+    public string Currency { get; set; } = CurrencyCatalog.DefaultCode;
 
     private IHost Host { get; set; } = null!;
     private bool _schemaInitialized;
@@ -168,6 +175,7 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
         SeatPriceOverride = null;
         ShowIsSubscribable = true;
         SeatIsActive = true;
+        Currency = CurrencyCatalog.DefaultCode;
 
         var showId = Guid.Parse(ShowId);
         await using var seed = new InventoryDbContext(invOptions);
@@ -292,6 +300,30 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
             idempotencyKey);
 
     /// <summary>
+    /// Thân checkout có kèm <c>acceptedCurrency</c> để test đường so khớp currency.
+    /// Cả hai trường chỉ để SO SÁNH — server luôn lấy tiền và currency từ Catalog.
+    /// </summary>
+    public HttpRequestMessage OrderRequest(
+        Guid holdId, long acceptedTotal, string idempotencyKey, string? acceptedCurrency) =>
+        Json(
+            HttpMethod.Post, "/api/booking/orders",
+            new
+            {
+                holdId,
+                buyer = new
+                {
+                    fullName = "Nguyen Van A",
+                    email = "buyer@example.test",
+                    phone = "0900123456"
+                },
+                termsAccepted = true,
+                termsVersion = "2026-01",
+                acceptedTotal,
+                acceptedCurrency
+            },
+            idempotencyKey);
+
+    /// <summary>
     /// Thân checkout với buyer/terms điền thẳng từ tham số (kể cả null/rỗng) để test
     /// đường validation — không có giá trị thay thế nào bị chèn âm thầm.
     /// </summary>
@@ -313,6 +345,15 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
 
     /// <summary>Tổng tiền server tính cho 1 ghế + 2 vé GA (dùng để đối chiếu acceptedTotal).</summary>
     public long ExpectedTotal(int seats, int ga) => seats * SeatPrice + ga * GaPrice;
+
+    /// <summary>
+    /// Tổng tiền (minor unit) mà server PHẢI tính cho lựa chọn hiện tại, theo currency
+    /// đang được fixture phục vụ. Không hardcode VND để test USD/EUR không vô tình
+    /// dùng lại con số của VND.
+    /// </summary>
+    public long ExpectedTotal(int seats, int ga, string? currency = null) =>
+        seats * CurrencyCatalog.ToMinor(SeatPriceOverride ?? SeatPrice, currency ?? Currency)
+        + ga * CurrencyCatalog.ToMinor(GaPrice, currency ?? Currency);
 
     // Scope idempotency phải khớp hệt với BookingIdempotencyStore.
     public const string CreateHoldScope = "holds:create";
@@ -431,6 +472,7 @@ internal sealed class MutableCatalogTicketTypeReader(BookingPublicApiFixture fix
             Guid.Parse(BookingPublicApiFixture.ShowId),
             "VIP Seat",
             (decimal)(fixture.SeatPriceOverride ?? BookingPublicApiFixture.SeatPrice),
+            fixture.Currency,
             1, 10, fixture.SeatIsActive,
             DateTime.UtcNow.AddDays(-1),
             DateTime.UtcNow.AddDays(30)),
@@ -439,6 +481,7 @@ internal sealed class MutableCatalogTicketTypeReader(BookingPublicApiFixture fix
             Guid.Parse(BookingPublicApiFixture.ShowId),
             "GA",
             BookingPublicApiFixture.GaPrice,
+            fixture.Currency,
             1, 10, true,
             DateTime.UtcNow.AddDays(-1),
             DateTime.UtcNow.AddDays(30))
