@@ -209,6 +209,22 @@ thêm cùng key, key đó có thể biến mất trước khi ta đọc lại (s
 `_entries[key]` sẽ ném `KeyNotFoundException` và biến một request thành 500. Nay `Get` lặp lại
 tra cứu: trạng thái luôn được đọc lại từ dictionary, không giả định key còn tồn tại.
 
+**Chỉ một sweep chạy tại một thời điểm, và gỡ đúng entry đã kiểm tra.** Throttle kiểu
+check-rồi-ghi mốc (`if (now < _nextSweepAt) return;` rồi mới `Exchange`) **không** phải mutex —
+hai luồng đều có thể đọc mốc cũ, cùng vượt qua, rồi cùng quét. Với hai sweep song song, cả hai
+có thể đã thấy cùng một entry hết hạn; sweep thứ hai gỡ nhầm entry **mới** vừa được tạo thay
+thế tại cùng key rồi thêm lại entry cũ — lần thêm lại thất bại vì key đã có người mới. Kết quả
+là **hai ngân sách cùng sống cho một key** và quota bị chia đôi, tức limiter cho qua quá ngưỡng.
+
+Đã sửa cả ba tầng:
+1. `Interlocked.CompareExchange` làm mutex quanh **toàn bộ** thân sweep, không chỉ lúc lấy mốc.
+2. Gỡ bằng `ICollection<KeyValuePair<…>>.Remove(pair)` — so khớp **cả key và value**, nên
+   không bao giờ gỡ nhầm entry khác vừa được tạo tại cùng key.
+3. `Entry` có trạng thái *retired*: bước kiểm tra hết hạn nằm trong **cùng khoá** với `Touch`
+   nên không thể gỡ một entry vừa được chạm; `TryTouch` trả false cho entry đã retired nên
+   `Get` bỏ qua nó thay vì giữ một bộ đếm đang bị gỡ. Nếu gỡ hỏng thì `Unretire()` để entry
+   không mắc kẹt ở trạng thái không ai chạm được (sẽ khiến `Get` quay vòng vô tận).
+
 Test chặn: `RegistryEviction_UnderLoad_NeverProducesA500` — 40 request đồng thời với
 `MaxTrackedBudgets = 1` để kho **luôn** ở trạng thái vượt trần và mọi lần miss đều phải quét; mọi
 response phải là 2xx/401/429, tuyệt đối không 500. Test này chặn được cả lỗi dispose khi loại
@@ -357,7 +373,7 @@ bằng mô tả đúng kèm con trỏ tới test.
 |---|---|---|
 | `BookingBuyerConsentTests` | 15 | ghi snapshot + mốc DB; trim; 6 case thiếu/sai buyer hoặc consent → không ghi gì; replay cùng key không tạo order thứ hai và không ghi đè; create/get/list/hold/lỗi không chứa PII |
 | `BookingBuyerConsentMigrationTests` | 3 | migration chạy trên schema có order cũ (dựng về `InitialBookingSchema`, chèn dữ liệu bằng SQL thô, migrate lên); CHECK chặn nửa vời, `TermsAccepted = FALSE`, và **`TermsAccepted = NULL`**. Dùng database riêng `ticketing_booking_migration_test` |
-| `BookingRateLimitTests` | 17 | 429 + Problem Details + `Retry-After`; 429 không lộ sự tồn tại; partition actor và IP độc lập; đổi IP không reset quota actor; `X-Forwarded-For` giả mạo không lách được; auth 401 và owner scope không đổi; cả 6 route đều có policy; **read và write là hai ngân sách riêng** (cả hai thứ tự GET→POST và POST→GET); bị IP từ chối vẫn tiêu hao permit actor (hành vi được ghim); 25 cặp actor/IP khác nhau vẫn giới hạn đúng; **burst đồng thời: cùng actor từ nhiều IP** và **nhiều actor từ cùng một IP** — bắt đúng lỗi tạo bộ đếm không nguyên tử; **request ẩn danh bị tính quota** (trước fix: 10/10 request 401, không request nào bị chặn); **loại entry dưới tải đồng thời không sinh 500** (vượt trần kho liên tục) |
+| `BookingRateLimitTests` | 18 | 429 + Problem Details + `Retry-After`; 429 không lộ sự tồn tại; partition actor và IP độc lập; đổi IP không reset quota actor; `X-Forwarded-For` giả mạo không lách được; auth 401 và owner scope không đổi; cả 6 route đều có policy; **read và write là hai ngân sách riêng** (cả hai thứ tự GET→POST và POST→GET); bị IP từ chối vẫn tiêu hao permit actor (hành vi được ghim); 25 cặp actor/IP khác nhau vẫn giới hạn đúng; **burst đồng thời: cùng actor từ nhiều IP** và **nhiều actor từ cùng một IP** — bắt đúng lỗi tạo bộ đếm không nguyên tử; **request ẩn danh bị tính quota** (trước fix: 10/10 request 401, không request nào bị chặn); **loại entry dưới tải đồng thời không sinh 500** (vượt trần kho liên tục); **sweep chạy song song không làm chia quota** (window 1s + trần 1 + burst đồng thời, mỗi key chỉ được đúng 1 lượt) |
 | `GaSettlementCounterTests` | 6 | bảng ở mục 3 |
 
 ### Kết quả toàn backend
@@ -367,12 +383,12 @@ solution nên phải chạy riêng. Đã chạy cả 5.
 
 | Project | Cách chạy | Kết quả |
 |---|---|---|
-| Ticketing.Api.Tests | `dotnet test production/Ticketing.sln` | 412 pass / 0 fail |
+| Ticketing.Api.Tests | `dotnet test production/Ticketing.sln` | 413 pass / 0 fail |
 | Ticketing.Catalog.Tests | `dotnet test production/Ticketing.sln` | 116 pass / 0 fail |
 | Ticketing.InventoryBooking.Tests | `dotnet test production/Ticketing.sln` | 179 pass / 0 fail |
 | Ticketing.MapDefinition.Tests | chạy riêng (**không có trong solution**) | 65 pass / 0 fail |
 | Ticketing.Media.Tests | chạy riêng (**không có trong solution**) | 107 pass / 0 fail |
-| **Tổng** | | **879 pass / 0 fail** |
+| **Tổng** | | **880 pass / 0 fail** |
 
 Chạy solution một mình là xanh toàn bộ. Nếu chạy **song song** các project khác trong lúc đó
 thì `Ticketing.InventoryBooking.Tests` có thể rớt 8-83 test, đều với lỗi

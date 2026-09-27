@@ -568,6 +568,74 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
     }
 
     [Fact]
+    public async Task SweepingUnderLoad_KeepsOneBudgetPerKey_AndNeverFails()
+    {
+        // Window rất ngắn + trần kho = 1: registry ở trạng thái vượt trần suốt, mỗi lần
+        // miss đều phải quét, và sweep xảy ra NGAY TRONG LÚC các request đang bay. Đó
+        // là điều kiện để lộ việc sweep gỡ nhầm entry: trước đây throttle chỉ là
+        // check-rồi-ghi mốc nên không chặn được hai sweep chạy song song, và cả hai có
+        // thể đã thấy cùng một entry hết hạn.
+        //
+        // Ngưỡng = 1 cho cả actor lẫn IP. Nếu một key bị chia làm hai bộ đếm thì actor ăn
+        // được NHIỀU hơn một lượt trong cùng một window — và ta thấy ngay.
+        //
+        // Request trong mỗi vòng bắn ĐỒNG THỜI, không tuần tự: tuần tự với window 1 giây
+        // thì các lượt nằm rải rác và có thể cắt qua mốc window, lúc đó "cho qua hơn 1
+        // lượt" là đúng chứ không phải lỗi.
+        await using var factory = _factory
+            .UseInMemoryIdentity()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseSetting("Booking:RateLimit:ReadPermitPerActor", "1");
+                builder.UseSetting("Booking:RateLimit:ReadPermitPerIp", "1");
+                builder.UseSetting("Booking:RateLimit:Window", "00:00:01");
+                builder.UseSetting("Booking:RateLimit:MaxTrackedBudgets", "1");
+            });
+
+        const int rounds = 8;
+        const int perRound = 6;
+
+        for (var round = 0; round < rounds; round++)
+        {
+            // Mỗi vòng một actor mới: partition mới, bộ đếm mới, nhưng IP giữ nguyên để
+            // ngân sách IP vẫn là yếu tố chặn chung cho cả vòng.
+            using var shared = factory.CreateClient();
+            var secrets = new Task<string>[perRound];
+            for (var i = 0; i < perRound; i++)
+                secrets[i] = TestSessionFactory.CreateOidcSessionAsync(factory, Guid.NewGuid());
+            var resolved = await Task.WhenAll(secrets);
+
+            var gate = new TaskCompletionSource();
+            var gets = resolved.Select(async secret =>
+            {
+                await gate.Task;
+                return await GetOrderListAsync(shared, "203.0.113.9", secret);
+            }).ToArray();
+
+            gate.SetResult();
+            var responses = await Task.WhenAll(gets);
+            try
+            {
+                var serverErrors = responses.Count(r => (int)r.StatusCode >= 500);
+                var rejected = responses.Count(r => r.StatusCode == HttpStatusCode.TooManyRequests);
+                var allowed = responses.Length - rejected - serverErrors;
+
+                // Không được có 5xx: loại nhầm entry hoặc tra cứu gặp key biến mất đều ra
+                // 500 chứ không phải 429.
+                Assert.Equal(0, serverErrors);
+                Assert.Equal(perRound, allowed + rejected);
+                // Quota bị chia thì allowed > 1.
+                Assert.True(allowed <= 1,
+                    $"Vòng {round}: cho qua {allowed} lượt trong khi ngân sách chỉ có 1.");
+            }
+            finally
+            {
+                foreach (var r in responses) r.Dispose();
+            }
+        }
+    }
+
+    [Fact]
     public async Task ConcurrentBurst_ManyActorsFromSameIp_CountsOnceAgainstTheIpBudget()
     {
         await using var factory = LimitedFactory();
