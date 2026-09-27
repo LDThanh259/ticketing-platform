@@ -524,9 +524,10 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
     [Fact]
     public async Task RegistryEviction_UnderLoad_NeverProducesA500()
     {
-        // MaxTrackedBudgets = 4 nghĩa là kho liên tục vượt trần và phải loại bỏ entry để
-        // đi tới nhánh hard-cap — đúng nhánh trước đây dispose mà không kiểm tra idle lần
-        // hai, nên loại được cả bộ đếm đang được dùng.
+        // MaxTrackedBudgets = 1: kho luôn ở trạng thái vượt trần, nên mọi lần miss đều
+        // phải quét — đè đúng vào vòng lặp tra cứu/thử-thêm (trước đây dùng indexer nên
+        // một key biến mất giữa chừng là thành KeyNotFoundException → 500) và vào quyết
+        // định loại entry khi chạm trần.
         await using var factory = _factory
             .UseInMemoryIdentity()
             .WithWebHostBuilder(builder =>
@@ -534,7 +535,7 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
                 builder.UseSetting("Booking:RateLimit:ReadPermitPerActor", "1000");
                 builder.UseSetting("Booking:RateLimit:ReadPermitPerIp", "1000");
                 builder.UseSetting("Booking:RateLimit:Window", "00:10:00");
-                builder.UseSetting("Booking:RateLimit:MaxTrackedBudgets", "4");
+                builder.UseSetting("Booking:RateLimit:MaxTrackedBudgets", "1");
             });
 
         const int parallel = 40;
@@ -550,9 +551,9 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
         var responses = await Task.WhenAll(gets);
         try
         {
-            // Ngưỡng rất rộng nên mọi request đều phải qua limiter. Nếu bộ đếm bị loại
-            // rồi dispose trong lúc đang dùng thì ta thấy 500 (ObjectDisposedException
-            // ném ra khỏi handler) — đó là lỗi mà test này chặn.
+            // Ngưỡng rất rộng nên mọi request đều phải qua limiter. Nếu kho loại nhầm một
+            // bộ đếm đang chạy, hoặc tra cứu gặp key biến mất, ta thấy 500 — đúng lỗi mà
+            // test này chặn.
             var failures = responses
                 .Where(r => r.IsSuccessStatusCode
                             || r.StatusCode == HttpStatusCode.TooManyRequests
