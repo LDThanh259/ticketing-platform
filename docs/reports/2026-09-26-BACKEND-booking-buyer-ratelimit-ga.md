@@ -195,14 +195,24 @@ Kèm theo đó, `TwoBudgetLimiter` giờ **tra cứu lại bộ đếm ở mỗi
 chiếu cố định từ lúc tạo partition. Nếu giữ tham chiếu cũ, sau khi kho gỡ entry thì partition
 đó dùng một bộ đếm tách rời với các partition mới của cùng actor/IP — ngân sách bị chia đôi.
 
-Trần cứng `MaxTrackedBudgets` (mặc định 50 000) giữ lại, nay chỉ **gỡ khỏi kho** chứ không
-dispose: loại bỏ có thể làm một ngân sách bắt đầu lại nếu entry vừa hết hạn đúng lúc có
-traffic, nhưng đó là ngữ nghĩa hết hạn như mọi cache trượt (ngưỡng mặc định 1 phút, điều kiện
-loại là 2 window không hoạt động).
+**Chỉ loại bộ đếm đã hết hạn, kể cả khi chạm trần.** Nhánh trần cứng trước đây loại entry ít
+được chạm nhất **không đòi hỏi entry đã hết hạn**. Loại một bộ đếm còn sống nghĩa là request kế
+tiếp tạo bộ đếm mới với quota mới — tức **đúng lúc tải cao và kho đông nhất thì giới hạn lại
+bị nới**. Đánh đổi đó tệ hơn nhiều so với việc kho phình thêm một chút, nên `MaxTrackedBudgets`
+giờ là trần **mềm**: nó chỉ quyết định quét bao lâu một lần (vượt trần thì quét nhanh gấp 10
+lần), không quyết định loại entry nào. Ràng buộc bộ nhớ thực tế vẫn có: số entry tăng theo tốc
+độ key mới × 2 window, mỗi entry chỉ vài chục byte. Đánh đổi này được nêu thẳng thay vì giấu:
+nếu cần trần cứng thật sự thì phải chấp nhận nới giới hạn, hoặc chuyển sang store dùng chung.
+
+**Tra cứu bằng vòng lặp, không dùng indexer.** Sau khi `TryAdd` thất bại vì một luồng khác vừa
+thêm cùng key, key đó có thể biến mất trước khi ta đọc lại (sweep của luồng đó gỡ nó) —
+`_entries[key]` sẽ ném `KeyNotFoundException` và biến một request thành 500. Nay `Get` lặp lại
+tra cứu: trạng thái luôn được đọc lại từ dictionary, không giả định key còn tồn tại.
 
 Test chặn: `RegistryEviction_UnderLoad_NeverProducesA500` — 40 request đồng thời với
-`MaxTrackedBudgets = 4` để kho liên tục đi qua cả nhánh loại theo idle lẫn nhánh trần cứng;
-mọi response phải là 2xx/401/429, tuyệt đối không 500.
+`MaxTrackedBudgets = 1` để kho **luôn** ở trạng thái vượt trần và mọi lần miss đều phải quét; mọi
+response phải là 2xx/401/429, tuyệt đối không 500. Test này chặn được cả lỗi dispose khi loại
+entry lẫn lỗi `KeyNotFoundException` khi tra cứu.
 
 **Rate limiter chạy TRƯỚC authorization.** `RequireAuthorization()` nằm trên group booking, nên
 với `UseRateLimiter()` đứng sau `UseAuthorization()`, request không có session bị 401 trước khi

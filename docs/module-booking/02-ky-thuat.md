@@ -332,6 +332,18 @@ kho chỉ là bỏ tham chiếu, luôn an toàn với request đang chạy.
 Nếu partition giữ tham chiếu cũ, sau khi kho gỡ entry thì partition đó dùng một bộ đếm tách
 rời với các partition mới của cùng actor/IP — ngân sách bị chia đôi.
 
+**Chỉ loại bộ đếm đã hết hạn, kể cả khi chạm trần.** Loại một bộ đếm còn sống nghĩa là request
+kế tiếp tạo bộ đếm mới với quota mới — tức **đúng lúc tải cao và kho đông nhất thì giới hạn
+lại bị nới**. Đánh đổi đó tệ hơn nhiều so với việc kho phình thêm một chút, nên
+`MaxTrackedBudgets` là trần **mềm**: nó chỉ quyết định quét bao lâu một lần (vượt trần thì quét
+nhanh hơn), không quyết định loại entry nào. Ràng buộc bộ nhớ thực tế vẫn có: số entry tăng theo
+tốc độ key mới × 2 window, mỗi entry chỉ vài chục byte.
+
+**Tra cứu bằng vòng lặp, không dùng indexer.** Sau khi `TryAdd` thất bại vì một luồng khác vừa
+thêm cùng key, key đó có thể biến mất trước khi ta đọc lại (sweep của luồng đó gỡ nó) —
+`_entries[key]` sẽ ném `KeyNotFoundException` và biến một request thành 500. Lặp lại tra cứu
+là cách đúng: trạng thái luôn được đọc lại từ dictionary.
+
 **Không hoàn permit.** `FixedWindowRateLimiter` không trả lại permit khi lease bị dispose (đã
 kiểm chứng: acquire hết quota rồi dispose, lần acquire sau vẫn bị từ chối). Một request bị IP
 từ chối vẫn tiêu hao một permit của actor, và API `RateLimiter` không có cách "xem trước rồi

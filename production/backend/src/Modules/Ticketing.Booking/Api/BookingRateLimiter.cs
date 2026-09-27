@@ -36,8 +36,11 @@ public sealed class BookingRateLimitOptions
     public TimeSpan Window { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>
-    /// Trần số bộ đếm được theo dõi. Vượt trần thì bộ đếm rảnh nhất bị loại (kèm dispose).
-    /// Đặt 0 để tắt trần.
+    /// Trần MỀM của số bộ đếm được theo dõi. Vượt trần thì kho quét thu gom thường xuyên
+    /// hơn, nhưng KHÔNG loại một bộ đếm còn hoạt động — loại bộ đếm còn sống nghĩa là
+    /// request sau tạo bộ đếm mới với quota mới, tức nới giới hạn đúng lúc tải cao.
+    /// Bộ nhớ vẫn có trần thực tế: số entry tăng theo tốc độ key mới × 2 window.
+    /// Đặt 0 để tắt phần "quét nhanh hơn khi vượt trần".
     /// </summary>
     public int MaxTrackedBudgets { get; set; } = 50_000;
 }
@@ -161,6 +164,12 @@ public static class BookingRateLimiterSetup
             _entries.TryGetValue(policy + "|i:" + ip, out var entry) ? entry : null;
 
         /// <summary>
+        /// Tra cứu, hoặc tạo nếu chưa có. Vòng lặp thay vì indexer: <c>TryAdd</c> có thể
+        /// thất bại vì một luồng khác vừa thêm cùng key, rồi key đó biến mất trước khi ta
+        /// đọc lại (sweep của luồng đó gỡ nó) — <c>_entries[key]</c> sẽ ném
+        /// <see cref="KeyNotFoundException"/> và biến một request thành 500. Lặp lại
+        /// tra cứu là cách đúng: trạng thái luôn được đọc lại từ dictionary.
+        ///
         /// Vì sao KHÔNG dùng <c>MemoryCache.GetOrCreate</c>: hàm đó KHÔNG atomic — đã đo
         /// được 16 luồng gọi đồng thời cùng một key thì factory chạy 16 lần, tức 16 bộ đếm
         /// riêng cho cùng một actor/IP. Mỗi instance mang một bộ đếm riêng nên burst đầu
@@ -169,37 +178,51 @@ public static class BookingRateLimiterSetup
         /// </summary>
         private Entry Get(string key, int permit)
         {
-            if (_entries.TryGetValue(key, out var existing)) return existing.Touch();
+            // Quét trước, không phải sau khi thêm: entry mà ta sắp trả về không nên bị
+            // chính lần quét này gỡ mất. Điều kiện gỡ chỉ là "hết hạn", nên entry vừa tạo
+            // không bao giờ bị gỡ.
+            Sweep();
 
-            var created = new Entry(new FixedWindowBudget(permit, window));
-            if (_entries.TryAdd(key, created))
+            while (true)
             {
-                Sweep();
-                return created;
-            }
+                if (_entries.TryGetValue(key, out var existing)) return existing.Touch();
 
-            // Thua race: bản tạo ra không ai dùng. Bỏ đi — không cần Dispose vì bộ đếm
-            // không giữ timer hay handle nào (xem FixedWindowBudget).
-            return _entries[key].Touch();
+                // Không cần Dispose cho bản thua race: bộ đếm không giữ timer hay handle.
+                var created = new Entry(new FixedWindowBudget(permit, window));
+                if (_entries.TryAdd(key, created)) return created;
+            }
         }
 
         /// <summary>
-        /// Loại entry rảnh. CÓ CHỈ GỠ KHỎI KHO, KHÔNG BAO GIỜ DISPOSE.
+        /// Loại entry ĐÃ HẾT HẠN. CÓ CHỈ GỠ KHỎI KHO, KHÔNG BAO GIỜ DISPOSE.
         ///
         /// Đây là điểm mấu chốt của thiết kế: một entry vừa bị gỡ vẫn có thể đang được một
         /// partition đã tạo từ trước dùng. Nếu dispose ở đây thì request đó gặp
         /// <see cref="ObjectDisposedException"/> và thành 500. Bộ đếm không giữ timer hay
         /// handle nào nên khi không còn tham chiếu, GC tự thu hồi — gỡ là đủ và an toàn.
         ///
-        /// Việc loại bỏ có thể làm một ngân sách bắt đầu lại nếu entry vừa hết hạn đúng
-        /// lúc có traffic. Đây là ngữ nghĩa hết hạn như mọi cache trượt: ngưỡng mặc định
-        /// 1 phút, điều kiện loại là 2 window không hoạt động.
+        /// KHÔNG BAO GIỜ loại một entry còn đang hoạt động, kể cả khi vượt trần. Lý do:
+        /// loại một ngân sách còn sống nghĩa là request kế tiếp tạo bộ đếm mới với quota
+        /// mới — tức CHÍNH khi tải cao và kho đông nhất thì giới hạn lại bị nới. Đánh đổi
+        /// đó tệ hơn nhiều so với việc kho phình thêm một chút, nên
+        /// <c>MaxTrackedBudgets</c> là trần MỀM: nó chỉ quyết định quét bao lâu một lần,
+        /// không phải quyết định loại entry nào.
+        ///
+        /// Ràng buộc bộ nhớ thực tế vẫn có: số entry tăng theo tốc độ key mới × 2 window,
+        /// và mỗi entry chỉ vài chục byte. Xem gate về Redis cho giới hạn toàn cục.
         /// </summary>
         private void Sweep()
         {
             var now = Environment.TickCount64;
+
+            // Vượt trần thì quét nhanh hơn để kịp thu hồi; dưới trần thì mỗi window một
+            // lần là đủ. Suy ra giá trị phải đọc TRƯỚC khi ghi mốc, không phải sau.
+            var overCap = maxEntries > 0 && _entries.Count > maxEntries;
+            var interval = overCap
+                ? Math.Max(1, (long)window.TotalMilliseconds / 10)
+                : (long)window.TotalMilliseconds;
             if (now < Interlocked.Read(ref _nextSweepAt)) return;
-            Interlocked.Exchange(ref _nextSweepAt, now + (long)window.TotalMilliseconds);
+            Interlocked.Exchange(ref _nextSweepAt, now + interval);
 
             var idleCutoff = TimeSpan.FromTicks(window.Ticks * 2);
 
@@ -211,16 +234,6 @@ public static class BookingRateLimiterSetup
                 // tránh loại nhầm một ngân sách đang chạy.
                 if (_entries.TryRemove(pair.Key, out var removed) && removed.Idle <= idleCutoff)
                     _entries.TryAdd(pair.Key, removed);
-            }
-
-            if (maxEntries <= 0 || _entries.Count <= maxEntries) return;
-
-            // Vẫn vượt trần: loại bỏ entry rảnh nhất trước. Chỉ gỡ, không dispose —
-            // xem ghi chú ở trên.
-            foreach (var pair in _entries.OrderByDescending(p => p.Value.Idle).ToList())
-            {
-                if (_entries.Count <= maxEntries) break;
-                _entries.TryRemove(pair.Key, out _);
             }
         }
 
