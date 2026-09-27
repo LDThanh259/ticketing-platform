@@ -1,5 +1,6 @@
 import { apiFetch } from './apiClient.v2';
 import { ApiError, type ApiProblemDetails } from './apiTypes';
+import type { SupportedCurrency } from './money';
 
 // =====================================================================================
 // Typed client cho PUBLIC Booking API + Payment API.
@@ -95,6 +96,11 @@ export interface CreateOrderRequest {
   termsAccepted: boolean;
   termsVersion: string;
   acceptedTotal: number;
+  /**
+   * Currency mà khách xác nhận — CHỈ ĐỂ SO SÁNH, giống `acceptedTotal`.
+   * Server luôn lấy tiền và currency từ Catalog; lệch thì trả PRICE_CHANGED.
+   */
+  acceptedCurrency?: SupportedCurrency;
 }
 
 /** `OrderItemView` — snapshot giá gom theo TicketTypeId. */
@@ -113,7 +119,7 @@ export interface OrderView {
   holdId: string;
   status: OrderStatusName;
   amountMinor: number;
-  currency: string;
+  currency: SupportedCurrency;
   expiresAt: string;
   createdAt: string;
   items: OrderItemView[];
@@ -232,6 +238,15 @@ export function paymentErrorCode(error: unknown): PaymentErrorName | undefined {
  */
 export function blockingPaymentProvider(error: unknown): string | undefined {
   return problemBody(error)?.provider;
+}
+
+/**
+ * Currency mà server báo trong `currency_not_supported` — cho biết cổng nào không dùng
+ * được VỚI tiền tệ nào, thay vì một thông báo chung. `undefined` khi server không gửi.
+ */
+export function unsupportedPaymentCurrency(error: unknown): string | undefined {
+  const body = problemBody(error);
+  return body?.error === 'currency_not_supported' ? body.currency : undefined;
 }
 
 /** Body 409 của Payment khi yêu cầu client đổi Idempotency-Key. */

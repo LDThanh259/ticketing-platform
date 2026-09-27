@@ -118,6 +118,8 @@ it('sends the verified checkout contract: buyer, terms, termsVersion and the con
     termsAccepted: true,
     termsVersion: 'terms-2026-09',
     acceptedTotal: 500000,
+    // Chỉ để server so sánh — tiền và currency ghi vào order vẫn do server quyết định.
+    acceptedCurrency: 'VND',
   });
   // Client không bao giờ gửi actorId — server tự resolve từ session.
   expect(bodyOf(orderCalls()[0]).actorId).toBeUndefined();
@@ -639,5 +641,96 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
 
     expect(await screen.findByText('Không thể tiếp tục thanh toán')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Thử lại' })).not.toBeInTheDocument();
+  });
+
+  // ==================================================================================
+  // Tiền tệ — luôn lấy từ response của server, không hardcode VND
+  // ==================================================================================
+
+  it('renders and confirms a USD event in USD, not VND', async () => {
+    const usdEvent = {
+      ...EVENT,
+      currency: 'USD',
+      shows: [{
+        ...EVENT.shows[0],
+        ticketTypes: [{ ...EVENT.shows[0].ticketTypes[0], price: 500 }],
+      }],
+    };
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+      if (url.endsWith('/availability')) return raw(AVAILABILITY);
+      if (url.includes('/api/catalog/events/')) return raw({ success: true, data: usdEvent });
+      if (url.endsWith('/api/booking/orders')) {
+        return raw({ ...ORDER, amountMinor: 50000, currency: 'USD' }, 201);
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+    open();
+
+    // 500 USD = 500,00 US$ — không phải 500 ₫ và không phải 500,00 ₫.
+    expect(await screen.findAllByText(/500,00\s*US\$/)).not.toHaveLength(0);
+    expect(screen.queryByText(/₫/)).not.toBeInTheDocument();
+
+    fillBuyer();
+    fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+
+    await screen.findByText(/Mã đơn/);
+    // Client xác nhận bằng chính currency catalog trả về, không phải currency hardcode.
+    expect(bodyOf(orderCalls()[0]).acceptedCurrency).toBe('USD');
+    expect(bodyOf(orderCalls()[0]).acceptedTotal).toBe(50000);
+  });
+
+  it('falls back to VND when a legacy event has no currency', async () => {
+    const legacyEvent = {
+      ...EVENT,
+      // Không có trường `currency` — sự kiện tạo trước khi có cột này.
+      shows: [EVENT.shows[0]],
+    };
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+      if (url.endsWith('/availability')) return raw(AVAILABILITY);
+      if (url.includes('/api/catalog/events/')) return raw({ success: true, data: legacyEvent });
+      if (url.endsWith('/api/booking/orders')) return raw(ORDER, 201);
+      throw new Error(`unexpected request ${url}`);
+    });
+    open();
+
+    expect(await screen.findAllByText(/500\.000\s*₫/)).not.toHaveLength(0);
+
+    fillBuyer();
+    fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+
+    await screen.findByText(/Mã đơn/);
+    expect(bodyOf(orderCalls()[0]).acceptedCurrency).toBe('VND');
+  });
+
+  it('names the unusable provider when its currency is refused', async () => {
+    const usdEvent = {
+      ...EVENT,
+      currency: 'USD',
+      shows: [{ ...EVENT.shows[0], ticketTypes: [{ ...EVENT.shows[0].ticketTypes[0], price: 500 }] }],
+    };
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+      if (url.endsWith('/availability')) return raw(AVAILABILITY);
+      if (url.includes('/api/catalog/events/')) return raw({ success: true, data: usdEvent });
+      if (url.endsWith('/api/booking/orders')) return raw({ ...ORDER, amountMinor: 50000, currency: 'USD' }, 201);
+      throw new Error(`unexpected request ${url}`);
+    });
+    open();
+    await screen.findAllByText(/500,00\s*US\$/);
+
+    fillBuyer();
+    fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+    await screen.findByText(/Mã đơn/);
+    fetchMock.mockImplementation(async () =>
+      raw({ error: 'currency_not_supported', provider: 'VNPay', currency: 'USD' }, 409),
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Thanh toán bằng VNPay' }));
+
+    // Thông báo phải nói rõ CỔNG nào không dùng được và vì sao, không phải lỗi chung.
+    expect(await screen.findByText(/VNPay/)).toBeInTheDocument();
+    expect(screen.getByText(/USD/)).toBeInTheDocument();
   });
 });

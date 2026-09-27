@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Ticketing.Booking.Application.Commands;
 using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Booking.Infrastructure.Services;
+using Ticketing.Core.Contracts;
 
 namespace Ticketing.Booking;
 
@@ -45,6 +47,11 @@ public static class BookingModuleExtensions
 
         // Application — read-side của public Booking API
         services.AddScoped<BookingQueries>();
+
+        // Cross-module contract (Catalog → Booking): Catalog hỏi "show này đã có order
+        // chưa" để quyết định có cho đổi Event.Currency hay không. Chiều phụ thuộc vẫn
+        // là Booking → Catalog; interface đặt ở Core để hai module cùng tham chiếu.
+        services.AddScoped<IEventTransactionProbe, BookingEventTransactionProbe>();
 
         return services;
     }

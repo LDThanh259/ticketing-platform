@@ -5,6 +5,7 @@ using Ticketing.Booking.Application.Commands;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Contracts;
+using Ticketing.Core.Money;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Domain.Enums;
@@ -31,6 +32,7 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
                 ShowId: Guid.Parse(BookingTestFixture.ShowId),
                 Name: "VIP Seat",
                 Price: 500_000,
+                Currency: CurrencyCatalog.DefaultCode,
                 MinPerOrder: 1,
                 MaxPerOrder: 4,
                 IsActive: true,
@@ -41,6 +43,7 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
                 ShowId: Guid.Parse(BookingTestFixture.ShowId),
                 Name: "GA",
                 Price: 200_000,
+                Currency: CurrencyCatalog.DefaultCode,
                 MinPerOrder: 2,
                 MaxPerOrder: 5,
                 IsActive: true,

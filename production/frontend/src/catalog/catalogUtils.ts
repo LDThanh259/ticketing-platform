@@ -2,6 +2,7 @@ import type { PublicEventDto, PublicShowDto, PublicTicketTypeDto, EventStatusNum
 
 import { apiBaseUrl } from '../shared/apiClient.v2';
 import { getCategoryName } from '../shared/eventCategories';
+import { formatAmount, formatTicketPrice, resolveCurrency, type SupportedCurrency } from '../shared/money';
 
 /** Absolute URL to a media asset download (needed for <img> — no Vite proxy). */
 export function mediaUrl(mediaId?: string): string | undefined {
@@ -29,6 +30,8 @@ export interface CatalogDisplayEvent {
   dateMonth: string;
   /** min price across on-sale ticket types (0 = free) */
   priceFrom: number;
+  /** Tiền tệ của sự kiện — `priceFrom` không có nghĩa nếu thiếu nó. */
+  currency: SupportedCurrency;
   /** image url — banner media or placeholder */
   image: string;
   description?: string;
@@ -45,16 +48,19 @@ const MONTHS_VI = ['TH01', 'TH02', 'TH03', 'TH04', 'TH05', 'TH06', 'TH07', 'TH08
 
 const WEEKDAYS_VI = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
 
-/** Format a price in VND: "350.000đ", 0 → "Miễn phí" */
-export function formatPrice(price: number): string {
-  if (!Number.isFinite(price)) return 'Đang cập nhật';
-  if (price <= 0) return 'Miễn phí';
-  return `${price.toLocaleString('vi-VN')}đ`;
+/**
+ * Giá vé trong danh mục: 0 → "Miễn phí", không đọc được → "Đang cập nhật".
+ *
+ * <p>Chuyển tiếp sang formatter chung — trước đây chỗ này tự `${price}đ`, nghĩa là mọi
+ * sự kiện đều bị gắn nhãn VND.
+ */
+export function formatPrice(price: number, currency?: string | null): string {
+  return formatTicketPrice(price, currency);
 }
 
-/** Full VND currency format: "800.000 ₫" */
-export function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
+/** Số tiền đầy đủ theo currency của sự kiện: "800.000 ₫" / "80,00 US$". */
+export function formatCurrency(amount: number, currency?: string | null): string {
+  return formatAmount(amount, currency);
 }
 
 function pad(n: number): string {
@@ -148,6 +154,7 @@ export function toDisplayEvent(event: PublicEventDto): CatalogDisplayEvent {
     dateDay: formatDateDay(event.startAt),
     dateMonth: formatDateMonth(event.startAt),
     priceFrom: minPriceFromShows(event.shows),
+    currency: resolveCurrency(event.currency),
     image: mediaUrl(event.bannerMediaId) ?? placeholderImage(event.title),
     description: event.description,
     status: event.status,

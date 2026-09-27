@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { bookingApi, type OrderView } from '../shared/bookingApi';
 import { ORDER_STATUS_LABEL, isAwaitingVerification } from '../checkout/checkoutFlow';
-import { formatCurrency } from '../catalog/catalogUtils';
+import { formatMinor } from '../shared/money';
 import { LoadingState } from '../components/ui/LoadingState';
 
 type Phase = 'loading' | 'ready' | 'error';
@@ -64,7 +64,7 @@ export function OrderStatusCard({ orderId }: { orderId: string }) {
           </p>
           <p className="mt-2 flex justify-between gap-3">
             <span className="text-muted">Số tiền</span>
-            <strong className="tabular-nums text-ink">{formatCurrency(order.amountMinor)} {order.currency}</strong>
+            <strong className="tabular-nums text-ink">{formatMinor(order.amountMinor, order.currency)}</strong>
           </p>
         </div>
       )}

@@ -29,6 +29,13 @@ public sealed record CreateEventRequest
     public Guid? OrganizerLogoMediaId { get; init; }
     public DateTime StartAt { get; init; }
     public DateTime EndAt { get; init; }
+
+    /// <summary>
+    /// ISO 4217 của toàn bộ giá vé sự kiện. Bỏ trống = VND.
+    /// Server là nguồn chuẩn: mã không hợp lệ bị từ chối, KHÔNG bị thay bằng VND.
+    /// </summary>
+    public string? Currency { get; init; }
+
     /// <summary>Stable client key; retries reuse the same entity id.</summary>
     public Guid? ClientId { get; init; }
 }
@@ -58,6 +65,12 @@ public sealed record UpdateEventRequest
     public Guid? OrganizerLogoMediaId { get; init; }
     public DateTime StartAt { get; init; }
     public DateTime EndAt { get; init; }
+
+    /// <summary>
+    /// Đổi currency của sự kiện. null/blank = giữ nguyên. Bị từ chối khi sự kiện đã có
+    /// order/payment, vì order đã chụp currency tại thời điểm checkout.
+    /// </summary>
+    public string? Currency { get; init; }
 }
 
 /// <summary>POST /api/catalog/events/{id}/submit</summary>

@@ -1,6 +1,7 @@
 using Npgsql;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Options;
+using Ticketing.Core.Contracts;
 using Ticketing.Identity.Infrastructure;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.MapDefinition.Api;
@@ -140,6 +141,34 @@ public sealed class FakeOutboxRepository : IOutboxRepository
         => Task.FromResult(0L);
 }
 
+/// <summary>
+/// Stub <see cref="IEventTransactionProbe"/> — Booking module giữ order nên Catalog
+/// không tự biết sự kiện đã có giao dịch hay chưa. Test điều khiển câu trả lời và có
+/// thể bắt probe ném để kiểm tra nhánh fail-closed.
+/// </summary>
+public sealed class StubEventTransactionProbe : IEventTransactionProbe
+{
+    /// <summary>Câu trả lời mặc định: sự kiện chưa có giao dịch nào.</summary>
+    public bool HasTransactions { get; set; }
+
+    /// <summary>Khi khác null, probe ném lỗi này thay vì trả lời (mô phỏng Booking DB không đọc được).</summary>
+    public Exception? Throw { get; set; }
+
+    private readonly List<IReadOnlyCollection<Guid>> _calls = new();
+
+    /// <summary>Các lần handler hỏi probe, theo thứ tự — assert được probe có thực sự được gọi.</summary>
+    public IReadOnlyList<IReadOnlyCollection<Guid>> Calls => _calls;
+
+    public Task<bool> HasTransactionsAsync(
+        IReadOnlyCollection<Guid> showIds, CancellationToken cancellationToken = default)
+    {
+        _calls.Add(showIds.ToArray());
+        return Throw is not null
+            ? Task.FromException<bool>(Throw)
+            : Task.FromResult(HasTransactions);
+    }
+}
+
 /// <summary>Bộ phụ thuộc dùng chung cho integration tests của Catalog.</summary>
 public sealed class CatalogTestHarness
 {
@@ -149,6 +178,7 @@ public sealed class CatalogTestHarness
     public StubMapVersionReader MapVersions { get; } = new();
     public FakeOutboxRepository Outbox { get; } = new();
     public InMemoryAuditLogService Audit { get; } = new();
+    public StubEventTransactionProbe TransactionProbe { get; } = new();
     public CatalogOptions Options { get; set; } = new();
 
     public CatalogTestHarness(string databaseName, ICatalogRepository repository)

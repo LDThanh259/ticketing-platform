@@ -10,6 +10,7 @@ import { ApiError } from '../shared/apiTypes';
 import { catalogApi, uploadMediaFile, type VenueDto } from '../shared/catalogApi';
 import { mapApi, type MapSectionDto } from '../shared/mapApi';
 import { getCurrentOrganizationId } from '../shared/organizationContext';
+import { DEFAULT_CURRENCY, EVENT_CURRENCY_CHANGE_LOCKED, resolveCurrency } from '../shared/money';
 import OrganizerLayout from '../organizer/OrganizerLayout';
 import type { OrganizerNavItem } from '../organizer/OrganizerLayout';
 import { useToast } from '../components/ui/Toast';
@@ -121,6 +122,8 @@ export default function CreateEventPage() {
     addressDetail: '',
     organizerName: '',
     organizerInfo: '',
+    // Mặc định VND ngay từ form: người tổ chức không phải chọn gì để ra giá cũ.
+    currency: DEFAULT_CURRENCY,
   });
   const [shows, setShows] = useState<ShowData[]>([]);
   const [settings, setSettings] = useState<SettingsData>({
@@ -181,6 +184,8 @@ export default function CreateEventPage() {
         bannerMobilePreview: undefined,
         organizerLogoMediaId: dto.organizerLogoMediaId ?? undefined,
         organizerLogoPreview: undefined,
+        // Sự kiện cũ không có cột currency ⇒ VND, giống hệt cách server đọc.
+        currency: resolveCurrency(dto.currency),
       });
 
       // ── Step 2: Shows & Ticket types ──
@@ -544,6 +549,7 @@ export default function CreateEventPage() {
           organizerLogoMediaId: basic.organizerLogoMediaId,
           startAt: minStart,
           endAt: maxEnd,
+          currency: basic.currency,
           ...(draftClientId ? { clientId: draftClientId } : {}),
         };
 
@@ -771,6 +777,18 @@ export default function CreateEventPage() {
       } catch (err: unknown) {
         let isConflict = false;
         let msg = '';
+        // 3020 = EVENT_CURRENCY_CHANGE_LOCKED. Không phải xung đột dữ liệu tạm thời:
+        // tải lại cũng không giúp, và lần lưu sau vẫn bị từ chối. Báo riêng để không
+        // dắt người tổ chức đi tải lại dữ liệu rồi mất lựa chọn vừa chọn.
+        if (err instanceof ApiError && err.problem?.code === EVENT_CURRENCY_CHANGE_LOCKED) {
+          setSubmitError(
+            err.problem.message ??
+              'Không thể đổi tiền tệ: sự kiện đã có đơn hàng hoặc thanh toán nên các giao dịch cũ vẫn ghi theo đơn vị cũ. Hãy giữ nguyên tiền tệ đã dùng.',
+          );
+          setConflictError(null);
+          toast.error('Không thể đổi tiền tệ của sự kiện đã có giao dịch.');
+          return false;
+        }
         if (err instanceof ApiError) {
           isConflict = err.status === 409;
           msg = err.message || (isConflict ? 'Xung đột dữ liệu: sự kiện hoặc trạng thái đã bị thay đổi.' : 'Yêu cầu không thành công.');
@@ -1087,6 +1105,7 @@ export default function CreateEventPage() {
             mapSections={mapSections}
             canEditEvent={canEditEvent}
             canEditTicketLinks={canEditTicketLinks}
+            currency={basic.currency}
           />
         )}
         {step === 2 && (

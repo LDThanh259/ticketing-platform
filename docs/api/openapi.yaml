@@ -631,6 +631,61 @@ paths:
   # deliberately not part of Booking. Payment initiation is owned by the Payments
   # module and is mounted at POST /api/payments/attempts (and the PayPal
   # variants); Booking never calls a gateway.
+  /api/payments/attempts:
+    servers: [{ url: / }]
+    post:
+      tags: [Payments]
+      operationId: createVnpayPaymentAttempt
+      security: [{ sessionCookie: [] }]
+      summary: Start (or resume) a VNPay payment for one order
+      description: >-
+        Owner-only. The buyer comes from the session; no `actorId` is accepted from the
+        client. `Idempotency-Key` is scoped to (actor, order) — the same key replays the
+        SAME attempt. Amount and currency always come from the stored order.
+
+        VNPay settles in VND only, and its contract multiplies the amount by 100, so a
+        2-decimal currency would be sent 100× off. The currency is therefore checked
+        BEFORE any attempt row is written, exactly like the PayPal route, and the failure
+        uses the same stable `currency_not_supported` code.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePaymentAttemptRequest' }
+      responses:
+        '201':
+          description: A new VNPay checkout URL was created for this order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VnpayAttemptResult' }
+        '200':
+          description: >-
+            Existing attempt for the same key. No new attempt row, no new provider call.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VnpayAttemptResult' }
+        '400':
+          description: '`{ error: invalid_idempotency_key | order_id_required }` (plain JSON, not problem+json)'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: 'No such order, or the order is not owned by the caller (both answer identically)'
+        '409':
+          description: >-
+            Plain JSON `{ error }`, not problem+json. `currency_not_supported` with
+            `provider` and `currency` — VNPay settles VND only, so an order priced in
+            another currency cannot be started here. No attempt row is created, no
+            idempotency key is burnt and VNPay is never called; retrying cannot help.
+            `order_not_payable` — the order is no longer awaiting payment.
+            `payment_attempt_active` with `provider` — the order already has a pending
+            attempt that this call must not resume. `idempotency_key_provider_mismatch`
+            with `provider` — this key already created an attempt through the other
+            provider.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentError' }
   /api/payments/paypal/attempts:
     servers: [{ url: / }]
     post:
@@ -981,9 +1036,26 @@ components:
         bannerMobileMediaId: { type: [string, 'null'], format: uuid }
         startAt: { type: string, format: date-time }
         endAt: { type: string, format: date-time }
+        currency:
+          $ref: '#/components/schemas/Currency'
     UpdateEventRequest:
       allOf:
         - { $ref: '#/components/schemas/CreateEventRequest' }
+    Currency:
+      type: string
+      description: >-
+        ISO 4217 code of the event's single ticket-pricing currency. One event
+        prices every ticket type in one currency. Omit on create to get the
+        default VND; on update, omit or send the current value to keep it.
+        An unknown code is rejected with error code 3019
+        (EventCurrencyNotSupported) and is never silently replaced by VND.
+        Once the event has orders or payments, changing it is rejected with
+        error code 3020 (EventCurrencyChangeLocked) because orders captured
+        their currency at checkout. There is no FX conversion: the code is the
+        unit, not a rate.
+      enum: [VND, USD, EUR, GBP]
+      default: VND
+      example: VND
     EventDto:
       type: object
       properties:
@@ -1007,6 +1079,7 @@ components:
         organizerInfo: { type: [string, 'null'] }
         organizerLogoMediaId: { type: [string, 'null'], format: uuid }
         organizerId: { type: string, format: uuid }
+        currency: { $ref: '#/components/schemas/Currency' }
         startAt: { type: string, format: date-time }
         endAt: { type: string, format: date-time }
         status: { type: integer }
@@ -1085,7 +1158,13 @@ components:
         showId: { type: string, format: uuid }
         seatMapSectionId: { type: [string, 'null'], format: uuid }
         name: { type: string }
-        price: { type: number, format: decimal }
+        price:
+          type: number
+          format: decimal
+          description: >-
+            Unit price in the owning event's `currency`; meaningless without
+            it, which is why ticket types carry it on every response.
+        currency: { $ref: '#/components/schemas/Currency' }
         capacity: { type: integer, minimum: 1 }
         minPerOrder: { type: integer, minimum: 1 }
         maxPerOrder: { type: integer, minimum: 1 }
@@ -1390,7 +1469,8 @@ components:
       description: >-
         `acceptedTotal` is the total the buyer agreed to, used only to detect a price
         change. The server always recomputes the price from Catalog; a mismatch is
-        reported as 409 PRICE_CHANGED with the new amountMinor.
+        reported as 409 PRICE_CHANGED with the new amountMinor. `acceptedCurrency` is
+        the optional same-idea companion for the currency.
 
         `buyer` and `termsAccepted`/`termsVersion` are INPUT ONLY. They are validated,
         then written to `orders` as an immutable snapshot in the same transaction that
@@ -1414,12 +1494,22 @@ components:
         termsAccepted: { type: boolean, const: true, description: 'Must be true; the order is not created otherwise.' }
         termsVersion: { type: string, minLength: 1, maxLength: 64, description: 'Version of the terms the buyer accepted. Recorded as evidence of consent.' }
         acceptedTotal: { type: integer, format: int64, minimum: 0 }
+        acceptedCurrency:
+          allOf: [{ $ref: '#/components/schemas/Currency' }]
+          description: >-
+            Optional. Currency the buyer confirmed. When present and different
+            from the server price, the checkout is rejected 409 PRICE_CHANGED
+            exactly like a mismatched `acceptedTotal`. The stored order currency
+            always comes from the server regardless of this field.
     OrderView:
       type: object
       required: [orderId, holdId, status, amountMinor, currency, expiresAt, createdAt, items]
       description: >-
         One shape shared by POST /orders, GET /orders/{id}, and each element of
-        GET /orders. `amountMinor` is integer VND (no minor units).
+        GET /orders. `amountMinor` is an integer in the minor units of `currency`
+        (VND has 0 decimals, so 1 đồng = 1 minor unit; a 2-decimal currency stores
+        cents). Both values are captured server-side from the event's currency
+        and are never taken from the request.
 
         Deliberately ABSENT and must not be added without a contract revision: buyer
         name/email/phone, `termsAccepted`/`termsVersion`/`termsAcceptedAt`, the actor
@@ -1431,8 +1521,8 @@ components:
         orderId: { type: string, format: uuid }
         holdId: { type: string, format: uuid }
         status: { $ref: '#/components/schemas/OrderStatus' }
-        amountMinor: { type: integer, format: int64, minimum: 0, description: 'Integer VND, server-computed.' }
-        currency: { type: string, const: VND }
+        amountMinor: { type: integer, format: int64, minimum: 0, description: 'Server-computed total in the minor units of `currency`.' }
+        currency: { $ref: '#/components/schemas/Currency' }
         expiresAt: { type: string, format: date-time, description: 'Inherited from the hold; checkout does not extend the TTL.' }
         createdAt: { type: string, format: date-time }
         items:
@@ -1492,6 +1582,16 @@ components:
             `orderToken`.
         status: { $ref: '#/components/schemas/PaymentAttemptStatus' }
         redirectUrl: { type: [string, 'null'], format: uri }
+    VnpayAttemptResult:
+      type: object
+      required: [attemptId, redirectUrl]
+      description: >-
+        Same shape for 201 (new checkout) and 200 (replay). The URL is signed by the
+        merchant and is rebuilt from the STORED attempt amount and currency, never from
+        request data. Amount and currency are not echoed — read them from the order.
+      properties:
+        attemptId: { type: string, format: uuid }
+        redirectUrl: { type: string, format: uri }
     PaymentAttemptStatus:
       type: string
       enum: [Pending, Paid, Expired, Refunded, UnknownPendingReconciliation]

@@ -1,9 +1,16 @@
+import type { SupportedCurrency } from '../shared/money'
+
 /** Event card data used across all event sections */
 export interface Event {
   id: string
   title: string
   image: string
   price: number
+  /**
+   * Tiền tệ của giá `price`, lấy từ Catalog. Bắt buộc phải đi kèm `price`: nếu thiếu,
+   * mọi thẻ giá rơi về VND và sẽ gắn nhãn sai cho sự kiện bán USD/EUR/GBP.
+   */
+  currency?: SupportedCurrency
   date: string
   /** ranking number overlapped on image (trending section) */
   rank?: number

@@ -563,6 +563,64 @@ public sealed class PayPalApprovalUrlTests : IDisposable
     }
 
     // ------------------------------------------------------------------
+    // 10. Route VNPay cũng phải chặn tiền tệ nó không hỗ trợ, và chặn SỚM
+    // ------------------------------------------------------------------
+    // VNPay chỉ thanh toán VND và hợp đồng của nó nhân amountMinor × 100. Nếu endpoint
+    // bỏ qua bước kiểm tra này thì một đơn USD sẽ bị gửi lên VNPay sai 100 lần tiền.
+
+    [Fact]
+    public async Task Vnpay_NonVndOrder_IsRejectedBeforeAnyAttemptOrProviderCall()
+    {
+        var orderId = await SeedOrderAsync(currency: "USD");
+
+        var response = await VnpayAttemptAsync(BuyerId, orderId, "usd-vnpay-key");
+        var body = await ReadJsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("currency_not_supported", body.GetProperty("error").GetString());
+        Assert.Equal("VNPay", body.GetProperty("provider").GetString());
+        Assert.Equal("USD", body.GetProperty("currency").GetString());
+        // Không đốt key, không tạo attempt rác, không dựng URL — key mới cũng hỏng yệt
+        // nên không được gợi ý thử lại.
+        Assert.False(body.TryGetProperty("retryWithNewIdempotencyKey", out _));
+        Assert.False(body.TryGetProperty("redirectUrl", out _));
+        Assert.Equal(0, await CountAttemptsAsync(orderId));
+    }
+
+    [Fact]
+    public async Task Vnpay_NonVndOrder_LeavesTheOrderPayableAndUnpaid()
+    {
+        var orderId = await SeedOrderAsync(currency: "EUR");
+
+        await VnpayAttemptAsync(BuyerId, orderId, "eur-vnpay-key");
+
+        var order = await ReadOrderAsync(orderId);
+        Assert.Equal(OrderStatus.PendingPayment, order.Status);
+        Assert.Null(order.PaidAt);
+        Assert.Equal("EUR", order.Currency);
+    }
+
+    [Fact]
+    public async Task Vnpay_ReplayingAnUnsupportedCurrencyAttempt_StaysRefused()
+    {
+        // Đơn USD đã có attempt VNPay Pending từ trước khi có guard. Nhánh replay phải
+        // từ chối y hệt nhánh tạo mới, nếu không thì đường này vẫn dựng được URL hỏng.
+        var orderId = await SeedOrderAsync(currency: "USD");
+        await SeedAttemptAsync(orderId, BuyerId, "replay-usd-key", PaymentStatus.Pending,
+            approvalUrl: null, expiresAt: DateTime.UtcNow.AddMinutes(10), provider: "VNPay", currency: "USD");
+
+        var response = await VnpayAttemptAsync(BuyerId, orderId, "replay-usd-key");
+        var body = await ReadJsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("currency_not_supported", body.GetProperty("error").GetString());
+        Assert.Equal("USD", body.GetProperty("currency").GetString());
+        Assert.False(body.TryGetProperty("redirectUrl", out _));
+        // Attempt cũ vẫn còn nguyên — không bị xoá hay đổi trạng thái âm thầm.
+        Assert.Equal(1, await CountAttemptsAsync(orderId));
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 
@@ -642,7 +700,7 @@ public sealed class PayPalApprovalUrlTests : IDisposable
 
     private async Task SeedAttemptAsync(
         Guid orderId, Guid actor, string key, PaymentStatus status, string? approvalUrl, DateTime expiresAt,
-        string provider = "PayPal")
+        string provider = "PayPal", string currency = Currency)
     {
         var attemptId = Guid.NewGuid();
         await using var scope = _factory.Services.CreateAsyncScope();
@@ -652,7 +710,7 @@ public sealed class PayPalApprovalUrlTests : IDisposable
             Id = attemptId, OrderId = orderId, ActorId = actor, IdempotencyKey = key,
             Provider = provider,
             ProviderReference = $"{provider.ToUpperInvariant()}-ORDER-{attemptId:N}",
-            ProviderApprovalUrl = approvalUrl, AmountMinor = AmountMinor, Currency = Currency,
+            ProviderApprovalUrl = approvalUrl, AmountMinor = AmountMinor, Currency = currency,
             Status = status, ExpiresAt = expiresAt, CreatedAt = DateTime.UtcNow.AddMinutes(-1),
             PaidAt = status == PaymentStatus.Paid ? DateTime.UtcNow.AddMinutes(-1) : null
         });

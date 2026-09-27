@@ -103,18 +103,29 @@ public static class PaymentEndpoints
         var sameKey = await db.PaymentAttempts.AsNoTracking()
             .FirstOrDefaultAsync(x => x.ActorId == actor && x.OrderId == orderId && x.IdempotencyKey == key, ct);
         if (sameKey is not null)
-            return IsProviderMismatch(sameKey, "VNPay")
-                ? IdempotencyKeyProviderConflict(sameKey.Provider)
-                : Results.Ok(new
-                {
-                    attemptId = sameKey.Id,
-                    redirectUrl = vnpay.CreateUrl(sameKey.ProviderReference, sameKey.AmountMinor, sameKey.Currency, orderId)
-                });
+        {
+            if (IsProviderMismatch(sameKey, "VNPay"))
+                return IdempotencyKeyProviderConflict(sameKey.Provider);
+            if (!vnpay.SupportsCurrency(sameKey.Currency))
+                return CurrencyNotSupported("VNPay", sameKey.Currency);
+            return Results.Ok(new
+            {
+                attemptId = sameKey.Id,
+                redirectUrl = vnpay.CreateUrl(sameKey.ProviderReference, sameKey.AmountMinor, sameKey.Currency, orderId)
+            });
+        }
 
         var order = await booking.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
         if (order is null || order.ActorId != actor) return Results.NotFound();
         if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= DateTime.UtcNow)
             return Results.Conflict(new { error = "order_not_payable" });
+
+        // Provider phải hỗ trợ tiền tệ của order, chặn TRƯỚC khi ghi attempt. "Không hỗ
+        // trợ" là lỗi CẤU HÌNH tất định — retry không bao giờ thành công, và để tới đó
+        // mỗi lần bấm lại lại đốt một idempotency key cùng một dòng attempt rác. Cùng
+        // contract với route PayPal để frontend chỉ cần một nhánh xử lý.
+        if (!vnpay.SupportsCurrency(order.Currency))
+            return CurrencyNotSupported("VNPay", order.Currency);
         // Attempt Pending còn hạn của bất kỳ provider nào đang giữ chỗ "một phiên mở trên
         // mỗi order". Báo kèm provider để UI nói đúng phiên nào đang treo (ví dụ buyer mở
         // PayPal rồi đổi sang VNPay) thay vì thông báo chung.
@@ -142,13 +153,17 @@ public static class PaymentEndpoints
             var concurrent = await db.PaymentAttempts.AsNoTracking().FirstOrDefaultAsync(
                 x => x.ActorId == actor && x.OrderId == orderId && x.IdempotencyKey == key, ct);
             if (concurrent is not null)
-                return IsProviderMismatch(concurrent, "VNPay")
-                    ? IdempotencyKeyProviderConflict(concurrent.Provider)
-                    : Results.Ok(new
-                    {
-                        attemptId = concurrent.Id,
-                        redirectUrl = vnpay.CreateUrl(concurrent.ProviderReference, concurrent.AmountMinor, concurrent.Currency, orderId)
-                    });
+            {
+                if (IsProviderMismatch(concurrent, "VNPay"))
+                    return IdempotencyKeyProviderConflict(concurrent.Provider);
+                if (!vnpay.SupportsCurrency(concurrent.Currency))
+                    return CurrencyNotSupported("VNPay", concurrent.Currency);
+                return Results.Ok(new
+                {
+                    attemptId = concurrent.Id,
+                    redirectUrl = vnpay.CreateUrl(concurrent.ProviderReference, concurrent.AmountMinor, concurrent.Currency, orderId)
+                });
+            }
             // INSERT thua: attempt Pending của provider khác đã chiếm chỗ. Báo provider
             // thật thay vì trả attempt đó như thể là VNPay.
             var raced = await db.PaymentAttempts.AsNoTracking()
@@ -161,6 +176,20 @@ public static class PaymentEndpoints
             redirectUrl = vnpay.CreateUrl(attempt.ProviderReference, attempt.AmountMinor, attempt.Currency, orderId)
         });
     }
+
+    /// <summary>
+    /// Provider không xử lý được currency của order. Mã `currency_not_supported` là ỔN
+    /// ĐỊNH và dùng CHUNG cho mọi provider (PayPal, VNPay) để frontend chỉ cần một
+    /// nhánh xử lý; kèm provider/currency để UI nói rõ cổng nào không dùng được.
+    /// Trả trước khi tạo attempt: lỗi cấu hình tất định thì retry chỉ đốt thêm key rác.
+    /// </summary>
+    private static IResult CurrencyNotSupported(string provider, string currency) =>
+        Results.Conflict(new
+        {
+            error = "currency_not_supported",
+            provider,
+            currency
+        });
 
     private static async Task<IResult> CreatePayPalAttempt(
         HttpContext http, PaymentDbContext db, BookingDbContext booking, IPaymentProvider provider,
@@ -200,12 +229,7 @@ public static class PaymentEndpoints
         // để tới đó thì mỗi lần bấm lại đều đốt một idempotency key cùng một dòng
         // attempt rác. Chặn ở đây, TRƯỚC khi tạo attempt.
         if (!provider.SupportsCurrency(order.Currency))
-            return Results.Conflict(new
-            {
-                error = "currency_not_supported",
-                provider = provider.ProviderName,
-                currency = order.Currency
-            });
+            return CurrencyNotSupported(provider.ProviderName, order.Currency);
 
         // Order đã có attempt Pending (cùng provider để tiếp tục, hoặc provider khác thì
         // báo rõ) ⇒ không tạo attempt mới, không gọi PayPal tạo checkout mới.

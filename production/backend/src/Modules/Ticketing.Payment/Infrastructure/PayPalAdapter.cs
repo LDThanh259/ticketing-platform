@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
+using Ticketing.Core.Money;
 using Ticketing.Payment.Contracts;
 
 namespace Ticketing.Payment.Infrastructure;
@@ -34,15 +35,22 @@ public sealed class PayPalAdapter(
     /// `CURRENCY_NOT_SUPPORTED`. Ngoài ra VND là tiền tệ 0 chữ số thập phân nên
     /// <see cref="FormatAmount"/> (luôn 2 chữ số) vốn đã sai định dạng cho VND.
     ///
-    /// Danh sách đầy đủ của PayPal:
-    /// https://developer.paypal.com/docs/integration/direct/rest/currency-codes/
-    /// Chỉ liệt kê loại tiền tệ mà adapter này thực sự dùng được cho checkout một bước;
-    /// thêm loại khác phải kiểm lại số chữ số thập phân của nó.
+    /// <para>Danh sách lấy TỪ <see cref="CurrencyCatalog"/> chứ không liệt kê tay, để
+    /// danh sách của sự kiện và danh sách của cổng không trôi khỏi nhau. Chỉ những
+    /// loại <b>2 chữ số thập phân</b> mới đi qua adapter này được: <see cref="FormatAmount"/>
+    /// luôn chia 100 và <see cref="ParseAmount"/> luôn nhân 100, nên một loại 0 chữ số
+    /// (JPY, KRW) sẽ bị gửi sai số tiền — adapter trước đây liệt kê chúng và đó là
+    /// lỗi, không phải hỗ trợ thật.</para>
+    ///
+    /// <para>Danh sách đầy đủ của PayPal:
+    /// https://developer.paypal.com/docs/integration/direct/rest/currency-codes/ —
+    /// thêm loại khác phải kiểm lại số chữ số thập phân của nó VÀ thêm nó vào
+    /// <see cref="CurrencyCatalog"/> cùng lúc.</para>
     /// </summary>
-    private static readonly HashSet<string> Supported = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "USD", "EUR", "GBP", "AUD", "CAD", "JPY", "SGD", "HKD", "THB", "MYR", "PHP", "TWD", "KRW", "CNY", "INR"
-    };
+    private static readonly HashSet<string> Supported = CurrencyCatalog.Supported
+        .Where(c => c.MinorUnitDigits == 2)
+        .Select(c => c.Code)
+        .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     public bool SupportsCurrency(string currency) =>
         !string.IsNullOrWhiteSpace(currency) && Supported.Contains(currency.Trim());

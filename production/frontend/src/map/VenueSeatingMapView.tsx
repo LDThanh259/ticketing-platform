@@ -5,6 +5,7 @@ import { MapPin, ZoomIn, ZoomOut, Maximize } from 'lucide-react';
 import { resolveMapImageUrl, type VenueMapDto, type MapSectionDto, type MapSeatDto } from '../shared/mapApi';
 import { mediaIdFromDownloadUrl, useScopedMediaResource } from '../shared/ScopedMediaImage';
 import { formatCurrency } from '../catalog/catalogUtils';
+import { type SupportedCurrency } from '../shared/money';
 import { generateSeatPositions, rotatedSize } from './mapModel';
 import type { AvailabilitySnapshot } from '../shared/inventoryApi';
 
@@ -32,6 +33,8 @@ export interface VenueSeatingMapViewProps {
   availability?: AvailabilitySnapshot;
   selectedInventoryUnitIds?: string[];
   onSelectionChange?: (inventoryUnitIds: string[]) => void;
+  /** Tiền tệ của sự kiện để gắn nhãn giá trên sơ đồ; thiếu = VND. */
+  currency?: SupportedCurrency;
 }
 
 interface TooltipState {
@@ -82,6 +85,7 @@ export default function VenueSeatingMapView({
   availability,
   selectedInventoryUnitIds = [],
   onSelectionChange,
+  currency,
 }: VenueSeatingMapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(800);
@@ -394,6 +398,7 @@ export default function VenueSeatingMapView({
             tickets={ticketsBySection[tooltip.section.id]}
             containerWidth={containerWidth}
             containerHeight={height}
+            currency={currency}
           />
         )}
 
@@ -430,7 +435,7 @@ export default function VenueSeatingMapView({
                 />
                 {section.name}
                 <span className="font-normal opacity-75">
-                  {minPrice !== null ? `· ${formatCurrency(minPrice)}` : ''}
+                  {minPrice !== null ? `· ${formatCurrency(minPrice, currency)}` : ''}
                   {soldOut ? ' · Hết vé' : ''}
                 </span>
               </button>
@@ -448,11 +453,13 @@ function TooltipCard({
   tickets,
   containerWidth,
   containerHeight,
+  currency,
 }: {
   tooltip: TooltipState;
   tickets?: SectionTicketInfo[];
   containerWidth: number;
   containerHeight: number;
+  currency?: SupportedCurrency;
 }) {
   const capacity = tooltip.section.type === 0 ? tooltip.section.gaCapacity : tooltip.section.seatCount;
   const minPrice = tickets && tickets.length > 0 ? Math.min(...tickets.map((t) => t.price)) : null;
@@ -477,7 +484,7 @@ function TooltipCard({
       </p>
       {minPrice !== null && (
         <p className={`mt-0.5 text-[11px] font-bold ${soldOut ? 'text-red-400' : 'text-emerald-400'}`}>
-          {soldOut ? 'Hết vé' : `Từ ${formatCurrency(minPrice)}`}
+          {soldOut ? 'Hết vé' : `Từ ${formatCurrency(minPrice, currency)}`}
         </p>
       )}
     </div>

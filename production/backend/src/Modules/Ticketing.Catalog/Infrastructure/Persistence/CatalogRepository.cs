@@ -62,6 +62,24 @@ public sealed class CatalogRepository : ICatalogRepository
             .Select(ticket => (Guid?)ticket.ShowId)
             .FirstOrDefaultAsync(ct);
 
+    // Projection hẹp cho mapper: endpoint show/ticket-type trả DTO lẻ, không tải cả
+    // aggregate (kèm shows + ticket types) chỉ để lấy một chuỗi currency. JOIN tường minh
+    // vì TicketType/Show không có navigation property ngược lên Show/Event.
+    public Task<string?> GetEventCurrencyByTicketTypeIdAsync(Guid ticketTypeId, CancellationToken ct = default) =>
+        (from ticket in _db.TicketTypes.AsNoTracking()
+         join show in _db.Shows.AsNoTracking() on ticket.ShowId equals show.Id
+         join catalogEvent in _db.Events.AsNoTracking() on show.EventId equals catalogEvent.Id
+         where ticket.Id == ticketTypeId
+         select catalogEvent.Currency)
+        .FirstOrDefaultAsync(ct);
+
+    public Task<string?> GetEventCurrencyByShowIdAsync(Guid showId, CancellationToken ct = default) =>
+        (from show in _db.Shows.AsNoTracking()
+         join catalogEvent in _db.Events.AsNoTracking() on show.EventId equals catalogEvent.Id
+         where show.Id == showId
+         select catalogEvent.Currency)
+        .FirstOrDefaultAsync(ct);
+
     public async Task<Event?> GetEventForOrganizerAsync(Guid id, Guid organizerId, Guid organizationId = default, CancellationToken ct = default)
     {
         if (organizationId == Guid.Empty) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");

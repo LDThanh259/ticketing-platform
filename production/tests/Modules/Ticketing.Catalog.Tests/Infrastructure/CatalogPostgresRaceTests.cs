@@ -191,8 +191,10 @@ public sealed class CatalogPostgresRaceTests
     public async Task PublishedOfflineShowWithoutMapVersion_BlocksMigration()
     {
         // Dừng ngay trước gate, rồi dựng đúng dòng legacy mà backfill chưa xử lý.
+        // Điểm dừng là migration `AddEventCurrency` — cột Currency phải có mặt để seed
+        // được, còn gate (20260925153000) thì phải CHƯA chạy để test còn thấy lỗi.
         await using var fixture = await PostgresCatalogFixture.CreateAsync(
-            migrateTo: "20260925125209_AddTicketRevision");
+            migrateTo: "20260925130000_AddEventCurrency");
         var aggregate = await fixture.SeedAsync(includeTicket: false, offline: true);
 
         await using var db = fixture.CreateContext();

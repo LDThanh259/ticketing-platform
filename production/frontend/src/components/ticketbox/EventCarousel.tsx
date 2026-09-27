@@ -63,7 +63,7 @@ export function EventCarousel({
             <span>🕒 {current.dateLabel}</span>
             <span>📍 {current.venue}, {current.city}</span>
             <span>
-              💰 {formatPrice(current.priceFrom)}
+              💰 {formatPrice(current.priceFrom, current.currency)}
             </span>
           </div>
           <button

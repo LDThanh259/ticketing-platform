@@ -100,6 +100,7 @@ Entity `Event`; nguồn [CatalogDbContextModelSnapshot.cs](F:/Learn/ticketing-pl
 | CancelReason | character varying(1000) | Không | max 1000 |
 | Category | character varying(100) | Không | max 100 |
 | CreatedAt | timestamp with time zone | Có | — |
+| Currency | character varying(10) | Có | max 10, default 'VND' |
 | DeliveryMode | character varying(32) | Không | max 32 |
 | Description | character varying(4000) | Không | max 4000 |
 | EndAt | timestamp with time zone | Có | — |

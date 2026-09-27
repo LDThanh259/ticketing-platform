@@ -10,6 +10,7 @@ import type { BasicInfoData } from './StepBasicInfo';
 import type { ShowData } from './StepSchedule';
 import type { SettingsData } from './StepVenue';
 import { getCategoryName } from '../shared/eventCategories';
+import { formatAmount } from '../shared/money';
 import ScopedMediaImage from '../shared/ScopedMediaImage';
 
 export interface BankInfoData {
@@ -237,7 +238,7 @@ export default function StepReview({ data, onChangeBank, readOnly = false, onOpe
                         <div key={ticket.id} className="flex justify-between items-center bg-base-light/30 px-3 py-1.5 rounded border border-border/50 text-[11px]">
                           <span className="font-bold text-ink">{ticket.name}</span>
                           <span className="text-muted">
-                            Giá: <strong className="text-accent">{ticket.price.toLocaleString('vi-VN')} đ</strong> • 
+                            Giá: <strong className="text-accent">{ticket.price === 0 ? 'Miễn phí' : formatAmount(ticket.price, basic.currency)}</strong> •
                             Số lượng: <strong>{ticket.capacity} vé</strong>
                           </span>
                         </div>

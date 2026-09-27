@@ -1,11 +1,11 @@
 import { Ban, Check, ChevronLeft, Image, Info } from 'lucide-react';
 import type { CatalogEventDto } from '../../shared/catalogApi';
+import { formatAmount, resolveCurrency } from '../../shared/money';
 import {
   eventModeLabel,
   eventStatusLabel,
   formatCount,
   formatDateTime,
-  formatVnd,
   showStatusLabel,
   ticketStatusLabel,
 } from '../catalogLabels';
@@ -79,6 +79,9 @@ export function EventDetailView({
 }: EventDetailViewProps) {
   const shows = event.shows ?? [];
   const ticketTypes = shows.flatMap((show) => show.ticketTypes ?? []);
+  // Mọi hạng vé cùng tiền tệ với sự kiện; sự kiện cũ không có field ⇒ VND.
+  const currency = resolveCurrency(event.currency);
+  const money = (value: number) => formatAmount(value, currency);
   const capacity = ticketTypes.reduce((total, type) => total + (Number(type.capacity) || 0), 0);
   const grossValue = ticketTypes.reduce(
     (total, type) => total + (Number(type.price) || 0) * (Number(type.capacity) || 0),
@@ -131,6 +134,11 @@ export function EventDetailView({
               </Field>
               <Field label="Chế độ" required>
                 <ReadOnly value={eventModeLabel(event.mode)} />
+              </Field>
+              <Field label="Tiền tệ giá vé" required>
+                {/* Một sự kiện chỉ có một tiền tệ cho mọi hạng vé — nêu rõ ở đây để
+                    không ai đọc nhầm cột tiền trong bảng là VND. */}
+                <ReadOnly value={currency} />
               </Field>
               <Field label="Thời gian" required>
                 <ReadOnly
@@ -240,7 +248,7 @@ export function EventDetailView({
                     {ticketTypes.map((type) => (
                       <tr key={type.id}>
                         <td>{type.name}</td>
-                        <td className="num t-num">{formatVnd(Number(type.price) || 0)}</td>
+                        <td className="num t-num">{money(Number(type.price) || 0)}</td>
                         <td className="num t-num">{formatCount(Number(type.capacity) || 0)}</td>
                         <td>
                           <span
@@ -356,20 +364,20 @@ export function EventDetailView({
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
                 <span className="t-lab">Giá vé thấp nhất</span>
                 <span className="t-num" style={{ fontWeight: 600 }}>
-                  {prices.length ? formatVnd(Math.min(...prices)) : '—'}
+                  {prices.length ? money(Math.min(...prices)) : '—'}
                 </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
                 <span className="t-lab">Giá vé cao nhất</span>
                 <span className="t-num" style={{ fontWeight: 600 }}>
-                  {prices.length ? formatVnd(Math.max(...prices)) : '—'}
+                  {prices.length ? money(Math.max(...prices)) : '—'}
                 </span>
               </div>
               <div className="t-hr" />
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
                 <span className="t-lab">Giá trị vé phát hành</span>
                 <span className="t-num" style={{ fontWeight: 600 }}>
-                  {formatVnd(grossValue)}
+                  {money(grossValue)}
                 </span>
               </div>
             </div>

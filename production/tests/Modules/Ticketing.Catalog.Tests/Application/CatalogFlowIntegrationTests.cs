@@ -64,7 +64,7 @@ public class CatalogFlowIntegrationTests
         => new(h.Repository, h.Media, NullLogger<CreateEventCommandHandler>.Instance);
 
     private static UpdateEventCommandHandler UpdateEvent(CatalogTestHarness h)
-        => new(h.Repository, h.Media, NullLogger<UpdateEventCommandHandler>.Instance);
+        => new(h.Repository, h.Media, h.TransactionProbe, NullLogger<UpdateEventCommandHandler>.Instance);
 
     private static SubmitEventCommandHandler SubmitEvent(CatalogTestHarness h)
         => new(h.Repository, h.Outbox, h.Options, h.MapVersions, NullLogger<SubmitEventCommandHandler>.Instance);

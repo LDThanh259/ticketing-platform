@@ -33,6 +33,8 @@ function toHomeEvent(event: CatalogDisplayEvent, rank?: number): Event {
     title: event.title,
     image: event.image,
     price: Number.isFinite(event.priceFrom) ? event.priceFrom : 0,
+    // Bắt buộc mang theo: thẻ giá sẽ gắn nhãn theo đây, không tự đoán VND.
+    currency: event.currency,
     date: event.dateLabel,
     badge: event.category,
     location: event.location,

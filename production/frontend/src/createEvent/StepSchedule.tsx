@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Calendar, Plus, Trash2, Edit3, X, GripVertical, ChevronDown, ChevronUp, MoreVertical, Ticket, Image as ImageIcon, Loader2, MapPin } from 'lucide-react';
 import type { MapSectionDto } from '../shared/mapApi';
+import { DEFAULT_CURRENCY, formatAmount, minorUnitDigits, type SupportedCurrency } from '../shared/money';
 
 export interface TicketTypeData {
   id: string; // client-side temp id
@@ -52,9 +53,13 @@ interface StepScheduleProps {
   mapSections?: MapSectionDto[];
   canEditEvent?: boolean;
   canEditTicketLinks?: boolean;
+  /** Tiền tệ của sự kiện — quyết định bước nhảy của ô giá và nhãn hiển thị. */
+  currency?: SupportedCurrency;
 }
 
-export default function StepSchedule({ shows, onChange, onUploadTicketImage, uploadingTicket, mapSections = [], canEditEvent = true, canEditTicketLinks = true }: StepScheduleProps) {
+export default function StepSchedule({ shows, onChange, onUploadTicketImage, uploadingTicket, mapSections = [], canEditEvent = true, canEditTicketLinks = true, currency = DEFAULT_CURRENCY }: StepScheduleProps) {
+  // VND không có phần lẻ nên `step=1`; loại 2 chữ số cần nhập được 12.50.
+  const priceStep = minorUnitDigits(currency) === 0 ? 1 : 0.01;
   const sectionNameById = new Map(mapSections.map((s) => [s.id, s.name] as const));
   // Collapsible state for each show card
   const [expandedShows, setExpandedShows] = useState<Record<string, boolean>>(() => {
@@ -412,7 +417,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                                 <Ticket className="h-4 w-4 text-[#00b156]" />
                                 <span className="text-xs font-bold text-white truncate">{ticket.name}</span>
                                 <span className="text-[10px] text-muted font-semibold bg-[#14181f] px-2 py-0.5 rounded border border-[#1f2937]">
-                                  {ticket.price === 0 ? 'Miễn phí' : `${ticket.price.toLocaleString('vi-VN')} đ`} • {ticket.capacity} vé
+                                  {ticket.price === 0 ? 'Miễn phí' : formatAmount(ticket.price, currency)} • {ticket.capacity} vé
                                 </span>
                                 {ticket.seatMapSectionId && (
                                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#38bdf8] bg-[#38bdf8]/10 px-2 py-0.5 rounded border border-[#38bdf8]/30">
@@ -523,6 +528,8 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   <div className="flex items-center gap-3">
                     <input
                       type="number"
+                      step={priceStep}
+                      min={0}
                       disabled={isFree || isExistingBackendTicket || !canEditEvent}
                       value={isFree ? '' : ticketForm.price}
                       onChange={(e) => setTicketForm({ ...ticketForm, price: Number(e.target.value) })}

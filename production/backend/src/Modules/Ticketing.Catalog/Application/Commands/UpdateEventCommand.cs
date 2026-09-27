@@ -26,4 +26,5 @@ public sealed record UpdateEventCommand(
     DateTime StartAt,
     DateTime EndAt,
     bool? IsFeatured = null,
-    Guid OrganizationId = default);
+    Guid OrganizationId = default,
+    string? Currency = null);
