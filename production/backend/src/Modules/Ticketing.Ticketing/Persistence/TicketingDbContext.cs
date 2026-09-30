@@ -13,6 +13,8 @@ namespace Ticketing.Ticketing.Persistence;
 /// <c>tickets</c> = id, order_item_id, ordinal, show_id, actor_id, status, token_version,
 /// created_at; PK id; FK order_item; unique(order_item_id, ordinal);
 /// index(actor_id, created_at) và show_id.
+/// D9 (2026-09-30) bổ sung 4 cột ghế nullable + unique lọc trên (show_id, inventory_unit_id);
+/// xem <see cref="Ticket"/> để biết vì sao cột còn chưa được ghi dữ liệu.
 /// </summary>
 public sealed class TicketingDbContext(DbContextOptions<TicketingDbContext> options) : DbContext(options)
 {
@@ -54,6 +56,14 @@ public sealed class TicketingDbContext(DbContextOptions<TicketingDbContext> opti
             // Owner scope của GET /api/me/tickets nằm đúng trên index này.
             e.HasIndex(x => new { x.ActorId, x.CreatedAt });
             e.HasIndex(x => x.ShowId);
+
+            // D9 (chốt 2026-09-30): một ghế chỉ được bán cho một vé. Lọc IS NOT NULL để mọi vé GA
+            // (cùng giá trị null) không bị coi là trùng nhau. Index này chỉ bắt được vi phạm khi
+            // snapshot ghế đã được ghi — phần ghi dữ liệu chờ D10.
+            e.HasIndex(x => new { x.ShowId, x.InventoryUnitId })
+                .IsUnique()
+                .HasFilter("\"InventoryUnitId\" IS NOT NULL")
+                .HasDatabaseName("ux_tickets_ShowId_InventoryUnitId");
 
             e.HasOne<OrderItemLink>()
                 .WithMany()

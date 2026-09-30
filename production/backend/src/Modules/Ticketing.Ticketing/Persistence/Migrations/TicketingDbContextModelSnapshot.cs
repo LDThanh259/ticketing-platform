@@ -46,11 +46,23 @@ namespace Ticketing.Ticketing.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("InventoryUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("MapVersionId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("OrderItemId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("Ordinal")
                         .HasColumnType("integer");
+
+                    b.Property<string>("SeatLabel")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("SectionId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid>("ShowId")
                         .HasColumnType("uuid");
@@ -71,6 +83,11 @@ namespace Ticketing.Ticketing.Persistence.Migrations
 
                     b.HasIndex("OrderItemId", "Ordinal")
                         .IsUnique();
+
+                    b.HasIndex("ShowId", "InventoryUnitId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_tickets_ShowId_InventoryUnitId")
+                        .HasFilter("\"InventoryUnitId\" IS NOT NULL");
 
                     b.ToTable("tickets", null, t =>
                         {

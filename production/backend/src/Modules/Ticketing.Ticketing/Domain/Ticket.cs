@@ -27,6 +27,25 @@ public sealed class Ticket
     /// <summary>Chủ vé = <c>Order.ActorId</c>, đọc từ DB chứ không tin event.</summary>
     public Guid ActorId { get; set; }
 
+    // D9 (chốt 2026-09-30): snapshot ghế tại thời điểm phát hành. Cột CỐ Ý nullable vì vé GA
+    // không có ghế; migration additive nên mọi vé đã phát hành trước đây giữ nguyên null.
+    //
+    // CHƯA được ghi bởi TicketIssuer: owner chỉ duyệt phần schema, phần liên kết bền vững
+    // giữa ghế đã giữ và vé là câu hỏi ownership/migration order của D10 (còn mở), và cấm
+    // ghép ghế với ordinal bằng cách sắp xếp id. Không đưa ghế vào QR (D5).
+
+    /// <summary>Ghế đã bán cho vé này. <c>null</c> = vé GA (hoặc vé cũ phát hành trước D9).</summary>
+    public Guid? InventoryUnitId { get; set; }
+
+    /// <summary>Nhãn ghế lúc phát hành (vd "A-12"), copy từ <c>InventoryUnit</c>.</summary>
+    public string? SeatLabel { get; set; }
+
+    /// <summary>Section của ghế lúc phát hành, copy từ <c>TicketType.SeatMapSectionId</c>.</summary>
+    public Guid? SectionId { get; set; }
+
+    /// <summary>Map version lúc phát hành — bản bất biến, không đọc lại từ Show vì Show có thể bỏ map.</summary>
+    public Guid? MapVersionId { get; set; }
+
     public TicketStatus Status { get; set; }
 
     /// <summary>
