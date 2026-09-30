@@ -2,7 +2,15 @@ openapi: 3.1.0
 info:
   title: Event Ticketing Platform API
   version: 1.0.0-draft
-  description: MVP contract baseline. Protected APIs require a JWT bearer access token issued by Keycloak; a same-origin BFF may hold and forward tokens for the browser.
+  description: >-
+    MVP contract baseline. Authentication is declared PER OPERATION, not by one
+    global rule: `bearerAuth` for organizer/service calls, `sessionCookie` (the
+    same-origin BFF session cookie, paired with `X-XSRF-TOKEN` on unsafe methods)
+    for browser/BFF calls, and `security: []` for anonymous public reads. The
+    document-level `security` entry is only the fallback for operations that do
+    not declare their own. Runtime routes are authoritative for base paths: the
+    global server `/api/v1` covers only real v1 routes, while `/api/...` routes
+    override `servers` per operation.
 servers:
   - url: /api/v1
 security:
@@ -57,35 +65,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OutboxBacklog' }
-  /events:
-    get:
-      tags: [Catalog]
-      operationId: listEvents
-      security: []
-      parameters:
-        - { $ref: '#/components/parameters/Limit' }
-        - { $ref: '#/components/parameters/Cursor' }
-        - name: query
-          in: query
-          schema: { type: string, maxLength: 200 }
-        - name: city
-          in: query
-          schema: { type: string, maxLength: 100 }
-        - name: category
-          in: query
-          description: Canonical category slug to match.
-          schema: { type: string, example: live-music }
-        - name: categories
-          in: query
-          description: Comma-separated canonical category slugs; matches any supplied category.
-          schema: { type: string, example: live-music,stage-art }
-      responses:
-        '200':
-          description: Published events
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/EventPage' }
+  # D12 (2026-09-30): runtime route is GET /api/catalog/events. The former
+  # GET /events under the global /api/v1 server resolved to a URL that no
+  # controller serves and duplicated this operation, so it was removed here.
   /catalog/events:
+    servers: [{ url: /api }]
     post:
       tags: [Catalog]
       operationId: createCatalogEvent
@@ -105,9 +89,14 @@ paths:
     get:
       tags: [Catalog]
       operationId: listCatalogEvents
+      description: >-
+        Public: only Published and Completed events. Paging is server-side
+        (page >= 1, pageSize <= 100); filtering and counting run in the database,
+        so the response is a PagedResult of the public projection, never the
+        organizer EventDto. When uncategorized=true, category and categories are
+        ignored.
       security: []
       parameters:
-        - { $ref: '#/components/parameters/Limit' }
         - name: q
           in: query
           schema: { type: string }
@@ -119,6 +108,11 @@ paths:
           in: query
           description: Comma-separated canonical category slugs; matches any supplied category.
           schema: { type: string, example: live-music,stage-art }
+        - name: categorySlug
+          in: query
+          deprecated: true
+          description: Legacy alias for category.
+          schema: { type: string }
         - name: from
           in: query
           schema: { type: string, format: date-time }
@@ -148,8 +142,25 @@ paths:
           description: Published and completed events
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/PublicEventPage' }
+              schema: { $ref: '#/components/schemas/PublicEventPageResponse' }
   /catalog/events/{eventId}:
+    servers: [{ url: /api }]
+    get:
+      tags: [Catalog]
+      operationId: getCatalogEvent
+      description: >-
+        Public detail. Only Published and Completed events are readable; the id
+        resolves to the runtime route GET /api/catalog/events/{id}. Anything else
+        answers 404 and reveals nothing about other organizations' events.
+      security: []
+      parameters: [{ $ref: '#/components/parameters/EventId' }]
+      responses:
+        '200':
+          description: Published event detail in the standard API response envelope
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicEventResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
     put:
       tags: [Catalog]
       operationId: updateCatalogEvent
@@ -168,6 +179,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/EventDto' }
   /catalog/events/{eventId}/shows:
+    servers: [{ url: /api }]
     post:
       tags: [Catalog]
       operationId: createCatalogShow
@@ -187,6 +199,7 @@ paths:
               schema: { $ref: '#/components/schemas/ShowResponse' }
         '409': { $ref: '#/components/responses/Conflict' }
   /catalog/shows/{showId}/map-version:
+    servers: [{ url: /api }]
     post:
       tags: [Catalog]
       operationId: assignCatalogMapVersion
@@ -207,6 +220,7 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
   /catalog/shows/{showId}/ticket-types:
+    servers: [{ url: /api }]
     post:
       tags: [Catalog]
       operationId: createCatalogTicketType
@@ -227,6 +241,7 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
   /catalog/ticket-types/{ticketTypeId}:
+    servers: [{ url: /api }]
     put:
       tags: [Catalog]
       operationId: updateCatalogTicketType
@@ -247,19 +262,6 @@ paths:
               schema: { $ref: '#/components/schemas/TicketTypeResponse' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
-  /events/{eventId}:
-    get:
-      tags: [Catalog]
-      operationId: getEvent
-      security: []
-      parameters: [{ $ref: '#/components/parameters/EventId' }]
-      responses:
-        '200':
-          description: Published event detail
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/EventDetail' }
-        '404': { $ref: '#/components/responses/NotFound' }
   /catalog/shows/{showId}/map:
     get:
       tags: [Catalog]
@@ -439,7 +441,10 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/MapVersionResponse' }
+  # D12 (2026-09-30): Inventory mounts this read at /api/inventory, so the
+  # server is overridden here instead of resolving under the global /api/v1.
   /shows/{showId}/availability:
+    servers: [{ url: /api/inventory }]
     get:
       tags: [Catalog]
       operationId: getAvailability
@@ -477,9 +482,14 @@ paths:
       security: [{ sessionCookie: [] }]
       description: >-
         Reserve seats and/or GA quota for the current actor. The actor comes from the
-        session only; any actor/user field in the body is ignored. Replaying the same
-        Idempotency-Key with an equivalent selection returns the same hold identity and
-        the hold's real expiresAt with 200 instead of 201.
+        session only; any actor/user field in the body is ignored. `Idempotency-Key`
+        is scoped to operation `holds:create` and the authenticated actor; the
+        server canonicalizes the payload and hashes it, it never trusts a client
+        fingerprint string. Same key plus an equivalent selection returns the same
+        hold identity and the hold's real expiresAt with 200 instead of 201. Same
+        key with a different selection is 409 IDEMPOTENCY_KEY_REUSED. An earlier
+        attempt with the same key still running is retryable 409
+        CONCURRENT_MODIFICATION with `Retry-After` — retry with the SAME key.
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/CsrfToken' }
@@ -566,6 +576,14 @@ paths:
         recomputed server-side from Catalog; acceptedTotal is only compared, never
         trusted. Does NOT call a payment gateway and does NOT flip the hold to
         Converted — PaymentSettlementService owns that transition.
+
+        `Idempotency-Key` is scoped to operation `orders:create` and the
+        authenticated actor — deliberately a different scope from `holds:create`, so
+        the same key that created a hold cannot create an order. The server hashes
+        the canonicalized payload. Same key and equivalent payload replays the
+        original orderId with 200; same key with a different payload is 409
+        IDEMPOTENCY_KEY_REUSED; an earlier attempt with the same key still running
+        is retryable 409 CONCURRENT_MODIFICATION with `Retry-After`.
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/CsrfToken' }
@@ -863,11 +881,13 @@ components:
       in: header
       required: true
       description: >-
-        Required for POST /api/booking/holds and POST /api/booking/orders. Scoped to
-        the operation and the authenticated actor. Reuse with a different payload is a
-        409 IDEMPOTENCY_KEY_REUSED; reuse with the same payload replays the original
-        result. CONCURRENT_MODIFICATION means an earlier attempt with the same key is
-        still running — retry with the SAME key, not a new one.
+        Shared header contract only: name, transport and validation (1..255
+        characters). The scope and the replay semantics are decided per operation
+        and written in that operation's description — this component is not their
+        source of truth. Booking scopes the key per operation and actor
+        (`holds:create` and `orders:create` are separate scopes); Payments scopes
+        it to (actor, order). The Admission check-in key is still undecided
+        (PD-010 D1) and must not inherit the Booking or Payments semantics.
       schema: { type: string, minLength: 1, maxLength: 255 }
     CsrfToken:
       name: X-XSRF-TOKEN
@@ -968,37 +988,10 @@ components:
       required: [backlog]
       properties:
         backlog: { type: integer, format: int64 }
-    EventSummary:
-      type: object
-      required: [eventId, name, slug, status]
-      properties:
-        eventId: { type: string }
-        name: { type: string }
-        slug: { type: string }
-        status: { type: string, enum: [published, salesPaused, cancelled, completed] }
-        categories:
-          type: array
-          description: Canonical categories assigned to the event.
-          items: { $ref: '#/components/schemas/EventCategory' }
-        category:
-          type: string
-          deprecated: true
-          description: Legacy display-name category. Do not use for filtering.
-    EventDetail:
-      allOf:
-        - { $ref: '#/components/schemas/EventSummary' }
-        - type: object
-          properties:
-            description: { type: string }
-            timezone: { type: string }
-            shows: { type: array, items: { type: object, additionalProperties: true } }
-    EventPage:
-      type: object
-      required: [items, hasMore]
-      properties:
-        items: { type: array, items: { $ref: '#/components/schemas/EventSummary' } }
-        nextCursor: { type: [string, 'null'] }
-        hasMore: { type: boolean }
+    # D12 (2026-09-30): EventSummary / EventDetail / EventPage were only used by
+    # GET /events and GET /events/{eventId}. Both operations were replaced by the
+    # public Catalog reads above, so these schemas are removed with them. Public
+    # event reads are modelled by PublicEvent / PublicShow / PublicTicketType.
     EventCategory:
       type: object
       required: [slug, name]
@@ -1213,8 +1206,102 @@ components:
         hasNext: { type: boolean }
         hasPrevious: { type: boolean }
     PublicEvent:
-      allOf:
-        - { $ref: '#/components/schemas/EventDto' }
+      description: >-
+        Public projection of a Catalog event (backend PublicEventDto). It is NOT
+        the organizer EventDto: bank details, SEO keywords, approval timestamps,
+        cancellation reasons and organizer ids are never returned on public reads.
+        `mode`, `status` and nested show/ticket-type statuses are numeric enum
+        values because the API serializes enums as numbers.
+      type: object
+      required:
+        [id, title, categorySlugs, categoryNames, categories, mode, venueId, bannerMediaId, bannerMobileMediaId, deliveryMode, refundPolicy, supportContactName, supportContactPhone, organizerName, organizerInfo, organizerLogoMediaId, startAt, endAt, status, isFeatured, currency, shows]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        categorySlugs: { type: array, items: { type: string } }
+        categoryNames: { type: array, items: { type: string } }
+        categories: { type: array, items: { $ref: '#/components/schemas/EventCategory' } }
+        categorySlug:
+          type: [string, 'null']
+          deprecated: true
+          description: Legacy single category slug. Prefer categorySlugs.
+        categoryName:
+          type: [string, 'null']
+          deprecated: true
+          description: Legacy display-name category. Do not use for filtering.
+        mode: { type: integer, enum: [0, 1] }
+        venueId: { type: [string, 'null'], format: uuid }
+        bannerMediaId: { type: [string, 'null'], format: uuid }
+        bannerMobileMediaId: { type: [string, 'null'], format: uuid }
+        deliveryMode: { type: [string, 'null'] }
+        refundPolicy: { type: [string, 'null'] }
+        supportContactName: { type: [string, 'null'] }
+        supportContactPhone: { type: [string, 'null'] }
+        organizerName: { type: [string, 'null'] }
+        organizerInfo: { type: [string, 'null'] }
+        organizerLogoMediaId: { type: [string, 'null'], format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        status: { type: integer }
+        isFeatured: { type: boolean }
+        currency: { $ref: '#/components/schemas/Currency' }
+        shows: { type: array, items: { $ref: '#/components/schemas/PublicShow' } }
+    PublicShow:
+      description: Public projection of a show (backend PublicShowDto).
+      type: object
+      required: [id, startAt, endAt, status, ticketTypes]
+      properties:
+        id: { type: string, format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        status: { type: integer }
+        ticketTypes: { type: array, items: { $ref: '#/components/schemas/PublicTicketType' } }
+    PublicTicketType:
+      description: Public projection of a ticket type (backend PublicTicketTypeDto).
+      type: object
+      required: [id, seatMapSectionId, name, price, currency, capacity, minPerOrder, maxPerOrder, description, imageMediaId, saleStartAt, saleEndAt, status]
+      properties:
+        id: { type: string, format: uuid }
+        seatMapSectionId: { type: [string, 'null'], format: uuid }
+        name: { type: string }
+        price:
+          type: number
+          format: decimal
+          description: Unit price in the owning event's `currency`; meaningless without it.
+        currency: { $ref: '#/components/schemas/Currency' }
+        capacity: { type: integer, minimum: 1 }
+        minPerOrder: { type: integer, minimum: 1 }
+        maxPerOrder: { type: integer, minimum: 1 }
+        description: { type: [string, 'null'] }
+        imageMediaId: { type: [string, 'null'], format: uuid }
+        saleStartAt: { type: string, format: date-time }
+        saleEndAt: { type: string, format: date-time }
+        status: { type: integer }
+    PublicEventResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/PublicEvent' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    PublicEventPageResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/PublicEventPage' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
     SaveVenueMapRequest:
       type: object
       required: [sections]

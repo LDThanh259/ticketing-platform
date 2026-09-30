@@ -11,11 +11,12 @@ import type { SupportedCurrency } from './money';
 //   - production/backend/src/Modules/Ticketing.Booking/Api/BookingProblem.cs
 //   - production/backend/src/Modules/Ticketing.Payment/Api/PaymentEndpoints.cs
 //
-// `src/shared/api.generated.ts` là file generated STALE: path ghi `/holds`,`/orders` (thiếu
-// tiền tố `/api/booking`), `CreateHoldRequest.selection` là union (backend không có),
-// `CreateOrderRequest` thiếu `termsAccepted`/`acceptedTotal`, `Order` có `orderCode`/`total`
-// (backend trả `amountMinor`/`currency`) và status viết thường trong khi backend serialize
-// `enum.ToString()` (PascalCase). Module này là nguồn duy nhất cho hành trình mua vé.
+// Sau OPENAPI-BASEPATH-001 (D12, 2026-09-30) `src/shared/api.generated.ts` đã regenerate:
+// path key của Booking ghi đủ tiền tố runtime `/api/booking`, `CreateHoldRequest` không còn
+// `selection` union, `CreateOrderRequest` đã có `termsAccepted`/`acceptedTotal`, và
+// `OrderView`/`OrderStatus` đã khớp backend (`amountMinor`/`currency`, enum PascalCase).
+// Comment "generated STALE" trước đây không còn đúng; nếu spec Booking drift thì phải
+// đối chiếu lại trước khi dùng type generated cho module này.
 //
 // Lưu ý PII: KHÔNG có endpoint nào ở đây nhận `actorId`; server luôn resolve actor từ
 // session. Response không chứa PII buyer hay dữ liệu thanh toán.

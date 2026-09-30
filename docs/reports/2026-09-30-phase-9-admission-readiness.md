@@ -8,7 +8,7 @@
 
 **Cập nhật 2026-09-30:** đã nhận phương án khuyến nghị từ user cho các quyết định 1–5. Đây là đề xuất để owner duyệt/phản bác, không phải approval; trạng thái các mục dưới đây vẫn là `cần owner chốt`.
 
-**Cập nhật 2026-09-30 (đợt quyết định owner D1–D15):** đã trình đủ 15 mục D1–D15 cho owner; **cả 15 mục đều ở trạng thái `[ĐỂ Mở]`**, không mục nào có giá trị chốt nên PD-010 ghi 15/15 là "Còn mở" và không mục nào chuyển sang "Đã chốt". Evidence, câu hỏi và tác động trong báo cáo này vẫn hiện lực; trạng thái, câu hỏi trả lời được, lựa chọn, tác động từng lựa chọn và task bị chặn được ghi ở [decision backlog](../product/decision-backlog.md). Các task trong chuỗi Phase 9/11 chưa được phép sửa spec, regenerate client hay viết schema giả định; chỉ khảo sát read-only và soạn checklist bàn giao là không phụ thuộc quyết định.
+**Cập nhật 2026-09-30 (sau đợt quyết định owner D1–D15):** đợt đó trình đủ 15 mục và **cả 15 mục đều ở trạng thái `[ĐỂ MỞ]`**. Sau đó **D12 (OPENAPI-BASEPATH-001) đã được chốt ngày 2026-09-30** theo phương án giữ route runtime và sửa OpenAPI (giá trị, ngày và nhóm duyệt nằm ở [decision backlog](../product/decision-backlog.md)); D4 (loại client của scanner) vẫn còn mở nên security/CSRF của operation `/check-ins` chưa được sửa. **Đính chính:** route chi tiết event **có tồn tại** ở `/api/catalog/events/{id}`; nhận định "endpoint chi tiết không tồn tại" là không chính xác — route tồn tại nhưng không khớp URL resolve được từ spec và response schema cần đối chiếu lại. Các task sau vẫn bị chặn bởi D1, D4, D5 và các quyết định còn mở khác.
 
 ## Quyết định cần owner trả lời trước khi phần phụ thuộc bắt đầu
 
