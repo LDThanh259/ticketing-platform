@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../shared/auth';
 import { ApiError } from '../shared/apiTypes';
 import {
@@ -358,11 +359,19 @@ export function AccountSecurityPage() {
       {mfaStep === 'confirm' && setup ? (
         <form onSubmit={handleConfirmSetup} noValidate>
           <div className="auth-secret-box">
-            <span>Khóa thiết lập (nhập thủ công vào ứng dụng xác thực)</span>
-            <code className="auth-secret-value">{setup.sharedKey}</code>
+            <span>Quét mã bằng ứng dụng xác thực để kết nối tài khoản.</span>
+            <div className="auth-qr-frame">
+              <QRCodeSVG
+                value={setup.authenticatorUri}
+                size={192}
+                level="M"
+                includeMargin
+                title="Mã QR thiết lập xác thực hai bước"
+              />
+            </div>
             <details className="auth-secret-details">
-              <summary>Xem chuỗi otpauth:// (dùng cho ứng dụng quét thủ công)</summary>
-              <code className="auth-secret-uri">{setup.authenticatorUri}</code>
+              <summary>Không quét được mã? Nhập khóa thủ công</summary>
+              <code className="auth-secret-value">{setup.sharedKey}</code>
             </details>
           </div>
           <div className="auth-fields">

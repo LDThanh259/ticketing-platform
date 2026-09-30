@@ -115,7 +115,7 @@ export function AuthPage({ redirectContext, onContinue = () => undefined }: Auth
 
   return (
     <main className="auth-page">
-      <section className="auth-shell" aria-labelledby="auth-title">
+      <section className="auth-shell auth-shell--login" aria-labelledby="auth-title">
         <AuthBrandPanel context={redirectContext} />
         <Card className="auth-card">
           {redirectContext ? <p className="auth-context-note">{contextNote}</p> : null}

@@ -1,5 +1,14 @@
 import { Suspense, lazy } from 'react';
-import { Navigate, Outlet, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Link,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from 'react-router-dom';
 import Header from './components/layout/Header';
 import Footer from './components/layout/Footer';
 import { LoadingState } from './components/ui/LoadingState';
@@ -28,6 +37,18 @@ const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 const MapEditorPage = lazy(() => import('./map/MapEditorPage'));
 
 function PublicLayout() {
+  const { pathname } = useLocation();
+  if (pathname.startsWith('/auth')) {
+    return (
+      <>
+        <header className="auth-site-header">
+          <Link to="/" className="auth-site-brand">ticketbox</Link>
+          <Link to="/" className="auth-site-home">Về trang chủ</Link>
+        </header>
+        <Outlet />
+      </>
+    );
+  }
   return <><Header /><Outlet /><Footer /></>;
 }
 
