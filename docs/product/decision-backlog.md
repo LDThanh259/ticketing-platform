@@ -1,6 +1,6 @@
 # Product decision backlog
 
-**Cập nhật:** 2026-08-13
+**Cập nhật:** 2026-09-30
 
 ## Quyết định đã chốt
 
@@ -15,6 +15,207 @@
 | PD-007 | Organizer/event review có thể cấu hình Required/Optional | Decided |
 
 ## Quyết định còn mở
+
+### PD-010: Contract, key và vận hành Admission Phase 9
+
+**Trạng thái:** Đã trình 15 quyết định D1–D15 cho owner ngày 2026-09-30. Kết quả đợt đó: **0/15 mục có giá trị sau `CHỐT:`, 15/15 mục là `[ĐỂ MỞ]`.** Không mục nào được ghi "đã chốt"; mọi dòng "đề xuất" dưới đây là đề xuất kỹ thuật để owner duyệt hoặc phản bác, **không phải quyết định**. Các task trong chuỗi Phase 9/11 còn mở được liệt kê ở cuối mục.
+
+**Quy tắc ghi trạng thái:** một mục chỉ chuyển sang "đã chốt" khi mục đó ghi rõ **giá trị + ngày + nhóm/người chốt** và thêm một dòng vào bảng "Lịch sử chốt". Thiếu bất kỳ thành phần nào thì giữ "còn mở". Mục `[ĐỂ MỞ]` phải có câu hỏi trả lời được, các lựa chọn, tác động từng lựa chọn và task bị chặn.
+
+**Bằng chứng:** [báo cáo readiness Phase 9](../reports/2026-09-30-phase-9-admission-readiness.md) — đối chiếu spec/runtime/code cho từng mục.
+
+**Kết luận readiness đã có căn cứ (giữ nguyên, không mở lại trong PD-010):**
+
+- Check-in Phase 9 là **online-only**. Offline/LAN mesh nằm ở [PD-011](#pd-011-offline-check-in-sau-mvp); offline/LAN sync và QR động không thuộc Phase 9/MVP.
+- **FRONTEND-027..029 thuộc Phase 11**, sau khi có API/auth contract; không đẩy UI vào Phase 9.
+- `docs/api/openapi.yaml` phải được xác minh mapping với route runtime **trước** khi regenerate `api.generated.ts` (prerequisite `OPENAPI-BASEPATH-001`).
+- Không gọi Phase 9 là production-ready khi còn thiếu staging rehearsal, rollback evidence và go-live approval; local test/migration không thay thế các gate đó.
+
+#### PD-010 — bảng trạng thái D1–D15
+
+| ID | Chủ đề | Trạng thái | Cần owner | Task bị chặn |
+|---|---|---|---|---|
+| D1 | Check-in contract (route/body/idempotency/error) | **Còn mở** | Product + Engineering + Security | Prompt 9 (→ 10, 11, 12) |
+| D2 | Undo check-in | **Còn mở** | Product + Operations | Prompt 10 (phần undo) |
+| D3 | Check-in summary | **Còn mở** | Product + Operations | Prompt 10 (phần summary), Prompt 17 |
+| D4 | Scanner auth (cookie/CSRF hay bearer) | **Còn mở** | Security/Identity + Product | Prompt 8, Prompt 9, Prompt 16; ảnh hưởng Prompt 2 |
+| D5 | QR (thuật toán, payload, TTL, key custody) | **Còn mở** | Security/Identity + Product + Engineering | Prompt 5, Prompt 6, Prompt 9 |
+| D6 | Phân phối public key cho verifier | **Còn mở** | Security/Identity + Engineering | Prompt 6 |
+| D7 | Cách phát QR | **Còn mở** | Product + Engineering | Prompt 5, Prompt 15 |
+| D8 | Staff authorization (Option A/B, provisioning owner) | **Còn mở** | Product + Operations + Identity | Prompt 7 (nếu B), Prompt 8, Prompt 9 |
+| D9 | Seat/section snapshot trên vé | **Còn mở** | Product + Ticketing | Prompt 3; ảnh hưởng Prompt 5, 9 |
+| D10 | Data ownership và FK | **Còn mở** | Engineering/Data owner + Operations | Prompt 6, Prompt 7, Prompt 9 |
+| D11 | Trạng thái vé vs check-in, transaction liên module | **Còn mở** | Engineering + Product | Prompt 4, Prompt 5, Prompt 6, Prompt 9, Prompt 15 |
+| D12 | OPENAPI-BASEPATH-001 | **Còn mở** | API owner + Engineering | Prompt 2 (→ mọi task có đổi operation) |
+| D13 | Hardening (rate limit, retention, SLA thu hồi) | **Còn mở** | Operations + Security + Engineering | Prompt 7, Prompt 8, Prompt 11 |
+| D14 | Phase 11 FE (FRONTEND-027..029) | **Còn mở** | Product | Prompt 15, 16, 17 |
+| D15 | Refund/revocation policy | **Còn mở** | Product + Finance + Operations | Prompt 4 (→ 5, 9, 12, 13) |
+
+#### PD-010 — chi tiết từng mục còn mở
+
+##### D1 — Check-in contract · **Còn mở**
+
+- **Câu hỏi:** route và body check-in Phase 9 là gì — `POST /api/admission/check-ins` với `{showId, qrToken, gateId}` (ADMISSION-002) hay giữ `/api/v1/check-ins` với `{token, eventId, gateId, deviceId}` (hiện tại trong `docs/api/openapi.yaml`)? `Idempotency-Key` scope theo `(showId, staffActorId, key)` hay `(staffActorId, key)`; có bắt buộc `deviceId` không? Từng reason trả mã nào (`InvalidToken`/`ExpiredToken` 422 hay 401; 401 chỉ dành cho staff auth)? Có trạng thái in-progress và `Retry-After` không; retention key bao nhiêu?
+- **Lựa chọn:** (a) theo ADMISSION-002 `/api/admission/check-ins`; (b) giữ contract OpenAPI `/api/v1/check-ins`; (c) chuẩn hoá lại contract mới.
+- **Tác động:** (a) khớp domain Ticketing (`showId`) nhưng phải sửa `openapi.yaml` và regenerate client; (b) không sửa spec nhưng `eventId`/`deviceId` lệch domain và mở thêm câu hỏi fingerprint/device; (c) tốn effort nhất, phải chốt cả envelope và error shape.
+- **Đề xuất kỹ thuật (chưa phải quyết định):** (a) `POST /api/admission/check-ins`, body `{showId, qrToken, gateId}`, `Idempotency-Key` 1..255 ký tự printable bắt buộc, scope `(showId, staffActorId, key)`; cùng key + cùng payload trả lại response gốc, cùng key + khác payload → 409 `IDEMPOTENCY_KEY_REUSED`; retry sau timeout giữ nguyên key; Accepted 200; AlreadyUsed 409 kèm `firstCheckedInAt` (không PII), Revoked 409, WrongShow 422, InvalidToken/ExpiredToken 422; 401 chỉ cho staff auth.
+- **Chặn:** Prompt 9; gián tiếp Prompt 10, 11, 12.
+
+##### D2 — Undo check-in · **Còn mở**
+
+- **Câu hỏi:** Phase 9 có endpoint undo không; nếu có thì ai được undo (permission/step-up), điều kiện trạng thái/thời gian, reason bắt buộc, audit và cách xử lý race undo vs lần quét mới?
+- **Lựa chọn:** (a) không có undo trong Phase 9, sửa sai bằng support thủ công có audit; (b) có undo trong Phase 9 với workflow supervisor; (c) để [PD-012](#pd-012-undo-check-in) sau MVP.
+- **Tác động:** (a) giữ scope Phase 9 nhỏ nhưng không có đường sửa scan nhầm ngoài DB và cần runbook; (b) thêm endpoint, permission, audit và transaction race → tăng rủi ro chống quét lặp; (c) không ảnh hưởng Phase 9.
+- **Đề xuất kỹ thuật (chưa phải quyết định):** (a) — không có undo trong Phase 9, nếu Ops cần thì mở PD riêng.
+- **Chặn:** Prompt 10 (phần undo). Prompt 9 chỉ tạo endpoint undo khi D2 duyệt.
+
+##### D3 — Check-in summary · **Còn mở**
+
+- **Câu hỏi:** có endpoint summary trong Phase 9 không; nếu có thì route và fields là gì (`acceptedCount`/`totalIssued`, có theo gate không), ai được xem và độ trễ dữ liệu chấp nhận được là bao nhiêu? Lưu ý route `.../summary` trong đề xuất khác `.../stats` đang ghi ở `docs/module-admission/02-ky-thuat.md`.
+- **Lựa chọn:** (a) không có trong Phase 9; (b) `GET /api/admission/shows/{showId}/summary` ở ADMISSION-003; (c) đặt ở module khác/analytics.
+- **Tác động:** (a) scanner và FE chưa có màn hình tổng, gate stats chưa làm được; (b) thêm aggregate query, scope show/gate và test độ chính xác, phải nêu rõ consistency để không hiển thị số liệu sai; (c) thêm dependency vòng giữa Admission và module báo cáo.
+- **Đề xuất kỹ thuật (chưa phải quyết định):** (a) cho Phase 9; nếu cần thì (b) với `acceptedCount`/`totalIssued`, theo gate nếu owner duyệt.
+- **Chặn:** Prompt 10 (phần summary); Prompt 17 (FRONTEND-029) cần thêm D14.
+
+##### D4 — Scanner auth · **Còn mở**
+
+- **Câu hỏi:** scanner chạy trên SPA same-origin (BFF) hay app native/PDA; nếu SPA: cookie + CSRF bắt buộc cho POST; nếu native: bearer/service token và bỏ CSRF — MVP có app native/PDA không và token được cấp/provision thế nào?
+- **Lựa chọn:** (a) SPA same-origin BFF + cookie + CSRF; (b) bearer cho native/PDA; (c) hỗ trợ cả hai ngay trong Phase 9.
+- **Tác động:** (a) khớp `docs/security/authentication-authorization.md` và precedent `/me/tickets`; phải sửa security/CSRF trong OpenAPI, CORS và credential handling; (b) cần thiết kế token provisioning/lifecycle, không áp CSRF, CORS mở hơn; (c) tăng diện tích bảo mật và khối lượng test.
+- **Đề xuất kỹ thuật (chưa phải quyết định):** (a); chỉ chuyển (b) khi có app native/PDA.
+- **Chặn:** Prompt 8, Prompt 9, Prompt 16; ảnh hưởng Prompt 2 (auth/CSRF mapping trong spec).
+
+##### D5 — QR · **Còn mở**
+
+- **Câu hỏi:** thuật toán chữ ký (ES256/ECDSA P-256 hay khác), claim bắt buộc trong payload, giá trị `iss`/`aud`, TTL (`exp` = hết show + đệm bao nhiêu giờ), chu kỳ rotation và ai đặt, và có tách khỏi signing cert access token của Identity không?
+- **Lựa chọn:** (a) ES256 token tĩnh với key riêng cho QR; (b) thuật toán/HSM khác; (c) dùng chung key/cert với Identity.
+- **Tác động:** (a) verifier độc lập, rotate được theo `kid`, nhưng phải có kênh phân phối public key (D6) và health check khi thiếu key; (b) phụ thuộc HSM/driver, lâu hơn; (c) blast radius chung và vi phạm nguyên tắc tách key — không nên chọn.
+- **Đề xuất kỹ thuật (chưa phải quyết định):** (a) token tĩnh, payload `ticketId, showId, tokenVersion, kid, iss, aud, iat, exp` không PII; `exp` = hết show + đệm (ví dụ 24h); private key ở secret manager/HSM, public key cho verifier; overlap current + previous theo `kid`; chu kỳ rotation do Security đặt; tách khỏi signing cert access token; DB vẫn là nguồn trạng thái used/revoked.
+- **Chặn:** Prompt 5, Prompt 6, Prompt 9.
+
+##### D6 — Phân phối public key cho verifier · **Còn mở**
+
+- **Câu hỏi:** Admission nhận public key QR qua kênh nào — config tĩnh, endpoint JWKS nội bộ, hay abstraction trong `Ticketing.Contracts`?
+- **Lựa chọn:** (a) config public keys; (b) endpoint JWKS nội bộ; (c) abstraction trong `Ticketing.Contracts`.
+- **Tác động:** (a) đơn giản nhất, rotate bằng config/deploy nhưng verifier phải reload an toàn khi key đổi; (b) động nhưng cần auth/network, cache và xử lý khi JWKS không sẵn có; (c) đúng boundary module nhưng thêm abstraction/contract phải duy trì.
+- **Đề xuất kỹ thuật (chưa phải quyết định):** chưa chốt giữa (a) và (c) — (a) khi số key nhỏ, (c) khi muốn Admission không đọc cấu hình Ticketing; Admission chỉ nhận public key, không bao giờ có private key.
+- **Chặn:** Prompt 6.
+
+##### D7 — Cách phát QR · **Còn mở**
+
+- **Câu hỏi:** QR trả trong `GET /me/tickets` hay ở endpoint riêng `GET /me/tickets/{id}/qr`; có sinh theo yêu cầu và không lưu raw token trong DB/cache không?
+- **Lựa chọn:** (a) nhúng trong `GET /me/tickets`; (b) endpoint riêng.
+- **Tác động:** (a) ít round-trip nhưng mọi lần mở danh sách vé đều trả token → rủi ro rò rỉ qua log/CDN/cache và tăng tải ký; (b) chỉ tải token khi mở vé, dễ áp `Cache-Control: no-store`, đổi lại thêm một request.
+- **Đề xuất kỹ thuật (chưa phải quyết định):** (b), sinh theo yêu cầu, không lưu raw token trong DB/cache.
+- **Chặn:** Prompt 5; Prompt 15 (FRONTEND-027).
+
+##### D8 — Staff authorization · **Còn mở**
+
+- **Câu hỏi:** chọn Option A (permission org-scoped + assignment ở module/claims) hay Option B (bảng assignment do Admission sở hữu)? **Ai là provisioning owner** (cấp assignment qua API/UI nào), scope tối thiểu là show + gate/section, và SLA thu hồi sau khi thu hồi là bao lâu?
+- **Lựa chọn:** (A) permission org-scoped + assignment hiện hữu; (B) bảng assignment do Admission sở hữu.
+- **Tác động:** (A) ít schema mới nếu đã có assignment service, nhưng phải tránh stale claim và cần chỗ cấp assignment; (B) thêm schema, migration, API quản trị và audit, precision gate/section tốt, thu hồi hiệu lực ngay; cả hai đều cần `checkin.execute` kiểm server-side mỗi request và `org_staff` không đủ quyền check-in.
+- **Đề xuất kỹ thuật (chưa phải quyết định):** Option B `(staffId, showId, gateId/section, permission, validFrom, validUntil, revokedAt, grantedBy)`; permission `checkin.execute` chỉ có tác dụng kèm assignment; thu hồi hiệu lực ngay; audit grant/revoke. **Provisioning owner: `[ĐỂ MỞ]`** — cần owner chỉ định trước khi thiết kế API quản trị.
+- **Chặn:** Prompt 7 (nếu B thì assignment nằm trong cùng chain migration), Prompt 8, Prompt 9.
+
+##### D9 — Seat/section snapshot trên vé · **Còn mở**
+
+- **Câu hỏi:** vé đã phát hành có cần snapshot ghế/section không; nếu có thì snapshot ở mức nào — `InventoryUnitId` nullable + `SeatLabel` + `SectionId` + `MapVersionId`, hay chỉ tối thiểu `SectionId`? Có bán ghế cụ thể trong MVP không?
+- **Lựa chọn:** (a) không snapshot; (b) snapshot tối thiểu `SectionId`; (c) snapshot đầy đủ ghế.
+- **Tác động:** (a) sau khi order/hold/map đổi, không xác định được chỗ ngồi ổn định và check-in không kiểm được đúng ghế; (b) đủ cho báo cáo nhưng không in được ghế; (c) đổi migration `tickets`, issuer, `TicketQueries`/API và map contract, phải chạy lại evidence issuance PostgreSQL; nếu phát hành vé trước khi chốt thì backfill khó.
+- **Đề xuất kỹ thuật (chưa phải quyết định):** (c) nếu bán ghế cụ thể, (b) là mức tối thiểu; phải chốt trước khi phát hành vé thật. Không đưa seat vào QR trừ khi D5 cho phép.
+- **Chặn:** Prompt 3; ảnh hưởng Prompt 5, Prompt 9.
+
+##### D10 — Data ownership và FK · **Còn mở**
+
+- **Câu hỏi:** Admission có sở hữu `check_ins` + idempotency store không; `check_ins` có FK tới `tickets` không (Ticketing principal dùng `ExcludeFromMigrations()`); migration order và rollback contract thế nào khi đã có dữ liệu phát hành?
+- **Lựa chọn:** (a) Admission sở hữu + FK; (b) Admission sở hữu nhưng không FK (id + application check); (c) Ticketing sở hữu check-ins.
+- **Tác động:** (a) ràng buộc DB mạnh nhất, migration Booking → Ticketing → Admission và rollback ngược; rollback `DROP` có thể mất dữ liệu nên phải chặn khi đã có vé/check-in; (b) linh hoạt hơn nhưng mất referential integrity ở DB; (c) ngược ranh giới module và biến Ticketing thành writer cho nghiệp vụ Admission.
+- **Đề xuất kỹ thuật (chưa phải quyết định):** (a) Admission sở hữu `check_ins` + idempotency, FK qua principal `ExcludeFromMigrations()`; migration Booking → Ticketing → Admission, rollback ngược, chặn rollback khi đã có dữ liệu phát hành (ưu tiên binary rollback giữ schema hoặc roll-forward).
+- **Chặn:** Prompt 6, Prompt 7; gián tiếp Prompt 9, 12.
+
+##### D11 — Trạng thái vé vs check-in và transaction liên module · **Còn mở**
+
+- **Câu hỏi:** check-in có đổi trạng thái vé ở Ticketing không, hay "đã dùng" chỉ suy ra từ `check_ins` của Admission? Ticket wallet lấy trạng thái used từ đâu — Ticketing compose Admission read contract hay wallet không hiển thị used? Race revoke vs scan serialize bằng cơ chế nào?
+- **Lựa chọn:** (a) Admission sở hữu used + contract Ticketing có lock/conditional validation trong shared unit of work; (b) Ticketing đổi `Ticket.Status` khi check-in; (c) eventual consistency, owner chấp nhận cửa sổ vé đã revoke vẫn check-in được.
+- **Tác động:** (a) chặn được race nhưng cần shared transaction/lock giữa hai module, thứ tự khóa và deadlock/retry phải rõ; (b) đồng bộ trạng thái nhưng đưa nghiệp vụ Admission vào Ticketing và có thể mâu thuẫn với lịch sử check-in; (c) đơn giản nhất nhưng phải được owner ký nhận rủi ro chấp nhận vé đã revoke.
+- **Đề xuất kỹ thuật (chưa phải quyết định):** (a) — không đổi trạng thái vé khi check-in; Admission sở hữu used; cần contract thao tác Ticketing có đồng bộ hóa (lock/conditional validation trên ticket row) được gọi trong shared unit of work để một bên serialize trước; revoke và check-in phải dùng cùng điểm serialize. Chỉ đọc status/tokenVersion rồi ghi ở DbContext khác **không đủ** chống race. Nếu kiến trúc hiện tại không hỗ trợ shared transaction/lock thì dừng và xin owner duyệt (c) kèm rủi ro.
+- **Chặn:** Prompt 6, Prompt 9; ảnh hưởng Prompt 4, Prompt 5, Prompt 15.
+
+##### D12 — OPENAPI-BASEPATH-001 · **Còn mở**
+
+- **Câu hỏi:** giữ route backend hiện tại và sửa spec (override `servers` cho operation root `/api/...`), hay migrate route backend theo spec? Ai là API owner ký xác nhận mapping?
+- **Lựa chọn:** (a) giữ route runtime, sửa spec; (b) migrate route backend theo spec.
+- **Tác động:** (a) không đổi URL runtime nhưng phải rà toàn bộ operation (Catalog, Inventory, MapDefinition, Booking, Payment, Ticketing, Identity/Session, Outbox) cùng auth/CSRF/Idempotency prose trước khi regenerate client; (b) đổi URL runtime và mọi call site — rủi ro cao hơn nhưng spec đúng ngay.
+- **Đề xuất kỹ thuật (chưa phải quyết định):** (a) — giữ route backend hiện tại, sửa spec; không regenerate `api.generated.ts` trước khi mapping được xác minh.
+- **Chặn:** Prompt 2 và mọi task sau có đổi operation/client. Khảo sát read-only để lập inventory mapping vẫn làm được; sửa spec/regenerate client thì chưa.
+
+##### D13 — Hardening · **Còn mở**
+
+- **Câu hỏi:** rate limit check-in theo staff/gate/IP với ngưỡng bao nhiêu; retention và job dọn idempotency record giữ bao lâu; SLA thu hồi quyền/assignment sau khi thu hồi là bao lâu; có lưu và audit các lần quét bị từ chối không?
+- **Lựa chọn:** (a) quota theo staff; (b) theo gate; (c) cả ba; retention idempotency ngắn hoặc dài.
+- **Tác động:** (a)/(b)/(c) khác nhau ở cardinality và nơi đặt quota; retention ngắn làm mất replay hợp lệ, retention dài giữ dữ liệu lâu hơn; phải chốt trước schema và cleanup behavior vì ảnh hưởng migration và job dọn; không được xóa key còn trong cửa sổ retry.
+- **Đề xuất kỹ thuật (chưa phải quyết định):** (c) với quota tham chiếu 120/phút/staff như đề xuất ở ADMISSION-001; retention ≥ cửa sổ retry của scanner; không xóa record đang in-progress.
+- **Chặn:** Prompt 7 (retention/cleanup), Prompt 8 (SLA thu hồi), Prompt 11.
+
+##### D14 — Phase 11 FE (FRONTEND-027..029) · **Còn mở**
+
+- **Câu hỏi:** FRONTEND-027 (wallet/QR), 028 (staff scanner), 029 (gate stats) có được duyệt cho Phase 11 không; priority và acceptance criteria là gì, hay để backlog?
+- **Lựa chọn:** (a) duyệt cả 027..029 ở Phase 11; (b) duyệt một phần; (c) để backlog.
+- **Tác động:** (a) có backlog FE ngay sau API nhưng cần acceptance được duyệt trước; (b) phải cắt scope theo API tương ứng; (c) không đẩy UI lên trước API. Cả ba đều không được đưa UI vào Phase 9.
+- **Đề xuất kỹ thuật (chưa phải quyết định):** giữ 027..029 ở Phase 11 sau API; `docs/00-tong-quan/goi-viec.md` tiếp tục ghi nhãn "đề xuất" cho tới khi owner chốt priority/acceptance.
+- **Chặn:** Prompt 15, 16, 17.
+
+##### D15 — Refund/revocation policy · **Còn mở**
+
+- **Câu hỏi:** PD-008 refund policy và consumer `payment.refunded` có cho phép revoke tự động trong trường hợp nào; event semantics, owner và quy trình exception/manual review là gì?
+- **Lựa chọn:** (a) chỉ implement revoke path sau Product/Finance approval; (b) revoke tự động theo event đã xác minh; (c) không auto-revoke trong Phase 9, operator thủ công.
+- **Tác động:** (a) an toàn nhất nhưng chặn TICKETING-003 và gate cuối; (b) cần event semantics, idempotency và exception path trước khi check-in dựa vào trạng thái revoked; (c) không có consumer → Admission chỉ còn revoke thủ công.
+- **Đề xuất kỹ thuật (chưa phải quyết định):** (a) — chỉ implement revoke path sau Product/Finance approval; consumer chỉ xử lý event đã xác minh và policy-approved.
+- **Chặn:** Prompt 4 (TICKETING-003); ảnh hưởng Prompt 5, 9, 12, 13.
+
+#### PD-010 — task chuỗi Phase 9/11 được phép bắt đầu và bị chặn
+
+| Prompt | Task | Trạng thái | Lý do |
+|---|---|---|---|
+| 2 | OPENAPI-BASEPATH-001 | **Bị chặn** (chỉ khảo sát read-only) | Cần D12 để sửa spec/regenerate client; lập inventory mapping operation không phụ thuộc D12 |
+| 3 | TICKETING-001 seat/section snapshot | **Bị chặn** | D9 còn mở; chưa biết có snapshot field nào |
+| 4 | TICKETING-003 refund/revocation | **Bị chặn** | D15 còn mở |
+| 5 | TICKETING-002 QR signer + API vé của tôi | **Bị chặn** | D4, D5, D7, D11 còn mở |
+| 6 | Hợp đồng liên module Ticketing ↔ Admission | **Bị chặn** | D5, D6, D10, D11 còn mở |
+| 7 | Admission persistence + assignment | **Bị chặn** | D1, D8, D10, D13 còn mở; không tạo schema giả định |
+| 8 | Staff authorization | **Bị chặn** | D4, D8 (kể cả provisioning owner), D13 còn mở |
+| 9 | Check-in API + idempotency | **Bị chặn** | D1, D4, D5, D8, D10, D11 còn mở; phụ thuộc Prompt 2, 4–8 |
+| 10 | Summary / undo | **Bị chặn** | D2, D3 còn mở |
+| 11 | Observability và hardening | **Bị chặn** | D13 còn mở; phụ thuộc Prompt 9 |
+| 12 | Nghiệm thu local Phase 9 | **Bị chặn** | Phụ thuộc implementation ở Prompt 3–11 |
+| 13 | Docs/report Phase 9 | **Bị chặn** | Phụ thuộc implementation và verification ở Prompt 3–12 |
+| 14 | Bàn giao gate staging cho Ops/Security | **Được phép bắt đầu** | Chỉ soạn checklist, mọi mục để trạng thái "chưa thực hiện"; không phụ thuộc D1–D15 |
+| 15 | FRONTEND-027 wallet/QR | **Bị chặn** | D14 còn mở; cần D11 cho trạng thái used; phụ thuộc TICKETING-002 |
+| 16 | FRONTEND-028 staff scanner | **Bị chặn** | D14 còn mở; cần D4, D8 và check-in API |
+| 17 | FRONTEND-029 gate stats | **Bị chặn** | D14 còn mở; cần D3 và API ADMISSION-003 |
+| 18 | Merge | **Bị chặn** | Chỉ thực hiện khi được yêu cầu rõ và mọi verification bắt buộc đã đạt |
+
+#### PD-010 — lịch sử chốt
+
+| Ngày | Nhóm/người chốt | Mục | Giá trị chốt | Tác động |
+|---|---|---|---|---|
+| — | — | — | Chưa có mục nào được chốt (đợt 2026-09-30: 15/15 `[ĐỂ MỞ]`) | — |
+
+Khi một mục được chốt, ghi thêm một dòng ở đây và đổi trạng thái tương ứng trong bảng D1–D15 từ "Còn mở" sang "Đã chốt"; không sửa ngược các dòng lịch sử.
+
+### PD-011: Offline check-in sau MVP
+
+**Trạng thái:** Backlog, chưa có cam kết phase hoặc ngày triển khai.
+
+`docs/use_case.md` mô tả cache vé trên thiết bị và đồng bộ xung đột; `docs/product/mvp-scope.md` loại offline multi-gate/LAN mesh ra khỏi MVP; sprint archive cũng ghi offline/LAN sync ngoài phạm vi. Chỉ lập kế hoạch lại sau threat model và quyết định owner về xử lý cùng vé được chấp nhận offline trên nhiều scanner. Không dùng `Admission__OfflineWindowMinutes` trong Phase 9.
+
+**Liên kết PD-010:** offline/LAN sync không phải mục D1–D15; đây là kết luận readiness đã có căn cứ nằm ngoài Phase 9 và được giữ nguyên ở PD-010.
+
+### PD-012: Undo check-in
+
+**Trạng thái:** Đề xuất không triển khai undo trong Phase 9; chờ Product/Operations duyệt. Nếu có nhu cầu sửa scan nhầm, phương án hiện tại là support thủ công có audit; workflow undo cần work package riêng, supervisor permission/step-up, reason, audit và giới hạn thời gian. Archive chỉ ghi undo “if approved”, chưa có policy hiện hành.
+
+**Liên kết PD-010:** mục D2 (Undo check-in) trong PD-010 vẫn **Còn mở** — câu "đề xuất không triển khai undo trong Phase 9" ở trên là đề xuất, không phải quyết định của owner.
 
 ### PD-008: Refund có mở lại inventory không?
 
@@ -62,4 +263,3 @@ Cần xác định:
 - Auto-publish áp dụng cho organizer đã trusted hay cho mọi organizer qua risk rules?
 - SLA hoàn tiền của `LateSuccessRefundPending` và ai chịu phí.
 - VNPAY integration mode, webhook/IPN contract và reconciliation schedule.
-
