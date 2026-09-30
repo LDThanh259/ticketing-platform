@@ -11,7 +11,6 @@ import {
   getAccountErrorMessage,
 } from './accountApi';
 import { AuthAlert, AuthField, AuthSubmitButton, AuthLinkButton, useCountdown } from './AuthForm';
-import { AuthSessionStatus } from './AuthSessionStatus';
 
 type LoginPhase = 'credentials' | 'mfa';
 
@@ -120,7 +119,6 @@ export function AuthLoginPanel({ redirect, onSwitchToRegister }: AuthLoginPanelP
           <span className="auth-card-kicker">Tài khoản</span>
           <h2 id="auth-login-title">Đăng nhập</h2>
         </div>
-        <AuthSessionStatus status="guest" />
       </div>
 
       {coolingDown ? (

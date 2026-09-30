@@ -66,7 +66,10 @@ export default function Header({
   const currentRoute = location.pathname
   const isControlled = searchValue !== undefined
   const query = isControlled ? (searchValue ?? '') : localSearch
-  const accountLabel = session?.userName?.trim() || session?.subject || 'Tài khoản'
+  const sessionName = session?.userName?.trim()
+  const accountLabel = sessionName && !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(sessionName)
+    ? sessionName
+    : 'Tài khoản'
 
   const setQuery = (value: string) => {
     if (!isControlled) setLocalSearch(value)
