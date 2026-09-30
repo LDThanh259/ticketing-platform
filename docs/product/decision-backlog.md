@@ -18,7 +18,7 @@
 
 ### PD-010: Contract, key và vận hành Admission Phase 9
 
-**Trạng thái:** Đã trình 15 quyết định D1–D15 cho owner ngày 2026-09-30. Kết quả đợt đó: **0/15 mục có giá trị sau `CHỐT:`, 15/15 mục là `[ĐỂ MỞ]`.** Không mục nào được ghi "đã chốt"; mọi dòng "đề xuất" dưới đây là đề xuất kỹ thuật để owner duyệt hoặc phản bác, **không phải quyết định**. Các task trong chuỗi Phase 9/11 còn mở được liệt kê ở cuối mục.
+**Trạng thái:** Đã trình 15 quyết định D1–D15 cho owner ngày 2026-09-30. Kết quả đợt đó: **0/15 mục có giá trị sau `CHỐT:`, 15/15 mục là `[ĐỂ MỞ]`.** Sau đó **D12 được chốt ngày 2026-09-30** (xem mục D12 và bảng "Lịch sử chốt"); 14 mục còn lại vẫn còn mở. Mọi dòng "đề xuất" dưới đây là đề xuất kỹ thuật để owner duyệt hoặc phản bác, **không phải quyết định**. Các task trong chuỗi Phase 9/11 còn mở được liệt kê ở cuối mục.
 
 **Quy tắc ghi trạng thái:** một mục chỉ chuyển sang "đã chốt" khi mục đó ghi rõ **giá trị + ngày + nhóm/người chốt** và thêm một dòng vào bảng "Lịch sử chốt". Thiếu bất kỳ thành phần nào thì giữ "còn mở". Mục `[ĐỂ MỞ]` phải có câu hỏi trả lời được, các lựa chọn, tác động từng lựa chọn và task bị chặn.
 
@@ -46,7 +46,7 @@
 | D9 | Seat/section snapshot trên vé | **Còn mở** | Product + Ticketing | Prompt 3; ảnh hưởng Prompt 5, 9 |
 | D10 | Data ownership và FK | **Còn mở** | Engineering/Data owner + Operations | Prompt 6, Prompt 7, Prompt 9 |
 | D11 | Trạng thái vé vs check-in, transaction liên module | **Còn mở** | Engineering + Product | Prompt 4, Prompt 5, Prompt 6, Prompt 9, Prompt 15 |
-| D12 | OPENAPI-BASEPATH-001 | **Còn mở** | API owner + Engineering | Prompt 2 (→ mọi task có đổi operation) |
+| D12 | OPENAPI-BASEPATH-001 | **Đã chốt 2026-09-30** | API owner + Engineering | Prompt 2 được phép chạy (→ mọi task có đổi operation) |
 | D13 | Hardening (rate limit, retention, SLA thu hồi) | **Còn mở** | Operations + Security + Engineering | Prompt 7, Prompt 8, Prompt 11 |
 | D14 | Phase 11 FE (FRONTEND-027..029) | **Còn mở** | Product | Prompt 15, 16, 17 |
 | D15 | Refund/revocation policy | **Còn mở** | Product + Finance + Operations | Prompt 4 (→ 5, 9, 12, 13) |
@@ -141,13 +141,17 @@
 - **Đề xuất kỹ thuật (chưa phải quyết định):** (a) — không đổi trạng thái vé khi check-in; Admission sở hữu used; cần contract thao tác Ticketing có đồng bộ hóa (lock/conditional validation trên ticket row) được gọi trong shared unit of work để một bên serialize trước; revoke và check-in phải dùng cùng điểm serialize. Chỉ đọc status/tokenVersion rồi ghi ở DbContext khác **không đủ** chống race. Nếu kiến trúc hiện tại không hỗ trợ shared transaction/lock thì dừng và xin owner duyệt (c) kèm rủi ro.
 - **Chặn:** Prompt 6, Prompt 9; ảnh hưởng Prompt 4, Prompt 5, Prompt 15.
 
-##### D12 — OPENAPI-BASEPATH-001 · **Còn mở**
+##### D12 — OPENAPI-BASEPATH-001 · **Đã chốt 2026-09-30**
 
-- **Câu hỏi:** giữ route backend hiện tại và sửa spec (override `servers` cho operation root `/api/...`), hay migrate route backend theo spec? Ai là API owner ký xác nhận mapping?
-- **Lựa chọn:** (a) giữ route runtime, sửa spec; (b) migrate route backend theo spec.
-- **Tác động:** (a) không đổi URL runtime nhưng phải rà toàn bộ operation (Catalog, Inventory, MapDefinition, Booking, Payment, Ticketing, Identity/Session, Outbox) cùng auth/CSRF/Idempotency prose trước khi regenerate client; (b) đổi URL runtime và mọi call site — rủi ro cao hơn nhưng spec đúng ngay.
-- **Đề xuất kỹ thuật (chưa phải quyết định):** (a) — giữ route backend hiện tại, sửa spec; không regenerate `api.generated.ts` trước khi mapping được xác minh.
-- **Chặn:** Prompt 2 và mọi task sau có đổi operation/client. Khảo sát read-only để lập inventory mapping vẫn làm được; sửa spec/regenerate client thì chưa.
+- **Giá trị chốt (2026-09-30, owner — nhóm duyệt: API owner + Engineering):**
+  1. **Giữ route runtime, sửa OpenAPI.** Không migrate `/api/catalog/...`, `/api/inventory/...`, `/api/map/...`, `/api/booking/...`, `/api/payments/...` sang `/api/v1/...` vì làm vậy sẽ đổi URL runtime và ảnh hưởng call site, test và tài liệu.
+  2. **Base path theo pattern đã có precedent:** `servers: /api` cho nhóm Catalog, `servers: /api/inventory` cho availability; global `/api/v1` chỉ giữ cho route thực sự ở phiên bản đó. Đổi `servers` thường không đổi path key sinh ra; chỉ đổi/chuyển path key mới ảnh hưởng type key trong `api.generated.ts`.
+  3. **Hai operation public list/detail:** bỏ `GET /events` trùng chức năng, giữ `GET /catalog/events` và sửa parameters/response cho khớp runtime (`q`, `category`, `sort`, `page`/`pageSize`, `PublicEventDto` trong `PagedResult`). `GET /events/{eventId}` chuyển thành `GET /catalog/events/{eventId}` cạnh operation `PUT` đã có, rồi sửa schema response cho khớp `PublicEventDto`.
+  4. **Đính chính nhận định cũ:** endpoint chi tiết event **có tồn tại** ở `/api/catalog/events/{id}`. Nhận định trong [báo cáo readiness](../reports/2026-09-30-phase-9-admission-readiness.md) rằng endpoint chi tiết "không tồn tại" là không chính xác: route tồn tại nhưng không khớp URL resolve được từ spec và response schema cần đối chiếu lại.
+- **Phạm vi chốt kèm:** mô tả OpenAPI toàn cục phải phản ánh auth tùy operation (bearer, session cookie, `security: []`); component `Idempotency-Key` chỉ mô tả tên/header/validation, còn scope và semantics replay viết riêng theo từng operation; check-in quyết định độc lập theo D1, không kế thừa semantics Booking/Payment.
+- **Tác động:** không đổi URL runtime nên không đổi hành vi call site hiện có; `api.generated.ts` đổi type key (bỏ `/events`, thêm `get` vào `/catalog/events/{eventId}`) nên phải regenerate và typecheck; phải rà auth/CSRF theo từng operation trước khi coi spec là đúng.
+- **Còn mở, không thuộc D12:** D4 (loại client của scanner) chưa chốt nên không sửa security/CSRF của operation `/check-ins`; contract check-in vẫn chờ D1.
+- **Chặn:** Prompt 2 được phép chạy từ 2026-09-30; các task sau vẫn chặn bởi D1/D4/D5.
 
 ##### D13 — Hardening · **Còn mở**
 
@@ -177,7 +181,7 @@
 
 | Prompt | Task | Trạng thái | Lý do |
 |---|---|---|---|
-| 2 | OPENAPI-BASEPATH-001 | **Bị chặn** (chỉ khảo sát read-only) | Cần D12 để sửa spec/regenerate client; lập inventory mapping operation không phụ thuộc D12 |
+| 2 | OPENAPI-BASEPATH-001 | **Được phép chạy từ 2026-09-30** (D12 đã chốt) | Sửa spec theo D12: giữ route runtime, `servers` theo nhóm; rà auth/CSRF/Idempotency-Key; regenerate client rồi typecheck |
 | 3 | TICKETING-001 seat/section snapshot | **Bị chặn** | D9 còn mở; chưa biết có snapshot field nào |
 | 4 | TICKETING-003 refund/revocation | **Bị chặn** | D15 còn mở |
 | 5 | TICKETING-002 QR signer + API vé của tôi | **Bị chặn** | D4, D5, D7, D11 còn mở |
@@ -199,7 +203,8 @@
 
 | Ngày | Nhóm/người chốt | Mục | Giá trị chốt | Tác động |
 |---|---|---|---|---|
-| — | — | — | Chưa có mục nào được chốt (đợt 2026-09-30: 15/15 `[ĐỂ MỞ]`) | — |
+| 2026-09-30 | Owner — nhóm duyệt API owner + Engineering | D12 | Giữ route runtime và sửa OpenAPI; `servers: /api` cho nhóm Catalog, `servers: /api/inventory` cho availability; bỏ `GET /events`; `GET /events/{eventId}` → `GET /catalog/events/{eventId}`; auth mô tả theo operation; `Idempotency-Key` chỉ mô tả chung, semantics riêng theo operation | Không đổi URL runtime hay call site; `api.generated.ts` đổi type key nên phải regenerate + typecheck; không sửa security/CSRF của `/check-ins` (chờ D4, D1) |
+| — | — | D1–D11, D13–D15 | Chưa chốt (đợt 2026-09-30: 14/15 `[ĐỂ MỞ]`) | — |
 
 Khi một mục được chốt, ghi thêm một dòng ở đây và đổi trạng thái tương ứng trong bảng D1–D15 từ "Còn mở" sang "Đã chốt"; không sửa ngược các dòng lịch sử.
 
