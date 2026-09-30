@@ -47,12 +47,14 @@ Các bảng sau là schema đề xuất, chưa phải migration đã tồn tại
 | payment_provider_events | id uuid, attempt_id uuid, provider_event_key varchar(255), payload_json jsonb, received_at timestamptz, result varchar(64) | PK id; FK attempt; unique provider_event_key theo provider; index attempt_id |
 | payment_exceptions | id uuid, attempt_id uuid, type varchar(64), amount_minor bigint, status varchar(32), created_at timestamptz | PK id; FK attempt; unique attempt/type; index status/created_at |
 | refunds | id uuid, attempt_id uuid, amount_minor bigint, currency varchar(3), status varchar(32), reason varchar(1000), provider_ref varchar(128) nullable, created_by uuid, created_at timestamptz | PK id; FK attempt; một full refund active/succeeded cho attempt; idempotency key unique theo scope |
-| tickets | id uuid, order_item_id uuid, ordinal int, show_id uuid, actor_id uuid, status varchar(32), token_version int, created_at timestamptz | PK id; FK order_item; unique(order_item_id,ordinal); index(actor_id,created_at),show_id |
+| tickets | id uuid, order_item_id uuid, ordinal int, show_id uuid, actor_id uuid, status varchar(32), token_version int, created_at timestamptz, inventory_unit_id uuid nullable, seat_label text nullable, section_id uuid nullable, map_version_id uuid nullable (D9) | PK id; FK order_item; unique(order_item_id,ordinal); unique(show_id,inventory_unit_id) chỉ khi inventory_unit_id IS NOT NULL; index(actor_id,created_at),show_id |
 | check_ins | id uuid, ticket_id uuid, show_id uuid, staff_id uuid, gate_id varchar(64), checked_in_at timestamptz | PK id; FK ticket; unique ticket_id; index(show_id,checked_in_at) |
 | map_versions | id uuid, venue_id uuid, schema_version int, version int, snapshot_json jsonb, published_at timestamptz | PK id; unique(venue_id,version); immutable sau published |
 | notification_delivery_jobs | id uuid, notification_id uuid, channel varchar(32), state varchar(32), attempt int, next_attempt_at timestamptz, lease_until timestamptz nullable, provider_ref text nullable | PK id; FK notification; unique(notification_id,channel); index(state,next_attempt_at) |
 
 Order/OrderItem hiện có nhưng cần buyer/acceptance fields và khả năng truy ngược từng unit: không phát vé chỉ bằng hạng vé/quantity nếu không biết seat nào đã Sold. FK xuyên module là quyết định migration explicit; không suy có FK chỉ vì cùng GUID.
+
+Bốn cột ghế của `tickets` (D9, chốt 2026-09-30) mới chỉ là **schema**: migration additive, cột nullable, vé cũ giữ NULL, và `TicketIssuer` **chưa** ghi giá trị nào. Chỗ lưu liên kết bền vững giữa ghế đã giữ và vé thuộc D10 (còn mở); đưa ghế vào read/check-in contract chờ D1; ghế không nằm trong QR (D5).
 
 Provider ACK/signature fields và key rotation phải được chốt bằng tài liệu merchant được phép dùng; repo production chưa có đủ fixture/hợp đồng để điền chính xác mọi mã gateway. Gói Payment ghi domain contract đầy đủ nhưng adapter vẫn có dependency bắt buộc này.
 
