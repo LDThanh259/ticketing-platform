@@ -52,22 +52,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["listEvents"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/catalog/events": {
         parameters: {
             query?: never;
@@ -75,6 +59,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description Public: only Published and Completed events. Paging is server-side (page >= 1, pageSize <= 100); filtering and counting run in the database, so the response is a PagedResult of the public projection, never the organizer EventDto. When uncategorized=true, category and categories are ignored. */
         get: operations["listCatalogEvents"];
         put?: never;
         post: operations["createCatalogEvent"];
@@ -91,7 +76,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** @description Public detail. Only Published and Completed events are readable; the id resolves to the runtime route GET /api/catalog/events/{id}. Anything else answers 404 and reveals nothing about other organizations' events. */
+        get: operations["getCatalogEvent"];
         put: operations["updateCatalogEvent"];
         post?: never;
         delete?: never;
@@ -157,22 +143,6 @@ export interface paths {
         };
         get?: never;
         put: operations["updateCatalogTicketType"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/events/{eventId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getEvent"];
-        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -286,7 +256,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Reserve seats and/or GA quota for the current actor. The actor comes from the session only; any actor/user field in the body is ignored. Replaying the same Idempotency-Key with an equivalent selection returns the same hold identity and the hold's real expiresAt with 200 instead of 201. */
+        /** @description Reserve seats and/or GA quota for the current actor. The actor comes from the session only; any actor/user field in the body is ignored. `Idempotency-Key` is scoped to operation `holds:create` and the authenticated actor; the server canonicalizes the payload and hashes it, it never trusts a client fingerprint string. Same key plus an equivalent selection returns the same hold identity and the hold's real expiresAt with 200 instead of 201. Same key with a different selection is 409 IDEMPOTENCY_KEY_REUSED. An earlier attempt with the same key still running is retryable 409 CONCURRENT_MODIFICATION with `Retry-After` — retry with the SAME key. */
         post: operations["createHold"];
         delete?: never;
         options?: never;
@@ -322,7 +292,10 @@ export interface paths {
         /** @description Orders of the current actor only. The owner filter is applied inside the query before counting, so totalCount never leaks system-wide volume. Sorted by createdAt desc then id desc. */
         get: operations["listOrders"];
         put?: never;
-        /** @description Turn an active hold into a PendingPayment order. Price and amountMinor are recomputed server-side from Catalog; acceptedTotal is only compared, never trusted. Does NOT call a payment gateway and does NOT flip the hold to Converted — PaymentSettlementService owns that transition. */
+        /**
+         * @description Turn an active hold into a PendingPayment order. Price and amountMinor are recomputed server-side from Catalog; acceptedTotal is only compared, never trusted. Does NOT call a payment gateway and does NOT flip the hold to Converted — PaymentSettlementService owns that transition.
+         *     `Idempotency-Key` is scoped to operation `orders:create` and the authenticated actor — deliberately a different scope from `holds:create`, so the same key that created a hold cannot create an order. The server hashes the canonicalized payload. Same key and equivalent payload replays the original orderId with 200; same key with a different payload is 409 IDEMPOTENCY_KEY_REUSED; an earlier attempt with the same key still running is retryable 409 CONCURRENT_MODIFICATION with `Retry-After`.
+         */
         post: operations["createOrder"];
         delete?: never;
         options?: never;
@@ -467,32 +440,6 @@ export interface components {
         OutboxBacklog: {
             /** Format: int64 */
             backlog: number;
-        };
-        EventSummary: {
-            eventId: string;
-            name: string;
-            slug: string;
-            /** @enum {string} */
-            status: "published" | "salesPaused" | "cancelled" | "completed";
-            /** @description Canonical categories assigned to the event. */
-            categories?: components["schemas"]["EventCategory"][];
-            /**
-             * @deprecated
-             * @description Legacy display-name category. Do not use for filtering.
-             */
-            category?: string;
-        };
-        EventDetail: components["schemas"]["EventSummary"] & {
-            description?: string;
-            timezone?: string;
-            shows?: {
-                [key: string]: unknown;
-            }[];
-        };
-        EventPage: {
-            items: components["schemas"]["EventSummary"][];
-            nextCursor?: string | null;
-            hasMore: boolean;
         };
         EventCategory: {
             /**
@@ -703,7 +650,102 @@ export interface components {
             hasNext: boolean;
             hasPrevious: boolean;
         };
-        PublicEvent: components["schemas"]["EventDto"];
+        /** @description Public projection of a Catalog event (backend PublicEventDto). It is NOT the organizer EventDto: bank details, SEO keywords, approval timestamps, cancellation reasons and organizer ids are never returned on public reads. `mode`, `status` and nested show/ticket-type statuses are numeric enum values because the API serializes enums as numbers. */
+        PublicEvent: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            description?: string | null;
+            categorySlugs: string[];
+            categoryNames: string[];
+            categories: components["schemas"]["EventCategory"][];
+            /**
+             * @deprecated
+             * @description Legacy single category slug. Prefer categorySlugs.
+             */
+            categorySlug?: string | null;
+            /**
+             * @deprecated
+             * @description Legacy display-name category. Do not use for filtering.
+             */
+            categoryName?: string | null;
+            /** @enum {integer} */
+            mode: 0 | 1;
+            /** Format: uuid */
+            venueId: string | null;
+            /** Format: uuid */
+            bannerMediaId: string | null;
+            /** Format: uuid */
+            bannerMobileMediaId: string | null;
+            deliveryMode: string | null;
+            refundPolicy: string | null;
+            supportContactName: string | null;
+            supportContactPhone: string | null;
+            organizerName: string | null;
+            organizerInfo: string | null;
+            /** Format: uuid */
+            organizerLogoMediaId: string | null;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            status: number;
+            isFeatured: boolean;
+            currency: components["schemas"]["Currency"];
+            shows: components["schemas"]["PublicShow"][];
+        };
+        /** @description Public projection of a show (backend PublicShowDto). */
+        PublicShow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            status: number;
+            ticketTypes: components["schemas"]["PublicTicketType"][];
+        };
+        /** @description Public projection of a ticket type (backend PublicTicketTypeDto). */
+        PublicTicketType: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            seatMapSectionId: string | null;
+            name: string;
+            /**
+             * Format: decimal
+             * @description Unit price in the owning event's `currency`; meaningless without it.
+             */
+            price: number;
+            currency: components["schemas"]["Currency"];
+            capacity: number;
+            minPerOrder: number;
+            maxPerOrder: number;
+            description: string | null;
+            /** Format: uuid */
+            imageMediaId: string | null;
+            /** Format: date-time */
+            saleStartAt: string;
+            /** Format: date-time */
+            saleEndAt: string;
+            status: number;
+        };
+        PublicEventResponse: {
+            success: boolean;
+            data: components["schemas"]["PublicEvent"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        PublicEventPageResponse: {
+            success: boolean;
+            data: components["schemas"]["PublicEventPage"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
         SaveVenueMapRequest: {
             mapImageUrl?: string | null;
             mapImageRotation?: (0 | 90 | 180 | 270) | null;
@@ -1126,7 +1168,7 @@ export interface components {
         IfMatch: string;
         HoldId: string;
         OrderId: string;
-        /** @description Required for POST /api/booking/holds and POST /api/booking/orders. Scoped to the operation and the authenticated actor. Reuse with a different payload is a 409 IDEMPOTENCY_KEY_REUSED; reuse with the same payload replays the original result. CONCURRENT_MODIFICATION means an earlier attempt with the same key is still running — retry with the SAME key, not a new one. */
+        /** @description Shared header contract only: name, transport and validation (1..255 characters). The scope and the replay semantics are decided per operation and written in that operation's description — this component is not their source of truth. Booking scopes the key per operation and actor (`holds:create` and `orders:create` are separate scopes); Payments scopes it to (actor, order). The Admission check-in key is still undecided (PD-010 D1) and must not inherit the Booking or Payments semantics. */
         IdempotencyKey: string;
         CsrfToken: string;
     };
@@ -1204,44 +1246,19 @@ export interface operations {
             };
         };
     };
-    listEvents: {
-        parameters: {
-            query?: {
-                limit?: components["parameters"]["Limit"];
-                cursor?: components["parameters"]["Cursor"];
-                query?: string;
-                city?: string;
-                /** @description Canonical category slug to match. */
-                category?: string;
-                /** @description Comma-separated canonical category slugs; matches any supplied category. */
-                categories?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Published events */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventPage"];
-                };
-            };
-        };
-    };
     listCatalogEvents: {
         parameters: {
             query?: {
-                limit?: components["parameters"]["Limit"];
                 q?: string;
                 /** @description Canonical category slug to match. */
                 category?: string;
                 /** @description Comma-separated canonical category slugs; matches any supplied category. */
                 categories?: string;
+                /**
+                 * @deprecated
+                 * @description Legacy alias for category.
+                 */
+                categorySlug?: string;
                 from?: string;
                 to?: string;
                 /** @description Return featured events. Until a curated flag exists, uses StartAt ascending as a stable proxy. */
@@ -1265,7 +1282,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PublicEventPage"];
+                    "application/json": components["schemas"]["PublicEventPageResponse"];
                 };
             };
         };
@@ -1292,6 +1309,29 @@ export interface operations {
                     "application/json": components["schemas"]["EventDto"];
                 };
             };
+        };
+    };
+    getCatalogEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Published event detail in the standard API response envelope */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicEventResponse"];
+                };
+            };
+            404: components["responses"]["NotFound"];
         };
     };
     updateCatalogEvent: {
@@ -1429,29 +1469,6 @@ export interface operations {
             };
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationError"];
-        };
-    };
-    getEvent: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                eventId: components["parameters"]["EventId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Published event detail */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventDetail"];
-                };
-            };
-            404: components["responses"]["NotFound"];
         };
     };
     getShowMap: {
@@ -1742,7 +1759,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Required for POST /api/booking/holds and POST /api/booking/orders. Scoped to the operation and the authenticated actor. Reuse with a different payload is a 409 IDEMPOTENCY_KEY_REUSED; reuse with the same payload replays the original result. CONCURRENT_MODIFICATION means an earlier attempt with the same key is still running — retry with the SAME key, not a new one. */
+                /** @description Shared header contract only: name, transport and validation (1..255 characters). The scope and the replay semantics are decided per operation and written in that operation's description — this component is not their source of truth. Booking scopes the key per operation and actor (`holds:create` and `orders:create` are separate scopes); Payments scopes it to (actor, order). The Admission check-in key is still undecided (PD-010 D1) and must not inherit the Booking or Payments semantics. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
             };
@@ -1865,7 +1882,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Required for POST /api/booking/holds and POST /api/booking/orders. Scoped to the operation and the authenticated actor. Reuse with a different payload is a 409 IDEMPOTENCY_KEY_REUSED; reuse with the same payload replays the original result. CONCURRENT_MODIFICATION means an earlier attempt with the same key is still running — retry with the SAME key, not a new one. */
+                /** @description Shared header contract only: name, transport and validation (1..255 characters). The scope and the replay semantics are decided per operation and written in that operation's description — this component is not their source of truth. Booking scopes the key per operation and actor (`holds:create` and `orders:create` are separate scopes); Payments scopes it to (actor, order). The Admission check-in key is still undecided (PD-010 D1) and must not inherit the Booking or Payments semantics. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
             };
@@ -1931,7 +1948,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Required for POST /api/booking/holds and POST /api/booking/orders. Scoped to the operation and the authenticated actor. Reuse with a different payload is a 409 IDEMPOTENCY_KEY_REUSED; reuse with the same payload replays the original result. CONCURRENT_MODIFICATION means an earlier attempt with the same key is still running — retry with the SAME key, not a new one. */
+                /** @description Shared header contract only: name, transport and validation (1..255 characters). The scope and the replay semantics are decided per operation and written in that operation's description — this component is not their source of truth. Booking scopes the key per operation and actor (`holds:create` and `orders:create` are separate scopes); Payments scopes it to (actor, order). The Admission check-in key is still undecided (PD-010 D1) and must not inherit the Booking or Payments semantics. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
             };
@@ -1992,7 +2009,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Required for POST /api/booking/holds and POST /api/booking/orders. Scoped to the operation and the authenticated actor. Reuse with a different payload is a 409 IDEMPOTENCY_KEY_REUSED; reuse with the same payload replays the original result. CONCURRENT_MODIFICATION means an earlier attempt with the same key is still running — retry with the SAME key, not a new one. */
+                /** @description Shared header contract only: name, transport and validation (1..255 characters). The scope and the replay semantics are decided per operation and written in that operation's description — this component is not their source of truth. Booking scopes the key per operation and actor (`holds:create` and `orders:create` are separate scopes); Payments scopes it to (actor, order). The Admission check-in key is still undecided (PD-010 D1) and must not inherit the Booking or Payments semantics. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
             };
@@ -2091,7 +2108,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Required for POST /api/booking/holds and POST /api/booking/orders. Scoped to the operation and the authenticated actor. Reuse with a different payload is a 409 IDEMPOTENCY_KEY_REUSED; reuse with the same payload replays the original result. CONCURRENT_MODIFICATION means an earlier attempt with the same key is still running — retry with the SAME key, not a new one. */
+                /** @description Shared header contract only: name, transport and validation (1..255 characters). The scope and the replay semantics are decided per operation and written in that operation's description — this component is not their source of truth. Booking scopes the key per operation and actor (`holds:create` and `orders:create` are separate scopes); Payments scopes it to (actor, order). The Admission check-in key is still undecided (PD-010 D1) and must not inherit the Booking or Payments semantics. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
             };
