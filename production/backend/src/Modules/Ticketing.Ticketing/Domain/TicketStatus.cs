@@ -1,12 +1,20 @@
 namespace Ticketing.Ticketing.Domain;
 
 /// <summary>
-/// Vòng đời vé. CHỈ có <see cref="Issued"/> vì phạm vi đã triển khai là phát hành
-/// (TICKETING-001). <c>Revoked</c>/<c>CheckedIn</c> thuộc TICKETING-003 (refund/revoke)
-/// và check-in của Admission — chưa có ở đây, và enum sẽ mở rộng bằng migration additively
-/// khi các feature đó được triển khai.
+/// Vòng đời vé ở module Ticketing.
+///
+/// <para>TICKETING-003 chỉ thêm <see cref="Revoked"/>. Cột lưu dạng chuỗi nên mở rộng enum
+/// không cần migration cho dữ liệu đang có.</para>
+///
+/// <para><b>Không</b> có trạng thái <c>CheckedIn</c> ở đây: theo phương án D11 mà agent đề
+/// xuất (chưa chốt), Admission sở hữu trạng thái đã dùng và Ticketing KHÔNG ghi đè trạng
+/// thái vé khi check-in. Vé chỉ chuyển sang <see cref="Revoked"/> khi bị thu hồi.</para>
 /// </summary>
 public enum TicketStatus
 {
-    Issued = 0
+    /// <summary>Đã phát hành, còn hiệu lực (trừ khi đã check-in — trạng thái đó do Admission giữ).</summary>
+    Issued = 0,
+
+    /// <summary>Đã bị thu hồi: không dùng lại được, mọi QR cũ vô hiệu vì <c>TokenVersion</c> tăng.</summary>
+    Revoked = 1
 }

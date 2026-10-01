@@ -465,6 +465,144 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
         Assert.Empty(await ReadTicketsAsync(seeded.OrderId));
     }
 
+    // ------------------------------------------------------------------
+    // TICKETING-003 — thu hồi vé khi hoàn tiền
+    // ------------------------------------------------------------------
+
+    [PostgresFact]
+    public async Task Refund_RevokesEveryTicketAndBumpsTokenVersion()
+    {
+        var seeded = await SeedOrderAsync(OrderStatus.Paid, [2, 1]);
+        await IssueAsync(seeded.OrderId);
+
+        var result = await RevokeAsync(seeded.OrderId);
+
+        Assert.Equal(3, result.Revoked);
+        var tickets = await ReadTicketsAsync(seeded.OrderId);
+        Assert.All(tickets, t =>
+        {
+            Assert.Equal(TicketStatus.Revoked, t.Status);
+            // Tăng TokenVersion làm mọi QR đã phát trước đó không còn khớp.
+            Assert.Equal(2, t.TokenVersion);
+            Assert.Equal(TicketRevoker.PaymentRefundedReason, t.RevokeReason);
+            Assert.NotNull(t.RevokedAt);
+        });
+    }
+
+    [PostgresFact]
+    public async Task ReplayedRefund_KeepsTicketsRevoked_AndDoesNotBumpTokenVersionAgain()
+    {
+        var seeded = await SeedOrderAsync(OrderStatus.Paid, [2]);
+        await IssueAsync(seeded.OrderId);
+        await RevokeAsync(seeded.OrderId);
+
+        var replay = await RevokeAsync(seeded.OrderId);
+
+        Assert.Equal(0, replay.Revoked);
+        Assert.Equal(2, replay.AlreadyRevoked);
+        var tickets = await ReadTicketsAsync(seeded.OrderId);
+        Assert.All(tickets, t =>
+        {
+            Assert.Equal(TicketStatus.Revoked, t.Status);
+            Assert.Equal(2, t.TokenVersion);      // không tăng lần hai
+        });
+    }
+
+    [PostgresFact]
+    public async Task Refund_OnlyTouchesTheRefundedOrder()
+    {
+        var refunded = await SeedOrderAsync(OrderStatus.Paid, [2]);
+        var other = await SeedOrderAsync(OrderStatus.Paid, [2]);
+        await IssueAsync(refunded.OrderId);
+        await IssueAsync(other.OrderId);
+
+        await RevokeAsync(refunded.OrderId);
+
+        Assert.All(await ReadTicketsAsync(refunded.OrderId), t => Assert.Equal(TicketStatus.Revoked, t.Status));
+        Assert.All(await ReadTicketsAsync(other.OrderId), t =>
+        {
+            Assert.Equal(TicketStatus.Issued, t.Status);
+            Assert.Equal(1, t.TokenVersion);
+            Assert.Null(t.RevokedAt);
+        });
+    }
+
+    [PostgresFact]
+    public async Task TicketsInTheSkipList_StayIssued_AndAreCountedAsSkipped()
+    {
+        // Vé đã check-in do Admission sở hữu trạng thái: thu hồi tự động sẽ mâu thuẫn dữ liệu.
+        var seeded = await SeedOrderAsync(OrderStatus.Paid, [3]);
+        await IssueAsync(seeded.OrderId);
+        var tickets = await ReadTicketsAsync(seeded.OrderId);
+        var used = tickets.OrderBy(x => x.Ordinal).First().Id;
+
+        var result = await RevokeAsync(seeded.OrderId, new HashSet<Guid> { used });
+
+        Assert.Equal(2, result.Revoked);
+        Assert.Equal(1, result.Skipped);
+        var after = await ReadTicketsAsync(seeded.OrderId);
+        var kept = Assert.Single(after, t => t.Id == used);
+        Assert.Equal(TicketStatus.Issued, kept.Status);
+        Assert.Equal(1, kept.TokenVersion);
+        Assert.Null(kept.RevokedAt);
+    }
+
+    [PostgresFact]
+    public async Task RefundForAnUnknownOrder_FailsPermanently()
+    {
+        var ex = await Assert.ThrowsAsync<OutboxPermanentException>(
+            () => RevokeAsync(Guid.NewGuid()));
+
+        Assert.Contains("does not exist", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [PostgresFact]
+    public async Task RefundForAnOrderWithoutTickets_ChangesNothing()
+    {
+        // Hoàn tiền trước lúc vé kịp phát hành: không phải lỗi, chỉ là chưa có gì để thu hồi.
+        var seeded = await SeedOrderAsync(OrderStatus.Paid, [2]);
+
+        var result = await RevokeAsync(seeded.OrderId);
+
+        Assert.Equal(0, result.Revoked);
+        Assert.Empty(await ReadTicketsAsync(seeded.OrderId));
+    }
+
+    [PostgresFact]
+    public async Task ConcurrentRevokeAndIssue_SerializeOnTheOrderRow()
+    {
+        // Cùng điểm serialize SELECT ... FOR UPDATE trên `orders`: thu hồi chạy song song với
+        // phát hành không được tạo ra vé còn Issued sau khi lần thu hồi đã xong.
+        var seeded = await SeedOrderAsync(OrderStatus.Paid, [3]);
+        await IssueAsync(seeded.OrderId);
+
+        await Task.WhenAll(
+            Task.Run(() => RevokeAsync(seeded.OrderId)),
+            Task.Run(() => RevokeAsync(seeded.OrderId)));
+
+        var tickets = await ReadTicketsAsync(seeded.OrderId);
+        Assert.All(tickets, t => Assert.Equal(TicketStatus.Revoked, t.Status));
+        // Hai lần chạy song song: TokenVersion chỉ tăng đúng MỘT lần cho mỗi vé.
+        Assert.All(tickets, t => Assert.Equal(2, t.TokenVersion));
+    }
+
+    private async Task<TicketRevocationResult> RevokeAsync(Guid orderId, IReadOnlySet<Guid>? skip = null)
+    {
+        await using var ticketing = fixture.CreateTicketingDb();
+        await using var booking = fixture.CreateBookingDb();
+        var uow = fixture.CreateUow();
+        var revoker = new TicketRevoker(ticketing, booking, uow, NullLogger<TicketRevoker>.Instance);
+        try
+        {
+            return await revoker.RevokeOrderAsync(
+                orderId, TicketRevoker.PaymentRefundedReason, CancellationToken.None, skip);
+        }
+        finally
+        {
+            await uow.DisposeAsync();
+        }
+    }
+
     private async Task<TicketIssuanceResult> IssueAsync(Guid orderId)
     {
         await using var ticketing = fixture.CreateTicketingDb();
