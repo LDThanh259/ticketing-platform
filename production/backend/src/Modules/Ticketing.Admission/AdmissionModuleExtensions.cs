@@ -42,10 +42,37 @@ public static class AdmissionModuleExtensions
 
         // ADMISSION-002/003 — quét vé và cấp/thu hồi assignment.
         services.Configure<AdmissionQrOptions>(configuration.GetSection(AdmissionQrOptions.SectionName));
+        services.Configure<Api.AdmissionRateLimitOptions>(
+            configuration.GetSection(Api.AdmissionRateLimitOptions.SectionName));
         services.AddScoped<CheckInAssignmentStore>();
         services.AddScoped<CheckInIdempotencyStore>();
         services.AddScoped<CheckInAuthorizationService>();
         services.AddScoped<CheckInService>();
+
+        // Observability (Prompt 11). Meter là singleton: tạo Meter theo scope sẽ đăng ký
+        // instrument trùng tên mỗi request và rò rỉ handle.
+        services.AddSingleton<Observability.CheckInMetrics>();
+
+        // Cổng readiness: thiếu issuer/audience thì mọi vé đều bị từ chối ở cổng, mà triệu
+        // chứng nhìn từ đâu thì rất khó đoán.
+        services.AddHealthChecks()
+            .AddCheck<Health.AdmissionQrConfigurationHealthCheck>(
+                Health.AdmissionQrConfigurationHealthCheck.Name,
+                tags: new[] { "ready" });
+
+        // Audit provisioning — ghi vào audit_logs chung của platform (Identity sở hữu bảng).
+        if (!string.IsNullOrWhiteSpace(postgresConnection))
+        {
+            services.AddSingleton<Ticketing.Infrastructure.Auditing.IAuditLogWriter>(
+                _ => new Infrastructure.AdmissionAuditLogWriter(postgresConnection));
+        }
+
+        // Job dọn bản ghi idempotency — chỉ chạy khi có PostgreSQL. Dùng DB InMemory thì job vô
+        // nghĩa và chỉ gây nhiễu log.
+        if (!string.IsNullOrWhiteSpace(postgresConnection))
+        {
+            services.AddHostedService<IdempotencyRetentionService>();
+        }
 
         return services;
     }

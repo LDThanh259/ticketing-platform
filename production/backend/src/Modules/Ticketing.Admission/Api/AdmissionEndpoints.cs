@@ -1,7 +1,10 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Ticketing.Admission.Application;
+using Ticketing.Admission.Observability;
+using Ticketing.Infrastructure.Auditing;
 using Ticketing.Core.Abstractions;
 
 namespace Ticketing.Admission.Api;
@@ -28,6 +31,9 @@ public static class AdmissionEndpoints
         // ------------------------------------------------------------------
         app.MapPost("/api/admission/check-ins", CheckInAsync)
             .RequireAuthorization()
+            // Hai ngân sách phải vượt cả hai: 120/phút theo staff + 600/phút theo IP (D13).
+            .RequireRateLimiting(AdmissionRateLimitPolicies.CheckIn)
+            .RequireRateLimiting(AdmissionRateLimitPolicies.CheckInIp)
             .WithTags("Admission");
 
         // ------------------------------------------------------------------
@@ -57,6 +63,7 @@ public static class AdmissionEndpoints
         HttpContext http,
         CheckInService service,
         ICurrentUserContext user,
+        CheckInMetrics metrics,
         CancellationToken ct)
     {
         // 401 CHỈ dành cho staff auth (D1) — thiếu session thì không nói gì thêm về vé.
@@ -71,8 +78,14 @@ public static class AdmissionEndpoints
             ? raw.FirstOrDefault()
             : null;
 
+        var started = Stopwatch.GetTimestamp();
         var result = await service.ExecuteAsync(
             request, idempotencyKey, staffId, http.TraceIdentifier, ct);
+
+        // Metric đặt ở endpoint: đo được cả thời gian chờ rate limiter/authorization, và
+        // đếm được cả request bị chặn 429 (request đó không tới service).
+        metrics.RecordScan(result.Code);
+        metrics.RecordDuration(result.Code, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
 
         // Retry khi request trùng key đang được xử lý: nói rõ chờ bao lâu thay vì bắt client đoán.
         if (result.Code == CheckInResultCode.IdempotencyInProgress)
@@ -90,6 +103,7 @@ public static class AdmissionEndpoints
         HttpContext http,
         CheckInAssignmentStore assignments,
         ICurrentUserContext user,
+        IAuditLogWriter audit,
         CancellationToken ct)
     {
         if (DenyProvisioningAsync(user, http) is { } denied) return denied;
@@ -112,6 +126,18 @@ public static class AdmissionEndpoints
             },
             now, ct);
 
+        // Cấp quyền quét vé là thao tác nâng quyền: bắt buộc có vết ai/lúc/nào/phạm vi. Ghi
+        // metadata chỉ gồm id và scope — không có PII, không có token.
+        await WriteAuditAsync(audit, "admission.assignment.granted", grantedBy, assignment.Id, new
+        {
+            staffUserId = assignment.StaffUserId,
+            showId = assignment.ShowId,
+            gateId = assignment.GateId,
+            organizationId = assignment.OrganizationId,
+            permission = assignment.Permission,
+            validUntil = assignment.ValidUntil
+        }, http, ct);
+
         return Results.Ok(new
         {
             assignment.Id,
@@ -132,6 +158,7 @@ public static class AdmissionEndpoints
         HttpContext http,
         CheckInAssignmentStore assignments,
         ICurrentUserContext user,
+        IAuditLogWriter audit,
         CancellationToken ct)
     {
         if (DenyProvisioningAsync(user, http) is { } denied) return denied;
@@ -146,6 +173,15 @@ public static class AdmissionEndpoints
                 statusCode: StatusCodes.Status404NotFound);
         }
 
+        await WriteAuditAsync(audit, "admission.assignment.revoked", actor, assignment.Id, new
+        {
+            staffUserId = assignment.StaffUserId,
+            showId = assignment.ShowId,
+            gateId = assignment.GateId,
+            organizationId = assignment.OrganizationId,
+            permission = assignment.Permission
+        }, http, ct);
+
         return Results.Ok(new
         {
             assignment.Id,
@@ -156,6 +192,41 @@ public static class AdmissionEndpoints
             assignment.RevokedAt,
             revokedBy = actor
         });
+    }
+
+    /// <summary>
+    /// Ghi vết thao tác provisioning.
+    ///
+    /// <para>Lỗi audit KHÔNG được làm hỏng thao tác đã thành công và cũng không được làm mất tắt:
+    /// nếu ghi audit lỗi mà vẫn trả 200 thì vết ghi là giả, còn chặn cả response thì một sự cố
+    /// audit chỉ để ghi lịch sử lại làm sập việc cấp quyền — thứ khó thay hơn nhiều. Vì vậy log
+    /// lỗi rồi đi tiếp; Ops có alert riêng cho tần suất lỗi audit (runbook).</para>
+    /// </summary>
+    private static async Task WriteAuditAsync(
+        IAuditLogWriter audit, string action, Guid actorId, Guid targetId, object metadata,
+        HttpContext http, CancellationToken ct)
+    {
+        try
+        {
+            await audit.WriteAsync(
+                new AuditLogEntry(
+                    Guid.NewGuid(),
+                    actorId,
+                    action,
+                    "admission_assignment",
+                    targetId.ToString(),
+                    new AuditMetadata(new Dictionary<string, object?> { ["scope"] = metadata }),
+                    http.Connection.RemoteIpAddress?.ToString(),
+                    http.Request.Headers.UserAgent.ToString(),
+                    DateTimeOffset.UtcNow),
+                ct);
+        }
+        catch (Exception ex)
+        {
+            http.RequestServices.GetRequiredService<ILoggerFactory>()
+                .CreateLogger("Ticketing.Admission.Audit")
+                .LogError(ex, "Không ghi được audit {Action} cho assignment {AssignmentId}", action, targetId);
+        }
     }
 
     /// <summary>

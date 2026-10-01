@@ -144,6 +144,8 @@ public class Program
 
             // Public Booking API — ngưỡng đọc từ cấu hình Booking:RateLimit.
             options.AddBookingRateLimitPolicies(builder.Configuration);
+            // Admission check-in — D13: 120/phút theo staff + 600/phút theo IP cổng.
+            options.AddAdmissionRateLimitPolicies(builder.Configuration);
         });
 
         // Swagger / OpenAPI
