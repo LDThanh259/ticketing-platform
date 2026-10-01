@@ -238,6 +238,9 @@ public sealed class CreateHoldHandler(
                 Items = new List<HoldItem>()
             };
 
+            // D10a: lưu thứ tự khách chọn ghế. Đây là nguồn duy nhất để sau này gán ghế cho
+            // từng vé — sắp xếp id không được phép vì id không mang ý nghĩa vị trí ghế.
+            var selectionOrdinal = 0;
             foreach (var seatId in seatIds)
             {
                 hold.Items.Add(new HoldItem
@@ -245,7 +248,8 @@ public sealed class CreateHoldHandler(
                     Id = Guid.NewGuid(),
                     HoldId = holdId,
                     InventoryUnitId = seatId,
-                    Quantity = 1
+                    Quantity = 1,
+                    SelectionOrdinal = ++selectionOrdinal
                 });
             }
 
