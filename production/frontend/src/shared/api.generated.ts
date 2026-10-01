@@ -1199,9 +1199,9 @@ export interface components {
         };
         CheckInError: {
             /** @enum {string} */
-            error: "ValidationError" | "Conflict" | "Forbidden";
+            error: "ValidationError" | "Conflict" | "Forbidden" | "ServiceUnavailable";
             /** @enum {string} */
-            errorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "CHECKIN_FORBIDDEN" | "TICKET_ALREADY_USED" | "TICKET_REVOKED" | "WRONG_SHOW" | "INVALID_TOKEN" | "EXPIRED_TOKEN" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_IN_PROGRESS" | "RATE_LIMITED";
+            errorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "CHECKIN_FORBIDDEN" | "TICKET_ALREADY_USED" | "TICKET_REVOKED" | "WRONG_SHOW" | "INVALID_TOKEN" | "EXPIRED_TOKEN" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_IN_PROGRESS" | "QR_KEYS_UNAVAILABLE" | "RATE_LIMITED";
             detail?: string | null;
             /**
              * Format: date-time
@@ -2368,6 +2368,15 @@ export interface operations {
             };
             /** @description Vượt ngưỡng rate limit D13. */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            /** @description Dịch vụ chưa xác minh được chữ ký QR (`QR_KEYS_UNAVAILABLE`) — khóa công cố chưa dùng được. Đây KHÔNG phải kết luận về vé: bản ghi idempotency được rollback nên client thử lại cùng `Idempotency-Key` sau khi cấu hình được sửa sẽ xử lý bình thường. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

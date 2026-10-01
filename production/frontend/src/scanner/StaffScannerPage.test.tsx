@@ -120,6 +120,25 @@ describe('StaffScannerPage', () => {
 
     expect(await screen.findByText('Chưa xác nhận')).toBeTruthy();
     expect(screen.queryByText('Từ chối vào cổng')).toBeNull();
+    // 500 có thể tự hết nên vẫn cho thử lại.
+    expect(screen.getByRole('button', { name: 'Thử lại' })).toBeTruthy();
+  });
+
+  it('D6: 503 QR_KEYS_UNAVAILABLE — bảo nhân viên gọi quản trị viên, không bấm thử lại mãi', async () => {
+    // Vé chưa bị từ chối, chỉ là CHƯA xác minh được. Hiện "Từ chối vào cổng" ở đây là nói dối
+    // khách; hiện "thử lại" thì đẩy người vào một lỗi cấu hình không tự hết.
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'ServiceUnavailable', errorCode: 'QR_KEYS_UNAVAILABLE' }), {
+        status: 503, headers: { 'Content-Type': 'application/json' },
+      }));
+    render(<StaffScannerPage />);
+    await scan();
+
+    expect(await screen.findByText('Chưa xác nhận')).toBeTruthy();
+    expect(screen.queryByText('Vào cổng')).toBeNull();
+    expect(screen.queryByText('Từ chối vào cổng')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Thử lại' })).toBeNull();
+    expect(screen.getByText(/không sẵn sàng/i)).toBeTruthy();
   });
 
   it('retry sau timeout giữ NGUYÊN Idempotency-Key của lần quét đó', async () => {

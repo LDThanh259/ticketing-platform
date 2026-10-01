@@ -133,16 +133,23 @@ function ScanResult({
   }
 
   if (outcome.status === 'unconfirmed') {
+    // D6 fail-closed: 503 QR_KEYS_UNAVAILABLE nghĩa là dồng chủ xác minh chưa sẵn sàng, KHÔNG
+    // phải kết luận gì về vé. Bấm "Thử lại" lúc đó chỉ đổi một lỗi không tự hết thành nhiều
+    // lần gọi vô ích — nên nhân viên được báo đúng việc cần làm: gọi quản trị viên cổng.
+    const keysUnavailable = outcome.errorCode === 'QR_KEYS_UNAVAILABLE';
     return (
       <div className="scanner-result scanner-unconfirmed" role="alert">
         <strong>Chưa xác nhận</strong>
         <span>
-          Máy chủ chưa trả lời. Vé CHƯA được ghi nhận — kiểm tra mạng rồi thử lại; thử lại sẽ dùng lại
-          đúng lần quét này nên không thể quét trùng.
+          {keysUnavailable
+            ? 'Dịch vụ xác minh vé đang không sẵn sàng. Vé CHƯA được ghi nhận và CHƯA bị từ chối — hãy báo quản trị viên cổng, không xử lý vé này.'
+            : 'Máy chủ chưa trả lời. Vé CHƯA được ghi nhận — kiểm tra mạng rồi thử lại; thử lại sẽ dùng lại đúng lần quét này nên không thể quét trùng.'}
         </span>
-        <button type="button" className="btn btn-secondary" onClick={onRetry} disabled={busy}>
-          Thử lại
-        </button>
+        {!keysUnavailable && (
+          <button type="button" className="btn btn-secondary" onClick={onRetry} disabled={busy}>
+            Thử lại
+          </button>
+        )}
       </div>
     );
   }

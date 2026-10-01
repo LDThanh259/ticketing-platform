@@ -35,13 +35,25 @@ export type CheckInErrorCode =
   | 'IDEMPOTENCY_IN_PROGRESS'
   | 'CHECKIN_FORBIDDEN'
   | 'VALIDATION_ERROR'
+  | 'QR_KEYS_UNAVAILABLE'
   | 'RATE_LIMITED';
 
 export type CheckInOutcome =
   | { status: 'accepted'; accepted: CheckInAccepted }
   | { status: 'denied'; code: CheckInErrorCode; firstCheckedInAt?: string | null }
-  /** Không xác nhận được (mạng, timeout, 5xx). KHÔNG được hiện Accepted. */
-  | { status: 'unconfirmed'; reason: 'network' | 'timeout' | 'server'; retryAfterSeconds?: number };
+  /**
+   * Không xác nhận được (mạng, timeout, 5xx). KHÔNG được hiện Accepted.
+   *
+   * <p>`errorCode` chỉ có khi server trả mã lỗi quen thuộc kèm 5xx — ví dụ
+   * `QR_KEYS_UNAVAILABLE` (D6 fail-closed). Nó cho UI biết đây là cổng đang hỏng cấu hình khóa
+   * chứ không phải sự cố có thể tự hết.</p>
+   */
+  | {
+      status: 'unconfirmed';
+      reason: 'network' | 'timeout' | 'server';
+      errorCode?: CheckInErrorCode;
+      retryAfterSeconds?: number;
+    };
 
 export function checkInErrorCode(error: unknown): CheckInErrorCode | undefined {
   if (!(error instanceof ApiError)) return undefined;
@@ -74,7 +86,11 @@ export async function submitCheckIn(
       // status 0 = không gọi được máy chủ (mạng/CORS/DNS). KHÔNG phải "vé bị từ chối": server
       // chưa trả lời, nên tuyệt đối không được coi là kết quả của lần quét.
       if (error.status === 0) return { status: 'unconfirmed', reason: 'network' };
-      if (error.status >= 500) return { status: 'unconfirmed', reason: 'server' };
+      if (error.status >= 500) {
+        // 5xx = server chưa kịp kết luận về vé. Vẫn "chưa xác nhận", nhưng mang theo mã nếu có
+        // để UI đổi thông điệp (QR_KEYS_UNAVAILABLE = cổng hỏng cấu hình khóa, D6).
+        return { status: 'unconfirmed', reason: 'server', errorCode: checkInErrorCode(error) };
+      }
       const code = checkInErrorCode(error);
       if (!code) {
         // 401/403/422 không kèm mã lỗi quen thuộc vẫn là "bị từ chối", không phải chưa xác nhận.
