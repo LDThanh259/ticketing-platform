@@ -46,6 +46,12 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
     public const string TtSeatId = "3f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a21";
     public const string TtGaId = "3f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a22";
 
+    /// <summary>Section của hạng vé reserved trong Catalog giả (D10a chụp vào allocation).</summary>
+    public const string SeatSectionId = "7f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a41";
+
+    /// <summary>Map version của show trong Catalog giả — giá trị mà order phải chụp lại.</summary>
+    public const string ShowMapVersionId = "7f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a42";
+
     /// <summary>Giá ghế trong Catalog giả (VND, đồng).</summary>
     public const long SeatPrice = 500_000;
 
@@ -66,6 +72,15 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
     public decimal? SeatPriceOverride { get; set; }
 
     public bool ShowIsSubscribable { get; set; } = true;
+
+    /// <summary>
+    /// Map version mà Catalog giả trả về. Đặt null để mô phỏng show không còn map: Booking phải
+    /// DỪNG tạo order thay vì phát vé thiếu snapshot (D10a).
+    /// </summary>
+    public Guid? ShowMapVersionIdOverride { get; set; } = Guid.Parse(ShowMapVersionId);
+
+    /// <summary>Section mà Catalog giả trả về cho hạng vé ghế. Null = ghế reserved không có section.</summary>
+    public Guid? SeatSectionIdOverride { get; set; } = Guid.Parse(SeatSectionId);
 
     /// <summary>Tắt ticket type để mô phỏng "trạng thái bán đổi giữa attempt đầu và retry".</summary>
     public bool SeatIsActive { get; set; } = true;
@@ -176,6 +191,8 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
         ShowIsSubscribable = true;
         SeatIsActive = true;
         Currency = CurrencyCatalog.DefaultCode;
+        ShowMapVersionIdOverride = Guid.Parse(ShowMapVersionId);
+        SeatSectionIdOverride = Guid.Parse(SeatSectionId);
 
         var showId = Guid.Parse(ShowId);
         await using var seed = new InventoryDbContext(invOptions);
@@ -391,6 +408,8 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
                     services.AddScoped<IAvailabilityNotifier, NullAvailabilityNotifier>();
                     services.AddScoped<IInventoryReservationService, InventoryReservationService>();
                     services.AddScoped<ICatalogTicketTypeReader>(_ => catalog);
+                    services.AddScoped<ICatalogShowMapReader, FixtureCatalogShowMapReader>();
+                    services.AddScoped<IInventoryItemMetadataReader, InventoryItemMetadataReader>();
                     services.AddScoped<IShowAccessibilityChecker, FixtureShowAccessibilityChecker>();
                     services.AddScoped<ICurrentUserContext, HttpCurrentUserContext>();
 
@@ -475,7 +494,8 @@ internal sealed class MutableCatalogTicketTypeReader(BookingPublicApiFixture fix
             fixture.Currency,
             1, 10, fixture.SeatIsActive,
             DateTime.UtcNow.AddDays(-1),
-            DateTime.UtcNow.AddDays(30)),
+            DateTime.UtcNow.AddDays(30),
+            fixture.SeatSectionIdOverride),   // D10a: hạng ghế có section; null thì dừng tạo order
         [Guid.Parse(BookingPublicApiFixture.TtGaId)] = new(
             Guid.Parse(BookingPublicApiFixture.TtGaId),
             Guid.Parse(BookingPublicApiFixture.ShowId),
@@ -505,6 +525,14 @@ internal sealed class MutableCatalogTicketTypeReader(BookingPublicApiFixture fix
         => Task.FromResult<IReadOnlyList<TicketTypeValidationDto>>(Build().Values.ToList());
 }
 
+/// <summary>Catalog giả cho <see cref="ICatalogShowMapReader"/> — giá trị đổi được lúc test chạy.</summary>
+internal sealed class FixtureCatalogShowMapReader(BookingPublicApiFixture fixture) : ICatalogShowMapReader
+{
+    public Task<Guid?> GetMapVersionIdAsync(Guid showId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(showId == Guid.Parse(BookingPublicApiFixture.ShowId)
+            ? fixture.ShowMapVersionIdOverride
+            : null);
+}
 /// <summary>Ảnh chụp buyer/consent đọc thẳng từ bảng orders (không qua response).</summary>
 public sealed record BuyerConsentRow(
     string? FullName, string? Email, string? Phone,
