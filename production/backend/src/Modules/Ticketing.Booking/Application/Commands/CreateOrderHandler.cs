@@ -215,6 +215,35 @@ public sealed class CreateOrderHandler(
 
                 Items = priced.Items
             };
+
+            // 6b. D10a — ghi allocation ghế NGAY TRONG transaction này, theo thứ tự lựa chọn
+            // đã lưu ở lúc giữ chỗ. Dòng GA không có allocation; mỗi TicketType hoặc toàn ghế
+            // hoặc toàn GA nên số allocation phải bằng Quantity của dòng đó — lệch là dữ liệu
+            // sai, dừng luôn thay vì tạo order mà vé không gắn được ghế.
+            foreach (var group in priced.SeatAllocations.GroupBy(a => a.TicketTypeId))
+            {
+                var item = order.Items.Single(i => i.TicketTypeId == group.Key);
+                var ordinal = 0;
+                foreach (var (_, inventoryUnitId) in group)
+                {
+                    item.SeatAllocations.Add(new OrderItemSeatAllocation
+                    {
+                        Id = Guid.NewGuid(),
+                        OrderItemId = item.Id,
+                        TicketOrdinal = ++ordinal,
+                        InventoryUnitId = inventoryUnitId
+                    });
+                }
+
+                if (item.SeatAllocations.Count != item.Quantity)
+                {
+                    await uow.RollbackAsync(ct);
+                    return CreateOrderResult.Fail(
+                        BookingErrorCode.InventoryUnavailable,
+                        $"Seat allocation count {item.SeatAllocations.Count} does not match quantity {item.Quantity}.");
+                }
+            }
+
             bookingDb.Orders.Add(order);
 
             try
@@ -302,7 +331,13 @@ public sealed class CreateOrderHandler(
     }
 
     private readonly record struct PricedOrder(
-        long AmountMinor, string Currency, List<OrderItem> Items, BookingErrorCode? ErrorCode, string? ErrorMessage);
+        long AmountMinor,
+        string Currency,
+        List<OrderItem> Items,
+        /// <summary>D10a: ghế của từng vé theo đúng thứ tự khách chọn, không sắp xếp id.</summary>
+        List<(Guid TicketTypeId, Guid InventoryUnitId)> SeatAllocations,
+        BookingErrorCode? ErrorCode,
+        string? ErrorMessage);
 
     /// <summary>
     /// Gom số lượng theo TicketTypeId rồi chụp đơn giá + currency hiện hành từ Catalog.
@@ -345,6 +380,15 @@ public sealed class CreateOrderHandler(
                 .ToListAsync(ct)).ToDictionary(r => r.Id, r => r.TicketTypeId);
 
         var quantities = new Dictionary<Guid, int>();
+        var seatAllocations = new List<(Guid TicketTypeId, Guid InventoryUnitId)>();
+
+        // D10a: dòng ghế nào thiếu SelectionOrdinal là hold tạo trước migration — không
+        // có căn cứ để biết vé số N là ghế nào, và đoán bằng cách sắp xếp id là sai.
+        // Từ chối checkout thay vì cấp nhầm ghế.
+        if (hold.Items.Any(i => i.InventoryUnitId.HasValue && i.SelectionOrdinal is null))
+            return Fail(BookingErrorCode.InventoryUnavailable,
+                "Hold predates seat selection order; seats cannot be allocated.");
+
         foreach (var item in hold.Items)
         {
             Guid ticketTypeId;
@@ -353,6 +397,7 @@ public sealed class CreateOrderHandler(
                 if (!unitTicketTypes.TryGetValue(item.InventoryUnitId.Value, out var seatTicketType))
                     return Fail(BookingErrorCode.InventoryUnavailable, "Hold item no longer resolves to inventory.");
                 ticketTypeId = seatTicketType;
+                seatAllocations.Add((seatTicketType, item.InventoryUnitId.Value));
             }
             else
             {
@@ -363,6 +408,19 @@ public sealed class CreateOrderHandler(
 
             quantities[ticketTypeId] = quantities.GetValueOrDefault(ticketTypeId) + item.Quantity;
         }
+
+        // Sắp lại ghế theo thứ tự khách chọn đã lưu ở lúc giữ chỗ. Đây là thứ tự duy nhất
+        // được phép dùng để gán vé ↔ ghế.
+        var ordered = seatAllocations
+            .Select((a, index) => new { a.TicketTypeId, a.InventoryUnitId, Ordinal = index })
+            .ToArray();
+        var seatOrder = hold.Items
+            .Where(i => i.InventoryUnitId.HasValue)
+            .ToDictionary(i => i.InventoryUnitId!.Value, i => i.SelectionOrdinal!.Value);
+        seatAllocations = ordered
+            .OrderBy(x => seatOrder[x.InventoryUnitId])
+            .Select(x => (x.TicketTypeId, x.InventoryUnitId))
+            .ToList();
 
         if (quantities.Count == 0)
             return Fail(BookingErrorCode.InventoryUnavailable, "Hold has no items to price.");
@@ -401,9 +459,9 @@ public sealed class CreateOrderHandler(
             });
         }
 
-        return new PricedOrder(amount, currency!, items, null, null);
+        return new PricedOrder(amount, currency!, items, seatAllocations, null, null);
     }
 
     private static PricedOrder Fail(BookingErrorCode code, string message) =>
-        new(0, string.Empty, [], code, message);
+        new(0, string.Empty, [], [], code, message);
 }

@@ -11,6 +11,7 @@ public sealed class BookingDbContext : DbContext
     public DbSet<HoldItem> HoldItems => Set<HoldItem>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
+    public DbSet<OrderItemSeatAllocation> OrderItemSeatAllocations => Set<OrderItemSeatAllocation>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -53,6 +54,9 @@ public sealed class BookingDbContext : DbContext
             e.HasIndex(x => new { x.HoldId, x.BucketId })
                 .IsUnique()
                 .HasFilter("\"BucketId\" IS NOT NULL");
+            e.HasIndex(x => new { x.HoldId, x.SelectionOrdinal })
+                .IsUnique()
+                .HasFilter("\"SelectionOrdinal\" IS NOT NULL");
         });
 
         modelBuilder.Entity<Order>(e =>
@@ -116,6 +120,26 @@ public sealed class BookingDbContext : DbContext
                 .WithMany(o => o.Items)
                 .HasForeignKey(x => x.OrderId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<OrderItemSeatAllocation>(e =>
+        {
+            e.ToTable("order_item_seat_allocations", t =>
+                t.HasCheckConstraint("chk_seat_allocation_ordinal", "\"TicketOrdinal\" > 0"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.OrderItemId).IsRequired();
+            e.Property(x => x.TicketOrdinal).IsRequired();
+            e.Property(x => x.InventoryUnitId).IsRequired();
+
+            e.HasOne(x => x.OrderItem)
+                .WithMany(i => i.SeatAllocations)
+                .HasForeignKey(x => x.OrderItemId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // Vé số N của dòng order là đúng một ghế, và một ghế chỉ được bán một lần.
+            e.HasIndex(x => new { x.OrderItemId, x.TicketOrdinal }).IsUnique();
+            e.HasIndex(x => x.InventoryUnitId).IsUnique();
         });
 
         modelBuilder.Entity<IdempotencyRecord>(e =>
