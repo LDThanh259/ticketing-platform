@@ -17,6 +17,8 @@
     <None Remove="Modules\Ticketing.Catalog.Tests\**\*.cs" />
     <Compile Remove="Modules\Ticketing.MapDefinition.Tests\**\*.cs" />
     <None Remove="Modules\Ticketing.MapDefinition.Tests\**\*.cs" />
+    <Compile Remove="Modules\Ticketing.Admission.Tests\**\*.cs" />
+    <None Remove="Modules\Ticketing.Admission.Tests\**\*.cs" />
   </ItemGroup>
 
   <ItemGroup>
