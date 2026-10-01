@@ -45,6 +45,9 @@ public static class InventoryModuleExtensions
 
         services.AddScoped<IInventoryReservationService, InventoryReservationService>();
 
+        // D10a: Booking chụp metadata ghế qua contract này thay vì đọc InventoryDbContext.
+        services.AddScoped<IInventoryItemMetadataReader, InventoryItemMetadataReader>();
+
         // ------------------------------------------------------------------
         // Realtime availability (Postgres NOTIFY → SignalR; SSE chỉ còn là
         // transport legacy được nuôi song song trong cửa sổ migration).

@@ -88,5 +88,6 @@ public sealed class CatalogTicketTypeReader : ICatalogTicketTypeReader
                 && DateTime.UtcNow >= tt.SaleStartAt
                 && DateTime.UtcNow < tt.SaleEndAt,
             SalesStartAt: tt.SaleStartAt,
-            SalesEndAt: tt.SaleEndAt);
+            SalesEndAt: tt.SaleEndAt,
+            SeatMapSectionId: tt.SeatMapSectionId);
 }
