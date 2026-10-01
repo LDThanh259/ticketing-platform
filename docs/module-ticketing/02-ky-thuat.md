@@ -83,6 +83,7 @@ Response thành công minh họa:
 | Điểm vào | [PaymentConfirmedConsumer.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Ticketing/Application/PaymentConfirmedConsumer.cs:1) + [TicketIssuer.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Ticketing/Application/TicketIssuer.cs:1) |
 | Chữ ký | `Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct)` (thực tế, thay chữ ký đề xuất `IssueTicketsAsync`) |
 | Schema liên quan | `tickets` (migration `20260927103809_InitialTicketingSchema`): FK → `order_items` ON DELETE RESTRICT, CHECK `Ordinal>0`, UNIQUE `(OrderItemId, Ordinal)` |
+| Snapshot ghế (D9/D10a) | 4 cột nullable `InventoryUnitId`/`SeatLabel`/`SectionId`/`MapVersionId` (migration `20260930163229_AddTicketSeatSnapshot`), UNIQUE `(ShowId, InventoryUnitId)`. Issuer **không** tự tra Inventory/Catalog: đọc allocation qua contract Booking `IOrderSeatAllocationReader` rồi chép; dòng có allocation là vé reserved và số allocation phải bằng số vé, lệch thì dừng issuance (`OutboxPermanentException`). Vé GA giữ cả bốn cột NULL. |
 
 ### Request
 
