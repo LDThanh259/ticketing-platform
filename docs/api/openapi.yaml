@@ -917,6 +917,14 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CheckInError' }
+        '503':
+          description: >-
+            Dịch vụ chưa xác minh được chữ ký QR (`QR_KEYS_UNAVAILABLE`) — khóa công cố chưa
+            dùng được. Đây KHÔNG phải kết luận về vé: bản ghi idempotency được rollback nên client
+            thử lại cùng `Idempotency-Key` sau khi cấu hình được sửa sẽ xử lý bình thường.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
   /api/admission/internal/assignments:
     post:
       tags: [Admission]
@@ -1958,7 +1966,7 @@ components:
       type: object
       required: [error, errorCode]
       properties:
-        error: { type: string, enum: [ValidationError, Conflict, Forbidden] }
+        error: { type: string, enum: [ValidationError, Conflict, Forbidden, ServiceUnavailable] }
         errorCode:
           type: string
           enum:
@@ -1972,6 +1980,7 @@ components:
             - EXPIRED_TOKEN
             - IDEMPOTENCY_KEY_REUSED
             - IDEMPOTENCY_IN_PROGRESS
+            - QR_KEYS_UNAVAILABLE
             - RATE_LIMITED
         detail: { type: [string, 'null'] }
         firstCheckedInAt:
