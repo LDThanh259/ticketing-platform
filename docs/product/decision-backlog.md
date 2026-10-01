@@ -43,8 +43,8 @@
 | D6 | Phân phối public key cho verifier | **Còn mở** | Security/Identity + Engineering | Prompt 6 |
 | D7 | Cách phát QR | **Còn mở** | Product + Engineering | Prompt 5, Prompt 15 |
 | D8 | Staff authorization (Option A/B, provisioning owner) | **Còn mở** | Product + Operations + Identity | Prompt 7 (nếu B), Prompt 8, Prompt 9 |
-| D9 | Seat/section snapshot trên vé | **Đã chốt 2026-09-30** | Product + Ticketing (đã chốt 2026-09-30) | Snapshot do Booking chụp lúc tạo order và issuer chép (theo D10a); ảnh hưởng Prompt 5, 9 |
-| D10a | Nơi lưu liên kết ghế-vé | **Đã chốt 2026-09-30** | Engineering/Data owner + Product + Ticketing (đã chốt 2026-09-30) | Prompt 3 đã chạy trọn: Booking chụp allocation kèm SeatLabel/SectionId/MapVersionId qua contract, issuer chép; dừng tạo order nếu thiếu metadata |
+| D9 | Seat/section snapshot trên vé | **Đã chốt 2026-09-30** | Product + Ticketing (đã chốt 2026-09-30) | Write-side đã xong, evidence local 2026-10-01: Booking chụp lúc tạo order và issuer chép (theo D10a); phần đọc ở check-in còn chờ D1, ảnh hưởng Prompt 5, 9 |
+| D10a | Nơi lưu liên kết ghế-vé | **Đã chốt 2026-09-30** | Engineering/Data owner + Product + Ticketing (đã chốt 2026-09-30) | Prompt 3 đã chạy trọn phần write-side, evidence local 2026-10-01: Booking chụp allocation kèm SeatLabel/SectionId/MapVersionId qua contract, issuer chép; dừng tạo order nếu thiếu metadata |
 | D10b | Quyền sở hữu dữ liệu check-in + thứ tự migration | **Đã chốt 2026-09-30** | Engineering/Data owner + Operations (đã chốt 2026-09-30) | Prompt 6, Prompt 7, Prompt 9 |
 | D11 | Trạng thái vé vs check-in, transaction liên module | **Còn mở** | Engineering + Product | Prompt 4, Prompt 5, Prompt 6, Prompt 9, Prompt 15 |
 | D12 | OPENAPI-BASEPATH-001 | **Đã chốt 2026-09-30** | API owner + Engineering | Prompt 2 được phép chạy (→ mọi task có đổi operation) |
@@ -133,9 +133,9 @@
   3. **Check-in hiển thị ghế** để nhân viên đối chiếu trực quan; **không** đưa ghế vào QR và **không** yêu cầu scanner gửi ghế lên để xác thực. Nội dung QR vẫn theo D5.
   4. **Điều kiện bắt buộc trước khi triển khai:** phải lưu được liên kết ổn định giữa ghế đã giữ và vé được phát hành. **Không** được ghép ghế với ordinal bằng cách sắp xếp ID. Cần giữ allocation qua bước tạo order, hoặc có một liên kết bền vững giữa `OrderItem` và `InventoryUnit`; phần này phải phối hợp với D10 về ownership và thứ tự migration.
 - **Tác động:** migration additive trên bảng `tickets` của Ticketing (cột nullable), unique/index theo ghế, cập nhật `TicketIssuer` và `TicketQueries`, và phải chạy lại evidence issuance trên PostgreSQL (report TICKETING-001 ngày 2026-09-27) vì shape vé và dữ liệu đã phát hành đổi. Không đưa ghế vào QR.
-- **Evidence hiện tại (đã đọc source, chưa sửa code):** `OrderItem` chỉ có `TicketTypeId`, `UnitPriceMinor`, `Quantity`; `HoldItem` có `InventoryUnitId` hoặc GA `BucketId` nhưng **không** có `TicketTypeId` và **không** có thứ tự; `CreateOrderHandler` ghi order kèm `HoldId` nhưng không lưu allocation theo ghế. Vì vậy hiện chưa tồn tại ánh xạ ghế → ordinal bền vững để `TicketIssuer` ghi snapshot.
-- **Điều kiện chưa đạt:** chỗ lưu liên kết bền vững giữa ghế đã giữ và vé (Booking hay Ticketing) và thứ tự migration là câu hỏi mở của D10; contract check-in dùng trường ghế là câu hỏi mở của D1.
-- **Chặn:** Prompt 3 chưa được chạy cho tới khi D10 được chốt; hiện còn chờ D10 và D1.
+- **Evidence triển khai (2026-09-30 → 2026-10-01, LOCAL PostgreSQL 16 — chưa staging/production):** 4 cột ghế đã có trên `tickets` (migration `20260930163229_AddTicketSeatSnapshot`); Booking ghi allocation bền vững kèm metadata lúc tạo order (migration `20261001155110_AddOrderItemSeatAllocation`, theo D10a); `TicketIssuer` chép snapshot từ contract Booking và dừng issuance khi số allocation lệch. Test PostgreSQL local xanh (`BookingSeatAllocationTests`, `TicketIssuancePostgresTests`). Chi tiết và giới hạn: [report TICKETING-001 mục C](../reports/2026-09-27-ticketing-001-tickets-paypal-approval.md).
+- **Điều kiện còn mở:** phần **đọc** ghế ở check-in (contract theo D1) chưa có — `GET /api/v1/me/tickets` và schema `Ticket` trong OpenAPI chưa có trường ghế.
+- **Chặn:** write-side (Prompt 3) đã xong về mặt local; D9 còn chặn phần check-in đọc/hiển thị ghế (Prompt 9), vốn còn chờ D4, D6, D8, D11.
 
 ##### D10a — Nơi lưu liên kết ghế–vé · **Đã chốt 2026-09-30**
 
@@ -151,6 +151,8 @@
   8. **Không để issuer tra `Show.MapVersionId` hiện tại** — show có thể đã bỏ/đổi map sau khi mua, và vé sẽ mang map version không còn áp dụng. Vé giữ đúng ảnh chụp lúc mua, xuyên suốt đến lúc thanh toán và phát hành.
   9. **Tại thời điểm allocation, nếu không xác định được section hoặc map version cho ghế reserved thì DỪNG tạo order** (không tạo order thiếu snapshot để rồi mới dừng lúc phát hành).
 - **Câu hỏi còn mở:** không còn. Lựa chọn (a) và (c) bị loại vì (a) làm issuer phụ thuộc chéo module và lấy `MapVersionId` ở thời điểm phát hành, (c) để vé reserved không hiển thị được ghế ở check-in (D1).
+- **Evidence triển khai (2026-10-01, LOCAL PostgreSQL 16 — chưa staging):** migration Booking `20261001155110_AddOrderItemSeatAllocation` và Ticketing `20260930163229_AddTicketSeatSnapshot`; `CreateHoldHandler` lưu `SelectionOrdinal`, `CreateOrderHandler` từ chối **trước khi ghi order** khi thiếu section/map version/thứ tự lựa chọn, `TicketIssuer` chép snapshot qua `IOrderSeatAllocationReader` và dừng khi số allocation lệch. Test local xanh. Chi tiết: [report TICKETING-001 mục C](../reports/2026-09-27-ticketing-001-tickets-paypal-approval.md).
+- **Giới hạn cần owner biết:** đúng câu chốt "số allocation == `Quantity` là đủ để phân biệt reserved/GA", một dòng order **không có** dòng allocation nào sẽ bị coi là GA — issuer không tự tra Catalog để phân biệt và không sửa trong task đó. Vì vậy Prompt 9 không được suy "vé có ghế" chỉ từ cột ghế `NULL`. `Down` của cả hai migration xóa bảng/cột mới ⇒ ưu tiên rollback binary giữ schema hoặc roll-forward.
 - **Chặn:** không còn chặn cho Prompt 3 — Booking ghi allocation kèm metadata, issuer chép snapshot. Phần check-in đọc ghế theo D1 vẫn thuộc Prompt 9.
 
 ##### D10b — Quyền sở hữu dữ liệu check-in + thứ tự migration · **Đã chốt 2026-09-30**
@@ -212,7 +214,7 @@
 | Prompt | Task | Trạng thái | Lý do |
 |---|---|---|---|
 | 2 | OPENAPI-BASEPATH-001 | **Được phép chạy từ 2026-09-30** (D12 đã chốt) | Sửa spec theo D12: giữ route runtime, `servers` theo nhóm; rà auth/CSRF/Idempotency-Key; regenerate client rồi typecheck |
-| 3 | TICKETING-001 seat/section snapshot | **Đã chạy** | D9 + D10a đã chốt 2026-09-30: Booking ghi `OrderItemSeatAllocation` kèm `SeatLabel`/`SectionId`/`MapVersionId` lúc tạo order qua contract Inventory/Catalog, issuer chép snapshot lên `Ticket` và dừng khi số allocation lệch. D1 chỉ ảnh hưởng phần check-in đọc ghế (Prompt 9) |
+| 3 | TICKETING-001 seat/section snapshot | **Hoàn tất phần write-side (evidence LOCAL 2026-10-01 — chưa staging)** | D9 + D10a đã chốt 2026-09-30: Booking ghi `OrderItemSeatAllocation` kèm `SeatLabel`/`SectionId`/`MapVersionId` lúc tạo order qua contract Inventory/Catalog, issuer chép snapshot lên `Ticket` và dừng khi số allocation lệch; test PostgreSQL local xanh. D1 chỉ ảnh hưởng phần check-in đọc ghế (Prompt 9) |
 | 4 | TICKETING-003 refund/revocation | **Bị chặn** | D15 còn mở |
 | 5 | TICKETING-002 QR signer + API vé của tôi | **Bị chặn** | D5 đã chốt 2026-09-30 (ES256, key riêng, payload không PII/seat, exp = hết show + 24h) nhưng còn chờ `iss`/`aud` + chu kỳ rotation do Security chốt, D6 (kênh public key), D7, D11 |
 | 6 | Hợp đồng liên module Ticketing ↔ Admission | **Bị chặn** | D5 đã chốt, D10b đã chốt; còn chờ D6, D11 |

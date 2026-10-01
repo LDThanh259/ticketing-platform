@@ -25,7 +25,7 @@
 <a id="TICKETING-001"></a>
 ## TICKETING-001 — Phát hành vé sau Paid
 
-**Trạng thái:** [TRIỂN KHAI — evidence LOCAL 2026-09-27, chưa có staging](../../reports/2026-09-27-ticketing-001-tickets-paypal-approval.md). Consumer `payment.confirmed` phát hành idempotent trên PostgreSQL thật; `GET /api/v1/me/tickets` để buyer đọc vé. Chưa đóng go-live: thiếu staging, và `payment.refunded` chưa có consumer nên **chưa thu hồi được vé**.
+**Trạng thái:** [TRIỂN KHAI — evidence LOCAL 2026-09-27, chưa có staging](../../reports/2026-09-27-ticketing-001-tickets-paypal-approval.md). Consumer `payment.confirmed` phát hành idempotent trên PostgreSQL thật; `GET /api/v1/me/tickets` để buyer đọc vé. Từ 2026-10-01, phần **ghi** đã có snapshot ghế D9/D10a (vé reserved mang `InventoryUnitId`/`SeatLabel`/`SectionId`/`MapVersionId`, vé GA để null) — cũng chỉ có evidence local; **phần đọc/hiển thị ghế ở check-in chưa có** (Prompt 9). Chưa đóng go-live: thiếu staging, và `payment.refunded` chưa có consumer nên **chưa thu hồi được vé**.
 
 **User story.** Với vai trò khách mua vé và bộ phận hỗ trợ, tôi cần phát hành vé sau paid để phát hành một vé cho mỗi admission unit đã thanh toán và quản lý QR.
 

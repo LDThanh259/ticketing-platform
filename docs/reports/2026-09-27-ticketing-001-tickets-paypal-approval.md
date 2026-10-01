@@ -4,6 +4,8 @@
 
 **Mức bằng chứng: LOCAL ONLY.** Toàn bộ kết quả dưới đây chạy trên máy dev với `docker compose -f production/docker-compose.yml up -d postgres` (PostgreSQL 16 local, port 5433). **Không** chạy sandbox PayPal, **không** có staging/production evidence, **không** deploy. Không dùng report này để kết luận production-readiness.
 
+**Bổ sung sau:** mục **C — Snapshot ghế trên vé (D9/D10a)** được thêm ngày 2026-10-01 (cũng LOCAL ONLY); các mục A/B giữ nguyên như đã chạy ngày 2026-09-27.
+
 ---
 
 ## A. Khôi phục PayPal approval URL
@@ -148,6 +150,42 @@ Ngoài ra consumer chỉ chạy khi `Status == Paid`; lỗi dữ liệu (order k
 
 ---
 
+## C. Snapshot ghế trên vé (D9/D10a) — bổ sung 2026-10-01
+
+**Mức bằng chứng: LOCAL ONLY.** Toàn bộ mục C chạy trên PostgreSQL 16 local (`production/docker-compose.yml`, `postgres:16-alpine`, port 5433) với các DB scratch riêng của test (`ticketing_ticketing_test`, DB của `BookingPublicApiFixture`). **Không** có staging/production, **không** rehearsal migration/rollback trên DB dùng chung, **không** deploy. Không dùng mục này để kết luận production-readiness.
+
+**Quyết định đã chốt:** D9 (vé reserved snapshot `InventoryUnitId`/`SeatLabel`/`SectionId`/`MapVersionId`, vé GA để `NULL`, ghế **không** nằm trong QR) và D10a (Booking giữ allocation bền vững, chụp metadata lúc tạo order; Ticketing chỉ đọc allocation qua contract Booking rồi chép). Giá trị/ngày/nhóm duyệt nằm ở [decision backlog](../product/decision-backlog.md); phần này chỉ ghi bằng chứng triển khai, **không** mở lại quyết định.
+
+### Schema (migration additive)
+
+| Migration | Module | Nội dung |
+|---|---|---|
+| `20260930163229_AddTicketSeatSnapshot` | Ticketing | thêm 4 cột nullable trên `tickets` + UNIQUE `(ShowId, InventoryUnitId)` có filter `"InventoryUnitId" IS NOT NULL` (`ux_tickets_ShowId_InventoryUnitId`) — một ghế không thể nằm trên hai vé của cùng show |
+| `20261001155110_AddOrderItemSeatAllocation` | Booking | `hold_items.SelectionOrdinal` (thứ tự khách chọn, dòng GA để `NULL`) + bảng `order_item_seat_allocations(id, order_item_id, ticket_ordinal, inventory_unit_id, seat_label, section_id, map_version_id)`, CHECK `ticket_ordinal > 0`, UNIQUE `(order_item_id, ticket_ordinal)`, UNIQUE `inventory_unit_id`, FK `order_item_id` ON DELETE CASCADE |
+
+Cột nullable nên **vé đã phát hành trước đó giữ `NULL`** (= chưa có snapshot), không cần backfill. Allocation trỏ `order_items` chứ không trỏ `hold_items` nên sống sót sau khi hold hết hạn/bị reclaim.
+
+### Ghi snapshot
+
+1. `CreateHoldHandler` gán `SelectionOrdinal` theo đúng thứ tự khách chọn ghế — đây là nguồn duy nhất để sau này gán ghế cho từng vé; **không** bao giờ suy ghế bằng cách sắp xếp id.
+2. `CreateOrderHandler` ghi `OrderItemSeatAllocation` **trong cùng transaction** tạo order, `TicketOrdinal` theo `SelectionOrdinal`. Metadata ghế chỉ lấy qua contract ổn định: `IInventoryItemMetadataReader` (Inventory) + `ICatalogShowMapReader` / `ICatalogTicketTypeReader` (Catalog) — **không** đọc DbContext nội bộ của module khác.
+3. **Dừng trước khi ghi order** (không tạo order thiếu snapshot rồi mới dừng lúc phát hành) khi: ghế reserved không xác định được `SectionId`, show không có map version, hold cũ không có `SelectionOrdinal`, hoặc số allocation của một dòng lệch `Quantity`.
+4. `TicketIssuer` đọc allocation qua `IOrderSeatAllocationReader` rồi chép 4 cột; **không** tra `Show.MapVersionId` hiện tại (show có thể đã bỏ/đổi map sau khi mua). Vé GA giữ cả bốn cột `NULL`. Allocation lệch số vé ⇒ `OutboxPermanentException` ⇒ dừng issuance, không phát vé thiếu snapshot.
+
+### Test (đã chạy local, xanh — không rerun trong đợt đối chiếu này)
+
+- `BookingSeatAllocationTests` (`Ticketing.InventoryBooking.Tests`, PostgreSQL thật): allocation bám thứ tự khách chọn (yêu cầu ngược thứ tự seat/id); allocation còn nguyên sau khi xóa hết `hold_items`; không lấy ghế của hold khác; GA không có dòng allocation; order hỗn hợp chỉ cấp ghế cho hạng ghế; UNIQUE `inventory_unit_id` chặn một ghế thuộc hai dòng; từ chối checkout khi hold không có `SelectionOrdinal`; allocation mang `SectionId`/`MapVersionId` đúng giá trị contract trả về; từ chối tạo order khi show không có map version và khi ghế reserved không có section — cả hai khẳng định **không còn order lẫn allocation nào** được ghi.
+- `TicketIssuancePostgresTests`: vé reserved chép đúng snapshot lúc mua (kể cả `MapVersionId`), phát hành lại không tạo vé thêm và không đổi snapshot; vé GA để cả bốn cột `NULL`; số allocation lệch số vé ⇒ `OutboxPermanentException` và **không** có vé nào được ghi.
+
+### Chưa làm và rủi ro còn lại
+
+- **Read/check-in chưa đọc ghế.** `GET /api/v1/me/tickets` và schema `Ticket` trong `docs/api/openapi.yaml` **không** có trường ghế; `TicketQueries` không đụng tới 4 cột mới. Đưa ghế vào contract đọc/check-in là **Prompt 9** (D1 đã chốt route/idempotency nhưng phần đọc chưa có, còn chờ D4/D6/D8/D11). Không được coi là đã hiển thị ghế ở check-in.
+- **Vé reserved mất allocation không bị chặn.** Issuer dừng khi số allocation **> 0** nhưng lệch số vé; một dòng order **không có dòng allocation nào** được coi là vé GA — đúng câu chốt D10a rằng "số allocation == `Quantity` là đủ để biết dòng đó là reserved hay GA", và issuer không được tự tra Catalog để phân biệt. Hệ quả cần nêu ở Prompt 9: check-in không được suy "ghế" chỉ từ cột ghế `NULL`.
+- **`Down` của cả hai migration là destructive**: xóa bảng `order_item_seat_allocations` và 4 cột trên `tickets` ⇒ mất dữ liệu snapshot thật. Ưu tiên **rollback binary giữ schema** hoặc roll-forward; chỉ chạy `database update 0` trên DB scratch rỗng.
+- **Chưa** rehearsal migration/rollback trên DB dùng chung, **chưa** kiểm tra tương thích N-1, **chưa** staging.
+
+---
+
 ## Test đã chạy
 
 ### Backend — `.\scripts\test.ps1` (một process mỗi suite)
@@ -198,6 +236,7 @@ Trên PostgreSQL 16 local, DB sạch `ticketing_migrate_check`:
 | Loại | Trạng thái |
 |---|---|
 | **Local (mới, chạy hôm nay)** | 934 test backend (17 Postgres thật), 296/3 test frontend, typecheck, migration up/down trên PostgreSQL 16 local |
+| **Local (bổ sung 2026-10-01 — mục C)** | Migration Booking `20261001155110` + Ticketing `20260930163229` chạy qua fixture PostgreSQL thật; `BookingSeatAllocationTests` + `TicketIssuancePostgresTests` xanh; `dotnet build Ticketing.Api` 0 error. Vẫn là **LOCAL**, không phải staging |
 | **Sandbox PayPal lịch sử** | Báo cáo 2026-09-17; **không** chạy lại trong phiên này. Bằng chứng PayPal mới ở trên là với provider double, không phải PayPal thật |
 | **Sandbox mới** | **Không có** |
 | **Staging / production** | **Không có** |
@@ -223,3 +262,4 @@ Trên PostgreSQL 16 local, DB sạch `ticketing_migrate_check`:
    - Frontend **vẫn hiện nút PayPal** cho đơn VND và chỉ báo lỗi sau khi bấm. Nên ẩn nút khi `order.currency` không thuộc danh sách provider hỗ trợ — cần một nguồn danh sách capability dùng chung giữa FE/BE, chưa có.
    - `FormatAmount` giả định mọi tiền tệ có 2 chữ số thập phân. Đúng cho PayPal (VND không nằm trong danh sách), nhưng nếu sau này bật tiền tệ 0 chữ số (JPY, KRW đã có trong danh sách PayPal) thì code sẽ sai âm thầm. Cần bảng số chữ số thập phân theo từng tiền tệ trước khi mở rộng.
    - Toàn hệ thống khai báo `const: VND` trong OpenAPI, nên **hiện tại PayPal không thể thành công với bất kỳ đơn nào**. Nếu PayPal chỉ dùng cho sự kiện USD thì cần tách rõ phạm vi đó.
+9. **Snapshot ghế (mục C) mới chỉ có evidence LOCAL.** Write-side đã xong và xanh trên PostgreSQL 16 local, nhưng còn thiếu: rehearsal migration/rollback trên DB dùng chung, tương thích N-1, staging evidence, và phần **đọc** ghế ở check-in (Prompt 9 — D1 đã chốt contract nhưng phần đọc chưa có). `Down` của hai migration seat snapshot là destructive nên rollback phải ưu tiên binary/roll-forward.
