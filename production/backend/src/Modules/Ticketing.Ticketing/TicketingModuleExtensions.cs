@@ -3,7 +3,9 @@ using Microsoft.EntityFrameworkCore;
 using Ticketing.Ticketing.Application;
 using Ticketing.Ticketing.Application.Qr;
 using Ticketing.Ticketing.Persistence;
+using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Outbox;
+using Ticketing.Infrastructure.Persistence;
 
 namespace Ticketing.Ticketing;
 
@@ -47,6 +49,11 @@ public static class TicketingModuleExtensions
         services.AddScoped<IOutboxMessageConsumer, PaymentRefundedConsumer>();
 
         services.AddScoped<TicketQueries>();
+
+        // Prompt 6 — ranh giới Ticketing → Admission: contract đọc trạng thái vé và điểm
+        // serialize D11. Admission chỉ biết interface này, không thấy DbContext/repository.
+        services.AddScoped<ITicketStateReader, TicketStateReader>();
+        services.AddScoped<ITicketStateGuard, TicketStateGuard>();
 
         // TICKETING-002: ký token vé ES256. Private key chỉ nằm ở module này; Admission chỉ
         // đọc public key qua contract ITicketQrKeyProvider.
