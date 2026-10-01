@@ -1,5 +1,7 @@
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Ticketing.Application;
+using Ticketing.Ticketing.Application.Qr;
 using Ticketing.Ticketing.Persistence;
 using Ticketing.Infrastructure.Outbox;
 
@@ -45,6 +47,13 @@ public static class TicketingModuleExtensions
         services.AddScoped<IOutboxMessageConsumer, PaymentRefundedConsumer>();
 
         services.AddScoped<TicketQueries>();
+
+        // TICKETING-002: ký token vé ES256. Private key chỉ nằm ở module này; Admission chỉ
+        // đọc public key qua contract ITicketQrKeyProvider.
+        services.AddTicketingQrSigning(configuration);
+        services.AddScoped<TicketQrQueries>();
+        services.AddHealthChecks().AddCheck<QrSigningHealthCheck>(
+            QrSigningHealthCheck.Name, tags: new[] { "ready" });
 
         return services;
     }

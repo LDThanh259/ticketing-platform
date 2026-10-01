@@ -90,6 +90,13 @@ public static class BusinessErrorCodes
     // ==========================================
     public const int TicketAlreadyScanned = 7001;
     public const int InvalidQrCode = 7002;
+    public const int TicketRevoked = 7003;             // vé đã thu hồi (TICKETING-003)
+    public const int CheckInWrongShow = 7004;           // vé thuộc show khác (D1 WrongShow)
+    public const int CheckInKeyReused = 7005;           // Idempotency-Key dùng lại với payload khác
+    public const int CheckInShowNotFound = 7006;
+    public const int CheckInForbidden = 7007;           // thiếu permission hoặc ngoài phạm vi assignment
+    public const int CheckInIdempotencyInProgress = 7008;
+    public const int QrSigningNotConfigured = 7009;     // thiếu key ký vé (D5)
 
     // ==========================================
     // 8000 - 8999: Notification Module
