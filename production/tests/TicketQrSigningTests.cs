@@ -146,16 +146,22 @@ public sealed class TicketQrSigningTests
     [Fact]
     public void Rotation_KeepsThePreviousKeyVerifyingWhileTheNewKeySigns()
     {
-        var previous = TestKey.New("2026-q2", QrKeyStatus.Retired);
+        // D5 chốt 2026-10-02: key Retired phải khai hạn dùng (= hết hạn token cuối nó ký + skew).
+        // Không khai thì ring không dùng được, và xoay khóa chỉ còn một cách là xóa key cũ — tức là
+        // làm hỏng mọi vé đã phát.
+        var previous = TestKey.New("2026-q2").AsStatus(
+            QrKeyStatus.Retired, DateTimeOffset.UtcNow.AddHours(30));
         var current = TestKey.New("2026-q3", QrKeyStatus.Active);
         var ring = KeyRingFor(previous, current);
         var signer = new TicketQrSigner(ring, Options.Create(OptionsFor(previous, current)));
 
         // Token cũ ký bằng key trước vẫn phải xác minh được trong overlap window.
-        var oldRing = KeyRingFor(previous, QrKeyStatus.Active);
+        var oldRing = KeyRingFor(previous.AsStatus(QrKeyStatus.Active));
         var oldSigner = new TicketQrSigner(oldRing, Options.Create(new QrSigningOptions
         {
-            Issuer = Issuer, Audience = Audience, Keys = [previous.Options(QrKeyStatus.Active)]
+            Issuer = Issuer,
+            Audience = Audience,
+            Keys = [previous.Options(QrKeyStatus.Active)]
         }));
         var oldToken = oldSigner.Sign(Guid.NewGuid(), Guid.NewGuid(), 1, DateTimeOffset.UtcNow.AddHours(1));
 
@@ -239,6 +245,64 @@ public sealed class TicketQrSigningTests
 
         Assert.False(ring.IsConfigured);
         Assert.Contains("Exactly one QR key must be Active", ring.ConfigurationError!, StringComparison.Ordinal);
+    }
+
+    // D5 chốt 2026-10-02: overlap phải được KHAI bằng mốc hạn, không phải "giữ key còn lại".
+
+    [Fact]
+    public void RetiredKeyWithoutNotAfter_IsAConfigurationError()
+    {
+        // Token sinh theo yêu cầu (D7) nên không có bản ghi để suy ra "token cuối cùng của key
+        // này hết hạn lúc nào". Không khai NotAfter thì không có gì ràng buộc vận hành giữ key,
+        // và lần deploy tiếp theo có thể xóa nó làm hỏng mọi vé đã phát.
+        var ring = KeyRingFor(
+            TestKey.New("new", QrKeyStatus.Active),
+            TestKey.New("old", QrKeyStatus.Retired));
+
+        Assert.False(ring.IsConfigured);
+        Assert.Contains("has no NotAfter", ring.ConfigurationError!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RetiredKeyWithNotAfter_KeepsVerifyingTokensSignedByTheOldKey()
+    {
+        var oldKey = TestKey.New("old");
+        var newKey = TestKey.New("new");
+        var tokenSignedBeforeRotation = SignerFor(oldKey)
+            .Sign(Guid.NewGuid(), Guid.NewGuid(), 1, DateTimeOffset.UtcNow.AddHours(2)).Token;
+
+        var ring = KeyRingFor(
+            newKey.AsStatus(QrKeyStatus.Active),
+            oldKey.AsStatus(QrKeyStatus.Retired, DateTimeOffset.UtcNow.AddHours(30)));
+
+        Assert.True(ring.IsConfigured);
+        var keys = ring.VerificationKeys();
+        var retired = keys.Single(k => k.Kid == "old");
+        Assert.True(retired.AcceptsVerification, "key Retired trong overlap vẫn phải xác minh được");
+
+        // Bất biến D5: vé đã phát QR trước khi xoay khóa vẫn hợp lệ suốt thời gian overlap.
+        Assert.Equal(TicketQrVerificationOutcome.Valid,
+            TicketQrVerifier.Verify(tokenSignedBeforeRotation, keys, Issuer, Audience).Outcome);
+
+        // Sau mốc NotAfter thì key hết hiệu lực xác minh — không kéo dài hạn token.
+        Assert.Equal(TicketQrVerificationOutcome.Expired, TicketQrVerifier.Verify(
+            tokenSignedBeforeRotation, keys, Issuer, Audience,
+            now: DateTimeOffset.UtcNow.AddHours(31), clockSkew: TimeSpan.Zero).Outcome);
+    }
+
+    [Fact]
+    public void ProviderFailure_SurfacesAsContractException_NotAnEmptyKeyList()
+    {
+        // D6 fail-closed: danh sách rỗng và "hỏng cấu hình" là hai chuyện khác nhau. Nếu provider
+        // trả list rỗng thì mọi vé hợp lệ sẽ bị báo chữ ký sai và quầy cổng đóng.
+        var broken = new TicketQrKeyProvider(
+            new QrKeyRing(Options.Create(new QrSigningOptions { Issuer = Issuer, Audience = Audience })));
+
+        // ThrowsAny vì lỗi cụ thể do module Ticketing ném (QrKeyConfigurationException) phải bắt
+        // được bởi code của Admission, mà Admission không được biết type đó.
+        var ex = Assert.ThrowsAny<TicketQrKeyUnavailableException>(
+            () => broken.GetVerificationKeysAsync().GetAwaiter().GetResult());
+        Assert.Contains("No QR signing key configured", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -450,12 +514,23 @@ public sealed class TicketQrSigningTests
         public string Kid { get; private init; } = string.Empty;
         public QrKeyStatus Status { get; private init; }
 
+        /// <summary>Hạn dùng của key; D5 bắt buộc khai cho key Retired (token cuối + skew).</summary>
+        public DateTimeOffset? NotAfter { get; private init; }
+
+        /// <summary>
+        /// Cùng một cặp khoá ở trạng thái khác: đang Active lúc phát token, Retired lúc kiểm tra
+        /// overlap. Hai instance <c>TestKey</c> khác nhau mang hai private key khác nhau nên chữ
+        /// ký của token đã phát sẽ không bao giờ khớp.
+        /// </summary>
+        public TestKey AsStatus(QrKeyStatus status, DateTimeOffset? notAfter = null) =>
+            new(_ecdsa) { Kid = Kid, Status = status, NotAfter = notAfter };
+
         public QrKeyOptions Options(QrKeyStatus status) => new()
         {
             Kid = Kid,
             PrivateKeyPem = _ecdsa.ExportPkcs8PrivateKeyPem(),
             NotBefore = DateTimeOffset.UnixEpoch,
-            NotAfter = null,
+            NotAfter = NotAfter,
             Status = status
         };
 
@@ -464,7 +539,7 @@ public sealed class TicketQrSigningTests
             TicketQrVerifier.Algorithm,
             Convert.ToBase64String(_ecdsa.ExportSubjectPublicKeyInfo()),
             DateTimeOffset.UnixEpoch,
-            null,
+            NotAfter,
             Status != QrKeyStatus.Revoked);
     }
 

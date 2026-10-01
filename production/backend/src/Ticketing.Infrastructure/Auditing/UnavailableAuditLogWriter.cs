@@ -1,18 +1,19 @@
 using Microsoft.Extensions.Logging;
-using Ticketing.Infrastructure.Auditing;
+using Npgsql;
 
-namespace Ticketing.Admission.Infrastructure;
+namespace Ticketing.Infrastructure.Auditing;
 
 /// <summary>
 /// Bản ghi audit không lưu được — dùng DUY NHẤT khi không có chuỗi kết nối PostgreSQL (dev/test
 /// chạy InMemory).
 ///
-/// <para>Vì sao cần thay vì để thiếu đăng ký: endpoint provisioning nhận <c>IAuditLogWriter</c>
-/// làm tham số, và thiếu dịch vụ làm HỎNG endpoint table lúc dựng app — nghĩa là mọi endpoint khác
-/// cũng chết theo trong môi trường dev. Thiếu hẳn để endpoint nổ lúc chạy là cách lỗi tệ hơn nhiều.</para>
+/// <para>Vì sao cần thay vì để thiếu đăng ký: endpoint và service nhận
+/// <see cref="IAuditLogWriter"/> qua constructor/DI, và thiếu dịch vụ làm HỎNG endpoint table
+/// hoặc hỏng DI lúc dựng app — tức mọi thứ khác chết theo trong môi trường dev. Thiếu hẳn để
+/// lỗi lúc chạy là cách lỗi tệ hơn nhiều.</para>
 ///
 /// <para>Không dùng được ở production: production luôn có PostgreSQL, nơi duy nhất
-/// <see cref="AdmissionAuditLogWriter"/> được đăng ký.</para>
+/// <c>*AuditLogWriter</c> ghi thật được đăng ký.</para>
 /// </summary>
 public sealed class UnavailableAuditLogWriter(ILogger<UnavailableAuditLogWriter> logger)
     : IAuditLogWriter
@@ -26,7 +27,7 @@ public sealed class UnavailableAuditLogWriter(ILogger<UnavailableAuditLogWriter>
     }
 
     public Task WriteInTransactionAsync(
-        AuditLogEntry entry, Npgsql.NpgsqlConnection connection, Npgsql.NpgsqlTransaction transaction,
+        AuditLogEntry entry, NpgsqlConnection connection, NpgsqlTransaction transaction,
         CancellationToken ct = default) =>
         WriteAsync(entry, ct);
 }

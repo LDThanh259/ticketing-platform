@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Ticketing.Core.Contracts;
+using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Ticketing.Application;
 using Ticketing.Ticketing.Domain;
@@ -250,7 +251,13 @@ public sealed class TicketStateGuardPostgresTests(TicketPostgresFixture fixture)
         await using var ticketing = fixture.CreateTicketingDb();
         await using var booking = fixture.CreateBookingDb();
         var uow = fixture.CreateUow();
-        var revoker = new TicketRevoker(ticketing, booking, uow, NullLogger<TicketRevoker>.Instance);
+        // D15: test này không bật Admission nên "vé nào đã vào cổng" là tập rỗng, và audit không cần
+        // ghi thật — đường ghi thật được kiểm ở Ticketing.Admission.Tests.
+        var revoker = new TicketRevoker(
+            ticketing, booking, uow,
+            new EmptyAcceptedTicketLookup(),
+            new UnavailableAuditLogWriter(NullLogger<UnavailableAuditLogWriter>.Instance),
+            NullLogger<TicketRevoker>.Instance);
         try
         {
             return await revoker.RevokeOrderAsync(

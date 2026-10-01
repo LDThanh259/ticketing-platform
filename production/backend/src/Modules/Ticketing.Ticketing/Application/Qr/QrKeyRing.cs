@@ -93,6 +93,15 @@ public sealed class QrKeyRing
                 throw new QrKeyConfigurationException($"Duplicate QR key kid '{key.Kid}'.");
             if (key.NotAfter is DateTimeOffset notAfter && notAfter <= key.NotBefore)
                 throw new QrKeyConfigurationException($"QR key '{key.Kid}' has NotAfter <= NotBefore.");
+            // D5 chốt 2026-10-02: key đã rút khỏi vòng ký PHẢI khai hạn dùng, và hạn đó là cam kết
+            // "giữ key này tới khi token cuối cùng nó ký hết hạn cộng clock skew". Token sinh theo
+            // yêu cầu (D7) nên không lưu DB để suy ra mốc cuối từ dữ liệu — nên mốc đó buộc
+            // phải khai tay trong cấu hình. Bỏ trống thì không có gì ngăn vận hành xóa key sớm,
+            // và mọi vé đã phát QR bằng key đó bị từ chối ở cổng.
+            if (key.Status != QrKeyStatus.Active && key.NotAfter is null)
+                throw new QrKeyConfigurationException(
+                    $"QR key '{key.Kid}' is {key.Status} but has no NotAfter. Set NotAfter to the " +
+                    "expiry of the last token it signed plus clock skew (token TTL = show end + 24h).");
 
             loaded.Add(new LoadedKey(
                 key.Kid, key.Status, key.NotBefore, key.NotAfter, ImportPrivateKey(key)));
@@ -159,4 +168,5 @@ public sealed class LoadedKey(
 }
 
 /// <summary>Cấu hình key không dùng được (thiếu key, nhiều key Active, PEM hỏng...).</summary>
-public sealed class QrKeyConfigurationException(string message) : Exception(message);
+public sealed class QrKeyConfigurationException(string message, Exception? inner = null)
+    : TicketQrKeyUnavailableException(message, inner);

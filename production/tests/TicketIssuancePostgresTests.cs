@@ -5,6 +5,8 @@ using Npgsql;
 using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Core.Contracts;
+using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Ticketing.Application;
@@ -591,7 +593,13 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
         await using var ticketing = fixture.CreateTicketingDb();
         await using var booking = fixture.CreateBookingDb();
         var uow = fixture.CreateUow();
-        var revoker = new TicketRevoker(ticketing, booking, uow, NullLogger<TicketRevoker>.Instance);
+        // Không bật Admission trong suite này ⇒ không vé nào "đã vào cổng" (D15), và audit log ghi
+        // vào bộ nhớ là đủ — chỉ cần chữ ký đúng kiểu để DI không nổ lúc test.
+        var revoker = new TicketRevoker(
+            ticketing, booking, uow,
+            new EmptyAcceptedTicketLookup(),
+            new UnavailableAuditLogWriter(NullLogger<UnavailableAuditLogWriter>.Instance),
+            NullLogger<TicketRevoker>.Instance);
         try
         {
             return await revoker.RevokeOrderAsync(

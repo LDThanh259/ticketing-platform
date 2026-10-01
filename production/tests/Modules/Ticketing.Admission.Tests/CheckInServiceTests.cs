@@ -1,5 +1,8 @@
 using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -10,6 +13,7 @@ using Ticketing.Admission.Persistence;
 using Ticketing.Admission.Tests;
 using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
+using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Ticketing.Application;
 using Ticketing.Ticketing.Application.Qr;
@@ -409,6 +413,103 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
     }
 
     // ------------------------------------------------------------------
+    // D15 (chốt 2026-10-02) — hoàn tiền thu hồi vé ĐÃ có check-in
+    // ------------------------------------------------------------------
+
+    [AdmissionPostgresFact]
+    public async Task RefundRevokesATicketThatWasAlreadyAdmitted_AndFlagsItForManualReview()
+    {
+        await fixture.ResetAsync();
+        var (ticketId, showId, orderId) = await SeedIssuedTicketAsync();
+        var staff = Guid.NewGuid();
+        var gateId = Guid.NewGuid();
+        await GrantAssignmentAsync(staff, showId, gateId);
+
+        // Vé hợp lệ đã vào cổng.
+        var accepted = await ScanAsync(staff, showId, gateId, SignToken(ticketId, showId, 1), NewKey());
+        Assert.Equal(CheckInResultCode.Accepted, accepted.Code);
+
+        var audit = new CapturingAuditWriter();
+        var revoked = await RevokeAsync(orderId, audit);
+
+        // Chính sách D15: vé vẫn bị thu hồi (token chết cho mọi lần dùng sau)…
+        Assert.Equal(1, revoked.Revoked);
+        Assert.Equal(1, revoked.RevokedAfterCheckIn);
+
+        var state = await ReadTicketAsync(ticketId);
+        Assert.Equal(TicketState.Revoked, state.State);
+        Assert.True(state.TokenVersion > 1, "thu hồi phải tăng TokenVersion để token cũ hỏng");
+
+        // …nhưng lịch sử Accepted của Admission được giữ nguyên.
+        await using var db = fixture.CreateAdmissionDb();
+        var checkIns = await db.CheckIns.AsNoTracking().Where(c => c.TicketId == ticketId).ToListAsync();
+        Assert.Single(checkIns);
+
+        // …và có một tín hiệu manual-review để vận hành đi rà.
+        var entry = Assert.Single(audit.Entries);
+        Assert.Equal(TicketRevoker.RevokedAfterCheckInAction, entry.Action);
+        Assert.Equal("ticket", entry.TargetType);
+        Assert.Equal(ticketId.ToString(), entry.TargetId);
+        Assert.Equal("true", entry.Metadata!.Values["needsManualReview"]);
+        Assert.Equal(orderId.ToString(), entry.Metadata.Values["orderId"]);
+        // Actor rỗng: sự kiện do payment.refunded kích hoạt, không phải một người dùng.
+        Assert.Null(entry.ActorUserId);
+    }
+
+    [AdmissionPostgresFact]
+    public async Task RefundOfANeverUsedTicket_WritesNoManualReviewAudit()
+    {
+        await fixture.ResetAsync();
+        var (_, _, orderId) = await SeedIssuedTicketAsync();
+
+        var audit = new CapturingAuditWriter();
+        var revoked = await RevokeAsync(orderId, audit);
+
+        Assert.Equal(1, revoked.Revoked);
+        Assert.Equal(0, revoked.RevokedAfterCheckIn);
+        Assert.Empty(audit.Entries);
+    }
+
+    // ------------------------------------------------------------------
+    // D6 (chốt 2026-10-02) — fail-closed khi không lấy được khóa xác minh
+    // ------------------------------------------------------------------
+
+    [AdmissionPostgresFact]
+    public async Task BrokenKeyRing_FailsClosedWithA503_AndLeavesTheScanRetryable()
+    {
+        await fixture.ResetAsync();
+        var (ticketId, showId, _) = await SeedIssuedTicketAsync();
+        var staff = Guid.NewGuid();
+        var gateId = Guid.NewGuid();
+        await GrantAssignmentAsync(staff, showId, gateId);
+        var token = SignToken(ticketId, showId, 1);
+        var key = NewKey();
+
+        await using var db = fixture.CreateAdmissionDb();
+
+        var broken = NewService(db, staff, NullLogger<CheckInService>.Instance,
+            new ThrowingQrKeyProvider());
+        // Provider hỏng ⇒ không xác minh được ⇒ KHÔNG cho vào cổng.
+        var failed = await broken.ExecuteAsync(
+            new CheckInRequest(showId, token, gateId), key, staff, "corr-1", CancellationToken.None);
+
+        Assert.Equal(CheckInResultCode.QrKeysUnavailable, failed.Code);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, failed.Status);
+        var body = JsonSerializer.Serialize(failed.Body);
+        Assert.Contains("QR_KEYS_UNAVAILABLE", body, StringComparison.Ordinal);
+
+        // Quan trọng: bản ghi idempotency phải được rollback, không phải ghi kết quả "từ chối".
+        // Nếu ghi, cùng Idempotency-Key sẽ đổi thành từ chối vĩnh viễn sau khi cấu hình được sửa.
+        await using var check = fixture.CreateAdmissionDb();
+        Assert.Empty(await check.IdempotencyRecords.AsNoTracking().ToListAsync());
+        Assert.Empty(await check.CheckIns.AsNoTracking().ToListAsync());
+
+        // Cấu hình sửa xong ⇒ thử lại CÙNG key phải chạy bình thường (không bị kẹt vĩnh viễn).
+        var recovered = await ScanAsync(staff, showId, gateId, token, key);
+        Assert.Equal(CheckInResultCode.Accepted, recovered.Code);
+    }
+
+    // ------------------------------------------------------------------
     // Không rò token
     // ------------------------------------------------------------------
 
@@ -458,20 +559,33 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
     private static string NewKey() => Guid.NewGuid().ToString("N");
 
     private CheckInService NewService(
-        AdmissionDbContext db, Guid staffUserId, ILogger<CheckInService> logger)
+        AdmissionDbContext db, Guid staffUserId, ILogger<CheckInService> logger,
+        ITicketQrKeyProvider? keys = null)
     {
         var uow = fixture.CreateUow();
         return new CheckInService(
             db,
             uow,
             new TicketStateGuard(),
-            new TicketQrKeyProvider(Keys.Ring),
+            keys ?? new TicketQrKeyProvider(Keys.Ring),
             Options.Create(new AdmissionQrOptions { Issuer = Issuer, Audience = Audience, ClockSkewSeconds = 0 }),
             new CheckInAuthorizationService(
                 new CheckInAssignmentStore(db), new StubCurrentUser(staffUserId)),
             new CheckInIdempotencyStore(uow),
             TimeProvider.System,
             logger);
+    }
+
+    /// <summary>
+    /// D6: provider không cấp được key (key ring hỏng cấu hình). Đúng loại lỗi mà key ring thật
+    /// ném — nếu service chỉ bắt một loại lỗi riêng của module Ticketing thì nó không bắt được
+    /// lỗi này, đó chính là lý do phải bắt ở tầng contract.
+    /// </summary>
+    private sealed class ThrowingQrKeyProvider : ITicketQrKeyProvider
+    {
+        public Task<IReadOnlyList<TicketQrPublicKey>> GetVerificationKeysAsync(
+            CancellationToken cancellationToken = default) =>
+            throw new TicketQrKeyUnavailableException("QR signing key is not configured.");
     }
 
     private async Task<CheckInOutcomeResult> ScanAsync(
@@ -504,20 +618,43 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
         return assignment.Id;
     }
 
-    private async Task<TicketRevocationResult> RevokeAsync(Guid orderId)
+    private async Task<TicketRevocationResult> RevokeAsync(Guid orderId, IAuditLogWriter? audit = null)
     {
         await using var ticketing = fixture.CreateTicketingDb();
         await using var booking = fixture.CreateBookingDb();
         var uow = fixture.CreateUow();
         try
         {
-            return await new TicketRevoker(ticketing, booking, uow, NullLogger<TicketRevoker>.Instance)
+            // D15: revoker hỏi Admission "vé nào đã vào cổng" qua contract. Test này có
+            // AdmissionDbContext thật nên dùng lookup thật chứ không stub rỗng.
+            await using var admission = fixture.CreateAdmissionDb();
+            return await new TicketRevoker(
+                    ticketing, booking, uow,
+                    new AdmissionAcceptedTicketLookup(admission),
+                    audit ?? new CapturingAuditWriter(),
+                    NullLogger<TicketRevoker>.Instance)
                 .RevokeOrderAsync(orderId, TicketRevoker.PaymentRefundedReason, CancellationToken.None);
         }
         finally
         {
             await uow.DisposeAsync();
         }
+    }
+
+    /// <summary>Ghi audit vào bộ nhớ để assert; không đụng PostgreSQL.</summary>
+    private sealed class CapturingAuditWriter : IAuditLogWriter
+    {
+        public List<AuditLogEntry> Entries { get; } = new();
+
+        public Task WriteAsync(AuditLogEntry entry, CancellationToken ct = default)
+        {
+            Entries.Add(entry);
+            return Task.CompletedTask;
+        }
+
+        public Task WriteInTransactionAsync(
+            AuditLogEntry entry, NpgsqlConnection connection, NpgsqlTransaction transaction,
+            CancellationToken ct = default) => WriteAsync(entry, ct);
     }
 
     private async Task<(Guid ticket, Guid showId, Guid orderId)> SeedIssuedTicketAsync(
