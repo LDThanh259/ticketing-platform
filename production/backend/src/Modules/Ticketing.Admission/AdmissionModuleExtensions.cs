@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Ticketing.Admission.Application;
 using Ticketing.Admission.Application.Qr;
 using Ticketing.Admission.Persistence;
@@ -49,6 +50,11 @@ public static class AdmissionModuleExtensions
         services.AddScoped<CheckInAuthorizationService>();
         services.AddScoped<CheckInService>();
 
+        // D15: Ticketing hỏi "vé nào đã vào cổng" qua contract này khi thu hồi sau hoàn tiền.
+        // TryAdd để module Admission đứng sau Ticketing trong thứ tự đăng ký mà vẫn thắng.
+        services.TryAddScoped<Ticketing.Core.Contracts.IAcceptedTicketLookup,
+            AdmissionAcceptedTicketLookup>();
+
         // Observability (Prompt 11). Meter là singleton: tạo Meter theo scope sẽ đăng ký
         // instrument trùng tên mỗi request và rò rỉ handle.
         services.AddSingleton<Observability.CheckInMetrics>();
@@ -63,10 +69,10 @@ public static class AdmissionModuleExtensions
         // Audit provisioning — ghi vào audit_logs chung của platform (Identity sở hữu bảng).
         // Luôn đăng ký một hiện thực: endpoint nhận IAuditLogWriter làm tham số nên thiếu
         // đăng ký sẽ làm nổ endpoint table lúc dựng app, kéo theo mọi endpoint khác.
-        services.AddSingleton<Ticketing.Infrastructure.Auditing.IAuditLogWriter>(sp =>
+        services.TryAddSingleton<Ticketing.Infrastructure.Auditing.IAuditLogWriter>(sp =>
             string.IsNullOrWhiteSpace(postgresConnection)
-                ? new Infrastructure.UnavailableAuditLogWriter(
-                    sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Infrastructure.UnavailableAuditLogWriter>>())
+                ? new Ticketing.Infrastructure.Auditing.UnavailableAuditLogWriter(
+                    sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Ticketing.Infrastructure.Auditing.UnavailableAuditLogWriter>>())
                 : new Infrastructure.AdmissionAuditLogWriter(postgresConnection));
 
         // Job dọn bản ghi idempotency — chỉ chạy khi có PostgreSQL. Dùng DB InMemory thì job vô

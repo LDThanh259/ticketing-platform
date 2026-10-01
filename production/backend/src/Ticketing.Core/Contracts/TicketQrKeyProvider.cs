@@ -33,9 +33,24 @@ public sealed record TicketQrPublicKey(
 /// <para>Triển khai nằm ở module Ticketing (key ring từ cấu hình/secret). Admission chỉ
 /// ĐỌC contract này. Danh sách phải chứa cả key hiện tại và key trước đó để hỗ trợ overlap
 /// khi xoay vòng (D5 mục 4).</para>
+///
+/// <para><b>Fail-closed bắt buộc (D6 chốt 2026-10-02):</b> khi không lấy được key dùng
+/// được thì phải NÉM <see cref="TicketQrKeyUnavailableException"/>, không được trả về danh
+/// sách rỗng — danh sách rỗng và "hỏng cấu hình" là hai chuyện khác nhau, và nếu lẫn chung thì
+/// một lần deploy sai cấu hình sẽ biến thành "mọi vé hợp lệ đều sai chữ ký".</para>
 /// </summary>
 public interface ITicketQrKeyProvider
 {
     Task<IReadOnlyList<TicketQrPublicKey>> GetVerificationKeysAsync(
         CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// Provider không cấp được key xác minh (thiếu key, quá nhiều key Active, PEM hỏng, secret
+/// store chưa sẵn sàng).
+///
+/// <para>Nằm ở Core vì đây là phần của CONTRACT, không phải chi tiết module Ticketing: Admission
+/// phải bắt được loại lỗi này mà không được tham chiếu tới assembly của Ticketing.</para>
+/// </summary>
+public class TicketQrKeyUnavailableException(string message, Exception? inner = null)
+    : Exception(message, inner);

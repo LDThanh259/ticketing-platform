@@ -49,7 +49,15 @@ public enum CheckInResultCode
     Unauthenticated = 10,
 
     /// <summary>Không có quyền / chưa được gán show+gate → 403.</summary>
-    Forbidden = 11
+    Forbidden = 11,
+
+    /// <summary>
+    /// Không xác minh được chữ ký vì khóa công cố chưa dùng được (thiếu key, nhiều key Active,
+    /// PEM hỏng) → 503. Đây là lỗi CẤU HÌNH, không phải kết luận về vé: không được ghi
+    /// "denied" vào bản ghi idempotency, nếu không một lần cấu hình hỏng sẽ khóa vĩnh viễn
+    /// <c>Idempotency-Key</c> của lần quét đó (D6: fail-closed nhưng phải phục hồi được).
+    /// </summary>
+    QrKeysUnavailable = 12
 }
 
 /// <summary>Body response trả về cho scanner khi vé được nhận.</summary>
@@ -155,7 +163,25 @@ public sealed class CheckInService(
         }
 
         // 3) Chữ ký QR (D5/D6) — verifier chỉ có public key, không bao giờ có private key.
-        var verificationKeys = await keys.GetVerificationKeysAsync(ct);
+        //
+        // Fail-closed nhưng PHỤC HỌI ĐƯỢC: key ring hỏng cấu hình thì không thể kết luận gì về vé,
+        // nên rollback để nhả reservation và trả 503. Ghi kết quả "denied" vào bản ghi
+        // idempotency ở đây sẽ biến một lỗi vận hành thành vé bị từ chối vĩnh viễn — client
+        // thử lại cùng key sẽ nhận lại đúng kết quả từ chối đó sau khi cấu hình đã sửa.
+        IReadOnlyList<TicketQrPublicKey> verificationKeys;
+        try
+        {
+            verificationKeys = await keys.GetVerificationKeysAsync(ct);
+        }
+        catch (Exception ex) when (ex is TicketQrKeyUnavailableException or InvalidOperationException)
+        {
+            await unit.RollbackAsync(ct);
+            logger.LogError(ex,
+                "QR verification keys unavailable for check-in (show={ShowId} gate={GateId} staff={StaffId} corr={CorrelationId}); scan denied and reservation rolled back.",
+                request.ShowId, request.GateId, staffUserId, correlationId);
+            return CheckInOutcomeResult.QrKeysUnavailable();
+        }
+
         var verification = TicketQrVerifier.Verify(
             request.QrToken,
             verificationKeys,
@@ -322,6 +348,15 @@ public sealed record CheckInOutcomeResult(CheckInResultCode Code, int Status, ob
                 // D1: kèm mốc thời gian, KHÔNG kèm PII (tên/email của người quét trước).
                 firstCheckedInAt
             });
+
+    /// <summary>
+    /// D6 fail-closed: không có public key dùng được ⇒ không xác minh được ⇒ không cho vào.
+    /// Body không nói "vé sai" vì điều đó chưa được biết; nó nói đúng sự thật là dịch vụ
+    /// chưa sẵn sàng, để nhân viên cổng biết cần gọi ai thay vì đuổi khách.
+    /// </summary>
+    public static CheckInOutcomeResult QrKeysUnavailable() =>
+        new(CheckInResultCode.QrKeysUnavailable, StatusCodes.Status503ServiceUnavailable,
+            new { error = "ServiceUnavailable", errorCode = "QR_KEYS_UNAVAILABLE" });
 
     public static CheckInOutcomeResult Accepted(CheckInResponse response) =>
         new(CheckInResultCode.Accepted, StatusCodes.Status200OK, response);

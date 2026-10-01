@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Contracts;
+using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Ticketing.Domain;
@@ -10,7 +11,15 @@ using Ticketing.Ticketing.Persistence;
 namespace Ticketing.Ticketing.Application;
 
 /// <summary>Kết quả một lần thu hồi — <see cref="Revoked"/> là số vé chuyển sang thu hồi lần này.</summary>
-public sealed record TicketRevocationResult(int Revoked, int AlreadyRevoked, int Skipped);
+/// <param name="Revoked">Số vé vừa được thu hồi.</param>
+/// <param name="AlreadyRevoked">Số vé đã thu hồi từ trước (replay/retry).</param>
+/// <param name="Skipped">Số vé được yêu cầu bỏ qua qua <c>skipTicketIds</c>.</param>
+/// <param name="RevokedAfterCheckIn">
+/// Số vé đã có check-in Accepted rồi mới bị thu hồi (D15). Lịch sử check-in được giữ nguyên;
+/// con số này là tín hiệu manual-review mà vận hành cần để rà lại vé đã vào cổng rồi hoàn tiền.
+/// </param>
+public sealed record TicketRevocationResult(
+    int Revoked, int AlreadyRevoked, int Skipped, int RevokedAfterCheckIn = 0);
 
 /// <summary>
 /// TICKETING-003 — thu hồi vé của một order đã hoàn tiền.
@@ -42,19 +51,29 @@ public interface ITicketRevoker
 /// <para><b>Vô hiệu token.</b> Mỗi vé được thu hồi tăng <c>TokenVersion</c>, nên mọi QR đã
 /// phát trước đó không còn khớp (TICKETING-002 dùng <c>TokenVersion</c> trong payload).</para>
 ///
-/// <para><b>Không suy trạng thái check-in từ Ticketing.</b> Theo phương án D11 mà agent đề xuất
-/// (chưa chốt), trạng thái đã dùng do Admission sở hữu. Vé nào Admission báo đã check-in
-/// được truyền vào <c>skipTicketIds</c> và KHÔNG bị thu hồi tự động — thu hồi như vậy sẽ gây
-/// mâu thuẫn dữ liệu giữa hai module. Vé không có trong danh sách thì vẫn thu hồi bình thường.</para>
+/// <para><b>D15 (chốt 2026-10-02):</b> vé đã có check-in Accepted vẫn bị thu hồi — lịch sử
+/// Accepted của Admission giữ nguyên, token mất hiệu lực cho mọi lần dùng sau, và mỗi vé như
+/// vậy ghi một dòng audit <c>ticket.revoked_after_checkin</c> + log cảnh báo để vận hành rà
+/// lại. Trạng thái "đã quét" do Admission sở hữu và hỏi qua <see cref="IAcceptedTicketLookup"/>;
+/// module này không đọc bảng của Admission.</para>
+///
+/// <para><b>Không suy trạng thái check-in từ Ticketing.</b> Vé nào Admission báo đã nhận
+/// được truyền vào <c>skipTicketIds</c> sẽ KHÔNG bị thu hồi tự động — dành cho thao tác thủ
+/// công có kiểm soát, không dùng trong đường refund.</para>
 /// </summary>
 public sealed class TicketRevoker(
     TicketingDbContext db,
     BookingDbContext booking,
     ICrossModuleUnitOfWork uow,
+    IAcceptedTicketLookup acceptedTickets,
+    IAuditLogWriter audit,
     ILogger<TicketRevoker> logger) : ITicketRevoker
 {
     /// <summary>Mã lý do dùng khi vé bị thu hồi vì order đã hoàn tiền.</summary>
     public const string PaymentRefundedReason = "payment_refunded";
+
+    /// <summary>Hành động audit cho vé đã vào cổng rồi mới bị thu hồi (D15).</summary>
+    public const string RevokedAfterCheckInAction = "ticket.revoked_after_checkin";
 
     public async Task<TicketRevocationResult> RevokeOrderAsync(
         Guid orderId,
@@ -89,9 +108,16 @@ public sealed class TicketRevoker(
             .Where(t => itemIds.Contains(t.OrderItemId))
             .ToListAsync(ct);
 
+        // D15: hỏi Admission một lần cho cả order thay vì hỏi từng vé — và hỏi TRƯỚC khi ghi,
+        // để tín hiệu manual-review không phụ thuộc vào việc ghi có thành công hay không.
+        IReadOnlySet<Guid> acceptedIds =
+            await acceptedTickets.GetAcceptedTicketIdsAsync(
+                tickets.Select(t => t.Id).ToArray(), ct);
+
         var revoked = 0;
         var already = 0;
         var skipped = 0;
+        var revokedAfterCheckIn = 0;
         foreach (var ticket in tickets)
         {
             // D11: khóa dòng vé bằng CHUNG điểm serialize mà quét vé của Admission dùng.
@@ -110,11 +136,10 @@ public sealed class TicketRevoker(
 
             if (skipTicketIds is not null && skipTicketIds.Contains(ticket.Id))
             {
-                // Vé đã check-in: Admission đang giữ trạng thái used, thu hồi tự động sẽ
-                // tạo mâu thuẫn. Để người vận hành xử lý theo runbook.
+                // Thao tác thủ công đã quyết định giữ vé: không thu hồi tự động.
                 skipped++;
                 logger.LogWarning(
-                    "Order {OrderId} refunded but ticket {TicketId} is in the skip list (already used); not revoked automatically.",
+                    "Order {OrderId} refunded but ticket {TicketId} is in the skip list; not revoked automatically.",
                     orderId, ticket.Id);
                 continue;
             }
@@ -124,6 +149,8 @@ public sealed class TicketRevoker(
             ticket.RevokeReason = reason;
             ticket.TokenVersion = locked.TokenVersion + 1;
             revoked++;
+
+            if (acceptedIds.Contains(ticket.Id)) revokedAfterCheckIn++;
         }
 
         if (revoked > 0)
@@ -131,17 +158,69 @@ public sealed class TicketRevoker(
             await db.SaveChangesAsync(ct);
             await uow.CommitAsync(ct);
 
+            await WriteRevokedAfterCheckInAuditAsync(orderId, reason, tickets, acceptedIds, dbNow, ct);
+
             // KHÔNG log actor hay token; chỉ id nội bộ đã chuẩn hoá.
             logger.LogInformation(
-                "Revoked {Revoked} ticket(s) for order {OrderId}; {Existing} already revoked, {Skipped} skipped.",
-                revoked, orderId, already, skipped);
+                "Revoked {Revoked} ticket(s) for order {OrderId}; {Existing} already revoked, {Skipped} skipped, {AfterCheckIn} had already been admitted.",
+                revoked, orderId, already, skipped, revokedAfterCheckIn);
         }
         else
         {
             await uow.CommitAsync(ct);
         }
 
-        return new TicketRevocationResult(revoked, already, skipped);
+        return new TicketRevocationResult(revoked, already, skipped, revokedAfterCheckIn);
+    }
+
+    /// <summary>
+    /// D15: một dòng audit cho MỖI vé đã vào cổng rồi mới bị thu hồi. Không có vé nào bị bỏ qua
+    /// âm thầm — đây là chỗ người vận hành phát hiện "vé đã dùng nhưng khách được hoàn tiền".
+    ///
+    /// <para>Ghi audit hỏng KHÔNG được làm hỏng việc thu hồi: vé đã bị thu hồi và token đã chết,
+    /// quay lại cũng không làm nó hồi sinh. Nên lỗi ghi log lại để Ops điều tra.</para>
+    /// </summary>
+    private async Task WriteRevokedAfterCheckInAuditAsync(
+        Guid orderId, string reason, IReadOnlyList<Ticket> revokedTickets,
+        IReadOnlySet<Guid> acceptedIds, DateTimeOffset at, CancellationToken ct)
+    {
+        foreach (var ticket in revokedTickets)
+        {
+            if (ticket.Status != TicketStatus.Revoked || !acceptedIds.Contains(ticket.Id)) continue;
+
+            var entry = new AuditLogEntry(
+                Guid.NewGuid(),
+                // Actor = hệ thống: sự kiện này do payment.refunded kích hoạt, không có người dùng.
+                null,
+                RevokedAfterCheckInAction,
+                "ticket",
+                ticket.Id.ToString(),
+                new AuditMetadata(
+                    new Dictionary<string, object?>
+                    {
+                        ["orderId"] = orderId.ToString(),
+                        ["showId"] = ticket.ShowId.ToString(),
+                        ["reason"] = reason,
+                        ["tokenVersion"] = ticket.TokenVersion.ToString(),
+                        // Nhãn rõ để tìm nhanh trong audit log; KHÔNG ghi id vé đã nhận ở đây
+                        // để tránh lặp PII-like id giữa hai module.
+                        ["needsManualReview"] = "true"
+                    }),
+                IpAddress: null,
+                UserAgent: null,
+                at);
+
+            try
+            {
+                await audit.WriteAsync(entry, ct);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex,
+                    "Failed to write audit {Action} for ticket {TicketId} (order {OrderId}).",
+                    RevokedAfterCheckInAction, ticket.Id, orderId);
+            }
+        }
     }
 
     private async Task LockOrderAsync(Guid orderId, CancellationToken ct)
