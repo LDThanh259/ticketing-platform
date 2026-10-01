@@ -18,7 +18,7 @@
 
 ### PD-010: Contract, key và vận hành Admission Phase 9
 
-**Trạng thái:** Đã trình 15 quyết định D1–D15 cho owner ngày 2026-09-30. Kết quả đợt đó: **0/15 mục có giá trị sau `CHỐT:`, 15/15 mục là `[ĐỂ MỞ]`.** Sau đó **D12 chốt ngày 2026-09-30** (xem mục D12 và bảng "Lịch sử chốt") và **D9 chốt ngày 2026-09-30** (snapshot ghế đầy đủ, nhưng phần liên kết allocation chờ D10); 13 mục còn lại vẫn còn mở. Mọi dòng "đề xuất" dưới đây là đề xuất kỹ thuật để owner duyệt hoặc phản bác, **không phải quyết định**. Các task trong chuỗi Phase 9/11 còn mở được liệt kê ở cuối mục.
+**Trạng thái:** Đã trình 15 quyết định D1–D15 cho owner ngày 2026-09-30. Kết quả đợt đó: **0/15 mục có giá trị sau `CHỐT:`, 15/15 mục là `[ĐỂ MỞ]`.** Sau đó trong cùng ngày **D12, D9, D10 (tách thành D10a và D10b), D1 và D5 đã được chốt** (xem các mục tương ứng và bảng "Lịch sử chốt"); còn **10 mục vẫn mở**: D2, D3, D4, D6, D7, D8, D11, D13, D14, D15. Mọi dòng "đề xuất" dưới đây là đề xuất kỹ thuật để owner duyệt hoặc phản bác, **không phải quyết định**. Các task trong chuỗi Phase 9/11 còn mở được liệt kê ở cuối mục.
 
 **Quy tắc ghi trạng thái:** một mục chỉ chuyển sang "đã chốt" khi mục đó ghi rõ **giá trị + ngày + nhóm/người chốt** và thêm một dòng vào bảng "Lịch sử chốt". Thiếu bất kỳ thành phần nào thì giữ "còn mở". Mục `[ĐỂ MỞ]` phải có câu hỏi trả lời được, các lựa chọn, tác động từng lựa chọn và task bị chặn.
 
@@ -35,31 +35,36 @@
 
 | ID | Chủ đề | Trạng thái | Cần owner | Task bị chặn |
 |---|---|---|---|---|
-| D1 | Check-in contract (route/body/idempotency/error) | **Còn mở** | Product + Engineering + Security | Prompt 9 (→ 10, 11, 12) |
+| D1 | Check-in contract (route/body/idempotency/error) | **Đã chốt 2026-09-30** | Product + Engineering + Security (đã chốt 2026-09-30) | Prompt 9 được phép chạy về contract; auth cookie/bearer vẫn chờ D4 |
 | D2 | Undo check-in | **Còn mở** | Product + Operations | Prompt 10 (phần undo) |
 | D3 | Check-in summary | **Còn mở** | Product + Operations | Prompt 10 (phần summary), Prompt 17 |
 | D4 | Scanner auth (cookie/CSRF hay bearer) | **Còn mở** | Security/Identity + Product | Prompt 8, Prompt 9, Prompt 16; ảnh hưởng Prompt 2 |
-| D5 | QR (thuật toán, payload, TTL, key custody) | **Còn mở** | Security/Identity + Product + Engineering | Prompt 5, Prompt 6, Prompt 9 |
+| D5 | QR (thuật toán, payload, TTL, key custody) | **Đã chốt 2026-09-30** | Security/Identity + Product + Engineering (đã chốt 2026-09-30) | Prompt 5, Prompt 6, Prompt 9 được phép chạy về contract; `iss`/`aud` + chu kỳ rotation chờ Security, kênh public key là D6 |
 | D6 | Phân phối public key cho verifier | **Còn mở** | Security/Identity + Engineering | Prompt 6 |
 | D7 | Cách phát QR | **Còn mở** | Product + Engineering | Prompt 5, Prompt 15 |
 | D8 | Staff authorization (Option A/B, provisioning owner) | **Còn mở** | Product + Operations + Identity | Prompt 7 (nếu B), Prompt 8, Prompt 9 |
-| D9 | Seat/section snapshot trê vé | **Đã chốt 2026-09-30** | Product + Ticketing (đã chốt 2026-09-30) | Prompt 3 chờ D10 (liên kết allocation) + D1; ảnh hưởng Prompt 5, 9 |
-| D10 | Data ownership và FK | **Còn mở** | Engineering/Data owner + Operations | Prompt 6, Prompt 7, Prompt 9 |
+| D9 | Seat/section snapshot trên vé | **Đã chốt 2026-09-30** | Product + Ticketing (đã chốt 2026-09-30) | Prompt 3 được phép chạy phần Booking theo D10a; phần issuer ghi snapshot chờ câu hỏi nguồn SeatLabel/SectionId/MapVersionId; ảnh hưởng Prompt 5, 9 |
+| D10a | Nơi lưu liên kết ghế-vé | **Đã chốt 2026-09-30** | Engineering/Data owner + Product + Ticketing (đã chốt 2026-09-30) | Prompt 3 (ghi allocation ở Booking); nguồn SeatLabel/SectionId/MapVersionId còn 1 câu hỏi mở |
+| D10b | Quyền sở hữu dữ liệu check-in + thứ tự migration | **Đã chốt 2026-09-30** | Engineering/Data owner + Operations (đã chốt 2026-09-30) | Prompt 6, Prompt 7, Prompt 9 |
 | D11 | Trạng thái vé vs check-in, transaction liên module | **Còn mở** | Engineering + Product | Prompt 4, Prompt 5, Prompt 6, Prompt 9, Prompt 15 |
 | D12 | OPENAPI-BASEPATH-001 | **Đã chốt 2026-09-30** | API owner + Engineering | Prompt 2 được phép chạy (→ mọi task có đổi operation) |
 | D13 | Hardening (rate limit, retention, SLA thu hồi) | **Còn mở** | Operations + Security + Engineering | Prompt 7, Prompt 8, Prompt 11 |
 | D14 | Phase 11 FE (FRONTEND-027..029) | **Còn mở** | Product | Prompt 15, 16, 17 |
 | D15 | Refund/revocation policy | **Còn mở** | Product + Finance + Operations | Prompt 4 (→ 5, 9, 12, 13) |
 
-#### PD-010 — chi tiết từng mục còn mở
+#### PD-010 — chi tiết từng mục
 
-##### D1 — Check-in contract · **Còn mở**
+##### D1 — Check-in contract · **Đã chốt 2026-09-30**
 
-- **Câu hỏi:** route và body check-in Phase 9 là gì — `POST /api/admission/check-ins` với `{showId, qrToken, gateId}` (ADMISSION-002) hay giữ `/api/v1/check-ins` với `{token, eventId, gateId, deviceId}` (hiện tại trong `docs/api/openapi.yaml`)? `Idempotency-Key` scope theo `(showId, staffActorId, key)` hay `(staffActorId, key)`; có bắt buộc `deviceId` không? Từng reason trả mã nào (`InvalidToken`/`ExpiredToken` 422 hay 401; 401 chỉ dành cho staff auth)? Có trạng thái in-progress và `Retry-After` không; retention key bao nhiêu?
-- **Lựa chọn:** (a) theo ADMISSION-002 `/api/admission/check-ins`; (b) giữ contract OpenAPI `/api/v1/check-ins`; (c) chuẩn hoá lại contract mới.
-- **Tác động:** (a) khớp domain Ticketing (`showId`) nhưng phải sửa `openapi.yaml` và regenerate client; (b) không sửa spec nhưng `eventId`/`deviceId` lệch domain và mở thêm câu hỏi fingerprint/device; (c) tốn effort nhất, phải chốt cả envelope và error shape.
-- **Đề xuất kỹ thuật (chưa phải quyết định):** (a) `POST /api/admission/check-ins`, body `{showId, qrToken, gateId}`, `Idempotency-Key` 1..255 ký tự printable bắt buộc, scope `(showId, staffActorId, key)`; cùng key + cùng payload trả lại response gốc, cùng key + khác payload → 409 `IDEMPOTENCY_KEY_REUSED`; retry sau timeout giữ nguyên key; Accepted 200; AlreadyUsed 409 kèm `firstCheckedInAt` (không PII), Revoked 409, WrongShow 422, InvalidToken/ExpiredToken 422; 401 chỉ cho staff auth.
-- **Chặn:** Prompt 9; gián tiếp Prompt 10, 11, 12.
+- **Giá trị chốt (2026-09-30, owner — nhóm duyệt: Product + Engineering + Security):**
+  1. **Route:** `POST /api/admission/check-ins`, body `{ showId, qrToken, gateId }`; **không** bắt buộc `deviceId`.
+  2. **Idempotency:** `Idempotency-Key` bắt buộc, scope `(showId, staffActorId, key)`. Cùng key + cùng payload → replay response cũ; cùng key + payload khác → 409 `IDEMPOTENCY_KEY_REUSED`.
+  3. **Response scan thành công** phải trả snapshot ghế để scanner hiển thị (ví dụ `seatLabel`, `sectionId`); **ghế không nằm trong QR**.
+  4. **Trạng thái lỗi và mã HTTP** theo đúng bảng đề xuất D1 đã ghi (Accepted 200; AlreadyUsed 409 kèm `firstCheckedInAt` không PII; Revoked 409; WrongShow 422; InvalidToken/ExpiredToken 422; 401 chỉ dành cho staff auth).
+  5. **Ranh giới với D4:** D1 chốt route/idempotency/response; D4 mới quyết định cookie + CSRF hay bearer cho scanner.
+- **Tác động:** contract khớp domain Ticketing (`showId`) nên phải sửa `docs/api/openapi.yaml` (operation `/check-ins` hiện vẫn là `/api/v1/check-ins` với body archive `{token, eventId, deviceId}`) và regenerate client. Check-in đọc snapshot ghế từ bảng `tickets`, nên phần dữ liệu ghế phải có trước (xem D9/D10a).
+- **Còn mở, không thuộc D1:** D4 (cơ chế xác thực), D2 (undo), D3 (summary), D8 (staff authorization).
+- **Chặn:** Prompt 9 được phép chạy về contract nhưng phần auth chờ D4.
 
 ##### D2 — Undo check-in · **Còn mở**
 
@@ -85,13 +90,16 @@
 - **Đề xuất kỹ thuật (chưa phải quyết định):** (a); chỉ chuyển (b) khi có app native/PDA.
 - **Chặn:** Prompt 8, Prompt 9, Prompt 16; ảnh hưởng Prompt 2 (auth/CSRF mapping trong spec).
 
-##### D5 — QR · **Còn mở**
+##### D5 — QR · **Đã chốt 2026-09-30**
 
-- **Câu hỏi:** thuật toán chữ ký (ES256/ECDSA P-256 hay khác), claim bắt buộc trong payload, giá trị `iss`/`aud`, TTL (`exp` = hết show + đệm bao nhiêu giờ), chu kỳ rotation và ai đặt, và có tách khỏi signing cert access token của Identity không?
-- **Lựa chọn:** (a) ES256 token tĩnh với key riêng cho QR; (b) thuật toán/HSM khác; (c) dùng chung key/cert với Identity.
-- **Tác động:** (a) verifier độc lập, rotate được theo `kid`, nhưng phải có kênh phân phối public key (D6) và health check khi thiếu key; (b) phụ thuộc HSM/driver, lâu hơn; (c) blast radius chung và vi phạm nguyên tắc tách key — không nên chọn.
-- **Đề xuất kỹ thuật (chưa phải quyết định):** (a) token tĩnh, payload `ticketId, showId, tokenVersion, kid, iss, aud, iat, exp` không PII; `exp` = hết show + đệm (ví dụ 24h); private key ở secret manager/HSM, public key cho verifier; overlap current + previous theo `kid`; chu kỳ rotation do Security đặt; tách khỏi signing cert access token; DB vẫn là nguồn trạng thái used/revoked.
-- **Chặn:** Prompt 5, Prompt 6, Prompt 9.
+- **Giá trị chốt (2026-09-30, owner — nhóm duyệt: Security/Identity + Product + Engineering):**
+  1. **Thuật toán:** token ký **ES256** bằng **key riêng**, tách khỏi signing cert access token của Identity.
+  2. **Payload chỉ gồm:** `ticketId`, `showId`, `tokenVersion`, `kid`, `iss`, `aud`, `iat`, `exp` — **không PII, không seat** (đúng D9).
+  3. **TTL:** hết show **+ 24 giờ**.
+  4. **Xoay vòng key:** trong giai đoạn rotation cho phép xác minh **cả key hiện tại và key trước đó**.
+  5. **Còn để Security chốt:** giá trị `iss`/`aud` và chu kỳ rotation.
+- **Tác động:** D5 **không** chặn Prompt 3; verifier cần public key theo `kid` nên phân phối key là D6; DB vẫn là nguồn trạng thái used/revoked.
+- **Chặn:** Prompt 5, Prompt 6, Prompt 9 vẫn chờ D6 (kênh public key) và các giá trị Security còn mở.
 
 ##### D6 — Phân phối public key cho verifier · **Còn mở**
 
@@ -129,14 +137,27 @@
 - **Điều kiện chưa đạt:** chỗ lưu liên kết bền vững giữa ghế đã giữ và vé (Booking hay Ticketing) và thứ tự migration là câu hỏi mở của D10; contract check-in dùng trường ghế là câu hỏi mở của D1.
 - **Chặn:** Prompt 3 chưa được chạy cho tới khi D10 được chốt; hiện còn chờ D10 và D1.
 
-##### D10 — Data ownership và FK · **Còn mở**
+##### D10a — Nơi lưu liên kết ghế–vé · **Đã chốt 2026-09-30**
 
-- **Câu hỏi:** Admission có sở hữu `check_ins` + idempotency store không; `check_ins` có FK tới `tickets` không (Ticketing principal dùng `ExcludeFromMigrations()`); migration order và rollback contract thế nào khi đã có dữ liệu phát hành?
-- **Lựa chọn:** (a) Admission sở hữu + FK; (b) Admission sở hữu nhưng không FK (id + application check); (c) Ticketing sở hữu check-ins.
-- **Tác động:** (a) ràng buộc DB mạnh nhất, migration Booking → Ticketing → Admission và rollback ngược; rollback `DROP` có thể mất dữ liệu nên phải chặn khi đã có vé/check-in; (b) linh hoạt hơn nhưng mất referential integrity ở DB; (c) ngược ranh giới module và biến Ticketing thành writer cho nghiệp vụ Admission.
-- **Đề xuất kỹ thuật (chưa phải quyết định):** (a) Admission sở hữu `check_ins` + idempotency, FK qua principal `ExcludeFromMigrations()`; migration Booking → Ticketing → Admission, rollback ngược, chặn rollback khi đã có dữ liệu phát hành (ưu tiên binary rollback giữ schema hoặc roll-forward).
-- **Chặn:** Prompt 6, Prompt 7; gián tiếp Prompt 9, 12.
-- **Câu hỏi bổ sung phát sinh từ D9 (chưa chốt, chặn Prompt 3):** liên kết bền vững giữa ghế đã giữ và vé được phát hành nằm ở đâu và ai sở hữu nó — (i) Booking giữ allocation ngay khi tạo order (bảng liên kết `OrderItem` ↔ `InventoryUnit` trong Booking, hoặc `OrderItem` mang `InventoryUnitId`), (ii) Ticketing tự ghi bảng liên kết riêng khi issue, hay (iii) giữ trên `HoldItem` rồi snapshot sang vé? Cần chọn cùng lúc với ownership `check_ins` và thứ tự migration Booking → Ticketing → Admission. Tác động: (i) giữ allocation gần nơi quyết định và không mất khi hold hết hạn, nhưng thêm schema Booking và phải chốt migration order; (ii) giữ ranh giới module nhưng phải đọc hold_items của Booking lúc issue và cần contract đọc bền vững; (iii) rẻ nhất nhưng phụ thuộc vòng đời hold và dễ mất dữ liệu khi hold bị reclaim.
+- **Giá trị chốt (2026-09-30, owner — nhóm duyệt: Engineering/Data owner + Product + Ticketing):**
+  1. Phương án **(i) — Booking lưu allocation bền vững ngay khi tạo order**, dùng bảng riêng `OrderItemSeatAllocation` (`OrderItemId`, `TicketOrdinal`, `InventoryUnitId`); **không** thêm `InventoryUnitId` vào `OrderItem` vì một dòng order đại diện cho nhiều vé.
+  2. Allocation được ghi **trong cùng transaction** chuyển hold → order và **được giữ lại** sau khi hold hết hạn/reclaim (nó trỏ tới `order_items`, không trỏ tới `hold_items`).
+  3. `TicketOrdinal` gán theo **thứ tự lựa chọn được lưu rõ ràng**; **không** sắp xếp ID để suy ra ghế.
+  4. **GA không tạo dòng allocation.**
+  5. Lúc phát hành, issuer **kiểm tra số allocation khớp số vé reserved** rồi mới ghi snapshot; lệch thì **dừng issuance**, không phát vé thiếu snapshot.
+- **Tác động:** Booking thêm migration (bảng allocation + thứ tự lựa chọn trên `hold_items`) và **migration của Booking phải chạy trước khi bật issuer mới**. Vì `OrderItem` gom theo TicketType và mỗi TicketType hoặc toàn reserved hoặc toàn GA, đối chiếu "số allocation == Quantity" là đủ để biết dòng order đó là reserved hay GA.
+- **Câu hỏi còn mở (chặn phần ghi snapshot của issuer):** issuer cần `SeatLabel` + `SectionId` + `MapVersionId` nhưng bảng allocation chỉ giữ `InventoryUnitId`, và `Ticketing.Ticketing` hôm nay không đọc được Inventory/Catalog. Ba hướng: (a) issuer đọc thêm Inventory + Catalog lúc phát hành — thêm phụ thuộc xuyên module và `MapVersionId` có thể sai nếu show đã bỏ map sau khi mua; (b) Booking chụp luôn `SeatLabel`/`SectionId`/`MapVersionId` vào dòng allocation lúc tạo order (thêm 3 cột so với spec hiện tại) và issuer chỉ copy — giữ ranh giới module, snapshot đúng cả khi map đổi sau khi mua; (c) chỉ ghi `InventoryUnitId`, ba trường còn lại để sau.
+- **Chặn:** Prompt 3 — phần Booking đã làm được; phần ghi snapshot của issuer chờ câu hỏi trên.
+
+##### D10b — Quyền sở hữu dữ liệu check-in + thứ tự migration · **Đã chốt 2026-09-30**
+
+- **Giá trị chốt (2026-09-30, owner — nhóm duyệt: Engineering/Data owner + Operations):**
+  1. **Admission sở hữu** bảng `check_ins` và idempotency store.
+  2. **Có FK** tới `tickets` thông qua principal của Ticketing dùng `ExcludeFromMigrations()`.
+  3. **Thứ tự migration:** Booking → Ticketing → Admission.
+  4. **Rollback:** sau khi đã có dữ liệu vé/check-in, rollback schema có nguy cơ mất dữ liệu ⇒ ưu tiên **roll-forward** hoặc **rollback binary giữ nguyên schema**.
+- **Tác động:** ràng buộc DB mạnh nhất cho check-in; rollback `Down` phải chặn khi đã có dữ liệu phát hành; đây là lý do D10 được tách khỏi D10a để chốt luồng vé mà không gộp tranh luận ownership check-in.
+- **Chặn:** Prompt 6, Prompt 7, Prompt 9.
 
 ##### D11 — Trạng thái vé vs check-in và transaction liên module · **Còn mở**
 
@@ -187,13 +208,13 @@
 | Prompt | Task | Trạng thái | Lý do |
 |---|---|---|---|
 | 2 | OPENAPI-BASEPATH-001 | **Được phép chạy từ 2026-09-30** (D12 đã chốt) | Sửa spec theo D12: giữ route runtime, `servers` theo nhóm; rà auth/CSRF/Idempotency-Key; regenerate client rồi typecheck |
-| 3 | TICKETING-001 seat/section snapshot | **Bị chặn** | D9 đã chốt (2026-09-30, phương án c) nhưng còn chờ D10: chỗ lưu liên kết bền vững OrderItem ↔ InventoryUnit và thứ tự migration; check-in contract chờ D1 |
+| 3 | TICKETING-001 seat/section snapshot | **Được chạy phần Booking** | D9 + D10a đã chốt 2026-09-30: Booking ghi `OrderItemSeatAllocation` khi tạo order. Phần issuer ghi snapshot còn chờ câu hỏi nguồn `SeatLabel`/`SectionId`/`MapVersionId` (xem D10a); D1 chỉ ảnh hưởng phần check-in đọc ghế |
 | 4 | TICKETING-003 refund/revocation | **Bị chặn** | D15 còn mở |
-| 5 | TICKETING-002 QR signer + API vé của tôi | **Bị chặn** | D4, D5, D7, D11 còn mở |
-| 6 | Hợp đồng liên module Ticketing ↔ Admission | **Bị chặn** | D5, D6, D10, D11 còn mở |
-| 7 | Admission persistence + assignment | **Bị chặn** | D1, D8, D10, D13 còn mở; không tạo schema giả định |
+| 5 | TICKETING-002 QR signer + API vé của tôi | **Bị chặn** | D5 đã chốt 2026-09-30 (ES256, key riêng, payload không PII/seat, exp = hết show + 24h) nhưng còn chờ `iss`/`aud` + chu kỳ rotation do Security chốt, D6 (kênh public key), D7, D11 |
+| 6 | Hợp đồng liên module Ticketing ↔ Admission | **Bị chặn** | D5 đã chốt, D10b đã chốt; còn chờ D6, D11 |
+| 7 | Admission persistence + assignment | **Bị chặn** | D10b đã chốt 2026-09-30 (Admission sở hữu `check_ins` + idempotency, FK qua Ticketing principal, thứ tự Booking → Ticketing → Admission, rollback ưu tiên roll-forward) nhưng còn chờ D8, D13; không tạo schema giả định |
 | 8 | Staff authorization | **Bị chặn** | D4, D8 (kể cả provisioning owner), D13 còn mở |
-| 9 | Check-in API + idempotency | **Bị chặn** | D1, D4, D5, D8, D10, D11 còn mở; phụ thuộc Prompt 2, 4–8 |
+| 9 | Check-in API + idempotency | **Bị chặn** | D1 đã chốt 2026-09-30 (route/body/idempotency/response) và D10b đã chốt; còn chờ D4 (cookie vs bearer), D8, D11, D6; phụ thuộc Prompt 2, 4–8 |
 | 10 | Summary / undo | **Bị chặn** | D2, D3 còn mở |
 | 11 | Observability và hardening | **Bị chặn** | D13 còn mở; phụ thuộc Prompt 9 |
 | 12 | Nghiệm thu local Phase 9 | **Bị chặn** | Phụ thuộc implementation ở Prompt 3–11 |
@@ -210,7 +231,11 @@
 |---|---|---|---|---|
 | 2026-09-30 | Owner — nhóm duyệt API owner + Engineering | D12 | Giữ route runtime và sửa OpenAPI; `servers: /api` cho nhóm Catalog, `servers: /api/inventory` cho availability; bỏ `GET /events`; `GET /events/{eventId}` → `GET /catalog/events/{eventId}`; auth mô tả theo operation; `Idempotency-Key` chỉ mô tả chung, semantics riêng theo operation | Không đổi URL runtime hay call site; `api.generated.ts` đổi type key nên phải regenerate + typecheck; không sửa security/CSRF của `/check-ins` (chờ D4, D1) |
 | 2026-09-30 | Owner — nhóm duyệt Product + Ticketing | D9 | Vé reserved snapshot đầy đủ `InventoryUnitId`/`SeatLabel`/`SectionId`/`MapVersionId` tại lúc phát hành, GA để null; MVP có bán ghế cụ specific; check-in hiển thị ghế, không đưa ghế vào QR | Cần migration additive + cập nhật issuer/read API và chạy lại evidence issuance PostgreSQL; **chưa triển khai được** vì chỗ lưu liên kết bền vững OrderItem ↔ InventoryUnit và thứ tự migration thuộc D10 (còn mở) |
-| — | — | D1–D8, D10–D15 | Chưa chốt (đợt 2026-09-30: 13/15 `[ĐỂ MỞ]`) | — |
+| 2026-09-30 | Owner — nhóm duyệt Product + Engineering + Security | D1 | `POST /api/admission/check-ins`, body `{showId, qrToken, gateId}` không bắt buộc `deviceId`; `Idempotency-Key` bắt buộc scope `(showId, staffActorId, key)`, cùng key + cùng payload replay, khác payload → 409 `IDEMPOTENCY_KEY_REUSED`; response scan trả snapshot ghế (`seatLabel`, `sectionId`) và ghế không nằm trong QR; mã lỗi theo bảng đề xuất D1; auth để D4 | Phải sửa operation `/check-ins` trong OpenAPI (đang là `/api/v1/check-ins` + body archive) và regenerate client; check-in đọc ghế từ `tickets` nên phụ thuộc D9/D10a |
+| 2026-09-30 | Owner — nhóm duyệt Security/Identity + Product + Engineering | D5 | Token QR ký ES256 bằng key riêng; payload `ticketId, showId, tokenVersion, kid, iss, aud, iat, exp`, không PII và không seat; `exp` = hết show + 24h; xoay vòng cho phép xác minh key hiện tại và key trước đó | Không chặn Prompt 3; verifier cần public key theo `kid` nên D6 chưa chốt chặn Prompt 5/6; Security còn chốt `iss`/`aud` và chu kỳ rotation |
+| 2026-09-30 | Owner — nhóm duyệt Engineering/Data owner + Product + Ticketing | D10a | Booking lưu allocation bền vững khi tạo order qua bảng `OrderItemSeatAllocation (OrderItemId, TicketOrdinal, InventoryUnitId)`; ghi trong cùng transaction, giữ sau khi hold reclaim; `TicketOrdinal` theo thứ tự lựa chọn được lưu rõ ràng, không sắp xếp ID; GA không có dòng allocation; issuer đối chiếu số allocation rồi ghi snapshot, lệch thì dừng issuance | Booking thêm migration (bảng allocation + thứ tự lựa chọn trên `hold_items`) và phải chạy trước khi bật issuer; nguồn `SeatLabel`/`SectionId`/`MapVersionId` còn 1 câu hỏi mở nên phần ghi snapshot của issuer chưa chạy |
+| 2026-09-30 | Owner — nhóm duyệt Engineering/Data owner + Operations | D10b | Admission sở hữu `check_ins` + idempotency store, có FK tới `tickets` qua Ticketing principal `ExcludeFromMigrations()`; thứ tự migration Booking → Ticketing → Admission; sau khi có dữ liệu thì ưu tiên roll-forward hoặc rollback binary giữ schema | Ràng buộc DB mạnh nhất cho check-in; rollback `Down` phải chặn khi đã có dữ liệu phát hành |
+| — | — | D2, D3, D4, D6, D7, D8, D11, D13, D14, D15 | Chưa chốt (sau đợt 2026-09-30: 10 mục còn mở) | — |
 
 Khi một mục được chốt, ghi thêm một dòng ở đây và đổi trạng thái tương ứng trong bảng D1–D15 từ "Còn mở" sang "Đã chốt"; không sửa ngược các dòng lịch sử.
 
