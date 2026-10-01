@@ -2,9 +2,11 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Ticketing.Admission.Api;
 using Ticketing.Admission.Api;
 using Ticketing.Admission.Application;
 using Xunit;
@@ -32,6 +34,8 @@ public sealed class AdmissionEndpointContractTests
         builder.Services.AddSingleton<CheckInAssignmentStore>(_ => null!);
         // Handler suy luận tham số ngay lúc dựng endpoint: thiếu một dịch vụ là NỔ endpoint table,
         // chứ không phải chỉ một test đỏ.
+        builder.Services.AddSingleton<global::Ticketing.Admission.Observability.CheckInMetrics>();
+        builder.Services.AddSingleton<global::Ticketing.Infrastructure.Auditing.IAuditLogWriter>(_ => null!);
         builder.Services.AddSingleton<global::Ticketing.Core.Abstractions.ICurrentUserContext>(
             new StubCurrentUser(Guid.NewGuid()));
         var app = builder.Build();
@@ -74,6 +78,27 @@ public sealed class AdmissionEndpointContractTests
         var authorize = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>();
         Assert.NotEmpty(authorize);
         Assert.Contains(authorize, a => a.Policy is null && a.AuthenticationSchemes is null);
+    }
+
+    [Fact]
+    public async Task CheckInAppliesBothRateLimitBudgets()
+    {
+        await using var app = BuildApp();
+        var endpoint = CheckInEndpoint(app);
+
+        // Phải có CẢ HAI ngân sách (D13): bỏ bớt một cái là mất một lớp chặn mà không ai thấy.
+        var policies = endpoint.Metadata.GetOrderedMetadata<EnableRateLimitingAttribute>()
+            .Select(a => a.PolicyName)
+            .OrderBy(p => p, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(
+            new[]
+            {
+                AdmissionRateLimitPolicies.CheckIn,
+                AdmissionRateLimitPolicies.CheckInIp
+            },
+            policies);
     }
 
     [Fact]
