@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Infrastructure.Persistence;
@@ -44,6 +45,7 @@ public interface ITicketIssuer
 public sealed class TicketIssuer(
     TicketingDbContext db,
     BookingDbContext booking,
+    IOrderSeatAllocationReader allocations,
     ICrossModuleUnitOfWork uow,
     ILogger<TicketIssuer> logger) : ITicketIssuer
 {
@@ -90,12 +92,27 @@ public sealed class TicketIssuer(
             .Select(x => (x.OrderItemId, x.Ordinal))
             .ToHashSet();
 
+        // D10a: allocation ghế đến từ contract Booking, KHÔNG tự tra Inventory/Catalog ở đây —
+        // metadata phải là ảnh chụp lúc mua, vì show có thể đã bỏ/đổi map sau đó.
+        var seatByTicket = (await allocations.GetByOrderAsync(orderId, ct))
+            .GroupBy(a => a.OrderItemId)
+            .ToDictionary(g => g.Key, g => g.ToDictionary(a => a.TicketOrdinal));
+
         var created = 0;
         foreach (var item in order.Items)
         {
+            // Dòng CÓ allocation là vé reserved và số allocation phải khớp số vé; dòng KHÔNG có
+            // allocation là vé GA. Lệch là dữ liệu allocation hỏng → dừng issuance thay vì phát
+            // vé thiếu snapshot.
+            var seats = seatByTicket.GetValueOrDefault(item.Id);
+            if (seats is { Count: > 0 } && seats.Count != item.Quantity)
+                throw new OutboxPermanentException(
+                    $"Order {orderId} item {item.Id} has {seats.Count} seat allocations for {item.Quantity} tickets.");
+
             for (var ordinal = 1; ordinal <= item.Quantity; ordinal++)
             {
                 if (!taken.Add((item.Id, ordinal))) continue;   // admission unit này đã có vé
+                var seat = seats?.GetValueOrDefault(ordinal);
                 db.Tickets.Add(new Ticket
                 {
                     // Deterministic: cùng (order item, ordinal) luôn cho cùng id, nên replay
@@ -107,7 +124,14 @@ public sealed class TicketIssuer(
                     ActorId = order.ActorId,
                     Status = TicketStatus.Issued,
                     TokenVersion = 1,
-                    CreatedAt = dbNow
+                    CreatedAt = dbNow,
+
+                    // Vé GA không có ghế nên cả bốn trường để null. Vé reserved chép nguyên
+                    // metadata Booking đã chụp lúc tạo order.
+                    InventoryUnitId = seat?.InventoryUnitId,
+                    SeatLabel = seat?.SeatLabel,
+                    SectionId = seat?.SectionId,
+                    MapVersionId = seat?.MapVersionId
                 });
                 created++;
             }
