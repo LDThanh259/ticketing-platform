@@ -48,6 +48,10 @@ public static class BookingModuleExtensions
         // Application — read-side của public Booking API
         services.AddScoped<BookingQueries>();
 
+        // Cross-module contract (Booking → Ticketing): Ticketing đọc allocation ghế đã
+        // chụp để ghi snapshot lên vé, không tự tra Inventory/Catalog.
+        services.AddScoped<IOrderSeatAllocationReader, OrderSeatAllocationReader>();
+
         // Cross-module contract (Catalog → Booking): Catalog hỏi "show này đã có order
         // chưa" để quyết định có cho đổi Event.Currency hay không. Chiều phụ thuộc vẫn
         // là Booking → Catalog; interface đặt ở Core để hai module cùng tham chiếu.

@@ -35,5 +35,21 @@ public sealed class OrderItemSeatAllocation
     /// </summary>
     public Guid InventoryUnitId { get; set; }
 
+    /// <summary>
+    /// Nhãn ghế chụp lúc tạo order (ví dụ "A-12"). Không đọc lại lúc phát hành: định nghĩa ghế
+    /// có thể đổi theo map version.
+    /// </summary>
+    public string SeatLabel { get; set; } = string.Empty;
+
+    /// <summary>Section của ghế lúc tạo order, chụp từ <c>TicketType.SeatMapSectionId</c>.</summary>
+    public Guid SectionId { get; set; }
+
+    /// <summary>
+    /// Map version của show LÚC MUA. Cố ý không đọc <c>Show.MapVersionId</c> ở thời điểm phát
+    /// hành: show có thể đã bỏ/gán lại map sau đó, và vé sẽ mang map version không còn áp
+    /// dụng cho ghế đó.
+    /// </summary>
+    public Guid MapVersionId { get; set; }
+
     public OrderItem? OrderItem { get; set; }
 }

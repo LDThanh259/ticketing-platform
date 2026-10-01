@@ -5,7 +5,7 @@ using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Contracts;
 using Ticketing.Core.Money;
 using Ticketing.Infrastructure.Persistence;
-using Ticketing.Inventory.Infrastructure.Persistence;
+using Ticketing.Inventory.Application;
 
 namespace Ticketing.Booking.Application.Commands;
 
@@ -59,8 +59,9 @@ public sealed class CreateOrderHandler(
     ICrossModuleUnitOfWork uow,
     BookingIdempotencyStore idempotency,
     ICatalogTicketTypeReader catalogReader,
+    ICatalogShowMapReader catalogShowMap,
+    IInventoryItemMetadataReader inventoryMetadata,
     BookingDbContext bookingDb,
-    InventoryDbContext inventoryDb,
     ILogger<CreateOrderHandler> logger)
 {
     public async Task<CreateOrderResult> HandleAsync(
@@ -68,7 +69,6 @@ public sealed class CreateOrderHandler(
     {
         var dbNow = await uow.BeginAsync(ct);
         uow.Enlist(bookingDb);
-        uow.Enlist(inventoryDb);
 
         try
         {
@@ -224,14 +224,17 @@ public sealed class CreateOrderHandler(
             {
                 var item = order.Items.Single(i => i.TicketTypeId == group.Key);
                 var ordinal = 0;
-                foreach (var (_, inventoryUnitId) in group)
+                foreach (var draft in group)
                 {
                     item.SeatAllocations.Add(new OrderItemSeatAllocation
                     {
                         Id = Guid.NewGuid(),
                         OrderItemId = item.Id,
                         TicketOrdinal = ++ordinal,
-                        InventoryUnitId = inventoryUnitId
+                        InventoryUnitId = draft.InventoryUnitId,
+                        SeatLabel = draft.SeatLabel,
+                        SectionId = draft.SectionId,
+                        MapVersionId = draft.MapVersionId
                     });
                 }
 
@@ -330,12 +333,16 @@ public sealed class CreateOrderHandler(
             && email.IndexOf(' ') < 0;
     }
 
+    /// <summary>D10a: ghế + metadata đã chụp lúc tạo order, chờ gán TicketOrdinal khi dựng order.</summary>
+    private sealed record SeatAllocationDraft(
+        Guid TicketTypeId, Guid InventoryUnitId, string SeatLabel, Guid SectionId, Guid MapVersionId);
+
     private readonly record struct PricedOrder(
         long AmountMinor,
         string Currency,
         List<OrderItem> Items,
         /// <summary>D10a: ghế của từng vé theo đúng thứ tự khách chọn, không sắp xếp id.</summary>
-        List<(Guid TicketTypeId, Guid InventoryUnitId)> SeatAllocations,
+        List<SeatAllocationDraft> SeatAllocations,
         BookingErrorCode? ErrorCode,
         string? ErrorMessage);
 
@@ -365,22 +372,14 @@ public sealed class CreateOrderHandler(
             .Distinct()
             .ToArray();
 
-        var unitTicketTypes = seatIds.Length == 0
-            ? new Dictionary<Guid, Guid>()
-            : (await inventoryDb.InventoryUnits.AsNoTracking()
-                .Where(u => seatIds.Contains(u.Id))
-                .Select(u => new { u.Id, u.TicketTypeId })
-                .ToListAsync(ct)).ToDictionary(r => r.Id, r => r.TicketTypeId);
+        // D10a: metadata đọc qua CONTRACT của Inventory, không mở DbContext của module khác.
+        var seats = seatIds.Length == 0
+            ? new Dictionary<Guid, InventorySeatMetadata>()
+            : await inventoryMetadata.GetSeatsAsync(seatIds, ct);
 
         var bucketTicketTypes = bucketIds.Length == 0
             ? new Dictionary<Guid, Guid>()
-            : (await inventoryDb.InventoryBuckets.AsNoTracking()
-                .Where(b => bucketIds.Contains(b.Id))
-                .Select(b => new { b.Id, b.TicketTypeId })
-                .ToListAsync(ct)).ToDictionary(r => r.Id, r => r.TicketTypeId);
-
-        var quantities = new Dictionary<Guid, int>();
-        var seatAllocations = new List<(Guid TicketTypeId, Guid InventoryUnitId)>();
+            : await inventoryMetadata.GetBucketTicketTypeIdsAsync(bucketIds, ct);
 
         // D10a: dòng ghế nào thiếu SelectionOrdinal là hold tạo trước migration — không
         // có căn cứ để biết vé số N là ghế nào, và đoán bằng cách sắp xếp id là sai.
@@ -389,15 +388,18 @@ public sealed class CreateOrderHandler(
             return Fail(BookingErrorCode.InventoryUnavailable,
                 "Hold predates seat selection order; seats cannot be allocated.");
 
+        var quantities = new Dictionary<Guid, int>();
+        var seatDrafts = new List<(Guid TicketTypeId, InventorySeatMetadata Seat)>();
+
         foreach (var item in hold.Items)
         {
             Guid ticketTypeId;
             if (item.InventoryUnitId.HasValue)
             {
-                if (!unitTicketTypes.TryGetValue(item.InventoryUnitId.Value, out var seatTicketType))
+                if (!seats.TryGetValue(item.InventoryUnitId.Value, out var seat))
                     return Fail(BookingErrorCode.InventoryUnavailable, "Hold item no longer resolves to inventory.");
-                ticketTypeId = seatTicketType;
-                seatAllocations.Add((seatTicketType, item.InventoryUnitId.Value));
+                ticketTypeId = seat.TicketTypeId;
+                seatDrafts.Add((seat.TicketTypeId, seat));
             }
             else
             {
@@ -411,15 +413,11 @@ public sealed class CreateOrderHandler(
 
         // Sắp lại ghế theo thứ tự khách chọn đã lưu ở lúc giữ chỗ. Đây là thứ tự duy nhất
         // được phép dùng để gán vé ↔ ghế.
-        var ordered = seatAllocations
-            .Select((a, index) => new { a.TicketTypeId, a.InventoryUnitId, Ordinal = index })
-            .ToArray();
         var seatOrder = hold.Items
             .Where(i => i.InventoryUnitId.HasValue)
             .ToDictionary(i => i.InventoryUnitId!.Value, i => i.SelectionOrdinal!.Value);
-        seatAllocations = ordered
-            .OrderBy(x => seatOrder[x.InventoryUnitId])
-            .Select(x => (x.TicketTypeId, x.InventoryUnitId))
+        seatDrafts = seatDrafts
+            .OrderBy(d => seatOrder[d.Seat.InventoryUnitId])
             .ToList();
 
         if (quantities.Count == 0)
@@ -457,6 +455,31 @@ public sealed class CreateOrderHandler(
                 UnitPriceMinor = unitPriceMinor,
                 Quantity = quantity
             });
+        }
+
+        // D10a: chụp section + map version NGAY BÂY GIỜ. Vé phải mang map version của lúc mua;
+        // đọc Show.MapVersionId lúc phát hành sẽ ghi ra map đã bị thay đổi. Ghế reserved mà
+        // tra không ra section hoặc map version thì DỪNG tạo order — không phát vé thiếu snapshot.
+        var seatAllocations = new List<SeatAllocationDraft>(seatDrafts.Count);
+        if (seatDrafts.Count > 0)
+        {
+            var mapVersionId = await catalogShowMap.GetMapVersionIdAsync(hold.ShowId, ct);
+            if (mapVersionId is null)
+                return Fail(BookingErrorCode.InventoryUnavailable,
+                    "Show has no map version; reserved seats cannot be allocated.");
+
+            foreach (var (ticketTypeId, seat) in seatDrafts)
+            {
+                if (!ticketTypes.TryGetValue(ticketTypeId, out var ticketType))
+                    return Fail(BookingErrorCode.TicketTypeNotFound, "Seat ticket type is not available.");
+
+                if (ticketType.SeatMapSectionId is not { } sectionId)
+                    return Fail(BookingErrorCode.InventoryUnavailable,
+                        "Reserved seat has no map section; refusing to create an order without a seat snapshot.");
+
+                seatAllocations.Add(new SeatAllocationDraft(
+                    ticketTypeId, seat.InventoryUnitId, seat.SeatLabel, sectionId, mapVersionId.Value));
+            }
         }
 
         return new PricedOrder(amount, currency!, items, seatAllocations, null, null);

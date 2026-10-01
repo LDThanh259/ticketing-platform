@@ -12,7 +12,7 @@ using Ticketing.Booking.Infrastructure.Persistence;
 namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(BookingDbContext))]
-    [Migration("20261001151351_AddOrderItemSeatAllocation")]
+    [Migration("20261001155110_AddOrderItemSeatAllocation")]
     partial class AddOrderItemSeatAllocation
     {
         /// <inheritdoc />
@@ -243,7 +243,17 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("InventoryUnitId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("MapVersionId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("OrderItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SeatLabel")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("SectionId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("TicketOrdinal")
