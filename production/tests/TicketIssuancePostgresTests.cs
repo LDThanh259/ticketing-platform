@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Infrastructure.Persistence;
@@ -82,7 +83,7 @@ public sealed class TicketPostgresFixture : IAsyncLifetime
         await using var connection = new NpgsqlConnection(ConnectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(
-            "TRUNCATE TABLE \"tickets\", \"order_items\", \"orders\", \"holds\", \"hold_items\" RESTART IDENTITY CASCADE;",
+            "TRUNCATE TABLE \"tickets\", \"order_item_seat_allocations\", \"order_items\", \"orders\", \"holds\", \"hold_items\" RESTART IDENTITY CASCADE;",
             connection);
         await command.ExecuteNonQueryAsync();
     }
@@ -392,12 +393,85 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
     // Helpers
     // ------------------------------------------------------------------
 
+    // ------------------------------------------------------------------
+    // D10a — vé reserved mang snapshot ghế chụp lúc mua, vé GA không có
+    // ------------------------------------------------------------------
+
+    [PostgresFact]
+    public async Task ReservedTickets_CopyTheSeatSnapshotRecordedAtOrderTime()
+    {
+        // Ghế + metadata do Booking chụp lúc tạo order; issuer chép nguyên, không tra lại.
+        var seeded = await SeedOrderWithSeatsAsync(2);
+
+        var result = await IssueAsync(seeded.OrderId);
+
+        Assert.Equal(2, result.Created);
+        var tickets = await ReadTicketsAsync(seeded.OrderId);
+        Assert.All(tickets, t =>
+        {
+            Assert.NotNull(t.InventoryUnitId);
+            Assert.NotNull(t.SeatLabel);
+            Assert.NotEqual(Guid.Empty, t.SectionId!.Value);
+            Assert.Equal(seeded.MapVersionId, t.MapVersionId);   // map LÚC MUA, không phải hiện tại
+        });
+        Assert.Equal(
+            new[] { seeded.InventoryUnitIds[0], seeded.InventoryUnitIds[1] },
+            tickets.OrderBy(x => x.Ordinal).Select(x => x.InventoryUnitId!.Value));
+        Assert.Equal(new[] { "A-1", "A-2" }, tickets.OrderBy(x => x.Ordinal).Select(x => x.SeatLabel));
+
+        // Phát hành lại không tạo thêm vé và không đổi snapshot đã ghi.
+        await IssueAsync(seeded.OrderId);
+        var replay = await ReadTicketsAsync(seeded.OrderId);
+        Assert.Equal(2, replay.Count);
+        Assert.Equal(tickets.Select(x => x.SeatLabel), replay.OrderBy(x => x.Ordinal).Select(x => x.SeatLabel));
+    }
+
+    [PostgresFact]
+    public async Task GaTickets_LeaveSeatColumnsNull()
+    {
+        var seeded = await SeedOrderAsync(OrderStatus.Paid, [3]);   // không seed allocation
+
+        var result = await IssueAsync(seeded.OrderId);
+
+        Assert.Equal(3, result.Created);
+        Assert.All(await ReadTicketsAsync(seeded.OrderId), t =>
+        {
+            Assert.Null(t.InventoryUnitId);
+            Assert.Null(t.SeatLabel);
+            Assert.Null(t.SectionId);
+            Assert.Null(t.MapVersionId);
+        });
+    }
+
+    [PostgresFact]
+    public async Task AllocationCountNotMatchingQuantity_StopsIssuance_Permanently()
+    {
+        // 2 vé nhưng chỉ 1 allocation: dữ liệu allocation hỏng → không được phát vé thiếu snapshot.
+        var seeded = await SeedOrderWithSeatsAsync(2);
+        await using (var db = fixture.CreateBookingDb())
+        {
+            var itemId = await ReadItemIdsAsync(seeded.OrderId).ContinueWith(t => t.Result[0]);
+            var orphan = await db.OrderItemSeatAllocations.AsNoTracking()
+                .Where(a => a.OrderItemId == itemId)
+                .OrderBy(a => a.TicketOrdinal)
+                .LastAsync();
+            db.OrderItemSeatAllocations.Remove(orphan);
+            await db.SaveChangesAsync();
+        }
+
+        var ex = await Assert.ThrowsAsync<OutboxPermanentException>(() => IssueAsync(seeded.OrderId));
+
+        Assert.Contains("seat allocations", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(await ReadTicketsAsync(seeded.OrderId));
+    }
+
     private async Task<TicketIssuanceResult> IssueAsync(Guid orderId)
     {
         await using var ticketing = fixture.CreateTicketingDb();
         await using var booking = fixture.CreateBookingDb();
         var uow = fixture.CreateUow();
-        var issuer = new TicketIssuer(ticketing, booking, uow, NullLogger<TicketIssuer>.Instance);
+        var issuer = new TicketIssuer(
+            ticketing, booking, new OrderSeatAllocationReader(booking), uow, NullLogger<TicketIssuer>.Instance);
         try
         {
             return await issuer.IssueForPaidOrderAsync(orderId, CancellationToken.None);
@@ -462,6 +536,67 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
 
         return new Seeded(orderId, showId, actorId);
     }
+
+    /// <summary>
+    /// Seed order Paid + allocation ghế đúng số vé. Map version chụp trong allocation là
+    /// <c>MapVersionId</c> — vé phải mang đúng giá trị này, không phải trạng
+    /// thái map hiện tại của show (issuer không đọc Catalog nên không lấy nhầm được).
+    /// </summary>
+    private async Task<SeededSeats> SeedOrderWithSeatsAsync(int quantity)
+    {
+        var orderId = Guid.NewGuid();
+        var holdId = Guid.NewGuid();
+        var showId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        var mapVersionId = Guid.NewGuid();
+        var sectionId = Guid.NewGuid();
+        var seats = Enumerable.Range(0, quantity)
+            .Select(i => new SeatAlloc(Guid.NewGuid(), $"A-{i + 1}", sectionId, mapVersionId))
+            .ToArray();
+
+        await using var db = fixture.CreateBookingDb();
+        db.Holds.Add(new Hold
+        {
+            Id = holdId, ShowId = showId, ActorId = actorId, Status = HoldStatus.Active,
+            ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5)
+        });
+        db.Orders.Add(new Order
+        {
+            Id = orderId, HoldId = holdId, ActorId = actorId, Status = OrderStatus.Paid,
+            AmountMinor = AmountMinor, Currency = Currency,
+            ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5),
+            PaidAt = DateTime.UtcNow.AddMinutes(-1)
+        });
+        var itemId = Guid.NewGuid();
+        db.OrderItems.Add(new OrderItem
+        {
+            Id = itemId, OrderId = orderId, TicketTypeId = Guid.NewGuid(),
+            UnitPriceMinor = AmountMinor, Quantity = quantity
+        });
+        var ordinal = 0;
+        foreach (var seat in seats)
+        {
+            db.OrderItemSeatAllocations.Add(new OrderItemSeatAllocation
+            {
+                Id = Guid.NewGuid(),
+                OrderItemId = itemId,
+                TicketOrdinal = ++ordinal,
+                InventoryUnitId = seat.InventoryUnitId,
+                SeatLabel = seat.SeatLabel,
+                SectionId = seat.SectionId,
+                MapVersionId = seat.MapVersionId
+            });
+        }
+        await db.SaveChangesAsync();
+
+        return new SeededSeats(
+            orderId, showId, mapVersionId, seats.Select(s => s.InventoryUnitId).ToArray());
+    }
+
+    private sealed record SeatAlloc(Guid InventoryUnitId, string SeatLabel, Guid SectionId, Guid MapVersionId);
+
+    private sealed record SeededSeats(
+        Guid OrderId, Guid ShowId, Guid MapVersionId, Guid[] InventoryUnitIds);
 
     private sealed record Seeded(Guid OrderId, Guid ShowId, Guid ActorId);
 }

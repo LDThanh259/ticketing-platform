@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Infrastructure.Inbox;
@@ -142,9 +143,12 @@ public sealed class PaymentConfirmedConsumerTests
         services.AddScoped<TicketingDbContext>(_ => fixture.CreateTicketingDb());
         services.AddScoped<BookingDbContext>(_ => fixture.CreateBookingDb());
         services.AddScoped<ICrossModuleUnitOfWork>(_ => fixture.CreateUow());
+        services.AddScoped<IOrderSeatAllocationReader>(sp =>
+            new OrderSeatAllocationReader(sp.GetRequiredService<BookingDbContext>()));
         services.AddScoped<ITicketIssuer>(sp => new TicketIssuer(
             sp.GetRequiredService<TicketingDbContext>(),
             sp.GetRequiredService<BookingDbContext>(),
+            sp.GetRequiredService<IOrderSeatAllocationReader>(),
             sp.GetRequiredService<ICrossModuleUnitOfWork>(),
             NullLogger<TicketIssuer>.Instance));
         services.AddScoped<IOutboxMessageConsumer, PaymentConfirmedConsumer>();
