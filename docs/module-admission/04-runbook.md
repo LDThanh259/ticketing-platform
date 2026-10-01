@@ -48,6 +48,7 @@ liệu nghiệp vụ. Quy trình hỗ trợ:
 | Scanner không gửi `X-XSRF-TOKEN` | Cookie `XSRF-TOKEN` còn không? | Đăng nhập lại; nếu SPA dùng domain khác thì phải sửa CORS/CSRF, không tắt CSRF |
 | Một vé quét lúc nào cũng `ALREADY_USED` | Đúng một dòng `check_ins` cho vé đó | Xem `first_checked_in_at`; nếu là quét nhầm đi mục 1 |
 | Scanner offline | Mạng cổng | Check-in **không có** chế độ offline: vé chưa quét được là chưa vào cổng |
+| Mọi vé trả `QR_KEYS_UNAVAILABLE` (503) | Health `ticketing:qr-signing` / `ticketing:admission-qr` | Lỗi cấu hình khóa, KHÔNG phải lỗi vé — xem mục 4 |
 
 > Check-in không có chế độ offline có bộ đệm. Một máy quét rớt mạng vài giây thì không sao, nhưng
 > nếu thiết kế offline buffer thì phải có cơ chế chống chấp nhận trùng khi kết nối lại — đó là
@@ -93,15 +94,33 @@ Quy trình (chưa có tool tự động — làm tay theo cấu hình, mỗi l�
 1. **Thêm** key mới với `Status = Active`, giữ **key cũ ở trạng thái `Retired`** — đây là bước
    quan trọng nhất: key cũ phải còn verify được trong suốt thời gian vé đã phát hành còn hiệu
    lực, nếu không thì vé đã bán sẽ không quét được.
-2. Rollout. Kiểm tra `ticketing:qr-signing` healthy và `ticketing:admission-qr` healthy.
-3. Đợi hết thời hạn token cũ (`ExpiryBuffer`, mặc định 24h) cộng thêm thời gian vé còn giá trị.
-4. Chuyển key cũ sang `Status = Revoked` **chỉ khi** chắc chắn không còn vé nào ký bằng key đó.
+2. **Bắt buộc khai `NotAfter` cho key `Retired`** (D5 chốt 2026-10-02). Token vé sinh theo yêu
+   cầu (D7) nên **không có bản ghi** để suy ra "token cuối cùng của key này hết hạn lúc nào" —
+   mốc đó phải khai tay. Thiếu `NotAfter` thì ring không dùng được và app không khởi động
+   được; đó là chủ ý, vì cách duy nhất "cho chạy được" là xóa key cũ, tức làm hỏng mọi vé đã phát.
+   Công thức: `NotAfter = hết hạn token cuối cùng của key cũ + clock skew`, tính từ suất diễn
+   cuối cùng mà key đó ký: `giờ kết thúc suất diễn + ExpiryBuffer (mặc định 24h) + 60s`.
+3. Rollout. Kiểm tra `ticketing:qr-signing` healthy và `ticketing:admission-qr` healthy.
+4. Đợi tới mốc `NotAfter` đã khai, rồi chuyển key cũ sang `Status = Revoked`.
 5. Thu hồi khẩn cấp (nghi ngờ lộ khóa): chuyển thẳng key sang `Revoked`. Hệ quả: **mọi vé đang
    dùng key đó sẽ không quét được** — phải phát hành lại vé hoặc bật tạm key thay thế. Ghi rõ
    điểm này vào kế hoạch ứng cứu trước khi cần đến.
 
 Không có JWKS endpoint; public key đến Admission qua contract `ITicketQrKeyProvider` của
 Ticketing. Admission không bao giờ có private key.
+
+**Hỏng cấu hình khóa thì cổng đóng, không phải mở** (D6 chốt 2026-10-02). Provider không cấp được
+key phải ném `TicketQrKeyUnavailableException` — **không** trả danh sách rỗng, vì "không có key"
+và "mọi key sai" là hai chuyện khác nhau. Khi điều đó xảy ra:
+
+| Mã trả về | HTTP | Nghĩa là gì | Phải làm |
+|---|---|---|---|
+| `QR_KEYS_UNAVAILABLE` | 503 | Chưa xác minh được chữ ký, **không** phải vé bị từ chối | Gọi quản trị viên cổng; không xử lý vé đó |
+
+Bản ghi idempotency của lần quét đó được **rollback** (không ghi kết quả), nên nhân viên quét lại
+sau khi cấu hình được sửa sẽ xử lý bình thường. Nếu thấy lỗi này lặp lại, kiểm tra ngay
+`/health/ready` (`ticketing:qr-signing`, `ticketing:admission-qr`) — đây là lỗi deploy, không
+phải lỗi máy quét.
 
 ---
 
@@ -148,7 +167,45 @@ Cảnh báo **đề xuất**, ngưỡng do Ops chốt:
 
 ---
 
-## 7. Khi không biết bắt đầu từ đâu
+## 7. Vé đã vào cổng rồi khách được hoàn tiền (D15)
+
+Khi Payment ghi event `payment.refunded` và Ticketing thu hồi vé, có một trường hợp cần con người
+xử lý: **vé đã có dòng `check_ins` (Accepted) nhưng vẫn bị thu hồi**.
+
+Chính sách đã chốt (2026-10-02): vé vẫn bị thu hồi — token chết cho mọi lần dùng sau — nhưng
+**dòng `check_ins` được giữ nguyên** và mỗi vé như vậy ghi một dòng audit
+`ticket.revoked_after_checkin` (metadata: `orderId`, `showId`, `reason`, `tokenVersion`,
+`needsManualReview: "true"`) cùng một log cảnh báo.
+
+Cần làm:
+
+1. Lấy danh sách vé cần rà:
+
+   ```sql
+   SELECT id, created_at, target_id AS ticket_id, metadata_json
+   FROM audit_logs WHERE action = 'ticket.revoked_after_checkin'
+   ORDER BY created_at DESC;
+   ```
+
+2. Với từng vé, đối soát cổng với đơn:
+
+   ```sql
+   SELECT c.ticket_id, c.show_id, c.gate_id, c.checked_in_at, t.status, t.revoke_reason
+   FROM check_ins c JOIN tickets t ON t.id = c.ticket_id
+   WHERE c.ticket_id = '<ticketId>';
+   ```
+
+3. Quyết định nghiệp vụ vẫn là của con người: hoàn tiền có thể do giao dịch sai, vé bị chép lại,
+   hoặc chính sách hoàn tiền áp dụng cả vé đã dùng. **Không** tự ý sửa `check_ins` để "hợp thức
+   hoá" — nếu cần xử lý vé, đi theo quy trình hỗ trợ/đổi vé (mục 1).
+
+> Hai câu hỏi con của D15 **chưa** chốt và code KHÔNG tự quyết: (1) hoàn **một phần** — hiện tại
+> consumer thu hồi **toàn bộ** vé của order khi có `payment.refunded`; (2) hoàn tiền **sau khi**
+> đã check-in. Cần Product + Finance chốt trước khi bật consumer ở quy mô thật.
+
+---
+
+## 8. Khi không biết bắt đầu từ đâu
 
 1. Health check nào đang đỏ? → `/health/ready`, xem `ticketing:admission-qr`.
 2. Một staff hay tất cả staff? → một staff: phân công; tất cả: cấu hình QR/clock.
