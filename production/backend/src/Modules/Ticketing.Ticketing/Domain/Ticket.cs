@@ -29,10 +29,8 @@ public sealed class Ticket
 
     // D9 (chốt 2026-09-30): snapshot ghế tại thời điểm phát hành. Cột CỐ Ý nullable vì vé GA
     // không có ghế; migration additive nên mọi vé đã phát hành trước đây giữ nguyên null.
-    //
-    // CHƯA được ghi bởi TicketIssuer: owner chỉ duyệt phần schema, phần liên kết bền vững
-    // giữa ghế đã giữ và vé là câu hỏi ownership/migration order của D10 (còn mở), và cấm
-    // ghép ghế với ordinal bằng cách sắp xếp id. Không đưa ghế vào QR (D5).
+    // Nguồn: allocation do Booking chụp lúc tạo order (D10a) và `TicketIssuer` chép sang đây;
+    // KHÔNG đọc lại Inventory/Catalog lúc phát hành và không đưa ghế vào QR (D5).
 
     /// <summary>Ghế đã bán cho vé này. <c>null</c> = vé GA (hoặc vé cũ phát hành trước D9).</summary>
     public Guid? InventoryUnitId { get; set; }
@@ -49,11 +47,22 @@ public sealed class Ticket
     public TicketStatus Status { get; set; }
 
     /// <summary>
-    /// Version của token vé. Hiện luôn = 1 vì chưa có thao tác nào làm vô hiệu token;
-    /// TICKETING-003 (revoke) sẽ tăng nó, TICKETING-002 dùng nó trong QR. Giữ cột ngay
-    /// từ đầu để thêm feature sau không phải viết migration mới cho dữ liệu đang có.
+    /// Version của token vé. Tăng mỗi lần vé bị thu hồi nên mọi QR đã phát trước đó lập tức
+    /// không còn khớp (TICKETING-003). Khách nhận vé là <c>1</c>.
     /// </summary>
     public int TokenVersion { get; set; }
+
+    /// <summary>
+    /// Thời điểm vé bị thu hồi (UTC, lấy từ <c>NOW()</c> của DB). <c>null</c> = vé còn hiệu lực.
+    /// Cột nullable để migration additive không phải ghi lại dữ liệu vé đang có.
+    /// </summary>
+    public DateTime? RevokedAt { get; set; }
+
+    /// <summary>
+    /// Mã lý do thu hồi, ví dụ <c>payment_refunded</c> (TICKETING-003). Mã ổn định để audit
+    /// và báo cáo vận hành; KHÔNG ghi chuỗi tự do từ provider/event.
+    /// </summary>
+    public string? RevokeReason { get; set; }
 
     public DateTime CreatedAt { get; set; }
 }

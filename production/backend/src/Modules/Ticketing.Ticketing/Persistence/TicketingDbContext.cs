@@ -13,8 +13,9 @@ namespace Ticketing.Ticketing.Persistence;
 /// <c>tickets</c> = id, order_item_id, ordinal, show_id, actor_id, status, token_version,
 /// created_at; PK id; FK order_item; unique(order_item_id, ordinal);
 /// index(actor_id, created_at) và show_id.
-/// D9 (2026-09-30) bổ sung 4 cột ghế nullable + unique lọc trên (show_id, inventory_unit_id);
-/// xem <see cref="Ticket"/> để biết vì sao cột còn chưa được ghi dữ liệu.
+/// D9 (2026-09-30) bổ sung 4 cột ghế nullable + unique lọc trên (show_id, inventory_unit_id).
+/// TICKETING-003 (2026-10-02) bổ sung revoked_at, revoke_reason và index (show_id, status)
+/// cho truy vấn thống kê theo show.
 /// </summary>
 public sealed class TicketingDbContext(DbContextOptions<TicketingDbContext> options) : DbContext(options)
 {
@@ -47,6 +48,7 @@ public sealed class TicketingDbContext(DbContextOptions<TicketingDbContext> opti
             e.Property(x => x.ActorId).IsRequired();
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
             e.Property(x => x.TokenVersion).IsRequired();
+            e.Property(x => x.RevokeReason).HasMaxLength(64);
             e.Property(x => x.CreatedAt).IsRequired();
 
             // Hàng rào cuối cùng chống vé trùng: hai consumer chạy song song (hoặc nhiều
@@ -58,12 +60,16 @@ public sealed class TicketingDbContext(DbContextOptions<TicketingDbContext> opti
             e.HasIndex(x => x.ShowId);
 
             // D9 (chốt 2026-09-30): một ghế chỉ được bán cho một vé. Lọc IS NOT NULL để mọi vé GA
-            // (cùng giá trị null) không bị coi là trùng nhau. Index này chỉ bắt được vi phạm khi
-            // snapshot ghế đã được ghi — phần ghi dữ liệu chờ D10.
+            // (cùng giá trị null) không bị coi là trùng nhau. Snapshot được Booking chụp lúc tạo
+            // order rồi TicketIssuer chép sang đây — không suy ghế bằng cách sắp xếp id.
             e.HasIndex(x => new { x.ShowId, x.InventoryUnitId })
                 .IsUnique()
                 .HasFilter("\"InventoryUnitId\" IS NOT NULL")
                 .HasDatabaseName("ux_tickets_ShowId_InventoryUnitId");
+
+            // TICKETING-003: thống kê vé theo show và trạng thái (summary check-in, đối soát
+            // vé đã thu hồi). Index chỉ phục vụ đọc — không thay thế ràng buộc nghiệp vụ.
+            e.HasIndex(x => new { x.ShowId, x.Status });
 
             e.HasOne<OrderItemLink>()
                 .WithMany()

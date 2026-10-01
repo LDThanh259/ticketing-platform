@@ -38,6 +38,12 @@ public static class TicketingModuleExtensions
         // message bị quarantine — tiền đã thu mà khách không có vé.
         services.AddScoped<ITicketIssuer, TicketIssuer>();
         services.AddScoped<IOutboxMessageConsumer, PaymentConfirmedConsumer>();
+
+        // TICKETING-003: consumer THẬT cho payment.refunded. Cùng lý do: không có consumer thì
+        // vé đã phát hành không bao giờ bị thu hồi khi khách được hoàn tiền.
+        services.AddScoped<ITicketRevoker, TicketRevoker>();
+        services.AddScoped<IOutboxMessageConsumer, PaymentRefundedConsumer>();
+
         services.AddScoped<TicketQueries>();
 
         return services;
