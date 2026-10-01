@@ -176,8 +176,9 @@ function qrMessage(error: unknown): string {
   switch (ticketQrErrorCode(error)) {
     case 'TICKET_REVOKED': return 'Vé đã bị thu hồi nên không có mã QR.';
     case 'SHOW_CANCELLED': return 'Suất diễn đã bị huỷ. Vui lòng xem thông tin hoàn tiền.';
+    case 'TICKET_SHOW_UNAVAILABLE': return 'Suất diễn không còn khả dụng. Vui lòng liên hệ quầy vé.';
     case 'QR_NOT_CONFIGURED': return 'Dịch vụ mã QR chưa sẵn sàng. Vui lòng thử lại sau.';
-    case 'TICKET_NOT_FOUND': return 'Không tìm thấy vé này trong tài khoản của bạn.';
+    case 'NOT_FOUND': return 'Không tìm thấy vé này trong tài khoản của bạn.';
     default:
       return error instanceof ApiError && error.status === 401
         ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'

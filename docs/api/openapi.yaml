@@ -803,7 +803,8 @@ paths:
         owner: a cursor that is unknown or belongs to someone else yields an empty page, never
         a 404 that would confirm its existence.
 
-        QR tokens and ticket codes are NOT included — see TICKETING-002.
+        QR tokens and ticket codes are NOT included — see TICKETING-002. Seat snapshot
+        (D9) IS included so a buyer can see their seat without opening the QR.
       parameters:
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/Cursor' }
@@ -814,6 +815,50 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TicketPage' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /me/tickets/{ticketId}/qr:
+    get:
+      tags: [Tickets]
+      operationId: getMyTicketQr
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Phát token QR cho MỘT vé của chính chủ vé (TICKETING-002, phương án D7 đề xuất).
+        Token sinh theo yêu cầu: không lưu DB, không trong danh sách vé, response kèm
+        `Cache-Control: no-store` để proxy/CDN không giữ token.
+
+        Owner scope nằm trong điều kiện SQL: vé của người khác và vé không tồn tại cùng trả
+        `NOT_FOUND`, không phân biệt để không lộ sự tồn tại. Vé đã thu hồi không được cấp token
+        mới; token cũ cũng hỏng vì `tokenVersion` đã tăng khi thu hồi.
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Token QR ký cho vé này
+          headers:
+            Cache-Control:
+              description: 'Luôn `no-store`: token vé không được proxy giữ lại.'
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TicketQr' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: Vé không tồn tại hoặc không thuộc chủ phiên (cùng một câu trả lời).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/TicketQrError' }
+        '409':
+          description: 'Vé đã thu hồi (`TICKET_REVOKED`), show không còn khả dụng (`TICKET_SHOW_UNAVAILABLE`) hoặc show đã huỷ (`SHOW_CANCELLED`).'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/TicketQrError' }
+        '503':
+          description: 'Chưa cấu hình khóa ký QR (`QR_NOT_CONFIGURED`) — lỗi cấu hình, không phải lỗi người dùng.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/TicketQrError' }
   /check-ins:
     post:
       tags: [Admission]
@@ -1821,6 +1866,9 @@ components:
         `tickets` table, and both belong to TICKETING-002 (QR signer with key rotation) —
         inventing them here would describe a contract the backend does not implement. Adding
         them is a contract revision, not a quiet addition.
+
+        `seatLabel`/`sectionId` là snapshot D9 chụp lúc phát hành vé: có với vé reserved, `null`
+        với vé GA. `null` KHÔNG phải tín hiệu "vé hỏng" và client không được suy ra loại vé từ nó.
       properties:
         ticketId: { type: string, format: uuid }
         orderId: { type: string, format: uuid }
@@ -1829,7 +1877,42 @@ components:
         showId: { type: string, format: uuid }
         status: { $ref: '#/components/schemas/TicketStatus' }
         tokenVersion: { type: integer, minimum: 1, description: 'Bumped when a token must stop validating (TICKETING-003).' }
+        seatLabel:
+          type: [string, 'null']
+          description: 'Snapshot nhãn ghế lúc phát hành (D9). null = vé GA hoặc chưa gán ghế.'
+        sectionId: { type: [string, 'null'], format: uuid }
         createdAt: { type: string, format: date-time }
+    TicketQr:
+      type: object
+      description: >-
+        Token QR ký cho một vé (TICKETING-002, D7 đề xuất). `token` là bí mật của chủ vé:
+        client không được đưa vào URL, log, analytics hay storage bền vững.
+      required: [ticketId, showId, token, kid, expiresAt]
+      properties:
+        ticketId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        token:
+          type: string
+          description: 'Token đã ký (ES256). Chứa ticketId/showId/tokenVersion/kid/iss/aud/iat/exp; KHÔNG chứa ghế, PII hay mã đơn.'
+        kid: { type: string, description: 'Id của khóa đã ký; verifier cần PUBLIC key tương ứng.' }
+        expiresAt: { type: string, format: date-time, description: 'Hết hạn = hết show + 24h (D5).' }
+        seatLabel: { type: [string, 'null'], description: 'Snapshot ghế (D9); null = vé GA.' }
+        sectionId: { type: [string, 'null'], format: uuid }
+    TicketQrError:
+      type: object
+      description: 'Problem Details của endpoint phát QR, luôn kèm `errorCode` ổn định.'
+      properties:
+        code: { type: integer }
+        errorCode:
+          type: string
+          enum:
+            - NOT_FOUND
+            - TICKET_REVOKED
+            - TICKET_SHOW_UNAVAILABLE
+            - SHOW_CANCELLED
+            - QR_NOT_CONFIGURED
+            - INTERNAL_ERROR
+        detail: { type: [string, 'null'] }
     TicketStatus:
       type: string
       description: >-

@@ -373,9 +373,29 @@ export interface paths {
         };
         /**
          * @description Owner-only, keyset-paginated. The buyer is resolved from the session; no `actorId` is accepted. Tickets exist only after a `payment.confirmed` event issued them for an order the backend had already marked Paid — there is no endpoint that issues a ticket. `nextCursor` is null on the last page. The cursor is opaque and is only valid for the owner: a cursor that is unknown or belongs to someone else yields an empty page, never a 404 that would confirm its existence.
-         *     QR tokens and ticket codes are NOT included — see TICKETING-002.
+         *     QR tokens and ticket codes are NOT included — see TICKETING-002. Seat snapshot (D9) IS included so a buyer can see their seat without opening the QR.
          */
         get: operations["listMyTickets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/tickets/{ticketId}/qr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Phát token QR cho MỘT vé của chính chủ vé (TICKETING-002, phương án D7 đề xuất). Token sinh theo yêu cầu: không lưu DB, không trong danh sách vé, response kèm `Cache-Control: no-store` để proxy/CDN không giữ token.
+         *     Owner scope nằm trong điều kiện SQL: vé của người khác và vé không tồn tại cùng trả `NOT_FOUND`, không phân biệt để không lộ sự tồn tại. Vé đã thu hồi không được cấp token mới; token cũ cũng hỏng vì `tokenVersion` đã tăng khi thu hồi.
+         */
+        get: operations["getMyTicketQr"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1090,6 +1110,7 @@ export interface components {
         /**
          * @description One issued ticket. `ticketId` is deterministic from (orderItemId, ordinal), so a replayed `payment.confirmed` returns the same id instead of minting a second ticket.
          *     `eventId` and `ticketCode` are deliberately ABSENT: neither has a column in the `tickets` table, and both belong to TICKETING-002 (QR signer with key rotation) — inventing them here would describe a contract the backend does not implement. Adding them is a contract revision, not a quiet addition.
+         *     `seatLabel`/`sectionId` là snapshot D9 chụp lúc phát hành vé: có với vé reserved, `null` với vé GA. `null` KHÔNG phải tín hiệu "vé hỏng" và client không được suy ra loại vé từ nó.
          */
         Ticket: {
             /** Format: uuid */
@@ -1105,8 +1126,39 @@ export interface components {
             status: components["schemas"]["TicketStatus"];
             /** @description Bumped when a token must stop validating (TICKETING-003). */
             tokenVersion: number;
+            /** @description Snapshot nhãn ghế lúc phát hành (D9). null = vé GA hoặc chưa gán ghế. */
+            seatLabel?: string | null;
+            /** Format: uuid */
+            sectionId?: string | null;
             /** Format: date-time */
             createdAt: string;
+        };
+        /** @description Token QR ký cho một vé (TICKETING-002, D7 đề xuất). `token` là bí mật của chủ vé: client không được đưa vào URL, log, analytics hay storage bền vững. */
+        TicketQr: {
+            /** Format: uuid */
+            ticketId: string;
+            /** Format: uuid */
+            showId: string;
+            /** @description Token đã ký (ES256). Chứa ticketId/showId/tokenVersion/kid/iss/aud/iat/exp; KHÔNG chứa ghế, PII hay mã đơn. */
+            token: string;
+            /** @description Id của khóa đã ký; verifier cần PUBLIC key tương ứng. */
+            kid: string;
+            /**
+             * Format: date-time
+             * @description Hết hạn = hết show + 24h (D5).
+             */
+            expiresAt: string;
+            /** @description Snapshot ghế (D9); null = vé GA. */
+            seatLabel?: string | null;
+            /** Format: uuid */
+            sectionId?: string | null;
+        };
+        /** @description Problem Details của endpoint phát QR, luôn kèm `errorCode` ổn định. */
+        TicketQrError: {
+            code?: number;
+            /** @enum {string} */
+            errorCode?: "NOT_FOUND" | "TICKET_REVOKED" | "TICKET_SHOW_UNAVAILABLE" | "SHOW_CANCELLED" | "QR_NOT_CONFIGURED" | "INTERNAL_ERROR";
+            detail?: string | null;
         };
         /**
          * @description `Issued` và `Revoked` tồn tại (Phase 9). `Revoked` do TICKETING-003 đặt khi vé bị hoàn hoặc thu hồi thủ công; enum chỉ mở rộng theo chiều thêm, không đổi giá trị cũ.
@@ -2197,6 +2249,58 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    getMyTicketQr: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Token QR ký cho vé này */
+            200: {
+                headers: {
+                    /** @description Luôn `no-store`: token vé không được proxy giữ lại. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketQr"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Vé không tồn tại hoặc không thuộc chủ phiên (cùng một câu trả lời). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["TicketQrError"];
+                };
+            };
+            /** @description Vé đã thu hồi (`TICKET_REVOKED`), show không còn khả dụng (`TICKET_SHOW_UNAVAILABLE`) hoặc show đã huỷ (`SHOW_CANCELLED`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["TicketQrError"];
+                };
+            };
+            /** @description Chưa cấu hình khóa ký QR (`QR_NOT_CONFIGURED`) — lỗi cấu hình, không phải lỗi người dùng. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["TicketQrError"];
+                };
+            };
         };
     };
     checkInTicket: {

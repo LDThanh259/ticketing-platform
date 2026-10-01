@@ -124,4 +124,21 @@ describe('TicketWalletPage', () => {
     expect(await screen.findByText('Vé đã bị thu hồi nên không có mã QR.')).toBeTruthy();
     expect(screen.queryByText(/internal detail/)).toBeNull();
   });
+
+  // Mã lỗi phải khớp TicketingProblem.cs từng ký tự: `NOT_FOUND` chứ không phải `TICKET_NOT_FOUND`.
+  it.each([
+    [404, 'NOT_FOUND', 'Không tìm thấy vé này trong tài khoản của bạn.'],
+    [409, 'SHOW_CANCELLED', 'Suất diễn đã bị huỷ. Vui lòng xem thông tin hoàn tiền.'],
+    [409, 'TICKET_SHOW_UNAVAILABLE', 'Suất diễn không còn khả dụng. Vui lòng liên hệ quầy vé.'],
+    [503, 'QR_NOT_CONFIGURED', 'Dịch vụ mã QR chưa sẵn sàng. Vui lòng thử lại sau.'],
+  ])('QR lỗi %i/%s hiển thị đúng thông điệp', async (status, code, message) => {
+    fetchMock.mockResolvedValueOnce(raw({ items: [TICKET], hasMore: false }));
+    render(<TicketWalletPage />);
+    await screen.findByText('Vé 1');
+
+    fetchMock.mockResolvedValueOnce(problem(status as number, { errorCode: code }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hiện mã QR' }));
+
+    expect(await screen.findByText(message as string)).toBeTruthy();
+  });
 });
