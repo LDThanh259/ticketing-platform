@@ -128,3 +128,22 @@ Môi trường: PostgreSQL 16 local, `Host=127.0.0.1;Port=5433`. Biến DB test:
 3. **Tắt check-in mà không mất dữ liệu:** gỡ feature flag/route check-in (đã có sẵn cơ chế route) hoặc hạ `Admission:RateLimit` để vô hiệu hóa lưu lượng; dữ liệu vẫn giữ nguyên.
 4. **Khôi phục QR:** thu hồi khóa đang dùng (`kid`) khi nghi ngờ rò rỉ; token đã phát hành bị từ chối ở cổng — chấp nhận được, phải thông báo khách.
 5. **Bằng chứng rollback chưa đủ:** mới chỉ có up/down trên DB scratch. Không tuyên bố rollback an toàn khi có dữ liệu thật.
+
+## 11. Rà soát merge (Prompt 18) — **không merge**
+
+| Hạng mục | Kết quả |
+|---|---|
+| Branch / base | `develop`, base rà soát `74d1545` (commit đầu của đợt), hiện `6f1ca1a`; `develop` **ahead `origin/develop` 137 commit** |
+| Working tree | **Không sạch**: 7 file đang có chỉnh sửa chưa commit của người khác (`docs/00-tong-quan/goi-viec.md`, `ke-hoach-trien-khai-toan-project.md`, `docs/module-admission/01`,`02`,`03`, `docs/product/decision-backlog.md`, `production/tests/Ticketing.InventoryBooking.Tests/BookingSeatAllocationTests.cs`) + thư mục untracked `docs/prompts/`. Agent **không** stage, không sửa, không ghi đè các file này |
+| Commit của đợt | 15 commit, từ `e69c684` đến `6f1ca1a`; `git diff --check` sạch ở từng commit lẫn working tree |
+| File ngoài phạm vi | Ba file trông lạ: `docs/00-tong-quan/hop-dong-chung.md` (2 dòng, ghi nhận D10a), `docs/00-tong-quan/bao-cao-ra-soat-tong-hop.md` và `docs/reports/2026-09-30-phase-9-admission-readiness.md` (đều do `6389bd8` bổ sung mục cập nhật). **Cả ba là chủ ý**, nằm trong phạm vi D10a và quy tắc "không xoá readiness report, chỉ liên kết". 97 file còn lại thuộc module Admission/Ticketing/Booking/Catalog/Inventory, contract `Ticketing.Core`, test, frontend và docs của phase |
+| Test bắt buộc | Backend: 6/6 suite, 1134/1134 xanh (`scripts/test.ps1`, exit 0). Frontend: 22/22 test mới xanh; full FE còn **5 test đỏ có sẵn từ trước** ở `src/App.test.tsx` (2) và `src/catalog/EventDetailPage.test.tsx` (3), đã đối chiếu lại bằng cây không có thay đổi — đỏ y hệt. `npm run lint` đỏ sẵn 6 lỗi ở file không liên quan |
+| Overclaim trong report | Đã tự so và sửa: mọi phát biểu về ghế đều ghi rõ **local**; ví vé **không** có trạng thái `used`; check-in **không** được mô tả là production-ready |
+
+**Kết luận: DỪNG, không merge.** Ba lý do, theo đúng điều kiện của Prompt 18:
+
+1. **Quyết định owner còn thiếu** cho phần được merge: 10/15 mục vẫn `Còn mở`, trong đó D4 (auth scanner), D8 (mô hình assignment) và D11 (trạng thái `used`) là những mục mà code đã hiện thực theo phương án đề xuất — cần owner chốt hoặc phản bác trước khi đưa vào nhánh chính.
+2. **Chưa đạt gate bắt buộc:** 0/9 gate staging/go-live; chưa có rehearsal migration trên DB có dữ liệu, chưa có kiểm thử multi-replica, chưa có backup/restore.
+3. **Working tree không sạch và `develop` đang ahead 137 commit.** Merge lúc này sẽ gộp cả công việc chưa hoàn tất của người khác. Cách an toàn: tách từng commit sang nhánh riêng để review, **giữ nguyên** các file dirty.
+
+Không có thao tác merge nào được thực hiện.
