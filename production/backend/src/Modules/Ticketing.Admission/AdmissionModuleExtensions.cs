@@ -1,23 +1,45 @@
-﻿namespace Ticketing.Admission;
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Admission.Persistence;
+using Ticketing.Core.Contracts;
+using Ticketing.Infrastructure.Persistence;
+
+namespace Ticketing.Admission;
 
 /// <summary>
-/// Composition root extension for the Admission module.
+/// Composition root của module Admission (soát vé / cổng vào).
 /// Module dependency: Admission -> Ticketing, Identity
 ///
-/// Layer structure (to be populated as features are implemented):
-///   Api/           - Controllers, request/response DTOs
-///   Application/   - Use cases, commands, queries, handlers
-///   Domain/        - Aggregates, entities, value objects, domain events
-///   Infrastructure - Repositories, database access, external adapters
-///   Contracts/     - Public interfaces and integration events for other modules
+/// <para><b>Ranh giới module (Prompt 6).</b> Admission KHÔNG tham chiếu DbContext hay
+/// repository của Ticketing. Nó chỉ biết hai contract đặt ngoài module:
+/// <c>ITicketStateReader</c> (đọc trạng thái vé) và <c>ITicketStateGuard</c> (điểm serialize
+/// D11). Chiều phụ thuộc là một chiều: Ticketing không biết gì về Admission.</para>
+///
+/// <para><b>Không có phụ thuộc vòng.</b> Admission không tham chiếu Booking/Payment/Catalog
+/// assembly; lịch show và cổng đến qua contract hoặc qua id mềm đã ghi trong ticket.</para>
+///
+/// Layer structure:
+///   Api/           - Endpoints, DTO (Prompt 9)
+///   Application/   - Check-in service, idempotency store, assignment check (Prompt 8/9)
+///   Domain/        - CheckIn, CheckInIdempotencyRecord, CheckInAssignment
+///   Infrastructure - AdmissionDbContext + migrations
+///   Contracts/     - (dùng chung Ticketing.Core/Contracts cho ranh giới với Ticketing)
 /// </summary>
 public static class AdmissionModuleExtensions
 {
     public static IServiceCollection AddAdmissionModule(
-        this IServiceCollection services,
-        IConfiguration configuration)
+        this IServiceCollection services, IConfiguration configuration)
     {
-        // Register module services here as features are implemented.
+        // Persistence — Postgres khi có connection string, InMemory fallback cho dev/test
+        // (đúng cách các module khác làm: Payment thì chỉ chấp nhận Postgres).
+        var postgresConnection = configuration.GetConnectionString("Postgres");
+        services.AddDbContext<AdmissionDbContext>(options =>
+        {
+            if (!string.IsNullOrWhiteSpace(postgresConnection))
+                options.UseNpgsql(postgresConnection);
+            else
+                options.UseInMemoryDatabase("admission_inmemory");
+        });
+
         return services;
     }
 }

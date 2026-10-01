@@ -1,0 +1,55 @@
+namespace Ticketing.Admission.Domain;
+
+/// <summary>Kết quả một lần quét vé được lưu. Phase 9 chỉ lưu kết quả <see cref="Accepted"/>.</summary>
+public enum CheckInOutcome
+{
+    /// <summary>Vé hợp lệ và chưa từng quét — đã vào cổng.</summary>
+    Accepted = 0
+}
+
+/// <summary>
+/// Một lần quét vé được chấp nhận (ADMISSION-001).
+///
+/// <para><b>Chỉ lưu kết quả Accepted.</b> Các lần quét bị từ chối (vé đã dùng, vé thu hồi,
+/// sai show, token hỏng) KHÔNG sinh dòng ở đây: chúng đi vào audit log + metrics (D13: không
+/// lưu raw token/PII từng lần từ chối). Hệ quả: unique index trên <c>TicketId</c> là trùng
+/// tuyệt đối, không cần partial index.</para>
+///
+/// <para><b>Snapshot ghế chép từ vé</b> (D9/D1) để scanner hiển thị ngay tại cổng mà không
+/// gọi Ticketing. Ghế KHÔNG nằm trong QR. <c>SeatLabel</c>/<c>SectionId</c> null nghĩa là
+/// "vé không có snapshot" — KHÔNG nghĩa là GA (xem <c>TicketStateSnapshot</c>).</para>
+///
+/// <para><b>Không PII</b>: không tên, email, số điện thoại, không token QR, không chữ ký.</para>
+/// </summary>
+public sealed class CheckIn
+{
+    /// <summary>Khóa chính (UUID, sinh ở tầng ứng dụng để idempotent).</summary>
+    public Guid Id { get; set; }
+
+    /// <summary>Vé được quét. FK thật sang <c>tickets</c> (bảng do Ticketing sở hữu).</summary>
+    public Guid TicketId { get; set; }
+
+    /// <summary>Show mà vé thuộc về; đồng thời là scope của assignment.</summary>
+    public Guid ShowId { get; set; }
+
+    /// <summary>Cổng soát vé. Mềm: chưa có bảng <c>gates</c> ở Phase 9 nên không đặt FK.</summary>
+    public Guid GateId { get; set; }
+
+    /// <summary>Staff đã quét (user id nội bộ, không phải email).</summary>
+    public Guid StaffUserId { get; set; }
+
+    /// <summary>Snapshot ghế lúc phát hành (D9); null nếu vé không có snapshot.</summary>
+    public string? SeatLabel { get; set; }
+
+    /// <summary>Section của ghế; null nếu vé không có snapshot.</summary>
+    public Guid? SectionId { get; set; }
+
+    /// <summary>Kết quả quét (Phase 9 chỉ ghi Accepted).</summary>
+    public CheckInOutcome Outcome { get; set; } = CheckInOutcome.Accepted;
+
+    /// <summary>Thời điểm nhận vé, lấy từ DB (<c>SELECT NOW()</c>) chứ không lấy đồng hồ app.</summary>
+    public DateTime CheckedInAt { get; set; }
+
+    /// <summary>Correlation id của request, để support tra log mà không cần lưu PII.</summary>
+    public string? CorrelationId { get; set; }
+}

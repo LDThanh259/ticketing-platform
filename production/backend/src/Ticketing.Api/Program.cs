@@ -8,6 +8,7 @@ using Microsoft.OpenApi.Models;
 using Npgsql;
 using Serilog;
 using Ticketing.Admission;
+using Ticketing.Admission.Persistence;
 using Ticketing.Booking;
 using Ticketing.Booking.Api;
 using Ticketing.Booking.Infrastructure.Persistence;
@@ -484,6 +485,14 @@ public class Program
         if (ticketingDb is not null)
         {
             await ticketingDb.Database.MigrateAsync(cancellationToken);
+        }
+
+        // Admission (ADMISSION-001..003): `check_ins` có FK sang `tickets` của Ticketing nên
+        // PHẢI migrate sau Ticketing. Rollback thì ngược lại: Admission trước, Ticketing sau.
+        var admissionDb = scope.ServiceProvider.GetService<AdmissionDbContext>();
+        if (admissionDb is not null)
+        {
+            await admissionDb.Database.MigrateAsync(cancellationToken);
         }
 
         await EnsureInboxOutboxTablesAsync(app.Configuration, cancellationToken);
