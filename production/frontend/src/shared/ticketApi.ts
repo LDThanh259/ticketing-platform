@@ -43,10 +43,26 @@ export interface TicketQr {
   sectionId?: string | null;
 }
 
-export type TicketQrErrorCode = 'TICKET_NOT_FOUND' | 'TICKET_REVOKED' | 'SHOW_CANCELLED' | 'QR_NOT_CONFIGURED';
+/**
+ * Mã lỗi server thật sự trả về cho endpoint phát QR
+ * (`Ticketing.Ticketing/Api/TicketingProblem.cs`). Mã ở đây phải khớp backend từng ký tự:
+ * viết suýt `TICKET_NOT_FOUND` trong khi server trả `NOT_FOUND` sẽ rơi về thông điệp chung
+ * và che mất lỗi thật.
+ */
+export type TicketQrErrorCode =
+  | 'NOT_FOUND'
+  | 'TICKET_REVOKED'
+  | 'TICKET_SHOW_UNAVAILABLE'
+  | 'SHOW_CANCELLED'
+  | 'QR_NOT_CONFIGURED';
 
-const QR_ERROR_CODES: TicketQrErrorCode[] =
-  ['TICKET_NOT_FOUND', 'TICKET_REVOKED', 'SHOW_CANCELLED', 'QR_NOT_CONFIGURED'];
+const QR_ERROR_CODES: TicketQrErrorCode[] = [
+  'NOT_FOUND',
+  'TICKET_REVOKED',
+  'TICKET_SHOW_UNAVAILABLE',
+  'SHOW_CANCELLED',
+  'QR_NOT_CONFIGURED',
+];
 
 export function ticketQrErrorCode(error: unknown): TicketQrErrorCode | undefined {
   if (!(error instanceof ApiError)) return undefined;
