@@ -79,6 +79,9 @@ public static class CatalogModuleExtensions
         // Cross-module contracts (Booking → Catalog)
         services.AddScoped<ICatalogTicketTypeReader, CatalogTicketTypeReader>();
 
+        // D10a: Booking chụp map version của show khi tạo order, không đọc DbContext Catalog.
+        services.AddScoped<ICatalogShowMapReader, CatalogShowMapReader>();
+
         // Cross-module contracts (Inventory AvailabilityHub → Catalog): validate show
         // trước khi cho connection SignalR vào group availability:show:{showId}
         services.AddScoped<IShowAccessibilityChecker, CatalogShowAccessibilityChecker>();

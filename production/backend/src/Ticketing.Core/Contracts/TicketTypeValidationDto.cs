@@ -20,4 +20,11 @@ public sealed record TicketTypeValidationDto(
     int? MaxPerOrder,
     bool IsActive,
     DateTime? SalesStartAt,
-    DateTime? SalesEndAt);
+    DateTime? SalesEndAt,
+
+    /// <summary>
+    /// D10a: section của hạng vé reserved, null = GA. Booking chụp giá trị này vào allocation
+    /// lúc tạo order nên lúc phát hành không phải tra lại. Đặt cuối và có default để không
+    /// phá vỡ nơi gọi cũ.
+    /// </summary>
+    Guid? SeatMapSectionId = null);
