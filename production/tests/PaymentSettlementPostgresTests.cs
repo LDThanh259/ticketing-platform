@@ -133,6 +133,16 @@ public sealed class PostgresFactAttribute : FactAttribute
     }
 }
 
+/// <summary>
+/// Dùng CHUNG collection với các suite PostgreSQL khác của assembly (TicketingPostgres).
+///
+/// <para>Lý do: khi <c>TEST_POSTGRES</c> trỏ cùng một database, mọi suite đều TRUNCATE các bảng
+/// của mình trước mỗi test. Ở collection khác nhau xUnit chạy SONG SONG, nên suite payment bị
+/// suite ticketing xoá dữ liệu giữa chừng ("Sequence contains no elements") và ngược lại. Xếp
+/// chung một collection là để chúng chạy tuần tự — rẻ hơn nhiều so với dựng database riêng cho
+/// từng suite, và vẫn giữ được tính chất TRUNCATE trước mỗi test.</para>
+/// </summary>
+[Collection(TicketingPostgresCollection.Name)]
 public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixture)
     : IClassFixture<PaymentPostgresFixture>
 {

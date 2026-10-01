@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Ticketing.Admission.Application;
+using Ticketing.Admission.Application.Qr;
 using Ticketing.Admission.Persistence;
-using Ticketing.Core.Contracts;
-using Ticketing.Infrastructure.Persistence;
 
 namespace Ticketing.Admission;
 
@@ -39,6 +39,13 @@ public static class AdmissionModuleExtensions
             else
                 options.UseInMemoryDatabase("admission_inmemory");
         });
+
+        // ADMISSION-002/003 — quét vé và cấp/thu hồi assignment.
+        services.Configure<AdmissionQrOptions>(configuration.GetSection(AdmissionQrOptions.SectionName));
+        services.AddScoped<CheckInAssignmentStore>();
+        services.AddScoped<CheckInIdempotencyStore>();
+        services.AddScoped<CheckInAuthorizationService>();
+        services.AddScoped<CheckInService>();
 
         return services;
     }

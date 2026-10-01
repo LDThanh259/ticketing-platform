@@ -24,7 +24,14 @@ public sealed record AssignmentGrantRequest(
 /// </summary>
 public sealed class CheckInAssignmentStore(AdmissionDbContext db)
 {
-    /// <summary>Kiểm tra staff còn phân công tại (show, gate) tại thời điểm <paramref name="now"/>.</summary>
+    /// <summary>
+    /// Kiểm tra staff còn phân công tại (show, gate) tại thời điểm <paramref name="now"/>.
+    ///
+    /// <para>Chỉ dòng CÒN HIỆU LỰC mới được tính: chưa tới <c>ValidFrom</c>, đã qua
+    /// <c>ValidUntil</c>, hoặc đã bị thu hồi (<c>RevokedAt</c>) đều trả false. Cột
+    /// <c>Permission</c> được so khớp với <see cref="AdmissionPermissions.CheckInExecute"/> —
+    /// một assignment cấp quyền khác (ví dụ chỉ được xem lịch sử cổng) không mở quyền quét vé.</para>
+    /// </summary>
     public async Task<bool> IsAssignedAsync(
         Guid staffUserId, Guid showId, Guid gateId, DateTime now, CancellationToken ct)
     {
@@ -32,6 +39,7 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
             a => a.StaffUserId == staffUserId
                  && a.ShowId == showId
                  && a.GateId == gateId
+                 && a.Permission == AdmissionPermissions.CheckInExecute
                  && a.RevokedAt == null
                  && a.ValidFrom <= now
                  && (a.ValidUntil == null || a.ValidUntil > now),

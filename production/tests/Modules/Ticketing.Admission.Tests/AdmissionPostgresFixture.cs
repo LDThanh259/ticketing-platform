@@ -33,6 +33,22 @@ public sealed class AdmissionPostgresFixture : IAsyncLifetime
         ?? Environment.GetEnvironmentVariable("TICKETING_ADMISSION_TEST_DB")
         ?? "Host=localhost;Port=5433;Database=ticketing_admission_test;Username=postgres;Password=postgres";
 
+    /// <summary>
+    /// Connection string cho test, giới hạn pool xuống 60.
+    ///
+    /// <para>Lý do: container PostgreSQL local để <c>max_connections = 100</c>. Test "100 máy
+    /// quét đồng thời" mở 100 request cùng lúc; nếu pool không giới hạn, Npgsql cố mở đúng 100
+    /// connection vật lý và chạm trần của server ⇒ <c>53300 too many clients</c>, tức test đỏ vì
+    /// hạn tầng hạ tầng chứ không phải vì logic. Giới hạn pool khiến phần dư xếp hàng chờ
+    /// connection, và 100 request vẫn chạy đồng thời như thiết kế.</para>
+    ///
+    /// <para>Test tải thật với nhiều replica là gate staging (Prompt 14), không phải gate local.</para>
+    /// </summary>
+    public string TestConnectionString => new NpgsqlConnectionStringBuilder(ConnectionString)
+    {
+        MaxPoolSize = 60
+    }.ConnectionString;
+
     public async Task InitializeAsync()
     {
         if (!Available) return;
@@ -50,26 +66,26 @@ public sealed class AdmissionPostgresFixture : IAsyncLifetime
     public Task DisposeAsync() => Task.CompletedTask;
 
     public BookingDbContext CreateBookingDb() =>
-        new(new DbContextOptionsBuilder<BookingDbContext>().UseNpgsql(ConnectionString).Options);
+        new(new DbContextOptionsBuilder<BookingDbContext>().UseNpgsql(TestConnectionString).Options);
 
     public TicketingDbContext CreateTicketingDb() =>
-        new(new DbContextOptionsBuilder<TicketingDbContext>().UseNpgsql(ConnectionString).Options);
+        new(new DbContextOptionsBuilder<TicketingDbContext>().UseNpgsql(TestConnectionString).Options);
 
     public AdmissionDbContext CreateAdmissionDb() =>
-        new(new DbContextOptionsBuilder<AdmissionDbContext>().UseNpgsql(ConnectionString).Options);
+        new(new DbContextOptionsBuilder<AdmissionDbContext>().UseNpgsql(TestConnectionString).Options);
 
     public ICrossModuleUnitOfWork CreateUow() =>
         new CrossModuleUnitOfWork(new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Postgres"] = ConnectionString
+                ["ConnectionStrings:Postgres"] = TestConnectionString
             })
             .Build());
 
     /// <summary>Xoá dữ liệu test, FK-safe; mỗi test tự seed lại từ đầu.</summary>
     public async Task ResetAsync()
     {
-        await using var connection = new NpgsqlConnection(ConnectionString);
+        await using var connection = new NpgsqlConnection(TestConnectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(
             """

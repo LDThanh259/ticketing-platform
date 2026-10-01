@@ -53,7 +53,15 @@ public static class SeedCatalog
         new SeedPermission("catalog.shows.manage", "catalog", "organization", "Create/manage shows of own events."),
         new SeedPermission("catalog.tickettypes.manage", "catalog", "organization", "Create/manage ticket types of own shows."),
         new SeedPermission("catalog.events.read.admin", "catalog", "global", "Read any event (admin review)."),
-        new SeedPermission("catalog.events.approve.global", "catalog", "global", "Approve/reject any event (manual review).")
+        new SeedPermission("catalog.events.approve.global", "catalog", "global", "Approve/reject any event (manual review)."),
+
+        // ============ Admission module (Phase 9) ============
+        // Cả hai đều scope organization: một người chỉ được quét vé trong tổ chức mình thuộc,
+        // và phải có thêm assignment (staff, show, gate) mới quét được (D8 Option B).
+        new SeedPermission("admission.checkin.execute", "admission", "organization",
+            "Execute ticket check-in (still requires a staff/show/gate assignment)."),
+        new SeedPermission("admission.assignment.manage", "admission", "organization",
+            "Grant and revoke staff check-in assignments (Operations provisioning owner).")
     ];
 
     /// <summary>Role name (Ordinal) → permission keys được gán mặc định.</summary>
@@ -98,13 +106,20 @@ public static class SeedCatalog
                 "identity.users.update.org",
                 "identity.users.lock.org",
                 "identity.roles.manage.org",
-                "identity.audit.read.org"
+                "identity.audit.read.org",
+                "admission.assignment.manage"
             ],
             ["org_admin"] =
             [
                 "identity.users.read.org",
-                "identity.users.lock.org"
+                "identity.users.lock.org",
+                "admission.assignment.manage"
             ],
+            // org_staff CỐ TÌNH KHÔNG có bất kỳ quyền admission nào: role một mình KHÔNG phải
+            // là quyền quét vé (D8). Cấp quyền theo role sẽ gắn cho MỌI org_staff của mọi tổ
+            // chức — tức mọi nhân viên đều có thể quét vé trước khi được phân công. Thay vào
+            // đó nhân viên cổng nhận quyền qua bản ghi assignment (staff, show, gate) do
+            // Operations cấp bằng `admission.assignment.manage`.
             ["org_staff"] =
             [
                 "identity.users.read.org"

@@ -8,6 +8,7 @@ using Microsoft.OpenApi.Models;
 using Npgsql;
 using Serilog;
 using Ticketing.Admission;
+using Ticketing.Admission.Api;
 using Ticketing.Admission.Persistence;
 using Ticketing.Booking;
 using Ticketing.Booking.Api;
@@ -352,6 +353,7 @@ public class Program
         app.MapBookingPublicEndpoints();
         app.MapPaymentEndpoints();
         app.MapTicketingEndpoints();
+        app.MapAdmissionEndpoints();
 
         app.MapHub<NotificationHub>("/hubs/notifications");
 

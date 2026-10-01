@@ -21,7 +21,7 @@ public class SeedCatalogTests
     public void Permissions_ContainExpectedKeys()
     {
         var keys = SeedCatalog.Permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(24, keys.Count); // 14 identity + 1 media + 9 catalog
+        Assert.Equal(26, keys.Count); // 14 identity + 1 media + 9 catalog + 2 admission
         foreach (var expected in new[]
                  {
                      "identity.users.read.global", "identity.users.read.org",
@@ -37,7 +37,9 @@ public class SeedCatalogTests
                      "catalog.events.publish", "catalog.events.cancel",
                      "catalog.events.read.own", "catalog.shows.manage",
                      "catalog.tickettypes.manage",
-                     "catalog.events.read.admin", "catalog.events.approve.global"
+                     "catalog.events.read.admin", "catalog.events.approve.global",
+                     // Admission module (Phase 9)
+                     "admission.checkin.execute", "admission.assignment.manage"
                  })
         {
             Assert.Contains(expected, keys);
@@ -79,15 +81,28 @@ public class SeedCatalogTests
     [Fact]
     public void OrgRoles_HaveExpectedOrgPermissions()
     {
-        // org_owner: toàn bộ org-scoped IDENTITY permissions (chưa gán catalog org permissions)
+        // org_owner: toàn bộ org-scoped IDENTITY permissions + quyền cấp phân công cổng (D8)
         Assert.Equal(
             new[] { "identity.users.read.org", "identity.users.update.org", "identity.users.lock.org",
-                    "identity.roles.manage.org", "identity.audit.read.org" },
+                    "identity.roles.manage.org", "identity.audit.read.org", "admission.assignment.manage" },
             SeedCatalog.PermissionKeysForRole("org_owner"));
         Assert.Equal(
-            new[] { "identity.users.read.org", "identity.users.lock.org" },
+            new[] { "identity.users.read.org", "identity.users.lock.org", "admission.assignment.manage" },
             SeedCatalog.PermissionKeysForRole("org_admin"));
+        // org_staff KHÔNG có quyền admission nào: role một mình không phải quyền quét vé (D8).
         Assert.Equal(new[] { "identity.users.read.org" }, SeedCatalog.PermissionKeysForRole("org_staff"));
+    }
+
+    [Fact]
+    public void NoRoleGrantsCheckInExecuteDirectly()
+    {
+        // Quyền quét vé chỉ đến từ bảng assignment của Admission, KHÔNG cấp theo role. Nếu sau này
+        // có role nào chứa `admission.checkin.execute`, mọi người mang role đó sẽ quét được vé
+        // của mọi show — đúng cái lỗi D8 nói phải tránh.
+        Assert.Empty(SeedCatalog.RolePermissionKeys
+            .Where(kv => kv.Key != "admin")
+            .SelectMany(kv => kv.Value)
+            .Where(k => k == "admission.checkin.execute"));
     }
 }
 
@@ -105,10 +120,10 @@ public class IdentitySeederTests
         await seeder.SeedAsync(); // lần 2 phải là no-op
 
         Assert.Equal(7, store.Roles.Count);
-        Assert.Equal(24, store.Permissions.Count); // 14 identity + 1 media + 9 catalog
+        Assert.Equal(26, store.Permissions.Count); // 14 identity + 1 media + 9 catalog + 2 admission
         Assert.Equal(7, store.Roles.Values.Count(r => r.IsSystem));
-        // admin 12 + support 3 + organizer 7 + org_owner 5 + org_admin 2 + org_staff 1 = 30
-        Assert.Equal(30, store.RolePermissions.Values.Sum(set => set.Count));
+        // admin 12 + support 3 + organizer 7 + org_owner 6 + org_admin 3 + org_staff 1 = 32
+        Assert.Equal(32, store.RolePermissions.Values.Sum(set => set.Count));
     }
 }
 
