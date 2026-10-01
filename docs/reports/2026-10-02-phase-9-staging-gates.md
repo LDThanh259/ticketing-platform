@@ -24,7 +24,7 @@ vào cột evidence.
 | **Phụ trách** | API owner + Engineering |
 | **Điều kiện đạt** | Mọi operation của `docs/api/openapi.yaml` khớp route runtime (path, method, body, status, auth, CSRF, `Idempotency-Key`); `npm run generate:api` sinh lại `src/shared/api.generated.ts` **không** tạo diff; diff được review và merge |
 | **Evidence cần** | Output `npm run generate:api` + `git diff --exit-code -- src/shared/api.generated.ts`; link PR review mô tả các path sửa |
-| **Phạm vi đã làm local** | `/check-ins` và hai endpoint assignment đã sửa theo D1/D12; client regenerate trong `c66d2e4`. **Các path khác của spec vẫn chưa rà toàn bộ.** |
+| **Phạm vi đã làm local** | `/check-ins`, hai endpoint assignment, `GET /me/tickets/{ticketId}/qr` và seat snapshot trong `Ticket` đã sửa theo D1/D7/D9/D12; client regenerate trong `c66d2e4` và `4dc3114`. **Các path khác của spec vẫn chưa rà toàn bộ.** |
 | **Trạng thái** | **CHƯA THỰC HIỆN** |
 
 ## 2. Phê duyệt của owner
