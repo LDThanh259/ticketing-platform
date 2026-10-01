@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Ticketing.Domain;
@@ -31,10 +32,12 @@ public interface ITicketRevoker
 /// <summary>
 /// TICKETING-003 — thu hồi vé khi hoàn tiền, chạy từ consumer <c>payment.refunded</c>.
 ///
-/// <para><b>Serialize với phát hành.</b> Dùng CHÍNH một điểm serialize của
+/// <para><b>Serialize với phát hành và với quét vé (D11).</b> Dùng CHÍNH một điểm serialize của
 /// <see cref="TicketIssuer"/>: <c>SELECT ... FOR UPDATE</c> trên row <c>orders</c>. Nhờ vậy
 /// phát hành và thu hồi của cùng order không thể chạy đồng thời — nếu không, một vé có thể vừa
-/// được phát hành vừa bị thu hồi với thứ tự không xác định.</para>
+/// được phát hành vừa bị thu hồi với thứ tự không xác định. Thêm nữa, từng vé còn bị khóa bằng
+/// <see cref="TicketRowLock"/> — cùng hằng số SQL mà <c>ITicketStateGuard</c> dùng cho quét vé,
+/// nên thu hồi không thể chen vào giữa lúc một vé đang được check-in.</para>
 ///
 /// <para><b>Vô hiệu token.</b> Mỗi vé được thu hồi tăng <c>TokenVersion</c>, nên mọi QR đã
 /// phát trước đó không còn khớp (TICKETING-002 dùng <c>TokenVersion</c> trong payload).</para>
@@ -91,7 +94,20 @@ public sealed class TicketRevoker(
         var skipped = 0;
         foreach (var ticket in tickets)
         {
-            if (ticket.Status == TicketStatus.Revoked) { already++; continue; }
+            // D11: khóa dòng vé bằng CHUNG điểm serialize mà quét vé của Admission dùng.
+            // Nhờ đó "đang quét" và "đang thu hồi" không thể cùng thắng: ai giữ khóa trước thì
+            // người còn lại đọc trạng thái đã thay đổi và phải xử lý lại.
+            // Quyết định dựa trên giá trị ĐỌC DƯỚI KHÓA, không dựa trên entity đã load trước đó.
+            TicketStateSnapshot? locked = null;
+            if (db.Database.IsRelational())
+                locked = await TicketRowLock.LockAsync(uow, ticket.Id, ct);
+            else
+                locked = TicketStateReader.ToSnapshot(ticket.Id, ticket.ShowId, ticket.Status,
+                    ticket.TokenVersion, ticket.SeatLabel, ticket.SectionId);
+
+            if (locked is null) continue;                       // vé biến mất giữa chừng: coi như bỏ qua
+            if (locked.State == TicketState.Revoked) { already++; continue; }
+
             if (skipTicketIds is not null && skipTicketIds.Contains(ticket.Id))
             {
                 // Vé đã check-in: Admission đang giữ trạng thái used, thu hồi tự động sẽ
@@ -106,7 +122,7 @@ public sealed class TicketRevoker(
             ticket.Status = TicketStatus.Revoked;
             ticket.RevokedAt = dbNow;
             ticket.RevokeReason = reason;
-            ticket.TokenVersion++;
+            ticket.TokenVersion = locked.TokenVersion + 1;
             revoked++;
         }
 
