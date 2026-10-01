@@ -171,6 +171,86 @@ public sealed class BookingSeatAllocationTests(BookingPublicApiFixture fixture) 
         Assert.Empty(await verify.OrderItemSeatAllocations.AsNoTracking().ToListAsync());
     }
 
+    [Fact]
+    public async Task Allocation_CapturesSeatMetadataThroughCatalogAndInventoryContracts()
+    {
+        var seats = (await fixture.GetFreeSeatIdsAsync(2)).ToArray();
+        var orderId = await OrderAsync(seats, 0, null);
+
+        await using var db = fixture.CreateBookingDb();
+        var allocations = await db.OrderItemSeatAllocations.AsNoTracking()
+            .Where(a => db.OrderItems.Any(i => i.Id == a.OrderItemId && i.OrderId == orderId))
+            .OrderBy(a => a.TicketOrdinal)
+            .ToListAsync();
+
+        Assert.Equal(2, allocations.Count);
+        Assert.Equal(seats, allocations.Select(a => a.InventoryUnitId));
+        Assert.All(allocations, a =>
+        {
+            Assert.Equal(Guid.Parse(BookingPublicApiFixture.SeatSectionId), a.SectionId);
+            Assert.Equal(Guid.Parse(BookingPublicApiFixture.ShowMapVersionId), a.MapVersionId);
+        });
+        // Nhãn ghế lấy từ hàng Inventory qua contract, không suy ra lại từ SeatDefinition.
+        await using var inv = fixture.CreateInventoryDb();
+        var expectedLabels = await inv.InventoryUnits.AsNoTracking()
+            .Where(u => allocations.Select(a => a.InventoryUnitId).Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => $"{u.RowLabel}-{u.SeatNumber}");
+        Assert.Equal(
+            allocations.Select(a => expectedLabels[a.InventoryUnitId]),
+            allocations.Select(a => a.SeatLabel));
+    }
+
+    [Fact]
+    public async Task Order_IsRefused_WhenShowHasNoMapVersion()
+    {
+        fixture.ShowMapVersionIdOverride = null;
+        try
+        {
+            var seats = (await fixture.GetFreeSeatIdsAsync(1)).ToArray();
+            using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+            var holdId = await HoldAsync(client, seats);
+
+            using var response = await client.SendAsync(
+                fixture.OrderRequest(holdId, fixture.ExpectedTotal(1, 0), "order-no-map"));
+
+            // Vé reserved mà không xác định được map version thì không tạo order — dừng trước khi
+            // phát vé thiếu snapshot.
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+
+            await using var db = fixture.CreateBookingDb();
+            Assert.Empty(await db.Orders.AsNoTracking().ToListAsync());
+            Assert.Empty(await db.OrderItemSeatAllocations.AsNoTracking().ToListAsync());
+        }
+        finally
+        {
+            fixture.ShowMapVersionIdOverride = Guid.Parse(BookingPublicApiFixture.ShowMapVersionId);
+        }
+    }
+
+    [Fact]
+    public async Task Order_IsRefused_WhenReservedSeatHasNoSection()
+    {
+        fixture.SeatSectionIdOverride = null;
+        try
+        {
+            var seats = (await fixture.GetFreeSeatIdsAsync(1)).ToArray();
+            using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+            var holdId = await HoldAsync(client, seats);
+
+            using var response = await client.SendAsync(
+                fixture.OrderRequest(holdId, fixture.ExpectedTotal(1, 0), "order-no-section"));
+
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+
+            await using var db = fixture.CreateBookingDb();
+            Assert.Empty(await db.Orders.AsNoTracking().ToListAsync());
+            Assert.Empty(await db.OrderItemSeatAllocations.AsNoTracking().ToListAsync());
+        }
+        finally
+        {
+            fixture.SeatSectionIdOverride = Guid.Parse(BookingPublicApiFixture.SeatSectionId);
+        }
+    }
     private async Task<Guid> OrderAsync(Guid[] seats, int gaQuantity, Guid? bucketId)
     {
         using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
