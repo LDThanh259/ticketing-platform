@@ -24,7 +24,10 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
                     OrderItemId = table.Column<Guid>(type: "uuid", nullable: false),
                     TicketOrdinal = table.Column<int>(type: "integer", nullable: false),
-                    InventoryUnitId = table.Column<Guid>(type: "uuid", nullable: false)
+                    InventoryUnitId = table.Column<Guid>(type: "uuid", nullable: false),
+                    SeatLabel = table.Column<string>(type: "text", nullable: false),
+                    SectionId = table.Column<Guid>(type: "uuid", nullable: false),
+                    MapVersionId = table.Column<Guid>(type: "uuid", nullable: false)
                 },
                 constraints: table =>
                 {
