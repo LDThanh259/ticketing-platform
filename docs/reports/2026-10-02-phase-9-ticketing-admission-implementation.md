@@ -23,6 +23,7 @@
 | `3618e19` | Prompt 11: rate limit, metric, audit writer, retention, health check, runbook |
 | `c66d2e4` | Prompt 15+16: FRONTEND-027 ví vé, FRONTEND-028 máy quét + sửa OpenAPI `/check-ins` |
 | `1005875` | Fix: thiếu `IAuditLogWriter` làm nổ endpoint table ở môi trường không PostgreSQL |
+| `4dc3114` | Fix parity spec ↔ runtime: khai báo `GET /me/tickets/{id}/qr` + seat snapshot trong spec, khớp mã lỗi QR với backend |
 
 ## 2. Trạng thái từng requirement
 
