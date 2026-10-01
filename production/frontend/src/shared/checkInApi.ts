@@ -1,0 +1,91 @@
+import { ApiError } from './apiTypes';
+import { apiFetch } from './apiClient.v2';
+
+const ADMISSION = '/api/admission';
+
+export interface CheckInRequest {
+  showId: string;
+  qrToken: string;
+  gateId: string;
+}
+
+export interface CheckInAccepted {
+  ticketId: string;
+  showId: string;
+  gateId: string;
+  /** null = vé không có snapshot ghế; KHÔNG có nghĩa là vé GA. */
+  seatLabel?: string | null;
+  sectionId?: string | null;
+  checkedInAt: string;
+  result: 'accepted';
+}
+
+/**
+ * Mã kết quả mà server trả về. Đây là nguồn sự thật duy nhất: client KHÔNG tự xác minh chữ ký QR
+ * và KHÔNG tự kết luận vé hợp lệ — làm vậy là tạo ra một cổng vé thứ hai chạy trên thiết bị
+ * của nhân viên, đúng loại lỗi mà toàn bộ D1 cố tránh.
+ */
+export type CheckInErrorCode =
+  | 'TICKET_ALREADY_USED'
+  | 'TICKET_REVOKED'
+  | 'WRONG_SHOW'
+  | 'INVALID_TOKEN'
+  | 'EXPIRED_TOKEN'
+  | 'IDEMPOTENCY_KEY_REUSED'
+  | 'IDEMPOTENCY_IN_PROGRESS'
+  | 'CHECKIN_FORBIDDEN'
+  | 'VALIDATION_ERROR'
+  | 'RATE_LIMITED';
+
+export type CheckInOutcome =
+  | { status: 'accepted'; accepted: CheckInAccepted }
+  | { status: 'denied'; code: CheckInErrorCode; firstCheckedInAt?: string | null }
+  /** Không xác nhận được (mạng, timeout, 5xx). KHÔNG được hiện Accepted. */
+  | { status: 'unconfirmed'; reason: 'network' | 'timeout' | 'server'; retryAfterSeconds?: number };
+
+export function checkInErrorCode(error: unknown): CheckInErrorCode | undefined {
+  if (!(error instanceof ApiError)) return undefined;
+  const code = (error.problem as { errorCode?: string } | undefined)?.errorCode;
+  return typeof code === 'string' ? (code as CheckInErrorCode) : undefined;
+}
+
+/**
+ * Gửi một lần quét vé.
+ *
+ * <p><b>Idempotency-Key do caller giữ.</b> Khi timeout rồi thử lại, caller phải dùng LẠI key cũ
+ * cho cùng một lần quét: server trả lại đúng kết quả cũ thay vì quét lại. Một lần quét MỚI (vé
+ * khác, cùng vé nhưng quét lại chủ ý) phải sinh key mới.</p>
+ */
+export async function submitCheckIn(
+  request: CheckInRequest,
+  idempotencyKey: string,
+  signal?: AbortSignal
+): Promise<CheckInOutcome> {
+  try {
+    const accepted = await apiFetch<CheckInAccepted>(`${ADMISSION}/check-ins`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(request),
+      signal,
+    });
+    return { status: 'accepted', accepted };
+  } catch (error: unknown) {
+    if (error instanceof ApiError) {
+      // status 0 = không gọi được máy chủ (mạng/CORS/DNS). KHÔNG phải "vé bị từ chối": server
+      // chưa trả lời, nên tuyệt đối không được coi là kết quả của lần quét.
+      if (error.status === 0) return { status: 'unconfirmed', reason: 'network' };
+      if (error.status >= 500) return { status: 'unconfirmed', reason: 'server' };
+      const code = checkInErrorCode(error);
+      if (!code) {
+        // 401/403/422 không kèm mã lỗi quen thuộc vẫn là "bị từ chối", không phải chưa xác nhận.
+        return { status: 'denied', code: code ?? 'VALIDATION_ERROR' };
+      }
+      return {
+        status: 'denied',
+        code,
+        firstCheckedInAt: (error.problem as { firstCheckedInAt?: string } | undefined)?.firstCheckedInAt,
+      };
+    }
+    return { status: 'unconfirmed', reason: 'network' };
+  }
+}

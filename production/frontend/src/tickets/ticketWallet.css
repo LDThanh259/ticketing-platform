@@ -1,0 +1,27 @@
+/* FRONTEND-027 — Ví vé. Bố cục một cột, dễ đọc trên máy quét tay ở cổng. */
+.ticket-wallet { padding: 32px 20px 64px; }
+.ticket-wallet h1 { margin: 0 0 24px; font-size: clamp(1.4rem, 3vw, 1.9rem); }
+.ticket-wallet-list { display: grid; gap: 18px; margin: 0; padding: 0; list-style: none; }
+.ticket-wallet-item {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid #dfe5ed;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 20px rgba(22, 35, 54, .06);
+}
+.ticket-wallet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ticket-wallet-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 0; }
+.ticket-wallet-meta div { display: grid; gap: 2px; }
+.ticket-wallet-meta dt { color: #5d6977; font-size: .8rem; }
+.ticket-wallet-meta dd { margin: 0; overflow-wrap: anywhere; }
+.ticket-wallet-qr { display: grid; justify-items: center; gap: 12px; padding-top: 8px; border-top: 1px dashed #dfe5ed; }
+.ticket-wallet-qr canvas { max-width: 100%; height: auto; }
+.ticket-wallet-qr-hint { margin: 0; color: #5d6977; text-align: center; }
+.ticket-wallet-revoked { margin: 0; color: #a12a2a; font-weight: 600; }
+@media (max-width: 560px) {
+  .ticket-wallet { padding: 20px 14px 48px; }
+  .ticket-wallet-item { padding: 16px; }
+  .ticket-wallet-head { flex-wrap: wrap; }
+}

@@ -818,6 +818,14 @@ paths:
     post:
       tags: [Admission]
       operationId: checkInTicket
+      summary: Quét vé tại cổng (ADMISSION-002)
+      description: >-
+        Route và body đúng theo D1/D12 đã chốt: `POST /api/admission/check-ins`,
+        body `{ showId, qrToken, gateId }`, header `Idempotency-Key` bắt buộc.
+        Chỉ staff đã được phân công cho (show, gate) mới quét được; quyền được tra lại ở mỗi
+        request, không tin claim. 401 CHỈ dành cho staff auth. Rate limit 120/phút theo staff và
+        600/phút theo IP (D13). Phản hồi trả kèm snapshot ghế/section để scanner hiển thị
+        (D9); ghế KHÔNG nằm trong token QR.
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/CsrfToken' }
@@ -825,21 +833,107 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [token, eventId, deviceId]
-              properties:
-                token: { type: string, minLength: 16, maxLength: 2048 }
-                eventId: { type: string }
-                gateId: { type: [string, 'null'] }
-                deviceId: { type: string }
+            schema: { $ref: '#/components/schemas/CheckInRequest' }
       responses:
         '200':
-          description: Deterministic admission decision
+          description: >-
+            Vé hợp lệ, hoặc replay của một request trùng `Idempotency-Key` (cùng payload).
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/CheckInResult' }
+              schema: { $ref: '#/components/schemas/CheckInAccepted' }
+        '400':
+          description: Thiếu trường bắt buộc hoặc thiếu/sai `Idempotency-Key`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Staff chưa được phân công cho show/cổng này.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '409':
+          description: >-
+            Vé đã quét (`TICKET_ALREADY_USED`, kèm `firstCheckedInAt`), vé đã thu hồi
+            (`TICKET_REVOKED`), key bị dùng lại cho payload khác (`IDEMPOTENCY_KEY_REUSED`)
+            hoặc cùng key đang xử lý (`IDEMPOTENCY_IN_PROGRESS`, kèm `Retry-After`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '422':
+          description: >-
+            Token QR không hợp lệ/hết hạn (`INVALID_TOKEN`, `EXPIRED_TOKEN`) hoặc vé không thuộc
+            show trong request (`WRONG_SHOW`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '429':
+          description: Vượt ngưỡng rate limit D13.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+  /api/admission/internal/assignments:
+    post:
+      tags: [Admission]
+      operationId: grantCheckInAssignment
+      summary: Cấp phân công quét vé cho staff (D8) — nội bộ Operations
+      description: >-
+        Thao tác nâng quyền: yêu cầu policy `PrivilegedMfa` + permission
+        `admission.assignment.manage`. Không có FE quản trị trong Phase 9. Ghi audit với
+        actor/scope/thời điểm.
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [staffUserId, showId, gateId, organizationId]
+              properties:
+                staffUserId: { type: string, format: uuid }
+                showId: { type: string, format: uuid }
+                gateId: { type: string, format: uuid }
+                organizationId: { type: string, format: uuid }
+                validFrom: { type: [string, 'null'], format: date-time }
+                validUntil: { type: [string, 'null'], format: date-time }
+      responses:
+        '200':
+          description: Phân công đã cấp (idempotent).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInAssignment' }
+        '400':
+          description: Thiếu trường bắt buộc.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /api/admission/internal/assignments/{assignmentId}/revoke:
+    post:
+      tags: [Admission]
+      operationId: revokeCheckInAssignment
+      summary: Thu hồi phân công quét vé (D8) — hiệu lực ngay ở request kế tiếp
+      parameters:
+        - name: assignmentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        '200':
+          description: Phân công đã thu hồi (idempotent).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInAssignment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Không tìm thấy phân công (không phân biệt với ngoài phạm vi được phép).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
 components:
   securitySchemes:
     bearerAuth:
@@ -1739,9 +1833,9 @@ components:
     TicketStatus:
       type: string
       description: >-
-        Only `Issued` exists today. `Revoked`/`CheckedIn` belong to TICKETING-003 and Admission
-        check-in, which are not implemented; the enum grows additively.
-      enum: [Issued]
+        `Issued` và `Revoked` tồn tại (Phase 9). `Revoked` do TICKETING-003 đặt khi vé bị hoàn
+        hoặc thu hồi thủ công; enum chỉ mở rộng theo chiều thêm, không đổi giá trị cũ.
+      enum: [Issued, Revoked]
     TicketPage:
       type: object
       required: [items, hasMore]
@@ -1749,11 +1843,70 @@ components:
         items: { type: array, items: { $ref: '#/components/schemas/Ticket' } }
         nextCursor: { type: [string, 'null'] }
         hasMore: { type: boolean }
-    CheckInResult:
+    CheckInRequest:
       type: object
-      required: [decision, reasonCode, occurredAt]
+      required: [showId, qrToken, gateId]
       properties:
-        decision: { type: string, enum: [accepted, rejected] }
-        reasonCode: { type: string, enum: [valid, alreadyUsed, wrongEvent, notActive, invalidToken] }
-        ticketId: { type: [string, 'null'] }
-        occurredAt: { type: string, format: date-time }
+        showId: { type: string, format: uuid }
+        qrToken:
+          type: string
+          minLength: 16
+          maxLength: 2048
+          description: >-
+            Token QR do chính hệ thống ký (TICKETING-002). Không chứa ghế, không chứa PII, không
+            chứa mã đơn. Chỉ PUBLIC key được dùng để verify ở phía Admission.
+        gateId: { type: string, format: uuid }
+    CheckInAccepted:
+      type: object
+      required: [ticketId, showId, gateId, checkedInAt, result]
+      properties:
+        ticketId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        gateId: { type: string, format: uuid }
+        seatLabel:
+          type: [string, 'null']
+          description: >-
+            Snapshot ghế tại thời điểm quét (D9). `null` nghĩa là vé KHÔNG có snapshot — không
+            được suy ra là vé GA. Client tuyệt đối không suy diễn loại vé từ trường này.
+        sectionId: { type: [string, 'null'], format: uuid }
+        checkedInAt: { type: string, format: date-time, description: 'Lấy từ clock của database.' }
+        result: { type: string, enum: [accepted] }
+    CheckInError:
+      type: object
+      required: [error, errorCode]
+      properties:
+        error: { type: string, enum: [ValidationError, Conflict, Forbidden] }
+        errorCode:
+          type: string
+          enum:
+            - VALIDATION_ERROR
+            - UNAUTHENTICATED
+            - CHECKIN_FORBIDDEN
+            - TICKET_ALREADY_USED
+            - TICKET_REVOKED
+            - WRONG_SHOW
+            - INVALID_TOKEN
+            - EXPIRED_TOKEN
+            - IDEMPOTENCY_KEY_REUSED
+            - IDEMPOTENCY_IN_PROGRESS
+            - RATE_LIMITED
+        detail: { type: [string, 'null'] }
+        firstCheckedInAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            Chỉ có khi `TICKET_ALREADY_USED`. KHÔNG kèm dữ liệu cá nhân của người quét trước.
+    CheckInAssignment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        staffUserId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        gateId: { type: string, format: uuid }
+        organizationId: { type: string, format: uuid }
+        permission: { type: string, enum: [admission.checkin.execute] }
+        validFrom: { type: string, format: date-time }
+        validUntil: { type: [string, 'null'], format: date-time }
+        revokedAt: { type: [string, 'null'], format: date-time }
+        grantedBy: { type: string, format: uuid }
+        revokedBy: { type: string, format: uuid }

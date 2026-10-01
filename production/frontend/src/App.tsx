@@ -32,6 +32,8 @@ import { PaymentReturnPage } from './payment/PaymentReturnPage';
 import { PayPalPaymentTestPage } from './payment/PayPalPaymentTestPage';
 import { PayPalReturnPage } from './payment/PayPalReturnPage';
 import { CheckoutPage } from './checkout/CheckoutPage';
+import { TicketWalletPage } from './tickets/TicketWalletPage';
+import { StaffScannerPage } from './scanner/StaffScannerPage';
 
 const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 const MapEditorPage = lazy(() => import('./map/MapEditorPage'));
@@ -85,6 +87,8 @@ export function App() {
             {/* Buyer account pages require a session, not an organizer/admin role. */}
             <Route element={<ProtectedRoute />}>
               <Route path="/account/security" element={<AccountSecurityPage />} />
+              {/* FRONTEND-027: ví vé — dữ liệu owner-scoped nên cần phiên, không cần role nào. */}
+              <Route path="/my-tickets" element={<TicketWalletPage />} />
             </Route>
             <Route path="*" element={<NotFoundPage />} />
           </Route>
@@ -103,6 +107,9 @@ export function App() {
             <Route path="/payment/test" element={<PaymentTestPage />} />
             <Route path="/payment/paypal" element={<PayPalPaymentTestPage />} />
             <Route path="/map" element={<SeatingMapPage />} />
+            {/* FRONTEND-028: máy quét cổng. Permission để ở server: role một mình KHÔNG đủ,
+                quyền quét đến từ assignment theo show/cổng (D8). */}
+            <Route path="/scanner" element={<StaffScannerPage />} />
           </Route>
 
           <Route path="/admin" element={<ProtectedRoute area="admin" />}>

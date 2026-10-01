@@ -393,7 +393,48 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Quét vé tại cổng (ADMISSION-002)
+         * @description Route và body đúng theo D1/D12 đã chốt: `POST /api/admission/check-ins`, body `{ showId, qrToken, gateId }`, header `Idempotency-Key` bắt buộc. Chỉ staff đã được phân công cho (show, gate) mới quét được; quyền được tra lại ở mỗi request, không tin claim. 401 CHỈ dành cho staff auth. Rate limit 120/phút theo staff và 600/phút theo IP (D13). Phản hồi trả kèm snapshot ghế/section để scanner hiển thị (D9); ghế KHÔNG nằm trong token QR.
+         */
         post: operations["checkInTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/internal/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cấp phân công quét vé cho staff (D8) — nội bộ Operations
+         * @description Thao tác nâng quyền: yêu cầu policy `PrivilegedMfa` + permission `admission.assignment.manage`. Không có FE quản trị trong Phase 9. Ghi audit với actor/scope/thời điểm.
+         */
+        post: operations["grantCheckInAssignment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/internal/assignments/{assignmentId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Thu hồi phân công quét vé (D8) — hiệu lực ngay ở request kế tiếp */
+        post: operations["revokeCheckInAssignment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1068,23 +1109,77 @@ export interface components {
             createdAt: string;
         };
         /**
-         * @description Only `Issued` exists today. `Revoked`/`CheckedIn` belong to TICKETING-003 and Admission check-in, which are not implemented; the enum grows additively.
+         * @description `Issued` và `Revoked` tồn tại (Phase 9). `Revoked` do TICKETING-003 đặt khi vé bị hoàn hoặc thu hồi thủ công; enum chỉ mở rộng theo chiều thêm, không đổi giá trị cũ.
          * @enum {string}
          */
-        TicketStatus: "Issued";
+        TicketStatus: "Issued" | "Revoked";
         TicketPage: {
             items: components["schemas"]["Ticket"][];
             nextCursor?: string | null;
             hasMore: boolean;
         };
-        CheckInResult: {
+        CheckInRequest: {
+            /** Format: uuid */
+            showId: string;
+            /** @description Token QR do chính hệ thống ký (TICKETING-002). Không chứa ghế, không chứa PII, không chứa mã đơn. Chỉ PUBLIC key được dùng để verify ở phía Admission. */
+            qrToken: string;
+            /** Format: uuid */
+            gateId: string;
+        };
+        CheckInAccepted: {
+            /** Format: uuid */
+            ticketId: string;
+            /** Format: uuid */
+            showId: string;
+            /** Format: uuid */
+            gateId: string;
+            /** @description Snapshot ghế tại thời điểm quét (D9). `null` nghĩa là vé KHÔNG có snapshot — không được suy ra là vé GA. Client tuyệt đối không suy diễn loại vé từ trường này. */
+            seatLabel?: string | null;
+            /** Format: uuid */
+            sectionId?: string | null;
+            /**
+             * Format: date-time
+             * @description Lấy từ clock của database.
+             */
+            checkedInAt: string;
             /** @enum {string} */
-            decision: "accepted" | "rejected";
+            result: "accepted";
+        };
+        CheckInError: {
             /** @enum {string} */
-            reasonCode: "valid" | "alreadyUsed" | "wrongEvent" | "notActive" | "invalidToken";
-            ticketId?: string | null;
+            error: "ValidationError" | "Conflict" | "Forbidden";
+            /** @enum {string} */
+            errorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "CHECKIN_FORBIDDEN" | "TICKET_ALREADY_USED" | "TICKET_REVOKED" | "WRONG_SHOW" | "INVALID_TOKEN" | "EXPIRED_TOKEN" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_IN_PROGRESS" | "RATE_LIMITED";
+            detail?: string | null;
+            /**
+             * Format: date-time
+             * @description Chỉ có khi `TICKET_ALREADY_USED`. KHÔNG kèm dữ liệu cá nhân của người quét trước.
+             */
+            firstCheckedInAt?: string | null;
+        };
+        CheckInAssignment: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            staffUserId?: string;
+            /** Format: uuid */
+            showId?: string;
+            /** Format: uuid */
+            gateId?: string;
+            /** Format: uuid */
+            organizationId?: string;
+            /** @enum {string} */
+            permission?: "admission.checkin.execute";
             /** Format: date-time */
-            occurredAt: string;
+            validFrom?: string;
+            /** Format: date-time */
+            validUntil?: string | null;
+            /** Format: date-time */
+            revokedAt?: string | null;
+            /** Format: uuid */
+            grantedBy?: string;
+            /** Format: uuid */
+            revokedBy?: string;
         };
     };
     responses: {
@@ -2117,25 +2212,150 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    token: string;
-                    eventId: string;
-                    gateId?: string | null;
-                    deviceId: string;
-                };
+                "application/json": components["schemas"]["CheckInRequest"];
             };
         };
         responses: {
-            /** @description Deterministic admission decision */
+            /** @description Vé hợp lệ, hoặc replay của một request trùng `Idempotency-Key` (cùng payload). */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CheckInResult"];
+                    "application/json": components["schemas"]["CheckInAccepted"];
                 };
             };
+            /** @description Thiếu trường bắt buộc hoặc thiếu/sai `Idempotency-Key`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Staff chưa được phân công cho show/cổng này. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            /** @description Vé đã quét (`TICKET_ALREADY_USED`, kèm `firstCheckedInAt`), vé đã thu hồi (`TICKET_REVOKED`), key bị dùng lại cho payload khác (`IDEMPOTENCY_KEY_REUSED`) hoặc cùng key đang xử lý (`IDEMPOTENCY_IN_PROGRESS`, kèm `Retry-After`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            /** @description Token QR không hợp lệ/hết hạn (`INVALID_TOKEN`, `EXPIRED_TOKEN`) hoặc vé không thuộc show trong request (`WRONG_SHOW`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            /** @description Vượt ngưỡng rate limit D13. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+        };
+    };
+    grantCheckInAssignment: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    staffUserId: string;
+                    /** Format: uuid */
+                    showId: string;
+                    /** Format: uuid */
+                    gateId: string;
+                    /** Format: uuid */
+                    organizationId: string;
+                    /** Format: date-time */
+                    validFrom?: string | null;
+                    /** Format: date-time */
+                    validUntil?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Phân công đã cấp (idempotent). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInAssignment"];
+                };
+            };
+            /** @description Thiếu trường bắt buộc. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    revokeCheckInAssignment: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                assignmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Phân công đã thu hồi (idempotent). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInAssignment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Không tìm thấy phân công (không phân biệt với ngoài phạm vi được phép). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
         };
     };
 }
