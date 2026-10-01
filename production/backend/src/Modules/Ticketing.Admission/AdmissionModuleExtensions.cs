@@ -61,11 +61,13 @@ public static class AdmissionModuleExtensions
                 tags: new[] { "ready" });
 
         // Audit provisioning — ghi vào audit_logs chung của platform (Identity sở hữu bảng).
-        if (!string.IsNullOrWhiteSpace(postgresConnection))
-        {
-            services.AddSingleton<Ticketing.Infrastructure.Auditing.IAuditLogWriter>(
-                _ => new Infrastructure.AdmissionAuditLogWriter(postgresConnection));
-        }
+        // Luôn đăng ký một hiện thực: endpoint nhận IAuditLogWriter làm tham số nên thiếu
+        // đăng ký sẽ làm nổ endpoint table lúc dựng app, kéo theo mọi endpoint khác.
+        services.AddSingleton<Ticketing.Infrastructure.Auditing.IAuditLogWriter>(sp =>
+            string.IsNullOrWhiteSpace(postgresConnection)
+                ? new Infrastructure.UnavailableAuditLogWriter(
+                    sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Infrastructure.UnavailableAuditLogWriter>>())
+                : new Infrastructure.AdmissionAuditLogWriter(postgresConnection));
 
         // Job dọn bản ghi idempotency — chỉ chạy khi có PostgreSQL. Dùng DB InMemory thì job vô
         // nghĩa và chỉ gây nhiễu log.
