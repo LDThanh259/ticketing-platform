@@ -1,0 +1,127 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TicketWalletPage } from './TicketWalletPage';
+
+/**
+ * FRONTEND-027 — test ví vé.
+ *
+ * <p>Trọng tâm của các test này là những điều client KHÔNG ĐƯỢC tự kết luận: không bịa trạng thái
+ * `used`, không coi ghế null là vé GA, không rò token QR ra URL/log/storage.</p>
+ */
+
+const TICKET = {
+  ticketId: 'ticket-1', orderId: 'order-1', orderItemId: 'item-1', ordinal: 1,
+  showId: 'show-1', status: 'Issued', tokenVersion: 1, seatLabel: 'B-3', sectionId: 'section-1',
+  createdAt: '2026-10-01T09:00:00Z',
+};
+const QR_TOKEN = 'header.payload.signature-do-not-leak';
+
+const raw = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const problem = (status: number, extra: Record<string, unknown>) =>
+  new Response(JSON.stringify({ status, error: 'conflict', ...extra }), {
+    status, headers: { 'Content-Type': 'application/json' },
+  });
+
+const fetchMock = vi.fn();
+beforeEach(() => {
+  document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
+  vi.stubGlobal('fetch', fetchMock);
+  fetchMock.mockReset();
+  sessionStorage.clear();
+  localStorage.clear();
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const urls = () => fetchMock.mock.calls.map((call) => String(call[0]));
+
+describe('TicketWalletPage', () => {
+  it('tải danh sách vé và hiển thị snapshot ghế từ API', async () => {
+    fetchMock.mockResolvedValueOnce(raw({ items: [TICKET], hasMore: false }));
+    render(<TicketWalletPage />);
+
+    expect(await screen.findByText('Vé 1')).toBeTruthy();
+    expect(screen.getByText('B-3')).toBeTruthy();
+    // URL không mang actorId: API lấy actor từ session.
+    expect(urls()[0]).toContain('/api/v1/me/tickets');
+    expect(urls()[0]).not.toContain('actor');
+  });
+
+  it('hiển thị empty state khi không có vé', async () => {
+    fetchMock.mockResolvedValueOnce(raw({ items: [], hasMore: false }));
+    render(<TicketWalletPage />);
+
+    expect(await screen.findByText('Chưa có vé nào')).toBeTruthy();
+  });
+
+  it('báo lỗi và cho thử lại khi API hỏng', async () => {
+    fetchMock.mockResolvedValueOnce(problem(500, {}));
+    render(<TicketWalletPage />);
+
+    expect(await screen.findByText('Không tải được danh sách vé.')).toBeTruthy();
+    fetchMock.mockResolvedValueOnce(raw({ items: [TICKET], hasMore: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(await screen.findByText('Vé 1')).toBeTruthy();
+  });
+
+  it('vé đã thu hồi: không hiện nút mã QR', async () => {
+    fetchMock.mockResolvedValueOnce(raw({ items: [{ ...TICKET, status: 'Revoked' }], hasMore: false }));
+    render(<TicketWalletPage />);
+
+    expect(await screen.findByText('Đã thu hồi')).toBeTruthy();
+    expect(screen.getByText(/đã bị thu hồi/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Hiện mã QR' })).toBeNull();
+  });
+
+  it('vé không có ghế: nói "Không gán ghế", không suy ra là vé GA', async () => {
+    fetchMock.mockResolvedValueOnce(raw({
+      items: [{ ...TICKET, seatLabel: null, sectionId: null }], hasMore: false,
+    }));
+    render(<TicketWalletPage />);
+
+    expect(await screen.findByText('Không gán ghế')).toBeTruthy();
+    expect(screen.queryByText(/GA/i)).toBeNull();
+  });
+
+  it('không bao giờ hiện trạng thái "đã dùng" — API chưa cung cấp', async () => {
+    fetchMock.mockResolvedValueOnce(raw({ items: [TICKET], hasMore: false }));
+    render(<TicketWalletPage />);
+
+    await screen.findByText('Vé 1');
+    expect(screen.queryByText(/đã dùng/i)).toBeNull();
+    expect(screen.queryByText(/Đã soát/i)).toBeNull();
+  });
+
+  it('lấy QR theo endpoint riêng và không lưu token vào storage/URL', async () => {
+    fetchMock.mockResolvedValueOnce(raw({ items: [TICKET], hasMore: false }));
+    render(<TicketWalletPage />);
+    await screen.findByText('Vé 1');
+
+    fetchMock.mockResolvedValueOnce(raw({
+      ticketId: TICKET.ticketId, showId: TICKET.showId, token: QR_TOKEN, kid: 'k1',
+      expiresAt: '2026-10-01T09:00:00Z', seatLabel: 'B-3',
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hiện mã QR' }));
+
+    await waitFor(() => expect(urls().some((u) => u.endsWith('/api/v1/me/tickets/ticket-1/qr'))).toBe(true));
+    await waitFor(() => expect(screen.getByText(/Đưa mã này tới quầy/)).toBeTruthy());
+
+    // Token chỉ tồn tại trong state của phiên; không nằm trong storage bền vững.
+    expect(sessionStorage.length).toBe(0);
+    expect(localStorage.length).toBe(0);
+    expect(urls().every((url) => !url.includes(QR_TOKEN))).toBe(true);
+    expect(document.cookie).not.toContain(QR_TOKEN);
+  });
+
+  it('QR lỗi: thông điệp viết tay, không in mã lỗi của server', async () => {
+    fetchMock.mockResolvedValueOnce(raw({ items: [TICKET], hasMore: false }));
+    render(<TicketWalletPage />);
+    await screen.findByText('Vé 1');
+
+    fetchMock.mockResolvedValueOnce(problem(409, { errorCode: 'TICKET_REVOKED', detail: 'internal detail' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hiện mã QR' }));
+
+    expect(await screen.findByText('Vé đã bị thu hồi nên không có mã QR.')).toBeTruthy();
+    expect(screen.queryByText(/internal detail/)).toBeNull();
+  });
+});

@@ -1,0 +1,32 @@
+/* FRONTEND-028 — Máy quét cổng. Màn hình to, tương phản cao, đọc được khi đứng giữa cổng. */
+.scanner { padding: 24px 20px 64px; max-width: 720px; margin: 0 auto; }
+.scanner h1 { margin: 0 0 20px; font-size: clamp(1.4rem, 3vw, 1.8rem); }
+.scanner-form { display: grid; gap: 14px; }
+.scanner-form label { display: grid; gap: 6px; font-weight: 600; }
+.scanner-form input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid #bbc7d4;
+  border-radius: 8px;
+  font: inherit;
+}
+.scanner-form input[aria-invalid='true'] { border-color: #a12a2a; }
+.scanner-field-error { color: #a12a2a; font-size: .85rem; font-weight: 600; }
+.scanner-form button { justify-self: start; padding: 12px 22px; font-size: 1.05rem; }
+.scanner-result {
+  display: grid;
+  gap: 6px;
+  margin-top: 20px;
+  padding: 20px;
+  border-radius: 10px;
+  font-size: 1.05rem;
+}
+.scanner-accepted { background: #e7f6ec; border: 2px solid #1d7a3c; color: #14532d; }
+.scanner-denied { background: #fdeceb; border: 2px solid #b02a2a; color: #7f1d1d; }
+.scanner-unconfirmed { background: #fff7e6; border: 2px solid #b7791f; color: #7b4a0b; }
+.scanner-muted { font-size: .9rem; opacity: .85; }
+@media (max-width: 560px) {
+  .scanner { padding: 16px 14px 48px; }
+  .scanner-form button { justify-self: stretch; }
+}
