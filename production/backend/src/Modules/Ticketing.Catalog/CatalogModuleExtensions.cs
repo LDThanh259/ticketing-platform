@@ -82,6 +82,9 @@ public static class CatalogModuleExtensions
         // D10a: Booking chụp map version của show khi tạo order, không đọc DbContext Catalog.
         services.AddScoped<ICatalogShowMapReader, CatalogShowMapReader>();
 
+        // TICKETING-002: Ticketing đọc lịch show để tính hạn token vé (hết show + 24h, D5).
+        services.AddScoped<ICatalogShowScheduleReader, CatalogShowScheduleReader>();
+
         // Cross-module contracts (Inventory AvailabilityHub → Catalog): validate show
         // trước khi cho connection SignalR vào group availability:show:{showId}
         services.AddScoped<IShowAccessibilityChecker, CatalogShowAccessibilityChecker>();

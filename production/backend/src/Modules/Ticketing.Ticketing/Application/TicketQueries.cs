@@ -7,6 +7,11 @@ using Ticketing.Ticketing.Persistence;
 namespace Ticketing.Ticketing.Application;
 
 /// <summary>Một vé trả về cho chủ vé. Không chứa PII hay dữ liệu thanh toán.</summary>
+/// <param name="SeatLabel">
+/// Nhãn ghế của vé reserved, <c>null</c> với vé GA (D9). Trường này là phần ĐỌC của D9 — ghế
+/// đã được chụp vào vé từ TICKETING-001/Prompt 3; việc đưa vào contract đọc là đề xuất của
+/// agent (chủ vé cần thấy chỗ đã mua), không phải quyết định của owner.
+/// </param>
 public sealed record TicketView(
     Guid TicketId,
     Guid OrderId,
@@ -15,6 +20,8 @@ public sealed record TicketView(
     Guid ShowId,
     string Status,
     int TokenVersion,
+    string? SeatLabel,
+    Guid? SectionId,
     DateTime CreatedAt);
 
 /// <summary>Trang vé của buyer: keyset pagination theo (CreatedAt desc, Id desc).</summary>
@@ -75,7 +82,7 @@ public sealed class TicketQueries(TicketingDbContext db, BookingDbContext bookin
         // value converter (xem BookingQueries.OrderRow).
         var items = page.Select(x => new TicketView(
             x.TicketId, orderIds.GetValueOrDefault(x.OrderItemId), x.OrderItemId, x.Ordinal, x.ShowId,
-            x.Status.ToString(), x.TokenVersion, Utc(x.CreatedAt))).ToList();
+            x.Status.ToString(), x.TokenVersion, x.SeatLabel, x.SectionId, Utc(x.CreatedAt))).ToList();
         var last = page[^1];
 
         return new TicketPageResponse(
@@ -99,7 +106,8 @@ public sealed class TicketQueries(TicketingDbContext db, BookingDbContext bookin
             .ThenByDescending(x => x.Id)
             .Take(take)
             .Select(x => new TicketRow(
-                x.Id, x.OrderItemId, x.Ordinal, x.ShowId, x.Status, x.TokenVersion, x.CreatedAt))
+                x.Id, x.OrderItemId, x.Ordinal, x.ShowId, x.Status, x.TokenVersion,
+                x.SeatLabel, x.SectionId, x.CreatedAt))
             .ToListAsync(ct);
     }
 
@@ -135,5 +143,5 @@ public sealed class TicketQueries(TicketingDbContext db, BookingDbContext bookin
 
     private sealed record TicketRow(
         Guid TicketId, Guid OrderItemId, int Ordinal, Guid ShowId,
-        TicketStatus Status, int TokenVersion, DateTime CreatedAt);
+        TicketStatus Status, int TokenVersion, string? SeatLabel, Guid? SectionId, DateTime CreatedAt);
 }
