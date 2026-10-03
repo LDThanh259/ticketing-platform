@@ -71,8 +71,9 @@ export function ticketQrErrorCode(error: unknown): TicketQrErrorCode | undefined
 }
 
 export const ticketApi = {
-  list(signal?: AbortSignal): Promise<TicketPage> {
-    return apiFetch<TicketPage>(ME, { signal });
+  list(signal?: AbortSignal, cursor?: string | null): Promise<TicketPage> {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    return apiFetch<TicketPage>(`${ME}${query}`, { signal });
   },
 
   /**

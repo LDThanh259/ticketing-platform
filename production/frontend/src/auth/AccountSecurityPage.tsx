@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
+import { BadgeCheck, ChevronRight, ShieldCheck, Ticket, UserRound } from 'lucide-react';
 import { useAuth } from '../shared/auth';
 import { ApiError } from '../shared/apiTypes';
 import {
   changePassword,
   consumePendingMfaAction,
+  getAccountProfile,
   isMfaVerificationRequired,
   mfaConfirm,
   mfaDisable,
@@ -14,8 +16,9 @@ import {
   regenerateRecoveryCodes,
   setPendingMfaAction,
   getAccountErrorMessage,
+  updateAccountProfile,
 } from './accountApi';
-import type { MfaSetupResult } from './accountApi';
+import type { AccountProfile, MfaSetupResult } from './accountApi';
 import {
   AuthAlert,
   AuthField,
@@ -46,6 +49,64 @@ interface Notice {
 export function AccountSecurityPage() {
   const { session, isAuthenticated, logout } = useAuth();
   const userId = session?.subject;
+  const [profile, setProfile] = useState<AccountProfile | null>(null);
+  const [profileDraft, setProfileDraft] = useState('');
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileEditing, setProfileEditing] = useState(false);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileNotice, setProfileNotice] = useState<Notice | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const rawUserName = session?.userName?.trim();
+  const sessionName = rawUserName && !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(rawUserName) ? rawUserName : '';
+  const profileName = profile?.displayName?.trim() || sessionName || 'Thành viên Ticketbox';
+  const initials = profileName.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'T';
+  const loginMethod = session?.authStrength === 'oidc' ? 'Tài khoản liên kết' : 'Email và mật khẩu';
+
+  useEffect(() => {
+    if (!isAuthenticated || !userId) return;
+    const controller = new AbortController();
+    setProfileLoading(true);
+    setProfileError(null);
+    void getAccountProfile(controller.signal)
+      .then((value) => {
+        setProfile(value);
+        setProfileDraft(value.displayName?.trim() || sessionName);
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setProfileError(getAccountErrorMessage(error, 'Không tải được hồ sơ tài khoản.'));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setProfileLoading(false);
+      });
+    return () => controller.abort();
+  }, [isAuthenticated, userId, sessionName]);
+
+  const handleUpdateProfile = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!profile || profileBusy) return;
+    const displayName = profileDraft.trim();
+    if (!displayName || displayName.length > 100) {
+      setProfileNotice({ tone: 'error', text: 'Tên hiển thị cần có từ 1 đến 100 ký tự.' });
+      document.getElementById('profile-display-name')?.focus();
+      return;
+    }
+
+    setProfileBusy(true);
+    setProfileNotice(null);
+    try {
+      const updated = await updateAccountProfile({ displayName, rowVersion: profile.rowVersion });
+      setProfile(updated);
+      setProfileDraft(updated.displayName?.trim() || '');
+      setProfileEditing(false);
+      setProfileNotice({ tone: 'success', text: 'Thông tin hồ sơ đã được cập nhật.' });
+    } catch (error) {
+      setProfileNotice({ tone: 'error', text: getAccountErrorMessage(error, 'Không thể cập nhật hồ sơ.') });
+    } finally {
+      setProfileBusy(false);
+    }
+  };
 
   // --- change password -----------------------------------------------------
   const [currentPassword, setCurrentPassword] = useState('');
@@ -439,15 +500,131 @@ export function AccountSecurityPage() {
     <main className="account-security-page">
       <div className="account-security-inner">
         <div className="account-security-head">
-          <span className="auth-card-kicker">Tài khoản & bảo mật</span>
-          <h1>Tài khoản của tôi</h1>
-          <Link className="auth-link" to="/">
-            ← Về trang chủ
-          </Link>
+          <span className="auth-card-kicker">TÀI KHOẢN TICKETBOX</span>
+          <h1>Hồ sơ của tôi</h1>
+          <p className="m-0 text-sm leading-relaxed text-slate-600">Quản lý thông tin cá nhân, vé và bảo mật tài khoản.</p>
         </div>
-        <div className="account-security-grid">
-          {renderPasswordSection}
-          {renderMfaSection}
+
+        <section aria-label="Thông tin hồ sơ" className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
+          <div className="overflow-hidden rounded-3xl bg-gradient-to-br from-[#14543f] via-[#0e3d2f] to-[#0a2a21] p-6 text-white shadow-xl sm:p-8">
+            <div className="flex flex-wrap items-center gap-4 sm:gap-5">
+              <div aria-hidden="true" className="grid h-20 w-20 shrink-0 place-items-center rounded-full border-4 border-white/20 bg-[#27bd78] text-2xl font-black text-white shadow-lg sm:h-24 sm:w-24 sm:text-3xl">
+                {initials}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="mb-1 text-xs font-bold uppercase tracking-[0.16em] text-emerald-200">Hồ sơ thành viên</p>
+                <h2 className="m-0 break-words text-2xl font-extrabold tracking-tight sm:text-3xl">{profileName}</h2>
+                <p className="mb-0 mt-2 inline-flex items-center gap-1.5 text-sm text-white/75">
+                  <BadgeCheck aria-hidden="true" className="h-4 w-4 text-emerald-300" /> Tài khoản đang hoạt động
+                </p>
+              </div>
+            </div>
+            <div className="mt-7 flex flex-wrap gap-3">
+              <Link to="/my-tickets" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#27bd78] px-4 text-sm font-bold text-white transition hover:bg-[#20aa6b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                <Ticket aria-hidden="true" className="h-4 w-4" /> Vé của tôi <ChevronRight aria-hidden="true" className="h-4 w-4" />
+              </Link>
+              <a href="#account-security" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/25 px-4 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                <ShieldCheck aria-hidden="true" className="h-4 w-4" /> Cài đặt bảo mật
+              </a>
+            </div>
+          </div>
+
+          <div className="grid content-center gap-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-7">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="m-0 flex items-center gap-2 text-lg font-bold text-slate-900">
+                <UserRound aria-hidden="true" className="h-5 w-5 text-emerald-700" /> Thông tin tài khoản
+              </h2>
+              {!profileEditing ? (
+                <button
+                  type="button"
+                  className="auth-link-button min-h-11 rounded-lg px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                  disabled={profileLoading || !profile}
+                  onClick={() => {
+                    setProfileDraft(profile?.displayName?.trim() || sessionName);
+                    setProfileNotice(null);
+                    setProfileEditing(true);
+                  }}
+                >
+                  Chỉnh sửa
+                </button>
+              ) : null}
+            </div>
+            {profileNotice ? <AuthAlert tone={profileNotice.tone}>{profileNotice.text}</AuthAlert> : null}
+            {profileError ? <AuthAlert tone="error">{profileError}</AuthAlert> : null}
+            {profileEditing ? (
+              <form className="account-profile-form" onSubmit={handleUpdateProfile} noValidate>
+                <label className="auth-field" htmlFor="profile-display-name">
+                  <span className="auth-label">Tên hiển thị</span>
+                  <input
+                    autoComplete="name"
+                    autoFocus
+                    className="auth-input"
+                    id="profile-display-name"
+                    maxLength={100}
+                    onChange={(event) => setProfileDraft(event.target.value)}
+                    value={profileDraft}
+                    aria-describedby="profile-name-hint"
+                  />
+                  <span className="auth-field-hint" id="profile-name-hint">Tên này sẽ xuất hiện trên hồ sơ của bạn.</span>
+                </label>
+                <div className="auth-field">
+                  <span className="auth-label">Email đăng nhập</span>
+                  <input className="auth-input" readOnly value={profile?.email ?? 'Chưa có email'} aria-label="Email đăng nhập (chỉ đọc)" />
+                  <span className="auth-field-hint">Email chưa thể thay đổi tại đây.</span>
+                </div>
+                <div className="account-profile-actions">
+                  <button type="submit" className="auth-primary" disabled={profileBusy || !profile}>
+                    {profileBusy ? 'Đang lưu…' : 'Lưu thay đổi'}
+                  </button>
+                  <button
+                    type="button"
+                    className="auth-secondary"
+                    disabled={profileBusy}
+                    onClick={() => {
+                      setProfileDraft(profile?.displayName?.trim() || sessionName);
+                      setProfileEditing(false);
+                      setProfileNotice(null);
+                    }}
+                  >
+                    Hủy
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <dl className="m-0 grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                <div className="min-w-0">
+                  <dt className="text-sm text-slate-500">Tên hiển thị</dt>
+                  <dd className="m-0 mt-1 break-words font-semibold text-slate-900">{profileLoading ? 'Đang tải…' : profileName}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-sm text-slate-500">Email đăng nhập</dt>
+                  <dd className="m-0 mt-1 break-all font-semibold text-slate-900">{profileLoading ? 'Đang tải…' : profile?.email || 'Chưa có email'}</dd>
+                </div>
+                <div>
+                  <dt className="text-sm text-slate-500">Đăng nhập bằng</dt>
+                  <dd className="m-0 mt-1 font-semibold text-slate-900">{loginMethod}</dd>
+                </div>
+                <div>
+                  <dt className="text-sm text-slate-500">Trạng thái</dt>
+                  <dd className="m-0 mt-1 inline-flex items-center gap-2 font-semibold text-emerald-800">
+                    <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" />{isAuthenticated ? 'Đang hoạt động' : 'Chưa đăng nhập'}
+                  </dd>
+                </div>
+              </dl>
+            )}
+          </div>
+        </section>
+
+        <div id="account-security" className="scroll-mt-24">
+          <div className="mb-5">
+            <span className="auth-card-kicker">BẢO VỆ TÀI KHOẢN</span>
+            <h2 className="mb-1 mt-1 text-xl font-bold text-slate-900">Bảo mật</h2>
+            <p className="m-0 text-sm text-slate-600">Cập nhật mật khẩu và quản lý xác thực hai bước.</p>
+          </div>
+          <div className="account-security-grid">
+            {renderPasswordSection}
+            {renderMfaSection}
+          </div>
         </div>
       </div>
     </main>
