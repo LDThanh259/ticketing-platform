@@ -229,6 +229,41 @@ public sealed class MediaService : IMediaService
         }
     }
 
+    /// <summary>
+    /// URL presigned (ngắn hạn) để browser tải thẳng ảnh catalog công khai từ object
+    /// storage, thay vì bắt API proxy toàn bộ bytes. Trả <c>null</c> ⇒ caller stream như cũ.
+    ///
+    /// <para><b>Vì sao chỉ ảnh public.</b> URL trả ra không cần header hay cookie, nên nó
+    /// phải đúng bằng điều kiện mà <see cref="OpenAssetStreamAsync"/> đã cho phép anonymous:
+    /// asset Ready + Image + <see cref="IsPublicCatalogImageAsync"/>. Visibility và
+    /// OwnerModule tự nó KHÔNG đủ — cùng asset đó nhưng Catalog không Publish, hoặc map
+    /// image chưa gắn show public, vẫn phải đi qua owner/org check.</para>
+    ///
+    /// <para><b>Vì sao provider không phát URL thì trả null.</b> Local
+    /// (<c>SupportsPresignedUrl = false</c>) sinh URL <c>/api/media/internal-download/...</c>
+    /// có chữ ký mà endpoint đó còn đòi chủ sở hữu đã đăng nhập và đúng tổ chức: đẩy URL đó
+    /// cho khách anonymous sẽ vừa hỏng vừa lộ storage path. Trả null giữ nguyên luồng stream.</para>
+    ///
+    /// <para>URL không lưu xuống DB — sinh mới theo lần đọc và hết hạn sau
+    /// <c>Media:MinIO:PresignedUrlExpiryMinutes</c>.</para>
+    /// </summary>
+    public async Task<string?> GetPublicDownloadRedirectUrlAsync(Guid id, CancellationToken ct = default)
+    {
+        // Asset null hoặc đã xoá: IsPublicCatalogImageAsync yêu cầu Ready nên tự loại —
+        // endpoint không được redirect cho object không còn tồn tại.
+        var asset = await _mediaRepository.GetByIdAsync(id, ct);
+        if (asset is null || !await IsPublicCatalogImageAsync(asset, ct))
+            return null;
+
+        if (!_storageProvider.SupportsPresignedUrl)
+            return null;
+
+        var url = await _storageProvider.GetPresignedDownloadUrlAsync(
+            asset.StorageKey, TimeSpan.FromMinutes(_options.MinIO.PresignedUrlExpiryMinutes), ct);
+
+        return string.IsNullOrWhiteSpace(url) ? null : url;
+    }
+
     private async Task<bool> IsPublicCatalogImageAsync(MediaAsset asset, CancellationToken ct)
     {
         if (asset.Status != MediaStatus.Ready || asset.Kind != MediaKind.Image)
