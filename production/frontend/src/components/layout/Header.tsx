@@ -126,7 +126,7 @@ export default function Header({
   )
 
   return (
-    <header className={`sticky top-0 z-50 shadow-lg shadow-black/20 ${isCatalog ? 'bg-[#27bd78]' : 'bg-gradient-to-b from-brand-header to-[#0a2a21]'}`}>
+    <header className="sticky top-0 z-50 bg-gradient-to-b from-brand-header to-brand-dim shadow-lg shadow-black/20">
       <div className="mx-auto max-w-page px-4">
         {/* -------- top bar -------- */}
         <div className={`flex items-center justify-between gap-3 ${isCatalog ? 'h-[72px]' : 'h-16'}`}>
@@ -326,7 +326,7 @@ export default function Header({
 
       {/* -------- mobile drawer -------- */}
       {menuOpen && (
-        <div className="border-t border-white/10 bg-[#0a2a21] lg:hidden">
+        <div className="border-t border-white/10 bg-brand-dim lg:hidden">
           <div className="mx-auto max-w-page space-y-4 px-4 py-4">
             {appNavItems.length > 0 && (
               <div className="flex flex-wrap gap-1">{appNav}</div>

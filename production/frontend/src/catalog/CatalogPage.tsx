@@ -182,7 +182,7 @@ export default function CatalogPage() {
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <details className="group relative">
-              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full bg-[#414149] px-4 text-sm font-semibold text-white transition hover:bg-[#505059] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full bg-surface-elevated px-4 text-sm font-semibold text-ink transition hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
                 <CalendarDays aria-hidden="true" className="h-4 w-4" />
                 {dateLabel}
                 <ChevronDown aria-hidden="true" className="h-4 w-4 text-white/70 transition group-open:rotate-180" />
@@ -198,7 +198,7 @@ export default function CatalogPage() {
               </div>
             </details>
             <details className="group relative">
-              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full bg-[#27bd78] px-4 text-sm font-bold text-white transition hover:bg-[#20aa6b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full bg-accent px-4 text-sm font-bold text-black transition hover:bg-accent-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
                 <Filter aria-hidden="true" className="h-4 w-4" /> Bộ lọc
                 <ChevronDown aria-hidden="true" className="h-4 w-4 text-white/80 transition group-open:rotate-180" />
               </summary>
@@ -229,7 +229,7 @@ export default function CatalogPage() {
               next.delete('categories');
               next.set('page', '1');
               setSearchParams(next);
-            }} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#27bd78] px-4 text-sm font-semibold text-white transition hover:bg-[#20aa6b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+            }} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-accent px-4 text-sm font-semibold text-black transition hover:bg-accent-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
               <X aria-hidden="true" className="h-3.5 w-3.5" />{activeCategoryNames}
             </button>}
           </div>
@@ -256,7 +256,7 @@ export default function CatalogPage() {
               </div>
             </section>}
             {hasNext && <div className="flex justify-center">
-              <button type="button" onClick={loadNextPage} disabled={loadingMore} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#27bd78] px-6 text-sm font-bold text-white transition hover:bg-[#20aa6b] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-base">
+              <button type="button" onClick={loadNextPage} disabled={loadingMore} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-6 text-sm font-bold text-black transition hover:bg-accent-600 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-base">
                 {loadingMore ? 'Đang tải…' : 'Xem thêm sự kiện'}
                 <ChevronDown aria-hidden="true" className="h-4 w-4" />
               </button>
