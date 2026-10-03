@@ -49,7 +49,20 @@ local-nuget-feed
 # Agent scratch (build logs, diag dumps, probe scripts)
 .codex-scratch/
 
-# Project-local agent skills (ponytail) - not committed to VCS
+# Project-local agent skills - not committed to VCS.
+# Kept local for the same reason AGENTS.md is: .git/info/exclude keeps AGENTS.md
+# out of the repo, so no shared file references these and teammates get nothing
+# from them being committed.
 .agents/skills/
+
+# Agent tooling that is machine-local. .claude/ holds Windows junctions into
+# .agents/skills, which git cannot track (it would break on every other machine).
+# skills-lock.json points at .claude/skills/... paths that only exist locally.
+.claude/
+skills-lock.json
+
+# Python bytecode from the skills' search script
+__pycache__/
+*.pyc
 
 *.tsbuildinfo
