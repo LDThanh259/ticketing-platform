@@ -4,7 +4,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 max(24px, calc((100vw - 1120px) / 2));
-  background: #0b3028;
+  background: linear-gradient(180deg, var(--tbx-header) 0%, var(--tbx-header-deep) 100%);
 }
 
 .auth-site-brand {
@@ -783,3 +783,144 @@
 .auth-card .auth-secondary {
   width: 100%;
 }
+
+/* Shared Ticketbox dark/green theme for sign-in and account surfaces. */
+.auth-page,
+.account-security-page {
+  background: var(--tbx-bg);
+  color: var(--tbx-ink);
+}
+
+.auth-page .auth-brand-panel h1,
+.auth-page .auth-login-panel h2,
+.auth-page .auth-flow-title,
+.auth-page .auth-label,
+.account-security-page .account-security-head h1,
+.account-security-page .account-card-title,
+.account-security-page .auth-label {
+  color: var(--tbx-ink);
+}
+
+.auth-page .auth-eyebrow { color: var(--tbx-accent); }
+
+.auth-page .auth-brand-panel p,
+.auth-page .auth-login-panel p,
+.auth-page .auth-flow-note,
+.auth-page .auth-field-hint,
+.auth-page .auth-card-kicker,
+.account-security-page .auth-field-hint,
+.account-security-page .account-security-head p {
+  color: var(--tbx-muted);
+}
+
+.auth-page .card.auth-card,
+.auth-page .auth-flow-card,
+.account-security-page .account-card {
+  border-color: var(--tbx-border);
+  background: var(--tbx-surface);
+  box-shadow: var(--tbx-shadow);
+}
+
+.auth-page .auth-tabs { background: var(--tbx-bg); }
+.auth-page .auth-tabs button { color: var(--tbx-muted); }
+.auth-page .auth-tabs button.active { background: var(--tbx-surface-elevated); color: var(--tbx-ink); box-shadow: none; }
+
+.auth-page .auth-input,
+.account-security-page .auth-input {
+  border-color: var(--tbx-border);
+  background: var(--tbx-bg);
+  color: var(--tbx-ink);
+}
+.auth-page .auth-input::placeholder,
+.account-security-page .auth-input::placeholder { color: var(--tbx-dim); }
+.auth-page .auth-input:focus,
+.account-security-page .auth-input:focus { border-color: var(--tbx-accent); box-shadow: 0 0 0 3px var(--tbx-accent-soft); }
+.auth-page .auth-input:disabled,
+.account-security-page .auth-input:disabled,
+.account-security-page .auth-input[readonly] { border-color: var(--tbx-border); background: var(--tbx-surface-elevated); color: var(--tbx-muted); }
+
+.auth-page .auth-primary,
+.account-security-page .auth-primary {
+  background: var(--tbx-accent);
+  color: var(--tbx-on-accent);
+}
+.auth-page .auth-primary:hover:not(:disabled),
+.account-security-page .auth-primary:hover:not(:disabled) {
+  background: var(--tbx-accent-600);
+  box-shadow: var(--tbx-glow);
+}
+.auth-page .auth-secondary,
+.account-security-page .auth-secondary {
+  border-color: var(--tbx-border);
+  background: var(--tbx-surface-elevated);
+  color: var(--tbx-ink);
+}
+.auth-page .auth-secondary:hover:not(:disabled),
+.account-security-page .auth-secondary:hover:not(:disabled) {
+  border-color: var(--tbx-accent);
+  background: var(--tbx-surface);
+}
+.auth-page .auth-link,
+.auth-page .auth-link-button,
+.account-security-page .auth-link,
+.account-security-page .auth-link-button { color: var(--tbx-accent); }
+.auth-page .auth-checkbox { color: var(--tbx-muted); }
+.auth-page .auth-field-error,
+.account-security-page .auth-field-error { color: #ff9a9a; }
+.auth-page .auth-input--invalid,
+.account-security-page .auth-input--invalid { border-color: var(--tbx-danger); box-shadow: 0 0 0 3px var(--tbx-danger-soft); }
+.auth-page .auth-recovery-codes,
+.account-security-page .auth-recovery-codes { border-color: var(--tbx-warning); background: var(--tbx-warning-soft); }
+.auth-page .auth-recovery-codes code,
+.account-security-page .auth-recovery-codes code { color: var(--tbx-warning); }
+.auth-page .auth-card .member-card { border-color: var(--tbx-border); background: var(--tbx-surface-elevated); }
+.auth-page .auth-card .member-card strong { color: var(--tbx-ink); }
+.auth-page .auth-card .member-card span { color: var(--tbx-muted); }
+.auth-page .auth-card .member-avatar { background: linear-gradient(135deg, var(--tbx-header), var(--tbx-accent-700)); }
+.auth-page .auth-session,
+.auth-page .auth-dev-panel,
+.account-security-page .auth-session,
+.account-security-page .auth-dev-panel,
+.account-security-page .auth-secret-box {
+  border-color: var(--tbx-border);
+  background: var(--tbx-surface-elevated);
+}
+.auth-page .auth-session strong,
+.account-security-page .auth-session strong { color: var(--tbx-ink); }
+.auth-page .auth-session span,
+.auth-page .auth-session small,
+.auth-page .auth-dev-panel summary,
+.auth-page .auth-help,
+.account-security-page .auth-session span,
+.account-security-page .auth-session small,
+.account-security-page .auth-progress,
+.account-security-page .auth-secret-box,
+.account-security-page .auth-secret-uri,
+.account-security-page .auth-help { color: var(--tbx-muted); }
+.account-security-page .auth-secret-details summary { color: var(--tbx-accent); }
+.account-security-page .auth-qr-frame { border-color: var(--tbx-border); background: #fff; }
+
+.auth-page .auth-card-kicker { color: var(--tbx-accent); }
+.auth-page .auth-status,
+.account-security-page .auth-status { border-color: var(--tbx-border); background: var(--tbx-surface-elevated); color: var(--tbx-muted); }
+.auth-page .auth-status--authenticated,
+.account-security-page .auth-status--authenticated { border-color: var(--tbx-success); background: var(--tbx-success-soft); color: var(--tbx-success); }
+.auth-page .auth-status--loading,
+.account-security-page .auth-status--loading { border-color: var(--tbx-warning); background: var(--tbx-warning-soft); color: var(--tbx-warning); }
+.auth-page .auth-status--rate-limited,
+.account-security-page .auth-status--rate-limited { border-color: var(--tbx-danger); background: var(--tbx-danger-soft); color: var(--tbx-danger); }
+
+.auth-page .auth-alert--success,
+.account-security-page .auth-alert--success { border-color: var(--tbx-success); background: var(--tbx-success-soft); color: var(--tbx-success); }
+.auth-page .auth-alert--info,
+.account-security-page .auth-alert--info { border-color: var(--tbx-info); background: var(--tbx-info-soft); color: #8bdcff; }
+.auth-page .auth-alert--warning,
+.account-security-page .auth-alert--warning { border-color: var(--tbx-warning); background: var(--tbx-warning-soft); color: var(--tbx-warning); }
+.auth-page .auth-alert--error,
+.account-security-page .auth-alert--error { border-color: var(--tbx-danger); background: var(--tbx-danger-soft); color: #ff9a9a; }
+.auth-page .auth-context-note,
+.account-security-page .auth-context-note { border-color: var(--tbx-info); background: var(--tbx-info-soft); color: #8bdcff !important; }
+
+.account-security-page .account-security-inner { color: var(--tbx-ink); }
+.account-security-page .auth-card-kicker { color: var(--tbx-accent); }
+.account-security-page .auth-input--invalid:focus { border-color: var(--tbx-danger); box-shadow: 0 0 0 3px var(--tbx-danger-soft); }

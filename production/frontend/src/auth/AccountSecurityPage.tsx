@@ -502,13 +502,13 @@ export function AccountSecurityPage() {
         <div className="account-security-head">
           <span className="auth-card-kicker">TÀI KHOẢN TICKETBOX</span>
           <h1>Hồ sơ của tôi</h1>
-          <p className="m-0 text-sm leading-relaxed text-slate-600">Quản lý thông tin cá nhân, vé và bảo mật tài khoản.</p>
+          <p className="m-0 text-sm leading-relaxed text-muted">Quản lý thông tin cá nhân, vé và bảo mật tài khoản.</p>
         </div>
 
         <section aria-label="Thông tin hồ sơ" className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
-          <div className="overflow-hidden rounded-3xl bg-gradient-to-br from-[#14543f] via-[#0e3d2f] to-[#0a2a21] p-6 text-white shadow-xl sm:p-8">
+          <div className="overflow-hidden rounded-3xl bg-gradient-to-br from-brand-headerlight via-brand-header to-brand-dim p-6 text-white shadow-xl sm:p-8">
             <div className="flex flex-wrap items-center gap-4 sm:gap-5">
-              <div aria-hidden="true" className="grid h-20 w-20 shrink-0 place-items-center rounded-full border-4 border-white/20 bg-[#27bd78] text-2xl font-black text-white shadow-lg sm:h-24 sm:w-24 sm:text-3xl">
+              <div aria-hidden="true" className="grid h-20 w-20 shrink-0 place-items-center rounded-full border-4 border-white/20 bg-accent text-2xl font-black text-black shadow-lg sm:h-24 sm:w-24 sm:text-3xl">
                 {initials}
               </div>
               <div className="min-w-0 flex-1">
@@ -520,7 +520,7 @@ export function AccountSecurityPage() {
               </div>
             </div>
             <div className="mt-7 flex flex-wrap gap-3">
-              <Link to="/my-tickets" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#27bd78] px-4 text-sm font-bold text-white transition hover:bg-[#20aa6b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+              <Link to="/my-tickets" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-bold text-black transition hover:bg-accent-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
                 <Ticket aria-hidden="true" className="h-4 w-4" /> Vé của tôi <ChevronRight aria-hidden="true" className="h-4 w-4" />
               </Link>
               <a href="#account-security" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/25 px-4 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
@@ -529,10 +529,10 @@ export function AccountSecurityPage() {
             </div>
           </div>
 
-          <div className="grid content-center gap-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-7">
+          <div className="grid content-center gap-4 rounded-3xl border border-border bg-surface p-6 shadow-card sm:p-7">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="m-0 flex items-center gap-2 text-lg font-bold text-slate-900">
-                <UserRound aria-hidden="true" className="h-5 w-5 text-emerald-700" /> Thông tin tài khoản
+              <h2 className="m-0 flex items-center gap-2 text-lg font-bold text-ink">
+                <UserRound aria-hidden="true" className="h-5 w-5 text-accent" /> Thông tin tài khoản
               </h2>
               {!profileEditing ? (
                 <button
@@ -593,21 +593,21 @@ export function AccountSecurityPage() {
             ) : (
               <dl className="m-0 grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
                 <div className="min-w-0">
-                  <dt className="text-sm text-slate-500">Tên hiển thị</dt>
-                  <dd className="m-0 mt-1 break-words font-semibold text-slate-900">{profileLoading ? 'Đang tải…' : profileName}</dd>
+                  <dt className="text-sm text-muted">Tên hiển thị</dt>
+                  <dd className="m-0 mt-1 break-words font-semibold text-ink">{profileLoading ? 'Đang tải…' : profileName}</dd>
                 </div>
                 <div className="min-w-0">
-                  <dt className="text-sm text-slate-500">Email đăng nhập</dt>
-                  <dd className="m-0 mt-1 break-all font-semibold text-slate-900">{profileLoading ? 'Đang tải…' : profile?.email || 'Chưa có email'}</dd>
+                  <dt className="text-sm text-muted">Email đăng nhập</dt>
+                  <dd className="m-0 mt-1 break-all font-semibold text-ink">{profileLoading ? 'Đang tải…' : profile?.email || 'Chưa có email'}</dd>
                 </div>
                 <div>
-                  <dt className="text-sm text-slate-500">Đăng nhập bằng</dt>
-                  <dd className="m-0 mt-1 font-semibold text-slate-900">{loginMethod}</dd>
+                  <dt className="text-sm text-muted">Đăng nhập bằng</dt>
+                  <dd className="m-0 mt-1 font-semibold text-ink">{loginMethod}</dd>
                 </div>
                 <div>
-                  <dt className="text-sm text-slate-500">Trạng thái</dt>
-                  <dd className="m-0 mt-1 inline-flex items-center gap-2 font-semibold text-emerald-800">
-                    <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" />{isAuthenticated ? 'Đang hoạt động' : 'Chưa đăng nhập'}
+                  <dt className="text-sm text-muted">Trạng thái</dt>
+                  <dd className="m-0 mt-1 inline-flex items-center gap-2 font-semibold text-accent">
+                    <span aria-hidden="true" className="h-2 w-2 rounded-full bg-accent" />{isAuthenticated ? 'Đang hoạt động' : 'Chưa đăng nhập'}
                   </dd>
                 </div>
               </dl>
@@ -618,8 +618,8 @@ export function AccountSecurityPage() {
         <div id="account-security" className="scroll-mt-24">
           <div className="mb-5">
             <span className="auth-card-kicker">BẢO VỆ TÀI KHOẢN</span>
-            <h2 className="mb-1 mt-1 text-xl font-bold text-slate-900">Bảo mật</h2>
-            <p className="m-0 text-sm text-slate-600">Cập nhật mật khẩu và quản lý xác thực hai bước.</p>
+            <h2 className="mb-1 mt-1 text-xl font-bold text-ink">Bảo mật</h2>
+            <p className="m-0 text-sm text-muted">Cập nhật mật khẩu và quản lý xác thực hai bước.</p>
           </div>
           <div className="account-security-grid">
             {renderPasswordSection}

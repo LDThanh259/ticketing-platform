@@ -9,8 +9,8 @@ body {
     Segoe UI,
     Arial,
     sans-serif;
-  color: #0f172a;
-  background: #f8fafc;
+  color: var(--tbx-ink, #f3f4f6);
+  background: var(--tbx-bg, #0d0f10);
 }
 
 button,
