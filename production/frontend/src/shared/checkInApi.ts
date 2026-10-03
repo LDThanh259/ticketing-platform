@@ -50,7 +50,11 @@ export type CheckInOutcome =
    */
   | {
       status: 'unconfirmed';
-      reason: 'network' | 'timeout' | 'server';
+      /**
+       * `auth` = phiên nhân viên hết hạn/chưa đăng nhập. Server KHÔNG hề xem vé nên tuyệt đối
+       * không được gộp vào `denied` (xem `submitCheckIn`).
+       */
+      reason: 'network' | 'timeout' | 'server' | 'auth';
       errorCode?: CheckInErrorCode;
       retryAfterSeconds?: number;
     };
@@ -91,6 +95,9 @@ export async function submitCheckIn(
         // để UI đổi thông điệp (QR_KEYS_UNAVAILABLE = cổng hỏng cấu hình khóa, D6).
         return { status: 'unconfirmed', reason: 'server', errorCode: checkInErrorCode(error) };
       }
+      // 401 = phiên nhân viên hết hạn. Server dừng lại ở bước xác thực nên CHƯA có kết luận gì
+      // về vé; báo "từ chối vào cổng" là nói dối khách và khiến nhân viên chặn nhầm một vé hợp lệ.
+      if (error.status === 401) return { status: 'unconfirmed', reason: 'auth' };
       const code = checkInErrorCode(error);
       if (!code) {
         // 401/403/422 không kèm mã lỗi quen thuộc vẫn là "bị từ chối", không phải chưa xác nhận.

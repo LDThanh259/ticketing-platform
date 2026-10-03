@@ -13,7 +13,11 @@ public interface IMediaRepository
     Task<MediaAsset?> GetByStorageKeyAsync(string key, CancellationToken ct = default);
     Task UpdateAsync(MediaAsset asset, CancellationToken ct = default);
     Task CommitWithOutboxAsync(Func<NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox, CancellationToken ct = default);
-    Task<PagedResult<MediaAsset>> GetAllAsync(int page, int pageSize, string? module, string? status, CancellationToken ct = default);
+    /// <param name="organizationId">
+    /// Tổ chức của người gọi. Bắt buộc: danh sách admin chỉ gồm asset của tổ chức đó, không
+    /// phải của mọi tổ chức — tham số này không có giá trị null để không vô tình mở rộng phạm vi.
+    /// </param>
+    Task<PagedResult<MediaAsset>> GetAllAsync(int page, int pageSize, string? module, string? status, Guid organizationId, CancellationToken ct = default);
 }
 
 /// <summary>

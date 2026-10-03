@@ -70,12 +70,16 @@ public sealed class MediaRepository : IMediaRepository, IUploadSessionRepository
         int pageSize,
         string? module,
         string? status,
+        Guid organizationId,
         CancellationToken ct = default)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 200);
 
-        var query = _db.MediaAssets.AsNoTracking();
+        // Lọc tổ chức NGAY TRONG TRUY VẤN, không lọc ở controller: admin danh sách được
+        // phép đọc asset của tổ chức mình có quyền, không phải của mọi tổ chức.
+        var query = _db.MediaAssets.AsNoTracking()
+            .Where(a => a.CreatedOrganizationId == organizationId);
         if (!string.IsNullOrWhiteSpace(module))
         {
             query = query.Where(a => a.OwnerModule == module);

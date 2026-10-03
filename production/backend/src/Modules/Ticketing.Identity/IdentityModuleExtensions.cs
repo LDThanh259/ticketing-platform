@@ -366,6 +366,10 @@ public static class IdentityModuleExtensions
             sp.GetService<Ticketing.Infrastructure.Caching.ICacheStore>(),
             sp.GetService<Ticketing.Infrastructure.Caching.IKeyedLockProvider>()));
         services.AddSingleton<IAuthorizationDecisionService, AuthorizationDecisionService>();
+        // Cùng một hiện thực, qua contract của shared kernel, để module không tham chiếu
+        // Identity vẫn hỏi được quyền org-scoped.
+        services.AddSingleton<IOrgPermissionEvaluator>(
+            sp => (AuthorizationDecisionService)sp.GetRequiredService<IAuthorizationDecisionService>());
 
         // Session OIDC HTTP client
         services.AddHttpClient("oidc", client =>

@@ -89,6 +89,10 @@ public static class CatalogModuleExtensions
         // trước khi cho connection SignalR vào group availability:show:{showId}
         services.AddScoped<IShowAccessibilityChecker, CatalogShowAccessibilityChecker>();
 
+        // Admission cấp phân công quét vé nên phải biết show thuộc tổ chức nào; nó không
+        // được tham chiếu Catalog nên đi qua contract (xem IShowOrganizationResolver).
+        services.AddScoped<IShowOrganizationResolver, CatalogShowOrganizationResolver>();
+
         // Lifecycle events without a cross-module reaction today get an ack so a
         // normal cancel/reject/close is not retried and quarantined by the outbox worker.
         foreach (var eventType in new[]

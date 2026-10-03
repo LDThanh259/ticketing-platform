@@ -8,6 +8,7 @@ using Ticketing.Catalog.Application.Queries;
 using Ticketing.Catalog.Domain;
 using Ticketing.Catalog.Options;
 using Ticketing.Core.Models.Paging;
+using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Identity;
 using Ticketing.Identity.Infrastructure;

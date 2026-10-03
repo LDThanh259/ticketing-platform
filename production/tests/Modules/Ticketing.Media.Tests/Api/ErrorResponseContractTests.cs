@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Ticketing.Media.Api.Controllers;
+using Ticketing.Media.Application;
 using Ticketing.Media.Application.Dtos;
 using Ticketing.Media.Application.Services;
 using Ticketing.Media.Domain.Enums;
@@ -40,6 +41,10 @@ public sealed class ErrorResponseContractTests
             Local = new() { RootPath = Path.Combine(Path.GetTempPath(), "media-err-" + Guid.NewGuid().ToString("N")) }
         });
         var storage = new LocalStorageProvider(options, signer);
+        // Đường ghi của MediaService hỏi Identity trước mọi side effect; các test này
+        // thiên về hợp đồng lỗi HTTP nên cấp sẵn quyền tải lên cho tổ chức của test.
+        var permissions = new FakeOrgPermissionEvaluator();
+        permissions.Granted.Add(MediaPermissions.UploadOrg);
         var service = new MediaService(
             storage,
             new ImageProcessingService(),
@@ -50,10 +55,11 @@ public sealed class ErrorResponseContractTests
             new FakeOutboxRepository(),
             new FakeRabbitMqPublisher(),
             options,
-            NullLogger<MediaService>.Instance);
+            NullLogger<MediaService>.Instance,
+            permissions);
         _service = service;
 
-        _media = new MediaController(service, storage, _user, NullLogger<MediaController>.Instance, _repository, signer)
+        _media = new MediaController(service, storage, _user, NullLogger<MediaController>.Instance, _repository, signer, permissions)
         {
             ControllerContext = new() { HttpContext = new DefaultHttpContext() }
         };

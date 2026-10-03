@@ -1,3 +1,5 @@
+using Ticketing.Core.Abstractions;
+
 namespace Ticketing.Identity.Infrastructure;
 
 /// <summary>
@@ -31,7 +33,7 @@ public interface IAuthorizationDecisionService
     Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> CollectPermissionEffectsAsync(Guid userId, Guid? orgId, CancellationToken cancellationToken = default);
 }
 
-public sealed class AuthorizationDecisionService : IAuthorizationDecisionService
+public sealed class AuthorizationDecisionService : IAuthorizationDecisionService, IOrgPermissionEvaluator
 {
     private readonly IPermissionCache _cache;
     private readonly IOrgAuthorizationService _orgAuthorization;
@@ -102,6 +104,12 @@ public sealed class AuthorizationDecisionService : IAuthorizationDecisionService
 
         return list.Contains("allow", StringComparer.Ordinal) && !list.Contains("deny", StringComparer.Ordinal);
     }
+
+    // Contract trong shared kernel: cùng logic, khác ở chỗ chữ ký bắt buộc có tổ chức (orgId
+    // không nullable) — đúng thứ ICurrentUserContext.HasPermission không diễn đạt được.
+    Task<bool> IOrgPermissionEvaluator.HasPermissionAsync(
+        Guid userId, string permissionKey, Guid organizationId, CancellationToken cancellationToken) =>
+        HasPermissionAsync(userId, permissionKey, organizationId, cancellationToken);
 
     private static void AddEffects(Dictionary<string, HashSet<string>> merged, UserPermissionSet set, IReadOnlySet<string>? allowlist)
     {

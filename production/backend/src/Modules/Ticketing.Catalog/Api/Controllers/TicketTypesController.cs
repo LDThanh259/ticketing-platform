@@ -6,6 +6,7 @@ using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Core.Money;
+using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Identity;
 using Ticketing.Identity.Infrastructure;

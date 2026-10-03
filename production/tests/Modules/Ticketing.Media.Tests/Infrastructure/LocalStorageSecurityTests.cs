@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging.Abstractions;
 using Ticketing.Core.Exceptions;
 using Ticketing.Media.Api.Controllers;
+using Ticketing.Media.Application;
 using Ticketing.Media.Application.Services;
 using Ticketing.Media.Application.Dtos;
 using Ticketing.Media.Domain.Entities;
@@ -30,6 +31,7 @@ public sealed class LocalStorageSecurityTests : IDisposable
     private readonly LocalStorageProvider _storage;
     private readonly MediaService _service;
     private readonly MediaController _controller;
+    private readonly FakeOrgPermissionEvaluator _permissions;
     private const string Key = "catalog/2026/09/document.pdf";
 
     public LocalStorageSecurityTests()
@@ -40,10 +42,15 @@ public sealed class LocalStorageSecurityTests : IDisposable
             StorageProvider = "Local", Local = new() { RootPath = Path.Combine(_sandbox, "media") }
         });
         _storage = new(options, _signer);
+        // Đường ghi (CreateUploadIntent, InternalUpload) hỏi Identity trước mọi side
+        // effect; các test này thiên về an toàn đường dẫn/URL nên cấp sẵn quyền tải lên.
+        _permissions = new FakeOrgPermissionEvaluator();
+        _permissions.Granted.Add(MediaPermissions.UploadOrg);
         _service = new(_storage, new ImageProcessingService(), _repository, new FakePublicCatalogEventReader(),
             new FakeUploadSessionRepository(),
-            _user, new FakeOutboxRepository(), new FakeRabbitMqPublisher(), options, NullLogger<MediaService>.Instance);
-        _controller = new(_service, _storage, _user, NullLogger<MediaController>.Instance, _repository, _signer);
+            _user, new FakeOutboxRepository(), new FakeRabbitMqPublisher(), options,
+            NullLogger<MediaService>.Instance, _permissions);
+        _controller = new(_service, _storage, _user, NullLogger<MediaController>.Instance, _repository, _signer, _permissions);
         _controller.ControllerContext = new() { HttpContext = new DefaultHttpContext() };
         _controller.HttpContext.Request.Headers["X-Organization-Id"] = _organizationId.ToString();
     }
@@ -247,6 +254,10 @@ public sealed class LocalStorageSecurityTests : IDisposable
         try
         {
             using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+            // Request thật qua Kestrel — ControllerContext bị MVC ghi đè mỗi request, nên
+            // header tổ chức phải nằm trên wire chứ không set tay ở constructor.
+            // Đường internal-upload yêu cầu khớp tổ chức của asset và có quyền tải lên trong đó.
+            client.DefaultRequestHeaders.Add("X-Organization-Id", _organizationId.ToString());
             var asset = AddAsset();
             var url = await _storage.GetPresignedUploadUrlAsync(Key, TimeSpan.FromMinutes(1), default);
             using var upload = await client.PutAsync(url, new ByteArrayContent([1, 2, 3]));
@@ -266,9 +277,26 @@ public sealed class LocalStorageSecurityTests : IDisposable
 
     private MediaAsset AddAsset()
     {
-        var asset = MediaAsset.New("Catalog", null, "document.pdf", "application/pdf", 3, MediaKind.Document, "Local", Key, _user.UserId);
+        // Có CreatedOrganizationId như mọi asset tạo qua MediaService — đường internal-upload
+        // hỏi quyền theo đúng tổ chức đó, nên asset legacy không tổ chức sẽ bị từ chối.
+        var asset = MediaAsset.New("Catalog", null, "document.pdf", "application/pdf", 3, MediaKind.Document, "Local", Key, _user.UserId, _organizationId);
         _repository.Assets.Add(asset.Id, asset);
         return asset;
+    }
+
+    [Fact]
+    public async Task InternalUpload_LegacyAssetWithoutOrganization_IsDenied()
+    {
+        // Asset không có tổ chức thì không có tổ chức để hỏi quyền → fail closed, đúng
+        // như EnsureOwnerAsync đã chặn đường đọc của loại asset này.
+        var asset = MediaAsset.New("Catalog", null, "document.pdf", "application/pdf", 3, MediaKind.Document, "Local", Key, _user.UserId);
+        _repository.Assets.Add(asset.Id, asset);
+        _controller.Request.Method = "PUT";
+        _controller.Request.Body = new MemoryStream([1, 2, 3]);
+        var token = _signer.Sign(Key, "upload", "PUT", TimeSpan.FromMinutes(1));
+
+        AssertError(await _controller.InternalUpload(Key, token), 403);
+        Assert.False(Directory.Exists(_sandbox));
     }
 
     private void AssertError(ActionResult result, int status)

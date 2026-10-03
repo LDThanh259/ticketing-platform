@@ -141,6 +141,21 @@ describe('StaffScannerPage', () => {
     expect(screen.getByText(/không sẵn sàng/i)).toBeTruthy();
   });
 
+  it('hết phiên nhân viên (401): báo đúng lỗi phiên, KHÔNG bảo khách bị từ chối', async () => {
+    // 401 nghĩa là server dừng ở bước xác thực, chưa hề xem vé. Hiện "Từ chối vào cổng" ở đây
+    // là nói dối khách và khiến nhân viên chặn nhầm một vé hợp lệ.
+    fetchMock.mockResolvedValueOnce(raw({ message: 'unauthorized' }, 401));
+    render(<StaffScannerPage />);
+    await scan();
+
+    expect(await screen.findByText('Hết phiên nhân viên')).toBeTruthy();
+    expect(screen.queryByText('Từ chối vào cổng')).toBeNull();
+    expect(screen.queryByText('Vào cổng')).toBeNull();
+    // Thử lại chỉ dùng lại đúng token với phiên đã hết nên vô ích — không bấm được vào bẫy đó.
+    expect(screen.queryByRole('button', { name: 'Thử lại' })).toBeNull();
+    expect(screen.getByText(/đăng nhập lại/i)).toBeTruthy();
+  });
+
   it('retry sau timeout giữ NGUYÊN Idempotency-Key của lần quét đó', async () => {
     fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     render(<StaffScannerPage />);

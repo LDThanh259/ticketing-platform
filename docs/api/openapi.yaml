@@ -871,6 +871,13 @@ paths:
         request, không tin claim. 401 CHỈ dành cho staff auth. Rate limit 120/phút theo staff và
         600/phút theo IP (D13). Phản hồi trả kèm snapshot ghế/section để scanner hiển thị
         (D9); ghế KHÔNG nằm trong token QR.
+
+        `gateId` KHÔNG được tin chỉ vì nó là UUID hợp lệ: server tra bảng `gates` và yêu cầu
+        cổng tồn tại, đang hoạt động, và thuộc đúng `showId` trong request. Cổng không tồn
+        tại / thuộc show khác / đã vô hiệu hoá đều trả cùng một mã đã công bố là
+        `CHECKIN_FORBIDDEN` (403) — không sinh mã lỗi mới, và không lộ ra cổng nào tồn tại.
+        Vì không ghi bản ghi idempotency cho lỗi này, client thử lại cùng `Idempotency-Key`
+        sau khi cấu hình cổng được sửa sẽ xử lý bình thường.
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/CsrfToken' }
@@ -934,7 +941,15 @@ paths:
         Thao tác nâng quyền: yêu cầu policy `PrivilegedMfa` + permission
         `admission.assignment.manage`. Không có FE quản trị trong Phase 9. Ghi audit với
         actor/scope/thời điểm.
+
+        Tổ chức lấy từ header `X-Organization-Id`; nếu body gửi kèm `organizationId` khác
+        header thì trả 400 thay vì bỏ qua. Show phải thuộc đúng tổ chức đó (tra qua
+        `IShowOrganizationResolver`), và `gateId` phải là cổng đang hoạt động của CHÍNH show
+        đó — xem `/api/admission/internal/shows/{showId}/gates`. Không đặt được FK (StaffUserId,
+        ShowId, GateId) thì tổ chức đã cấp quyền quét vé sẽ không truy vết được, vì Admission
+        cố tình không nhân bản `OrganizationId` xuống cổng.
       parameters:
+        - { $ref: '#/components/parameters/OrganizationId' }
         - { $ref: '#/components/parameters/CsrfToken' }
       requestBody:
         required: true
@@ -946,7 +961,12 @@ paths:
               properties:
                 staffUserId: { type: string, format: uuid }
                 showId: { type: string, format: uuid }
-                gateId: { type: string, format: uuid }
+                gateId:
+                  type: string
+                  format: uuid
+                  description: >-
+                    Cổng thật của `showId` (xem `/api/admission/internal/shows/{showId}/gates`).
+                    Mã UUID không tồn tại không phải cổng hợp lệ.
                 organizationId: { type: string, format: uuid }
                 validFrom: { type: [string, 'null'], format: date-time }
                 validUntil: { type: [string, 'null'], format: date-time }
@@ -957,12 +977,31 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CheckInAssignment' }
         '400':
-          description: Thiếu trường bắt buộc.
+          description: Thiếu trường bắt buộc, hoặc `organizationId` trong body lệch header.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CheckInError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: >-
+            Show không truy vết được tổ chức (`SHOW_NOT_FOUND`) hoặc cổng không tồn tại
+            (`GATE_NOT_FOUND`). 403 cho show của tổ chức khác (`SHOW_OUTSIDE_ORGANIZATION`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '409':
+          description: >-
+            Cổng đã vô hiệu hoá (`GATE_INACTIVE`), phân công đã có nhưng thuộc tổ chức khác
+            (`ASSIGNMENT_OWNED_BY_ANOTHER_ORGANIZATION`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '422':
+          description: Cổng tồn tại nhưng thuộc show khác (`GATE_BELONGS_TO_ANOTHER_SHOW`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
   /api/admission/internal/assignments/{assignmentId}/revoke:
     post:
       tags: [Admission]
@@ -984,6 +1023,140 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404':
           description: Không tìm thấy phân công (không phân biệt với ngoài phạm vi được phép).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+  /api/admission/internal/shows/{showId}/gates:
+    post:
+      tags: [Admission]
+      operationId: createShowGate
+      summary: Tạo cổng cho một show — nội bộ Operations
+      description: >-
+        Cổng thuộc **đúng một show**, không thuộc venue (một venue phục vụ nhiều tổ chức nên
+        venue không suy ra được tổ chức của cổng) và không thuộc event. Tổ chức của cổng suy ra
+        bằng đường cổng → show → event → organization, nên bảng `gates` cố tình KHÔNG có cột
+        `OrganizationId`: thêm cột đó là tạo hai nguồn sự thật cho cùng một câu hỏi.
+
+        Cùng pattern provisioning như D8: policy `PrivilegedMfa` + permission
+        `admission.assignment.manage`, tổ chức từ header `X-Organization-Id`, show phải thuộc
+        đúng tổ chức. `code` được chuẩn hoá (cắt khoảng trắng, VIẾT HOA) và **trùng mã trong
+        cùng một show** bị từ chối — cùng mã ở hai show khác nhau thì hợp lệ, vì mỗi suất diễn
+        có bố trí cổng riêng. Ghi audit `admission.gate.created`.
+
+        Không có endpoint xoá cổng: cổng đã có lịch sử check-in là dữ liệu đối soát cửa,
+        nên cách ngừng dùng là vô hiệu hoá (`/deactivate`).
+      parameters:
+        - { $ref: '#/components/parameters/ShowIdPath' }
+        - { $ref: '#/components/parameters/OrganizationId' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name]
+              properties:
+                code: { type: string, maxLength: 64, example: A }
+                name: { type: string, maxLength: 128, example: Cổng A }
+      responses:
+        '200':
+          description: Cổng đã tạo, trạng thái `Active`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdmissionGate' }
+        '400':
+          description: Thiếu `code`/`name`, hoặc vượt độ dài cho phép.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Show không truy vết được tổ chức.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '409':
+          description: Mã cổng đã dùng trong show này (`GATE_CODE_DUPLICATE`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+    get:
+      tags: [Admission]
+      operationId: listShowGates
+      summary: Liệt kê cổng của một show — nội bộ Operations
+      description: >-
+        Chỉ trả về cổng của chính `showId`, kể cả khi tổ chức còn sở hữu show khác. Dùng cho màn
+        hình vận hành cổng; cần policy `PrivilegedMfa` + `admission.assignment.manage`.
+      parameters:
+        - { $ref: '#/components/parameters/ShowIdPath' }
+        - { $ref: '#/components/parameters/OrganizationId' }
+      responses:
+        '200':
+          description: Danh sách cổng, sắp theo mã.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AdmissionGate' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Show không truy vết được tổ chức.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+  /api/admission/internal/gates/{gateId}/deactivate:
+    post:
+      tags: [Admission]
+      operationId: deactivateShowGate
+      summary: Vô hiệu hoá cổng (thay cho xoá) — nội bộ Operations
+      description: >-
+        Cổng ngừng dùng: mọi lần quét và cấp phân công mới vào cổng này bị từ chối, nhưng lịch
+        sử check-in cũ vẫn đọc được để đối soát cửa. Idempotent. Bật lại bằng `/activate`.
+        Ghi audit `admission.gate.deactivated`.
+      parameters:
+        - { $ref: '#/components/parameters/GateId' }
+        - { $ref: '#/components/parameters/OrganizationId' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        '200':
+          description: Cổng đã ở trạng thái `Inactive`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdmissionGate' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: >-
+            Không tìm thấy cổng, **hoặc cổng thuộc show của tổ chức khác** — cả hai cùng trả
+            404 để không lộ ra sự tồn tại của cổng ngoài phạm vi.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+  /api/admission/internal/gates/{gateId}/activate:
+    post:
+      tags: [Admission]
+      operationId: activateShowGate
+      summary: Bật lại cổng đã vô hiệu hoá — nội bộ Operations
+      description: >-
+        Idempotent. Ghi audit `admission.gate.activated`. Không khôi phục phân công cũ đã cấp
+        khi cổng còn hoạt động — phân công phải được cấp lại nếu đã bị thu hồi.
+      parameters:
+        - { $ref: '#/components/parameters/GateId' }
+        - { $ref: '#/components/parameters/OrganizationId' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        '200':
+          description: Cổng đã ở trạng thái `Active`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdmissionGate' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Không tìm thấy cổng, hoặc cổng thuộc show của tổ chức khác.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CheckInError' }
@@ -1041,6 +1214,26 @@ components:
       in: header
       required: true
       schema: { type: string, minLength: 16 }
+    OrganizationId:
+      name: X-Organization-Id
+      in: header
+      required: true
+      description: >-
+        Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các
+        route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực
+        sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác
+        nhận show có thuộc tổ chức đó hay không.
+      schema: { type: string, format: uuid }
+    ShowIdPath:
+      name: showId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    GateId:
+      name: gateId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
   responses:
     Unauthorized: { description: Authentication required, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     Forbidden: { description: Insufficient permission or scope, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
@@ -1999,6 +2192,28 @@ components:
         permission: { type: string, enum: [admission.checkin.execute] }
         validFrom: { type: string, format: date-time }
         validUntil: { type: [string, 'null'], format: date-time }
+    AdmissionGate:
+      type: object
+      description: >-
+        Cổng của MỘT show. Không có `organizationId`: tổ chức suy ra theo đường show → event →
+        organization, và nhân bản nó xuống đây sẽ tạo hai nguồn sự thật cho cùng một câu hỏi.
+        Danh tính của một cổng là cặp `(showId, code)` — cùng mã ở hai show khác nhau là hai
+        cổng khác nhau.
+      properties:
+        id: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        code:
+          type: string
+          maxLength: 64
+          description: Mã hiển thị trên biển cổng; đã chuẩn hoá (cắt khoảng trắng, viết hoa).
+        name: { type: string, maxLength: 128 }
+        status:
+          type: string
+          enum: [Active, Inactive]
+          description: >-
+            `Inactive` = cổng đã đóng: không cấp phân công mới, không quét vé mới, nhưng lịch sử
+            check-in cũ vẫn đọc được. KHÔNG có trạng thái xoá — cổng có lịch sử không xoá được
+            (FK `Restrict`), cách ngừng dùng duy nhất là vô hiệu hoá.
         revokedAt: { type: [string, 'null'], format: date-time }
         grantedBy: { type: string, format: uuid }
         revokedBy: { type: string, format: uuid }

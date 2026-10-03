@@ -29,6 +29,7 @@ public sealed class MediaService : IMediaService
     private readonly ILogger<MediaService> _logger;
     private readonly IHttpContextAccessor? _httpContextAccessor;
     private readonly IMediaReferenceReader? _mediaReferenceReader;
+    private readonly IOrgPermissionEvaluator _permissions;
 
     public MediaService(
         IStorageProvider storageProvider,
@@ -41,6 +42,7 @@ public sealed class MediaService : IMediaService
         IRabbitMqMessagePublisher rabbitMq,
         IOptions<MediaModuleOptions> options,
         ILogger<MediaService> logger,
+        IOrgPermissionEvaluator permissions,
         IHttpContextAccessor? httpContextAccessor = null,
         IMediaReferenceReader? mediaReferenceReader = null)
     {
@@ -56,12 +58,14 @@ public sealed class MediaService : IMediaService
         _logger = logger;
         _httpContextAccessor = httpContextAccessor;
         _mediaReferenceReader = mediaReferenceReader;
+        _permissions = permissions;
     }
 
     public async Task<MediaAsset> CreateDirectUploadAsync(DirectUploadCommand command, CancellationToken ct = default)
     {
         EnsureAuthenticated();
         var organizationId = RequireOrganization(command.OrganizationId);
+        await EnsureUploadPermissionAsync(organizationId, ct);
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
         ValidateUploadMetadata(command.OwnerModule, command.FileName);
@@ -116,6 +120,7 @@ public sealed class MediaService : IMediaService
     {
         EnsureAuthenticated();
         var organizationId = RequireOrganization(command.OrganizationId);
+        await EnsureUploadPermissionAsync(organizationId, ct);
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
         ValidateUploadMetadata(command.OwnerModule, command.FileName);
@@ -153,7 +158,7 @@ public sealed class MediaService : IMediaService
         EnsureAuthenticated();
         var asset = await _mediaRepository.GetByIdAsync(mediaId, ct)
             ?? throw new NotFoundException(message: $"Media asset {mediaId} not found.");
-        EnsureOwner(asset);
+        await EnsureUploadOwnerAsync(asset, ct);
 
         // Xác minh object đã tồn tại (size/checksum) + resize sync nếu ảnh.
         await using var stream = await _storageProvider.GetAsync(asset.StorageKey, ct);
@@ -187,7 +192,7 @@ public sealed class MediaService : IMediaService
     {
         EnsureAuthenticated();
         var asset = await _mediaRepository.GetByIdAsync(id, ct);
-        if (asset is not null) EnsureOwner(asset);
+        if (asset is not null) await EnsureOwnerAsync(asset, ct);
         return asset;
     }
 
@@ -206,7 +211,7 @@ public sealed class MediaService : IMediaService
             return await OpenStoredAssetAsync(asset, ct);
         }
         EnsureAuthenticated();
-        EnsureOwner(asset);
+        await EnsureOwnerAsync(asset, ct);
 
         return await OpenStoredAssetAsync(asset, ct);
     }
@@ -248,6 +253,7 @@ public sealed class MediaService : IMediaService
     {
         EnsureAuthenticated();
         var organizationId = RequireOrganization(command.OrganizationId);
+        await EnsureUploadPermissionAsync(organizationId, ct);
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
         ValidateUploadMetadata(command.OwnerModule, command.FileName);
@@ -297,7 +303,7 @@ public sealed class MediaService : IMediaService
 
         var asset = await _mediaRepository.GetByIdAsync(session.MediaAssetId, ct)
             ?? throw new NotFoundException(message: $"Media asset {session.MediaAssetId} not found.");
-        EnsureOwner(asset);
+        await EnsureUploadOwnerAsync(asset, ct);
 
         return await chunked.GetPartUploadUrlAsync(asset.StorageKey, session.UploadId, partNumber, session.Id, ct);
     }
@@ -309,7 +315,7 @@ public sealed class MediaService : IMediaService
             ?? throw new NotFoundException(message: $"Upload session {sessionId} not found.");
         var asset = await _mediaRepository.GetByIdAsync(session.MediaAssetId, ct)
             ?? throw new NotFoundException(message: "Media asset not found.");
-        EnsureOwner(asset);
+        await EnsureUploadOwnerAsync(asset, ct);
         return session;
     }
 
@@ -333,7 +339,7 @@ public sealed class MediaService : IMediaService
 
         var asset = await _mediaRepository.GetByIdAsync(session.MediaAssetId, ct)
             ?? throw new NotFoundException(message: $"Media asset {session.MediaAssetId} not found.");
-        EnsureOwner(asset);
+        await EnsureUploadOwnerAsync(asset, ct);
 
         // Nối các part đã upload → hoàn tất object trên storage.
         var parts = await _sessionRepository.GetPartsAsync(session.Id, ct);
@@ -385,7 +391,7 @@ public sealed class MediaService : IMediaService
             var asset = await _mediaRepository.GetByIdAsync(session.MediaAssetId, ct);
             if (asset is not null)
             {
-                EnsureOwner(asset);
+                await EnsureUploadOwnerAsync(asset, ct);
                 await chunked.AbortMultipartUploadAsync(asset.StorageKey, session.UploadId, ct);
             }
         }
@@ -399,7 +405,7 @@ public sealed class MediaService : IMediaService
         EnsureAuthenticated();
         var asset = await _mediaRepository.GetByIdAsync(id, ct)
             ?? throw new NotFoundException(message: $"Media asset {id} not found.");
-        EnsureOwner(asset);
+        await EnsureOwnerAsync(asset, ct);
 
         if (asset.Status == MediaStatus.Deleted)
         {
@@ -480,9 +486,60 @@ public sealed class MediaService : IMediaService
             throw new UnauthorizedException();
     }
 
-    private void EnsureOwner(MediaAsset asset)
+    /// <summary>
+    /// Chặn đường GHI khi user không có quyền tải lên trong đúng tổ chức đó.
+    ///
+    /// <para><b>Vì sao cần.</b> <c>X-Organization-Id</c> là giá trị client gửi lên, và
+    /// <see cref="RequireOrganization"/> chỉ chặn <c>Guid.Empty</c> — nên trước đây user
+    /// đăng nhập gõ tổ chức bất kỳ vẫn tạo được asset trong đó (rò dữ liệu; đường đọc thì
+    /// <see cref="EnsureOwnerAsync"/> chặn nên không phải leo thang đặc quyền).
+    /// <c>RequireOrganization</c> chỉ chứng minh "có ghi tên tổ chức nào đó", không chứng
+    /// minh "được ở trong tổ chức đó".</para>
+    ///
+    /// <para><b>Vì sao hỏi Identity.</b> <c>IOrgPermissionEvaluator</c> tự kiểm tra actor có
+    /// phải thành viên active của tổ chức không và lọc quyền theo scope org — một lần gọi
+    /// chặn được cả hai. Không dùng <c>ICurrentUserContext.HasPermission</c>: nó đọc claim
+    /// <c>permissions</c> mà token hệ thống không phát hành, nên luôn false.</para>
+    ///
+    /// <para>Thiếu user, thiếu dữ liệu tổ chức, hoặc không đủ quyền → cùng một 403,
+    /// không lộ ra sự khác biệt cho người gọi dò.</para>
+    /// </summary>
+    private async Task EnsureUploadPermissionAsync(Guid organizationId, CancellationToken ct)
     {
-        if (_currentUser.HasPermission("media.assets.read.global")) return;
+        if (_currentUser.UserId is not Guid actor || organizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+
+        if (!await _permissions.HasPermissionAsync(actor, MediaPermissions.UploadOrg, organizationId, ct))
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Không có quyền tải lên trong tổ chức này.");
+    }
+
+    /// <summary>
+    /// Các bước ghi tiếp theo của luồng upload (confirm / ghi part / hoàn tất / huỷ session).
+    /// <see cref="EnsureOwnerAsync"/> một mình KHÔNG đủ: nó kiểm tra chủ sở hữu và khớp
+    /// tổ chức, nhưng không tự xác minh membership/quyền còn hiệu lực — ai đó bị rút
+    /// khỏi tổ chức giữa chừng vẫn đọc header của lần trước là xong. Ghép cả hai để việc
+    /// thu hồi quyền có hiệu lực ngay, đúng SLA của <c>checkin.execute</c> ở Admission.
+    /// </summary>
+    private async Task EnsureUploadOwnerAsync(MediaAsset asset, CancellationToken ct)
+    {
+        await EnsureOwnerAsync(asset, ct);
+        await EnsureUploadPermissionAsync(asset.CreatedOrganizationId ?? Guid.Empty, ct);
+    }
+
+    private async Task EnsureOwnerAsync(MediaAsset asset, CancellationToken ct)
+    {
+        // Quyền hỏi Identity theo (userId, orgId) — KHÔNG dùng ICurrentUserContext.HasPermission.
+        // Bản cũ đọc claim "permissions" mà token không bao giờ phát hành nên luôn false: nhánh
+        // admin toàn cục chưa từng chạy, và mọi người kể cả admin hợp lệ đều bị chặn ở dưới.
+        if (_currentUser.UserId is Guid actor)
+        {
+            var organizationId = ReadOrganizationId();
+            if (organizationId is { } org &&
+                await _permissions.HasPermissionAsync(
+                    actor, MediaPermissions.ReadGlobal, org, ct))
+                return;
+        }
+
         if (!asset.CreatedBy.HasValue || asset.CreatedBy != _currentUser.UserId ||
             !asset.CreatedOrganizationId.HasValue)
             throw new ForbiddenException(message: "Media asset is outside the current user scope.");

@@ -87,6 +87,108 @@ Mọi thao tác cấp/thu hồi đều ghi vào `audit_logs` với action `admis
 
 ---
 
+## 3b. Quản lý cổng (gate)
+
+Cổng thuộc **đúng một show**. Tổ chức suy ra qua `show → event → organization`, nên mọi thao tác
+cổng đều phải đi qua bước xác nhận show thuộc tổ chức trong header `X-Organization-Id`.
+
+### Khai cổng cho một suất diễn
+
+```bash
+curl -X POST https://<api>/api/admission/internal/shows/<showId>/gates \
+  -H 'Cookie: ticketing_session=...' -H 'X-XSRF-TOKEN: ...' \
+  -H 'X-Organization-Id: <orgId>' \
+  -H 'Content-Type: application/json' \
+  -d '{"code":"A","name":"Cổng A"}'
+```
+
+Mã `code` được chuẩn hoá (cắt khoảng trắng, viết hoa) và phải **khác trong phạm vi show**: mã
+trùng trong cùng show trả `409 GATE_CODE_DUPLICATE`. Cùng mã ở suất diễn khác là hợp lệ.
+
+Xem lại cổng của show:
+
+```bash
+curl https://<api>/api/admission/internal/shows/<showId>/gates -H 'X-Organization-Id: <orgId>' ...
+```
+
+### Đóng cổng (không xoá)
+
+```bash
+curl -X POST https://<api>/api/admission/internal/gates/<gateId>/deactivate ...
+curl -X POST https://<api>/api/admission/internal/gates/<gateId>/activate ...
+```
+
+Cổng `Inactive` không nhận quét vé mới và không cấp phân công mới, nhưng **lịch sử check-in cũ
+vẫn đọc được để đối soát cửa**. Không có cách xoá: cổng có lịch sử bị FK `Restrict` chặn, và
+ngay cả script SQL cũng không xoá được.
+
+Triệu chứng khi staff báo "quét không được" mà phân công vẫn còn hiệu lực:
+
+| Kiểm tra | Kết luận |
+|---|---|
+| `SELECT status FROM gates WHERE id = '<gateId>';` | `Inactive` → cổng đã đóng, mở lại hoặc cấp phân công cổng khác |
+| `SELECT show_id FROM gates WHERE id = '<gateId>';` | Khác `showId` của phân công → phân công bị cấp sai cổng |
+| Không có dòng | Cổng không tồn tại; xem mục 5b (migration) |
+
+Cả ba trường hợp đều trả `403 CHECKIN_FORBIDDEN` — cùng một mã, không lộ ra cổng nào tồn tại.
+
+---
+
+## 5b. Triển khai bảng `gates` lên DB đang có dữ liệu
+
+Rollout **hai bước**, vì lịch sử cũ đã có `gateId` mà chưa từng có bảng cổng:
+
+| Bước | Migration | Làm gì |
+|---|---|---|
+| 1 | `20261002154325_AddAdmissionGates` | Tạo bảng `gates` + index. **Luôn chạy được**, tạo ra bảng RỖNG. |
+| 2 | `20261002154326_AddCheckInGateForeignKeys` | Siết FK composite cho `check_ins` và `check_in_assignments`. |
+
+**Bước 2 sẽ DỪNG** (ném exception `P0001`) nếu còn dòng lịch sử trỏ tới `gateId` không có
+trong bảng `gates`:
+
+```
+Refusing to add gate foreign keys: N check-in row(s) and M assignment row(s) reference gate ids
+that are not in the "gates" table. This migration does NOT invent gate rows from historical
+(ShowId, GateId) pairs, because a pair carries no gate name, no organization and no active state
+...
+```
+
+Đây là hành vi **cố ý**. Từ cặp `(ShowId, GateId)` không suy ra được tên cổng, tổ chức, hay cổng
+đó còn dùng hay không — tự tạo cổng là bịa ra ownership mà không ai xác nhận.
+
+Xử lý:
+
+1. Xem cần backfill những cổng nào (dừng ở bước 1, bảng `gates` đã tồn tại):
+
+   ```sql
+   SELECT DISTINCT gate_id, show_id FROM (
+       SELECT gate_id, show_id FROM check_ins
+       UNION ALL
+       SELECT gate_id, show_id FROM check_in_assignments
+   ) h
+   WHERE NOT EXISTS (SELECT 1 FROM gates g WHERE g.id = h.gate_id AND g.show_id = h.show_id);
+   ```
+
+2. **Đối chiếu với Operations** để biết mỗi cổng tên gì, rồi `INSERT` vào `gates` — một dòng
+   cho mỗi cổng thật, `ShowId` bắt buộc khớp. Không bỏ trống `Code`/`Name`.
+3. Chạy lại bước 2.
+
+Nếu DB **chưa có** lịch sử nào trỏ tới cổng (môi trường mới), bỏ qua bước backfill: chạy cả
+hai migration liền nhau, sau đó khai cổng qua API.
+
+**Rollback.** Bước 2 hạ cấp được bất cứ lúc nào (chỉ gỡ FK, không đụng dữ liệu). Bước 1 **từ
+chối** hạ cấp khi bảng `gates` còn dòng:
+
+```
+Refusing to drop the "gates" table: it still has rows. Re-applying the gate migrations would
+recreate an EMPTY gates table while historical check-in and assignment rows keep pointing at
+gates that no longer exist, so the roll-forward would fail on data this rollback just orphaned.
+```
+
+Đường lùi an toàn là **roll-forward**, hoặc rollback binary **giữ nguyên schema**.
+
+---
+
 ## 4. Xoay vòng / thu hồi khóa ký QR (D5/D6)
 
 Quy trình (chưa có tool tự động — làm tay theo cấu hình, mỗi lần đổi khóa cần rollout):

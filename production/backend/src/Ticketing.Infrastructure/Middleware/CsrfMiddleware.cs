@@ -60,9 +60,12 @@ public sealed class CsrfMiddleware
         // /hubs (SignalR negotiate + WS handshake) cũng phải miễn: browser client không
         // gửi được custom header X-XSRF-TOKEN cho negotiate/websocket, bảo vệ thực nằm ở
         // [Authorize] trên hub + cookie SameSite (đề án availability SignalR).
+        // /internal/* là backchannel server-to-server, không có cookie của trình duyệt để
+        // double-submit; bảo vệ thật nằm ở [Authorize]/role + loopback + chặn ở ingress.
         var path = context.Request.Path.Value ?? string.Empty;
         if (path.StartsWith("/health")
             || path.StartsWith("/hubs")
+            || path.StartsWith("/internal")
             || path.Equals("/connect/token", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/connect/revocation", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/api/payments/webhooks/paypal", StringComparison.OrdinalIgnoreCase)

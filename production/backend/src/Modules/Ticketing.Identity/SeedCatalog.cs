@@ -43,6 +43,12 @@ public static class SeedCatalog
 
         // ============ Media module ============
         new SeedPermission("media.assets.read.global", "media", "global", "Read and moderate any media asset."),
+        // Org-scoped, KHÔNG phải .global: đường ghi của Media hỏi quyền này với (userId, orgId)
+        // lấy từ X-Organization-Id, và bộ phân quyền loại quyền global khỏi request có org ID
+        // khi không có override — dùng nhầm media.assets.read.global ở đây thì mọi lần
+        // tải lên đều bị từ chối.
+        new SeedPermission("media.assets.upload.org", "media", "organization",
+            "Upload media assets into own organization (requires active org membership)."),
 
         // ============ Catalog module ============
         new SeedPermission("catalog.events.create", "catalog", "organization", "Create draft events."),
@@ -97,7 +103,8 @@ public static class SeedCatalog
                 "catalog.events.cancel",
                 "catalog.events.read.own",
                 "catalog.shows.manage",
-                "catalog.tickettypes.manage"
+                "catalog.tickettypes.manage",
+                "media.assets.upload.org"
             ],
             ["customer"] = [],
             ["org_owner"] =
@@ -107,19 +114,28 @@ public static class SeedCatalog
                 "identity.users.lock.org",
                 "identity.roles.manage.org",
                 "identity.audit.read.org",
-                "admission.assignment.manage"
+                "admission.assignment.manage",
+                "media.assets.upload.org"
             ],
             ["org_admin"] =
             [
                 "identity.users.read.org",
                 "identity.users.lock.org",
-                "admission.assignment.manage"
+                "admission.assignment.manage",
+                "media.assets.upload.org"
             ],
             // org_staff CỐ TÌNH KHÔNG có bất kỳ quyền admission nào: role một mình KHÔNG phải
             // là quyền quét vé (D8). Cấp quyền theo role sẽ gắn cho MỌI org_staff của mọi tổ
             // chức — tức mọi nhân viên đều có thể quét vé trước khi được phân công. Thay vào
             // đó nhân viên cổng nhận quyền qua bản ghi assignment (staff, show, gate) do
             // Operations cấp bằng `admission.assignment.manage`.
+            //
+            // LÝ DO ĐỒNG NHẤT cho `media.assets.upload.org`: org_staff cũng KHÔNG có quyền
+            // tải lên theo role. Lý do khác: đường ghi của Media là nơi rò dữ liệu (tạo asset
+            // trong tổ chức bất kỳ chỉ cần gõ X-Organization-Id), nên cấp theo role đồng loạt
+            // là hàng rào yếu nhất. Nhân viên cần tải lên thì org_admin cấp riêng cho user qua
+            // `user_permissions` org-scoped (bước 6 của AuthorizationDecisionService) — lúc đó
+            // membership vẫn được kiểm, và việc thu hồi có hiệu lực ngay.
             ["org_staff"] =
             [
                 "identity.users.read.org"

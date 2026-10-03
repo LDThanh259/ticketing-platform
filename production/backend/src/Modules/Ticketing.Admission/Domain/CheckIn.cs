@@ -32,7 +32,11 @@ public sealed class CheckIn
     /// <summary>Show mà vé thuộc về; đồng thời là scope của assignment.</summary>
     public Guid ShowId { get; set; }
 
-    /// <summary>Cổng soát vé. Mềm: chưa có bảng <c>gates</c> ở Phase 9 nên không đặt FK.</summary>
+    /// <summary>
+    /// Cổng soát vé. FK composite <c>(GateId, ShowId)</c> sang bảng <c>gates</c> của Admission:
+    /// dòng lịch sử chỉ được trỏ tới cổng của đúng show này, và cổng đã dùng không xoá được
+    /// (Restrict) nên dữ liệu đối soát cửa không mất.
+    /// </summary>
     public Guid GateId { get; set; }
 
     /// <summary>Staff đã quét (user id nội bộ, không phải email).</summary>

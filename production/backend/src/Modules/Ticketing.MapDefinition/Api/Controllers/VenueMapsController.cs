@@ -8,6 +8,7 @@ using Ticketing.Core.Models.Responses;
 using Ticketing.Core.Resources;
 using Ticketing.Identity;
 using Ticketing.Identity.Infrastructure;
+using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.MapDefinition.Api;
 using Ticketing.MapDefinition.Application;

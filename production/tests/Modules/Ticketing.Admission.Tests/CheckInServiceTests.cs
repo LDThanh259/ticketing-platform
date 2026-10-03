@@ -270,6 +270,12 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
         var (ticket, showId, gateId) = await SeedIssuedTicketAsync();
         var staff = Guid.NewGuid();                    // không có assignment nào
 
+        // Cổng CÓ THẬT và đang hoạt động: như vậy chỉ còn một lý do để bị chặn — chưa được
+        // phân công. Nếu để cổng không tồn tại, test sẽ xanh vì nhánh kiểm cổng chứ không phải
+        // nhánh kiểm assignment, tức không còn kiểm chứng điều tên test nói.
+        await using (var seed = fixture.CreateAdmissionDb())
+            await EnsureGateAsync(seed, showId, gateId);
+
         var result = await ScanAsync(staff, showId, gateId, SignToken(ticket, showId, 1), NewKey());
 
         Assert.Equal(CheckInResultCode.Forbidden, result.Code);
@@ -279,13 +285,364 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
     }
 
     [AdmissionPostgresFact]
-    public async Task StaffAssignedToAnotherShowOrGate_Is403()
+    public async Task ScanAtAGateThatDoesNotExist_Is403_AndNothingIsWritten()
     {
+        // UUID đúng hình thức KHÔNG phải bằng chứng. Sau khi có FK composite, DB không còn cho
+        // tạo ra trạng thái "assignment trỏ tới cổng không tồn tại" — nên test xoá cả hai dòng
+        // để đưa hệ thống về đúng trạng thái đó và chứng minh service vẫn từ chối.
         var (ticket, showId, gateId) = await SeedIssuedTicketAsync();
         var staff = Guid.NewGuid();
         await GrantAssignmentAsync(staff, showId, gateId);
 
-        var wrongGate = await ScanAsync(staff, showId, Guid.NewGuid(), SignToken(ticket, showId, 1), NewKey());
+        await using (var db = fixture.CreateAdmissionDb())
+        {
+            db.Gates.Remove(await db.Gates.SingleAsync(g => g.Id == gateId));
+            db.Assignments.RemoveRange(await db.Assignments.ToListAsync());
+            await db.SaveChangesAsync();
+        }
+
+        var result = await ScanAsync(staff, showId, gateId, SignToken(ticket, showId, 1), NewKey());
+
+        Assert.Equal(CheckInResultCode.Forbidden, result.Code);
+        Assert.Equal(403, result.Status);
+        await using var verify = fixture.CreateAdmissionDb();
+        Assert.Empty(await verify.CheckIns.ToListAsync());
+    }
+
+    [AdmissionPostgresFact]
+    public async Task ScanAtADeactivatedGate_Is403_AndTheSameKeyStaysRetryable()
+    {
+        // Cổng đã đóng: staff vẫn còn assignment (chưa thu hồi) nhưng không được quét. Cùng
+        // Idempotency-Key phải dùng lại được sau khi cổng mở lại — bản ghi idempotency
+        // không được ghi "denied" cho một lỗi CẤU HÌNH/định hình, giống D6 với khóa QR.
+        var (ticket, showId, gateId) = await SeedIssuedTicketAsync();
+        var staff = Guid.NewGuid();
+        await GrantAssignmentAsync(staff, showId, gateId);
+        var token = SignToken(ticket, showId, 1);
+        const string key = "key-deactivated-gate";
+
+        await using (var db = fixture.CreateAdmissionDb())
+            await new GateStore(db).SetStatusAsync(gateId, GateStatus.Inactive, Guid.NewGuid(), DateTime.UtcNow, CancellationToken.None);
+
+        var denied = await ScanAsync(staff, showId, gateId, token, key);
+        Assert.Equal(CheckInResultCode.Forbidden, denied.Code);
+
+        await using (var db = fixture.CreateAdmissionDb())
+            await new GateStore(db).SetStatusAsync(gateId, GateStatus.Active, Guid.NewGuid(), DateTime.UtcNow, CancellationToken.None);
+
+        var accepted = await ScanAsync(staff, showId, gateId, token, key);
+        Assert.Equal(CheckInResultCode.Accepted, accepted.Code);
+    }
+
+    [AdmissionPostgresFact]
+    public async Task AScanArrivingWhileAGateIsBeingClosed_IsRejected_NotServedFromTheStaleStatus()
+    {
+        // Đây là phép thử quyết định của khoá trên dòng cổng, và nó phải TẤT ĐỊNH. Bản đầu
+        // dựa vào Task.Delay và xanh cả khi bỏ khoá — tức không chứng minh gì.
+        //
+        // Ở đây xung đột khoá do chính test tạo ra, không nhờ may mắn về thứ tự chạy:
+        //   1) Test khoá ĐỘC QUYỀN (FOR UPDATE) dòng cổng.
+        //   2) Lệnh đóng cổng chạy nền → UPDATE của nó xếp hàng đợi sau khoá của test.
+        //   3) Một lượt quét tới, xin khoá chia sẻ → xếp hàng sau lệnh đóng cổng.
+        //   4) Test nhả khoá: lệnh đóng cổng chạy, commit, rồi lượt quét mới lấy được khoá.
+        //
+        // CÓ khoá: bước 3 phải chờ ⇒ lượt quét đọc trạng thái ĐÃ ĐÓNG ⇒ bị từ chối.
+        // KHÔNG khoá: lượt quét đọc thẳng, thấy Active vì lệnh đóng cổng còn đang chờ ⇒
+        // NHẬN vé sau khi cổng đã được yêu cầu đóng. Assertion "quét còn đang chờ" là chỗ
+        // phân biệt, và nó không phụ thuộc thứ tự thread.
+        var (ticket, showId, gateId) = await SeedIssuedTicketAsync();
+        var staff = Guid.NewGuid();
+        await GrantAssignmentAsync(staff, showId, gateId);
+        var token = SignToken(ticket, showId, 1);
+
+        // Khoá độc quyền do chính test giữ: nó làm lệnh đóng cổng phải xếp hàng, và không cần
+        // may mắn về thứ tự chạy.
+        await using var blocker = new NpgsqlConnection(fixture.TestConnectionString);
+        await blocker.OpenAsync();
+        await using var held = await blocker.BeginTransactionAsync();
+        await using (var hold = new NpgsqlCommand(
+            "SELECT \"Id\" FROM \"gates\" WHERE \"Id\" = @id FOR UPDATE", blocker, held))
+        {
+            hold.Parameters.AddWithValue("id", gateId);
+            await hold.ExecuteNonQueryAsync();
+        }
+
+        // Đóng cổng: tới UPDATE thì phải xếp hàng sau khoá của test.
+        var closing = Task.Run(async () =>
+        {
+            await using var db = fixture.CreateAdmissionDb();
+            await new GateStore(db).SetStatusAsync(
+                gateId, GateStatus.Inactive, Guid.NewGuid(), DateTime.UtcNow, CancellationToken.None);
+        });
+
+        // Chờ đúng lệnh đóng cổng treo, không phải "có khoá nào đang chờ".
+        await WaitUntilWaitingAsync(sql => sql.Contains("UPDATE", StringComparison.OrdinalIgnoreCase)
+                                           && sql.Contains("gates", StringComparison.OrdinalIgnoreCase),
+            "Lệnh đóng cổng không treo trên khoá của test.");
+
+        // Ký token TRƯỚC: lượt quét phải chạy thật nhanh, không được chờ ở bước ký.
+        var scan = ScanAsync(staff, showId, gateId, token, "key-closing-race");
+
+        // CHỖ PHÂN BIỆT: chờ đúng PHIÊN của lượt quét xếp hàng trên khoá cổng.
+        //
+        // Bản trước chỉ "delay rồi hỏi task còn chạy không" — trên máy chậm, lượt quét có
+        // thể còn chưa chạy tới đâu, cũng ra "chưa xong", và test vẫn xanh dù không có khoá.
+        // Nay ta nhận diện phiên theo CÂU LỆNH nó đang chờ (đọc SELECT ... gates ... FOR SHARE):
+        // không có khoá thì câu lệnh đó không bao giờ xuất hiện trong hàng đợi ⇒ hết giờ ⇒ ĐỎ.
+        await WaitUntilWaitingAsync(
+            sql => sql.Contains("SELECT", StringComparison.OrdinalIgnoreCase)
+                   && sql.Contains("\"Status\"", StringComparison.Ordinal)
+                   && sql.Contains("gates", StringComparison.OrdinalIgnoreCase),
+            "Lượt quét không xếp hàng trên khoá cổng — tức nó không khoá dòng cổng.");
+
+        await held.CommitAsync();
+        var result = await scan.WaitAsync(TimeSpan.FromSeconds(30));
+        await closing.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(CheckInResultCode.Forbidden, result.Code);
+        await using var verify = fixture.CreateAdmissionDb();
+        Assert.Empty(await verify.CheckIns.ToListAsync());
+        Assert.Equal(GateStatus.Inactive,
+            await verify.Gates.AsNoTracking().Where(g => g.Id == gateId).Select(g => g.Status).SingleAsync());
+
+        // Chờ tới khi CÓ MỘT phiên cụ thể đang chờ khoá mà câu lệnh của nó khớp, rồi mới coi
+        // là đạt. Phiên của chính test (giữ khoá) không được tính: nó không chờ ai.
+        async Task WaitUntilWaitingAsync(Func<string, bool> matchesSql, string message)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            while (DateTime.UtcNow < deadline)
+            {
+                var blocked = await QueryBlockedSessionsAsync();
+                if (blocked.Any(matchesSql)) return;
+                await Task.Delay(50);
+            }
+
+            throw new TimeoutException(message);
+        }
+    }
+
+    /// <summary>
+    /// Danh sách "pid câu lệnh" của các phiên ĐANG CHỜ KHOÁ trên chính database test.
+    ///
+    /// <para>Cần <c>wait_event_type = 'Lock'</c> chứ không phải "có khoá nào chưa được cấp":
+    /// database test chạy song song nhiều suite, một khoá chờ của suite khác không được tính
+    /// vào bằng chứng của test này. Cần cả <c>query</c> vì mới biết phiên đang chờ là ai —
+    /// lệnh UPDATE của thao tác đóng cổng, hay SELECT của lượt quét.</para>
+    /// </summary>
+    private async Task<List<string>> QueryBlockedSessionsAsync()
+    {
+        await using var connection = new NpgsqlConnection(fixture.TestConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT pid::text || ' ' || coalesce(query, '')
+            FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock'
+              AND pid <> pg_backend_pid()
+              AND datname = current_database()
+            """, connection);
+
+        await using var reader = await command.ExecuteReaderAsync();
+        var blocked = new List<string>();
+        while (await reader.ReadAsync()) blocked.Add(reader.GetString(0));
+        return blocked;
+    }
+
+    [AdmissionPostgresFact]
+    public async Task TwoTransactionsCanHoldTheSameGateLockAtOnce()
+    {
+        // Đây mới là test bảo vệ đúng yêu cầu "các lượt quét cùng cổng chạy SONG SONG".
+        //
+        // Test cao điểm 20 lượt ở dưới KHÔNG đủ: 20 lượt quét nối tiếp dưới khoá độc quyền vẫn
+        // xanh, vì mỗi lượt chỉ mất vài mili giây. Chỉ có cách đo trực tiếp: hai transaction
+        // phải cùng GIỮ được khoá cổng tại một thời điểm. Với FOR SHARE là được; với
+        // FOR UPDATE thì lệnh thứ hai treo.
+        //
+        // Gọi GateRowLock.LockAsync — SQL thật của production, không viết lại trong test;
+        // nếu đổi câu lệnh trong code thì test này đỏ.
+        var (_, showId, gateId) = await SeedIssuedTicketAsync();
+        await using (var seed = fixture.CreateAdmissionDb())
+            await EnsureGateAsync(seed, showId, gateId);
+
+        await using var first = new NpgsqlConnection(fixture.TestConnectionString);
+        await first.OpenAsync();
+        await using var firstTx = await first.BeginTransactionAsync();
+        var a = await GateRowLock.LockAsync(first, (NpgsqlTransaction)firstTx, showId, gateId, CancellationToken.None);
+        Assert.NotNull(a);
+
+        await using var second = new NpgsqlConnection(fixture.TestConnectionString);
+        await second.OpenAsync();
+        await using var secondTx = await second.BeginTransactionAsync();
+
+        // lock_timeout biến "treo vô hạn" thành lỗi rõ ràng, để khoá độc quyền làm test đỏ
+        // ngay thay vì treo tới hết giờ rồi báo sai nguyên nhân.
+        await using (var fast = new NpgsqlCommand("SET LOCAL lock_timeout = '3s'", second, secondTx))
+            await fast.ExecuteNonQueryAsync();
+
+        var b = await GateRowLock.LockAsync(second, (NpgsqlTransaction)secondTx, showId, gateId, CancellationToken.None);
+
+        Assert.NotNull(b);
+        Assert.Equal(gateId, b.Id);
+        Assert.Equal(GateStatus.Active.ToString(), b.Status);
+        await firstTx.RollbackAsync();
+        await secondTx.RollbackAsync();
+    }
+
+    [AdmissionPostgresFact]
+    public async Task GateRowLockRefusesToRunWithoutATransaction()
+    {
+        // Gọi với transaction null KHÔNG phải là "chạy không khoá cho an toàn": lệnh chạy ở
+        // autocommit, PostgreSQL thả FOR SHARE ngay khi SELECT kết thúc, và hàm vẫn trả kết
+        // quả đúng — tức khoá mất mà không có gì báo lỗi. Test này chốt lại việc API không
+        // cho phép cách gọi đó, kể cả khi ai đó cố ép kiểu.
+        var (_, showId, gateId) = await SeedIssuedTicketAsync();
+        await using var seed = fixture.CreateAdmissionDb();
+        await EnsureGateAsync(seed, showId, gateId);
+
+        await using var connection = new NpgsqlConnection(fixture.TestConnectionString);
+        await connection.OpenAsync();
+
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
+            GateRowLock.LockAsync(connection, null!, showId, gateId, CancellationToken.None));
+
+        // Unit of work chưa BeginAsync cũng phải ném, chứ không khoá trên connection trần.
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            GateRowLock.LockAsync(fixture.CreateUow(), showId, gateId, CancellationToken.None));
+    }
+
+    [AdmissionPostgresFact]
+    public async Task ManyScansOnTheSameGate_AllPassWithoutQueuingBehindEachOther()
+    {
+        // Cao điểm thật, nhưng KHÔNG phải phép thử quyết định về khoá.
+    //
+    // Nó bảo vệ điều khác: 20 lượt quét thật đi qua 20 transaction thật (kiểm tra rò connection,
+    // deadlock, giới hạn pool) và không lượt nào rơi. Nó KHÔNG phân biệt khoá chia sẻ với khoá
+    // độc quyền — 20 lượt nối tiếp dưới FOR UPDATE vẫn xanh, vì mỗi lượt chỉ vài mili giây.
+    // Phép thử đó là TwoTransactionsCanHoldTheSameGateLockAtOnce.
+    //
+    // Nhiều VÉ khác nhau: cùng một vé chỉ quét được một lần, nếu dùng chung vé thì chỉ 1 lượt
+    // được nhận và test thành vô nghĩa.
+        var (ticket, showId, gateId) = await SeedIssuedTicketAsync();
+        var staff = Guid.NewGuid();
+        await GrantAssignmentAsync(staff, showId, gateId);
+
+        var tickets = new List<Guid> { ticket };
+        for (var i = 1; i < 20; i++)
+            tickets.Add(await IssueExtraTicketAsync(showId));
+
+        await using (var probe = fixture.CreateTicketingDb())
+            Assert.Equal(20, await probe.Tickets.CountAsync(x => x.ShowId == showId));
+
+        // Ký TRƯỚC, tuần tự: phép thử này về khoá cổng, không về đường ký token. Gọi SignToken
+        // bên trong Task.Run tranh chấp trạng thái signer và cho lỗi token ngẫu nhiên, biến
+        // một test về khoá thành test về crypto.
+        var signed = tickets
+            .Select((t, i) => (Token: SignToken(t, showId, 1), Key: $"key-shared-{i}"))
+            .ToArray();
+
+        var outcomes = await Task.WhenAll(
+                signed.Select(x => Task.Run(() => ScanAsync(staff, showId, gateId, x.Token, x.Key))))
+            .WaitAsync(TimeSpan.FromSeconds(60));
+
+        var distribution = string.Join(
+            " | ", outcomes.GroupBy(r => $"{r.Code}/{r.Status}/{r.Body}")
+                .Select(g => $"{g.Key} x{g.Count()}"));
+        Assert.True(
+            outcomes.Count(r => r.Code == CheckInResultCode.Accepted) == 20,
+            $"Cả 20 lượt quét phải được nhận nếu khoá là chia sẻ. Thực tế: {distribution}");
+        await using var verify = fixture.CreateAdmissionDb();
+        Assert.Equal(20, await verify.CheckIns.CountAsync());
+    }
+
+    /// <summary>Phát thêm một vé đã phát hành cho show có sẵn — để cao điểm có nhiều vé khác nhau.</summary>
+    private async Task<Guid> IssueExtraTicketAsync(Guid showId)
+    {
+        var ticketId = Guid.NewGuid();
+        var itemId = Guid.NewGuid();
+        var orderId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+
+        await using (var booking = fixture.CreateBookingDb())
+        {
+            var holdId = Guid.NewGuid();
+            booking.Holds.Add(new global::Ticketing.Booking.Domain.Hold
+            {
+                Id = holdId, ShowId = showId, ActorId = actorId,
+                Status = global::Ticketing.Booking.Domain.HoldStatus.Active,
+                ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5)
+            });
+            booking.Orders.Add(new global::Ticketing.Booking.Domain.Order
+            {
+                Id = orderId, HoldId = holdId, ActorId = actorId,
+                Status = global::Ticketing.Booking.Domain.OrderStatus.Paid,
+                AmountMinor = 12500, Currency = "VND",
+                ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5),
+                PaidAt = DateTime.UtcNow.AddMinutes(-1)
+            });
+            booking.OrderItems.Add(new global::Ticketing.Booking.Domain.OrderItem
+            {
+                Id = itemId, OrderId = orderId, TicketTypeId = Guid.NewGuid(),
+                UnitPriceMinor = 12500, Quantity = 1
+            });
+            await booking.SaveChangesAsync();
+        }
+
+        await using var ticketing = fixture.CreateTicketingDb();
+        ticketing.Tickets.Add(new global::Ticketing.Ticketing.Domain.Ticket
+        {
+            Id = ticketId, OrderItemId = itemId, Ordinal = 1, ShowId = showId,
+            ActorId = actorId, Status = global::Ticketing.Ticketing.Domain.TicketStatus.Issued,
+            TokenVersion = 1, CreatedAt = DateTime.UtcNow
+        });
+        await ticketing.SaveChangesAsync();
+        return ticketId;
+    }
+
+    [AdmissionPostgresFact]
+    public async Task ScanAtAGateOfAnotherShow_Is403_AndTheTicketIsNotWritten()
+    {
+        // Cổng thật, nhưng thuộc show khác. Trước khi có bảng gates thì request này chỉ bị
+        // chặn vô tình bởi việc thiếu assignment — còn bây giờ nó bị chặn vì chính cổng.
+        var (ticket, showId, _) = await SeedIssuedTicketAsync();
+        var staff = Guid.NewGuid();
+        var otherShowId = Guid.NewGuid();
+
+        await using (var db = fixture.CreateAdmissionDb())
+        {
+            var foreignGate = await AdmissionPostgresFixture.SeedGateAsync(db, otherShowId, "A");
+            // Cấp phân công cho CẶP (otherShow, foreignGate) — cặp này hợp lệ về mặt dữ liệu.
+            await new CheckInAssignmentStore(db).GrantAsync(
+                new AssignmentGrantRequest(staff, otherShowId, foreignGate.Id, Guid.NewGuid(), Guid.NewGuid(),
+                    AdmissionPermissions.CheckInExecute, DateTime.UtcNow.AddMinutes(-1), null),
+                DateTime.UtcNow, CancellationToken.None);
+            LastForeignGateId = foreignGate.Id;
+        }
+
+        // Nhưng request lại khai showId = show của vé → gate không thuộc show trong request.
+        var result = await ScanAsync(staff, showId, LastForeignGateId, SignToken(ticket, showId, 1), NewKey());
+
+        Assert.Equal(CheckInResultCode.Forbidden, result.Code);
+        await using var verify = fixture.CreateAdmissionDb();
+        Assert.Empty(await verify.CheckIns.ToListAsync());
+    }
+
+    private Guid LastForeignGateId { get; set; }
+
+    [AdmissionPostgresFact]
+    public async Task StaffAssignedToAnotherShowOrGate_Is403()    {
+        var (ticket, showId, gateId) = await SeedIssuedTicketAsync();
+        var staff = Guid.NewGuid();
+        await GrantAssignmentAsync(staff, showId, gateId);
+
+        // Cổng thứ hai CỦNG show: hợp lệ nhưng staff chưa được phân công ở đó — đúng nhánh
+        // assignment muốn kiểm.
+        var otherGateOfSameShow = Guid.NewGuid();
+        await using (var seed = fixture.CreateAdmissionDb())
+            await EnsureGateAsync(seed, showId, otherGateOfSameShow);
+
+        var wrongGate = await ScanAsync(staff, showId, otherGateOfSameShow, SignToken(ticket, showId, 1), NewKey());
+        // Show khác: gate thuộc show gốc nên bị chặn ngay ở bước kiểm cổng — cũng 403, và
+        // đây chính là hành vi mới: cổng phải thuộc đúng show trong request.
         var wrongShow = await ScanAsync(staff, Guid.NewGuid(), gateId, SignToken(ticket, showId, 1), NewKey());
 
         Assert.Equal(CheckInResultCode.Forbidden, wrongGate.Code);
@@ -308,7 +665,7 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
 
         await using (var revokeContext = fixture.CreateAdmissionDb())
             await new CheckInAssignmentStore(revokeContext)
-                .RevokeAsync(assignmentId, DateTime.UtcNow, CancellationToken.None);
+                .RevokeAsync(assignmentId, LastGrantedOrganization, DateTime.UtcNow, CancellationToken.None);
 
         // Vé khác, cùng show/cổng: sau khi thu hồi assignment thì phải bị chặn ngay.
         var (secondTicketId, _, _) = await SeedIssuedTicketAsync();
@@ -327,6 +684,7 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
         var otherOrganization = Guid.NewGuid();
         await using (var db = fixture.CreateAdmissionDb())
         {
+            await EnsureGateAsync(db, showId, gateId);
             await new CheckInAssignmentStore(db).GrantAsync(
                 new AssignmentGrantRequest(staff, showId, gateId, otherOrganization, otherOrganization,
                     AdmissionPermissions.CheckInExecute, DateTime.UtcNow.AddMinutes(-1), null),
@@ -452,6 +810,10 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
         Assert.Equal(ticketId.ToString(), entry.TargetId);
         Assert.Equal("true", entry.Metadata!.Values["needsManualReview"]);
         Assert.Equal(orderId.ToString(), entry.Metadata.Values["orderId"]);
+        // tokenVersion trong audit phải là số MỚI của vé, đúng bằng số trên vé — không phải
+        // số cũ cộng thêm, và không phải chuỗi nối ("2" thành "21"). Vận hành đối chiếu vé
+        // chết với log thu hồi bằng chính số này.
+        Assert.Equal(state.TokenVersion.ToString(), entry.Metadata.Values["tokenVersion"]);
         // Actor rỗng: sự kiện do payment.refunded kích hoạt, không phải một người dùng.
         Assert.Null(entry.ActorUserId);
     }
@@ -571,7 +933,7 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
             Options.Create(new AdmissionQrOptions { Issuer = Issuer, Audience = Audience, ClockSkewSeconds = 0 }),
             new CheckInAuthorizationService(
                 new CheckInAssignmentStore(db), new StubCurrentUser(staffUserId)),
-            new CheckInIdempotencyStore(uow),
+                        new CheckInIdempotencyStore(uow),
             TimeProvider.System,
             logger);
     }
@@ -599,7 +961,7 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
             Options.Create(new AdmissionQrOptions { Issuer = Issuer, Audience = Audience, ClockSkewSeconds = 0 }),
             new CheckInAuthorizationService(
                 new CheckInAssignmentStore(db), new StubCurrentUser(staffUserId)),
-            new CheckInIdempotencyStore(uow),
+                        new CheckInIdempotencyStore(uow),
             TimeProvider.System,
             NullLogger<CheckInService>.Instance);
 
@@ -610,13 +972,47 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
     private async Task<Guid> GrantAssignmentAsync(Guid staffUserId, Guid showId, Guid gateId)
     {
         await using var db = fixture.CreateAdmissionDb();
+        // Cổng phải có thật: cấp phân công cho một cổng không tồn tại là thứ mà FK composite
+        // chặn, nên test hợp lệ phải seed cổng trước.
+        await EnsureGateAsync(db, showId, gateId);
+        var organization = Guid.NewGuid();
         var assignment = await new CheckInAssignmentStore(db).GrantAsync(
             new AssignmentGrantRequest(
-                staffUserId, showId, gateId, Guid.NewGuid(), Guid.NewGuid(),
+                staffUserId, showId, gateId, organization, Guid.NewGuid(),
                 AdmissionPermissions.CheckInExecute, DateTime.UtcNow.AddMinutes(-1), null),
             DateTime.UtcNow, CancellationToken.None);
+        LastGrantedOrganization = organization;
         return assignment.Id;
     }
+
+    /// <summary>
+    /// Bảo đảm có dòng <c>gates</c> với đúng id được yêu cầu (nếu chưa có) để các kịch bản
+    /// cũ — vốn chọn gateId ngẫu nhiên rồi cấp phân công — vẫn chạy được mà không phải sửa
+    /// từng call site.
+    /// </summary>
+    private static async Task<Gate> EnsureGateAsync(
+        AdmissionDbContext db, Guid showId, Guid gateId, GateStatus status = GateStatus.Active)
+    {
+        var existing = await db.Gates.SingleOrDefaultAsync(g => g.Id == gateId, CancellationToken.None);
+        if (existing is not null) return existing;
+
+        db.Gates.Add(new Gate
+        {
+            Id = gateId,
+            ShowId = showId,
+            Code = $"G{gateId.ToString("N")[..8]}",
+            Name = "Cổng kiểm thử",
+            Status = status,
+            CreatedBy = Guid.NewGuid(),
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync(CancellationToken.None);
+        return await db.Gates.AsNoTracking().SingleAsync(g => g.Id == gateId, CancellationToken.None);
+    }
+
+    /// <summary>Tổ chức của lần cấp gần nhất, để test thu hồi đúng phạm vi.</summary>
+    private Guid LastGrantedOrganization { get; set; }
 
     private async Task<TicketRevocationResult> RevokeAsync(Guid orderId, IAuditLogWriter? audit = null)
     {

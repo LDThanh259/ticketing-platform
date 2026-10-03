@@ -16,10 +16,36 @@ public sealed class FakeCurrentUser : ICurrentUserContext
     public string? UserEmail { get; set; } = "user@example.com";
     public string? AuthStrength { get; set; } = "oidc";
     public bool IsAuthenticated { get; set; } = true;
-    public IReadOnlyList<string> Permissions { get; set; } = Array.Empty<string>();
     public IReadOnlyList<string> Roles { get; set; } = Array.Empty<string>();
-    public bool HasPermission(string permission) => Permissions.Contains(permission);
     public bool HasRole(string role) => Roles.Contains(role);
+}
+
+/// <summary>
+/// Fake IOrgPermissionEvaluator: cấp quyền theo tổ chức, giống Identity thật (default-deny).
+/// Dùng để kiểm các nhánh quyền trong <c>MediaService</c> — trước đây nhánh admin đọc được
+/// mọi asset được viết bằng <c>HasPermission</c> nên không bao giờ chạy, và không test nào
+/// bắt được.
+/// </summary>
+public sealed class FakeOrgPermissionEvaluator : IOrgPermissionEvaluator
+{
+    /// <summary>Quyền cấp cho mọi tổ chức (giữ hành vi cũ cho các test không quan tâm org).</summary>
+    public HashSet<string> Granted { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Quyền chỉ cấp cho đúng các tổ chức liệt kê — mô phỏng membership của Identity.</summary>
+    public Dictionary<string, HashSet<Guid>> GrantedPerOrg { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Mọi lần hỏi, để assert evaluator thực sự được gọi và hỏi đúng tổ chức nào.</summary>
+    public List<(Guid UserId, string PermissionKey, Guid OrganizationId)> Asked { get; } = new();
+
+    public Task<bool> HasPermissionAsync(
+        Guid userId, string permissionKey, Guid organizationId,
+        CancellationToken cancellationToken = default)
+    {
+        Asked.Add((userId, permissionKey, organizationId));
+        var allowed = Granted.Contains(permissionKey)
+            || (GrantedPerOrg.TryGetValue(permissionKey, out var orgs) && orgs.Contains(organizationId));
+        return Task.FromResult(allowed);
+    }
 }
 
 public sealed class FakeHttpContextAccessor : IHttpContextAccessor
@@ -114,6 +140,10 @@ public sealed class FakeMediaRepository : IMediaRepository
     public int UpdateCount { get; private set; }
     public int CommitWithOutboxCount { get; private set; }
 
+    /// <summary>Tổ chức mà lần gọi GetAllAsync gần nhất nhận vào — để test khẳng định
+    /// endpoint thật sự lọc theo tổ chức chứ không chỉ hỏi quyền rồi liệt kê tất cả.</summary>
+    public Guid? LastGetAllOrganizationId { get; private set; }
+
     public Task AddAsync(MediaAsset asset, CancellationToken ct = default)
     {
         Assets[asset.Id] = asset;
@@ -139,9 +169,12 @@ public sealed class FakeMediaRepository : IMediaRepository
         await writeOutbox(null, null);
     }
 
-    public Task<PagedResult<MediaAsset>> GetAllAsync(int page, int pageSize, string? module, string? status, CancellationToken ct = default)
+    public Task<PagedResult<MediaAsset>> GetAllAsync(int page, int pageSize, string? module, string? status, Guid organizationId, CancellationToken ct = default)
     {
-        var query = Assets.Values.AsEnumerable();
+        LastGetAllOrganizationId = organizationId;
+        // Lọc tổ chức y như repository thật — fake phải giữ đúng hợp đồng lọc, nếu không
+        // test sẽ xanh trong khi endpoint thật đã lọc (và ngược lại).
+        var query = Assets.Values.Where(a => a.CreatedOrganizationId == organizationId).AsEnumerable();
         if (!string.IsNullOrWhiteSpace(module))
         {
             query = query.Where(a => a.OwnerModule == module);

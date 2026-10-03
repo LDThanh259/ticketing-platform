@@ -17,7 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Ticketing.Core\Ticketing.Core.csproj" />
     <ProjectReference Include="..\..\Ticketing.Infrastructure\Ticketing.Infrastructure.csproj" />
-  </ItemGroup>
+    </ItemGroup>
 
   <ItemGroup>
     <!-- ADMISSION-001..003: check_ins + idempotency + assignment. Cùng bộ package với

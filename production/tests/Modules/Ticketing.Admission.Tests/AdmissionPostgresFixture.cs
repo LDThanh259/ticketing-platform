@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
+using Ticketing.Admission.Domain;
 using Ticketing.Admission.Persistence;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Infrastructure.Persistence;
@@ -53,7 +54,39 @@ public sealed class AdmissionPostgresFixture : IAsyncLifetime
     {
         if (!Available) return;
         await EnsureDatabaseExistsAsync();
+        await EnsureSchemaAsync();
+    }
 
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    /// <summary>
+    /// Đưa schema về trạng thái "đã apply hết migration", và **tự lành** nếu không được.
+    ///
+    /// <para><b>Vì sao phải tự lành.</b> Lớp test rollback cố ý hạ migration xuống rồi apply
+    /// lại. Nếu một test hỏng giữa chừng — hoặc hạ cấp thành công rồi để lại dữ liệu mà
+    /// migration kế tiếp không apply nổi — thì DB scratch đứng ở trạng thái nửa vời, và mọi
+    /// test khác trong collection đỏ theo. Trước đây phải drop database thủ công mới chạy
+    /// lại được; điều đó khiến "chạy lại suite" trở thành việc thủ công và che mất lỗi thật.
+    /// Ở đây: thử migrate trước, thất bại thì dựng lại schema từ đầu.</para>
+    ///
+    /// <para>Chỉ đụng database scratch của test.</para>
+    /// </summary>
+    public async Task EnsureSchemaAsync()
+    {
+        try
+        {
+            await MigrateAllAsync();
+        }
+        catch
+        {
+            // Lần thứ hai mà vẫn hỏng thì ném ra như bình thường — nuốt lỗi sẽ che mất sự cố.
+            await RebuildSchemaAsync();
+            await MigrateAllAsync();
+        }
+    }
+
+    private async Task MigrateAllAsync()
+    {
         // Đúng thứ tự production: Booking (order_items) → Ticketing (tickets) → Admission.
         await using (var booking = CreateBookingDb())
             await booking.Database.MigrateAsync();
@@ -63,7 +96,14 @@ public sealed class AdmissionPostgresFixture : IAsyncLifetime
             await admission.Database.MigrateAsync();
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    /// <summary>Xoá toàn bộ schema Admission rồi dựng lại từ migration đầu tiên.</summary>
+    private async Task RebuildSchemaAsync()
+    {
+        await using var connection = new NpgsqlConnection(TestConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("DROP SCHEMA public CASCADE; CREATE SCHEMA public;", connection);
+        await command.ExecuteNonQueryAsync();
+    }
 
     public BookingDbContext CreateBookingDb() =>
         new(new DbContextOptionsBuilder<BookingDbContext>().UseNpgsql(TestConnectionString).Options);
@@ -82,15 +122,43 @@ public sealed class AdmissionPostgresFixture : IAsyncLifetime
             })
             .Build());
 
+    /// <summary>
+    /// Tạo một cổng thật cho <paramref name="showId"/>. Bắt buộc về mặt kỹ thuật: cả
+    /// <c>check_ins</c> và <c>check_in_assignments</c> đều có FK composite sang <c>gates</c>, nên
+    /// dòng lịch sử/ phân công với <c>gateId</c> bịa ra sẽ bị PostgreSQL từ chối.
+    /// </summary>
+    /// <param name="code">Mã cổng; mặc định tự sinh để không đụng unique (ShowId, Code).</param>
+    public static async Task<Gate> SeedGateAsync(
+        AdmissionDbContext db, Guid showId, string? code = null, GateStatus status = GateStatus.Active)
+    {
+        var gate = new Gate
+        {
+            Id = Guid.NewGuid(),
+            ShowId = showId,
+            Code = code ?? $"G{Guid.NewGuid().ToString("N")[..8]}",
+            Name = "Cổng kiểm thử",
+            Status = status,
+            CreatedBy = Guid.NewGuid(),
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+        db.Gates.Add(gate);
+        await db.SaveChangesAsync();
+        return gate;
+    }
+
     /// <summary>Xoá dữ liệu test, FK-safe; mỗi test tự seed lại từ đầu.</summary>
     public async Task ResetAsync()
     {
         await using var connection = new NpgsqlConnection(TestConnectionString);
         await connection.OpenAsync();
+        // gates đứng trước vì cả check_ins và check_in_assignments đang có FK composite
+        // trỏ tới nó — TRUNCATE ... CASCADE xử lý được, nhưng liệt kê tường minh hơn là để
+        // lỡ thêm bảng con mới thì thấy ngay chỗ phải cập nhật.
         await using var command = new NpgsqlCommand(
             """
             TRUNCATE TABLE "check_ins", "check_in_idempotency_records", "check_in_assignments",
-                             "tickets", "order_item_seat_allocations", "order_items", "orders",
+                             "gates", "tickets", "order_item_seat_allocations", "order_items", "orders",
                              "holds", "hold_items"
             RESTART IDENTITY CASCADE;
             """,

@@ -6,7 +6,9 @@
 
 > **Trạng thái của MỌI mục dưới đây: `CHƯA THỰC HIỆN`.**
 > Không có mục nào được đánh dấu đạt. Toàn bộ evidence hiện có chỉ là test **local** trên PostgreSQL 16
-> (6 suite, 1141 test xanh) và một lần apply migration trên `ticketing_dev`. Local test **không** thay
+> (6 suite, **1160** test xanh, lần chạy `scripts/test.ps1` ngày 2026-10-02) và một lần apply
+> migration trên `ticketing_dev`. Con số ở đây là của đúng lần chạy đó; report triển khai từng
+> ghi 1134, 1151 và 1155 ở các lần chạy trước — đã thống nhất về 1160. Local test **không** thay
 > thế được gate dưới đây: nó không có multi-replica, không có dữ liệu thật, không có backup/restore,
 > không có canary, không có người phê duyệt.
 

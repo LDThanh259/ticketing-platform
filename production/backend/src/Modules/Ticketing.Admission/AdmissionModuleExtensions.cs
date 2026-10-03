@@ -21,7 +21,7 @@ namespace Ticketing.Admission;
 /// Layer structure:
 ///   Api/           - Endpoints, DTO (Prompt 9)
 ///   Application/   - Check-in service, idempotency store, assignment check (Prompt 8/9)
-///   Domain/        - CheckIn, CheckInIdempotencyRecord, CheckInAssignment
+///   Domain/        - CheckIn, CheckInIdempotencyRecord, CheckInAssignment, Gate
 ///   Infrastructure - AdmissionDbContext + migrations
 ///   Contracts/     - (dùng chung Ticketing.Core/Contracts cho ranh giới với Ticketing)
 /// </summary>
@@ -48,6 +48,7 @@ public static class AdmissionModuleExtensions
         services.AddScoped<CheckInAssignmentStore>();
         services.AddScoped<CheckInIdempotencyStore>();
         services.AddScoped<CheckInAuthorizationService>();
+        services.AddScoped<GateStore>();
         services.AddScoped<CheckInService>();
 
         // D15: Ticketing hỏi "vé nào đã vào cổng" qua contract này khi thu hồi sau hoàn tiền.

@@ -8,6 +8,11 @@ namespace Ticketing.Admission.Persistence;
 /// module khác (xem <c>BootstrapPersistenceAsync</c>), nên <c>check_ins</c> đặt FK thật sang
 /// <c>tickets</c>: một dòng check-in không thể tồn tại cho một vé không có thật.
 ///
+/// <para><b><c>gates</c> là bảng của Admission</b> và là ranh giới dữ liệu một chiều: Admission
+/// hỏi tổ chức sở hữu của show qua contract <c>IShowOrganizationResolver</c> (Catalog
+/// implement), chứ không đọc DbContext của Catalog. Ngược lại, gate KHÔNG nhân bản
+/// <c>OrganizationId</c> — nó thuộc đúng một show, và show là thứ dẫn tới tổ chức.</para>
+///
 /// <para><b>Thứ tự migrate bắt buộc:</b> Booking → Ticketing → Admission. Booking tạo
 /// <c>order_items</c>, Ticketing tạo <c>tickets</c> mà Admission trỏ tới. Ngược lại thì FK
 /// không tạo được. <c>BootstrapPersistenceAsync</c> giữ đúng thứ tự này.</para>
@@ -22,6 +27,8 @@ public sealed class AdmissionDbContext(DbContextOptions<AdmissionDbContext> opti
     public DbSet<CheckInIdempotencyRecord> IdempotencyRecords => Set<CheckInIdempotencyRecord>();
 
     public DbSet<CheckInAssignment> Assignments => Set<CheckInAssignment>();
+
+    public DbSet<Gate> Gates => Set<Gate>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -62,6 +69,16 @@ public sealed class AdmissionDbContext(DbContextOptions<AdmissionDbContext> opti
                 .WithMany()
                 .HasForeignKey(x => x.TicketId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            // Ràng buộc cứng "cổng phải thuộc đúng show" (đóng khoảng trống cổng ở mục 12.1).
+            // FK composite trên (GateId, ShowId): một dòng check-in không thể trỏ tới cổng của
+            // show khác, kể cả khi ai đó sửa trực tiếp DB. Restrict vì cổng đã có lịch sử là
+            // dữ liệu đối soát — không xoá được.
+            e.HasOne<Gate>()
+                .WithMany()
+                .HasForeignKey(x => new { x.GateId, x.ShowId })
+                .HasPrincipalKey(x => new { x.Id, x.ShowId })
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<CheckInIdempotencyRecord>(e =>
@@ -100,6 +117,39 @@ public sealed class AdmissionDbContext(DbContextOptions<AdmissionDbContext> opti
             e.HasIndex(x => new { x.StaffUserId, x.ShowId, x.GateId })
                 .HasDatabaseName("ix_check_in_assignments_Staff_Show_Gate");
             e.HasIndex(x => new { x.OrganizationId, x.ShowId });
+
+            // Cùng ràng buộc composite với check_ins: phân công cũng không được trỏ tới cổng
+            // của show khác. Nếu chỉ kiểm ở handler thì một script sửa dữ liệu (hoặc một module
+            // khác) vẫn lách qua được; FK thì không.
+            e.HasOne<Gate>()
+                .WithMany()
+                .HasForeignKey(x => new { x.GateId, x.ShowId })
+                .HasPrincipalKey(x => new { x.Id, x.ShowId })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Gate>(e =>
+        {
+            e.ToTable("gates");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.ShowId).IsRequired();
+            e.Property(x => x.Code).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(128).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+            e.Property(x => x.CreatedBy).IsRequired();
+            e.Property(x => x.CreatedAt).IsRequired();
+            e.Property(x => x.UpdatedAt).IsRequired();
+
+            // Không trùng mã cổng trong CÙNG một show. Cùng mã ở hai show khác nhau là hợp lệ:
+            // danh tính của cổng là (ShowId, Code) chứ không phải Code — mỗi suất diễn có bố trí
+            // cổng riêng, và "Cổng A" của suất mai không liên quan gì tới suất tối nay.
+            e.HasIndex(x => new { x.ShowId, x.Code })
+                .IsUnique()
+                .HasDatabaseName("ux_gates_ShowId_Code");
+
+            // Liệt kê cổng của một show theo trạng thái (màn hình vận hành cổng).
+            e.HasIndex(x => new { x.ShowId, x.Status });
         });
     }
 }
