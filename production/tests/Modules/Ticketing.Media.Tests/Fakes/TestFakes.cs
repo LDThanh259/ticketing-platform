@@ -249,10 +249,14 @@ public sealed class FakeStorageProvider : IStorageProvider, IChunkedStorageProvi
 {
     public Dictionary<string, byte[]> Objects { get; } = new();
     public List<string> Deleted { get; } = new();
+
+    /// <summary>Số lần API phải đọc bytes từ storage — bằng 0 nghĩa là đã redirect.</summary>
+    public int GetCount { get; private set; }
     public string? PresignedUploadUrl { get; set; }
+    public string? PresignedDownloadUrl { get; set; }
     public string? UploadId { get; set; } = "fake-upload-1";
 
-    public bool SupportsPresignedUrl => true;
+    public bool SupportsPresignedUrl { get; set; } = true;
 
     public Task<string> SaveAsync(string key, Stream content, string contentType, CancellationToken ct = default)
     {
@@ -264,6 +268,7 @@ public sealed class FakeStorageProvider : IStorageProvider, IChunkedStorageProvi
 
     public Task<Stream> GetAsync(string key, CancellationToken ct = default)
     {
+        GetCount++;
         if (!Objects.TryGetValue(key, out var bytes))
         {
             throw new FileNotFoundException($"Object not found: {key}");
@@ -283,7 +288,7 @@ public sealed class FakeStorageProvider : IStorageProvider, IChunkedStorageProvi
         => Task.FromResult(PresignedUploadUrl);
 
     public Task<string?> GetPresignedDownloadUrlAsync(string key, TimeSpan expiry, CancellationToken ct = default)
-        => Task.FromResult<string?>(null);
+        => Task.FromResult(PresignedDownloadUrl);
 
     // ===== IChunkedStorageProvider (in-memory, đủ cho test luồng) =====
 

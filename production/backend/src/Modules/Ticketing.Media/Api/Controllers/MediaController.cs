@@ -130,11 +130,26 @@ public class MediaController : ControllerBase
     }
 
     /// <summary>
-    /// GET /api/media/{id}/download — redirect presigned URL hoặc stream.
+    /// GET /api/media/{id}/download — ảnh catalog công khai redirect sang presigned URL
+    /// (MinIO) để API không phải proxy bytes; mọi trường hợp khác stream như cũ.
     /// </summary>
     [HttpGet("{id:guid}/download")]
     public async Task<ActionResult> Download(Guid id)
     {
+        // Chỉ ảnh đã qua chính sách public mới có URL trả về (service tự chặn phần còn lại).
+        var redirectUrl = await _mediaService.GetPublicDownloadRedirectUrlAsync(id, HttpContext.RequestAborted);
+        if (redirectUrl is not null)
+        {
+            // Cố tình KHÔNG dùng Redirect(...): RedirectResult mặc định chỉ nhận URL local
+            // (AllowAbsoluteUrl = false) nên sẽ ném exception với URL MinIO. Tự đặt header
+            // Location giữ URL có chữ ký nằm ngoài mọi log của tầng MVC. URL presigned sống
+            // ngắn nên response không được cache lâu hơn nó, và không được báo lại qua Referer.
+            Response.Headers.CacheControl = "no-store";
+            Response.Headers["Referrer-Policy"] = "no-referrer";
+            Response.Headers.Location = redirectUrl;
+            return new StatusCodeResult(StatusCodes.Status302Found);
+        }
+
         var stream = await _mediaService.OpenAssetStreamAsync(id, HttpContext.RequestAborted);
         if (stream is null)
         {
