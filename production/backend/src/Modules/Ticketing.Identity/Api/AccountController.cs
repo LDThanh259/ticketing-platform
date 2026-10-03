@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -12,9 +13,62 @@ namespace Ticketing.Identity.Api;
 
 [ApiController]
 [Route("api/v1/account")]
-public sealed class AccountController(IAccountService accounts, IConfiguration config, MfaOptions mfaOptions) : ControllerBase
+public sealed class AccountController(
+    IAccountService accounts,
+    IConfiguration config,
+    MfaOptions mfaOptions,
+    IUserAdminService users) : ControllerBase
 {
     private readonly bool _manualJson = config.GetValue<bool>("ManualJsonFormatting", false);
+
+    [Authorize]
+    [HttpGet("profile")]
+    public async Task<IActionResult> GetProfile(CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null)
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, BusinessErrorCodes.Unauthorized);
+        }
+
+        var user = await users.GetAsync(userId.Value, cancellationToken);
+        if (user is null)
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status404NotFound, BusinessErrorCodes.UserNotFound);
+        }
+
+        return Ok(ApiResponse<AccountProfileDto>.Ok(new AccountProfileDto(user.DisplayName, user.Email, user.RowVersion)));
+    }
+
+    [Authorize]
+    [HttpPut("profile")]
+    public async Task<IActionResult> UpdateProfile(UpdateAccountProfileRequest request, CancellationToken cancellationToken)
+    {
+        var displayName = request.DisplayName.Trim();
+        if (displayName.Length == 0)
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError, "Display name is required.");
+        }
+
+        var userId = CurrentUserId();
+        if (userId is null)
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, BusinessErrorCodes.Unauthorized);
+        }
+
+        var user = await users.GetAsync(userId.Value, cancellationToken);
+        if (user is null)
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status404NotFound, BusinessErrorCodes.UserNotFound);
+        }
+
+        var updated = await users.UpdateAsync(
+            userId.Value,
+            new UserUpdateRequest(displayName, null, request.ExpectedRowVersion),
+            userId.Value,
+            cancellationToken);
+        return Ok(ApiResponse<AccountProfileDto>.Ok(new AccountProfileDto(updated.DisplayName, updated.Email, updated.RowVersion), "Profile updated."));
+    }
 
     [HttpPost("register")]
     public Task<IActionResult> Register(RegisterAccountRequest request, CancellationToken cancellationToken) =>
@@ -218,3 +272,7 @@ public sealed class AccountController(IAccountService accounts, IConfiguration c
 }
 
 public sealed record ConfirmMfaRequest(string Code);
+public sealed record AccountProfileDto(string? DisplayName, string? Email, int RowVersion);
+public sealed record UpdateAccountProfileRequest(
+    [property: Required, StringLength(100, MinimumLength = 1)] string DisplayName,
+    [property: Range(1, int.MaxValue)] int ExpectedRowVersion);

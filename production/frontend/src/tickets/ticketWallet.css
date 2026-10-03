@@ -1,27 +1,204 @@
-/* FRONTEND-027 — Ví vé. Bố cục một cột, dễ đọc trên máy quét tay ở cổng. */
-.ticket-wallet { padding: 32px 20px 64px; }
-.ticket-wallet h1 { margin: 0 0 24px; font-size: clamp(1.4rem, 3vw, 1.9rem); }
-.ticket-wallet-list { display: grid; gap: 18px; margin: 0; padding: 0; list-style: none; }
-.ticket-wallet-item {
-  display: grid;
-  gap: 14px;
-  padding: 20px;
-  border: 1px solid #dfe5ed;
-  border-radius: 10px;
-  background: #fff;
-  box-shadow: 0 8px 20px rgba(22, 35, 54, .06);
+/* Ticket wallet — clear status and scan friendly QR access. */
+.ticket-wallet {
+  width: min(1240px, 100%);
+  min-height: 56vh;
+  margin: 0 auto;
+  padding: 40px 24px 72px;
 }
+
+.ticket-wallet-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 28px;
+  padding: 28px 32px;
+  border: 1px solid #d9eee4;
+  border-radius: 22px;
+  background: linear-gradient(115deg, #effaf4 0%, #ffffff 72%);
+}
+
+.ticket-wallet-eyebrow {
+  color: #087a4c;
+  font-size: .75rem;
+  font-weight: 800;
+  letter-spacing: .14em;
+}
+
+.ticket-wallet-hero h1 {
+  margin: 5px 0 4px;
+  color: #102a20;
+  font-size: clamp(1.75rem, 3vw, 2.25rem);
+  line-height: 1.15;
+  letter-spacing: -.035em;
+}
+
+.ticket-wallet-hero p {
+  margin: 0;
+  color: #53665c;
+  font-size: .95rem;
+  line-height: 1.55;
+}
+
+.ticket-wallet-explore {
+  display: inline-flex;
+  min-height: 46px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 0 18px;
+  border: 1px solid #087a4c;
+  border-radius: 12px;
+  color: #087a4c;
+  font-size: .9rem;
+  font-weight: 750;
+  text-decoration: none;
+  transition: background-color .16s ease, color .16s ease;
+}
+
+.ticket-wallet-explore:hover { background: #087a4c; color: #fff; }
+.ticket-wallet-explore:focus-visible,
+.ticket-wallet-filter:focus-visible,
+.ticket-wallet-qr-button:focus-visible,
+.ticket-wallet-load-more:focus-visible {
+  outline: 3px solid #52d39a;
+  outline-offset: 3px;
+}
+
+.ticket-wallet-summary {
+  display: grid;
+  grid-template-columns: minmax(230px, 1.2fr) repeat(2, minmax(140px, .65fr));
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding: 16px;
+  border: 1px solid #e1e9e5;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(16 42 32 / 4%);
+}
+
+.ticket-wallet-summary-total,
+.ticket-wallet-summary-stat { display: flex; align-items: center; gap: 12px; }
+.ticket-wallet-summary-total { min-height: 62px; padding: 8px 14px; border-radius: 13px; background: #effaf4; }
+.ticket-wallet-summary-icon { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 12px; background: #d4f3e1; color: #087a4c; }
+.ticket-wallet-summary-icon svg { width: 21px; height: 21px; }
+.ticket-wallet-summary-total > span:last-child { display: grid; gap: 1px; }
+.ticket-wallet-summary-total strong { color: #102a20; font-size: 1.35rem; line-height: 1.2; }
+.ticket-wallet-summary-total small { color: #64746b; font-size: .78rem; }
+.ticket-wallet-summary-stat { min-height: 52px; padding: 0 12px; border-left: 1px solid #e8eeeb; color: #526159; font-size: .83rem; }
+.ticket-wallet-summary-stat strong { color: #102a20; font-size: 1.15rem; }
+.ticket-wallet-dot { width: 9px; height: 9px; flex: 0 0 auto; border-radius: 50%; }
+.ticket-wallet-dot--active { background: #10a765; box-shadow: 0 0 0 4px #d9f5e6; }
+.ticket-wallet-dot--revoked { background: #c45555; box-shadow: 0 0 0 4px #fbe5e5; }
+.ticket-wallet-summary-note { grid-column: 1 / -1; margin: -6px 2px 0; color: #64746b; font-size: .75rem; }
+
+.ticket-wallet-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+.ticket-wallet-filter {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 14px;
+  border: 1px solid #dce5e0;
+  border-radius: 999px;
+  background: #fff;
+  color: #53635a;
+  cursor: pointer;
+  font-size: .86rem;
+  font-weight: 650;
+}
+.ticket-wallet-filter span { display: grid; min-width: 22px; height: 22px; place-items: center; padding: 0 5px; border-radius: 999px; background: #f0f4f2; color: #526159; font-size: .73rem; }
+.ticket-wallet-filter.is-active { border-color: #087a4c; background: #087a4c; color: #fff; }
+.ticket-wallet-filter.is-active span { background: rgb(255 255 255 / 18%); color: #fff; }
+
+.ticket-wallet-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.ticket-wallet-item {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #e0e8e3;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 8px 22px rgb(16 42 32 / 5%);
+}
+.ticket-wallet-item::before { position: absolute; inset: 0 auto 0 0; width: 4px; background: #16a765; content: ''; }
+.ticket-wallet-card-main { display: grid; gap: 17px; padding: 20px 20px 20px 24px; }
 .ticket-wallet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.ticket-wallet-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 0; }
-.ticket-wallet-meta div { display: grid; gap: 2px; }
-.ticket-wallet-meta dt { color: #5d6977; font-size: .8rem; }
-.ticket-wallet-meta dd { margin: 0; overflow-wrap: anywhere; }
-.ticket-wallet-qr { display: grid; justify-items: center; gap: 12px; padding-top: 8px; border-top: 1px dashed #dfe5ed; }
-.ticket-wallet-qr canvas { max-width: 100%; height: auto; }
-.ticket-wallet-qr-hint { margin: 0; color: #5d6977; text-align: center; }
-.ticket-wallet-revoked { margin: 0; color: #a12a2a; font-weight: 600; }
-@media (max-width: 560px) {
-  .ticket-wallet { padding: 20px 14px 48px; }
-  .ticket-wallet-item { padding: 16px; }
-  .ticket-wallet-head { flex-wrap: wrap; }
+.ticket-wallet-type { display: inline-flex; align-items: center; gap: 8px; color: #153629; font-size: .98rem; font-weight: 800; }
+.ticket-wallet-type svg { width: 19px; height: 19px; color: #0a9a5d; }
+.ticket-wallet-status { display: inline-flex; min-height: 28px; align-items: center; gap: 7px; padding: 0 10px; border-radius: 999px; font-size: .73rem; font-weight: 750; white-space: nowrap; }
+.ticket-wallet-status::before { width: 7px; height: 7px; border-radius: 50%; background: currentColor; content: ''; }
+.ticket-wallet-status--active { background: #e7f8ee; color: #087a4c; }
+.ticket-wallet-status--revoked { background: #fff0f0; color: #a23939; }
+
+.ticket-wallet-show { display: grid; gap: 5px; min-width: 0; }
+.ticket-wallet-show > span { color: #76837b; font-size: .75rem; }
+.ticket-wallet-show strong { overflow-wrap: anywhere; color: #24362d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .79rem; font-weight: 600; line-height: 1.5; }
+.ticket-wallet-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 0; padding: 14px 0 0; border-top: 1px dashed #dce6e0; }
+.ticket-wallet-meta div { display: grid; align-content: start; gap: 5px; min-width: 0; }
+.ticket-wallet-meta dt { display: inline-flex; align-items: center; gap: 6px; color: #76837b; font-size: .75rem; }
+.ticket-wallet-meta dt svg { width: 14px; height: 14px; color: #0a9a5d; }
+.ticket-wallet-meta dd { margin: 0; overflow-wrap: anywhere; color: #24362d; font-size: .9rem; font-weight: 650; line-height: 1.45; }
+
+.ticket-wallet-qr-button {
+  display: flex;
+  min-height: 46px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 11px;
+  background: #087a4c;
+  color: #fff;
+  cursor: pointer;
+  font-size: .88rem;
+  font-weight: 750;
+  transition: background-color .16s ease;
+}
+.ticket-wallet-qr-button:hover { background: #066640; }
+.ticket-wallet-qr-button svg { width: 18px; height: 18px; }
+.ticket-wallet-qr-button svg:last-child { margin-left: auto; }
+.ticket-wallet-qr {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 18px 14px;
+  border: 1px dashed #b7dac8;
+  border-radius: 14px;
+  background: #f8fcf9;
+}
+.ticket-wallet-qr canvas { display: block; max-width: 100%; height: auto; padding: 8px; border-radius: 8px; background: #fff; }
+.ticket-wallet-qr-hint { max-width: 300px; margin: 0; color: #53665c; font-size: .82rem; line-height: 1.55; text-align: center; }
+.ticket-wallet-revoked { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: #913b3b; font-size: .84rem; font-weight: 650; line-height: 1.45; }
+.ticket-wallet-revoked svg { width: 17px; height: 17px; flex: 0 0 auto; }
+.ticket-wallet-filter-empty { margin: 0; padding: 26px; border: 1px dashed #cbd8d0; border-radius: 14px; color: #53665c; text-align: center; }
+.ticket-wallet-load-more { display: block; min-height: 46px; margin: 22px auto 0; padding: 0 22px; border: 1px solid #087a4c; border-radius: 12px; background: #fff; color: #087a4c; cursor: pointer; font-weight: 750; }
+.ticket-wallet-load-more:hover:not(:disabled) { background: #effaf4; }
+.ticket-wallet-load-more:disabled { opacity: .65; cursor: wait; }
+.ticket-wallet-load-error { margin: 14px 0 0; color: #a23939; text-align: center; }
+
+@media (max-width: 820px) {
+  .ticket-wallet-list { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 600px) {
+  .ticket-wallet { padding: 24px 16px 48px; }
+  .ticket-wallet-hero { align-items: flex-start; flex-direction: column; gap: 18px; margin-bottom: 20px; padding: 22px 20px; border-radius: 17px; }
+  .ticket-wallet-explore { width: 100%; }
+  .ticket-wallet-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px; }
+  .ticket-wallet-summary-total { grid-column: 1 / -1; }
+  .ticket-wallet-summary-stat { min-height: 48px; gap: 8px; padding: 0 7px; border-left: 0; font-size: .74rem; }
+  .ticket-wallet-summary-note { grid-column: 1 / -1; }
+  .ticket-wallet-card-main { gap: 15px; padding: 17px 16px 17px 20px; }
+}
+
+@media (max-width: 380px) {
+  .ticket-wallet-meta { grid-template-columns: 1fr; }
+  .ticket-wallet-filter { padding: 0 11px; font-size: .78rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticket-wallet-explore, .ticket-wallet-qr-button { transition: none; }
 }

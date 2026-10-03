@@ -706,7 +706,7 @@
 }
 
 .account-security-inner {
-  width: min(960px, 100%);
+  width: min(1120px, 100%);
   margin: 0 auto;
   display: grid;
   gap: 22px;
@@ -752,6 +752,13 @@
 .account-card form { display: grid; gap: 16px; }
 .account-card .auth-primary,
 .account-card .auth-secondary { width: 100%; }
+
+.account-profile-form { display: grid; gap: 16px; }
+.account-profile-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+@media (max-width: 420px) {
+  .account-profile-actions { grid-template-columns: 1fr; }
+}
 
 .account-mfa-actions {
   display: grid;

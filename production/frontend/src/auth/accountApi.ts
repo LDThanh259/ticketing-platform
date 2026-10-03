@@ -54,6 +54,12 @@ export interface RecoveryCodesResult {
   recoveryCodes: string[];
 }
 
+export interface AccountProfile {
+  displayName: string | null;
+  email: string | null;
+  rowVersion: number;
+}
+
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
@@ -164,6 +170,17 @@ export function consumePendingMfaAction(): 'mfa-disable' | 'mfa-regenerate' | nu
 // ---------------------------------------------------------------------------
 // Account API
 // ---------------------------------------------------------------------------
+
+export function getAccountProfile(signal?: AbortSignal): Promise<AccountProfile> {
+  return apiFetch<AccountProfile>('/api/v1/account/profile', { signal });
+}
+
+export function updateAccountProfile(input: Pick<AccountProfile, 'displayName' | 'rowVersion'>): Promise<AccountProfile> {
+  return apiFetch<AccountProfile>('/api/v1/account/profile', {
+    method: 'PUT',
+    body: JSON.stringify({ displayName: input.displayName, expectedRowVersion: input.rowVersion }),
+  });
+}
 
 export function registerAccount(input: RegisterAccountInput): Promise<void> {
   return apiFetch('/api/v1/account/register', { method: 'POST', body: JSON.stringify(input) });

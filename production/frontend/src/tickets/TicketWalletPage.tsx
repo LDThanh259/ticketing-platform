@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { QRCodeCanvas } from 'qrcode.react';
+import { Armchair, CalendarDays, ChevronDown, ChevronUp, CircleCheck, QrCode, Ticket as TicketIcon } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { LoadingState } from '../components/ui/LoadingState';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../shared/ErrorState';
@@ -15,6 +17,7 @@ import './ticketWallet.css';
 
 type ListPhase = 'loading' | 'ready' | 'error';
 type QrPhase = 'idle' | 'loading' | 'ready' | 'error';
+type TicketFilter = 'all' | 'Issued' | 'Revoked';
 
 /**
  * FRONTEND-027 — Ví vé của người đã đăng nhập.
@@ -32,6 +35,12 @@ export function TicketWalletPage() {
   const [tickets, setTickets] = useState<TicketView[]>([]);
   const [listError, setListError] = useState('');
   const [reload, setReload] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState('');
+  const [filter, setFilter] = useState<TicketFilter>('all');
+  const paginationRequest = useRef<AbortController | null>(null);
 
   const [openTicketId, setOpenTicketId] = useState<string | null>(null);
   const [qrPhase, setQrPhase] = useState<QrPhase>('idle');
@@ -44,11 +53,19 @@ export function TicketWalletPage() {
     let active = true;
     setPhase('loading');
     setListError('');
+    setTickets([]);
+    setNextCursor(null);
+    setHasMore(false);
+    setLoadMoreError('');
+    paginationRequest.current?.abort();
+    setLoadingMore(false);
 
     ticketApi.list(controller.signal)
       .then((page) => {
         if (!active) return;
         setTickets(page.items ?? []);
+        setNextCursor(page.nextCursor ?? null);
+        setHasMore(page.hasMore);
         setPhase('ready');
       })
       .catch((error: unknown) => {
@@ -63,6 +80,29 @@ export function TicketWalletPage() {
       controller.abort();
     };
   }, [reload]);
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || !hasMore || loadingMore) return;
+    paginationRequest.current?.abort();
+    const controller = new AbortController();
+    paginationRequest.current = controller;
+    setLoadingMore(true);
+    setLoadMoreError('');
+    try {
+      const page = await ticketApi.list(controller.signal, nextCursor);
+      if (controller.signal.aborted) return;
+      setTickets((current) => {
+        const seen = new Set(current.map((ticket) => ticket.ticketId));
+        return [...current, ...page.items.filter((ticket) => !seen.has(ticket.ticketId))];
+      });
+      setNextCursor(page.nextCursor ?? null);
+      setHasMore(page.hasMore);
+    } catch {
+      if (!controller.signal.aborted) setLoadMoreError('Không tải thêm được vé. Vui lòng thử lại.');
+    } finally {
+      if (!controller.signal.aborted) setLoadingMore(false);
+    }
+  }, [hasMore, loadingMore, nextCursor]);
 
   const openQr = useCallback(async (ticketId: string) => {
     // Mỗi lần mở vé có một lần hủy riêng: mở vé A rồi nhanh tay mở vé B thì phải bỏ kết quả A,
@@ -103,11 +143,27 @@ export function TicketWalletPage() {
   }, []);
 
   // Rời trang thì huỷ nốt lần đang tải, tránh setState sau unmount.
-  useEffect(() => () => qrRequest.current?.abort(), []);
+  useEffect(() => () => {
+    qrRequest.current?.abort();
+    paginationRequest.current?.abort();
+  }, []);
+
+  const issuedCount = tickets.filter((ticket) => ticket.status === 'Issued').length;
+  const revokedCount = tickets.filter((ticket) => ticket.status === 'Revoked').length;
+  const visibleTickets = tickets.filter((ticket) => filter === 'all' || ticket.status === filter);
 
   return (
     <main className="page ticket-wallet">
-      <h1>Vé của tôi</h1>
+      <header className="ticket-wallet-hero">
+        <div>
+          <span className="ticket-wallet-eyebrow">VÍ VÉ ĐIỆN TỬ</span>
+          <h1>Vé của tôi</h1>
+          <p>Mã QR được tải riêng khi bạn mở từng vé.</p>
+        </div>
+        <Link className="ticket-wallet-explore" to="/">
+          Khám phá sự kiện
+        </Link>
+      </header>
 
       {phase === 'loading' && <LoadingState />}
       {phase === 'error' && listError && (
@@ -120,73 +176,124 @@ export function TicketWalletPage() {
         />
       )}
 
-      <ul className="ticket-wallet-list">
-        {tickets.map((ticket) => (
-          <li key={ticket.ticketId} className="ticket-wallet-item">
-            <div className="ticket-wallet-head">
-              <strong>Vé {ticket.ordinal}</strong>
-              <TicketStatusBadge status={ticket.status} />
+      {phase === 'ready' && tickets.length > 0 ? (
+        <>
+          <section className="ticket-wallet-summary" aria-label="Tổng quan vé đã tải">
+            <div className="ticket-wallet-summary-total">
+              <span className="ticket-wallet-summary-icon"><TicketIcon aria-hidden="true" /></span>
+              <span><strong>{tickets.length}</strong><small>Vé đã tải</small></span>
             </div>
+            <div className="ticket-wallet-summary-stat">
+              <span className="ticket-wallet-dot ticket-wallet-dot--active" aria-hidden="true" />
+              <strong>{issuedCount}</strong><span>Còn hiệu lực</span>
+            </div>
+            <div className="ticket-wallet-summary-stat">
+              <span className="ticket-wallet-dot ticket-wallet-dot--revoked" aria-hidden="true" />
+              <strong>{revokedCount}</strong><span>Đã thu hồi</span>
+            </div>
+            {hasMore ? <p className="ticket-wallet-summary-note">Số lượng tính trên vé đã tải.</p> : null}
+          </section>
 
-            <dl className="ticket-wallet-meta">
-              <div>
-                <dt>Suất diễn</dt>
-                <dd>{ticket.showId}</dd>
-              </div>
-              <div>
-                <dt>Ghế</dt>
-                {/* null = vé không có snapshot. KHÔNG suy ra là vé GA từ null (D10a). */}
-                <dd>{ticket.seatLabel ?? 'Không gán ghế'}</dd>
-              </div>
-              <div>
-                <dt>Ngày</dt>
-                <dd>
-                  {formatDateOnly(ticket.createdAt)} {formatTimeOnly(ticket.createdAt)}
-                </dd>
-              </div>
-            </dl>
-
-            {ticket.status === 'Revoked' ? (
-              <p className="ticket-wallet-revoked">Vé này đã bị thu hồi và không thể sử dụng.</p>
-            ) : (
+          <nav className="ticket-wallet-filters" aria-label="Lọc vé">
+            {([
+              ['all', 'Tất cả', tickets.length],
+              ['Issued', 'Còn hiệu lực', issuedCount],
+              ['Revoked', 'Đã thu hồi', revokedCount],
+            ] as const).map(([value, label, count]) => (
               <button
+                key={value}
                 type="button"
-                className="btn btn-secondary"
-                onClick={() => (openTicketId === ticket.ticketId ? closeQr() : openQr(ticket.ticketId))}
-                aria-expanded={openTicketId === ticket.ticketId}
+                className={filter === value ? 'ticket-wallet-filter is-active' : 'ticket-wallet-filter'}
+                aria-pressed={filter === value}
+                onClick={() => setFilter(value)}
               >
-                {openTicketId === ticket.ticketId ? 'Ẩn mã QR' : 'Hiện mã QR'}
+                {label}<span>{count}</span>
               </button>
-            )}
+            ))}
+          </nav>
 
-            {openTicketId === ticket.ticketId && (
-              <div className="ticket-wallet-qr">
-                {qrPhase === 'loading' && <LoadingState />}
-                {qrPhase === 'error' && <ErrorState title="Không hiển thị được mã QR" message={qrError} />}
-                {qrPhase === 'ready' && qr && (
-                  <>
-                    <QRCodeCanvas value={qr.token} size={240} marginSize={1} />
-                    <p className="ticket-wallet-qr-hint">
-                      Đưa mã này tới quầy để soát vé. Mã chỉ dùng được cho suất diễn này.
-                    </p>
-                  </>
-                )}
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
+          {visibleTickets.length === 0 ? (
+            <p className="ticket-wallet-filter-empty">Không có vé nào trong nhóm này.</p>
+          ) : (
+            <ul className="ticket-wallet-list">
+              {visibleTickets.map((ticket) => (
+                <li key={ticket.ticketId} className="ticket-wallet-item">
+                  <div className="ticket-wallet-card-main">
+                    <div className="ticket-wallet-head">
+                      <span className="ticket-wallet-type"><TicketIcon aria-hidden="true" /> Vé {ticket.ordinal}</span>
+                      <TicketStatusBadge status={ticket.status} />
+                    </div>
+
+                    <div className="ticket-wallet-show">
+                      <span>Suất diễn</span>
+                      <strong title={ticket.showId}>Mã suất · {ticket.showId}</strong>
+                    </div>
+
+                    <dl className="ticket-wallet-meta">
+                      <div>
+                        <dt><Armchair aria-hidden="true" /> Ghế</dt>
+                        {/* null = vé không có snapshot. KHÔNG suy ra là vé GA từ null (D10a). */}
+                        <dd>{ticket.seatLabel ?? 'Không gán ghế'}</dd>
+                      </div>
+                      <div>
+                        <dt><CalendarDays aria-hidden="true" /> Ngày tạo vé</dt>
+                        <dd>{formatDateOnly(ticket.createdAt)} · {formatTimeOnly(ticket.createdAt)}</dd>
+                      </div>
+                    </dl>
+
+                    {ticket.status === 'Revoked' ? (
+                      <p className="ticket-wallet-revoked"><CircleCheck aria-hidden="true" /> Vé đã bị thu hồi và không thể sử dụng.</p>
+                    ) : (
+                      <button
+                        type="button"
+                        className="ticket-wallet-qr-button"
+                        onClick={() => (openTicketId === ticket.ticketId ? closeQr() : openQr(ticket.ticketId))}
+                        aria-expanded={openTicketId === ticket.ticketId}
+                        aria-controls={`ticket-qr-${ticket.ticketId}`}
+                      >
+                        <QrCode aria-hidden="true" />
+                        {openTicketId === ticket.ticketId ? 'Ẩn mã QR' : 'Hiện mã QR'}
+                        {openTicketId === ticket.ticketId ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
+                      </button>
+                    )}
+
+                    {openTicketId === ticket.ticketId && (
+                      <div className="ticket-wallet-qr" id={`ticket-qr-${ticket.ticketId}`}>
+                        {qrPhase === 'loading' && <LoadingState />}
+                        {qrPhase === 'error' && <ErrorState title="Không hiển thị được mã QR" message={qrError} />}
+                        {qrPhase === 'ready' && qr && (
+                          <>
+                            <QRCodeCanvas value={qr.token} size={240} marginSize={1} />
+                            <p className="ticket-wallet-qr-hint">
+                              Đưa mã này tới quầy để soát vé. Mã chỉ dùng được cho suất diễn này.
+                            </p>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {loadMoreError ? <p className="ticket-wallet-load-error" role="alert">{loadMoreError}</p> : null}
+          {hasMore ? (
+            <button className="ticket-wallet-load-more" type="button" onClick={() => void loadMore()} disabled={loadingMore}>
+              {loadingMore ? 'Đang tải vé…' : 'Tải thêm vé'}
+            </button>
+          ) : null}
+        </>
+      ) : null}
     </main>
   );
 }
 
 function TicketStatusBadge({ status }: { status: TicketView['status'] }) {
   const revoked = status === 'Revoked';
-  return (
-    <span className={revoked ? 'badge badge-danger' : 'badge badge-success'}>
-      {revoked ? 'Đã thu hồi' : 'Còn hiệu lực'}
-    </span>
-  );
+  return <span className={`ticket-wallet-status ${revoked ? 'ticket-wallet-status--revoked' : 'ticket-wallet-status--active'}`}>
+    {revoked ? 'Đã thu hồi' : 'Còn hiệu lực'}
+  </span>;
 }
 
 /** Thông điệp do VIẾT TAY theo mã lỗi; không in mã lỗi hay message của server cho người dùng. */

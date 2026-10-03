@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CalendarDays, ChevronDown, Clock3, Filter, Search, X } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { catalogApi } from '../shared/catalogApi';
 import CatalogEventCard from './CatalogEventCard';
@@ -143,7 +144,6 @@ export default function CatalogPage() {
     return () => observer.disconnect();
   }, [hasNext, loading, loadingMore, error, loadNextPage]);
 
-  const inputClass = 'rounded-lg border border-border bg-surface px-3 py-2 text-ink';
   const activeCategoryNames = [category, ...categories]
     .filter((slug, index, list) => slug && list.indexOf(slug) === index)
     .map((slug) => EVENT_CATEGORIES.find((item) => item.slug === slug)?.name ?? slug)
@@ -154,75 +154,119 @@ export default function CatalogPage() {
       ? 'Xu hướng'
       : uncategorized
         ? 'Chưa phân loại'
-        : from && to
-          ? 'Cuối tuần này'
+        : from || to
+        ? 'Theo ngày đã chọn'
           : activeCategoryNames;
+  const now = Date.now();
+  const isPastEvent = (event: CatalogDisplayEvent) => event.status === 3 || Date.parse(event.startAt) < now;
+  const upcomingEvents = events.filter((event) => !isPastEvent(event)).sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+  const pastEvents = events.filter(isPastEvent).sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt));
+  const dateLabel = from || to
+    ? [from, to].filter(Boolean).map((value) => `${value.slice(8, 10)}/${value.slice(5, 7)}`).join(' – ')
+    : 'Tất cả các ngày';
+  const hasFilters = Boolean(q || category || categories.length || featured || sort || uncategorized || from || to);
+  const clearFilters = () => {
+    const next = new URLSearchParams(searchParams);
+    ['q', 'category', 'categories', 'from', 'to', 'featured', 'sort', 'uncategorized'].forEach((key) => next.delete(key));
+    next.set('page', '1');
+    setSearchParams(next);
+  };
   return (
-    <div className="min-h-full bg-base">
-      <div className="mx-auto w-full max-w-page space-y-6 px-4 py-8">
-        <header>
-          <h1 className="text-2xl font-black text-ink">Sự kiện{sectionHeading && ` · ${sectionHeading}`}</h1>
-          <p className="mt-2 text-sm text-muted">Khám phá sự kiện đã công bố và đã kết thúc.</p>
-          <p className="mt-2 text-sm text-muted">
-            Lọc và phân trang bằng API server. Kết quả được trả về đã lọc theo bộ tiêu chí.
+    <main className="min-h-full bg-base text-ink">
+      <div className="mx-auto w-full max-w-page space-y-8 px-4 py-6 sm:py-8">
+        <h1 className="sr-only">Sự kiện{sectionHeading && ` · ${sectionHeading}`}</h1>
+        <div className="flex flex-col gap-4 border-b border-border pb-5 md:flex-row md:items-center md:justify-between">
+          <p className="text-sm font-semibold text-accent">
+            Kết quả tìm kiếm:{' '}
+            <span className="font-medium text-ink">{q ? `“${q}”` : `${totalCount} sự kiện`}</span>
           </p>
-          {!loading && !error && <p className="mt-2 text-sm text-muted">Tổng cộng {totalCount} sự kiện; hiển thị {events.length} sự kiện trên trang này.</p>}
-        </header>
-
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-sm text-muted">
-            Tìm kiếm
-            <input type="search" value={q} onChange={(e) => updateParam('q', e.target.value)} className={inputClass} />
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-muted">
-            Danh mục
-            <select value={category} onChange={(e) => updateParam('category', e.target.value)} className={inputClass}>
-              <option value="">Tất cả</option>
-              {category && !EVENT_CATEGORIES.some((item) => item.slug === category) && <option value={category}>{category}</option>}
-              {EVENT_CATEGORIES.map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-muted">
-            Từ ngày (UTC)
-            <input type="date" value={from} onChange={(e) => updateParam('from', e.target.value)} className={inputClass} />
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-muted">
-            Đến ngày (UTC)
-            <input type="date" value={to} onChange={(e) => updateParam('to', e.target.value)} className={inputClass} />
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-muted">
-            Số sự kiện mỗi trang
-            <input type="number" min={1} max={100} step={1} value={pageSize}
-              onChange={(e) => updateParam('pageSize', String(boundedInteger(e.target.value, 12, 100)))} className={inputClass} />
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <details className="group relative">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full bg-[#414149] px-4 text-sm font-semibold text-white transition hover:bg-[#505059] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+                <CalendarDays aria-hidden="true" className="h-4 w-4" />
+                {dateLabel}
+                <ChevronDown aria-hidden="true" className="h-4 w-4 text-white/70 transition group-open:rotate-180" />
+              </summary>
+              <div className="absolute right-0 z-30 mt-2 grid w-72 gap-3 rounded-xl border border-border bg-surface p-4 shadow-card">
+                <label className="grid gap-1.5 text-sm font-medium text-ink/80">Từ ngày (UTC)
+                  <input type="date" value={from} onChange={(e) => updateParam('from', e.target.value)} className="h-11 min-w-0 rounded-lg border border-border bg-base px-3 text-sm text-ink" />
+                </label>
+                <label className="grid gap-1.5 text-sm font-medium text-ink/80">Đến ngày (UTC)
+                  <input type="date" value={to} onChange={(e) => updateParam('to', e.target.value)} className="h-11 min-w-0 rounded-lg border border-border bg-base px-3 text-sm text-ink" />
+                </label>
+                <p className="text-xs leading-relaxed text-muted">Lọc theo ngày bắt đầu, tính cả hai ngày đã chọn. Giờ trên thẻ theo thiết bị.</p>
+              </div>
+            </details>
+            <details className="group relative">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full bg-[#27bd78] px-4 text-sm font-bold text-white transition hover:bg-[#20aa6b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                <Filter aria-hidden="true" className="h-4 w-4" /> Bộ lọc
+                <ChevronDown aria-hidden="true" className="h-4 w-4 text-white/80 transition group-open:rotate-180" />
+              </summary>
+              <div className="absolute right-0 z-30 mt-2 grid w-[min(20rem,calc(100vw-2rem))] gap-3 rounded-xl border border-border bg-surface p-4 shadow-card">
+                <label className="grid gap-1.5 text-sm font-medium text-ink/80">Tìm kiếm
+                  <span className="relative">
+                    <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                    <input type="search" value={q} placeholder="Tên sự kiện, nghệ sĩ, địa điểm" onChange={(e) => updateParam('q', e.target.value)} className="h-11 w-full rounded-lg border border-border bg-base pl-10 pr-3 text-sm text-ink outline-none focus:border-accent" />
+                  </span>
+                </label>
+                <label className="grid gap-1.5 text-sm font-medium text-ink/80">Danh mục
+                  <select value={category} onChange={(e) => updateParam('category', e.target.value)} className="h-11 w-full rounded-lg border border-border bg-base px-3 text-sm text-ink">
+                    <option value="">Tất cả danh mục</option>
+                    {category && !EVENT_CATEGORIES.some((item) => item.slug === category) && <option value={category}>{category}</option>}
+                    {EVENT_CATEGORIES.map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}
+                  </select>
+                </label>
+                <label className="grid gap-1.5 text-sm font-medium text-ink/80">Số sự kiện mỗi trang
+                  <input type="number" min={1} max={100} step={1} value={pageSize}
+                    onChange={(e) => updateParam('pageSize', String(boundedInteger(e.target.value, 12, 100)))} className="h-11 w-full rounded-lg border border-border bg-base px-3 text-sm text-ink" />
+                </label>
+                {hasFilters && <button type="button" onClick={clearFilters} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border px-3 text-sm font-semibold text-muted transition hover:bg-white/5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"><X aria-hidden="true" className="h-4 w-4" />Xóa bộ lọc</button>}
+              </div>
+            </details>
+            {activeCategoryNames && <button type="button" onClick={() => {
+              const next = new URLSearchParams(searchParams);
+              next.delete('category');
+              next.delete('categories');
+              next.set('page', '1');
+              setSearchParams(next);
+            }} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#27bd78] px-4 text-sm font-semibold text-white transition hover:bg-[#20aa6b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+              <X aria-hidden="true" className="h-3.5 w-3.5" />{activeCategoryNames}
+            </button>}
+          </div>
         </div>
-        <p className="text-sm text-muted">Lọc theo ngày bắt đầu sự kiện, bao gồm cả ngày đầu và ngày cuối (UTC).</p>
-        {invalidDates && <p role="alert">Ngày không hợp lệ. Chọn ngày bắt đầu không sau ngày kết thúc.</p>}
+        {invalidDates && <p role="alert" className="-mt-5 text-sm font-medium text-red-400">Ngày không hợp lệ. Chọn ngày bắt đầu không sau ngày kết thúc.</p>}
+
         {loading && <LoadingState label="Đang tải sự kiện..." />}
         {!loading && error && <ErrorState onRetry={() => setAttempt((value) => value + 1)} />}
         {!loading && !error && events.length === 0 && (
-          <EmptyState title="Không tìm thấy sự kiện phù hợp" hint="Thử đổi bộ lọc hoặc từ khoá khác nhé!" />
+          <EmptyState title="Chưa tìm thấy sự kiện phù hợp" hint="Thử đổi danh mục, ngày hoặc từ khóa tìm kiếm nhé." />
         )}
         {!loading && !error && events.length > 0 && (
-          <>
-            <p role="status" className="text-sm text-muted">{totalCount} kết quả · Đã tải {events.length}</p>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {events.map((event) => (
-                <CatalogEventCard key={event.id} event={event} onSelect={() => navigate(`/event/${event.id}`)} />
-              ))}
-            </div>
-            <nav aria-label="Phân trang" className="flex items-center gap-4">
-              <button type="button" disabled={page === 1} onClick={() => updateParam('page', String(page - 1))} className={inputClass}>Trang trước</button>
-              <span className="text-sm text-muted">Trang {page} / {pageCount}</span>
-              <button type="button" disabled={!hasNext || loadingMore} onClick={loadNextPage} className={inputClass}>Trang sau</button>
-            </nav>
-            <div ref={loadMoreRef} className="min-h-8 text-center" aria-live="polite">
+          <div className="space-y-10">
+            {upcomingEvents.length > 0 && <section aria-labelledby="upcoming-heading" className="space-y-4">
+              <h2 id="upcoming-heading" className="flex items-center gap-2 text-base font-bold text-ink"><Clock3 aria-hidden="true" className="h-4 w-4 text-accent" />Sắp diễn ra</h2>
+              <div className="grid grid-cols-1 gap-x-3 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {upcomingEvents.map((event) => <CatalogEventCard key={event.id} event={event} onSelect={() => navigate(`/event/${event.id}`)} />)}
+              </div>
+            </section>}
+            {pastEvents.length > 0 && <section aria-labelledby="past-heading" className="space-y-4 border-t border-border pt-8">
+              <h2 id="past-heading" className="flex items-center gap-2 text-base font-bold text-ink"><Clock3 aria-hidden="true" className="h-4 w-4 text-muted" />Đã diễn ra</h2>
+              <div className="grid grid-cols-1 gap-x-3 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {pastEvents.map((event) => <CatalogEventCard key={event.id} event={event} past onSelect={() => navigate(`/event/${event.id}`)} />)}
+              </div>
+            </section>}
+            {hasNext && <div className="flex justify-center">
+              <button type="button" onClick={loadNextPage} disabled={loadingMore} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#27bd78] px-6 text-sm font-bold text-white transition hover:bg-[#20aa6b] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-base">
+                {loadingMore ? 'Đang tải…' : 'Xem thêm sự kiện'}
+                <ChevronDown aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </div>}
+            <div ref={loadMoreRef} className="min-h-4 text-center" aria-live="polite">
               {loadingMore && <LoadingState label="Đang tải thêm sự kiện..." />}
-              {!loadingMore && !hasNext && <p className="text-sm text-muted">Đã tải hết dữ liệu.</p>}
             </div>
-          </>
+          </div>
         )}
       </div>
-    </div>
+    </main>
   );
 }
