@@ -44,9 +44,9 @@ MEDIA-007/008 là mốc kiểm chứng hiện tại. Các phase sau được s�
 | 6 | Tồn kho và provisioning | INVENTORY-001..012 | Phase 1, 4, 5 | Seat/GA provisioning, mark sold, retry/quarantine và concurrency pass |
 | 7 | Giữ chỗ và đơn hàng | BOOKING-001..008 | Phase 6 | Hold, idempotency, expiry, public API, order/checkout và pricing snapshot pass |
 | 8 | Thanh toán | PAYMENT-001..005 | Phase 7 | Create payment, IPN verify, late payment/refund/reconciliation pass |
-| 9 | Phát hành và kiểm vé | TICKETING-001..003, ADMISSION-001..003 | Phase 7–8 | Paid → ticket → QR → atomic check-in pass |
+| 9 | Phát hành và kiểm vé | TICKETING-001..003, ADMISSION-001..003 | Phase 7–8; owner decisions trong report readiness; OpenAPI base-path prerequisite | Paid → ticket → QR → atomic online check-in; chưa đóng, chưa có staging/rollback gate |
 | 10 | Transcode và thông báo | MEDIA-015, MEDIA-017; NOTIFICATION-001..028 | Phase 1–4, 8–9 theo event | Worker retry/DLQ, template, email/push và không gửi trùng pass |
-| 11 | Frontend theo journey | FRONTEND-001..026 | API của phase 2–10 | E2E khám phá → mua → thanh toán → nhận vé → check-in pass |
+| 11 | Frontend theo journey | FRONTEND-001..026; đề xuất thêm FRONTEND-027..029 cho ticket wallet/QR, staff scanner và gate stats | API của phase 2–10, TICKETING-002/ADMISSION và auth contract; xem report readiness | E2E khám phá → mua → thanh toán → nhận vé → check-in; FE phụ thuộc chưa được đưa lên trước API |
 | 12 | Go-live và vận hành | VAN_HANH-001, 003..006; NFR/security regression | Tất cả phase trước | Staging smoke, backup/restore, rollback drill và monitoring pass |
 
 P2 chỉ được triển khai sau khi các P0/P1 blocking của cùng luồng đã pass. Danh sách đầy đủ 184 work package và trạng thái từng ID vẫn nằm ở [goi-viec.md](goi-viec.md) và các tài liệu module; bảng trên là thứ tự điều phối, không thay thế danh sách đó.

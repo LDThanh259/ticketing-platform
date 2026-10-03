@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { LoadingState } from '../components/ui/LoadingState';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -37,6 +37,7 @@ export function TicketWalletPage() {
   const [qrPhase, setQrPhase] = useState<QrPhase>('idle');
   const [qr, setQr] = useState<TicketQr | null>(null);
   const [qrError, setQrError] = useState('');
+  const qrRequest = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -64,6 +65,14 @@ export function TicketWalletPage() {
   }, [reload]);
 
   const openQr = useCallback(async (ticketId: string) => {
+    // Mỗi lần mở vé có một lần hủy riêng: mở vé A rồi nhanh tay mở vé B thì phải bỏ kết quả A,
+    // không phải đợi nó về rồi đè lên B. Sai ở đây là khiến người dùng đưa nhầm mã vé này cho
+    // nhân viên cổng — mã QR là thứ duy nhất họ kiểm tra, nên "đúng về mặt kỹ thuật, sai về mặt vé"
+    // là lỗi nghiêm trọng, không phải lỗi hiển thị.
+    qrRequest.current?.abort();
+    const controller = new AbortController();
+    qrRequest.current = controller;
+
     setOpenTicketId(ticketId);
     setQrPhase('loading');
     setQr(null);
@@ -71,21 +80,30 @@ export function TicketWalletPage() {
 
     try {
       // Token chỉ nằm trong state của phiên này; không lưu xuống storage bền vững.
-      const result = await ticketApi.qr(ticketId);
+      const result = await ticketApi.qr(ticketId, controller.signal);
+      if (controller.signal.aborted) return;
+      // Chốt chặn cuối: vé đã đóng trong lúc chờ thì đừng giữ kết quả của nó.
+      if (result.ticketId !== ticketId) return;
       setQr(result);
       setQrPhase('ready');
     } catch (error: unknown) {
+      if (controller.signal.aborted) return;
       setQrError(qrMessage(error));
       setQrPhase('error');
     }
   }, []);
 
   const closeQr = useCallback(() => {
+    qrRequest.current?.abort();
+    qrRequest.current = null;
     setOpenTicketId(null);
     setQr(null);
     setQrPhase('idle');
     setQrError('');
   }, []);
+
+  // Rời trang thì huỷ nốt lần đang tải, tránh setState sau unmount.
+  useEffect(() => () => qrRequest.current?.abort(), []);
 
   return (
     <main className="page ticket-wallet">

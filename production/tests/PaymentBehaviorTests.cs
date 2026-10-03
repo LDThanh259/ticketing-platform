@@ -6,6 +6,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Ticketing.Payment.Api;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -69,7 +76,11 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
         });
     }
 
-    public void Dispose() => _factory.Dispose();
+    public void Dispose()
+    {
+        foreach (var factory in _simulatedFactories) factory.Dispose();
+        _factory.Dispose();
+    }
 
     // ------------------------------------------------------------------
     // Webhook: đầu vào chưa verify / không actionable → không đổi state
@@ -468,6 +479,147 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
     private static DateTime OrderExpiry(TimeSpan offset) => DateTime.UtcNow.Add(offset);
 
+    // ------------------------------------------------------------------
+    // Webhook PayPal giả lập: điều kiện mount. Route điều khiển trạng thái
+    // thanh toán nên điều kiện mount phải fail-closed, không chỉ "trả lỗi".
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void SimulatedWebhook_IsNotMounted_WhenTheFlagIsOff()
+    {
+        Assert.Empty(RoutesMappedBy(new Dictionary<string, string?>
+        {
+            ["Payment:SimulateWebhook:Enabled"] = "false"
+        }, environment: "Development"));
+    }
+
+    [Fact]
+    public void SimulatedWebhook_IsNotMounted_InProduction_EvenWhenTheFlagIsOn()
+    {
+        Assert.Empty(RoutesMappedBy(new Dictionary<string, string?>
+        {
+            ["Payment:SimulateWebhook:Enabled"] = "true",
+            ["Payment:SimulateWebhook:Key"] = "khoa-test"
+        }, environment: "Production"));
+    }
+
+    [Fact]
+    public void SimulatedWebhook_IsMounted_OnlyWhenEnabledAndOutsideProduction()
+    {
+        var routes = RoutesMappedBy(new Dictionary<string, string?>
+        {
+            ["Payment:SimulateWebhook:Enabled"] = "true",
+            ["Payment:SimulateWebhook:Key"] = "khoa-test"
+        }, environment: "Development");
+
+        var route = Assert.IsType<RouteEndpoint>(Assert.Single(routes));
+        Assert.Equal(SimulatedWebhookPath, route.RoutePattern.RawText);
+    }
+
+    [Fact]
+    public async Task SimulatedWebhook_ForwardsToTheSameSettlementService_WhenEnabled()
+    {
+        _settlement.PaymentOutcome = PaymentSettlementOutcome.Settled;
+
+        using var on = CreateFactory(new Dictionary<string, string>
+        {
+            ["Payment:SimulateWebhook:Enabled"] = "true",
+            ["Payment:SimulateWebhook:Key"] = "khoa-test"
+        });
+
+        // Phải seed trong ĐÚNG factory này: mỗi factory có database InMemory riêng, seed vào
+        // _factory sẽ khiến handler không thấy attempt và trả "ignored" — fail nhầm.
+        var attemptId = await SeedAttemptAsync(PaymentStatus.Pending, OrderExpiry(TimeSpan.FromMinutes(15)), factory: on);
+        var providerReference = $"PP-ORDER-{attemptId:N}";
+
+        var response = await on.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false })
+            .PostAsync(SimulatedWebhookPath, SimulatedBody(providerReference));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("processed", Status(await ReadJsonAsync(response)));
+        // Bỏ qua chữ ký, KHÔNG bỏ qua invariant: vẫn phải đi qua settlement chung.
+        var call = Assert.Single(_settlement.PaymentCalls);
+        Assert.Equal(attemptId, call.AttemptId);
+        Assert.Equal("paypal_webhook_simulated", call.Source);
+    }
+
+    /// <summary>
+    /// Danh sách route mà hàm map sinh ra, không boot host thật. Boot Production để test
+    /// "có map route không" là vòng vòng: các guard của Identity chặn host khởi động trước,
+    /// buộc test phải dựng certificate và cấu hình AuthServer cho đúng — tức là test guard,
+    /// không phải test endpoint này.
+    /// </summary>
+    private static IReadOnlyList<Endpoint> RoutesMappedBy(
+        Dictionary<string, string?> settings, string environment)
+    {
+        var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddInMemoryCollection(settings)
+            .Build();
+        var app = WebApplication.CreateBuilder();
+        app.Environment.EnvironmentName = environment;
+        // Handler dùng kiểu tham số nên suy luận (minimal API) cần service thật cho DbContext
+        // và settlement — thiếu là ném "Failure to infer one or more parameters".
+        app.Services.AddDbContext<PaymentDbContext>(options => options.UseInMemoryDatabase("route-shape"));
+        app.Services.AddScoped<IPaymentSettlementService>(_ => new FakeSettlementService());
+        IEndpointRouteBuilder endpoints = app.Build();
+        endpoints.MapSimulatedPayPalWebhookEndpoints(config, new FakeEnvironment(environment));
+        return endpoints.DataSources.SelectMany(source => source.Endpoints).ToArray();
+    }
+
+    private sealed class FakeEnvironment(string name) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = name;
+        public string ApplicationName { get; set; } = "Ticketing.Api";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } =
+            new Microsoft.Extensions.FileProviders.NullFileProvider();
+    }
+
+    /// <summary>TestServer không có IP thật ⇒ RemoteIpAddress = null, mà code coi null là loopback.</summary>
+    private const string SimulatedWebhookPath = "/internal/payments/paypal/simulate-webhook";
+
+    private static StringContent SimulatedBody(string orderId) =>
+        new(JsonSerializer.Serialize(new
+        {
+            orderId, amountMinor = AmountMinor, currency = Currency,
+            transactionId = "SIM-TX-1", attempt = 1
+        }), Encoding.UTF8, "application/json");
+
+    /// <summary>
+    /// Factory riêng cho test mount: môi trường và cờ cấu hình phải set TRƯỚC khi pipeline
+    /// được dựng, nên không dùng được <c>_factory</c> dùng chung của class này.
+    /// </summary>
+    private WebApplicationFactory<Program> CreateFactory(
+        Dictionary<string, string> settings,
+        string? environment = null)
+    {
+        var database = $"payment-simulated-{Guid.NewGuid():N}";
+        var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("ConnectionStrings:Postgres", "");
+            builder.UseSetting("Payment:Reconciliation:Enabled", "false");
+            foreach (var (key, value) in settings) builder.UseSetting(key, value);
+
+            builder.ConfigureServices(services =>
+            {
+                ReplaceContext<PaymentDbContext>(services, database);
+                ReplaceContext<BookingDbContext>(services, database);
+                ReplaceContext<InventoryDbContext>(services, database);
+                services.RemoveAll<IPaymentProvider>();
+                services.AddSingleton<IPaymentProvider>(_provider);
+                services.RemoveAll<IPaymentSettlementService>();
+                services.AddSingleton<IPaymentSettlementService>(_settlement);
+                services.RemoveAll<IOutboxRepository>();
+                services.AddSingleton<IOutboxRepository>(_outbox);
+            });
+        });
+        // Giữ factory sống cho tới khi test kết thúc (dùng bằng using trong test).
+        _simulatedFactories.Add(factory);
+        return factory;
+    }
+
+    private readonly List<WebApplicationFactory<Program>> _simulatedFactories = [];
+
     private HttpClient NewClient() =>
         _factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
 
@@ -515,10 +667,10 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
     private async Task<Guid> SeedAttemptAsync(
         PaymentStatus status, DateTime expiresAt, string? providerTransactionReference = null,
-        string provider = "PayPal")
+        string provider = "PayPal", WebApplicationFactory<Program>? factory = null)
     {
         var attemptId = Guid.NewGuid();
-        await using var scope = _factory.Services.CreateAsyncScope();
+        await using var scope = (factory ?? _factory).Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
         db.PaymentAttempts.Add(new PaymentAttempt
         {

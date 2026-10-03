@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Primitives;
 using Ticketing.Core.Abstractions;
 using Ticketing.Identity.Infrastructure;
+using Ticketing.Infrastructure.Auth;
 using Ticketing.MapDefinition.Api;
 using Ticketing.MapDefinition.Api.Controllers;
 using Ticketing.MapDefinition.Application;

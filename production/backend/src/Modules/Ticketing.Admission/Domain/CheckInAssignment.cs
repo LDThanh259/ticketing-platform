@@ -11,8 +11,12 @@ namespace Ticketing.Admission.Domain;
 /// <para><b>Không tin claim.</b> Mỗi request đọc bảng này; thu hồi (<see cref="RevokedAt"/>)
 /// có hiệu lực ngay ở request kế tiếp, không cần đợi cache/claim hết hạn (D8).</para>
 ///
-/// <para><b>Section scope chưa có.</b> Chỉ thêm khi gate model thực sự cần; Phase 9 không có
-/// bảng gate nên <see cref="GateId"/> là tham chiếu mềm.</para>
+/// <para><b>Section scope chưa có.</b> Chỉ thêm khi gate model thực sự cần.</para>
+///
+/// <para><b>Cổng là bảng thật.</b> FK composite <c>(GateId, ShowId)</c> sang <c>gates</c>: không
+/// thể cấp phân công cho cổng không tồn tại hay cổng của show khác, kể cả khi sửa dữ liệu tay.
+/// <see cref="OrganizationId"/> ở đây là bản chép phạm vi đã kiểm lúc cấp — nguồn sự thật của
+/// phạm vi vẫn là show (hỏi Catalog qua <c>IShowOrganizationResolver</c>).</para>
 /// </summary>
 public sealed class CheckInAssignment
 {
@@ -25,7 +29,7 @@ public sealed class CheckInAssignment
     /// <summary>Show được gán quét.</summary>
     public Guid ShowId { get; set; }
 
-    /// <summary>Cổng được gán quét. Mềm: chưa có bảng <c>gates</c> ở Phase 9.</summary>
+    /// <summary>Cổng được gán quét. FK composite cùng ShowId sang bảng <c>gates</c>.</summary>
     public Guid GateId { get; set; }
 
     /// <summary>Tổ chức sở hữu show — phạm vi để kiểm tra chéo organization (D8).</summary>

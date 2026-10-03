@@ -5,6 +5,7 @@ using Ticketing.Identity;
 using Ticketing.Identity.Application;
 using Ticketing.Identity.Infrastructure;
 using Ticketing.Identity.Infrastructure.Persistence.Migrations;
+using Ticketing.Media.Application;
 using Xunit;
 
 public class SeedCatalogTests
@@ -21,7 +22,7 @@ public class SeedCatalogTests
     public void Permissions_ContainExpectedKeys()
     {
         var keys = SeedCatalog.Permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(26, keys.Count); // 14 identity + 1 media + 9 catalog + 2 admission
+        Assert.Equal(27, keys.Count); // 14 identity + 2 media + 9 catalog + 2 admission
         foreach (var expected in new[]
                  {
                      "identity.users.read.global", "identity.users.read.org",
@@ -32,6 +33,8 @@ public class SeedCatalogTests
                      "identity.organizations.read.global", "identity.organizations.manage.global",
                      "identity.permissions.manage.global",
                      "identity.audit.read.global", "identity.audit.read.org",
+                     // Media module
+                     "media.assets.read.global", "media.assets.upload.org",
                      // Catalog module
                      "catalog.events.create", "catalog.events.update",
                      "catalog.events.publish", "catalog.events.cancel",
@@ -74,7 +77,7 @@ public class SeedCatalogTests
         Assert.Equal(
             new[] { "catalog.events.create", "catalog.events.update", "catalog.events.publish",
                     "catalog.events.cancel", "catalog.events.read.own", "catalog.shows.manage",
-                    "catalog.tickettypes.manage" },
+                    "catalog.tickettypes.manage", "media.assets.upload.org" },
             SeedCatalog.PermissionKeysForRole("organizer"));
     }
 
@@ -82,15 +85,43 @@ public class SeedCatalogTests
     public void OrgRoles_HaveExpectedOrgPermissions()
     {
         // org_owner: toàn bộ org-scoped IDENTITY permissions + quyền cấp phân công cổng (D8)
+        // + quyền tải lên media trong tổ chức.
         Assert.Equal(
             new[] { "identity.users.read.org", "identity.users.update.org", "identity.users.lock.org",
-                    "identity.roles.manage.org", "identity.audit.read.org", "admission.assignment.manage" },
+                    "identity.roles.manage.org", "identity.audit.read.org", "admission.assignment.manage",
+                    "media.assets.upload.org" },
             SeedCatalog.PermissionKeysForRole("org_owner"));
         Assert.Equal(
-            new[] { "identity.users.read.org", "identity.users.lock.org", "admission.assignment.manage" },
+            new[] { "identity.users.read.org", "identity.users.lock.org", "admission.assignment.manage",
+                    "media.assets.upload.org" },
             SeedCatalog.PermissionKeysForRole("org_admin"));
         // org_staff KHÔNG có quyền admission nào: role một mình không phải quyền quét vé (D8).
+        // Cũng KHÔNG có media.assets.upload.org — đường ghi của Media là nơi rò dữ liệu
+        // (tạo asset trong tổ chức bất kỳ chỉ cần gõ X-Organization-Id), nên cấp đồng loạt
+        // theo role là hàng rào yếu nhất; org_admin cấp riêng qua user_permissions org-scoped.
         Assert.Equal(new[] { "identity.users.read.org" }, SeedCatalog.PermissionKeysForRole("org_staff"));
+    }
+
+    [Fact]
+    public void MediaUploadPermission_IsOrganizationScoped_AndGrantedByRole()
+    {
+        // Org-scoped là bắt buộc: bộ phân quyền loại quyền global khỏi request mang org ID
+        // khi không có override, nên khai .global ở đây là mọi lần tải lên đều bị từ chối.
+        var upload = Assert.Single(
+            SeedCatalog.Permissions.Where(p => p.Key == MediaPermissions.UploadOrg));
+        Assert.Equal("media", upload.Module);
+        Assert.Equal("organization", upload.Scope);
+
+        // Được cấp cho các vai trò được phép tải lên theo chính sách sản phẩm.
+        Assert.Contains(MediaPermissions.UploadOrg, SeedCatalog.PermissionKeysForRole("organizer"));
+        Assert.Contains(MediaPermissions.UploadOrg, SeedCatalog.PermissionKeysForRole("org_owner"));
+        Assert.Contains(MediaPermissions.UploadOrg, SeedCatalog.PermissionKeysForRole("org_admin"));
+        // KHÔNG: customer, và org_staff (xem ghi chú ở OrgRoles_HaveExpectedOrgPermissions).
+        Assert.DoesNotContain(MediaPermissions.UploadOrg, SeedCatalog.PermissionKeysForRole("customer"));
+        Assert.DoesNotContain(MediaPermissions.UploadOrg, SeedCatalog.PermissionKeysForRole("org_staff"));
+        // admin/support chỉ có quyền global — không đủ để qua đường ghi org-scoped.
+        Assert.DoesNotContain(MediaPermissions.UploadOrg, SeedCatalog.PermissionKeysForRole("admin"));
+        Assert.DoesNotContain(MediaPermissions.UploadOrg, SeedCatalog.PermissionKeysForRole("support"));
     }
 
     [Fact]
@@ -120,10 +151,10 @@ public class IdentitySeederTests
         await seeder.SeedAsync(); // lần 2 phải là no-op
 
         Assert.Equal(7, store.Roles.Count);
-        Assert.Equal(26, store.Permissions.Count); // 14 identity + 1 media + 9 catalog + 2 admission
+        Assert.Equal(27, store.Permissions.Count); // 14 identity + 2 media + 9 catalog + 2 admission
         Assert.Equal(7, store.Roles.Values.Count(r => r.IsSystem));
-        // admin 12 + support 3 + organizer 7 + org_owner 6 + org_admin 3 + org_staff 1 = 32
-        Assert.Equal(32, store.RolePermissions.Values.Sum(set => set.Count));
+        // admin 12 + support 3 + organizer 8 + org_owner 7 + org_admin 4 + org_staff 1 = 35
+        Assert.Equal(35, store.RolePermissions.Values.Sum(set => set.Count));
     }
 }
 

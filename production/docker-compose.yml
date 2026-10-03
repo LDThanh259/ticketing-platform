@@ -177,6 +177,26 @@ services:
       Identity__Mfa__Enabled: ${IDENTITY_MFA_ENABLED:-false}
       Catalog__BackfillPublishedShowMapsOnStartup: ${CATALOG_BACKFILL_PUBLISHED_SHOW_MAPS:-true}
 
+      # Ký token vé (D5). Private key chỉ nằm ở production/.env (git-ignored) hoặc secret
+      # manager — KHÔNG commit vào repo. Thiếu TICKETING_QR_PRIVATEKEYPEM thì
+      # /api/v1/me/tickets/{id}/qr trả 503 QR_NOT_CONFIGURED và /health/ready đỏ.
+      Ticketing__Qr__Issuer: ${TICKETING_QR_ISSUER:-}
+      Ticketing__Qr__Audience: ${TICKETING_QR_AUDIENCE:-}
+      Ticketing__Qr__ExpiryBuffer: ${TICKETING_QR_EXPIRY_BUFFER:-24:00:00}
+      Ticketing__Qr__ClockSkewSeconds: ${TICKETING_QR_CLOCK_SKEW_SECONDS:-60}
+      Ticketing__Qr__Keys__0__Kid: ${TICKETING_QR_KID:-}
+      Ticketing__Qr__Keys__0__PrivateKeyPem: ${TICKETING_QR_PRIVATEKEYPEM:-}
+      Ticketing__Qr__Keys__0__NotBefore: ${TICKETING_QR_NOTBEFORE:-}
+      Ticketing__Qr__Keys__0__NotAfter: ${TICKETING_QR_NOTAFTER:-}
+      Ticketing__Qr__Keys__0__Status: ${TICKETING_QR_STATUS:-Active}
+
+      # Admission verify token — cố ý KHÔNG có private key ở đây (D6): khóa công khai do
+      # Ticketing cấp qua ITicketQrKeyProvider. iss/aud phải trùng vì trên, lệch là vé hợp
+      # lệ bị từ chối ở cổng với triệu chứng "vài vé không quét được".
+      Admission__Qr__Issuer: ${TICKETING_QR_ISSUER:-}
+      Admission__Qr__Audience: ${TICKETING_QR_AUDIENCE:-}
+      Admission__Qr__ClockSkewSeconds: ${TICKETING_QR_CLOCK_SKEW_SECONDS:-60}
+
       # VNPay — chỉ dùng credential sandbox qua production/.env hoặc secret manager.
       VNPay__TmnCode: ${VNPAY_TMN_CODE:-}
       VNPay__HashSecret: ${VNPAY_HASH_SECRET:-}
@@ -191,6 +211,14 @@ services:
       PayPal__WebhookId: ${PAYPAL_WEBHOOK_ID:-}
       PayPal__ReturnUrl: ${PAYPAL_RETURN_URL:-http://localhost:3000/payment/paypal/return}
       PayPal__CancelUrl: ${PAYPAL_CANCEL_URL:-http://localhost:3000/payment/paypal/cancel}
+
+      # Webhook PayPal giả lập cho LOCAL — bỏ qua bước verify chữ ký của PayPal, gọi
+      # thẳng IPaymentSettlementService (cùng đường với webhook thật). Endpoint tự chặn
+      # trong Production và mặc định tắt; KHÔNG bật ở môi trường thật.
+      Payment__SimulateWebhook__Enabled: ${PAYMENT_SIMULATE_WEBHOOK_ENABLED:-false}
+      # Khoá cho header X-Simulated-Webhook-Key, dùng khi gọi qua Docker publish (IP nguồn
+      # là bridge chứ không phải loopback). Rỗng ⇒ không có nắp thò, chỉ loopback thật.
+      Payment__SimulateWebhook__Key: ${PAYMENT_SIMULATE_WEBHOOK_KEY:-}
 
       # Media — MinIO là backend object storage duy nhất của compose local/CI.
       Media__StorageProvider: ${MEDIA_STORAGE_PROVIDER:-MinIO}

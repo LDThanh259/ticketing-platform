@@ -119,22 +119,26 @@ public sealed class QrKeyRing
     private static ECDsa ImportPrivateKey(QrKeyOptions key)
     {
         // Chấp nhận PEM nhiều dòng hoặc base64 của PEM (secret manager hay trả base64).
-        var pem = key.PrivateKeyPem.Trim();
-        var text = pem.StartsWith("-----", StringComparison.Ordinal)
-            ? pem
-            : System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(pem));
-
+        // Giải mã base64 nằm TRONG try: FromBase64String ném FormatException, mà ngoài try thì
+        // lỗi đó thoát ra dưới dạng FormatException thay vì QrKeyConfigurationException —
+        // khiến CheckInService (bắt TicketQrKeyUnavailableException) không bắt được và trả 500
+        // thay vì 503, còn health check ném lỗi ra ngoài thay vì báo Unhealthy có lý do.
         var ecdsa = ECDsa.Create();
         try
         {
+            var pem = key.PrivateKeyPem.Trim();
+            var text = pem.StartsWith("-----", StringComparison.Ordinal)
+                ? pem
+                : System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(pem));
+
             ecdsa.ImportFromPem(text);
             return ecdsa;
         }
-        catch (Exception ex) when (ex is CryptographicException or ArgumentException)
+        catch (Exception ex) when (ex is CryptographicException or ArgumentException or FormatException)
         {
             ecdsa.Dispose();
             throw new QrKeyConfigurationException(
-                $"QR key '{key.Kid}' has an unreadable private key (expected ES256/P-256 PKCS#8 PEM).");
+                $"QR key '{key.Kid}' has an unreadable private key (expected ES256/P-256 PKCS#8 PEM, raw or base64).");
         }
     }
 }

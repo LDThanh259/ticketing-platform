@@ -1,6 +1,6 @@
 # Product decision backlog
 
-**Cập nhật:** 2026-09-30
+**Cập nhật:** 2026-10-02
 
 ## Quyết định đã chốt
 
@@ -43,7 +43,7 @@
 | D6 | Phân phối public key cho verifier | **Đã chốt 2026-10-02** | Security + Engineering (đã chốt 2026-10-02) | Duyệt contract `ITicketQrKeyProvider`: Admission chỉ nhận public key theo `kid`, không giữ cấu hình trùng, không nhận private key; cần xác nhận cập nhật key và hành vi fail-closed |
 | D7 | Cách phát QR | **Đã chốt 2026-10-02** | Product + Engineering (đã chốt 2026-10-02) | Endpoint QR riêng `GET /api/v1/me/tickets/{ticketId}/qr`, sinh theo yêu cầu, `no-store`; không đưa token vào list vé, URL hay log |
 | D8 | Staff authorization (Option A/B, provisioning owner) | **Đã chốt 2026-10-02** | Operations (đã chốt 2026-10-02) | Admission sở hữu assignment theo staff/show/gate; Operations cấp và thu hồi qua API quản trị có quyền riêng, MFA và audit; thu hồi có hiệu lực ở request kế tiếp |
-| D9 | Seat/section snapshot trên vé | **Đã chốt 2026-09-30** | Product + Ticketing (đã chốt 2026-09-30) | Write-side đã xong, evidence local 2026-10-01: Booking chụp lúc tạo order và issuer chép (theo D10a); phần đọc ở check-in còn chờ D1, ảnh hưởng Prompt 5, 9 |
+| D9 | Seat/section snapshot trên vé | **Đã chốt 2026-09-30** | Product + Ticketing (đã chốt 2026-09-30) | Write-side đã xong, evidence local 2026-10-01; check-in read contract đã chốt theo D1 nhưng chưa triển khai, thuộc Prompt 9 và còn chờ D4, D6, D8, D11 |
 | D10a | Nơi lưu liên kết ghế-vé | **Đã chốt 2026-09-30** | Engineering/Data owner + Product + Ticketing (đã chốt 2026-09-30) | Prompt 3 đã chạy trọn phần write-side, evidence local 2026-10-01: Booking chụp allocation kèm SeatLabel/SectionId/MapVersionId qua contract, issuer chép; dừng tạo order nếu thiếu metadata |
 | D10b | Quyền sở hữu dữ liệu check-in + thứ tự migration | **Đã chốt 2026-09-30** | Engineering/Data owner + Operations (đã chốt 2026-09-30) | Prompt 6, Prompt 7, Prompt 9 |
 | D11 | Trạng thái vé vs check-in, transaction liên module | **Đã chốt 2026-10-02** | Product + Engineering (đã chốt 2026-10-02) | Admission giữ trạng thái đã dùng trong `check_ins`; KHÔNG thêm `CheckedIn` vào `Ticket`. Ví không hiển thị `used`; nếu cần thì thiết kế read contract riêng. Staging phải kiểm chứng race scan/revoke |
@@ -51,6 +51,26 @@
 | D13 | Hardening (rate limit, retention, SLA thu hồi) | **Đã chốt 2026-10-02** | Operations + Security (đã chốt 2026-10-02) | Baseline 120 request/phút/staff và 600/IP để thử trên staging; giữ idempotency hoàn tất 7 ngày, không xóa bản ghi đang xử lý; điều chỉnh theo tải đo được |
 | D14 | Phase 11 FE (FRONTEND-027..029) | **Đã chốt 2026-10-02** | Product (đã chốt 2026-10-02) | Chấp nhận FRONTEND-027 và FRONTEND-028 đã làm; FRONTEND-029 tiếp tục hoãn đến khi D3/API thống kê được duyệt |
 | D15 | Refund/revocation policy | **Chốt nguyên tắc 2026-10-02, còn hai câu hỏi con** | Product + Finance (đã chốt nguyên tắc; refund một phần và refund sau check-in **còn mở**) | Giữ auto-revoke khi refund đã hoàn tất, có xác minh và gắn đúng order; giữ nguyên lịch sử Accepted, thu hồi token cho lần dùng sau, ghi audit/manual-review signal. **Không thêm feature flag thay cho quyết định nghiệp vụ.** Nếu owner không chấp nhận chính sách này thì phải bảo đảm vé đã refund không dùng được trước khi tắt consumer |
+
+#### Gói đề xuất đóng các blocker còn mở — ĐÃ ĐƯỢC CHỐT 2026-10-02
+
+> Bảng này là **đề xuất trước khi owner chốt**. Owner đã chốt ngày 2026-10-02 (D2, D3, D4, D6, D7, D8, D11, D13, D14 và phần giá trị còn chờ của D5; D15 chốt nguyên tắc còn hai câu hỏi con). Giá trị chốt và người duyệt nằm ở mục từng D và bảng Lịch sử chốt — **đọc hai chỗ đó, không đọc bảng này như quyết định**.
+
+Các phương án dưới đây để owner chấp thuận, phản bác hoặc sửa. Không cập nhật trạng thái D2/D3/D4/D6/D7/D8/D11/D13/D14/D15 hay các giá trị con của D5 thành "đã chốt" nếu chưa có giá trị + ngày + nhóm/người duyệt trong bảng lịch sử.
+
+| Mục | Đề xuất cụ thể để owner duyệt | Mở khóa / ranh giới |
+|---|---|---|
+| D2 | Chọn (a): không có undo trong Phase 9; sửa scan nhầm qua quy trình support thủ công có audit, không xóa check-in history. Đưa workflow undo riêng sang PD sau MVP. | Prompt 10 bỏ endpoint undo; không chặn Prompt 9. |
+| D3 | Chọn (a): không có summary API trong Phase 9. Gate stats chỉ làm sau khi Product duyệt API/consistency riêng. | Prompt 10 bỏ summary; FRONTEND-029 hoãn. |
+| D4 | Chỉ hỗ trợ scanner SPA same-origin qua BFF/session cookie + CSRF cho unsafe methods trong Phase 9; không thêm bearer/PDA song song nếu chưa có thiết bị native được duyệt. | Prompt 8/9 dùng một auth contract; D4 không đổi route/body D1. |
+| D5 (giá trị còn chờ Security) | `iss=urn:ticketing-platform:qr:prod`, `aud=urn:ticketing-platform:admission:prod`; non-prod dùng giá trị riêng. Đề xuất xoay private key 90 ngày. **Sửa điều kiện overlap:** verifier giữ mọi public key còn ký token chưa hết hạn, tối thiểu current + previous; chỉ xóa key khi token cuối cùng của key đó hết hạn + clock-skew. Đây là amendment cần Security duyệt vì current+previous đơn thuần không đủ nếu token còn hạn qua nhiều vòng rotation. | Prompt 5/6/9; Security duyệt literal `iss`/`aud`, chu kỳ và overlap policy. |
+| D6 | **Khuyến nghị chấp thuận phương án (c) đang có trong code:** Admission lấy public key qua contract `ITicketQrKeyProvider` do Ticketing cung cấp; Admission không giữ bản cấu hình key trùng lặp. Contract chỉ trả public key theo `kid`; private key vẫn chỉ ở Ticketing secret store/HSM. Cần Security/Engineering xác nhận contract, khả năng cập nhật key khi rotation và hành vi khi provider lỗi. | Prompt 6; xác minh bằng source + test rotation/unknown `kid` và lỗi provider. Không đổi sang config/JWKS nếu owner chưa yêu cầu. |
+| D7 | Chọn (b): endpoint riêng `GET /api/v1/me/tickets/{ticketId}/qr`, sinh theo yêu cầu, owner-scope, `Cache-Control: no-store`, không persist/log raw token. | Prompt 5/15; không trả QR trong list wallet. |
+| D8 | Chọn Option B: Admission sở hữu assignment theo `(staffId, showId, gateId)`; chỉ thêm section scope nếu gate model thực sự cần. Operations là provisioning owner qua API admin nội bộ có permission riêng `admission.assignment.manage`, MFA/audit; không tạo FE quản trị trong Phase 9. Thu hồi có hiệu lực ở request kế tiếp. | Prompt 7/8/9; D13 chốt SLA và ngưỡng vận hành. |
+| D11 | **Khuyến nghị chấp thuận cách hiện thực:** Admission sở hữu việc đã dùng qua `check_ins`; không thêm `CheckedIn` vào `Ticket`. Scan và revoke khóa cùng ticket row trong transaction dùng chung để serialize. Wallet không hiển thị `used`; scanner/check-in history là nguồn ở cửa. Cần owner xác nhận ranh giới này và yêu cầu nghiệp vụ nếu muốn ví hiển thị vé đã quét; khi đó thiết kế read contract riêng, không nhân đôi state trên Ticket. | Duyệt chính sách; staging gate vẫn phải chứng minh race scan/revoke và multi-replica. |
+| D13 | Per authenticated staff: 120 request/phút; edge IP limit baseline 600 request/phút nếu gateway hiện có hỗ trợ (không thêm distributed limiter mới chỉ cho Phase 9). Giữ idempotency result 7 ngày sau completion; không dọn record in-progress, cảnh báo và xử lý stale riêng. Ghi metrics cho denied scans, không lưu raw token/PII từng lần từ chối. | Prompt 7/8/11; Operations duyệt ngưỡng và retention trước migration/cleanup job. |
+| D14 | Chọn (b): duyệt FRONTEND-027 wallet/QR và FRONTEND-028 scanner cho Phase 11 sau API/auth gates; hoãn FRONTEND-029 đến khi D3 hoặc API summary khác được duyệt. Chốt acceptance trong task FE trước khi code. | Prompt 15/16 sau backend; Prompt 17 bị hoãn. |
+| D15 | **Code đã tự revoke khi nhận `payment.refunded`; đây là hành vi hiện hữu, chưa phải chính sách đã duyệt.** Khuyến nghị Product/Finance ratify auto-revoke chỉ với refund hoàn tất, đã xác minh và gắn đúng order; xác nhận rõ cách xử lý partial refund, refund sau check-in, event trùng/sai thứ tự và retry. Với vé đã check-in: giữ nguyên lịch sử Accepted, revoke token/trạng thái vé cho các lần dùng sau, đồng thời đưa refund-after-entry vào audit/manual review. Consumer hiện không truyền `skipTicketIds`, nên thực tế revoke cả vé đã check-in; không mô tả là đang bỏ qua chúng. Không dùng feature flag đơn lẻ thay cho quyết định/policy. Nếu owner bác bỏ auto-revoke, phải có kế hoạch chuyển hành vi và xử lý refund đã phát sinh trước khi đổi code. | Prompt 4 trước hết đối chiếu event producer/consumer và test; chỉ sửa runtime sau quyết định owner. Bổ sung test theo policy duyệt, gồm refunded-after-check-in và replay. |
 
 #### PD-010 — chi tiết từng mục
 

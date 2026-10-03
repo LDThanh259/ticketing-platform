@@ -1,5 +1,7 @@
 # Admission — nghiệp vụ
 
+> **Trạng thái contract:** ADMISSION-001..003 còn CHƯA TRIỂN KHAI. Các route/request/response trong tài liệu feature là phương án đặc tả cần owner xác nhận khi mâu thuẫn với OpenAPI hoặc archive; không xem chúng là API đã duyệt. Online check-in thuộc MVP; offline/LAN sync nằm ngoài MVP/Phase 9. Xem [báo cáo readiness Phase 9](../reports/2026-09-30-phase-9-admission-readiness.md) để biết evidence và owner questions.
+
 > Phạm vi: chỉ đối chiếu mã nguồn trong `production/` tại commit `ebf425424117de0351df03be4ae81bc877f469ce`. Tài liệu ngoài production chỉ là nguồn yêu cầu hoặc lịch sử. Không có build/test/runtime được chạy trong đợt audit tĩnh này.
 
 ## Mục tiêu và ranh giới
@@ -21,6 +23,28 @@
 | [ADMISSION-001](#ADMISSION-001) | Xác minh QR trước check-in | P0 | CHƯA TRIỂN KHAI |
 | [ADMISSION-002](#ADMISSION-002) | Check-in vé atomic chống quét lặp | P0 | CHƯA TRIỂN KHAI |
 | [ADMISSION-003](#ADMISSION-003) | Thống kê vào cổng | P1 | CHƯA TRIỂN KHAI |
+
+## Quy tắc nghiệp vụ về cổng (gate)
+
+Áp dụng cho mọi chức năng trong nhóm, không phải tính năng riêng:
+
+- **Cổng thuộc đúng một suất diễn (show).** Mỗi suất có bố trí cổng riêng. Cổng không thuộc
+  venue (một venue phục vụ nhiều tổ chức, nên venue không xác định được chủ sở hữu cổng) và
+  không thuộc event (nếu thuộc event thì một cổng có thể mang nhiều chủ sở hữu theo từng suất).
+- **Chủ sở hữu tổ chức của cổng suy ra từ suất diễn**, không khai trực tiếp trên cổng: cổng →
+  show → event → tổ chức. Vì vậy mọi thao tác lên cổng đều phải xác nhận suất diễn thuộc tổ
+  chức đang hành động.
+- **Mã cổng là duy nhất trong phạm vi suất diễn.** Cùng mã ở hai suất khác nhau là hai cổng
+  khác nhau; mã khác hoa/thường và khoảng trắng thừa là cùng một mã.
+- **Không xoá cổng.** Cổng đã có lịch sử quét vé là dữ liệu đối soát cửa. Ngừng sử dụng một
+  cổng bằng cách **đóng cổng** (ngừng nhận quét mới và ngừng cấp phân công mới), lịch sử cũ vẫn
+  tra cứu được.
+- **Phân công và quét vé đều kiểm cổng.** Nhân viên không quét được vé ở cổng không thuộc
+  suất diễn của phân công, kể cả khi mã cổng đúng hình thức — mã đúng hình thức không phải bằng
+  chứng cổng tồn tại.
+
+Chi tiết kỹ thuật: [02-ky-thuat.md](02-ky-thuat.md#cổng-gate--mô-hình-dữ-liệu-và-quy-tắc-sở-hữu);
+thao tác vận hành: [04-runbook.md](04-runbook.md#3b-quản-lý-cổng-gate).
 
 <a id="ADMISSION-001"></a>
 ## ADMISSION-001 — Xác minh QR trước check-in

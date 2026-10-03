@@ -88,6 +88,12 @@ public sealed record CheckInRequest(Guid ShowId, string QrToken, Guid GateId);
 /// trước; kiểm tra đắt và cần khoá sau. Không đổi thứ tự này để "tối ưu": staff chưa được
 /// gán mà biết trước vé nào còn hiệu lực là một dạng rò dữ liệu.</para>
 ///
+/// <para><b>Cổng phải có thật và thuộc đúng show.</b> <c>gateId</c> từ client là dữ liệu đầu
+/// vào, không phải sự thật: một UUID đúng hình thức vẫn có thể là cổng không tồn tại, cổng của
+/// show khác, hoặc cổng đã đóng. Cả ba đều dẫn tới cùng một kết luận 403
+/// <c>CHECKIN_FORBIDDEN</c> — dùng chung mã với "chưa được phân công" để không dò ra được cổng
+/// nào tồn tại. Không thêm mã lỗi mới: D1 đã chốt bộ mã này và client đã xử lý.</para>
+///
 /// <para><b>Serialize với thu hồi vé (D11).</b> Trạng thái vé đọc bằng
 /// <see cref="ITicketStateGuard"/> TRONG cùng transaction ghi check-in, nên "đang quét" và
 /// "đang hoàn tiền" không thể cùng thắng. Không có read-then-write ở đây.</para>
@@ -133,8 +139,32 @@ public sealed class CheckInService(
         // mỗi request một connection là khác biệt giữa "chạy được" và "hết connection".
         unit.Enlist(db);
 
-        // 1) Assignment (D8) — đọc DB ở mỗi request, không tin claim. Vẫn là bước kiểm tra đầu
-        // tiên về mặt nghiệp vụ: chưa chạm vào bất kỳ dữ liệu vé nào.
+        // 1) Cổng + assignment (D8) — đọc DB ở mỗi request, không tin claim. Vẫn là bước kiểm
+        // tra đầu tiên về mặt nghiệp vụ: chưa chạm vào bất kỳ dữ liệu vé nào.
+        //
+        // Cổng kiểm TRƯỚC assignment vì lý do khác: đây là kiểm tra về tính hợp lệ của request
+        // (cổng này có thật, có thuộc show này, còn mở không), còn assignment là kiểm tra về
+        // NGƯỜI gọi. Trùng kết quả, cùng mã lỗi — nhưng tách ra để "cổng bị đóng" không bị
+        // chẩn đoán nhầm thành "nhân viên chưa được gán" khi support đọc log.
+        //
+        // Khoá ở mức CHIA SẺ (FOR SHARE) trong chính transaction này, không chỉ đọc: đọc
+        // không khoá thì lệnh vô hiệu hoá cổng có thể commit ngay sau lần đọc và trước lúc
+        // lượt quét này commit, tức vẫn nhận vé sau khi cổng đã đóng. Khoá chia sẻ không làm
+        // các máy quét cùng cổng dồn hàng đợi, nhưng chặn UPDATE của lệnh vô hiệu hoá — xem
+        // GateRowLock. Nhờ vậy "cổng đã đóng" là một mốc thời gian xác định.
+        var lockedGate = await GateRowLock.LockAsync(unit, request.ShowId, request.GateId, ct);
+        if (lockedGate is null)
+        {
+            await unit.RollbackAsync(ct);
+            return CheckInOutcomeResult.Forbidden();
+        }
+
+        if (!string.Equals(lockedGate.Status, GateStatus.Active.ToString(), StringComparison.Ordinal))
+        {
+            await unit.RollbackAsync(ct);
+            return CheckInOutcomeResult.Forbidden();
+        }
+
         if (await authorization.AuthorizeAsync(request.ShowId, request.GateId, ct)
             != CheckInAuthorization.Allowed)
         {

@@ -1,4 +1,5 @@
 using Ticketing.Media.Api.DTOs;
+using Ticketing.Media.Application;
 using Ticketing.Media.Application.Abstractions;
 using Ticketing.Media.Application.Dtos;
 using Ticketing.Media.Application.Services;
@@ -21,6 +22,7 @@ public class MediaController : ControllerBase
     private readonly ILogger<MediaController> _logger;
     private readonly IMediaRepository _repository;
     private readonly LocalStorageUrlSigner _signer;
+    private readonly IOrgPermissionEvaluator _permissions;
 
     public MediaController(
         IMediaService mediaService,
@@ -28,7 +30,8 @@ public class MediaController : ControllerBase
         ICurrentUserContext currentUser,
         ILogger<MediaController> logger,
         IMediaRepository repository,
-        LocalStorageUrlSigner signer)
+        LocalStorageUrlSigner signer,
+        IOrgPermissionEvaluator permissions)
     {
         _mediaService = mediaService;
         _storageProvider = storageProvider;
@@ -36,6 +39,7 @@ public class MediaController : ControllerBase
         _logger = logger;
         _repository = repository;
         _signer = signer;
+        _permissions = permissions;
     }
 
     /// <summary>
@@ -192,6 +196,15 @@ public class MediaController : ControllerBase
                 ReadOrganizationId(HttpContext) != organizationId) return TransferError(403);
             if (purpose == "upload")
             {
+                // Endpoint này ghi thẳng vào storage, KHÔNG đi qua MediaService, nên phải tự
+                // hỏi quyền: nếu chỉ dựa vào check lúc tạo intent thì thu hồi membership
+                // giữa lúc lấy URL và lúc PUT là không có tác dụng. Cùng mức kiểm với
+                // EnsureUploadPermissionAsync trong service.
+                if (asset.CreatedOrganizationId is not { } uploadOrg ||
+                    _currentUser.UserId is not Guid uploadActor ||
+                    !await _permissions.HasPermissionAsync(
+                        uploadActor, MediaPermissions.UploadOrg, uploadOrg, HttpContext.RequestAborted))
+                    return TransferError(403);
                 if (asset.Status != MediaStatus.Pending) return TransferError(403);
                 await _storageProvider.SaveAsync(key, Request.Body, asset.ContentType, HttpContext.RequestAborted);
                 return Ok(ApiResponse<bool>.Ok(true));

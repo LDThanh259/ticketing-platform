@@ -108,16 +108,16 @@ public sealed class TicketRevoker(
             .Where(t => itemIds.Contains(t.OrderItemId))
             .ToListAsync(ct);
 
-        // D15: hỏi Admission một lần cho cả order thay vì hỏi từng vé — và hỏi TRƯỚC khi ghi,
-        // để tín hiệu manual-review không phụ thuộc vào việc ghi có thành công hay không.
-        IReadOnlySet<Guid> acceptedIds =
-            await acceptedTickets.GetAcceptedTicketIdsAsync(
-                tickets.Select(t => t.Id).ToArray(), ct);
-
+        // D15 hỏi Admission vé nào đã vào cổng. Hỏi SAU khi đã khóa hết dòng vé, trong cùng
+        // lúc sắp ghi: lần quét vé giữ CHUNG điểm serialize này, nên khi ta đang giữ khóa thì
+        // một check-in chưa commit buộc phải chờ, còn check-in đã commit thì luôn nhìn thấy
+        // (READ COMMITTED). Hỏi trước khi khóa thì một lần quét kịp commit ở khe giữa hai câu
+        // lệnh sẽ không được tính: vé bị thu hồi mà không có audit manual-review.
         var revoked = 0;
         var already = 0;
         var skipped = 0;
-        var revokedAfterCheckIn = 0;
+        var toRevoke = new List<(Ticket Ticket, TicketStateSnapshot State)>(tickets.Count);
+
         foreach (var ticket in tickets)
         {
             // D11: khóa dòng vé bằng CHUNG điểm serialize mà quét vé của Admission dùng.
@@ -144,6 +144,18 @@ public sealed class TicketRevoker(
                 continue;
             }
 
+            toRevoke.Add((ticket, locked));
+        }
+
+        // Một lần hỏi cho cả order thay vì từng vé — an toàn vì mọi vé trong toRevoke đang bị
+        // khóa, không lần quét nào commit thêm được trong lúc này.
+        IReadOnlySet<Guid> acceptedIds =
+            await acceptedTickets.GetAcceptedTicketIdsAsync(
+                toRevoke.Select(item => item.Ticket.Id).ToArray(), ct);
+
+        var revokedAfterCheckIn = 0;
+        foreach (var (ticket, locked) in toRevoke)
+        {
             ticket.Status = TicketStatus.Revoked;
             ticket.RevokedAt = dbNow;
             ticket.RevokeReason = reason;
@@ -155,10 +167,15 @@ public sealed class TicketRevoker(
 
         if (revoked > 0)
         {
+            // Audit D15 ghi TRONG transaction thu hồi, không phải sau commit. Ghi sau commit
+            // thì hỏng là mất hẳn tín hiệu manual-review: vé đã thu hồi, outbox ACK, chỉ còn
+            // dòng log lỗi. Ở đây hỏng ⇒ rollback cả phần thu hồi ⇒ message thử lại được và không
+            // có trạng thái nửa vời (vé chết mà không có vết, hoặc vết mà vé còn sống).
+            await WriteRevokedAfterCheckInAuditAsync(
+                orderId, reason, toRevoke.Select(item => item.Ticket), acceptedIds, dbNow, ct);
+
             await db.SaveChangesAsync(ct);
             await uow.CommitAsync(ct);
-
-            await WriteRevokedAfterCheckInAuditAsync(orderId, reason, tickets, acceptedIds, dbNow, ct);
 
             // KHÔNG log actor hay token; chỉ id nội bộ đã chuẩn hoá.
             logger.LogInformation(
@@ -177,11 +194,13 @@ public sealed class TicketRevoker(
     /// D15: một dòng audit cho MỖI vé đã vào cổng rồi mới bị thu hồi. Không có vé nào bị bỏ qua
     /// âm thầm — đây là chỗ người vận hành phát hiện "vé đã dùng nhưng khách được hoàn tiền".
     ///
-    /// <para>Ghi audit hỏng KHÔNG được làm hỏng việc thu hồi: vé đã bị thu hồi và token đã chết,
-    /// quay lại cũng không làm nó hồi sinh. Nên lỗi ghi log lại để Ops điều tra.</para>
+    /// <para>Ghi bằng <c>WriteInTransactionAsync</c> của chính transaction thu hồi: lỗi ghi làm
+    /// rollback cả hai, nên tín hiệu manual-review không bao giờ nằm trên đĩa mà thiếu vé tương
+    /// ứng. Cố ý KHÔNG bọc try/catch nuốt lỗi — nuốt ở đây là mất đúng dấu vết mà D15 sinh ra
+    /// để bắt, và người bị ảnh hưởng thì không phải hệ thống mà là khách đã vào cổng.</para>
     /// </summary>
     private async Task WriteRevokedAfterCheckInAuditAsync(
-        Guid orderId, string reason, IReadOnlyList<Ticket> revokedTickets,
+        Guid orderId, string reason, IEnumerable<Ticket> revokedTickets,
         IReadOnlySet<Guid> acceptedIds, DateTimeOffset at, CancellationToken ct)
     {
         foreach (var ticket in revokedTickets)
@@ -210,16 +229,20 @@ public sealed class TicketRevoker(
                 UserAgent: null,
                 at);
 
-            try
+            // Audit và thu hồi cùng transaction. ticket.TokenVersion đã được đặt thành
+            // locked.TokenVersion + 1 ngay trong vòng lặp trước đó (biến trong bộ nhớ đã đổi,
+            // SaveChanges chưa chạy cũng không đổi giá trị đó), nên đọc ở đây CHÍNH LÀ số mới.
+            // Trước đây là `ticket.TokenVersion + 1.ToString()`: C# đọc 1.ToString() là chuỗi
+            // "1" rồi cộng int + string ⇒ version 5 ra "51", metadata sai lệch với vé.
+            if (uow.Connection is not { } connection || uow.Transaction is not { } transaction)
             {
-                await audit.WriteAsync(entry, ct);
+                // Chỉ xảy ra khi chạy ngoài relational (test in-memory). Không có transaction
+                // thì không thể bảo đảm "vé thu hồi và có vết cùng nhau" — nên ném thay vì ghi
+                // im lặng, để không lặp lại đúng lỗi mà chính thay đổi này sửa.
+                throw new InvalidOperationException(
+                    "Revoking a refunded ticket requires a database transaction to write its audit entry atomically.");
             }
-            catch (Exception ex)
-            {
-                logger.LogError(ex,
-                    "Failed to write audit {Action} for ticket {TicketId} (order {OrderId}).",
-                    RevokedAfterCheckInAction, ticket.Id, orderId);
-            }
+            await audit.WriteInTransactionAsync(entry, connection, transaction, ct);
         }
     }
 

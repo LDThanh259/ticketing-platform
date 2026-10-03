@@ -137,15 +137,20 @@ function ScanResult({
     // phải kết luận gì về vé. Bấm "Thử lại" lúc đó chỉ đổi một lỗi không tự hết thành nhiều
     // lần gọi vô ích — nên nhân viên được báo đúng việc cần làm: gọi quản trị viên cổng.
     const keysUnavailable = outcome.errorCode === 'QR_KEYS_UNAVAILABLE';
+    // Hết phiên: bấm "Thử lại" chỉ dùng lại chính token hết hạn đó, nên hiện nút là bắt nhân viên
+    // quét lại vô ích. Bảo họ đăng nhập lại — vé chưa hề bị quét.
+    const sessionExpired = outcome.reason === 'auth';
     return (
       <div className="scanner-result scanner-unconfirmed" role="alert">
-        <strong>Chưa xác nhận</strong>
+        <strong>{sessionExpired ? 'Hết phiên nhân viên' : 'Chưa xác nhận'}</strong>
         <span>
-          {keysUnavailable
-            ? 'Dịch vụ xác minh vé đang không sẵn sàng. Vé CHƯA được ghi nhận và CHƯA bị từ chối — hãy báo quản trị viên cổng, không xử lý vé này.'
-            : 'Máy chủ chưa trả lời. Vé CHƯA được ghi nhận — kiểm tra mạng rồi thử lại; thử lại sẽ dùng lại đúng lần quét này nên không thể quét trùng.'}
+          {sessionExpired
+            ? 'Phiên đăng nhập đã hết hạn. Vé CHƯA được quét và CHƯA bị từ chối — hãy đăng nhập lại rồi quét lại vé này.'
+            : keysUnavailable
+              ? 'Dịch vụ xác minh vé đang không sẵn sàng. Vé CHƯA được ghi nhận và CHƯA bị từ chối — hãy báo quản trị viên cổng, không xử lý vé này.'
+              : 'Máy chủ chưa trả lời. Vé CHƯA được ghi nhận — kiểm tra mạng rồi thử lại; thử lại sẽ dùng lại đúng lần quét này nên không thể quét trùng.'}
         </span>
-        {!keysUnavailable && (
+        {!keysUnavailable && !sessionExpired && (
           <button type="button" className="btn btn-secondary" onClick={onRetry} disabled={busy}>
             Thử lại
           </button>

@@ -57,10 +57,19 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
             .ToListAsync(ct);
 
     /// <summary>
-    /// Cấp phân công. Nếu đã có phân công còn hiệu lực cho đúng (staff, show, gate) thì trả về
-    /// dòng cũ — cấp lại là thao tác idempotent, không nhân bản quyền.
+    /// Cấp phân công. Nếu đã có phân công còn hiệu lực cho đúng (staff, show, gate) thì cập
+    /// nhật dòng đó — cấp lại là thao tác idempotent, không nhân bản quyền.
+    ///
+    /// <para><b>Không lọc theo tổ chức khi tìm dòng hiện có, mà từ chối nếu lệch.</b> Nếu lọc
+    /// theo tổ chức thì hai tổ chức cùng cấp cho một (staff, show, gate) sẽ tạo ra hai dòng,
+    /// mà <see cref="IsAssignedAsync"/> không lọc tổ chức — nghĩa là phân công của tổ chức B vẫn
+    /// mở quyền quét cho nhân viên của tổ chức A. Lọc và chặn thay vì tạo dòng thứ hai.</para>
+    ///
+    /// <para><b>Trả về <c>null</c> khi dòng hiện có thuộc tổ chức khác</b> — đó là lỗ hổng
+    /// chuyển phân công qua ranh giới tenant, không phải idempotent: cùng một show/cổng chỉ có
+    /// một tổ chức sở hữu (đã kiểm lúc cấp), nên "cấp lại" vào tổ chức khác không có nghĩa.</para>
     /// </summary>
-    public async Task<CheckInAssignment> GrantAsync(AssignmentGrantRequest request, DateTime now, CancellationToken ct)
+    public async Task<CheckInAssignment?> GrantAsync(AssignmentGrantRequest request, DateTime now, CancellationToken ct)
     {
         var existing = await db.Assignments
             .Where(a => a.StaffUserId == request.StaffUserId
@@ -71,8 +80,9 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
 
         if (existing is not null)
         {
+            if (existing.OrganizationId != request.OrganizationId) return null;
+
             existing.Permission = request.Permission;
-            existing.OrganizationId = request.OrganizationId;
             existing.ValidFrom = request.ValidFrom;
             existing.ValidUntil = request.ValidUntil;
             existing.GrantedBy = request.GrantedBy;
@@ -103,11 +113,16 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
     /// <summary>
     /// Thu hồi phân công. Idempotent: thu hồi một dòng đã thu hồi không lỗi, vẫn trả về dòng đó
     /// để audit ghi đúng sự kiện.
+    ///
+    /// <para><paramref name="organizationId"/> lọc ngay trong truy vấn: người có quyền ở tổ
+    /// chức A thu hồi phân công của tổ chức B phải nhận 404 y hệt "không tồn tại", vừa chặn
+    /// được vượt scope vừa không lộ ra sự tồn tại của phân công ngoài phạm vi.</para>
     /// </summary>
     public async Task<CheckInAssignment?> RevokeAsync(
-        Guid assignmentId, DateTime now, CancellationToken ct)
+        Guid assignmentId, Guid organizationId, DateTime now, CancellationToken ct)
     {
-        var assignment = await db.Assignments.SingleOrDefaultAsync(x => x.Id == assignmentId, ct);
+        var assignment = await db.Assignments
+            .SingleOrDefaultAsync(x => x.Id == assignmentId && x.OrganizationId == organizationId, ct);
         if (assignment is null) return null;
         if (assignment.RevokedAt is null)
         {

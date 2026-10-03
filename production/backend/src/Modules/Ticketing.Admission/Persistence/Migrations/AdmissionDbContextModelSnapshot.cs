@@ -63,6 +63,8 @@ namespace Ticketing.Admission.Persistence.Migrations
                     b.HasIndex("TicketId")
                         .IsUnique();
 
+                    b.HasIndex("GateId", "ShowId");
+
                     b.HasIndex("StaffUserId", "CheckedInAt");
 
                     b.HasIndex("ShowId", "GateId", "CheckedInAt");
@@ -111,6 +113,8 @@ namespace Ticketing.Admission.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("GateId", "ShowId");
 
                     b.HasIndex("OrganizationId", "ShowId");
 
@@ -174,6 +178,49 @@ namespace Ticketing.Admission.Persistence.Migrations
                     b.ToTable("check_in_idempotency_records", (string)null);
                 });
 
+            modelBuilder.Entity("Ticketing.Admission.Domain.Gate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid>("ShowId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShowId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_gates_ShowId_Code");
+
+                    b.HasIndex("ShowId", "Status");
+
+                    b.ToTable("gates", (string)null);
+                });
+
             modelBuilder.Entity("Ticketing.Admission.Persistence.TicketPrincipal", b =>
                 {
                     b.Property<Guid>("Id")
@@ -192,6 +239,23 @@ namespace Ticketing.Admission.Persistence.Migrations
                     b.HasOne("Ticketing.Admission.Persistence.TicketPrincipal", null)
                         .WithMany()
                         .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ticketing.Admission.Domain.Gate", null)
+                        .WithMany()
+                        .HasForeignKey("GateId", "ShowId")
+                        .HasPrincipalKey("Id", "ShowId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ticketing.Admission.Domain.CheckInAssignment", b =>
+                {
+                    b.HasOne("Ticketing.Admission.Domain.Gate", null)
+                        .WithMany()
+                        .HasForeignKey("GateId", "ShowId")
+                        .HasPrincipalKey("Id", "ShowId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -33,6 +33,7 @@ using Ticketing.Notification.Api.Hubs;
 using Ticketing.Notification.Infrastructure.Persistence;
 using Ticketing.Payment;
 using Ticketing.Payment.Api;
+
 using Ticketing.Payment.Persistence;
 using Ticketing.Ticketing;
 using Ticketing.Ticketing.Api;
@@ -354,6 +355,8 @@ public class Program
         app.MapBookingInternalEndpoints();
         app.MapBookingPublicEndpoints();
         app.MapPaymentEndpoints();
+        // Chỉ local + phải bật tay (Payment:SimulateWebhook:Enabled); Production không có route.
+        app.MapSimulatedPayPalWebhookEndpoints(app.Configuration, app.Environment);
         app.MapTicketingEndpoints();
         app.MapAdmissionEndpoints();
 

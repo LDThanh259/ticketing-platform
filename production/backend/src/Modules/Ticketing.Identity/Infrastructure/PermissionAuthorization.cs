@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
+using Ticketing.Infrastructure.Auth;
 
 namespace Ticketing.Identity.Infrastructure;
 
@@ -42,26 +43,4 @@ public sealed class PermissionAuthorizationHandler(IAuthorizationDecisionService
         }
     }
 
-}
-
-public static class OrganizationContext
-{
-    public const string HeaderName = "X-Organization-Id";
-
-    public static Guid? TryRead(HttpContext httpContext)
-    {
-        if (httpContext.Request.Headers.TryGetValue(HeaderName, out var header)
-            && Guid.TryParse(header.FirstOrDefault(), out var orgId))
-        {
-            return orgId;
-        }
-
-        if (httpContext.Request.RouteValues.TryGetValue("orgId", out var value)
-            && Guid.TryParse(value?.ToString(), out orgId))
-        {
-            return orgId;
-        }
-
-        return null;
-    }
 }

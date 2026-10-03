@@ -426,8 +426,11 @@ public static class PaymentEndpoints
         {
             webhook = await provider.VerifyWebhookAsync(new PaymentProviderWebhookRequest(headers, rawBody), ct);
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException)
         {
+            // JsonException xảy ra khi PayPal gửi body không phải JSON (đường bị đẩy sai,
+            // proxy cắt body, scanner quét nhầm endpoint). Lỗi của phía gửi không được
+            // thành 500 — PayPal coi 5xx là lỗi hạ tầng và sẽ retry vô ích.
             return Results.BadRequest(new { error = "invalid_paypal_webhook" });
         }
 

@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Identity.Application;
 using Ticketing.Identity.Infrastructure;
+using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
 
 namespace Ticketing.Identity.Api;

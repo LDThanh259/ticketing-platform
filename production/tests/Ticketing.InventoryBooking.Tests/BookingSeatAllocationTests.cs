@@ -9,9 +9,9 @@ namespace Ticketing.InventoryBooking.Tests;
 /// <summary>
 /// D10a (chốt 2026-09-30) — Booking ghi allocation ghế bền vững ngay khi tạo order.
 ///
-/// <para>Đây là phần D10a cho phép chạy: liên kết ghế–vé. Phần <c>TicketIssuer</c> ghi snapshot
-/// lên bảng <c>tickets</c> cố ý CHƯA bật — nguồn của <c>SeatLabel</c>/<c>SectionId</c>/<c>MapVersionId</c>
-/// còn là câu hỏi mở, xem PD-010 mục D10a.</para>
+/// <para>Ticketing <c>TicketIssuer</c> đọc allocation qua contract Booking và ghi snapshot
+/// <c>SeatLabel</c>/<c>SectionId</c>/<c>MapVersionId</c> lên <c>tickets</c>; Booking không
+/// suy ordinal bằng cách sắp xếp ID và không đọc DbContext nội bộ của Inventory/Catalog.</para>
 ///
 /// <para>Mọi test chạy trên PostgreSQL thật của fixture và tự reset trước mỗi test.</para>
 /// </summary>

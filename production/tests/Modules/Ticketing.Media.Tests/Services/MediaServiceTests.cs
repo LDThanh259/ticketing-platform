@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using Ticketing.Core.Exceptions;
+using Ticketing.Media.Application;
 using Ticketing.Media.Application.Abstractions;
 using Ticketing.Media.Application.Dtos;
 using Ticketing.Media.Application.Services;
@@ -38,10 +39,21 @@ public class MediaServiceTests
         SessionExpiryHours = 24
     };
 
-    private MediaService CreateService(IMediaReferenceReader? referenceReader = null)
+    private MediaService CreateService(
+        IMediaReferenceReader? referenceReader = null,
+        FakeOrgPermissionEvaluator? permissions = null,
+        bool grantUpload = true)
     {
         _httpContextAccessor.HttpContext = new DefaultHttpContext();
         _httpContextAccessor.HttpContext.Request.Headers["X-Organization-Id"] = _organizationId.ToString();
+        permissions ??= new FakeOrgPermissionEvaluator();
+        // Mặc định cho happy path: mọi đường ghi giờ hỏi media.assets.upload.org.
+        // Test tập trung vào việc TỪ CHỐI thì truyền grantUpload: false.
+        if (grantUpload)
+        {
+            permissions.Granted.Add(MediaPermissions.UploadOrg);
+        }
+
         return new MediaService(
             _storage,
             new ImageProcessingService(),
@@ -53,6 +65,7 @@ public class MediaServiceTests
             _rabbit,
             Microsoft.Extensions.Options.Options.Create(_options),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<MediaService>.Instance,
+            permissions,
             _httpContextAccessor,
             referenceReader);
     }
@@ -99,6 +112,162 @@ public class MediaServiceTests
             SizeBytes = content.Length,
             Content = content
         }));
+    }
+
+    // =====================================================================
+    // RÒ DỮ LIỆU QUA ĐƯỜNG GHI. Trước đây RequireOrganization chỉ chặn Guid.Empty,
+    // nên user đã đăng nhập gõ X-Organization-Id của tổ chức bất kỳ vẫn tạo được
+    // asset trong đó (đọc lại thì EnsureOwnerAsync chặn — nên đây là rò, không phải
+    // leo thang đặc quyền). Các test dưới khoá lại đúng lỗ đó.
+    // =====================================================================
+
+    [Fact]
+    public async Task CreateDirectUpload_WithoutUploadPermission_ThrowsAndWritesNothing()
+    {
+        var svc = CreateService(grantUpload: false);
+        var content = new MemoryStream(new byte[] { 0x01 });
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => svc.CreateDirectUploadAsync(new DirectUploadCommand
+        {
+            OwnerModule = "Catalog",
+            OrganizationId = Guid.NewGuid(), // tổ chức của kẻ gọi, không phải tổ chức họ
+            FileName = "intruder.png",
+            ContentType = "image/png",
+            SizeBytes = content.Length,
+            Content = content
+        }));
+
+        // Chặn TRƯỚC mọi side effect: không có byte nào lên storage, không có row nào.
+        Assert.Empty(_storage.Objects);
+        Assert.Empty(_mediaRepo.Assets);
+    }
+
+    [Fact]
+    public async Task CreateDirectUpload_UploadPermissionOfAnotherOrganization_Throws()
+    {
+        // Quyền tải lên có thật, nhưng của tổ chức khác → vẫn phải chặn.
+        var permissions = new FakeOrgPermissionEvaluator();
+        permissions.GrantedPerOrg[MediaPermissions.UploadOrg] = new HashSet<Guid> { _organizationId };
+        var svc = CreateService(permissions: permissions, grantUpload: false);
+        var content = new MemoryStream(new byte[] { 0x01 });
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => svc.CreateDirectUploadAsync(new DirectUploadCommand
+        {
+            OwnerModule = "Catalog",
+            OrganizationId = Guid.NewGuid(),
+            FileName = "intruder.png",
+            ContentType = "image/png",
+            SizeBytes = content.Length,
+            Content = content
+        }));
+
+        Assert.Empty(_mediaRepo.Assets);
+    }
+
+    [Fact]
+    public async Task CreateDirectUpload_AsksIdentityAboutTheTargetOrganization()
+    {
+        // Không được "có quyền ở tổ chức nào đó thì xong": Identity phải được hỏi đúng
+        // tổ chức mà asset sắp ghi vào.
+        var permissions = new FakeOrgPermissionEvaluator();
+        permissions.GrantedPerOrg[MediaPermissions.UploadOrg] = new HashSet<Guid> { _organizationId };
+        var svc = CreateService(permissions: permissions, grantUpload: false);
+        var foreignOrg = Guid.NewGuid();
+        var content = new MemoryStream(new byte[] { 0x01 });
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => svc.CreateDirectUploadAsync(new DirectUploadCommand
+        {
+            OwnerModule = "Catalog",
+            OrganizationId = foreignOrg,
+            FileName = "intruder.png",
+            ContentType = "image/png",
+            SizeBytes = content.Length,
+            Content = content
+        }));
+
+        var asked = Assert.Single(permissions.Asked);
+        Assert.Equal(_currentUser.UserId, asked.UserId);
+        Assert.Equal(MediaPermissions.UploadOrg, asked.PermissionKey);
+        Assert.Equal(foreignOrg, asked.OrganizationId);
+    }
+
+    [Fact]
+    public async Task CreateUploadIntent_WithoutUploadPermission_IssuesNoUrlAndNoAsset()
+    {
+        var svc = CreateService(grantUpload: false);
+        _storage.PresignedUploadUrl = "http://localhost/upload/abc";
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => svc.CreateUploadIntentAsync(new UploadIntentCommand
+        {
+            OwnerModule = "Catalog",
+            OrganizationId = Guid.NewGuid(),
+            FileName = "doc.pdf",
+            ContentType = "application/pdf",
+            SizeBytes = 50 * 1024 * 1024
+        }));
+
+        Assert.Empty(_mediaRepo.Assets);
+    }
+
+    [Fact]
+    public async Task InitiateChunkedUpload_WithoutUploadPermission_CreatesNoSession()
+    {
+        var svc = CreateService(grantUpload: false);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => svc.InitiateChunkedUploadAsync(new InitChunkedUploadCommand
+        {
+            OwnerModule = "Catalog",
+            OrganizationId = Guid.NewGuid(),
+            FileName = "movie.mp4",
+            ContentType = "video/mp4",
+            SizeBytes = 200 * 1024 * 1024
+        }));
+
+        Assert.Empty(_mediaRepo.Assets);
+        Assert.Empty(_sessionRepo.Sessions);
+    }
+
+    [Fact]
+    public async Task ConfirmPresignedUpload_AfterPermissionRevoked_Throws()
+    {
+        // Quyền thu hồi giữa chừng phải có hiệu lực ngay: EnsureOwnerAsync một mình
+        // không hỏi membership nên nếu chỉ có nó thì lượt này vẫn lọt.
+        var permissions = new FakeOrgPermissionEvaluator();
+        permissions.Granted.Add(MediaPermissions.UploadOrg);
+        var svc = CreateService(permissions: permissions);
+
+        var png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+        var key = "catalog/2026/08/revoked.png";
+        await _storage.SaveAsync(key, new MemoryStream(png), "image/png", CancellationToken.None);
+        var asset = MediaAsset.New("Catalog", null, "photo.png", "image/png", png.Length, MediaKind.Image, "Local", key, _currentUser.UserId, _organizationId);
+        _mediaRepo.Assets[asset.Id] = asset;
+
+        permissions.Granted.Remove(MediaPermissions.UploadOrg); // bị rút khỏi tổ chức
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => svc.ConfirmPresignedUploadAsync(asset.Id));
+        Assert.NotEqual(MediaStatus.Ready, asset.Status);
+    }
+
+    [Fact]
+    public async Task CompleteChunkedUpload_AfterPermissionRevoked_Throws()
+    {
+        var permissions = new FakeOrgPermissionEvaluator();
+        permissions.Granted.Add(MediaPermissions.UploadOrg);
+        var svc = CreateService(permissions: permissions);
+
+        var asset = MediaAsset.New("Catalog", null, "big.pdf", "application/pdf", 152 * 1024 * 1024, MediaKind.Document, "Local", "cat/2026/08/big.pdf", _currentUser.UserId, _organizationId);
+        _mediaRepo.Assets[asset.Id] = asset;
+        var session = MediaUploadSession.New(asset.Id, "upload-revoked", _options.ChunkSizeBytes, 19, DateTime.UtcNow.AddHours(24));
+        _sessionRepo.Sessions[session.Id] = session;
+        for (var partNumber = 1; partNumber <= session.TotalParts; partNumber++)
+            await _sessionRepo.AddPartAsync(MediaUploadPart.New(session.Id, partNumber, $"etag-{partNumber}", _options.ChunkSizeBytes));
+
+        permissions.Granted.Remove(MediaPermissions.UploadOrg);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => svc.CompleteChunkedUploadAsync(session.Id));
+        Assert.Equal(UploadSessionStatus.InProgress, session.Status);
+        Assert.Equal(MediaStatus.Pending, asset.Status);
     }
 
     [Fact]
@@ -313,6 +482,38 @@ public class MediaServiceTests
     {
         var svc = CreateService();
         var asset = MediaAsset.New("Catalog", null, "legacy.pdf", "application/pdf", 1, MediaKind.Document, "Local", "cat/legacy.pdf");
+        _mediaRepo.Assets[asset.Id] = asset;
+        _storage.Objects[asset.StorageKey] = [1];
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => svc.OpenAssetStreamAsync(asset.Id));
+    }
+
+    // Trước đây nhánh "admin đọc được mọi asset" trong EnsureOwner được viết bằng
+    // ICurrentUserContext.HasPermission — luôn false vì claim "permissions" không tồn tại,
+    // nên nhánh đó chết và admin hợp lệ cũng bị chặn. Hai test dưới khẳng định nhánh chạy được
+    // khi Identity thực sự cấp quyền, và vẫn chặn khi không có quyền đó.
+    [Fact]
+    public async Task GlobalMediaReader_CanReadAnAssetTheyDoNotOwn()
+    {
+        var permissions = new FakeOrgPermissionEvaluator();
+        permissions.Granted.Add(MediaPermissions.ReadGlobal);
+        var svc = CreateService(permissions: permissions);
+
+        var asset = MediaAsset.New("Catalog", null, "a.pdf", "application/pdf", 1, MediaKind.Document, "Local", "cat/admin.pdf", Guid.NewGuid());
+        _mediaRepo.Assets[asset.Id] = asset;
+        _storage.Objects[asset.StorageKey] = [1];
+
+        var stream = await svc.OpenAssetStreamAsync(asset.Id);
+        Assert.NotNull(stream);
+    }
+
+    [Fact]
+    public async Task WithoutTheGlobalPermission_ReadingAnotherOwnersAssetIsStillForbidden()
+    {
+        var permissions = new FakeOrgPermissionEvaluator();   // không cấp gì
+        var svc = CreateService(permissions: permissions);
+
+        var asset = MediaAsset.New("Catalog", null, "a.pdf", "application/pdf", 1, MediaKind.Document, "Local", "cat/plain.pdf", Guid.NewGuid());
         _mediaRepo.Assets[asset.Id] = asset;
         _storage.Objects[asset.StorageKey] = [1];
 

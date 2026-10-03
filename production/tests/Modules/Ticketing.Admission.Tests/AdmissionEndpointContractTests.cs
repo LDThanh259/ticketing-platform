@@ -32,10 +32,14 @@ public sealed class AdmissionEndpointContractTests
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton<CheckInService>(_ => null!);   // chỉ để route table dựng được
         builder.Services.AddSingleton<CheckInAssignmentStore>(_ => null!);
+        builder.Services.AddSingleton<global::Ticketing.Admission.Application.GateStore>(_ => null!);
         // Handler suy luận tham số ngay lúc dựng endpoint: thiếu một dịch vụ là NỔ endpoint table,
         // chứ không phải chỉ một test đỏ.
         builder.Services.AddSingleton<global::Ticketing.Admission.Observability.CheckInMetrics>();
         builder.Services.AddSingleton<global::Ticketing.Infrastructure.Auditing.IAuditLogWriter>(_ => null!);
+        builder.Services.AddSingleton<global::Ticketing.Admission.Persistence.AdmissionDbContext>(_ => null!);
+        builder.Services.AddSingleton<global::Ticketing.Core.Abstractions.IOrgPermissionEvaluator>(_ => null!);
+        builder.Services.AddSingleton<global::Ticketing.Core.Contracts.IShowOrganizationResolver>(_ => null!);
         builder.Services.AddSingleton<global::Ticketing.Core.Abstractions.ICurrentUserContext>(
             new StubCurrentUser(Guid.NewGuid()));
         var app = builder.Build();
@@ -102,30 +106,52 @@ public sealed class AdmissionEndpointContractTests
     }
 
     [Fact]
-    public async Task AssignmentEndpoints_RequirePrivilegedMfaAndStayUnderInternalPrefix()
+    public async Task AssignmentAndGateEndpoints_RequirePrivilegedMfaAndStayUnderInternalPrefix()
     {
         await using var app = BuildApp();
         var all = All(app);
-        var routes = all.Select(e => e.RoutePattern.RawText!)
+
+        // Liệt kê TẤT CẤ cặp (method, route): thêm một endpoint cổng mà quên cập nhật ở đây sẽ
+        // làm test đỏ, tức không thể lặng lẽ mở thêm đường ghi vào dữ liệu soát vé.
+        // Cùng một route có cả GET và POST là hai endpoint riêng (MapGet/MapPost), nên so cả
+        // method chứ không chỉ chuỗi route — nếu không sẽ trông như route bị đăng ký hai lần.
+        var routes = all
+            .SelectMany(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods
+                .Select(method => $"{method} {e.RoutePattern.RawText}"))
             .OrderBy(r => r, StringComparer.Ordinal)
             .ToArray();
 
         Assert.Equal(
             new[]
             {
-                "/api/admission/check-ins",
-                "/api/admission/internal/assignments",
-                "/api/admission/internal/assignments/{assignmentId:guid}/revoke"
+                "GET /api/admission/internal/shows/{showId:guid}/gates",
+                "POST /api/admission/check-ins",
+                "POST /api/admission/internal/assignments",
+                "POST /api/admission/internal/assignments/{assignmentId:guid}/revoke",
+                "POST /api/admission/internal/gates/{gateId:guid}/activate",
+                "POST /api/admission/internal/gates/{gateId:guid}/deactivate",
+                "POST /api/admission/internal/shows/{showId:guid}/gates"
             },
             routes);
 
         // Provisioning = thao tác nâng quyền (Operations) ⇒ phải MFA + permission.
-        foreach (var route in routes.Where(r => r.Contains("/internal/", StringComparison.Ordinal)))
+        foreach (var endpoint in all.Where(e =>
+                     e.RoutePattern.RawText!.Contains("/internal/", StringComparison.Ordinal)))
         {
-            var endpoint = all.Single(e => e.RoutePattern.RawText == route);
             var authorize = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>();
             Assert.Contains(authorize, a => a.Policy == "PrivilegedMfa");
         }
+    }
+
+    [Fact]
+    public async Task ThereIsNoEndpointThatDeletesAGate()
+    {
+        // Cổng đã có lịch sử check-in là dữ liệu đối soát. Cách ngừng dùng là vô hiệu hoá;
+        // một route DELETE sau này sẽ xoá được dòng lịch sử theo gián tiếp, nên chặn ở đây.
+        await using var app = BuildApp();
+
+        Assert.DoesNotContain(All(app), e => e.Metadata.GetMetadata<HttpMethodMetadata>()?
+            .HttpMethods.Any(m => m == HttpMethods.Delete) == true);
     }
 
     private sealed class StubCurrentUser(Guid userId) : global::Ticketing.Core.Abstractions.ICurrentUserContext

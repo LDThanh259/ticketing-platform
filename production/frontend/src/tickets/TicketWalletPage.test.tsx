@@ -2,6 +2,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TicketWalletPage } from './TicketWalletPage';
 
+// Mã QR thật chỉ là SVG trộn từ token — không assert được vào nội dung. Thay bằng bản in
+// token ra text để test kiểm được đúng thứ nguy hiểm: mã của vé nào đang hiển thị.
+vi.mock('qrcode.react', () => ({
+  QRCodeCanvas: ({ value }: { value: string }) => <div data-testid="qr-value">{value}</div>,
+}));
+
 /**
  * FRONTEND-027 — test ví vé.
  *
@@ -140,5 +146,37 @@ describe('TicketWalletPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hiện mã QR' }));
 
     expect(await screen.findByText(message as string)).toBeTruthy();
+  });
+
+  it('mở vé khác khi vé trước đang tải: QR của vé cũ không được đè lên vé mới', async () => {
+    const second = { ...TICKET, ticketId: 'ticket-2', ordinal: 2, seatLabel: 'B-4' };
+    fetchMock.mockResolvedValueOnce(raw({ items: [TICKET, second], hasMore: false }));
+    render(<TicketWalletPage />);
+    await screen.findByText('Vé 1');
+
+    // Vé A được yêu cầu nhưng cố tình chậm trả lời; vé B trả ngay.
+    let resolveA: (value: Response) => void = () => {};
+    const slowA = new Promise<Response>((resolve) => { resolveA = resolve; });
+
+    fetchMock.mockImplementationOnce(() => slowA);
+    fetchMock.mockResolvedValueOnce(raw({
+      ticketId: 'ticket-2', showId: TICKET.showId, token: 'token-of-B', kid: 'k1',
+      expiresAt: '2026-10-01T09:00:00Z', seatLabel: 'B-4',
+    }));
+
+    const buttons = screen.getAllByRole('button', { name: 'Hiện mã QR' });
+    fireEvent.click(buttons[0]);
+    fireEvent.click(buttons[1]);
+
+    await waitFor(() => expect(screen.getByText(/Đưa mã này tới quầy/)).toBeTruthy());
+
+    // Phản hồi chậm của vé A về sau: không được thay thế mã đang hiển thị của vé B.
+    resolveA(raw({
+      ticketId: TICKET.ticketId, showId: TICKET.showId, token: 'token-of-A', kid: 'k1',
+      expiresAt: '2026-10-01T09:00:00Z', seatLabel: 'B-3',
+    }));
+
+    await waitFor(() => expect(screen.getByTestId('qr-value').textContent).toBe('token-of-B'));
+    expect(screen.getByTestId('qr-value').textContent).not.toContain('token-of-A');
   });
 });

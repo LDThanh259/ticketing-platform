@@ -29,7 +29,7 @@ public sealed class AdmissionPersistenceTests(AdmissionPostgresFixture fixture)
     // ------------------------------------------------------------------
 
     [AdmissionPostgresFact]
-    public async Task Migration_CreatesTheThreeAdmissionTables()
+    public async Task Migration_CreatesTheAdmissionTablesIncludingGates()
     {
         await using var connection = new NpgsqlConnection(fixture.ConnectionString);
         await connection.OpenAsync();
@@ -37,14 +37,15 @@ public sealed class AdmissionPersistenceTests(AdmissionPostgresFixture fixture)
             """
             SELECT table_name FROM information_schema.tables
             WHERE table_schema = 'public'
-              AND table_name IN ('check_ins', 'check_in_idempotency_records', 'check_in_assignments')
+              AND table_name IN ('check_ins', 'check_in_idempotency_records', 'check_in_assignments', 'gates')
             """, connection);
         await using var reader = await command.ExecuteReaderAsync();
         var names = new List<string>();
         while (await reader.ReadAsync()) names.Add(reader.GetString(0));
 
         Assert.Equal(
-            new[] { "check_in_assignments", "check_in_idempotency_records", "check_ins" }.OrderBy(x => x),
+            new[] { "check_in_assignments", "check_in_idempotency_records", "check_ins", "gates" }
+                .OrderBy(x => x),
             names.OrderBy(x => x));
     }
 
@@ -70,7 +71,8 @@ public sealed class AdmissionPersistenceTests(AdmissionPostgresFixture fixture)
     public async Task CheckIn_RejectsATicketThatDoesNotExist()
     {
         await using var db = fixture.CreateAdmissionDb();
-        db.CheckIns.Add(NewCheckIn(Guid.NewGuid()));
+        var checkIn = await NewCheckInWithGateAsync(db, Guid.NewGuid());
+        db.CheckIns.Add(checkIn);
 
         // FK thật: một dòng check-in không thể tồn tại cho vé không có thật.
         var ex = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
@@ -85,7 +87,7 @@ public sealed class AdmissionPersistenceTests(AdmissionPostgresFixture fixture)
 
         await using (var db = fixture.CreateAdmissionDb())
         {
-            var checkIn = NewCheckIn(ticketId);
+            var checkIn = await NewCheckInWithGateAsync(db, ticketId);
             checkIn.SeatLabel = "D-5";
             checkIn.SectionId = await ReadSectionAsync(ticketId);
             db.CheckIns.Add(checkIn);
@@ -106,14 +108,14 @@ public sealed class AdmissionPersistenceTests(AdmissionPostgresFixture fixture)
 
         await using (var db = fixture.CreateAdmissionDb())
         {
-            db.CheckIns.Add(NewCheckIn(ticketId));
+            db.CheckIns.Add(await NewCheckInWithGateAsync(db, ticketId));
             await db.SaveChangesAsync();
         }
 
         // Quét lần hai phải bị DB chặn, không phải bị handler lo — đây là hàng rào cuối cùng
         // khi có nhiều replica hoặc race giữa hai request.
         await using var second = fixture.CreateAdmissionDb();
-        second.CheckIns.Add(NewCheckIn(ticketId));
+        second.CheckIns.Add(await NewCheckInWithGateAsync(second, ticketId));
         var ex = await Assert.ThrowsAsync<DbUpdateException>(() => second.SaveChangesAsync());
         Assert.Contains("IX_check_ins_TicketId", ex.InnerException?.Message ?? ex.Message,
             StringComparison.Ordinal);
@@ -156,9 +158,14 @@ public sealed class AdmissionPersistenceTests(AdmissionPostgresFixture fixture)
     public async Task Idempotency_ConcurrentSameKey_OnlyOneRequestWins()
     {
         var (staffId, showId) = (Guid.NewGuid(), Guid.NewGuid());
-        var gateId = Guid.NewGuid();
         var ticketA = await SeedTicketAsync();
         var ticketB = await SeedTicketAsync();
+
+        // Cổng thật cho show: cả hai "scanner" dùng chung một cổng, và FK composite bắt buộc nó
+        // phải thuộc đúng show đó.
+        var gateId = Guid.Empty;
+        await using (var gateDb = fixture.CreateAdmissionDb())
+            gateId = (await AdmissionPostgresFixture.SeedGateAsync(gateDb, showId)).Id;
 
         // Hai "scanner" cùng key, cùng payload, chạy thật song song trên PostgreSQL.
         async Task<(IdempotencyOutcome Outcome, bool Accepted)> RunAsync(Guid ticketId, Guid gate)
@@ -221,13 +228,15 @@ public sealed class AdmissionPersistenceTests(AdmissionPostgresFixture fixture)
     [AdmissionPostgresFact]
     public async Task Assignment_IsEffectiveOnlyBetweenValidFromAndRevocation()
     {
-        var (staffId, showId, gateId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var (staffId, showId) = (Guid.NewGuid(), Guid.NewGuid());
         var now = DateTime.UtcNow;
 
         await using var db = fixture.CreateAdmissionDb();
         var store = new CheckInAssignmentStore(db);
+        var organization = Guid.NewGuid();
+        var gateId = (await AdmissionPostgresFixture.SeedGateAsync(db, showId)).Id;
         var assignment = await store.GrantAsync(
-            new AssignmentGrantRequest(staffId, showId, gateId, Guid.NewGuid(), Guid.NewGuid(),
+            new AssignmentGrantRequest(staffId, showId, gateId, organization, Guid.NewGuid(),
                 "admission.checkin.execute", now.AddMinutes(-1), null), now, CancellationToken.None);
 
         Assert.True(await store.IsAssignedAsync(staffId, showId, gateId, now, CancellationToken.None));
@@ -237,7 +246,7 @@ public sealed class AdmissionPersistenceTests(AdmissionPostgresFixture fixture)
         // Trước khi hiệu lực.
         Assert.False(await store.IsAssignedAsync(staffId, showId, gateId, now.AddMinutes(-5), CancellationToken.None));
 
-        await store.RevokeAsync(assignment.Id, now, CancellationToken.None);
+        await store.RevokeAsync(assignment.Id, organization, now, CancellationToken.None);
 
         // D8: thu hồi có hiệu lực ngay ở lần kiểm tra kế tiếp, không chờ cache/claim hết hạn.
         Assert.False(await store.IsAssignedAsync(staffId, showId, gateId, now, CancellationToken.None));
@@ -246,13 +255,15 @@ public sealed class AdmissionPersistenceTests(AdmissionPostgresFixture fixture)
     [AdmissionPostgresFact]
     public async Task Assignment_GrantIsIdempotent_AndRevokeIsIdempotent()
     {
-        var (staffId, showId, gateId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var (staffId, showId) = (Guid.NewGuid(), Guid.NewGuid());
         var now = DateTime.UtcNow;
 
         await using var db = fixture.CreateAdmissionDb();
         var store = new CheckInAssignmentStore(db);
+        var organization = Guid.NewGuid();
+        var gateId = (await AdmissionPostgresFixture.SeedGateAsync(db, showId)).Id;
         var request = new AssignmentGrantRequest(
-            staffId, showId, gateId, Guid.NewGuid(), Guid.NewGuid(),
+            staffId, showId, gateId, organization, Guid.NewGuid(),
             "admission.checkin.execute", now.AddMinutes(-1), null);
 
         var first = await store.GrantAsync(request, now, CancellationToken.None);
@@ -261,8 +272,49 @@ public sealed class AdmissionPersistenceTests(AdmissionPostgresFixture fixture)
         Assert.Equal(first.Id, second.Id);
         Assert.Equal(1, await db.Assignments.CountAsync());
 
-        await store.RevokeAsync(first.Id, now, CancellationToken.None);
-        await store.RevokeAsync(first.Id, now, CancellationToken.None);   // lần hai là no-op
+        await store.RevokeAsync(first.Id, organization, now, CancellationToken.None);
+        await store.RevokeAsync(first.Id, organization, now, CancellationToken.None);   // lần hai là no-op
+        Assert.Equal(1, await db.Assignments.CountAsync());
+
+        // Thu hồi phân công thuộc tổ chức khác phải không thấy dòng đó — trả null y hệt
+        // "không tồn tại", để không dò ra được phân công ngoài scope.
+        Assert.Null(await store.RevokeAsync(first.Id, Guid.NewGuid(), now, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Assignment_Grant_RefusesToMoveAnAssignmentBetweenOrganizations()
+    {
+        // Grant tìm dòng hiện có theo (staff, show, gate) KHÔNG lọc tổ chức — nếu lọc thì hai
+        // tổ chức cùng cấp sẽ tạo hai dòng, mà IsAssignedAsync không lọc tổ chức nên phân
+        // công của tổ chức B vẫn mở quyền quét cho nhân viên tổ chức A. Thay vào đó phải chặn.
+        var (staffId, showId) = (Guid.NewGuid(), Guid.NewGuid());
+        var now = DateTime.UtcNow;
+        var organizationA = Guid.NewGuid();
+        var organizationB = Guid.NewGuid();
+
+        await using var db = fixture.CreateAdmissionDb();
+        var store = new CheckInAssignmentStore(db);
+        var gateId = (await AdmissionPostgresFixture.SeedGateAsync(db, showId)).Id;
+
+        var original = await store.GrantAsync(
+            new AssignmentGrantRequest(
+                staffId, showId, gateId, organizationB, Guid.NewGuid(),
+                "admission.checkin.execute", now.AddMinutes(-1), null),
+            now, CancellationToken.None);
+
+        // Tổ chức A thử "cấp lại" vào bộ (staff, show, gate) đã thuộc tổ chức B.
+        var stolen = await store.GrantAsync(
+            new AssignmentGrantRequest(
+                staffId, showId, gateId, organizationA, Guid.NewGuid(),
+                "admission.checkin.execute", now.AddMinutes(-1), null),
+            now, CancellationToken.None);
+
+        Assert.Null(stolen);
+
+        // Dòng gốc phải còn nguyên tổ chức B, không bị kéo sang A.
+        var persisted = await db.Assignments.SingleAsync();
+        Assert.Equal(organizationB, persisted.OrganizationId);
+        Assert.Equal(original.Id, persisted.Id);
         Assert.Equal(1, await db.Assignments.CountAsync());
     }
 
@@ -342,9 +394,6 @@ public sealed class AdmissionPersistenceTests(AdmissionPostgresFixture fixture)
         return await db.Tickets.AsNoTracking().Where(t => t.Id == ticketId).Select(t => t.SectionId).SingleAsync();
     }
 
-    private static CheckIn NewCheckIn(Guid ticketId) =>
-        NewCheckIn(ticketId, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-
     private static CheckIn NewCheckIn(Guid ticketId, Guid showId, Guid gateId, Guid staffId) => new()
     {
         Id = Guid.NewGuid(),
@@ -356,4 +405,16 @@ public sealed class AdmissionPersistenceTests(AdmissionPostgresFixture fixture)
         CheckedInAt = DateTime.UtcNow,
         CorrelationId = "test-correlation"
     };
+
+    /// <summary>
+    /// Dòng check-in kèm cổng THẬT của show. Cố tình không có overload nào cho phép tạo
+    /// check-in với <c>gateId</c> bịa: FK composite sang <c>gates</c> là thứ chứng minh ràng buộc
+    /// này, và một helper tiện tay sẽ làm mất đúng điều đó.
+    /// </summary>
+    private static async Task<CheckIn> NewCheckInWithGateAsync(
+        AdmissionDbContext db, Guid ticketId, Guid? showId = null, Guid? staffId = null)
+    {
+        var gate = await AdmissionPostgresFixture.SeedGateAsync(db, showId ?? Guid.NewGuid());
+        return NewCheckIn(ticketId, gate.ShowId, gate.Id, staffId ?? Guid.NewGuid());
+    }
 }

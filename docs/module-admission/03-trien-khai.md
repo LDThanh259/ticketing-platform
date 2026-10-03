@@ -5,7 +5,7 @@
 ## Điều kiện và cấu hình
 
 - Runtime: .NET 9 cho backend; Node 24/nginx cho frontend; PostgreSQL 16 và RabbitMQ 3.13 theo compose production.
-- Cấu hình liên quan: ConnectionStrings__Default, Admission__OfflineWindowMinutes (đề xuất).
+- Cấu hình liên quan hiện tại: ConnectionStrings__Default. Không cấu hình offline check-in trong Phase 9; yêu cầu offline được chuyển vào backlog theo [báo cáo readiness Phase 9](../reports/2026-09-30-phase-9-admission-readiness.md).
 - Secret chỉ cấp qua secret manager/environment ở thời điểm chạy; không commit và không in ra log.
 - Database/context: AdmissionDbContext (đề xuất).
 - Project/artefact: [Ticketing.Admission.csproj](../../production/backend/src/Modules/Ticketing.Admission/Ticketing.Admission.csproj).
@@ -20,7 +20,6 @@
 |---|---|
 | `ASPNETCORE_ENVIRONMENT` | `Production` |
 | `ConnectionStrings__Default` | `Host=<db-host>;...` |
-| `Admission__OfflineWindowMinutes` | `<approved-value>` |
 
 Chưa có DbContext production hoàn chỉnh cho module này; không được chạy migration giả định. Hoàn thiện schema/rollback trong feature tương ứng trước khi tạo migration đầu tiên.
 

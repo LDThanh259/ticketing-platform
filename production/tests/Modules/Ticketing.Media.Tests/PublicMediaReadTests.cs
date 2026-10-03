@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Ticketing.Core.Exceptions;
+using Ticketing.Media.Application;
 using Ticketing.Media.Application.Dtos;
 using Ticketing.Media.Application.Services;
 using Ticketing.Media.Domain.Entities;
@@ -33,11 +34,15 @@ public sealed class PublicMediaReadTests
     public PublicMediaReadTests()
     {
         var options = Microsoft.Extensions.Options.Options.Create(new MediaModuleOptions { StorageProvider = "Local" });
+        // Đường ghi giờ hỏi Identity; các test này chỉ quan tâm đường đọc công khai nên
+        // cấp sẵn quyền tải lên cho tổ chức của test.
+        var permissions = new FakeOrgPermissionEvaluator();
+        permissions.Granted.Add(MediaPermissions.UploadOrg);
         _service = new MediaService(
             _storage, new ImageProcessingService(), _repository, _publicCatalogEventReader,
             new FakeUploadSessionRepository(),
             _user, new FakeOutboxRepository(), new FakeRabbitMqPublisher(), options, NullLogger<MediaService>.Instance,
-            _httpContextAccessor, _mediaReferenceReader);
+            permissions, _httpContextAccessor, _mediaReferenceReader);
     }
 
     private async Task<MediaAsset> SeedReadyImageAsync(bool authenticated = true, Guid? organizationId = null, string ownerModule = "Catalog", Guid? ownerEntityId = null)
