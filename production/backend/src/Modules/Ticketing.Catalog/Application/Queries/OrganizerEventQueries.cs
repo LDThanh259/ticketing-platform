@@ -1,9 +1,56 @@
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Application.Dtos;
+using Ticketing.Core.Abstractions;
 using Ticketing.Core.Exceptions;
+using Ticketing.Core.Models.Paging;
 using Ticketing.Core.Resources;
 
 namespace Ticketing.Catalog.Application.Queries;
+
+/// <summary>
+/// Tab trạng thái của danh sách Ban tổ chức. Mỗi giá trị ánh xạ đúng một vị trí trong
+/// <see cref="Catalog.Domain.Enums.EventStatus"/>, cộng thời gian UTC khi tab cần nó.
+/// </summary>
+public static class OrganizerEventStatus
+{
+    public const string All = "all";
+    public const string Upcoming = "upcoming";
+    public const string Past = "past";
+    public const string Pending = "pending";
+    public const string Draft = "draft";
+
+    /// <summary>
+    /// Trạng thái riêng, KHÔNG gộp vào <see cref="Past"/>: một sự kiện đã hủy không phải
+    /// "đã diễn ra xong". Trước đây UI map Cancelled → past, làm người tổ chức tưởng
+    /// sự kiện đã tổ chức xong trong khi thực tế không diễn ra.
+    /// </summary>
+    public const string Cancelled = "cancelled";
+
+    public static bool IsKnown(string? value) => value is null or ""
+        || value is All or Upcoming or Past or Pending or Draft or Cancelled;
+}
+
+/// <summary>Bộ lọc + phân trang server-side cho GET /api/catalog/events/mine.</summary>
+public sealed record OrganizerEventFilter
+{
+    /// <summary>Từ khóa tìm trong tiêu đề (không phân biệt hoa thường).</summary>
+    public string? Q { get; init; }
+
+    /// <summary>Một trong <see cref="OrganizerEventStatus"/>; null = <c>all</c>.</summary>
+    public string? Status { get; init; }
+
+    /// <summary>start_asc | start_desc | created_desc (mặc định) | title_asc.</summary>
+    public string? Sort { get; init; }
+
+    public int Page { get; init; } = 1;
+    public int PageSize { get; init; } = 20;
+
+    /// <summary>
+    /// Mốc thời gian UTC đã ghim cho cả request. Ghim một lần ở tầng Application để
+    /// `upcoming`/`past` không đổi định nghĩa giữa lúc đếm và lúc lấy trang.
+    /// </summary>
+    public DateTime NowUtc { get; init; } = DateTime.UtcNow;
+}
 
 /// <summary>
 /// Truy vấn cho Organizer: trả Event của chính mình (mọi trạng thái).
@@ -11,8 +58,39 @@ namespace Ticketing.Catalog.Application.Queries;
 public sealed class OrganizerEventQueries
 {
     private readonly ICatalogRepository _repository;
+    private readonly IDateTimeProvider _clock;
 
-    public OrganizerEventQueries(ICatalogRepository repository) => _repository = repository;
+    public OrganizerEventQueries(ICatalogRepository repository, IDateTimeProvider clock)
+    {
+        _repository = repository;
+        _clock = clock;
+    }
+
+    /// <summary>Giới hạn cứng bất kể client truyền gì — chống unbounded response.</summary>
+    public const int MaxPageSize = 100;
+
+    /// <summary>
+    /// Danh sách có phân trang + lọc tại DB. Trả <see cref="PagedResult{T}"/> đúng
+    /// convention của Catalog (xem <c>GET /api/catalog/events</c>).
+    /// </summary>
+    public Task<PagedResult<EventDto>> SearchMyEventsAsync(
+        OrganizerEventFilter filter, Guid organizerId, Guid organizationId, CancellationToken ct = default)
+    {
+        if (organizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+
+        return _repository.SearchOrganizerEventsAsync(filter with
+        {
+            Page = Math.Max(1, filter.Page),
+            PageSize = Math.Clamp(filter.PageSize, 1, MaxPageSize),
+            Q = Normalize(filter.Q),
+            Sort = Normalize(filter.Sort),
+            // Tab không xác định = "tất cả" thay vì 400: đây là tham số điều hướng UI,
+            // client cũ và client mới đều phải chạy được với cùng một endpoint.
+            Status = OrganizerEventStatus.IsKnown(filter.Status) ? filter.Status : OrganizerEventStatus.All,
+            NowUtc = _clock.UtcNow
+        }, organizerId, organizationId, ct);
+    }
 
     public async Task<List<EventDto>> GetMyEventsAsync(Guid organizerId, Guid organizationId, CancellationToken ct = default)
     {
@@ -40,4 +118,7 @@ public sealed class OrganizerEventQueries
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {eventId} not found.");
         return eventAggregate.ToDto();
     }
+
+    private static string? Normalize(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
 }

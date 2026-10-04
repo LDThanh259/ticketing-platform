@@ -50,6 +50,8 @@ public static class AdmissionModuleExtensions
         services.AddScoped<CheckInAuthorizationService>();
         services.AddScoped<GateStore>();
         services.AddScoped<CheckInService>();
+        // Organizer Center: thống kê đã check-in theo show (chỉ đọc check_ins).
+        services.AddScoped<OrganizerCheckInQueries>();
 
         // D15: Ticketing hỏi "vé nào đã vào cổng" qua contract này khi thu hồi sau hoàn tiền.
         // TryAdd để module Admission đứng sau Ticketing trong thứ tự đăng ký mà vẫn thắng.

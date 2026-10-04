@@ -41,6 +41,8 @@ public static class PaymentModuleExtensions
             .GetRequiredService<Microsoft.Extensions.Options.IOptions<PaymentReconciliationOptions>>().Value);
         // Nguồn duy nhất của transition Paid/Refunded dùng chung cho webhook, admin refund và worker.
         services.AddScoped<IPaymentSettlementService, PaymentSettlementService>();
+        // Organizer Center: số tiền đã hoàn thực sự theo tập order (chỉ đọc payment_attempts).
+        services.AddScoped<OrganizerRefundQueries>();
         services.AddDbContext<PaymentDbContext>(options =>
         {
             var connection = configuration.GetConnectionString("Postgres");

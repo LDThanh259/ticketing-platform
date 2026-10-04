@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { catalogApi } from '../shared/catalogApi';
-import type { CatalogEventDto, VenueDto } from '../shared/catalogApi';
+import type { CatalogEventDto, OrganizerEventStatusFilter, PagedResult, VenueDto } from '../shared/catalogApi';
 import { getCurrentOrganizationId } from '../shared/organizationContext';
 
 // ============================================================
@@ -20,8 +20,13 @@ async function fetchVenue(id: string): Promise<VenueDto | undefined> {
   }
 }
 
+function venueAddress(venue: VenueDto): string | undefined {
+  const parts = [venue.addressDetail, venue.ward, venue.district, venue.province].filter(Boolean);
+  return parts.length ? parts.join(', ') : undefined;
+}
+
 // ============================================================
-// Organizer event with enriched venue info
+// Organizer event view model
 // ============================================================
 
 export interface OrganizerEventDisplay {
@@ -37,16 +42,13 @@ export interface OrganizerEventDisplay {
   venueId?: string;
   venueName?: string;
   venueAddress?: string;
-  /** số vé đã bán (tổng từ ticket types) */
-  ticketSold: number;
-  revenue: number;
   shows: CatalogEventDto['shows'];
 }
 
-export type EventStatusLabel = 'upcoming' | 'past' | 'pending' | 'draft';
+export type EventStatusLabel = 'upcoming' | 'past' | 'pending' | 'draft' | 'cancelled';
 
-/** Map backend EventStatusNumber → frontend status label */
-function mapStatus(status: number): EventStatusLabel {
+/** Map backend EventStatusNumber → frontend status label. */
+function mapStatus(status: number, now: number, endAt: string): EventStatusLabel {
   // 0=Draft 1=PendingReview 2=Published 3=Completed 4=Cancelled
   switch (status) {
     case 0:
@@ -54,60 +56,89 @@ function mapStatus(status: number): EventStatusLabel {
     case 1:
       return 'pending';
     case 2:
-      return 'upcoming';
+      // Published nhưng đã qua EndAt vẫn là "đã qua" — cùng quy tắc server dùng cho tab.
+      return Date.parse(endAt) < now ? 'past' : 'upcoming';
     case 3:
       return 'past';
     case 4:
-      return 'past';
+      // Sự kiện bị hủy KHÔNG phải "đã qua": nó có tab riêng để người tổ chức không tưởng
+      // sự kiện đã diễn ra. Trước đây map về 'past' là hiển thị sai sự thật.
+      return 'cancelled';
     default:
       return 'draft';
   }
 }
 
-/** Xác định status label dựa trên thời gian thực tế */
-function resolveStatus(event: CatalogEventDto): EventStatusLabel {
-  const base = mapStatus(event.status);
-  // Nếu Published nhưng đã kết thúc → "past"
-  if (base === 'upcoming') {
-    const now = Date.now();
-    const end = new Date(event.endAt).getTime();
-    if (end < now) return 'past';
-  }
-  return base;
+export interface OrganizerEventPage {
+  events: OrganizerEventDisplay[];
+  totalCount: number;
+  pageNumber: number;
+  pageSize: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrevious: boolean;
 }
 
-/**
- * Tính tổng vé đã bán & doanh thu từ shows.
- * Backend EventDto hiện chưa có field soldCount — khi API bổ sung
- * (vd: TicketTypeDto.SoldCount / EventDto.TicketSold) thì tính ở đây.
- */
-function aggregateTickets(shows: CatalogEventDto['shows']): { sold: number; revenue: number } {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  void shows;
-  return { sold: 0, revenue: 0 };
+export interface UseOrganizerEventsOptions {
+  enabled?: boolean;
+  /** Tab trạng thái — server lọc, không lọc ở client. */
+  status?: OrganizerEventStatusFilter;
+  /** Từ khóa; hook debounce trước khi gửi. */
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
+  /** Bỏ qua debounce (test hoặc khi cần tìm ngay). */
+  immediate?: boolean;
 }
 
-// ============================================================
-// Hook
-// ============================================================
+/** Độ trễ ô tìm kiếm: đủ để gõ xong một từ, ngắn để không tạo cảm giác "chết". */
+export const KEYWORD_DEBOUNCE_MS = 350;
 
-export function useOrganizerEvents(enabled = true) {
-  const [events, setEvents] = useState<OrganizerEventDisplay[]>([]);
+const EMPTY_PAGE = (pageSize: number): OrganizerEventPage => ({
+  events: [],
+  totalCount: 0,
+  pageNumber: 1,
+  pageSize,
+  totalPages: 0,
+  hasNext: false,
+  hasPrevious: false,
+});
+
+export function useOrganizerEvents({
+  enabled = true,
+  status = 'upcoming',
+  keyword = '',
+  page = 1,
+  pageSize = 5,
+  immediate = false,
+}: UseOrganizerEventsOptions = {}) {
+  const [debouncedKeyword, setDebouncedKeyword] = useState(keyword);
+  const [data, setData] = useState<OrganizerEventPage>(() => EMPTY_PAGE(pageSize));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [organizationId, setOrganizationId] = useState(getCurrentOrganizationId());
   const mountedRef = useRef(true);
   const requestVersion = useRef(0);
 
+  // Debounce từ khóa. `immediate` bỏ qua để test không phải đợi timer.
+  useEffect(() => {
+    if (immediate || KEYWORD_DEBOUNCE_MS <= 0) {
+      setDebouncedKeyword(keyword);
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedKeyword(keyword), KEYWORD_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [keyword, immediate]);
+
   const load = useCallback(async () => {
     const version = ++requestVersion.current;
     if (!enabled) {
-      setEvents([]);
+      setData(EMPTY_PAGE(pageSize));
       setLoading(false);
       return;
     }
     if (!organizationId) {
-      setEvents([]);
+      setData(EMPTY_PAGE(pageSize));
       setError('Vui lòng chọn organization trước khi tải sự kiện.');
       setLoading(false);
       return;
@@ -115,48 +146,55 @@ export function useOrganizerEvents(enabled = true) {
     setLoading(true);
     setError(null);
     try {
-      const dtos = await catalogApi.getMyEvents();
+      // Lọc + đếm + phân trang đều ở server. Client KHÔNG tải toàn bộ events về rồi lọc.
+      const result: PagedResult<CatalogEventDto> = await catalogApi.getMyEventsPaged({
+        q: debouncedKeyword.trim() || undefined,
+        status,
+        page,
+        pageSize,
+      });
       if (!mountedRef.current || version !== requestVersion.current) return;
 
-      const displays: OrganizerEventDisplay[] = dtos.map((dto) => {
-        const { sold, revenue } = aggregateTickets(dto.shows);
+      const now = Date.now();
+      const events = result.items.map<OrganizerEventDisplay>((dto) => {
+        const venue = dto.venueId ? venueCache.get(dto.venueId.toString()) : undefined;
         return {
           id: dto.id,
           title: dto.title,
-          status: resolveStatus(dto),
+          status: mapStatus(dto.status, now, dto.endAt),
           bannerMediaId: dto.bannerMediaId ?? undefined,
           startAt: dto.startAt,
           endAt: dto.endAt,
           mode: dto.mode,
           venueId: dto.venueId?.toString(),
-          venueName: undefined,
-          venueAddress: undefined,
-          ticketSold: sold,
-          revenue,
-          shows: dto.shows,
+          venueName: venue?.name,
+          venueAddress: venue ? venueAddress(venue) : undefined,
+          shows: dto.shows ?? [],
         };
       });
 
-      // Fetch venue details in parallel (bỏ qua lỗi nếu venue không tồn tại)
-      const venueIds = dtos.map((d) => d.venueId?.toString()).filter(Boolean) as string[];
-      const uniqueIds = [...new Set(venueIds)];
-      await Promise.allSettled(uniqueIds.map((id) => fetchVenue(id)));
-
-      // Gắn venue name/address
-      for (const display of displays) {
-        const dto = dtos.find((d) => d.id === display.id);
-        if (dto?.venueId) {
-          const venue = venueCache.get(dto.venueId.toString());
-          if (venue) {
-            display.venueName = venue.name;
-            const parts = [venue.addressDetail, venue.ward, venue.district, venue.province].filter(Boolean);
-            display.venueAddress = parts.join(', ');
-          }
-        }
+      // Nhãn địa điểm là thông tin phụ: tải sau, thiếu thì vẫn hiện sự kiện.
+      const venueIds = [...new Set(result.items.map((dto) => dto.venueId?.toString()).filter(Boolean))] as string[];
+      if (venueIds.length) {
+        await Promise.allSettled(venueIds.map((id) => fetchVenue(id)));
+        if (!mountedRef.current || version !== requestVersion.current) return;
       }
 
       if (mountedRef.current && version === requestVersion.current) {
-        setEvents(displays);
+        const withVenues = result.items.map<OrganizerEventDisplay>((dto, index) => {
+          const display = events[index];
+          const venue = dto.venueId ? venueCache.get(dto.venueId.toString()) : undefined;
+          return venue ? { ...display, venueName: venue.name, venueAddress: venueAddress(venue) } : display;
+        });
+        setData({
+          events: withVenues,
+          totalCount: result.totalCount,
+          pageNumber: result.pageNumber,
+          pageSize: result.pageSize,
+          totalPages: result.totalPages,
+          hasNext: result.hasNext,
+          hasPrevious: result.hasPrevious,
+        });
       }
     } catch (err) {
       if (mountedRef.current && version === requestVersion.current) {
@@ -165,18 +203,20 @@ export function useOrganizerEvents(enabled = true) {
     } finally {
       if (mountedRef.current && version === requestVersion.current) setLoading(false);
     }
-  }, [enabled, organizationId]);
+  }, [enabled, organizationId, debouncedKeyword, status, page, pageSize]);
 
   useEffect(() => {
     const onOrganizationChanged = () => {
       requestVersion.current += 1;
-      setEvents([]);
+      setData(EMPTY_PAGE(pageSize));
       setError(null);
       setLoading(true);
       setOrganizationId(getCurrentOrganizationId());
     };
     window.addEventListener('ticketing:organization-changed', onOrganizationChanged);
     return () => window.removeEventListener('ticketing:organization-changed', onOrganizationChanged);
+    // pageSize chỉ dùng để dựng placeholder rỗng; đổi nó đã đi qua load().
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -187,5 +227,8 @@ export function useOrganizerEvents(enabled = true) {
     };
   }, [load]);
 
-  return { events, loading, error, reload: load };
+  return useMemo(
+    () => ({ ...data, loading, error, reload: load }),
+    [data, loading, error, load],
+  );
 }

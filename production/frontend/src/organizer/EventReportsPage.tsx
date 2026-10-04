@@ -1,0 +1,369 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Search } from 'lucide-react';
+import EventWorkspace, { WorkspacePagination, WorkspaceState } from './EventWorkspace';
+import { organizerApi } from '../shared/organizerApi';
+import { useAuth } from '../shared/auth';
+import { ApiError } from '../shared/apiTypes';
+import type { OrganizerRevenueReport } from '../shared/organizerApi';
+import { formatMinor } from '../shared/money';
+
+// ============================================================
+// Quản lý báo cáo — báo cáo DOANH THU/HIỆU QUẢ của sự kiện.
+//
+// Không có "báo cáo vi phạm": repo không có domain Violation/Incident/Moderation
+// (đã rà toàn bộ backend). Nút này vì vậy báo cáo bán hàng — thứ đã có nguồn số liệu thật.
+// Một tab "Đơn hàng" dùng chung endpoint để quick action "Đơn hàng" không bị bấm-chết.
+// ============================================================
+
+const PAGE_SIZE = 20;
+/** Debounce ô tìm kiếm đơn — đủ để gõ xong một từ khóa. */
+const SEARCH_DEBOUNCE_MS = 350;
+
+type ReportTab = 'revenue' | 'orders';
+
+function formatDateTime(iso?: string | null): string {
+  if (!iso) return '—';
+  const value = new Date(iso);
+  if (Number.isNaN(value.getTime())) return '—';
+  return value.toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function todayUtcIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function isoYearAgo(): string {
+  const value = new Date();
+  value.setUTCFullYear(value.getUTCFullYear() - 1);
+  return value.toISOString().slice(0, 10);
+}
+
+export default function EventReportsPage() {
+  const { eventId = '' } = useParams();
+  const navigate = useNavigate();
+  const { hasPermission } = useAuth();
+  /**
+   * Ô tìm theo email người mua là quyền RIÊNG (`catalog.events.attendees.read`), không
+   * phải quyền xem báo cáo: API trả 403 khi có `q` mà thiếu quyền đó. Hiện ô nhập cho
+   * người chỉ có quyền báo cáo nghĩa là họ gõ email, nhận 403 và MẤT TRẮNG cả báo cáo.
+   * Vì vậy: không có quyền thì không hiện ô, và không bao giờ gửi `q`.
+   */
+  const canSearchByEmail = hasPermission('catalog.events.attendees.read');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [tab, setTab] = useState<ReportTab>(searchParams.get('tab') === 'orders' ? 'orders' : 'revenue');
+  const [from, setFrom] = useState(isoYearAgo());
+  const [to, setTo] = useState(todayUtcIso());
+  const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<OrganizerRevenueReport | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  /** Lỗi riêng của bộ lọc — không thay thế trạng thái lỗi của cả trang. */
+  const [filterError, setFilterError] = useState<string | null>(null);
+  /** Đã từng tải thành công ít nhất một lần — để biết 403 là lọc hay là mất quyền hẳn. */
+  const loadedOnce = useRef(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const load = useCallback(async () => {
+    if (!eventId) return;
+    setLoading(true);
+    setError(null);
+    setFilterError(null);
+    try {
+      const report = await organizerApi.getEventRevenueReport(eventId, {
+        from,
+        to,
+        // Không có quyền thì không gửi q — thay vì gửi rồi ăn 403.
+        q: canSearchByEmail && debouncedQuery ? debouncedQuery : undefined,
+        page,
+        pageSize: PAGE_SIZE,
+      });
+      setData(report);
+      loadedOnce.current = true;
+    } catch (err) {
+      // 403 chỉ liên quan tới BỘ LỌC, không phải tới báo cáo. Giữ lại báo cáo đã tải và
+      // báo riêng lỗi lọc, thay vì thay cả trang bằng trạng thái lỗi — người dùng không
+      // mất số liệu chỉ vì gõ một ô không được phép.
+      // Đọc qua ref chứ không qua state: đưa `data` vào deps sẽ tạo vòng lặp
+      // load → setData → load.
+      if (err instanceof ApiError && err.status === 403 && loadedOnce.current) {
+        setFilterError('Bộ lọc này cần quyền xem người tham dự nên đã bị chặn.');
+        return;
+      }
+      setError(err instanceof Error ? err.message : 'Không thể tải báo cáo.');
+    } finally {
+      setLoading(false);
+    }
+  }, [eventId, from, to, debouncedQuery, page, canSearchByEmail]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const switchTab = (next: ReportTab) => {
+    setTab(next);
+    setPage(1);
+    // Tab nằm trên URL để quick action "Đơn hàng" mở thẳng đúng bảng.
+    setSearchParams(next === 'orders' ? { tab: 'orders' } : {}, { replace: true });
+  };
+
+  // Đổi khoảng ngày/từ khóa thì trang cũ không còn ý nghĩa.
+  const changeFilter = (apply: () => void) => { apply(); setPage(1); };
+
+  const currency = data?.currency ?? 'VND';
+  const summary = data?.summary;
+
+  return (
+    <EventWorkspace
+      eventId={eventId}
+      activeTab="reports"
+      title={data?.event.title ?? 'Quản lý báo cáo'}
+      subtitle="Doanh thu và hiệu quả bán vé của sự kiện — khoảng ngày theo UTC."
+      onLogout={() => { window.location.href = '/'; }}
+      onNavigateAccount={() => navigate('/admin')}
+    >
+      {/* Khoảng ngày — chỉ giá trị, nguồn số liệu do server chốt */}
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <label htmlFor="report-from" className="mb-1 block text-xs font-semibold text-[#9ca3af]">
+            Từ ngày (UTC)
+          </label>
+          <input
+            id="report-from"
+            type="date"
+            value={from}
+            onChange={(event) => changeFilter(() => setFrom(event.target.value))}
+            className="h-9 rounded-lg border border-[#1f2937] bg-[#1c212b] px-2 text-xs text-white"
+          />
+        </div>
+        <div>
+          <label htmlFor="report-to" className="mb-1 block text-xs font-semibold text-[#9ca3af]">
+            Đến ngày (UTC)
+          </label>
+          <input
+            id="report-to"
+            type="date"
+            value={to}
+            onChange={(event) => changeFilter(() => setTo(event.target.value))}
+            className="h-9 rounded-lg border border-[#1f2937] bg-[#1c212b] px-2 text-xs text-white"
+          />
+        </div>
+      </div>
+
+      <div className="mt-5 flex flex-wrap gap-1.5 border-b border-[#1f2937] pb-3">
+        {(['revenue', 'orders'] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={tab === key}
+            onClick={() => switchTab(key)}
+            className={`rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+              tab === key
+                ? 'bg-[#22c55e] text-black'
+                : 'bg-[#1c212b] text-[#9ca3af] hover:bg-[#2d323f] hover:text-white'
+            }`}
+          >
+            {key === 'revenue' ? 'Doanh thu' : 'Đơn hàng'}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-5">
+        <WorkspaceState
+          loading={loading}
+          error={error}
+          isEmpty={!data}
+          emptyTitle="Chưa có dữ liệu báo cáo cho khoảng ngày này."
+          onRetry={load}
+        >
+          {data && summary && (
+            <>
+              <section aria-label="Tổng hợp doanh thu">
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
+                    <p className="text-xs font-semibold text-[#9ca3af]">Doanh thu thực</p>
+                    <p className="mt-2 text-xl font-black text-white">
+                      {formatMinor(summary.netRevenueMinor, currency)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
+                    <p className="text-xs font-semibold text-[#9ca3af]">Tổng thu</p>
+                    <p className="mt-2 text-xl font-black text-white">
+                      {formatMinor(summary.grossRevenueMinor, currency)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
+                    <p className="text-xs font-semibold text-[#9ca3af]">Đã hoàn</p>
+                    <p className="mt-2 text-xl font-black text-white">
+                      {formatMinor(summary.refundedRevenueMinor, currency)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
+                    <p className="text-xs font-semibold text-[#9ca3af]">Vé bán / Check-in</p>
+                    <p className="mt-2 text-xl font-black text-white">
+                      {summary.ticketsIssued.toLocaleString('vi-VN')}
+                      <span className="text-sm font-semibold text-[#9ca3af]">
+                        {' '}/ {summary.checkedIn.toLocaleString('vi-VN')}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+              </section>
+
+              {tab === 'revenue' ? (
+                <section className="mt-8">
+                  <h2 className="text-sm font-black text-white">Theo suất diễn</h2>
+                  {data.byShow.length === 0 ? (
+                    <p className="mt-3 text-xs text-[#9ca3af]">Sự kiện chưa có suất diễn nào.</p>
+                  ) : (
+                    <div className="mt-3 overflow-x-auto rounded-xl border border-[#1f2937]">
+                      <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+                        <caption className="sr-only">Doanh thu theo suất diễn</caption>
+                        <thead>
+                          <tr className="bg-[#1c212b] text-[#9ca3af]">
+                            <th scope="col" className="px-3 py-2.5 font-semibold">Suất diễn</th>
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Đơn</th>
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Tổng thu</th>
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Đã hoàn</th>
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Thực</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.byShow.map((show) => (
+                            <tr key={show.showId} className="border-t border-[#1f2937]">
+                              <th scope="row" className="px-3 py-2.5 font-medium text-white">
+                                {formatDateTime(show.startAt)}
+                              </th>
+                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">{show.paidOrders}</td>
+                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">
+                                {formatMinor(show.grossRevenueMinor, currency)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">
+                                {formatMinor(show.refundedRevenueMinor, currency)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right text-white">
+                                {formatMinor(show.netRevenueMinor, currency)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              ) : (
+                <section className="mt-8">
+                  <h2 className="text-sm font-black text-white">Đơn hàng</h2>
+                  {/* Ô tìm email là quyền riêng: không có `catalog.events.attendees.read` thì không hiện,
+                      đừng để người dùng gõ rồi ăn 403. */}
+                  {canSearchByEmail && (
+                    <div className="relative mt-3">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9ca3af]" />
+                      <label htmlFor="order-search" className="sr-only">Tìm theo email người mua</label>
+                      <input
+                        id="order-search"
+                        type="search"
+                        value={query}
+                        onChange={(event) => changeFilter(() => setQuery(event.target.value))}
+                        placeholder="Tìm theo email người mua"
+                        className="h-10 w-full rounded-lg border border-[#1f2937] bg-[#1c212b] pl-9 pr-3 text-sm text-white placeholder-[#9ca3af] outline-none focus:border-[#22c55e]"
+                      />
+                    </div>
+                  )}
+
+                  {/* Lỗi của BỘ LỌC: cảnh báo tại chỗ, báo cáo bên trên vẫn còn nguyên. */}
+                  {filterError && (
+                    <p role="alert" className="mt-3 text-xs font-semibold text-amber-400">
+                      {filterError}
+                    </p>
+                  )}
+
+                  {data.orders.totalCount === 0 ? (
+                    <p className="mt-4 text-xs text-[#9ca3af]">Không có đơn hàng khớp bộ lọc.</p>
+                  ) : data.orders.items.length === 0 ? (
+                    // Trang rỗng nhưng còn đơn = đang ở trang vượt quá trang cuối. "Không có đơn
+                    // hàng khớp bộ lọc" ở đây là bịa, và bảng cũng không còn nút quay lại.
+                    <div className="mt-4 rounded-xl border border-[#1f2937] bg-[#1c212b] px-4 py-8 text-center">
+                      <p className="text-xs text-[#9ca3af]">
+                        Trang {data.orders.pageNumber} không có dòng nào, nhưng còn{' '}
+                        <strong className="text-white">{data.orders.totalCount.toLocaleString('vi-VN')}</strong>{' '}
+                        đơn khớp bộ lọc.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => changeFilter(() => setPage(1))}
+                        className="mt-3 rounded-lg bg-[#22c55e] px-3.5 py-2 text-xs font-bold text-black transition hover:bg-[#16a34a]"
+                      >
+                        Về trang đầu
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-3 overflow-x-auto rounded-xl border border-[#1f2937]">
+                      <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+                        <caption className="sr-only">Danh sách đơn hàng của sự kiện</caption>
+                        <thead>
+                          <tr className="bg-[#1c212b] text-[#9ca3af]">
+                            <th scope="col" className="px-3 py-2.5 font-semibold">Thời điểm</th>
+                            <th scope="col" className="px-3 py-2.5 font-semibold">Trạng thái</th>
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Số vé</th>
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Số tiền</th>
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Đã hoàn</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.orders.items.map((order) => (
+                            <tr key={order.orderId} className="border-t border-[#1f2937]">
+                              <th scope="row" className="px-3 py-2.5 font-medium text-white">
+                                {formatDateTime(order.paidAt ?? order.createdAt)}
+                              </th>
+                              <td className="px-3 py-2.5 text-[#d1d5db]">{order.status}</td>
+                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">{order.ticketQuantity}</td>
+                              <td className="px-3 py-2.5 text-right text-white">
+                                {formatMinor(order.amountMinor, order.currency)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">
+                                {order.refundedAmountMinor > 0
+                                  ? formatMinor(order.refundedAmountMinor, order.currency)
+                                  : '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {data.orders.totalCount > 0 && (
+                    <WorkspacePagination
+                      page={data.orders.pageNumber}
+                      totalPages={data.orders.totalPages}
+                      totalCount={data.orders.totalCount}
+                      unit="đơn hàng"
+                      onChange={setPage}
+                    />
+                  )}
+                </section>
+              )}
+
+              <p className="mt-6 text-xs leading-relaxed text-[#9ca3af]">
+                Khoảng ngày tính trên thời điểm thanh toán (UTC). Doanh thu thực = tổng đơn đã
+                thanh toán trừ phần đã hoàn mà hệ thống đã xác nhận. Giữ chỗ và đơn chờ trả tiền
+                không được tính vào doanh thu.
+              </p>
+            </>
+          )}
+        </WorkspaceState>
+      </div>
+    </EventWorkspace>
+  );
+}

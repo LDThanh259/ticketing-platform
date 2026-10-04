@@ -26,6 +26,9 @@ public interface ICatalogRepository
     /// <summary>Currency của event sở hữu show (projection hẹp cho mapper).</summary>
     Task<string?> GetEventCurrencyByShowIdAsync(Guid showId, CancellationToken ct = default);
     Task<List<Event>> GetEventsForOrganizerAsync(Guid organizerId, Guid organizationId = default, CancellationToken ct = default);
+    /// <summary>Lọc + đếm + phân trang tại DB cho danh sách Ban tổ chức (không tải toàn bộ events).</summary>
+    Task<PagedResult<EventDto>> SearchOrganizerEventsAsync(
+        Application.Queries.OrganizerEventFilter filter, Guid organizerId, Guid organizationId, CancellationToken ct = default);
     Task<List<Event>> GetPublicEventsAsync(CancellationToken ct = default);
     /// <summary>Checks for a public offline show with an assigned map at the venue.</summary>
     Task<bool> HasPublicEventForVenueAsync(Guid venueId, CancellationToken ct = default);

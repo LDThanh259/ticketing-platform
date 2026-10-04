@@ -22,7 +22,7 @@ public class SeedCatalogTests
     public void Permissions_ContainExpectedKeys()
     {
         var keys = SeedCatalog.Permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(27, keys.Count); // 14 identity + 2 media + 9 catalog + 2 admission
+        Assert.Equal(29, keys.Count); // 14 identity + 2 media + 11 catalog + 2 admission
         foreach (var expected in new[]
                  {
                      "identity.users.read.global", "identity.users.read.org",
@@ -41,6 +41,9 @@ public class SeedCatalogTests
                      "catalog.events.read.own", "catalog.shows.manage",
                      "catalog.tickettypes.manage",
                      "catalog.events.read.admin", "catalog.events.approve.global",
+                     // Organizer Center: quyền đọc PII người tham dự và quyền đọc báo cáo —
+                     // tách khỏi catalog.events.read.own vì nhạy cảm khác nhau.
+                     "catalog.events.attendees.read", "catalog.events.reports.read",
                      // Admission module (Phase 9)
                      "admission.checkin.execute", "admission.assignment.manage"
                  })
@@ -76,7 +79,9 @@ public class SeedCatalogTests
         Assert.Empty(SeedCatalog.PermissionKeysForRole("organizer").Where(k => k.StartsWith("identity.", StringComparison.Ordinal)));
         Assert.Equal(
             new[] { "catalog.events.create", "catalog.events.update", "catalog.events.publish",
-                    "catalog.events.cancel", "catalog.events.read.own", "catalog.shows.manage",
+                    "catalog.events.cancel", "catalog.events.read.own",
+                    "catalog.events.attendees.read", "catalog.events.reports.read",
+                    "catalog.shows.manage",
                     "catalog.tickettypes.manage", "media.assets.upload.org" },
             SeedCatalog.PermissionKeysForRole("organizer"));
     }
@@ -151,10 +156,10 @@ public class IdentitySeederTests
         await seeder.SeedAsync(); // lần 2 phải là no-op
 
         Assert.Equal(7, store.Roles.Count);
-        Assert.Equal(27, store.Permissions.Count); // 14 identity + 2 media + 9 catalog + 2 admission
+        Assert.Equal(29, store.Permissions.Count); // 14 identity + 2 media + 11 catalog + 2 admission
         Assert.Equal(7, store.Roles.Values.Count(r => r.IsSystem));
-        // admin 12 + support 3 + organizer 8 + org_owner 7 + org_admin 4 + org_staff 1 = 35
-        Assert.Equal(35, store.RolePermissions.Values.Sum(set => set.Count));
+        // admin 12 + support 3 + organizer 10 + org_owner 7 + org_admin 4 + org_staff 1 = 37
+        Assert.Equal(37, store.RolePermissions.Values.Sum(set => set.Count));
     }
 }
 

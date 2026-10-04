@@ -53,6 +53,8 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                     b.HasIndex("ExpiresAt")
                         .HasFilter("\"Status\" = 'Active'");
 
+                    b.HasIndex("ShowId");
+
                     b.ToTable("holds", (string)null);
                 });
 

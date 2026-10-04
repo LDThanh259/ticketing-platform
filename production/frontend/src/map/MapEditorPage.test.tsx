@@ -115,7 +115,9 @@ describe('MapEditorPage relink state', () => {
       disconnect() {}
     });
     vi.spyOn(catalogApi, 'getMyEvent').mockResolvedValue(event);
-    vi.spyOn(catalogApi, 'getMyEvents').mockResolvedValue([]);
+    vi.spyOn(catalogApi, 'getMyEventsPaged').mockResolvedValue({
+      items: [], totalCount: 0, pageNumber: 1, pageSize: 100, totalPages: 0, hasNext: false, hasPrevious: false,
+    });
     vi.spyOn(catalogApi, 'getVenue').mockResolvedValue({ id: 'venue-1', name: 'Hall' } as never);
     vi.spyOn(mapApi, 'getVenueMap').mockResolvedValue(map);
     vi.spyOn(mapApi, 'createMapVersion').mockResolvedValue({

@@ -67,6 +67,9 @@ public static class TicketingModuleExtensions
 
         services.AddScoped<TicketQueries>();
 
+        // Organizer Center: vé đã phát hành theo show (người tham dự + vé đã bán).
+        services.AddScoped<OrganizerTicketQueries>();
+
         // Prompt 6 — ranh giới Ticketing → Admission: contract đọc trạng thái vé và điểm
         // serialize D11. Admission chỉ biết interface này, không thấy DbContext/repository.
         services.AddScoped<ITicketStateReader, TicketStateReader>();

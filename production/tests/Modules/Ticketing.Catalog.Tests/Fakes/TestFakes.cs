@@ -190,3 +190,14 @@ public sealed class CatalogTestHarness
     /// <summary>Một banner media hợp lệ đã sẵn sàng.</summary>
     public Guid Banner() => Media.AddReadyBanner();
 }
+
+/// <summary>
+/// Đồng hồ hệ thống cho test. `OrganizerEventQueries` cần một `IDateTimeProvider` vì tab
+/// `upcoming`/`past` phụ thuộc thời gian; test nào cần "bây giờ" cố định thì dùng
+/// `FixedTime` riêng (xem ShowStatusWorkerTests).
+/// </summary>
+public sealed class SystemTime : Ticketing.Core.Abstractions.IDateTimeProvider
+{
+    public DateTime UtcNow => DateTime.UtcNow;
+    public DateTimeOffset UtcNowOffset => DateTimeOffset.UtcNow;
+}

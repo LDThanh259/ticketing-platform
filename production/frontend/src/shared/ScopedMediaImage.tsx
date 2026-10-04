@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ImageOff } from 'lucide-react';
 import { apiBaseUrl } from './apiClient.v2';
 import { getCurrentOrganizationId } from './organizationContext';
 
@@ -73,9 +74,13 @@ export function useScopedMediaResource(mediaId?: string): ScopedMediaResource {
       .catch((error: unknown) => {
         if (!active || controller.signal.aborted) return;
         const statusCode = error instanceof MapMediaError ? error.statusCode : undefined;
-        const message = error instanceof Error
+        // Lỗi mạng cho ra TypeError với message tiếng Anh của trình duyệt ("Failed to
+        // fetch", "NetworkError when attempting to fetch resource"). Lộ nguyên văn ra
+        // UI là rò thông báo kỹ thuật cho người dùng cuối — chỉ MapMediaError là thông
+        // điệp do chính ta soạn, mọi thứ khác phải thay bằng câu của sản phẩm.
+        const message = error instanceof MapMediaError
           ? error.message
-          : 'Không tải được ảnh nền. Vui lòng tải lại ảnh.';
+          : 'Không tải được ảnh. Có thể mất kết nối hoặc ảnh không còn tồn tại.';
         setResource({ status: 'error', error: message, statusCode });
       });
 
@@ -116,7 +121,23 @@ export default function ScopedMediaImage({
   const localPreview = fallbackSrc && /^(blob:|data:)/i.test(fallbackSrc) ? fallbackSrc : undefined;
   const src = mediaId ? (localPreview ?? resource.url) : fallbackSrc;
   if (mediaId && !src && resource.status === 'error') {
-    return <span role="alert" className="text-xs text-red-400">{resource.error}</span>;
+    // Giữ nguyên khung (chiều cao do className của caller quyết định) thay vì trả về
+    // <span> làm sụp layout. Chỉ đổi nội dung bên trong khung.
+    return (
+      <span
+        role="img"
+        aria-label={alt ? `${alt}: không tải được ảnh` : 'Không tải được ảnh'}
+        title={resource.error}
+        className="flex h-full w-full items-center justify-center gap-2 bg-[#1c212b] p-2 text-center text-[11px] leading-tight text-[#9ca3af]"
+      >
+        <ImageOff className="h-5 w-5 shrink-0" aria-hidden="true" />
+        <span>Không tải được ảnh</span>
+      </span>
+    );
+  }
+  if (mediaId && !src && resource.status === 'loading') {
+    // Khung giữ nguyên chiều cao trong lúc chờ — tránh nhảy layout.
+    return <span aria-hidden="true" className="block h-full w-full bg-[#1c212b]" />;
   }
   return src ? <img src={src} alt={alt} {...props} /> : null;
 }

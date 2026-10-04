@@ -138,6 +138,8 @@ public class SessionController : ControllerBase
                 acr,
                 subject = principal?.FindFirstValue("sub") ?? session.UserId?.ToString("n"),
                 userName = principal?.FindFirstValue("preferred_username"),
+                // Fallback cho tên hiển thị khi hồ sơ (/api/v1/account/profile) không tải được.
+                email = principal?.FindFirstValue("email"),
                 roles = principal?.FindAll("roles").Select(c => c.Value).ToArray() ?? [],
                 permissions,
                 expiresAt = session.ExpiresAt

@@ -9,6 +9,10 @@
 
   <ItemGroup>
     <!-- Các project test riêng (có csproj của chúng) — loại khỏi auto-include -->
+    <Compile Remove="Modules\Ticketing.Admission.Tests\**\*.cs" />
+    <None Remove="Modules\Ticketing.Admission.Tests\**\*.cs" />
+    <Compile Remove="Ticketing.OrganizerCenter.Tests\**\*.cs" />
+    <None Remove="Ticketing.OrganizerCenter.Tests\**\*.cs" />
     <Compile Remove="Ticketing.InventoryBooking.Tests\**\*.cs" />
     <None Remove="Ticketing.InventoryBooking.Tests\**\*.cs" />
     <Compile Remove="Modules\Ticketing.Media.Tests\**\*.cs" />

@@ -787,11 +787,19 @@ export default function MapEditorPage() {
         // Catalog is the source of truth for the published-event guard.  The
         // extra read is deliberately best-effort; a 409 from MapDefinition still
         // locks the editor if this list is unavailable.
+        //
+        // `/events/mine` phân trang ở server nên phải đi hết các trang thay vì đợi một
+        // mảng duy nhất — bỏ sót trang thì bỏ sót sự kiện và mở khóa nhầm venue đã publish.
         let venueIsPublished = false;
         try {
-          venueIsPublished = await catalogApi.getMyEvents()
-            .then((events) => events.some((candidate) => candidate.venueId === vid
-               && (candidate.status === 2 || candidate.status === 3 || (candidate.status === 4 && candidate.approvedAt != null))));
+          const locksVenue = (candidate: { venueId?: string; status: number; approvedAt?: string | null }) =>
+            candidate.venueId === vid
+            && (candidate.status === 2 || candidate.status === 3 || (candidate.status === 4 && candidate.approvedAt != null));
+          for (let page = 1; ; page += 1) {
+            const result = await catalogApi.getMyEventsPaged({ status: 'all', page, pageSize: 100 });
+            if (result.items.some(locksVenue)) { venueIsPublished = true; break; }
+            if (!result.hasNext) break;
+          }
         } catch {
           // Optional lock hint; the authoritative MapDefinition 409 is handled on save.
         }

@@ -17,6 +17,9 @@ import CatalogPage from './catalog/CatalogPage';
 import EventDetailPage from './catalog/EventDetailPage';
 import CreateEventPage from './createEvent/CreateEventPage';
 import MyEventsPage from './organizer/MyEventsPage';
+import EventOverviewPage from './organizer/EventOverviewPage';
+import EventAttendeesPage from './organizer/EventAttendeesPage';
+import EventReportsPage from './organizer/EventReportsPage';
 import { AdminLayout } from './layouts/admin';
 import { adminRoutes } from './routes';
 import { AuthPage } from './auth/AuthPage';
@@ -133,6 +136,16 @@ export function App() {
           <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.update" />}>
             <Route path="/edit/:id" element={<CreateEventPage />} />
             <Route path="/my-events/:eventId/map" element={<MapEditorPage />} />
+          </Route>
+          {/* Organizer Center — các màn hình gắn với MỘT sự kiện. Quyền khớp với
+              endpoint phía sau: đọc tổng quan/báo cáo và xem người tham dự là hai quyền
+              khác nhau vì báo cáo có dữ liệu tài chính còn danh sách tham dự có PII. */}
+          <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.reports.read" />}>
+            <Route path="/my-events/:eventId" element={<EventOverviewPage />} />
+            <Route path="/my-events/:eventId/reports" element={<EventReportsPage />} />
+          </Route>
+          <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.attendees.read" />}>
+            <Route path="/my-events/:eventId/attendees" element={<EventAttendeesPage />} />
           </Route>
         </Routes>
       </Suspense>

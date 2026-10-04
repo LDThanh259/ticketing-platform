@@ -1,0 +1,223 @@
+import type { ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ChevronLeft } from 'lucide-react';
+import OrganizerLayout from './OrganizerLayout';
+import { useAuth } from '../shared/auth';
+
+// ============================================================
+// Shell dùng chung cho các màn hình gắn với MỘT sự kiện
+// (Tổng quan / Thành viên / Báo cáo). Giữ nguyên OrganizerLayout, chỉ thêm
+// đường quay lại danh sách + thanh chuyển mục, để điều hướng luôn đoán được.
+// ============================================================
+
+export type EventWorkspaceTab = 'overview' | 'attendees' | 'reports';
+
+/**
+ * Mỗi tab bị route guard bằng một quyền RIÊNG (xem `App.tsx`): Tổng quan và Báo cáo cần
+ * `catalog.events.reports.read`, Thành viên cần `catalog.events.attendees.read`. Hiện tab
+ * mà người dùng không mở được là một cái bẫy: bấm vào thì bị chặn, tệ hơn là không thấy.
+ */
+const TABS: { key: EventWorkspaceTab; label: string; permission: string }[] = [
+  { key: 'overview', label: 'Tổng quan', permission: 'catalog.events.reports.read' },
+  { key: 'attendees', label: 'Thành viên', permission: 'catalog.events.attendees.read' },
+  { key: 'reports', label: 'Quản lý báo cáo', permission: 'catalog.events.reports.read' },
+];
+
+const TAB_ROUTES: Record<EventWorkspaceTab, string> = {
+  overview: '',
+  attendees: '/attendees',
+  reports: '/reports',
+};
+
+export interface EventWorkspaceProps {
+  eventId: string;
+  title: string;
+  activeTab: EventWorkspaceTab;
+  /** Nhãn phụ (ví dụ "Từ 01/01/2026 đến 31/12/2026"). */
+  subtitle?: ReactNode;
+  onLogout?: () => void;
+  onNavigateAccount?: () => void;
+  children: ReactNode;
+}
+
+export default function EventWorkspace({
+  eventId,
+  title,
+  activeTab,
+  subtitle,
+  onLogout,
+  onNavigateAccount,
+  children,
+}: EventWorkspaceProps) {
+  const base = `/my-events/${eventId}`;
+  const navigate = useNavigate();
+  const { hasPermission } = useAuth();
+  const tabs = TABS.filter((tab) => hasPermission(tab.permission));
+
+  return (
+    // Sidebar tô sáng "Sự kiện của tôi", KHÔNG phải "Quản lý báo cáo": ta đang ở trong
+    // MỘT sự kiện thuộc danh sách, còn báo cáo chỉ là một tab cấp hai bên dưới. Đánh
+    // dấu "reports" ở cả ba tab khiến sidebar và tab trong trang chỉ về hai hướng khác
+    // nhau.
+    <OrganizerLayout
+      activeItem="events"
+      title={
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            to="/my-events"
+            aria-label="Về danh sách sự kiện"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#1f2937] text-[#9ca3af] transition hover:border-[#22c55e] hover:text-white"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Link>
+          <div className="min-w-0">
+            <h1 className="truncate text-lg font-black text-white">{title}</h1>
+            {subtitle && <p className="truncate text-xs text-[#9ca3af]">{subtitle}</p>}
+          </div>
+        </div>
+      }
+      headerActions={undefined}
+      onLogout={onLogout}
+      onNavigate={() => navigate('/my-events')}
+      onNavigateAccount={onNavigateAccount}
+    >
+      <div className="mx-auto max-w-5xl px-5 py-6 sm:px-7">
+        {tabs.length === 0 ? (
+          // Không có quyền nào trong workspace này: nói rõ thay vì để thanh tab rỗng rác
+          // và một màn hình trắng dưới đó.
+          <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] px-6 py-10 text-center">
+            <p className="text-sm font-semibold text-white">Bạn chưa có quyền xem mục này</p>
+            <p className="mt-1.5 text-xs text-[#9ca3af]">
+              Liên hệ quản trị viên của tổ chức để được cấp quyền xem tổng quan, thành viên hoặc
+              báo cáo của sự kiện.
+            </p>
+          </div>
+        ) : (
+          <>
+            <nav aria-label="Mục sự kiện" className="mb-6 flex flex-wrap gap-1.5 border-b border-[#1f2937] pb-3">
+              {tabs.map((tab) => {
+                const to = `${base}${TAB_ROUTES[tab.key]}`;
+                const active = tab.key === activeTab;
+                return (
+                  <Link
+                    key={tab.key}
+                    to={to}
+                    aria-current={active ? 'page' : undefined}
+                    className={`rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                      active
+                        ? 'bg-[#22c55e] text-black'
+                        : 'bg-[#1c212b] text-[#9ca3af] hover:bg-[#2d323f] hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </Link>
+                );
+              })}
+            </nav>
+            {children}
+          </>
+        )}
+      </div>
+    </OrganizerLayout>
+  );
+}
+
+/** Trạng thái tải / lỗi / rỗng dùng chung — mọi màn hình đều phải có, không để trắng trơn. */
+export function WorkspaceState({
+  loading,
+  error,
+  isEmpty,
+  emptyTitle,
+  emptyHint,
+  onRetry,
+  children,
+}: {
+  loading: boolean;
+  error: string | null;
+  isEmpty: boolean;
+  emptyTitle: string;
+  emptyHint?: string;
+  onRetry?: () => void;
+  children: ReactNode;
+}) {
+  if (loading) {
+    return (
+      <div aria-busy="true" aria-live="polite" className="rounded-xl border border-[#1f2937] bg-[#1c212b] px-6 py-12 text-center">
+        <p className="text-sm text-[#9ca3af]">Đang tải dữ liệu…</p>
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-6 py-8 text-center">
+        <p className="text-sm font-semibold text-red-400">{error}</p>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-4 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110"
+          >
+            Thử lại
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (isEmpty) {
+    return (
+      <div className="rounded-xl border border-dashed border-[#1f2937] bg-[#1c212b] px-6 py-12 text-center">
+        <p className="text-sm font-semibold text-[#9ca3af]">{emptyTitle}</p>
+        {emptyHint && <p className="mt-1.5 text-xs text-[#9ca3af]">{emptyHint}</p>}
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
+
+/** Phân trang dùng chung — chỉ hiện khi server còn trang. */
+export function WorkspacePagination({
+  page,
+  totalPages,
+  totalCount,
+  unit,
+  onChange,
+}: {
+  page: number;
+  totalPages: number;
+  totalCount: number;
+  unit: string;
+  onChange: (page: number) => void;
+}) {
+  return (
+    <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+      <p className="text-xs text-[#9ca3af]" aria-live="polite">
+        {totalCount.toLocaleString('vi-VN')} {unit}
+      </p>
+      {totalPages > 1 && (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-label="Trang trước"
+            disabled={page <= 1}
+            onClick={() => onChange(page - 1)}
+            className="h-9 rounded-lg border border-[#1f2937] px-3 text-xs font-bold text-[#9ca3af] transition hover:bg-[#1c212b] hover:text-white disabled:pointer-events-none disabled:opacity-40"
+          >
+            Trước
+          </button>
+          <span className="text-xs text-[#9ca3af]">
+            Trang {page} / {totalPages}
+          </span>
+          <button
+            type="button"
+            aria-label="Trang sau"
+            disabled={page >= totalPages}
+            onClick={() => onChange(page + 1)}
+            className="h-9 rounded-lg border border-[#1f2937] px-3 text-xs font-bold text-[#9ca3af] transition hover:bg-[#1c212b] hover:text-white disabled:pointer-events-none disabled:opacity-40"
+          >
+            Sau
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
