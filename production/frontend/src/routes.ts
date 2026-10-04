@@ -6,7 +6,6 @@ import { OrgMembersPage } from './admin/orgs/OrgMembersPage';
 import { OrganizationManagementPage } from './admin/orgs/OrganizationManagementPage';
 import { AuditLogsPage } from './admin/audit/AuditLogsPage';
 import { NotificationsPage } from './admin/notification/NotificationsPage';
-import { TemplatesPage } from './admin/notification/TemplatesPage';
 import { NotificationConfigPage } from './admin/notification/NotificationConfigPage';
 import { PreferencesPage } from './admin/notification/PreferencesPage';
 import { DeviceTokensPage } from './admin/notification/DeviceTokensPage';
@@ -110,23 +109,12 @@ export const adminRoutes: (AppRoute & {
     authenticatedOnly: true,
   },
   {
-    name: 'Mẫu thông báo',
-    path: 'notification-templates',
-    icon: 'ticket',
-    group: 'Thông báo',
-    component: TemplatesPage,
-    // CRUD template phạm vi HỆ THỐNG — backend chặn bằng permission này.
-    permissionKey: 'notification.templates.system.manage',
-  },
-  {
-    name: 'Cấu hình thông báo',
+    name: 'Cấu hình thông báo dùng chung',
     path: 'notification-config',
     icon: 'file',
     group: 'Thông báo',
     component: NotificationConfigPage,
-    // Màn này hỏi cấu hình theo BA phạm vi, mỗi phạm vi một quyền riêng: admin có
-    // system + event-default, ban tổ chức có event. Mở khi có bất kỳ quyền nào; backend
-    // vẫn chặn theo từng phạmvi và trả 403 khi ngoài event scope.
+    // Một màn cấu hình cho key hệ thống, mặc định sự kiện và override theo event.
     permissionKeys: [
       'notification.templates.system.manage',
       'notification.templates.event-defaults.manage',

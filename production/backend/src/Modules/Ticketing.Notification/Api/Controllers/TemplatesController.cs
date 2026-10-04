@@ -36,13 +36,14 @@ public class TemplatesController : ControllerBase
     }
 
     /// <summary>
-    /// Danh sách tất cả template (không kèm versions).
+    /// Danh sách template hệ thống (không kèm versions).
     /// </summary>
     [HttpGet]
     public async Task<ActionResult<ApiResponse<List<TemplateDto>>>> GetAll(CancellationToken ct)
     {
         var templates = await _context.NotificationTemplates
             .AsNoTracking()
+            .Where(t => t.Scope == NotificationTemplateScope.System && t.EventId == null)
             .OrderBy(t => t.Code)
             .Select(t => new TemplateDto
             {
@@ -69,7 +70,8 @@ public class TemplatesController : ControllerBase
         var template = await _context.NotificationTemplates
             .AsNoTracking()
             .Include(t => t.Versions)
-            .FirstOrDefaultAsync(t => t.Id == id, ct);
+            .FirstOrDefaultAsync(
+                t => t.Id == id && t.Scope == NotificationTemplateScope.System && t.EventId == null, ct);
 
         if (template == null)
         {
@@ -88,7 +90,8 @@ public class TemplatesController : ControllerBase
         var template = await _context.NotificationTemplates
             .AsNoTracking()
             .Include(t => t.Versions)
-            .FirstOrDefaultAsync(t => t.Code == code, ct);
+            .FirstOrDefaultAsync(
+                t => t.Code == code && t.Scope == NotificationTemplateScope.System && t.EventId == null, ct);
 
         if (template == null)
         {
@@ -146,7 +149,8 @@ public class TemplatesController : ControllerBase
     public async Task<ActionResult<ApiResponse<bool>>> Update(
         Guid id, [FromBody] UpdateTemplateRequest request, CancellationToken ct)
     {
-        var template = await _context.NotificationTemplates.FindAsync(new object[] { id }, ct);
+        var template = await _context.NotificationTemplates.FirstOrDefaultAsync(
+            t => t.Id == id && t.Scope == NotificationTemplateScope.System && t.EventId == null, ct);
         if (template == null)
         {
             return NotFound();
@@ -164,6 +168,11 @@ public class TemplatesController : ControllerBase
     [HttpGet("{id:guid}/versions")]
     public async Task<ActionResult<ApiResponse<List<TemplateVersionDto>>>> GetVersions(Guid id, CancellationToken ct)
     {
+        var isSystemTemplate = await _context.NotificationTemplates
+            .AsNoTracking()
+            .AnyAsync(t => t.Id == id && t.Scope == NotificationTemplateScope.System && t.EventId == null, ct);
+        if (!isSystemTemplate) return NotFound();
+
         var versions = await _context.NotificationTemplateVersions
             .AsNoTracking()
             .Where(v => v.TemplateId == id)
@@ -183,7 +192,10 @@ public class TemplatesController : ControllerBase
     {
         var version = await _context.NotificationTemplateVersions
             .AsNoTracking()
-            .FirstOrDefaultAsync(v => v.TemplateId == id && v.Id == versionId, ct);
+            .Where(v => v.TemplateId == id && v.Id == versionId)
+            .Where(v => _context.NotificationTemplates.Any(t =>
+                t.Id == id && t.Scope == NotificationTemplateScope.System && t.EventId == null))
+            .FirstOrDefaultAsync(ct);
 
         if (version == null)
         {
@@ -202,7 +214,7 @@ public class TemplatesController : ControllerBase
     {
         var exists = await _context.NotificationTemplates
             .AsNoTracking()
-            .AnyAsync(t => t.Id == id, ct);
+            .AnyAsync(t => t.Id == id && t.Scope == NotificationTemplateScope.System && t.EventId == null, ct);
 
         if (!exists)
         {

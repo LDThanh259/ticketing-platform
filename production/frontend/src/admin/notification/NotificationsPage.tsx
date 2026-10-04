@@ -4,6 +4,7 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { useAuth } from '../../shared/auth';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
+import { EmailHtmlPreviewButton } from './EmailHtmlEditor';
 import {
   NOTIFICATION_TYPES,
   NOTIFICATION_PRIORITIES,
@@ -672,7 +673,10 @@ export function NotificationsPage() {
                       <strong style={{ color: 'var(--tbx-accent)' }}>Email:</strong>{' '}
                       {preview.emailSubject}
                       <br />
-                      {preview.emailBody}
+                      <EmailHtmlPreviewButton
+                        html={preview.emailBody}
+                        title="Email: bản xem trước"
+                      />
                     </>
                   ) : null}
                   {preview.smsContent ? (

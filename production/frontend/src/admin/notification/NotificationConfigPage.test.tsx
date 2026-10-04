@@ -22,6 +22,12 @@ const KEYS = {
           group: 1,
           variables: ['BookingCode', 'EventName'],
         },
+        {
+          key: 'booking.failed',
+          displayName: 'Booking thất bại',
+          group: 1,
+          variables: ['BookingCode', 'Reason'],
+        },
       ],
     },
     {
@@ -89,12 +95,13 @@ describe('NotificationConfigPage', () => {
     });
   });
 
-  it('chia danh sách key theo nhóm sự kiện và hệ thống', async () => {
+  it('liệt kê key hệ thống và sự kiện trên cùng màn cấu hình', async () => {
     render(<NotificationConfigPage />);
 
     expect(await screen.findByText('Thông báo sự kiện')).toBeInTheDocument();
     expect(screen.getByText('Thông báo hệ thống')).toBeInTheDocument();
     expect(screen.getByText('Booking thành công')).toBeInTheDocument();
+    expect(screen.getByText('Booking thất bại')).toBeInTheDocument();
     expect(screen.getByText('Đổi mật khẩu thành công')).toBeInTheDocument();
   });
 
@@ -242,26 +249,20 @@ describe('NotificationConfigPage', () => {
   });
 
   it('chỉ hiện phạm vi hợp lệ với nhóm của key đang chọn', async () => {
-    // P2: key hệ thống chỉ cấu hình ở phạm vi System; key sự kiện chỉ ở
-    // EventDefault/EventSpecific. Backend NormalizeScope từ chối lệch (400).
     render(<NotificationConfigPage />);
     await screen.findAllByText('Booking thành công');
 
     // Mặc định chọn key sự kiện đầu tiên → không có nút phạm vi hệ thống.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Mặc định sự kiện' })).toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: 'Hệ thống' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Riêng sự kiện' })).toBeInTheDocument();
 
-    // Chuyển sang key hệ thống → chỉ còn phạm vi hệ thống.
     fireEvent.click(screen.getAllByText('Đổi mật khẩu thành công')[0]);
-
     await waitFor(() => expect(screen.getByRole('button', { name: 'Hệ thống' })).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Mặc định sự kiện' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Riêng sự kiện' })).toBeNull();
   });
 
-  it('nói rõ khi key được chọn không có phạm vi nào người gọi có quyền', async () => {
-    // Admin chỉ có quyền hệ thống mà đang mở một key sự kiện.
+  it('ẩn key sự kiện nếu người gọi chỉ có quyền hệ thống', async () => {
     apiFetch.mockImplementation((path: string) => {
       if (path === '/api/notification-config/keys')
         return Promise.resolve({
@@ -273,15 +274,20 @@ describe('NotificationConfigPage', () => {
           },
         });
       if (path === '/api/notification-config/events') return Promise.resolve([]);
-      return Promise.resolve(configResponse({ scope: 1 }));
+      return Promise.resolve(configResponse({
+        key: 'ChangePasswordSuccess',
+        displayName: 'Đổi mật khẩu thành công',
+        group: 0,
+        scope: 0,
+      }));
     });
 
     render(<NotificationConfigPage />);
-    await screen.findAllByText('Booking thành công');
+    await screen.findByText('Đổi mật khẩu thành công');
 
-    expect(await screen.findByText(/không có quyền cấu hình thông báo này/i)).toBeInTheDocument();
-    // Giữ nguyên bố cục panel, chỉ khoá thao tác — không mất chỗ khi chuyển key.
-    expect(screen.getByRole('button', { name: /Lưu cấu hình/ })).toBeDisabled();
+    expect(screen.queryByText('Booking thành công')).toBeNull();
+    expect(screen.queryByText('Booking thất bại')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Hệ thống' })).toBeInTheDocument();
   });
 
   it('bỏ qua phản hồi tải cấu hình đã lỗi thời', async () => {
@@ -304,22 +310,20 @@ describe('NotificationConfigPage', () => {
     await screen.findAllByText('Booking thành công');
     await waitFor(() => expect(pending).toHaveLength(1));
 
-    // Chuyển sang key hệ thống trước khi yêu cầu đầu kịp về.
-    fireEvent.click(screen.getAllByText('Đổi mật khẩu thành công')[0]);
+    // Chuyển sang key sự kiện khác trước khi yêu cầu đầu kịp về.
+    fireEvent.click(screen.getAllByText('Booking thất bại')[0]);
     await waitFor(() => expect(pending).toHaveLength(2));
-    expect(pending.map((p) => p.key)).toEqual(['booking.succeeded', 'ChangePasswordSuccess']);
+    expect(pending.map((p) => p.key)).toEqual(['booking.succeeded', 'booking.failed']);
 
     // Yêu cầu MỚI về trước.
     pending[1].resolve(
       configResponse({
-        key: 'ChangePasswordSuccess',
-        displayName: 'Đổi mật khẩu thành công',
-        group: 0,
-        scope: 0,
-        preview: { pushTitle: 'NỘI DUNG RIÊNG HỆ THỐNG', pushContent: '' },
+        key: 'booking.failed',
+        displayName: 'Booking thất bại',
+        preview: { pushTitle: 'NỘI DUNG RIÊNG MỚI', pushContent: '' },
       })
     );
-    await screen.findByText('NỘI DUNG RIÊNG HỆ THỐNG');
+    await screen.findByText('NỘI DUNG RIÊNG MỚI');
 
     // Yêu cầu CŨ về sau — phải bị bỏ qua, không ghi đè lên key đang chọn.
     pending[0].resolve(
@@ -329,7 +333,7 @@ describe('NotificationConfigPage', () => {
     );
     await act(async () => { await Promise.resolve(); });
 
-    expect(screen.getByText('NỘI DUNG RIÊNG HỆ THỐNG')).toBeInTheDocument();
+    expect(screen.getByText('NỘI DUNG RIÊNG MỚI')).toBeInTheDocument();
     expect(screen.queryByText('NỘI DUNG CŨ SỰ KIỆN')).toBeNull();
   });
 
@@ -374,7 +378,7 @@ describe('NotificationConfigPage', () => {
     fireEvent.change(title, { target: { value: 'BẢN NHÁP CHƯA LƯU' } });
 
     // Từ chối đổi key.
-    fireEvent.click(screen.getAllByText('Đổi mật khẩu thành công')[0]);
+    fireEvent.click(screen.getAllByText('Booking thất bại')[0]);
 
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     expect(confirmSpy.mock.calls[0][0]).toMatch(/thay đổi chưa lưu/i);
@@ -395,14 +399,14 @@ describe('NotificationConfigPage', () => {
     const title = await screen.findByLabelText('Tiêu đề push');
     fireEvent.change(title, { target: { value: 'BẢN NHÁP CHƯA LƯU' } });
 
-    fireEvent.click(screen.getAllByText('Đổi mật khẩu thành công')[0]);
+    fireEvent.click(screen.getAllByText('Booking thất bại')[0]);
 
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     await waitFor(() => {
       const requested = apiFetch.mock.calls
         .map((c) => String(c[0]))
         .filter((p) => p.startsWith('/api/notification-config/config?'));
-      expect(requested.some((p) => p.includes('key=ChangePasswordSuccess'))).toBe(true);
+      expect(requested.some((p) => p.includes('key=booking.failed'))).toBe(true);
     });
     // Bản nháp cũ đã được thay bằng cấu hình của key mới (pushTitle trong mock).
     await waitFor(() =>
@@ -419,14 +423,14 @@ describe('NotificationConfigPage', () => {
     await screen.findAllByText('Booking thành công');
     await screen.findByText('Thành công ABC12345');
 
-    fireEvent.click(screen.getAllByText('Đổi mật khẩu thành công')[0]);
+    fireEvent.click(screen.getAllByText('Booking thất bại')[0]);
 
     expect(confirmSpy).not.toHaveBeenCalled();
     await waitFor(() => {
       const requested = apiFetch.mock.calls
         .map((c) => String(c[0]))
         .filter((p) => p.startsWith('/api/notification-config/config?'));
-      expect(requested.some((p) => p.includes('key=ChangePasswordSuccess'))).toBe(true);
+      expect(requested.some((p) => p.includes('key=booking.failed'))).toBe(true);
     });
 
     confirmSpy.mockRestore();

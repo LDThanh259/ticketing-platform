@@ -4,6 +4,7 @@ import { InputField } from '../../components/fields/InputField';
 import { SwitchField } from '../../components/fields/SwitchField';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
+import { EmailHtmlEditor, EmailHtmlPreviewButton } from './EmailHtmlEditor';
 import type { TemplateDto, TemplateVersionDto } from './types';
 import './notifications.css';
 
@@ -251,10 +252,10 @@ export function TemplatesPage() {
       <div className="page-header">
         <div>
           <h2 className="page-title" id="notification-templates-title">
-            Mẫu thông báo
+            Mẫu hệ thống
           </h2>
           <p className="page-subtitle">
-            Quản lý mẫu dùng cho Push, Email và SMS cùng các phiên bản nội dung.
+            Quản lý template và phiên bản cho thông báo tài khoản/nền tảng. Mẫu mặc định và riêng sự kiện nằm ở Cấu hình thông báo sự kiện.
           </p>
         </div>
         <button className="btn btn-accent" onClick={openCreate}>
@@ -494,18 +495,12 @@ export function TemplatesPage() {
                     onChange={(e) => setVEmailImage(e.target.value)}
                   />
                 </div>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="v-email-html">
-                    Email HTML Content
-                  </label>
-                  <textarea
-                    id="v-email-html"
-                    className="form-input"
-                    value={vEmailHtml}
-                    onChange={(e) => setVEmailHtml(e.target.value)}
-                    placeholder="<h2>Xin chào {{Username}}!</h2> ..."
-                  />
-                </div>
+                <EmailHtmlEditor
+                  id="v-email-html"
+                  label="Nội dung email (HTML)"
+                  value={vEmailHtml}
+                  onChange={setVEmailHtml}
+                />
                 <div className="form-group">
                   <label className="form-label" htmlFor="v-sms">
                     SMS Text Content
@@ -567,6 +562,13 @@ export function TemplatesPage() {
                     <div>
                       📧 Email: {v.emailSubject || '—'} · {v.emailHtmlContent ? '(có HTML)' : ''}
                     </div>
+                    {v.emailHtmlContent ? (
+                      <EmailHtmlPreviewButton
+                        html={v.emailHtmlContent}
+                        label="Xem trước email"
+                        title={`Email phiên bản ${v.version}`}
+                      />
+                    ) : null}
                     <div>💬 SMS: {v.smsTextContent || '—'}</div>
                   </div>
                 </div>
