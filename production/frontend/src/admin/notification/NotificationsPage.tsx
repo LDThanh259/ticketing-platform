@@ -1,5 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
+import { Check, Eye, RefreshCw, Search, Send, SlidersHorizontal } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
+import { useAuth } from '../../shared/auth';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import {
@@ -20,7 +22,16 @@ import './notifications.css';
 
 const PAGE_SIZE = 15;
 
+function formatStat(value: number | undefined, loading: boolean): string {
+  return loading || value === undefined ? '—' : value.toLocaleString('vi-VN');
+}
+
 export function NotificationsPage() {
+  // Soạn thông báo dùng template phạm vi HỆ THỐNG, mà backend chỉ cho admin đọc — nên
+  // ẩn nút cho người thiếu quyền. Hộp thư của chính người dùng vẫn mở cho mọi phiên.
+  const { hasPermission } = useAuth();
+  const canCompose = hasPermission('notification.templates.system.manage');
+
   const [items, setItems] = useState<NotificationQueryItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -38,6 +49,7 @@ export function NotificationsPage() {
 
   // Stats
   const [stats, setStats] = useState<NotificationStats | null>(null);
+  const [statsLoading, setStatsLoading] = useState(true);
 
   // Compose modal
   const [composeOpen, setComposeOpen] = useState(false);
@@ -55,11 +67,14 @@ export function NotificationsPage() {
   const [sending, setSending] = useState(false);
 
   const loadStats = useCallback(async () => {
+    setStatsLoading(true);
     try {
       const data = await apiFetch<NotificationStats>('/api/notifications/stats');
       setStats(data);
     } catch {
-      // stats are best-effort
+      setStats(null);
+    } finally {
+      setStatsLoading(false);
     }
   }, []);
 
@@ -259,16 +274,12 @@ export function NotificationsPage() {
         const type = notificationTypeInfo(n.type);
         return (
           <div>
-            <div style={{ fontWeight: 600, color: n.isRead ? 'var(--text-muted)' : '#fff' }}>
+            <div className={`ntf-message-title${n.isRead ? ' is-read' : ''}`}>
               {n.title || '(không có tiêu đề)'}
             </div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
-              {n.content || '—'}
-            </div>
+            <div className="ntf-message-content">{n.content || '—'}</div>
             <div style={{ marginTop: '0.3rem' }}>
-              <span className={`ntf-badge ntf-badge-${type.key.toLowerCase()}`}>
-                {type.icon} {type.label}
-              </span>
+              <span className={`ntf-badge ntf-badge-${type.key.toLowerCase()}`}>{type.label}</span>
             </div>
           </div>
         );
@@ -282,7 +293,7 @@ export function NotificationsPage() {
         return (
           <div>
             <span className={`ntf-status ntf-status-${status.key.toLowerCase()}`}>
-              {status.key === 'Sent' ? '✓' : status.key === 'Failed' ? '✕' : '•'} {status.label}
+              {status.label}
             </span>
           </div>
         );
@@ -299,19 +310,12 @@ export function NotificationsPage() {
         ),
     },
     {
-      key: 'actionCode',
-      header: 'Action Code',
-      render: (n) => (
-        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-          {n.actionCode || '—'}
-        </span>
-      ),
-    },
-    {
       key: 'createdAt',
       header: 'Thời gian',
       render: (n) => (
-        <span style={{ fontSize: '0.82rem' }}>{new Date(n.createdAt).toLocaleString('vi-VN')}</span>
+        <time className="ntf-created-at" dateTime={n.createdAt}>
+          {new Date(n.createdAt).toLocaleString('vi-VN')}
+        </time>
       ),
     },
     {
@@ -319,101 +323,115 @@ export function NotificationsPage() {
       header: 'Thao tác',
       render: (n) => (
         <button
-          className="btn btn-secondary"
-          style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+          className="btn btn-secondary ntf-read-action"
           disabled={n.isRead}
           onClick={() => markAsRead(n)}
         >
-          {n.isRead ? '✓ Đã đọc' : '📖 Đánh dấu đã đọc'}
+          {n.isRead ? (
+            'Đã đọc'
+          ) : (
+            <>
+              <Check aria-hidden="true" /> Đánh dấu đã đọc
+            </>
+          )}
         </button>
       ),
     },
   ];
 
-  const unread = stats?.unreadCount ?? 0;
+  const hasActiveFilters = Boolean(search || isReadFilter || typeFilter);
 
   return (
     <section className="t-stack ntf-page" aria-labelledby="notifications-title">
       <div className="page-header">
         <div>
           <h2 className="page-title" id="notifications-title">
-            Thông báo
+            Trung tâm thông báo
           </h2>
-          <p className="page-subtitle">Quản lý nội dung gửi, xem trước và lên lịch thông báo.</p>
+          <p className="page-subtitle">
+            Theo dõi trạng thái gửi và quản lý nội dung đến tài khoản.
+          </p>
         </div>
-        <div className="t-bd" data-st="1">
-          {unread.toLocaleString('vi-VN')} chưa đọc
+        <div className="ntf-page-actions">
+          <button
+            className="btn btn-secondary"
+            onClick={() => {
+              loadNotifications();
+              loadStats();
+            }}
+            disabled={loading || statsLoading}
+          >
+            <RefreshCw
+              className={loading || statsLoading ? 'ntf-spinning' : ''}
+              aria-hidden="true"
+            />
+            Làm mới
+          </button>
+          {canCompose && (
+            <button className="btn btn-accent" onClick={openCompose}>
+              <Send aria-hidden="true" /> Soạn thông báo
+            </button>
+          )}
         </div>
       </div>
 
       <div className="t-kpis" aria-label="Thống kê thông báo">
         <div className="t-kpi">
           <span className="t-kpi-l">Tổng thông báo</span>
-          <strong className="t-kpi-v">
-            {(stats?.totalNotifications ?? 0).toLocaleString('vi-VN')}
-          </strong>
-          <span className="t-kpi-d">Trong hệ thống</span>
+          <strong className="t-kpi-v">{formatStat(stats?.totalNotifications, statsLoading)}</strong>
+          <span className="t-kpi-d">Tài khoản hiện tại</span>
         </div>
         <div className="t-kpi">
           <span className="t-kpi-l">Chưa đọc</span>
-          <strong className="t-kpi-v">{unread.toLocaleString('vi-VN')}</strong>
+          <strong className="t-kpi-v">{formatStat(stats?.unreadCount, statsLoading)}</strong>
           <span className="t-kpi-d">Cần theo dõi</span>
         </div>
         <div className="t-kpi">
           <span className="t-kpi-l">Đã gửi thành công</span>
-          <strong className="t-kpi-v">{(stats?.sentCount ?? 0).toLocaleString('vi-VN')}</strong>
+          <strong className="t-kpi-v">{formatStat(stats?.sentCount, statsLoading)}</strong>
           <span className="t-kpi-d">Gửi thành công</span>
         </div>
         <div className="t-kpi">
           <span className="t-kpi-l">Gửi thất bại</span>
-          <strong className="t-kpi-v">{(stats?.failedCount ?? 0).toLocaleString('vi-VN')}</strong>
+          <strong className="t-kpi-v">{formatStat(stats?.failedCount, statsLoading)}</strong>
           <span className="t-kpi-d">Cần kiểm tra</span>
         </div>
       </div>
 
       {error && <div className="ui-error-banner">{error}</div>}
 
-      <DataTable
-        title="Danh sách thông báo"
-        subtitle="Bộ lọc & phân trang theo thông báo của tài khoản admin"
-        actions={
-          <>
-            <button className="btn btn-secondary" onClick={loadNotifications}>
-              Làm mới
-            </button>
-            <button className="btn btn-accent" onClick={openCompose}>
-              Soạn & gửi
-            </button>
-          </>
-        }
-        columns={columns}
-        rows={items}
-        rowKey={(n) => n.id}
-        loading={loading}
-        loadingText="Đang tải thông báo..."
-        emptyMessage="Không có thông báo nào"
-      />
-
-      <div className="t-panel">
+      <form
+        className="t-panel ntf-filter-panel"
+        onSubmit={(event) => {
+          event.preventDefault();
+          applyFilters();
+        }}
+      >
         <div className="t-panel-hd">
           <div>
-            <div className="t-panel-t">Bộ lọc</div>
-            <div className="t-panel-x">Thu hẹp danh sách theo nội dung và trạng thái.</div>
+            <h3 className="t-panel-t">
+              <SlidersHorizontal aria-hidden="true" /> Tìm và lọc thông báo
+            </h3>
+            <div className="t-panel-x">Lọc theo nội dung, trạng thái đã đọc và loại thông báo.</div>
           </div>
+          {hasActiveFilters && <span className="ntf-filter-count">Đang áp dụng bộ lọc</span>}
         </div>
         <div className="t-panel-bd">
-          <div className="filter-row">
-            <div className="form-group" style={{ flex: '2 1 260px' }}>
+          <div className="ntf-filter-grid">
+            <div className="form-group ntf-search-field">
               <label className="form-label" htmlFor="ntf-search">
-                Tìm kiếm
+                Từ khóa
               </label>
-              <input
-                id="ntf-search"
-                className="form-input"
-                value={searchDraft}
-                placeholder="Tìm theo tiêu đề hoặc nội dung..."
-                onChange={(e) => setSearchDraft(e.target.value)}
-              />
+              <div className="ntf-input-with-icon">
+                <Search aria-hidden="true" />
+                <input
+                  id="ntf-search"
+                  className="form-input"
+                  value={searchDraft}
+                  placeholder="Tìm theo tiêu đề hoặc nội dung"
+                  onChange={(e) => setSearchDraft(e.target.value)}
+                />
+              </div>
             </div>
             <div className="form-group">
               <label className="form-label" htmlFor="ntf-read">
@@ -443,42 +461,55 @@ export function NotificationsPage() {
                 <option value="">Tất cả</option>
                 {NOTIFICATION_TYPES.map((t) => (
                   <option key={t.value} value={t.key}>
-                    {t.icon} {t.label}
+                    {t.label}
                   </option>
                 ))}
               </select>
             </div>
-            <button className="btn btn-primary" onClick={applyFilters}>
-              🔍 Lọc
+            <button className="btn btn-primary" type="submit">
+              <Search aria-hidden="true" /> Lọc
             </button>
-            <button className="btn btn-secondary" onClick={resetFilters}>
+            <button className="btn btn-secondary" type="button" onClick={resetFilters}>
               Xóa bộ lọc
             </button>
           </div>
+        </div>
+      </form>
 
-          <div className="pagination-footer">
-            <span>
-              Trang {page} / {totalPages} — tổng {totalCount.toLocaleString('vi-VN')} thông báo
-            </span>
-            <div className="pagination-actions">
-              <button
-                className="btn btn-secondary"
-                style={{ padding: '0.35rem 0.8rem' }}
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                ← Trước
-              </button>
-              <button
-                className="btn btn-secondary"
-                style={{ padding: '0.35rem 0.8rem' }}
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                Sau →
-              </button>
-            </div>
-          </div>
+      <DataTable
+        title="Danh sách thông báo"
+        subtitle={`${totalCount.toLocaleString('vi-VN')} thông báo · trang ${page} / ${totalPages}`}
+        columns={columns}
+        rows={items}
+        rowKey={(n) => n.id}
+        loading={loading}
+        loadingText="Đang tải thông báo…"
+        emptyMessage={
+          hasActiveFilters
+            ? 'Không có thông báo phù hợp. Hãy điều chỉnh bộ lọc.'
+            : 'Chưa có thông báo nào.'
+        }
+      />
+
+      <div className="pagination-footer ntf-pagination">
+        <span>
+          Trang {page} / {totalPages} · {totalCount.toLocaleString('vi-VN')} kết quả
+        </span>
+        <div className="pagination-actions">
+          <button
+            className="btn btn-secondary"
+            disabled={page <= 1 || loading}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            Trước
+          </button>
+          <button
+            className="btn btn-secondary"
+            disabled={page >= totalPages || loading}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            Tiếp
+          </button>
         </div>
       </div>
 
@@ -490,7 +521,7 @@ export function NotificationsPage() {
             onClick={(e) => e.stopPropagation()}
             style={{ maxWidth: '760px' }}
           >
-            <h3>✉️ Soạn & Gửi thông báo</h3>
+            <h3>Soạn và gửi thông báo</h3>
             <p className="ntf-muted" style={{ marginTop: '-0.4rem' }}>
               Gửi ngay hoặc lên lịch. Nội dung được render từ template theo các biến trong Data.
             </p>
@@ -532,7 +563,7 @@ export function NotificationsPage() {
                   >
                     {NOTIFICATION_TYPES.map((t) => (
                       <option key={t.value} value={t.value}>
-                        {t.icon} {t.label}
+                        {t.label}
                       </option>
                     ))}
                   </select>
@@ -605,7 +636,7 @@ export function NotificationsPage() {
             <div className="ntf-grid-2" style={{ margin: '0.5rem 0 1rem' }}>
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <button className="btn btn-secondary" onClick={handlePreview} disabled={sending}>
-                  👁️ Xem trước nội dung
+                  <Eye aria-hidden="true" /> Xem trước nội dung
                 </button>
               </div>
               <div className="form-group" style={{ marginBottom: 0 }}>
@@ -638,7 +669,7 @@ export function NotificationsPage() {
                 <div className="ntf-ticket-body">
                   {preview.emailBody ? (
                     <>
-                      <strong style={{ color: 'var(--tbx-accent)' }}>📧 Email:</strong>{' '}
+                      <strong style={{ color: 'var(--tbx-accent)' }}>Email:</strong>{' '}
                       {preview.emailSubject}
                       <br />
                       {preview.emailBody}
@@ -647,7 +678,7 @@ export function NotificationsPage() {
                   {preview.smsContent ? (
                     <>
                       {preview.emailBody ? <br /> : null}
-                      <strong style={{ color: 'var(--ntf-green)' }}>💬 SMS:</strong>{' '}
+                      <strong style={{ color: 'var(--ntf-green)' }}>SMS:</strong>{' '}
                       {preview.smsContent}
                     </>
                   ) : null}
@@ -664,10 +695,10 @@ export function NotificationsPage() {
                 Hủy
               </button>
               <button className="btn btn-secondary" onClick={handleSchedule} disabled={sending}>
-                🕐 Lên lịch
+                Lên lịch
               </button>
               <button className="btn ntf-btn-primary" onClick={handleSend} disabled={sending}>
-                {sending ? 'Đang gửi...' : '🚀 Gửi ngay'}
+                <Send aria-hidden="true" /> {sending ? 'Đang gửi…' : 'Gửi ngay'}
               </button>
             </div>
           </div>

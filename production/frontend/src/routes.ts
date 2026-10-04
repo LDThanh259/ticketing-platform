@@ -7,6 +7,7 @@ import { OrganizationManagementPage } from './admin/orgs/OrganizationManagementP
 import { AuditLogsPage } from './admin/audit/AuditLogsPage';
 import { NotificationsPage } from './admin/notification/NotificationsPage';
 import { TemplatesPage } from './admin/notification/TemplatesPage';
+import { NotificationConfigPage } from './admin/notification/NotificationConfigPage';
 import { PreferencesPage } from './admin/notification/PreferencesPage';
 import { DeviceTokensPage } from './admin/notification/DeviceTokensPage';
 import ThemeLab from './theme/ThemeLab';
@@ -17,7 +18,8 @@ import Profile from './views/admin/profile';
 import RTL from './views/admin/rtl';
 import { EventReviewPage } from './admin/catalog/EventReviewPage';
 
-// Identity pages follow BE permission policies; remaining admin tools require the admin role.
+// Identity pages follow BE permission policies; admin tools default to the admin role.
+// The notification inbox is session-scoped, matching its backend's [Authorize] policy.
 
 /** Nhóm hiển thị trên rail. Thứ tự nhóm là thứ tự xuất hiện lần đầu. */
 export const ADMIN_NAV_GROUPS = ['Vận hành', 'Hệ thống', 'Thông báo', 'Khác'] as const;
@@ -29,7 +31,11 @@ export type AdminNavGroup = (typeof ADMIN_NAV_GROUPS)[number];
 // `group` chỉ dùng để chia rail thành các khối, không ảnh hưởng quyền hay thứ tự.
 // THỨ TỰ MẢNG GIỮ NGUYÊN: AdminIndex (/admin) điều hướng tới route đầu tiên
 // mà phiên đó được phép — đổi thứ tự sẽ đổi hành vi đó.
-export const adminRoutes: (AppRoute & { roleName?: string; group?: AdminNavGroup })[] = [
+export const adminRoutes: (AppRoute & {
+  roleName?: string;
+  group?: AdminNavGroup;
+  authenticatedOnly?: boolean;
+})[] = [
   {
     name: 'Tổng quan',
     path: 'dashboard',
@@ -101,6 +107,7 @@ export const adminRoutes: (AppRoute & { roleName?: string; group?: AdminNavGroup
     icon: 'bell',
     group: 'Thông báo',
     component: NotificationsPage,
+    authenticatedOnly: true,
   },
   {
     name: 'Mẫu thông báo',
@@ -108,6 +115,23 @@ export const adminRoutes: (AppRoute & { roleName?: string; group?: AdminNavGroup
     icon: 'ticket',
     group: 'Thông báo',
     component: TemplatesPage,
+    // CRUD template phạm vi HỆ THỐNG — backend chặn bằng permission này.
+    permissionKey: 'notification.templates.system.manage',
+  },
+  {
+    name: 'Cấu hình thông báo',
+    path: 'notification-config',
+    icon: 'file',
+    group: 'Thông báo',
+    component: NotificationConfigPage,
+    // Màn này hỏi cấu hình theo BA phạm vi, mỗi phạm vi một quyền riêng: admin có
+    // system + event-default, ban tổ chức có event. Mở khi có bất kỳ quyền nào; backend
+    // vẫn chặn theo từng phạmvi và trả 403 khi ngoài event scope.
+    permissionKeys: [
+      'notification.templates.system.manage',
+      'notification.templates.event-defaults.manage',
+      'notification.templates.event.manage',
+    ],
   },
   {
     name: 'Tùy chọn thông báo',
@@ -160,7 +184,14 @@ export const adminRoutes: (AppRoute & { roleName?: string; group?: AdminNavGroup
     component: ThemeLab,
     secondary: true,
   },
-].map((route) => (route.permissionKey ? route : { ...route, roleName: 'admin' })) as (AppRoute & {
+].map((route) =>
+  // Route nào không khai báo quyền nào thì mặc định role admin — như `permissionKeys`
+  // (bất kỳ) cũng là một cách khai báo quyền, nên không bị gán roleName.
+  route.permissionKey || route.permissionKeys || route.authenticatedOnly
+    ? route
+    : { ...route, roleName: 'admin' }
+) as (AppRoute & {
   roleName?: string;
   group?: AdminNavGroup;
+  authenticatedOnly?: boolean;
 })[];

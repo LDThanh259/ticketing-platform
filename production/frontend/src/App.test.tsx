@@ -24,15 +24,24 @@ vi.mock('./shared/auth', () => ({
 vi.mock('./components/layout/Header', () => ({ default: () => <header>Public header</header> }));
 vi.mock('./components/layout/Footer', () => ({ default: () => <footer>Public footer</footer> }));
 vi.mock('./components/sidebar/Sidebar', () => ({ Sidebar: () => <aside>Admin sidebar</aside> }));
-vi.mock('./components/navbar/NavbarAdmin', () => ({ NavbarAdmin: () => <header>Admin header</header> }));
+vi.mock('./components/navbar/NavbarAdmin', () => ({
+  NavbarAdmin: () => <header>Admin header</header>,
+}));
 vi.mock('./components/footer/FooterAdmin', () => ({ FooterAdmin: () => null }));
 vi.mock('./home/HomePage', () => ({ HomePage: () => <h1>Home page</h1> }));
 vi.mock('./catalog/CatalogPage', () => ({ default: () => <h1>Catalog page</h1> }));
-vi.mock('./catalog/EventDetailPage', () => ({ default: () => {
-  const navigate = useNavigate();
-  if (state.crash) throw new Error('secret internal exception');
-  return <><h1>Event detail</h1><button onClick={() => navigate('/catalog')}>Browse catalog</button></>;
-} }));
+vi.mock('./catalog/EventDetailPage', () => ({
+  default: () => {
+    const navigate = useNavigate();
+    if (state.crash) throw new Error('secret internal exception');
+    return (
+      <>
+        <h1>Event detail</h1>
+        <button onClick={() => navigate('/catalog')}>Browse catalog</button>
+      </>
+    );
+  },
+}));
 vi.mock('./createEvent/CreateEventPage', () => ({ default: () => <h1>Event editor</h1> }));
 vi.mock('./organizer/MyEventsPage', () => ({ default: () => <h1>My events</h1> }));
 vi.mock('./organizer/EventOverviewPage', () => ({ default: () => <h1>Event overview</h1> }));
@@ -40,27 +49,50 @@ vi.mock('./organizer/EventAttendeesPage', () => ({ default: () => <h1>Event atte
 vi.mock('./organizer/EventReportsPage', () => ({ default: () => <h1>Event reports</h1> }));
 vi.mock('./map/SeatingMapPage', () => ({ default: () => <h1>Seat map</h1> }));
 vi.mock('./map/MapEditorPage', () => ({ default: () => <h1>Map editor</h1> }));
-vi.mock('./auth/AuthPage', () => ({ AuthPage: ({ onContinue }: { onContinue: () => void }) => <button onClick={onContinue}>Continue login</button> }));
+vi.mock('./auth/AuthPage', () => ({
+  AuthPage: ({ onContinue }: { onContinue: () => void }) => (
+    <button onClick={onContinue}>Continue login</button>
+  ),
+}));
 vi.mock('./auth/AccountFlows', () => ({
   ConfirmEmailPage: () => <h1>Confirm email</h1>,
   ForgotPasswordPage: () => <h1>Forgot password</h1>,
   ResendConfirmationPage: () => <h1>Resend confirmation</h1>,
   ResetPasswordPage: () => <h1>Reset password</h1>,
 }));
-vi.mock('./auth/AccountSecurityPage', () => ({ AccountSecurityPage: () => <h1>Account security</h1> }));
+vi.mock('./auth/AccountSecurityPage', () => ({
+  AccountSecurityPage: () => <h1>Account security</h1>,
+}));
 vi.mock('./payment/PaymentTestPage', () => ({ PaymentTestPage: () => <h1>Payment test</h1> }));
-vi.mock('./payment/PaymentReturnPage', () => ({ PaymentReturnPage: () => <h1>Payment return</h1> }));
-vi.mock('./payment/PayPalPaymentTestPage', () => ({ PayPalPaymentTestPage: () => <h1>PayPal payment</h1> }));
+vi.mock('./payment/PaymentReturnPage', () => ({
+  PaymentReturnPage: () => <h1>Payment return</h1>,
+}));
+vi.mock('./payment/PayPalPaymentTestPage', () => ({
+  PayPalPaymentTestPage: () => <h1>PayPal payment</h1>,
+}));
 vi.mock('./payment/PayPalReturnPage', () => ({ PayPalReturnPage: () => <h1>PayPal return</h1> }));
 vi.mock('./admin/users/UsersPage', () => ({ UsersPage: () => <h1>Users page</h1> }));
 vi.mock('./admin/roles/RolesPage', () => ({ RolesPage: () => <h1>Roles page</h1> }));
-vi.mock('./admin/permissions/PermissionsPage', () => ({ PermissionsPage: () => <h1>Permissions page</h1> }));
+vi.mock('./admin/permissions/PermissionsPage', () => ({
+  PermissionsPage: () => <h1>Permissions page</h1>,
+}));
 vi.mock('./admin/orgs/OrgMembersPage', () => ({ OrgMembersPage: () => <h1>Org members</h1> }));
 vi.mock('./admin/audit/AuditLogsPage', () => ({ AuditLogsPage: () => <h1>Audit logs</h1> }));
-vi.mock('./admin/notification/NotificationsPage', () => ({ NotificationsPage: () => <h1>Notifications page</h1> }));
-vi.mock('./admin/notification/TemplatesPage', () => ({ TemplatesPage: () => <h1>Templates page</h1> }));
-vi.mock('./admin/notification/PreferencesPage', () => ({ PreferencesPage: () => <h1>Preferences page</h1> }));
-vi.mock('./admin/notification/DeviceTokensPage', () => ({ DeviceTokensPage: () => <h1>Device tokens</h1> }));
+vi.mock('./admin/notification/NotificationsPage', () => ({
+  NotificationsPage: () => <h1>Notifications page</h1>,
+}));
+vi.mock('./admin/notification/TemplatesPage', () => ({
+  TemplatesPage: () => <h1>Templates page</h1>,
+}));
+vi.mock('./admin/notification/NotificationConfigPage', () => ({
+  NotificationConfigPage: () => <h1>Notification config page</h1>,
+}));
+vi.mock('./admin/notification/PreferencesPage', () => ({
+  PreferencesPage: () => <h1>Preferences page</h1>,
+}));
+vi.mock('./admin/notification/DeviceTokensPage', () => ({
+  DeviceTokensPage: () => <h1>Device tokens</h1>,
+}));
 vi.mock('./theme/ThemeLab', () => ({ default: () => <h1>Theme lab</h1> }));
 vi.mock('./views/admin/default', () => ({ default: () => <h1>Dashboard page</h1> }));
 vi.mock('./views/admin/dataTables', () => ({ default: () => <h1>Data tables</h1> }));
@@ -71,14 +103,25 @@ vi.mock('./views/admin/rtl', () => ({ default: () => <h1>RTL</h1> }));
 function HistoryControls() {
   const location = useLocation();
   const navigate = useNavigate();
-  return <>
-    <output data-testid="url">{location.pathname}{location.search}{location.hash}</output>
-    <button onClick={() => navigate(-1)}>Back</button>
-    <button onClick={() => navigate('/catalog')}>Catalog link</button>
-  </>;
+  return (
+    <>
+      <output data-testid="url">
+        {location.pathname}
+        {location.search}
+        {location.hash}
+      </output>
+      <button onClick={() => navigate(-1)}>Back</button>
+      <button onClick={() => navigate('/catalog')}>Catalog link</button>
+    </>
+  );
 }
 function open(path: string) {
-  return render(<MemoryRouter initialEntries={[path]}><HistoryControls /><App /></MemoryRouter>);
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <HistoryControls />
+      <App />
+    </MemoryRouter>
+  );
 }
 function signIn(permissions: string[] = [], roles: string[] = []) {
   state.isAuthenticated = true;
@@ -93,12 +136,17 @@ beforeEach(() => {
   state.crash = false;
   vi.clearAllMocks();
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('real application route matching', () => {
   it.each([
-    ['/catalog?q=music', 'Catalog page'], ['/event/abc', 'Event detail'],
-    ['/auth/confirm-email', 'Confirm email'], ['/auth/reset-password', 'Reset password'],
+    ['/catalog?q=music', 'Catalog page'],
+    ['/event/abc', 'Event detail'],
+    ['/auth/confirm-email', 'Confirm email'],
+    ['/auth/reset-password', 'Reset password'],
   ])('opens public deep link %s', (path, heading) => {
     open(path);
     expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
@@ -108,13 +156,18 @@ describe('real application route matching', () => {
   // Payment return đọc đơn owner-scoped nên cần phiên: khách chưa đăng nhập phải qua
   // auth flow thay vì thấy trạng thái thanh toán của người khác.
   it.each(['/payment/return', '/payment/paypal/cancel', '/payment/paypal/return'])(
-    'guards the owner-scoped payment return at %s', (path) => {
+    'guards the owner-scoped payment return at %s',
+    (path) => {
       open(path);
-      expect(screen.getByTestId('url')).toHaveTextContent(`/auth?redirect=${encodeURIComponent(path)}`);
-    });
+      expect(screen.getByTestId('url')).toHaveTextContent(
+        `/auth?redirect=${encodeURIComponent(path)}`
+      );
+    }
+  );
 
   it.each([
-    ['/payment/return', 'Payment return'], ['/payment/paypal/cancel', 'PayPal return'],
+    ['/payment/return', 'Payment return'],
+    ['/payment/paypal/cancel', 'PayPal return'],
   ])('opens the signed-in payment return %s', (path, heading) => {
     signIn();
     open(path);
@@ -123,12 +176,15 @@ describe('real application route matching', () => {
 
   // `/my-events/:eventId` GIỜ là route thật (Tổng quan của một sự kiện), nên nó không còn
   // thuộc danh sách 404 — dùng một sub-path không tồn tại để giữ nguyên ý của test.
-  it.each(['/missing', '/admin/not-real', '/admin/users/extra', '/my-events/unknown/extra'])('shows 404 at %s without fallback navigation', (path) => {
-    open(path);
-    expect(screen.getByText('404 — Không tìm thấy trang')).toBeInTheDocument();
-    expect(screen.getByTestId('url')).toHaveTextContent(path);
-    expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument();
-  });
+  it.each(['/missing', '/admin/not-real', '/admin/users/extra', '/my-events/unknown/extra'])(
+    'shows 404 at %s without fallback navigation',
+    (path) => {
+      open(path);
+      expect(screen.getByText('404 — Không tìm thấy trang')).toBeInTheDocument();
+      expect(screen.getByTestId('url')).toHaveTextContent(path);
+      expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument();
+    }
+  );
 
   // Ba màn hình Organizer Center phải mở được bằng deep link và cần đúng quyền của màn hình.
   it.each([
@@ -147,12 +203,16 @@ describe('real application route matching', () => {
   ])('does not open %s without the matching permission', (path, wrongPermission) => {
     signIn([wrongPermission]);
     open(path);
-    expect(screen.queryByRole('heading', { name: /Event overview|Event reports|Event attendees/ })).toBeNull();
+    expect(
+      screen.queryByRole('heading', { name: /Event overview|Event reports|Event attendees/ })
+    ).toBeNull();
   });
 
   it('preserves the exact guest destination including query and hash', () => {
     open('/my-events?status=draft#list');
-    expect(screen.getByTestId('url')).toHaveTextContent('/auth?redirect=%2Fmy-events%3Fstatus%3Ddraft%23list');
+    expect(screen.getByTestId('url')).toHaveTextContent(
+      '/auth?redirect=%2Fmy-events%3Fstatus%3Ddraft%23list'
+    );
     expect(screen.queryByText('My events')).not.toBeInTheDocument();
   });
 
@@ -164,7 +224,12 @@ describe('real application route matching', () => {
     expect(screen.queryByText('Admin sidebar')).not.toBeInTheDocument();
     expect(screen.queryByText('Users page')).not.toBeInTheDocument();
     state.isLoading = false;
-    view.rerender(<MemoryRouter initialEntries={['/admin/users']}><HistoryControls /><App /></MemoryRouter>);
+    view.rerender(
+      <MemoryRouter initialEntries={['/admin/users']}>
+        <HistoryControls />
+        <App />
+      </MemoryRouter>
+    );
     expect(screen.getByRole('heading', { name: 'Users page' })).toBeInTheDocument();
   });
 
@@ -180,21 +245,27 @@ describe('real application route matching', () => {
     expect(state.reloadSession).toHaveBeenCalledOnce();
   });
 
-  it.each(adminRoutes)('denies unauthorized direct admin route $path', ({ path }) => {
-    // A different identity permission grants console entry, not this page.
-    signIn(['identity.users.read.org']);
-    open(`/admin/${path}`);
-    expect(screen.getByText('403 — Không có quyền truy cập')).toBeInTheDocument();
-    expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument();
-  });
+  it.each(adminRoutes.filter((route) => !route.authenticatedOnly))(
+    'denies unauthorized direct admin route $path',
+    ({ path }) => {
+      // A different identity permission grants console entry, not this page.
+      signIn(['identity.users.read.org']);
+      open(`/admin/${path}`);
+      expect(screen.getByText('403 — Không có quyền truy cập')).toBeInTheDocument();
+      expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument();
+    }
+  );
 
-  it.each(adminRoutes.filter((route) => route.permissionKey))('admits exactly the BE permission for $path', ({ path, permissionKey }) => {
-    signIn([permissionKey!]);
-    open(`/admin/${path}`);
-    expect(screen.queryByText('403 — Không có quyền truy cập')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading')).toBeInTheDocument();
-    expect(screen.queryByText('Public header')).not.toBeInTheDocument();
-  });
+  it.each(adminRoutes.filter((route) => route.permissionKey))(
+    'admits exactly the BE permission for $path',
+    ({ path, permissionKey }) => {
+      signIn([permissionKey!]);
+      open(`/admin/${path}`);
+      expect(screen.queryByText('403 — Không có quyền truy cập')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading')).toBeInTheDocument();
+      expect(screen.queryByText('Public header')).not.toBeInTheDocument();
+    }
+  );
 
   it('routes the admin index to the first permitted page, not a hidden dashboard', () => {
     signIn(['identity.users.read.global']);
@@ -246,10 +317,18 @@ describe('real application route matching', () => {
   it('remounts the application at an existing browser deep link (refresh)', () => {
     signIn(['identity.users.read.global']);
     window.history.replaceState({}, '', '/admin/users?active=true');
-    const first = render(<BrowserRouter><App /></BrowserRouter>);
+    const first = render(
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    );
     expect(screen.getByText('Users page')).toBeInTheDocument();
     first.unmount();
-    render(<BrowserRouter><App /></BrowserRouter>);
+    render(
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    );
     expect(screen.getByText('Users page')).toBeInTheDocument();
     expect(window.location.pathname).toBe('/admin/users');
     window.history.replaceState({}, '', '/');
@@ -268,7 +347,9 @@ describe('real application route matching', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Catalog link' }));
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.getByRole('alert')).toBeInTheDocument();
-    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Catalog link' })); });
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Catalog link' }));
+    });
     expect(screen.getByText('Catalog page')).toBeInTheDocument();
   });
 });

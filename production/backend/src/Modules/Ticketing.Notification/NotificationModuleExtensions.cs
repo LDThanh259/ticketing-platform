@@ -61,12 +61,19 @@ public static class NotificationModuleExtensions
 
         // Application services
         services.AddScoped<ITemplateService, TemplateService>();
+        services.AddScoped<INotificationTemplateResolver, NotificationTemplateResolver>();
+        services.AddScoped<INotificationConfigService, NotificationConfigService>();
         services.AddScoped<ITemplateRenderingService, TemplateRenderingService>();
         services.AddScoped<IUserPreferenceService, UserPreferenceService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<NotificationDataSeeder>();
         services.AddScoped<IOutboxMessageConsumer, IdentityAccountEmailConsumer>();
         services.AddScoped<IOutboxMessageConsumer, IdentityPasswordResetEmailConsumer>();
+
+        // Thông báo sự kiện cho người mua. Chạy sau khi transaction thanh toán commit,
+        // nên lỗi gửi không đụng tới trạng thái booking/thanh toán.
+        services.AddScoped<IOutboxMessageConsumer, BookingSucceededNotificationConsumer>();
+        services.AddScoped<IOutboxMessageConsumer, BookingFailedNotificationConsumer>();
 
         // Background services
         services.AddHostedService<NotificationInitializer>();

@@ -61,6 +61,10 @@ public static class BookingModuleExtensions
         // là Booking → Catalog; interface đặt ở Core để hai module cùng tham chiếu.
         services.AddScoped<IEventTransactionProbe, BookingEventTransactionProbe>();
 
+        // Cross-module contract (Booking → Notification): dựng nội dung thông báo
+        // booking từ dữ liệu order đã xác thực, không dựa vào payload client.
+        services.AddScoped<IBookingOrderReader, BookingOrderReader>();
+
         return services;
     }
 }

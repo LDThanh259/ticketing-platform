@@ -120,9 +120,9 @@ export function App() {
           <Route path="/admin" element={<ProtectedRoute area="admin" />}>
             <Route element={<AdminLayout />}>
               <Route index element={<AdminIndex />} />
-              {adminRoutes.map(({ path, component: Page, permissionKey, roleName }) => (
+              {adminRoutes.map(({ path, component: Page, permissionKey, permissionKeys, roleName }) => (
                 <Route key={path} path={path} element={
-                  <ProtectedRoute permissionKey={permissionKey} roleName={roleName}><Page /></ProtectedRoute>
+                  <ProtectedRoute permissionKey={permissionKey} permissionKeys={permissionKeys} roleName={roleName}><Page /></ProtectedRoute>
                 } />
               ))}
             </Route>

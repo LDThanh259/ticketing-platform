@@ -54,7 +54,11 @@ function AdminShell() {
     () =>
       adminRoutes.filter(
         (route) =>
-          (!route.permissionKey || hasPermission(route.permissionKey)) &&
+          // `permissionKey` (một mã) thắng `permissionKeys` (bất kỳ) nếu cả hai cùng có.
+          (route.permissionKey
+            ? hasPermission(route.permissionKey)
+            : (route.permissionKeys?.length ?? 0) === 0 ||
+              route.permissionKeys!.some((key) => hasPermission(key))) &&
           (!route.roleName || hasRole(route.roleName))
       ),
     [hasPermission, hasRole]

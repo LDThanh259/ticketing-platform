@@ -1,4 +1,5 @@
 using Ticketing.Notification.Domain.Entities;
+using Ticketing.Notification.Domain.Exceptions;
 
 namespace Ticketing.Notification.Application.Services;
 
@@ -9,6 +10,14 @@ namespace Ticketing.Notification.Application.Services;
 /// </summary>
 public interface INotificationService
 {
+    /// <param name="eventId">
+    /// Phạm vi sự kiện dùng để chọn template tại thời điểm dispatch (xem
+    /// <see cref="INotificationTemplateResolver"/>). Bỏ trống = thông báo hệ thống,
+    /// chỉ đọc cấu hình hệ thống.
+    /// </param>
+    /// <exception cref="NotificationSuppressedException">
+    /// Người quản trị đã tắt chủ động key này trong phạm vi — không gửi, không fallback.
+    /// </exception>
     Task<NotificationEntity> CreateNotificationAsync(
         Guid userId,
         string templateCode,
@@ -17,7 +26,8 @@ public interface INotificationService
         string? actionCode = null,
         Dictionary<string, object>? payload = null,
         List<NotificationAttachment>? attachments = null,
-        NotificationPriority priority = NotificationPriority.Normal);
+        NotificationPriority priority = NotificationPriority.Normal,
+        Guid? eventId = null);
 
     Task<NotificationEntity> CreateManualNotificationAsync(
         Guid userId,

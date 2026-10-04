@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Ticketing.Notification.Application.Interfaces;
 using Ticketing.Notification.Domain.Constants;
 using Ticketing.Notification.Domain.Entities;
+using Ticketing.Notification.Domain.Exceptions;
 
 namespace Ticketing.Notification.Application.Services;
 
@@ -18,6 +19,7 @@ public class NotificationService : INotificationService
     private readonly IDateTimeProvider _dateTime;
     private readonly ILogger<NotificationService> _logger;
     private readonly ITemplateService _templateService;
+    private readonly INotificationTemplateResolver _templateResolver;
     private readonly ITemplateRenderingService _templateRenderingService;
     private readonly IUserPreferenceService _preferenceService;
     private readonly IEmailService _emailService;
@@ -30,6 +32,7 @@ public class NotificationService : INotificationService
         IDateTimeProvider dateTime,
         ILogger<NotificationService> logger,
         ITemplateService templateService,
+        INotificationTemplateResolver templateResolver,
         ITemplateRenderingService templateRenderingService,
         IUserPreferenceService preferenceService,
         IEmailService emailService,
@@ -41,6 +44,7 @@ public class NotificationService : INotificationService
         _dateTime = dateTime;
         _logger = logger;
         _templateService = templateService;
+        _templateResolver = templateResolver;
         _templateRenderingService = templateRenderingService;
         _preferenceService = preferenceService;
         _emailService = emailService;
@@ -57,9 +61,24 @@ public class NotificationService : INotificationService
         string? actionCode = null,
         Dictionary<string, object>? payload = null,
         List<NotificationAttachment>? attachments = null,
-        NotificationPriority priority = NotificationPriority.Normal)
+        NotificationPriority priority = NotificationPriority.Normal,
+        Guid? eventId = null)
     {
-        var template = await _templateService.GetTemplateAsync(templateCode);
+        // Chọn template ở BACKEND tại thời điểm dispatch theo phạm vi: không tin
+        // template key/nội dung do client gửi lên.
+        var resolution = await _templateResolver.ResolveAsync(templateCode, eventId);
+
+        // Người quản trị đã cấu hình key này và chủ động tắt gửi → không gửi, và KHÔNG
+        // tự rơi xuống template mặc định của tầng dưới.
+        if (resolution.Suppressed)
+        {
+            _logger.LogInformation(
+                "Notification {TemplateCode} is disabled by configuration for event {EventId}; not sending.",
+                templateCode, eventId);
+            throw new NotificationSuppressedException(templateCode);
+        }
+
+        var template = resolution.Template;
 
         NotificationContent content;
         Guid? templateId = null;
@@ -72,7 +91,8 @@ public class NotificationService : INotificationService
         else
         {
             _logger.LogWarning(
-                "Template {TemplateCode} not found; using fallback content.", templateCode);
+                "Template {TemplateCode} not found for event {EventId}; using fallback content.",
+                templateCode, eventId);
             content = NotificationFallbackDefaults.Render(templateCode, data);
         }
 

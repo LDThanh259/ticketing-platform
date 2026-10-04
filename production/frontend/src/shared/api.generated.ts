@@ -614,10 +614,203 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notification-config/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Danh sách notification key theo nhóm, kèm tập biến hợp lệ và quyền của người gọi
+         * @description `groups[].group` là `event` hoặc `system`. Mỗi key có `variables` — tập biến hợp lệ, dùng cho preview và để backend từ chối template dùng biến chưa khai báo. Chỉ cần MỘT trong ba quyền thông báo để đọc danh sách.
+         */
+        get: operations["listNotificationKeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notification-config/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Event mà người gọi được phép cấu hình thông báo */
+        get: operations["listNotificationConfigEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notification-config/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cấu hình của một key trong phạm vi đang chọn, kèm nguồn đang có hiệu lực */
+        get: operations["getNotificationConfig"];
+        /**
+         * Lưu cấu hình cho (key, phạm vi, event)
+         * @description Upsert theo bộ ba (key, scope, eventId) — uniqueness được enforce ở DB bằng hai partial unique index. `enabled: false` là quyết định CÓ CHỦ Ý: hệ thống sẽ không gửi key đó và KHÔNG rơi xuống template mặc định của tầng dưới. Backend từ chối (400) nội dung dùng biến chưa khai báo hoặc cú pháp `{{...}}` hỏng.
+         */
+        put: operations["saveNotificationConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notification-config/config/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Xem trước nội dung sẽ gửi, render từ tập biến hợp lệ của key
+         * @description `data` chỉ nhận biến đã khai báo của key; biến lạ bị bỏ và biến thiếu được điền bằng giá trị mẫu. Khi không có cấu hình nào ở phạm vi này và các tầng dưới, preview trả về nội dung fallback sẽ dùng lúc gửi.
+         */
+        post: operations["previewNotificationConfig"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        NotificationKey: {
+            /** @description Notification key ổn định, dùng làm `NotificationTemplate.Code`. KHÔNG phải tên hiển thị — đổi tên hiển thị không được làm hỏng template đã lưu. */
+            key: string;
+            displayName: string;
+            /**
+             * @description 0 = System, 1 = Event.
+             * @enum {integer}
+             */
+            group: 0 | 1;
+            /** @description Tập biến hợp lệ — preview dùng danh sách này, lưu thì validate theo nó. */
+            variables: string[];
+        };
+        NotificationKeyGroup: {
+            /** @enum {string} */
+            group: "event" | "system";
+            keys: components["schemas"]["NotificationKey"][];
+        };
+        /** @description Quyền người gọi đang có trên từng phạm vi. */
+        NotificationConfigCapabilities: {
+            canManageSystem: boolean;
+            canManageEventDefaults: boolean;
+            canManageEvent: boolean;
+        };
+        NotificationKeysEnvelope: {
+            success: boolean;
+            data: {
+                groups: components["schemas"]["NotificationKeyGroup"][];
+                capabilities: components["schemas"]["NotificationConfigCapabilities"];
+            };
+        };
+        NotificationConfigEvent: {
+            /** Format: uuid */
+            eventId: string;
+            title: string;
+        };
+        /** @description Cấu hình riêng của phạm vi — một dòng `NotificationTemplate`. */
+        NotificationScopeConfig: {
+            /** @description false = chủ động tắt gửi. Ở phạm vi EventSpecific, hệ thống KHÔNG gửi key này và KHÔNG dùng template mặc định. */
+            enabled: boolean;
+            language: string;
+            pushEnabled: boolean;
+            emailEnabled: boolean;
+            smsEnabled: boolean;
+            pushTitle?: string | null;
+            pushContent?: string | null;
+            pushImageUrl?: string | null;
+            emailSubject?: string | null;
+            emailHtmlContent?: string | null;
+            emailInlineImageUrl?: string | null;
+            smsTextContent?: string | null;
+            variables: string[];
+            version: number;
+            /** Format: date-time */
+            updatedAt?: string | null;
+        };
+        NotificationConfigPreview: {
+            pushTitle?: string | null;
+            pushContent?: string | null;
+            emailSubject?: string | null;
+            emailBody?: string | null;
+            smsContent?: string | null;
+        };
+        NotificationConfig: {
+            key: string;
+            displayName: string;
+            /** @enum {integer} */
+            group: 0 | 1;
+            /** @enum {integer} */
+            scope: 0 | 1 | 2;
+            /** Format: uuid */
+            eventId?: string | null;
+            canManage: boolean;
+            variables: string[];
+            /** @description null = phạm vi này chưa có cấu hình riêng. */
+            config?: (components["schemas"]["NotificationScopeConfig"] | null) & components["schemas"]["NotificationScopeConfig"];
+            /**
+             * @description Tầng cấu hình đang có hiệu lực khi gửi.
+             * @enum {string|null}
+             */
+            effectiveSource?: "eventspecific" | "eventdefault" | "system" | null;
+            /**
+             * @description Tầng đang được kế thừa, chỉ có giá trị khi `config` là null.
+             * @enum {string|null}
+             */
+            inheritedFrom?: "eventspecific" | "eventdefault" | "system" | null;
+            /** @description Cấu hình đã tắt chủ động — không gửi và không fallback. */
+            effectiveSuppressed: boolean;
+            preview?: (components["schemas"]["NotificationConfigPreview"] | null) & components["schemas"]["NotificationConfigPreview"];
+        };
+        NotificationConfigEnvelope: {
+            success: boolean;
+            data: components["schemas"]["NotificationConfig"];
+            message?: string | null;
+            errorCode?: number | null;
+        };
+        SaveNotificationConfig: {
+            key: string;
+            /** @enum {integer} */
+            scope: 0 | 1 | 2;
+            /** Format: uuid */
+            eventId?: string | null;
+            enabled: boolean;
+            /** @default vi */
+            language: string;
+            pushEnabled?: boolean;
+            emailEnabled?: boolean;
+            smsEnabled?: boolean;
+            pushTitle?: string | null;
+            pushContent?: string | null;
+            pushImageUrl?: string | null;
+            emailSubject?: string | null;
+            emailHtmlContent?: string | null;
+            emailInlineImageUrl?: string | null;
+            smsTextContent?: string | null;
+        };
         /** @description Standard ApiResponse envelope (see PublicEventPageResponse for the same shape). */
         OrganizerEnvelope: {
             success: boolean;
@@ -3198,6 +3391,178 @@ export interface operations {
                     "application/json": components["schemas"]["CheckInError"];
                 };
             };
+        };
+    };
+    listNotificationKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Danh sách key + quyền theo từng phạm vi. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationKeysEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listNotificationConfigEvents: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event của tổ chức trong header. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["NotificationConfigEvent"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getNotificationConfig: {
+        parameters: {
+            query: {
+                /** @description Notification key ổn định, ví dụ `booking.succeeded`. */
+                key: string;
+                /** @description 0=System, 1=EventDefault, 2=EventSpecific. */
+                scope: 0 | 1 | 2;
+                /** @description Bắt buộc khi `scope` = 2 (EventSpecific). */
+                eventId?: string;
+            };
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cấu hình riêng của phạm vi (`config` là null khi chưa có) và nguồn đang có hiệu lực. `inheritedFrom` nêu tầng đang kế thừa khi `config` là null. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationConfigEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Key không có trong danh mục, hoặc event không thuộc phạm vi được cấp. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+        };
+    };
+    saveNotificationConfig: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveNotificationConfig"];
+            };
+        };
+        responses: {
+            /** @description Cấu hình sau khi lưu. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationConfigEnvelope"];
+                };
+            };
+            /** @description Key chưa biết, phạm vi không khớp nhóm của key, hoặc biến chưa khai báo. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    previewNotificationConfig: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    key: string;
+                    /** @enum {integer} */
+                    scope: 0 | 1 | 2;
+                    /** Format: uuid */
+                    eventId?: string | null;
+                    data?: {
+                        [key: string]: string;
+                    } | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Nội dung đã render theo từng kênh. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["NotificationConfigPreview"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
 }

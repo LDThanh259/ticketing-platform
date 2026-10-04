@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Ticketing.Core.Resources;
 using Ticketing.Notification.Domain.Constants;
 using Ticketing.Notification.Domain.Entities;
 
@@ -41,8 +42,59 @@ public class NotificationDataSeeder
         await SeedChangePasswordSuccessAsync(cancellationToken);
         await SeedPaymentCompletedAsync(cancellationToken);
         await SeedPaymentFailedAsync(cancellationToken);
+        await SeedEventDefaultTemplatesAsync(cancellationToken);
 
         await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Template MẶC ĐỊNH của admin cho thông báo sự kiện (scope EventDefault, không gắn event).
+    /// Đây là tầng fallback khi ban tổ chức chưa cấu hình riêng cho event của họ — nên chỉ
+    /// seed cho key THÔNG BÁO SỰ KIỆN; template thông báo hệ thống vẫn seed ở scope System.
+    ///
+    /// <para>Nội dung lấy từ <see cref="NotificationFallbackDefaults"/> để nội dung seed và
+    /// nội dung fallback không trôi lệch nhau.</para>
+    /// </summary>
+    private async Task SeedEventDefaultTemplatesAsync(CancellationToken cancellationToken)
+    {
+        var eventKeys = NotificationKeyCatalog.All
+            .Where(d => d.Group == NotificationKeyGroup.Event)
+            .ToList();
+
+        var existing = await _context.NotificationTemplates
+            .Where(t => t.Scope == NotificationTemplateScope.EventDefault)
+            .Select(t => t.Code)
+            .ToListAsync(cancellationToken);
+
+        foreach (var definition in eventKeys.Where(d => !existing.Contains(d.Key)))
+        {
+            var fallback = NotificationFallbackDefaults.GetFallbackDefinition(definition.Key);
+            var (title, content) = fallback ?? (definition.DisplayName, definition.DisplayName);
+
+            var template = NotificationTemplate.Create(
+                definition.Key,
+                definition.DisplayName,
+                NotificationTemplateScope.EventDefault,
+                eventId: null);
+
+            template.AddVersion(
+                pushTitle: title,
+                pushContent: content,
+                pushImageUrl: string.Empty,
+                emailSubject: title,
+                emailHtmlContent: $"<div>{content}</div>",
+                emailInlineImageUrl: string.Empty,
+                smsTextContent: content,
+                variables: [.. definition.Variables],
+                language: "vi");
+
+            // Push + email bật sẵn; SMS tắt vì nội dung dài và có biến (xem cấu hình kênh
+            // trong màn Cấu hình thông báo nếu muốn đổi).
+            template.UpdateChannelConfig(push: true, email: true, sms: false);
+            _context.NotificationTemplates.Add(template);
+
+            _logger.LogInformation("Seeded event-default notification template {Key}.", definition.Key);
+        }
     }
 
     private async Task SeedIdentityRegistrationAsync(CancellationToken cancellationToken)

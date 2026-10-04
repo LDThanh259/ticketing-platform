@@ -1362,6 +1362,157 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CheckInError' }
+  # ============================================================
+  # Cấu hình thông báo theo phạm vi (system / event-default / event-specific).
+  #
+  # Quyền — mỗi phạm vi MỘT mã riêng, backend kiểm tra trước khi đọc/ghi:
+  #   scope=System       → notification.templates.system.manage        (global)
+  #   scope=EventDefault → notification.templates.event-defaults.manage (global)
+  #   scope=EventSpecific→ notification.templates.event.manage         (organization)
+  # Ban tổ chức KHÔNG đọc được scope System/EventDefault, và chỉ đọc được event thuộc
+  # đúng tổ chức sở hữu (header `X-Organization-Id` phải khớp tổ chức của event) — lệch
+  # là 403. Ẩn nút ở giao diện KHÔNG thay thế được kiểm tra này.
+  # ============================================================
+  /api/notification-config/keys:
+    get:
+      tags: [Notification]
+      operationId: listNotificationKeys
+      summary: Danh sách notification key theo nhóm, kèm tập biến hợp lệ và quyền của người gọi
+      description: >-
+        `groups[].group` là `event` hoặc `system`. Mỗi key có `variables` — tập biến hợp lệ,
+        dùng cho preview và để backend từ chối template dùng biến chưa khai báo.
+        Chỉ cần MỘT trong ba quyền thông báo để đọc danh sách.
+      responses:
+        '200':
+          description: Danh sách key + quyền theo từng phạm vi.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationKeysEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/notification-config/events:
+    get:
+      tags: [Notification]
+      operationId: listNotificationConfigEvents
+      summary: Event mà người gọi được phép cấu hình thông báo
+      parameters: [{ $ref: '#/components/parameters/OrganizationId' }]
+      responses:
+        '200':
+          description: Event của tổ chức trong header.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/NotificationConfigEvent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/notification-config/config:
+    get:
+      tags: [Notification]
+      operationId: getNotificationConfig
+      summary: Cấu hình của một key trong phạm vi đang chọn, kèm nguồn đang có hiệu lực
+      parameters:
+        - name: key
+          in: query
+          required: true
+          schema: { type: string }
+          description: Notification key ổn định, ví dụ `booking.succeeded`.
+        - name: scope
+          in: query
+          required: true
+          schema: { type: integer, enum: [0, 1, 2] }
+          description: '0=System, 1=EventDefault, 2=EventSpecific.'
+        - name: eventId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+          description: Bắt buộc khi `scope` = 2 (EventSpecific).
+        - { $ref: '#/components/parameters/OrganizationId' }
+      responses:
+        '200':
+          description: >-
+            Cấu hình riêng của phạm vi (`config` là null khi chưa có) và nguồn đang có
+            hiệu lực. `inheritedFrom` nêu tầng đang kế thừa khi `config` là null.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationConfigEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Key không có trong danh mục, hoặc event không thuộc phạm vi được cấp.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+    put:
+      tags: [Notification]
+      operationId: saveNotificationConfig
+      summary: Lưu cấu hình cho (key, phạm vi, event)
+      description: >-
+        Upsert theo bộ ba (key, scope, eventId) — uniqueness được enforce ở DB bằng hai
+        partial unique index. `enabled: false` là quyết định CÓ CHỦ Ý: hệ thống sẽ không
+        gửi key đó và KHÔNG rơi xuống template mặc định của tầng dưới. Backend từ chối
+        (400) nội dung dùng biến chưa khai báo hoặc cú pháp `{{...}}` hỏng.
+      parameters: [{ $ref: '#/components/parameters/CsrfToken' }, { $ref: '#/components/parameters/OrganizationId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveNotificationConfig' }
+      responses:
+        '200':
+          description: Cấu hình sau khi lưu.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationConfigEnvelope' }
+        '400':
+          description: Key chưa biết, phạm vi không khớp nhóm của key, hoặc biến chưa khai báo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/notification-config/config/preview:
+    post:
+      tags: [Notification]
+      operationId: previewNotificationConfig
+      summary: Xem trước nội dung sẽ gửi, render từ tập biến hợp lệ của key
+      description: >-
+        `data` chỉ nhận biến đã khai báo của key; biến lạ bị bỏ và biến thiếu được điền
+        bằng giá trị mẫu. Khi không có cấu hình nào ở phạm vi này và các tầng dưới, preview
+        trả về nội dung fallback sẽ dùng lúc gửi.
+      parameters: [{ $ref: '#/components/parameters/CsrfToken' }, { $ref: '#/components/parameters/OrganizationId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, scope]
+              properties:
+                key: { type: string }
+                scope: { type: integer, enum: [0, 1, 2] }
+                eventId: { type: [string, 'null'], format: uuid }
+                data:
+                  type: [object, 'null']
+                  additionalProperties: { type: string }
+      responses:
+        '200':
+          description: Nội dung đã render theo từng kênh.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean }
+                  data: { $ref: '#/components/schemas/NotificationConfigPreview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 components:
   securitySchemes:
     bearerAuth:
@@ -1572,6 +1723,154 @@ components:
             bookingWrite:
               value: { type: 'https://httpstatuses.com/429', title: Too Many Requests, status: 429, code: 1429, message: 'Too many requests. Please try again later.', correlationId: '0f2c...' }
   schemas:
+    # ============================================================
+    # Cấu hình thông báo theo phạm vi.
+    # ============================================================
+    NotificationKey:
+      type: object
+      required: [key, displayName, group, variables]
+      properties:
+        key:
+          type: string
+          description: >-
+            Notification key ổn định, dùng làm `NotificationTemplate.Code`. KHÔNG phải tên
+            hiển thị — đổi tên hiển thị không được làm hỏng template đã lưu.
+        displayName: { type: string }
+        group:
+          type: integer
+          enum: [0, 1]
+          description: '0 = System, 1 = Event.'
+        variables:
+          type: array
+          items: { type: string }
+          description: Tập biến hợp lệ — preview dùng danh sách này, lưu thì validate theo nó.
+    NotificationKeyGroup:
+      type: object
+      required: [group, keys]
+      properties:
+        group: { type: string, enum: [event, system] }
+        keys:
+          type: array
+          items: { $ref: '#/components/schemas/NotificationKey' }
+    NotificationConfigCapabilities:
+      type: object
+      description: Quyền người gọi đang có trên từng phạm vi.
+      required: [canManageSystem, canManageEventDefaults, canManageEvent]
+      properties:
+        canManageSystem: { type: boolean }
+        canManageEventDefaults: { type: boolean }
+        canManageEvent: { type: boolean }
+    NotificationKeysEnvelope:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean }
+        data:
+          type: object
+          required: [groups, capabilities]
+          properties:
+            groups:
+              type: array
+              items: { $ref: '#/components/schemas/NotificationKeyGroup' }
+            capabilities: { $ref: '#/components/schemas/NotificationConfigCapabilities' }
+    NotificationConfigEvent:
+      type: object
+      required: [eventId, title]
+      properties:
+        eventId: { type: string, format: uuid }
+        title: { type: string }
+    NotificationScopeConfig:
+      type: object
+      description: Cấu hình riêng của phạm vi — một dòng `NotificationTemplate`.
+      required: [enabled, language, pushEnabled, emailEnabled, smsEnabled, variables, version]
+      properties:
+        enabled:
+          type: boolean
+          description: >-
+            false = chủ động tắt gửi. Ở phạm vi EventSpecific, hệ thống KHÔNG gửi key này và
+            KHÔNG dùng template mặc định.
+        language: { type: string }
+        pushEnabled: { type: boolean }
+        emailEnabled: { type: boolean }
+        smsEnabled: { type: boolean }
+        pushTitle: { type: [string, 'null'] }
+        pushContent: { type: [string, 'null'] }
+        pushImageUrl: { type: [string, 'null'] }
+        emailSubject: { type: [string, 'null'] }
+        emailHtmlContent: { type: [string, 'null'] }
+        emailInlineImageUrl: { type: [string, 'null'] }
+        smsTextContent: { type: [string, 'null'] }
+        variables:
+          type: array
+          items: { type: string }
+        version: { type: integer }
+        updatedAt: { type: [string, 'null'], format: date-time }
+    NotificationConfigPreview:
+      type: object
+      properties:
+        pushTitle: { type: [string, 'null'] }
+        pushContent: { type: [string, 'null'] }
+        emailSubject: { type: [string, 'null'] }
+        emailBody: { type: [string, 'null'] }
+        smsContent: { type: [string, 'null'] }
+    NotificationConfig:
+      type: object
+      required: [key, displayName, group, scope, canManage, variables, effectiveSuppressed]
+      properties:
+        key: { type: string }
+        displayName: { type: string }
+        group: { type: integer, enum: [0, 1] }
+        scope: { type: integer, enum: [0, 1, 2] }
+        eventId: { type: [string, 'null'], format: uuid }
+        canManage: { type: boolean }
+        variables:
+          type: array
+          items: { type: string }
+        config:
+          type: [object, 'null']
+          description: null = phạm vi này chưa có cấu hình riêng.
+          allOf: [{ $ref: '#/components/schemas/NotificationScopeConfig' }]
+        effectiveSource:
+          type: [string, 'null']
+          enum: [eventspecific, eventdefault, system, null]
+          description: Tầng cấu hình đang có hiệu lực khi gửi.
+        inheritedFrom:
+          type: [string, 'null']
+          enum: [eventspecific, eventdefault, system, null]
+          description: Tầng đang được kế thừa, chỉ có giá trị khi `config` là null.
+        effectiveSuppressed:
+          type: boolean
+          description: Cấu hình đã tắt chủ động — không gửi và không fallback.
+        preview:
+          type: [object, 'null']
+          allOf: [{ $ref: '#/components/schemas/NotificationConfigPreview' }]
+    NotificationConfigEnvelope:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/NotificationConfig' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+    SaveNotificationConfig:
+      type: object
+      required: [key, scope, enabled]
+      properties:
+        key: { type: string }
+        scope: { type: integer, enum: [0, 1, 2] }
+        eventId: { type: [string, 'null'], format: uuid }
+        enabled: { type: boolean }
+        language: { type: string, default: vi }
+        pushEnabled: { type: boolean }
+        emailEnabled: { type: boolean }
+        smsEnabled: { type: boolean }
+        pushTitle: { type: [string, 'null'] }
+        pushContent: { type: [string, 'null'] }
+        pushImageUrl: { type: [string, 'null'] }
+        emailSubject: { type: [string, 'null'] }
+        emailHtmlContent: { type: [string, 'null'] }
+        emailInlineImageUrl: { type: [string, 'null'] }
+        smsTextContent: { type: [string, 'null'] }
     # ============================================================
     # Organizer Center (Tổng quan / Thành viên / Báo cáo).
     #

@@ -190,6 +190,133 @@ export interface DeviceTokenDto {
   lastUsedAt: string;
 }
 
+/* ------------------------- Scoped notification config ------------------------- */
+
+/**
+ * Phạm vi cấu hình. Khớp enum `NotificationTemplateScope` của backend
+ * (Notification.Domain.Entities):
+ * 0 = System, 1 = EventDefault, 2 = EventSpecific.
+ */
+export const NOTIFICATION_CONFIG_SCOPES = [
+  { value: 0, key: 'System', label: 'Hệ thống' },
+  { value: 1, key: 'EventDefault', label: 'Mặc định sự kiện' },
+  { value: 2, key: 'EventSpecific', label: 'Riêng sự kiện' },
+] as const;
+
+export type NotificationConfigScope = 0 | 1 | 2;
+
+export function scopeLabel(value: number): string {
+  return NOTIFICATION_CONFIG_SCOPES.find((s) => s.value === value)?.label ?? '—';
+}
+
+/** Nguồn cấu hình đang có hiệu lực (lowercase từ backend). */
+export const EFFECTIVE_SOURCE_LABELS: Record<string, string> = {
+  eventspecific: 'Riêng sự kiện',
+  eventdefault: 'Mặc định hệ thống',
+  system: 'Mặc định hệ thống',
+};
+
+export function effectiveSourceLabel(source: string | null | undefined): string {
+  if (!source) return 'Chưa có cấu hình';
+  return EFFECTIVE_SOURCE_LABELS[source.toLowerCase()] ?? source;
+}
+
+export interface NotificationKeyDto {
+  key: string;
+  displayName: string;
+  /** 0 = System, 1 = Event (khớp NotificationKeyGroup của backend). */
+  group: number;
+  variables: string[];
+}
+
+export interface NotificationKeyGroupDto {
+  group: 'event' | 'system' | string;
+  keys: NotificationKeyDto[];
+}
+
+export interface NotificationConfigCapabilities {
+  canManageSystem: boolean;
+  canManageEventDefaults: boolean;
+  canManageEvent: boolean;
+}
+
+export interface NotificationScopeConfig {
+  enabled: boolean;
+  language: string;
+  pushEnabled: boolean;
+  emailEnabled: boolean;
+  smsEnabled: boolean;
+  pushTitle?: string;
+  pushContent?: string;
+  pushImageUrl?: string;
+  emailSubject?: string;
+  emailHtmlContent?: string;
+  emailInlineImageUrl?: string;
+  smsTextContent?: string;
+  variables: string[];
+  version: number;
+  updatedAt?: string;
+}
+
+export interface NotificationConfigPreview {
+  pushTitle?: string;
+  pushContent?: string;
+  emailSubject?: string;
+  emailBody?: string;
+  smsContent?: string;
+}
+
+export interface NotificationConfig {
+  key: string;
+  displayName: string;
+  group: number;
+  scope: number;
+  eventId?: string | null;
+  canManage: boolean;
+  variables: string[];
+  /** null = phạm vi này chưa có cấu hình riêng. */
+  config: NotificationScopeConfig | null;
+  effectiveSource?: string | null;
+  inheritedFrom?: string | null;
+  effectiveSuppressed: boolean;
+  preview?: NotificationConfigPreview | null;
+}
+
+export interface NotificationConfigEventDto {
+  eventId: string;
+  title: string;
+}
+
+export interface NotificationConfigKeysResponse {
+  groups: NotificationKeyGroupDto[];
+  capabilities: NotificationConfigCapabilities;
+}
+
+export interface SaveNotificationConfigBody {
+  key: string;
+  scope: number;
+  eventId?: string | null;
+  enabled: boolean;
+  language: string;
+  pushEnabled: boolean;
+  emailEnabled: boolean;
+  smsEnabled: boolean;
+  pushTitle?: string;
+  pushContent?: string;
+  pushImageUrl?: string;
+  emailSubject?: string;
+  emailHtmlContent?: string;
+  emailInlineImageUrl?: string;
+  smsTextContent?: string;
+}
+
+export interface PreviewNotificationConfigBody {
+  key: string;
+  scope: number;
+  eventId?: string | null;
+  data?: Record<string, string>;
+}
+
 /* ------------------------------- Body builders ------------------------------- */
 
 export interface ComposeNotificationBody {
