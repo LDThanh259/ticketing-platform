@@ -17,7 +17,7 @@ import { catalogApi, type PublicTicketTypeDto } from '../shared/catalogApi';
 import { inventoryApi } from '../shared/inventoryApi';
 import { LoadingState } from '../components/ui/LoadingState';
 import { formatDateOnly, formatTimeOnly } from '../catalog/catalogUtils';
-import { formatMinor, resolveCurrency, type SupportedCurrency } from '../shared/money';
+import { formatMinor, resolveCurrency, toMinor, type SupportedCurrency } from '../shared/money';
 import {
   CHECKOUT_TERMS_VERSION,
   IdempotencyKey,
@@ -32,11 +32,20 @@ import {
 } from './checkoutFlow';
 import { checkoutStorage } from './checkoutStorage';
 import { redirectToProvider } from './redirect';
+import { CalendarDays, MapPin } from 'lucide-react';
 
 type LoadState =
   | { phase: 'loading' }
   | { phase: 'unavailable'; message: string; retryable?: boolean }
   | { phase: 'ready' };
+
+type CheckoutEventContext = {
+  title: string;
+  showTime: string;
+  location: string;
+};
+
+type CheckoutTicketLine = { ticketTypeId: string; name: string; quantity: number; unitPriceMinor: number; seats: string[] };
 
 export function CheckoutPage() {
   const { holdId = '' } = useParams<{ holdId: string }>();
@@ -58,6 +67,8 @@ export function CheckoutPage() {
   const [reload, setReload] = useState(0);
   const [pricing, setPricing] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [priced, setPriced] = useState<PricedSelection | null>(null);
+  const [eventContext, setEventContext] = useState<CheckoutEventContext | null>(null);
+  const [ticketLines, setTicketLines] = useState<CheckoutTicketLine[]>([]);
 
   const pointer = useMemo(() => checkoutStorage.hold(), []);
   const orderKey = useRef(new IdempotencyKey());
@@ -66,6 +77,27 @@ export function CheckoutPage() {
     paypal: new IdempotencyKey(),
   });
   const holdRef = useRef<{ expiresAt: string; serverTime: string } | null>(null);
+
+  useEffect(() => {
+    if (!pointer) return;
+    const abort = new AbortController();
+    catalogApi.getPublicEvent(pointer.eventId, abort.signal).then(async (event) => {
+      const show = event.shows.find((candidate) => candidate.id === pointer.showId);
+      let location = event.mode === 1 ? 'Sự kiện online' : 'Địa điểm đang cập nhật';
+      if (event.venueId) {
+        try {
+          const venue = await catalogApi.getVenue(event.venueId, abort.signal);
+          location = [venue.name, venue.addressDetail, venue.ward, venue.district, venue.province].filter(Boolean).join(', ');
+        } catch { /* Event and show details remain useful if venue lookup is unavailable. */ }
+      }
+      if (!abort.signal.aborted && show) setEventContext({
+        title: event.title,
+        showTime: `${formatDateOnly(show.startAt)} · ${formatTimeOnly(show.startAt)} – ${formatTimeOnly(show.endAt)}`,
+        location,
+      });
+    }).catch(() => { /* The payment flow remains usable if event metadata is unavailable. */ });
+    return () => abort.abort();
+  }, [pointer]);
 
   // Định giá lại lựa chọn từ đúng nguồn server dùng: inventory → ticket type → giá Catalog.
   // Không đọc được (mất sessionStorage, sự kiện không còn công khai…) thì báo thay vì đoán.
@@ -81,6 +113,19 @@ export function CheckoutPage() {
       ]);
       const ticketTypes: PublicTicketTypeDto[] =
         event.shows.find((show) => show.id === target.showId)?.ticketTypes ?? [];
+      const groups = new Map<string, CheckoutTicketLine>();
+      for (const item of items) {
+        const seat = item.inventoryUnitId ? availability.seats.find((candidate) => candidate.id === item.inventoryUnitId) : undefined;
+        const bucket = item.bucketId ? availability.buckets.find((candidate) => candidate.id === item.bucketId) : undefined;
+        const ticketTypeId = seat?.ticketTypeId ?? bucket?.ticketTypeId;
+        const ticket = ticketTypes.find((candidate) => candidate.id === ticketTypeId);
+        if (!ticketTypeId || !ticket) continue;
+        const row = groups.get(ticketTypeId) ?? { ticketTypeId, name: ticket.name, quantity: 0, unitPriceMinor: toMinor(ticket.price, event.currency), seats: [] };
+        row.quantity += item.quantity;
+        if (seat) row.seats.push(`${seat.rowLabel}${seat.seatNumber}`);
+        groups.set(ticketTypeId, row);
+      }
+      setTicketLines([...groups.values()]);
       setPriced(
         priceSelection(items, availability, ticketTypes, (unitId) => {
           const seat = availability.seats.find((candidate) => candidate.id === unitId);
@@ -385,31 +430,30 @@ export function CheckoutPage() {
         )}
 
         {!order && (
-          <section className="rounded-2xl border border-border bg-surface p-5">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-ink">Vé đang giữ</h2>
-            {priced && priced.complete ? (
-              <>
-                <ul className="mt-3 space-y-2 text-sm text-muted">
-                  {priced.lines.map((line) => (
-                    <li key={line.label} className="flex justify-between gap-3">
-                      <span>{line.label}{line.quantity > 1 ? ` × ${line.quantity}` : ''}</span>
-                      <span className="tabular-nums text-ink">{formatMinor(line.quantity * line.unitPriceMinor, priced.currency)}</span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-4 flex justify-between border-t border-border pt-3 text-base font-bold text-ink">
-                  <span>Tổng tiền</span>
-                  <span className="tabular-nums">{formatMinor(priced.totalMinor, priced.currency)}</span>
-                </p>
-              </>
-            ) : (
-              <p className="mt-3 text-sm text-muted">
-                {pricing === 'loading' ? 'Đang xác định giá vé…' : 'Chưa xác định được giá vé — không thể tạo đơn từ phiên này.'}
-              </p>
-            )}
+          <section className="grid gap-5 rounded-2xl border border-border bg-surface p-5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.85fr)] lg:gap-8">
+            <div className="rounded-xl border border-border bg-base p-4 lg:col-start-2 lg:row-start-1">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-ink">Thông tin sự kiện & vé</h2>
+              {eventContext ? <>
+                <p className="mt-3 text-base font-bold leading-snug text-ink">{eventContext.title}</p>
+                <p className="mt-3 flex items-start gap-2 text-sm text-muted"><CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />{eventContext.showTime}</p>
+                <p className="mt-2 flex items-start gap-2 text-sm text-muted"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />{eventContext.location}</p>
+              </> : <p className="mt-3 text-sm text-muted">{pointer ? 'Đang tải thông tin sự kiện…' : 'Không có thông tin sự kiện trong phiên này.'}</p>}
+              <div className="mt-4 border-t border-border pt-3">
+                <h3 className="text-sm font-semibold text-ink">Vé đang giữ</h3>
+                {ticketLines.length ? <ul className="mt-3 space-y-3 text-sm">
+                  {ticketLines.map((line) => <li key={line.ticketTypeId} className="flex justify-between gap-3">
+                    <span className="min-w-0 text-muted">{line.name} × {line.quantity}{line.seats.length > 0 && <span className="mt-1 block text-xs text-muted">Ghế {line.seats.join(', ')}</span>}</span>
+                    <span className="shrink-0 tabular-nums text-ink">{formatMinor(line.quantity * line.unitPriceMinor, priced?.currency)}</span>
+                  </li>)}
+                </ul> : priced?.complete ? <ul className="mt-3 space-y-2 text-sm text-muted">
+                  {priced.lines.map((line) => <li key={line.label} className="flex justify-between gap-3"><span>{line.label}{line.quantity > 1 ? ` × ${line.quantity}` : ''}</span><span className="tabular-nums text-ink">{formatMinor(line.quantity * line.unitPriceMinor, priced.currency)}</span></li>)}
+                </ul> : <p className="mt-2 text-sm text-muted">{pricing === 'loading' ? 'Đang xác định giá vé…' : 'Chưa xác định được giá vé.'}</p>}
+                {priced?.complete && <p className="mt-4 flex justify-between border-t border-border pt-3 text-base font-bold text-ink"><span>Tổng tiền</span><span className="tabular-nums">{formatMinor(priced.totalMinor, priced.currency)}</span></p>}
+              </div>
+            </div>
 
             <form
-              className="mt-5 space-y-4"
+              className="space-y-4 lg:col-start-1 lg:row-start-1"
               onSubmit={(event) => {
                 event.preventDefault();
                 void submitOrder();

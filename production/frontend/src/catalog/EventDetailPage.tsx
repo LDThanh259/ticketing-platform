@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, ChevronDown, MapPin, Ticket, User } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronUp, MapPin, Ticket, User } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { catalogApi, type PublicEventDto, type VenueDto } from '../shared/catalogApi';
 import { ApiError } from '../shared/apiTypes';
@@ -38,6 +38,7 @@ function EventDetail({ eventId }: { eventId: string }) {
   const [realtimeError, setRealtimeError] = useState(false);
   const [selectedSeatIds, setSelectedSeatIds] = useState<string[]>([]);
   const [gaQuantities, setGaQuantities] = useState<Record<string, number>>({});
+  const [expandedTicketIds, setExpandedTicketIds] = useState<string[]>([]);
   const [holding, setHolding] = useState(false);
   const [holdError, setHoldError] = useState('');
   const availabilityRealtime = useRef<AvailabilityRealtime | null>(null);
@@ -267,7 +268,7 @@ function EventDetail({ eventId }: { eventId: string }) {
 
   return (
     <div className="min-h-full bg-base">
-      <main className="mx-auto max-w-5xl px-4 py-6 sm:py-8">
+      <main className="mx-auto w-full max-w-page px-4 py-6 sm:py-8">
         <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-card">
           <div className="flex flex-col md:flex-row">
             <div className="flex flex-1 flex-col bg-[#38383d] p-6 sm:p-8">
@@ -417,32 +418,41 @@ function EventDetail({ eventId }: { eventId: string }) {
                 <Ticket className="mx-auto h-8 w-8 text-muted" />
                 <p className="mt-2 text-sm font-semibold text-muted">Chưa có hạng vé cho suất diễn này</p>
               </div>
-            ) : selectedShow.ticketTypes.map((ticket) => (
+            ) : selectedShow.ticketTypes.map((ticket) => {
+              const expanded = expandedTicketIds.includes(ticket.id);
+              return (
               <article key={ticket.id} className="rounded-lg bg-[#2d323f] px-4 py-4">
-                <div className="flex items-center justify-between gap-4">
-                  <h3 className="text-sm font-bold uppercase tracking-wide text-white">
-                    {ticket.name} — {formatCurrency(ticket.price, ticket.currency ?? eventCurrency)}
-                    {ticket.status === 2 && <span className="ml-2 rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-bold text-red-400">Hết vé</span>}
-                  </h3>
-                  <span className="text-sm font-bold text-accent">{formatCurrency(ticket.price, ticket.currency ?? eventCurrency)}</span>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-white">{ticket.name}</h3>
+                    <p className="mt-1 text-sm font-extrabold text-accent">{formatCurrency(ticket.price, ticket.currency ?? eventCurrency)}</p>
+                    {ticket.status === 2 && <span className="mt-2 inline-flex rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-bold text-red-400">Hết vé</span>}
+                  </div>
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    aria-label={`${expanded ? 'Thu gọn' : 'Xem'} thông tin ${ticket.name}`}
+                    onClick={() => setExpandedTicketIds((ids) => expanded ? ids.filter((id) => id !== ticket.id) : [...ids, ticket.id])}
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-border text-muted transition hover:bg-white/5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    {expanded ? <ChevronUp className="h-5 w-5" aria-hidden="true" /> : <ChevronDown className="h-5 w-5" aria-hidden="true" />}
+                  </button>
                 </div>
-                <p className="mt-2 text-xs text-muted">{['Chưa mở bán', 'Theo lịch mở bán', 'Hết vé', 'Đã đóng'][ticket.status]}</p>
-                <p className="mt-1 text-xs text-muted">Mỗi đơn: {ticket.minPerOrder}–{ticket.maxPerOrder} vé</p>
                 {isGeneralAdmissionTicket(ticket.seatMapSectionId, map) && availability && (() => {
                   const bucket = availability.buckets.find((item) => item.ticketTypeId === ticket.id);
                   const quantity = gaQuantities[ticket.id] ?? 0;
                   const max = ticket.status === 1 ? Math.min(ticket.maxPerOrder, bucket?.available ?? 0) : 0;
-                  return <div className="mt-3 flex flex-wrap items-center gap-3"><span className="text-sm text-muted">Còn {bucket?.available ?? 0} vé</span><button type="button" aria-label={`Giảm ${ticket.name}`} disabled={quantity === 0} onClick={() => setGaQuantities((q) => ({ ...q, [ticket.id]: quantity - 1 }))} className="h-9 w-9 rounded border border-border disabled:opacity-40">−</button><span aria-live="polite" className="min-w-6 text-center font-bold">{quantity}</span><button type="button" aria-label={`Tăng ${ticket.name}`} disabled={availabilityError || quantity >= max || !bucket} onClick={() => setGaQuantities((q) => ({ ...q, [ticket.id]: quantity + 1 }))} className="h-9 w-9 rounded border border-border disabled:opacity-40">+</button></div>;
+                  return <div className="mt-3 flex flex-wrap items-center gap-3"><span className="text-sm text-muted">Còn {bucket?.available ?? 0} vé</span><button type="button" aria-label={`Giảm ${ticket.name}`} disabled={quantity === 0} onClick={() => setGaQuantities((q) => ({ ...q, [ticket.id]: quantity - 1 }))} className="h-11 w-11 rounded border border-border disabled:opacity-40">−</button><span aria-live="polite" className="min-w-6 text-center font-bold">{quantity}</span><button type="button" aria-label={`Tăng ${ticket.name}`} disabled={availabilityError || quantity >= max || !bucket} onClick={() => setGaQuantities((q) => ({ ...q, [ticket.id]: quantity + 1 }))} className="h-11 w-11 rounded border border-border disabled:opacity-40">+</button></div>;
                 })()}
-                {ticket.imageMediaId && <SafeImage src={mediaUrl(ticket.imageMediaId)} alt={ticket.name} className="mt-3 h-24 w-24 rounded-lg object-cover" />}
-                {ticket.description && <div className="mt-3 text-sm text-muted"><SafeDescription value={ticket.description} /></div>}
+                {expanded && <div className="mt-3 border-t border-border pt-3">
+                  <p className="text-xs text-muted">{['Chưa mở bán', 'Theo lịch mở bán', 'Hết vé', 'Đã đóng'][ticket.status]} · Mỗi đơn: {ticket.minPerOrder}–{ticket.maxPerOrder} vé</p>
+                  {ticket.imageMediaId && <SafeImage src={mediaUrl(ticket.imageMediaId)} alt={ticket.name} className="mt-3 h-24 w-24 rounded-lg object-cover" />}
+                  {ticket.description && <div className="mt-3 text-sm text-muted"><SafeDescription value={ticket.description} /></div>}
+                </div>}
               </article>
-            ))}
+              );
+            })}
           </div>
-          {availability && <div aria-live="polite" className="mt-4 rounded-lg border border-border bg-base p-3 text-sm text-muted">
-            <strong className="text-ink">Lựa chọn trong biểu mẫu: </strong>
-            {[...availability.seats.filter((seat) => selectedSeatIds.includes(seat.id)).map((seat) => `${seat.rowLabel}${seat.seatNumber}`), ...Object.entries(gaQuantities).filter(([, quantity]) => quantity > 0).map(([ticketId, quantity]) => `${selectedShow?.ticketTypes.find((ticket) => ticket.id === ticketId)?.name ?? 'GA'} × ${quantity}`)].join(', ') || 'Chưa chọn vé'}
-          </div>}
         </section>
       </main>
     </div>

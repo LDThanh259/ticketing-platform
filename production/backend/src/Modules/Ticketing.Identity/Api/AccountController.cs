@@ -274,5 +274,5 @@ public sealed class AccountController(
 public sealed record ConfirmMfaRequest(string Code);
 public sealed record AccountProfileDto(string? DisplayName, string? Email, int RowVersion);
 public sealed record UpdateAccountProfileRequest(
-    [property: Required, StringLength(100, MinimumLength = 1)] string DisplayName,
-    [property: Range(1, int.MaxValue)] int ExpectedRowVersion);
+    [param: Required, StringLength(100, MinimumLength = 1)] string DisplayName,
+    [param: Range(1, int.MaxValue)] int ExpectedRowVersion);

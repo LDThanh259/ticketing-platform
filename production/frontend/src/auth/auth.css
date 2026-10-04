@@ -702,12 +702,13 @@
 .account-security-page {
   min-height: calc(100vh - 114px);
   background: #f5f7f8;
-  padding: 44px 24px 56px;
+  padding: 44px 0 56px;
 }
 
 .account-security-inner {
-  width: min(1120px, 100%);
+  width: min(1200px, 100%);
   margin: 0 auto;
+  padding: 0 16px;
   display: grid;
   gap: 22px;
 }
@@ -770,7 +771,7 @@
 }
 
 @media (max-width: 640px) {
-  .account-security-page { padding: 28px 16px 40px; }
+  .account-security-page { padding: 28px 0 40px; }
   .account-card { padding: 20px; }
 }
 
