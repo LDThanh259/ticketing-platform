@@ -19,7 +19,7 @@ export function ProtectedRoute({ area, permissionKey, roleName, redirectTo, chil
   const { isAuthenticated, isLoading, sessionError, reloadSession, hasPermission, hasRole, session } = useAuth();
   const location = useLocation();
 
-  if (isLoading) {
+  if (isLoading && !session?.authenticated) {
     return <main className="page"><LoadingState label="Đang kiểm tra phiên..." /></main>;
   }
   if (sessionError != null && !isAuthenticated) {

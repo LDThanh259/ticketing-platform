@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getAccountProfile } from '../auth/accountApi';
+import { getAccountProfile, type AccountProfile } from '../auth/accountApi';
 import { useAuth } from '../shared/auth';
 
 /**
@@ -14,32 +14,78 @@ import { useAuth } from '../shared/auth';
  */
 export const ACCOUNT_FALLBACK_LABEL = 'Tài khoản';
 
+let cachedIdentity = '';
+let cachedName = '';
+let profileLoaded = false;
+let profileRequest: Promise<string> | null = null;
+
+function profileName(identity: string): Promise<string> {
+  if (identity !== cachedIdentity) {
+    cachedIdentity = identity;
+    cachedName = '';
+    profileLoaded = false;
+    profileRequest = null;
+  }
+  if (profileLoaded) return Promise.resolve(cachedName);
+  if (!profileRequest) {
+    const requestedIdentity = identity;
+    const request = getAccountProfile()
+      .then((profile) => {
+        const name = profile.displayName?.trim() ?? '';
+        if (cachedIdentity === requestedIdentity) {
+          cachedName = name;
+          profileLoaded = true;
+        }
+        return name;
+      })
+      .catch(() => {
+        if (cachedIdentity === requestedIdentity) profileLoaded = true;
+        return '';
+      })
+      .finally(() => { if (profileRequest === request) profileRequest = null; });
+    profileRequest = request;
+  }
+  return profileRequest;
+}
+
+function updateCachedProfile(event: Event) {
+  const profile = (event as CustomEvent<AccountProfile>).detail;
+  if (profile && cachedIdentity) {
+    cachedName = profile.displayName?.trim() ?? '';
+    profileLoaded = true;
+  }
+}
+
 export function useAccountDisplayName(): string {
   const { session } = useAuth();
-  const [displayName, setDisplayName] = useState<string>('');
+  const identity = session?.subject ?? session?.email ?? session?.userName ?? '';
+  const [displayName, setDisplayName] = useState<{ identity: string; name: string }>(() => ({
+    identity,
+    name: identity === cachedIdentity ? cachedName : '',
+  }));
 
   useEffect(() => {
     if (!session?.authenticated) {
-      setDisplayName('');
+      setDisplayName({ identity, name: '' });
+      cachedIdentity = '';
+      cachedName = '';
+      profileLoaded = false;
+      profileRequest = null;
       return;
     }
     let active = true;
-    void getAccountProfile()
-      .then((profile) => {
-        if (active) setDisplayName(profile?.displayName?.trim() ?? '');
-      })
-      .catch(() => {
-        // Hồ sơ không tải được (mạng/403) không phải lý do để hiện id kỹ thuật — để rỗng
-        // và rơi xuống session.userName / nhãn "Tài khoản".
-        if (active) setDisplayName('');
-      });
-    return () => { active = false; };
-  }, [session?.authenticated]);
+    void profileName(identity).then((name) => { if (active) setDisplayName({ identity, name }); });
+    const onProfileUpdated = (event: Event) => {
+      updateCachedProfile(event);
+      if (active) setDisplayName({ identity, name: cachedName });
+    };
+    window.addEventListener('ticketing:account-profile-updated', onProfileUpdated);
+    return () => { active = false; window.removeEventListener('ticketing:account-profile-updated', onProfileUpdated); };
+  }, [session?.authenticated, identity]);
 
   return (
-    displayName ||
+    (displayName.identity === identity ? displayName.name : '') ||
     session?.userName?.trim() ||
-    session?.email?.trim() ||
     ACCOUNT_FALLBACK_LABEL
   );
 }

@@ -74,6 +74,44 @@ public sealed record OrganizerEventOverviewDto(
     public long NetRevenueMinor => GrossRevenueMinor - RefundedRevenueMinor;
 }
 
+/// <summary>Tổng hợp toàn bộ sự kiện của tổ chức đang được chọn. Tiền luôn tách theo currency.</summary>
+public sealed record OrganizerPortfolioOverviewDto(
+    int EventCount,
+    int PublishedEventCount,
+    int TicketsIssued,
+    int TicketsRevoked,
+    int CheckedIn,
+    int PaidOrders,
+    IReadOnlyList<OrganizerPortfolioCurrencyDto> ByCurrency,
+    IReadOnlyList<OrganizerPortfolioEventDto> Events);
+
+public sealed record OrganizerPortfolioCurrencyDto(
+    string Currency,
+    int PaidOrders,
+    long GrossRevenueMinor,
+    long RefundedRevenueMinor)
+{
+    public long NetRevenueMinor => GrossRevenueMinor - RefundedRevenueMinor;
+}
+
+public sealed record OrganizerPortfolioEventDto(
+    Guid EventId,
+    string Title,
+    EventStatus Status,
+    string Currency,
+    DateTime StartAt,
+    DateTime EndAt,
+    int ShowCount,
+    int TicketsIssued,
+    int TicketsRevoked,
+    int CheckedIn,
+    int PaidOrders,
+    long GrossRevenueMinor,
+    long RefundedRevenueMinor)
+{
+    public long NetRevenueMinor => GrossRevenueMinor - RefundedRevenueMinor;
+}
+
 /// <summary>Tổng theo suất diễn. Ghép từ Ticket (vé) + Booking (đơn) + Admission (check-in).</summary>
 public sealed record OrganizerShowTotalDto(
     Guid ShowId,

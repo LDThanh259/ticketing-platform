@@ -47,6 +47,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const channel = useRef<BroadcastChannel | null>(null);
   const organizationBootstrapAttempted = useRef(false);
   const suppressOrganizationReload = useRef(false);
+  const hasResolvedInitialSession = useRef(false);
 
   const applySession = useCallback((next: UserSessionData | null) => {
     sessionRef.current = next;
@@ -56,6 +57,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const invalidate = useCallback(() => {
     request.current?.abort();
     applySession(guest);
+    hasResolvedInitialSession.current = false;
     organizationBootstrapAttempted.current = false;
     setSessionError(null);
     setIsLoading(false);
@@ -72,7 +74,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Initial resolution must always gate privileged content on the server answer.
       setIsLoading(true);
       setSessionError(null);
-      applySession(null);
+      if (!sessionRef.current?.authenticated) {
+        hasResolvedInitialSession.current = false;
+        applySession(null);
+      }
     }
     try {
       if (rotate) await apiFetch('/api/v1/session/refresh', { method: 'POST', signal });
@@ -124,7 +129,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // A transient failure during an established session keeps that session;
       // the retry timer and expiry timer still fail closed if it cannot recover.
     } finally {
-      if (!signal.aborted) setIsLoading(false);
+      if (!signal.aborted) {
+        hasResolvedInitialSession.current = true;
+        setIsLoading(false);
+      }
     }
   }, [applySession, invalidate]);
 
@@ -195,7 +203,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => { clearTimeout(expire); clearTimeout(rotate); };
   }, [session, retryAt, refresh, invalidate]);
 
-  const isAuthenticated = session?.authenticated === true && !isLoading;
+  // Gate the first session resolution, then keep an established protected tree
+  // mounted while visibility/organization refreshes run in the background.
+  const isAuthenticated = session?.authenticated === true && (!isLoading || hasResolvedInitialSession.current);
   // Display hints only. The server enforces deny/scope/MFA on every request.
   const hasPermission = useCallback((key: string) =>
     isAuthenticated && (session?.permissions?.includes(key) ?? false), [isAuthenticated, session]);

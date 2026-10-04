@@ -405,6 +405,10 @@ export default function MyEventsPage({
       void reload();
       return;
     }
+    if (item === 'overview') {
+      navigate('/my-events/overview');
+      return;
+    }
     onNavigate?.(item);
   };
 

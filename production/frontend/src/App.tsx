@@ -17,6 +17,7 @@ import CatalogPage from './catalog/CatalogPage';
 import EventDetailPage from './catalog/EventDetailPage';
 import CreateEventPage from './createEvent/CreateEventPage';
 import MyEventsPage from './organizer/MyEventsPage';
+import OrganizerPortfolioOverviewPage from './organizer/OrganizerPortfolioOverviewPage';
 import EventOverviewPage from './organizer/EventOverviewPage';
 import EventAttendeesPage from './organizer/EventAttendeesPage';
 import EventReportsPage from './organizer/EventReportsPage';
@@ -28,6 +29,7 @@ import { AccountSecurityPage } from './auth/AccountSecurityPage';
 import { safeLocalPath } from './auth/accountApi';
 import { useAuth } from './shared/auth';
 import { ProtectedRoute } from './shared/ProtectedRoute';
+import { EventWorkspaceLayout } from './organizer/EventWorkspace';
 import { RouteErrorBoundary } from './shared/ErrorBoundary';
 import { ForbiddenPage, NotFoundPage } from './shared/RouteStates';
 import { PaymentTestPage } from './payment/PaymentTestPage';
@@ -140,12 +142,13 @@ export function App() {
           {/* Organizer Center — các màn hình gắn với MỘT sự kiện. Quyền khớp với
               endpoint phía sau: đọc tổng quan/báo cáo và xem người tham dự là hai quyền
               khác nhau vì báo cáo có dữ liệu tài chính còn danh sách tham dự có PII. */}
-          <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.reports.read" />}>
-            <Route path="/my-events/:eventId" element={<EventOverviewPage />} />
-            <Route path="/my-events/:eventId/reports" element={<EventReportsPage />} />
-          </Route>
-          <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.attendees.read" />}>
-            <Route path="/my-events/:eventId/attendees" element={<EventAttendeesPage />} />
+          <Route element={<ProtectedRoute area="my-events" />}>
+            <Route path="/my-events/overview" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><OrganizerPortfolioOverviewPage /></ProtectedRoute>} />
+            <Route path="/my-events/:eventId" element={<EventWorkspaceLayout />}>
+              <Route index element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventOverviewPage /></ProtectedRoute>} />
+              <Route path="reports" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventReportsPage /></ProtectedRoute>} />
+              <Route path="attendees" element={<ProtectedRoute permissionKey="catalog.events.attendees.read"><EventAttendeesPage /></ProtectedRoute>} />
+            </Route>
           </Route>
         </Routes>
       </Suspense>
