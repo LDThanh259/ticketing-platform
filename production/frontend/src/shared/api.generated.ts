@@ -86,6 +86,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalog/events/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Organizer Center list. Filtering, counting and paging all run in the database, so the response is a PagedResult and the client never downloads every event just to filter them. The actor and the organization come from the session and the X-Organization-Id header — this operation accepts no organizerId/orgId parameter, because a caller that could name the organization could also name one it has no rights in.
+         *     status semantics (EventStatus plus a UTC instant pinned once per request): `all` (default, includes cancelled) | `upcoming` (Published and EndAt >= now) | `past` (Completed, or Published with EndAt < now) | `pending` (PendingReview) | `draft` (Draft) | `cancelled` (Cancelled). Cancelled is deliberately NOT part of `past`: a cancelled event did not happen.
+         *     q matches the title, case-insensitively. An unknown status falls back to `all` rather than failing the request.
+         */
+        get: operations["listMyEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/events/mine/{eventId}/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Organizer Center dashboard for ONE event. Each KPI is read from the module that owns the data, and none of them is derived from ticket-type capacity or from client state: ticketsIssued/ticketsRevoked from Ticketing (`tickets` rows, which exist only after payment was verified), paidOrders/grossRevenueMinor from Booking (`orders` in status Paid, windowed on paidAt), refundedRevenueMinor from Payment (attempts in status Refunded, i.e. money already confirmed back to the buyer), checkedIn from Admission (`check_ins`). from/to are UTC; `to` means the end of that day, so the window is [from, to+1day).
+         *     Requires catalog.events.reports.read in the caller's current organization; the event must belong to that organizer. An event owned by someone else answers 404, not 403, so nothing leaks about its existence.
+         */
+        get: operations["getMyEventOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/events/mine/{eventId}/attendees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Attendees of ONE event, one row per ISSUED TICKET — a buyer of 4 tickets appears 4 times, matching the unit the gate counts. This is the event's attendee list; organization members are a different resource (Identity's /api/v1/orgs/{orgId}/members) and are never mixed in here.
+         *     Minimal PII by design: buyerEmail only. No name, no phone number, and no payment data of any kind. The internal actorId is not returned either. Requires catalog.events.attendees.read in the current organization.
+         *     There is deliberately no `q` parameter: the rows are owned by Ticketing while the buyer email is owned by Booking, and paging across both sources would make totalCount disagree with the returned rows.
+         *     The response carries `event` and `shows` so this screen needs only catalog.events.attendees.read — it must NOT have to call /overview (which requires catalog.events.reports.read) just to show the event title and the show filter.
+         */
+        get: operations["listMyEventAttendees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/events/mine/{eventId}/reports/revenue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Revenue/performance report for ONE event: summary + per-show breakdown + a server-paged order table. It reads exactly the same sources as the overview operation, so the two screens cannot disagree.
+         *     Money is in minor units of the event's single currency. grossRevenueMinor counts only Paid orders in the window; refundedRevenueMinor counts only payment attempts already confirmed as Refunded; netRevenueMinor is their difference. Holds and pending/expired/cancelled orders are never counted as revenue. Refunds are whole-attempt: there is no partial refund, so an attempt's full amount moves to refunded. netRevenueMinor is NOT net of fees - the product has no fee, commission or payout model in any module. When one is added, expose feeMinor and redefine net; do not reuse this field name for the other meaning. `currency` is always the EVENT's currency, even when the window contains no Paid order - an empty window must not render "0 VND" for a USD event.
+         *     `from`/`to` are calendar dates and are interpreted as UTC. A value with no offset is treated as UTC midnight, never as the server's local time.
+         *     Requires catalog.events.reports.read in the current organization. Supplying `q` additionally requires catalog.events.attendees.read - see the parameter.
+         */
+        get: operations["getMyEventRevenueReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalog/events/{eventId}/shows": {
         parameters: {
             query?: never;
@@ -416,6 +501,7 @@ export interface paths {
         /**
          * Quét vé tại cổng (ADMISSION-002)
          * @description Route và body đúng theo D1/D12 đã chốt: `POST /api/admission/check-ins`, body `{ showId, qrToken, gateId }`, header `Idempotency-Key` bắt buộc. Chỉ staff đã được phân công cho (show, gate) mới quét được; quyền được tra lại ở mỗi request, không tin claim. 401 CHỈ dành cho staff auth. Rate limit 120/phút theo staff và 600/phút theo IP (D13). Phản hồi trả kèm snapshot ghế/section để scanner hiển thị (D9); ghế KHÔNG nằm trong token QR.
+         *     `gateId` KHÔNG được tin chỉ vì nó là UUID hợp lệ: server tra bảng `gates` và yêu cầu cổng tồn tại, đang hoạt động, và thuộc đúng `showId` trong request. Cổng không tồn tại / thuộc show khác / đã vô hiệu hoá đều trả cùng một mã đã công bố là `CHECKIN_FORBIDDEN` (403) — không sinh mã lỗi mới, và không lộ ra cổng nào tồn tại. Vì không ghi bản ghi idempotency cho lỗi này, client thử lại cùng `Idempotency-Key` sau khi cấu hình cổng được sửa sẽ xử lý bình thường.
          */
         post: operations["checkInTicket"];
         delete?: never;
@@ -436,6 +522,7 @@ export interface paths {
         /**
          * Cấp phân công quét vé cho staff (D8) — nội bộ Operations
          * @description Thao tác nâng quyền: yêu cầu policy `PrivilegedMfa` + permission `admission.assignment.manage`. Không có FE quản trị trong Phase 9. Ghi audit với actor/scope/thời điểm.
+         *     Tổ chức lấy từ header `X-Organization-Id`; nếu body gửi kèm `organizationId` khác header thì trả 400 thay vì bỏ qua. Show phải thuộc đúng tổ chức đó (tra qua `IShowOrganizationResolver`), và `gateId` phải là cổng đang hoạt động của CHÍNH show đó — xem `/api/admission/internal/shows/{showId}/gates`. Không đặt được FK (StaffUserId, ShowId, GateId) thì tổ chức đã cấp quyền quét vé sẽ không truy vết được, vì Admission cố tình không nhân bản `OrganizationId` xuống cổng.
          */
         post: operations["grantCheckInAssignment"];
         delete?: never;
@@ -461,10 +548,288 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admission/internal/shows/{showId}/gates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Liệt kê cổng của một show — nội bộ Operations
+         * @description Chỉ trả về cổng của chính `showId`, kể cả khi tổ chức còn sở hữu show khác. Dùng cho màn hình vận hành cổng; cần policy `PrivilegedMfa` + `admission.assignment.manage`.
+         */
+        get: operations["listShowGates"];
+        put?: never;
+        /**
+         * Tạo cổng cho một show — nội bộ Operations
+         * @description Cổng thuộc **đúng một show**, không thuộc venue (một venue phục vụ nhiều tổ chức nên venue không suy ra được tổ chức của cổng) và không thuộc event. Tổ chức của cổng suy ra bằng đường cổng → show → event → organization, nên bảng `gates` cố tình KHÔNG có cột `OrganizationId`: thêm cột đó là tạo hai nguồn sự thật cho cùng một câu hỏi.
+         *     Cùng pattern provisioning như D8: policy `PrivilegedMfa` + permission `admission.assignment.manage`, tổ chức từ header `X-Organization-Id`, show phải thuộc đúng tổ chức. `code` được chuẩn hoá (cắt khoảng trắng, VIẾT HOA) và **trùng mã trong cùng một show** bị từ chối — cùng mã ở hai show khác nhau thì hợp lệ, vì mỗi suất diễn có bố trí cổng riêng. Ghi audit `admission.gate.created`.
+         *     Không có endpoint xoá cổng: cổng đã có lịch sử check-in là dữ liệu đối soát cửa, nên cách ngừng dùng là vô hiệu hoá (`/deactivate`).
+         */
+        post: operations["createShowGate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/internal/gates/{gateId}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Vô hiệu hoá cổng (thay cho xoá) — nội bộ Operations
+         * @description Cổng ngừng dùng: mọi lần quét và cấp phân công mới vào cổng này bị từ chối, nhưng lịch sử check-in cũ vẫn đọc được để đối soát cửa. Idempotent. Bật lại bằng `/activate`. Ghi audit `admission.gate.deactivated`.
+         */
+        post: operations["deactivateShowGate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/internal/gates/{gateId}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bật lại cổng đã vô hiệu hoá — nội bộ Operations
+         * @description Idempotent. Ghi audit `admission.gate.activated`. Không khôi phục phân công cũ đã cấp khi cổng còn hoạt động — phân công phải được cấp lại nếu đã bị thu hồi.
+         */
+        post: operations["activateShowGate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Standard ApiResponse envelope (see PublicEventPageResponse for the same shape). */
+        OrganizerEnvelope: {
+            success: boolean;
+            data: components["schemas"]["OrganizerEventOverview"] | components["schemas"]["OrganizerRevenueReport"];
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        OrganizerEventPageResponse: {
+            success: boolean;
+            data: components["schemas"]["OrganizerEventPage"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        OrganizerAttendeePageResponse: {
+            success: boolean;
+            data: components["schemas"]["OrganizerAttendeePage"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        OrganizerEventPage: {
+            items: components["schemas"]["EventDto"][];
+            /** Format: int64 */
+            totalCount: number;
+            pageNumber: number;
+            pageSize: number;
+            totalPages: number;
+            hasNext: boolean;
+            hasPrevious: boolean;
+        };
+        OrganizerEventHeader: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            status: number;
+            currency: components["schemas"]["Currency"];
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            showCount: number;
+        };
+        /** @description Closed-open UTC window [from, toExclusive). `toExclusive` is null when unbounded. */
+        OrganizerWindow: {
+            /** Format: date-time */
+            from?: string | null;
+            /** Format: date-time */
+            toExclusive?: string | null;
+            /** @enum {string} */
+            timeZone: "UTC";
+        };
+        /** @description Per-show totals. ticketsIssued/ticketsRevoked come from Ticketing, checkedIn from Admission, paidOrders/grossRevenueMinor from Booking, refundedRevenueMinor from Payment. Absent shows report zeros rather than being omitted. */
+        OrganizerShowTotal: {
+            /** Format: uuid */
+            showId: string;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            status: number;
+            ticketsIssued: number;
+            ticketsRevoked: number;
+            checkedIn: number;
+            /** Format: date-time */
+            firstCheckedInAt?: string | null;
+            /** Format: date-time */
+            lastCheckedInAt?: string | null;
+            paidOrders: number;
+            /** Format: int64 */
+            grossRevenueMinor: number;
+            /** Format: int64 */
+            refundedRevenueMinor: number;
+            /** Format: int64 */
+            netRevenueMinor: number;
+        };
+        /** @description Sold tickets per ticket type, taken from `order_items` of Paid orders inside the window — the same source as gross revenue, so ticket counts and money always agree. */
+        OrganizerTicketTypeTotal: {
+            /** Format: uuid */
+            ticketTypeId: string;
+            /** Format: uuid */
+            showId: string;
+            ticketTypeName: string;
+            ticketsIssued: number;
+            /** Format: int64 */
+            revenueMinor: number;
+        };
+        OrganizerEventOverview: {
+            event: components["schemas"]["OrganizerEventHeader"];
+            window: components["schemas"]["OrganizerWindow"];
+            ticketsIssued: number;
+            ticketsRevoked: number;
+            paidOrders: number;
+            /** Format: int64 */
+            grossRevenueMinor: number;
+            /** Format: int64 */
+            refundedRevenueMinor: number;
+            checkedIn: number;
+            currency: components["schemas"]["Currency"];
+            /**
+             * Format: int64
+             * @description Gross minus confirmed refunds. NOT net of fees - the product has no fee or commission model. Source: Payment `payment_attempts` where `Status = Refunded`, mapped back to shows through Booking.
+             */
+            netRevenueMinor: number;
+            byShow: components["schemas"]["OrganizerShowTotal"][];
+            byTicketType: components["schemas"]["OrganizerTicketTypeTotal"][];
+        };
+        /** @description One issued ticket = one attendee. `buyerEmail` is the only PII returned; there is no name, phone number or payment data. The internal `actorId` is deliberately NOT returned - this screen does not use it, and a stable internal id would let rows be correlated across events. */
+        OrganizerAttendee: {
+            /** Format: uuid */
+            ticketId: string;
+            /** Format: uuid */
+            showId: string;
+            /** Format: uuid */
+            orderId?: string | null;
+            seatLabel?: string | null;
+            /**
+             * @description 0=Issued, 1=Revoked
+             * @enum {integer}
+             */
+            status: 0 | 1;
+            revokeReason?: string | null;
+            /** Format: date-time */
+            issuedAt: string;
+            checkedIn: boolean;
+            /** Format: email */
+            buyerEmail?: string | null;
+        };
+        /**
+         * @description One page of attendees PLUS the metadata needed to render the screen (event header and the shows offered as filters).
+         *     `event` and `shows` belong here on purpose: they are the domain of this very filter ("which show do I list?"), and they are not sensitive. Returning them keeps the attendees screen on `catalog.events.attendees.read` alone — a client must not have to call `/overview` (which requires `catalog.events.reports.read`) just to learn the event title.
+         */
+        OrganizerAttendeePage: {
+            event: components["schemas"]["OrganizerEventHeader"];
+            /** @description Shows of this event, ascending by startAt — the options of the show filter. Timing only, no sales figures. */
+            shows: components["schemas"]["OrganizerShowRef"][];
+            attendees: components["schemas"]["OrganizerAttendeeResultPage"];
+        };
+        OrganizerAttendeeResultPage: {
+            items: components["schemas"]["OrganizerAttendee"][];
+            /** Format: int64 */
+            totalCount: number;
+            pageNumber: number;
+            pageSize: number;
+            totalPages: number;
+            hasNext: boolean;
+            hasPrevious: boolean;
+        };
+        /** @description A show offered as a filter value — timing only, no sales or attendee counts. */
+        OrganizerShowRef: {
+            /** Format: uuid */
+            showId: string;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            /** @description ShowStatus — 0 Scheduled, 1 Ongoing, 2 Completed, 3 Cancelled. */
+            status: number;
+        };
+        OrganizerRevenueSummary: {
+            paidOrders: number;
+            ticketsIssued: number;
+            ticketsRevoked: number;
+            checkedIn: number;
+            /** Format: int64 */
+            grossRevenueMinor: number;
+            /** Format: int64 */
+            refundedRevenueMinor: number;
+            /** Format: int64 */
+            netRevenueMinor: number;
+        };
+        /** @description One buyer order. Carries no buyer identity — the order table is the money view; the attendee view (`/attendees`) is where buyer contact is exposed. */
+        OrganizerOrderRow: {
+            /** Format: uuid */
+            orderId: string;
+            /** Format: uuid */
+            showId: string;
+            /** @description PendingPayment | Paid | Expired | Cancelled | LateSuccessRefundPending */
+            status: string;
+            /** Format: int64 */
+            amountMinor: number;
+            currency: components["schemas"]["Currency"];
+            ticketQuantity: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            paidAt?: string | null;
+            /** Format: int64 */
+            refundedAmountMinor: number;
+        };
+        OrganizerOrderPage: {
+            items: components["schemas"]["OrganizerOrderRow"][];
+            /** Format: int64 */
+            totalCount: number;
+            pageNumber: number;
+            pageSize: number;
+            totalPages: number;
+            hasNext: boolean;
+            hasPrevious: boolean;
+        };
+        OrganizerRevenueReport: {
+            event: components["schemas"]["OrganizerEventHeader"];
+            window: components["schemas"]["OrganizerWindow"];
+            currency: components["schemas"]["Currency"];
+            summary: components["schemas"]["OrganizerRevenueSummary"];
+            byShow: components["schemas"]["OrganizerShowTotal"][];
+            orders: components["schemas"]["OrganizerOrderPage"];
+        };
         /** @description Emitted by Ticketing.Infrastructure/Middleware/ApiProblem.cs. `code` is a numeric BusinessErrorCodes value (NOT a string) — ProblemDetailsAssert in the test suite enforces this repo-wide. Booking additionally sets the string extension member `errorCode` (SCREAMING_SNAKE) so clients have a stable discriminator without parsing numbers. `type` is always `https://httpstatuses.com/{status}`. */
         Problem: {
             /** Format: uri */
@@ -489,6 +854,7 @@ export interface components {
             authStrength: "guest" | "oidc" | "password" | "mfa" | "federated";
             subject?: string | null;
             userName?: string | null;
+            email?: string | null;
             roles?: string[];
             /** Format: date-time */
             expiresAt?: string;
@@ -1226,6 +1592,21 @@ export interface components {
             validFrom?: string;
             /** Format: date-time */
             validUntil?: string | null;
+        };
+        /** @description Cổng của MỘT show. Không có `organizationId`: tổ chức suy ra theo đường show → event → organization, và nhân bản nó xuống đây sẽ tạo hai nguồn sự thật cho cùng một câu hỏi. Danh tính của một cổng là cặp `(showId, code)` — cùng mã ở hai show khác nhau là hai cổng khác nhau. */
+        AdmissionGate: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            showId?: string;
+            /** @description Mã hiển thị trên biển cổng; đã chuẩn hoá (cắt khoảng trắng, viết hoa). */
+            code?: string;
+            name?: string;
+            /**
+             * @description `Inactive` = cổng đã đóng: không cấp phân công mới, không quét vé mới, nhưng lịch sử check-in cũ vẫn đọc được. KHÔNG có trạng thái xoá — cổng có lịch sử không xoá được (FK `Restrict`), cách ngừng dùng duy nhất là vô hiệu hoá.
+             * @enum {string}
+             */
+            status?: "Active" | "Inactive";
             /** Format: date-time */
             revokedAt?: string | null;
             /** Format: uuid */
@@ -1307,6 +1688,8 @@ export interface components {
         Limit: number;
         Cursor: string;
         EventId: string;
+        Page: number;
+        PageSize: number;
         ShowId: string;
         TicketTypeId: string;
         VenueId: string;
@@ -1318,6 +1701,10 @@ export interface components {
         /** @description Shared header contract only: name, transport and validation (1..255 characters). The scope and the replay semantics are decided per operation and written in that operation's description — this component is not their source of truth. Booking scopes the key per operation and actor (`holds:create` and `orders:create` are separate scopes); Payments scopes it to (actor, order). The Admission check-in key is still undecided (PD-010 D1) and must not inherit the Booking or Payments semantics. */
         IdempotencyKey: string;
         CsrfToken: string;
+        /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+        OrganizationId: string;
+        ShowIdPath: string;
+        GateId: string;
     };
     requestBodies: never;
     headers: never;
@@ -1505,6 +1892,142 @@ export interface operations {
                     "application/json": components["schemas"]["EventDto"];
                 };
             };
+        };
+    };
+    listMyEvents: {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive title filter. */
+                q?: string;
+                status?: "all" | "upcoming" | "past" | "pending" | "draft" | "cancelled";
+                /** @description Stable sort; Id is always the final tiebreaker. */
+                sort?: "start_asc" | "start_desc" | "title_asc";
+                page?: number;
+                pageSize?: number;
+            };
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of organizer events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerEventPageResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getMyEventOverview: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event overview with KPI and breakdowns */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listMyEventAttendees: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                /** @description Restrict to one show of this event; ignored when it is not one of them. */
+                showId?: string;
+                /** @description Ticket status filter. */
+                status?: "issued" | "revoked";
+            };
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Attendees of ONE event, one page, plus the event header and the shows offered as filter options. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerAttendeePageResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getMyEventRevenueReport: {
+        parameters: {
+            query?: {
+                /** @description Inclusive start of the window, UTC. A date without an offset means UTC midnight. */
+                from?: string;
+                /** @description Inclusive END DATE, UTC - the window closes at 00:00 of the following day. A date without an offset means UTC midnight of that day. */
+                to?: string;
+                /** @description Case-insensitive buyer-email filter for the order table. REQUIRES `catalog.events.attendees.read` in addition to `catalog.events.reports.read`; returns 403 otherwise. Even though the response never echoes an email, a reports-only reader could otherwise probe candidate emails and confirm that an order exists. Omit `q` for a plain revenue report. */
+                q?: string;
+                page?: components["parameters"]["Page"];
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revenue report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     createCatalogShow: {
@@ -2390,6 +2913,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
                 "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
             };
             path?: never;
@@ -2402,7 +2927,10 @@ export interface operations {
                     staffUserId: string;
                     /** Format: uuid */
                     showId: string;
-                    /** Format: uuid */
+                    /**
+                     * Format: uuid
+                     * @description Cổng thật của `showId` (xem `/api/admission/internal/shows/{showId}/gates`). Mã UUID không tồn tại không phải cổng hợp lệ.
+                     */
                     gateId: string;
                     /** Format: uuid */
                     organizationId: string;
@@ -2423,7 +2951,7 @@ export interface operations {
                     "application/json": components["schemas"]["CheckInAssignment"];
                 };
             };
-            /** @description Thiếu trường bắt buộc. */
+            /** @description Thiếu trường bắt buộc, hoặc `organizationId` trong body lệch header. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2434,6 +2962,33 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description Show không truy vết được tổ chức (`SHOW_NOT_FOUND`) hoặc cổng không tồn tại (`GATE_NOT_FOUND`). 403 cho show của tổ chức khác (`SHOW_OUTSIDE_ORGANIZATION`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            /** @description Cổng đã vô hiệu hoá (`GATE_INACTIVE`), phân công đã có nhưng thuộc tổ chức khác (`ASSIGNMENT_OWNED_BY_ANOTHER_ORGANIZATION`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            /** @description Cổng tồn tại nhưng thuộc show khác (`GATE_BELONGS_TO_ANOTHER_SHOW`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
         };
     };
     revokeCheckInAssignment: {
@@ -2461,6 +3016,180 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             /** @description Không tìm thấy phân công (không phân biệt với ngoài phạm vi được phép). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+        };
+    };
+    listShowGates: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path: {
+                showId: components["parameters"]["ShowIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Danh sách cổng, sắp theo mã. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionGate"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Show không truy vết được tổ chức. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+        };
+    };
+    createShowGate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                showId: components["parameters"]["ShowIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example A */
+                    code: string;
+                    /** @example Cổng A */
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Cổng đã tạo, trạng thái `Active`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionGate"];
+                };
+            };
+            /** @description Thiếu `code`/`name`, hoặc vượt độ dài cho phép. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Show không truy vết được tổ chức. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            /** @description Mã cổng đã dùng trong show này (`GATE_CODE_DUPLICATE`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+        };
+    };
+    deactivateShowGate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                gateId: components["parameters"]["GateId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cổng đã ở trạng thái `Inactive`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionGate"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Không tìm thấy cổng, **hoặc cổng thuộc show của tổ chức khác** — cả hai cùng trả 404 để không lộ ra sự tồn tại của cổng ngoài phạm vi. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+        };
+    };
+    activateShowGate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                gateId: components["parameters"]["GateId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cổng đã ở trạng thái `Active`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionGate"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Không tìm thấy cổng, hoặc cổng thuộc show của tổ chức khác. */
             404: {
                 headers: {
                     [name: string]: unknown;

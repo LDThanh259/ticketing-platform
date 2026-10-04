@@ -48,6 +48,10 @@ public static class BookingModuleExtensions
         // Application — read-side của public Booking API
         services.AddScoped<BookingQueries>();
 
+        // Organizer Center: đơn hàng theo show (scope do caller giới hạn, không tự quyết
+        // quyền). Chỉ đọc bảng của Booking.
+        services.AddScoped<OrganizerOrderQueries>();
+
         // Cross-module contract (Booking → Ticketing): Ticketing đọc allocation ghế đã
         // chụp để ghi snapshot lên vé, không tự tra Inventory/Catalog.
         services.AddScoped<IOrderSeatAllocationReader, OrderSeatAllocationReader>();

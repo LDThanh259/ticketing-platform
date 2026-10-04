@@ -117,6 +117,27 @@ export interface PagedResult<T> {
   hasPrevious: boolean;
 }
 
+/**
+ * Tab trạng thái của danh sách Ban tổ chức — khớp 1-1 với `OrganizerEventStatus` phía server.
+ *
+ * - `all`       : mọi trạng thái, gồm cả cancelled.
+ * - `upcoming`  : Published và chưa qua EndAt (mốc UTC do server chốt).
+ * - `past`      : Completed, hoặc Published đã qua EndAt. KHÔNG gồm Cancelled.
+ * - `pending`   : PendingReview.
+ * - `draft`     : Draft.
+ * - `cancelled` : Cancelled — trạng thái riêng, vì hủy không phải đã diễn ra.
+ */
+export type OrganizerEventStatusFilter =
+  | 'all'
+  | 'upcoming'
+  | 'past'
+  | 'pending'
+  | 'draft'
+  | 'cancelled';
+
+/** Sort ổn định (server luôn tie-break bằng Id). */
+export type OrganizerEventSort = 'start_asc' | 'start_desc' | 'title_asc';
+
 // Public contracts exclude organizer/bank/audit fields while retaining section linkage for the seat picker.
 export type PublicTicketTypeDto = Omit<TicketTypeDto, 'showId'>;
 export type PublicShowDto = Pick<ShowDto, 'id' | 'startAt' | 'endAt' | 'status'> & {
@@ -278,12 +299,44 @@ export const catalogApi = {
     return apiFetch<PagedResult<PublicEventDto>>(`${BASE}/events${query ? `?${query}` : ''}`, { signal });
   },
 
-  /** Organizer: danh sách event của chính mình (mọi trạng thái). Cần quyền catalog.events.read.own */
-  getMyEvents(signal?: AbortSignal): Promise<CatalogEventDto[]> {
-    return apiFetch<CatalogEventDto[]>(`${BASE}/events/mine`, { signal, headers: requireOrganizationHeaders() });
+  /**
+   * Organizer: danh sách event của chính mình, lọc + phân trang ở server.
+   * Cần quyền `catalog.events.read.own` và header organization.
+   *
+   * `status` theo `OrganizerEventStatus` của backend: all | upcoming | past | pending | draft |
+   * cancelled. `cancelled` tách riêng khỏi `past` — hủy không phải đã diễn ra.
+   */
+  getMyEventsPaged(
+    {
+      q,
+      status,
+      sort,
+      page,
+      pageSize,
+    }: {
+      q?: string;
+      status?: OrganizerEventStatusFilter;
+      sort?: OrganizerEventSort;
+      page?: number;
+      pageSize?: number;
+    } = {},
+    signal?: AbortSignal,
+  ): Promise<PagedResult<CatalogEventDto>> {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (status) params.set('status', status);
+    if (sort) params.set('sort', sort);
+    if (page) params.set('page', String(page));
+    if (pageSize) params.set('pageSize', String(pageSize));
+    const query = params.toString();
+    return apiFetch<PagedResult<CatalogEventDto>>(
+      `${BASE}/events/mine${query ? `?${query}` : ''}`,
+      { signal, headers: requireOrganizationHeaders() },
+    );
   },
 
-  /** Organizer: chi tiết event của mình (mọi trạng thái) */
+  /**
+   * Organizer: chi tiết event của mình (mọi trạng thái) */
   getMyEvent(id: string, signal?: AbortSignal): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events/mine/${id}`, { signal, headers: requireOrganizationHeaders() });
   },

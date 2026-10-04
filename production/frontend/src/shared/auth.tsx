@@ -11,6 +11,8 @@ export interface UserSessionData {
   isMfa?: boolean;
   subject?: string;
   userName?: string | null;
+  /** Chưa phát hành trong token; BFF/session mới có. Dùng làm fallback cho displayName. */
+  email?: string | null;
   roles?: string[];
   permissions?: string[];
   expiresAt?: string;

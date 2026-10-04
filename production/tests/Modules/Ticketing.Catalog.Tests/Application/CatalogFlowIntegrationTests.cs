@@ -94,7 +94,7 @@ public class CatalogFlowIntegrationTests
         => new(h.Repository, h.Outbox, NullLogger<CloseTicketTypeCommandHandler>.Instance);
 
     private static PublicEventQueries PublicQueries(CatalogTestHarness h) => new(h.Repository);
-    private static OrganizerEventQueries OrganizerQueries(CatalogTestHarness h) => new(h.Repository);
+    private static OrganizerEventQueries OrganizerQueries(CatalogTestHarness h) => new(h.Repository, new SystemTime());
 
     private static CreateEventCommand NewCreateCommand(Guid organizer, Guid banner, Guid? clientId = null) =>
         new(Title: "Rock Fest", Description: "desc", CategorySlugs: ["live-music"], Mode: EventMode.Online, VenueId: null, BannerMediaId: banner, BannerMobileMediaId: null, DeliveryMode: null, RefundPolicy: null, SupportContactName: null, SupportContactPhone: null, SeoKeywords: null, BankName: null, BankAccountNumber: null, BankAccountHolder: null, BankBranch: null,

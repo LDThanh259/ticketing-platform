@@ -56,6 +56,13 @@ public static class SeedCatalog
         new SeedPermission("catalog.events.publish", "catalog", "organization", "Submit own events for review / publish."),
         new SeedPermission("catalog.events.cancel", "catalog", "organization", "Cancel own events."),
         new SeedPermission("catalog.events.read.own", "catalog", "organization", "Read own events in any status."),
+        // Tách khỏi catalog.events.read.own vì đọc danh sách người tham dự trả PII tối thiểu
+        // (email người mua) để Ban tổ chức liên hệ được. Role đọc event của tổ chức khác
+        // không được mặc nhiên kéo theo quyền xem ai đã mua vé.
+        new SeedPermission("catalog.events.attendees.read", "catalog", "organization",
+            "Read ticket holders of own events (buyer email shown, no payment data)."),
+        new SeedPermission("catalog.events.reports.read", "catalog", "organization",
+            "Read revenue/attendance reports of own events."),
         new SeedPermission("catalog.shows.manage", "catalog", "organization", "Create/manage shows of own events."),
         new SeedPermission("catalog.tickettypes.manage", "catalog", "organization", "Create/manage ticket types of own shows."),
         new SeedPermission("catalog.events.read.admin", "catalog", "global", "Read any event (admin review)."),
@@ -102,6 +109,8 @@ public static class SeedCatalog
                 "catalog.events.publish",
                 "catalog.events.cancel",
                 "catalog.events.read.own",
+                "catalog.events.attendees.read",
+                "catalog.events.reports.read",
                 "catalog.shows.manage",
                 "catalog.tickettypes.manage",
                 "media.assets.upload.org"

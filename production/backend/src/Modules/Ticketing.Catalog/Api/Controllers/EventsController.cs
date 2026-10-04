@@ -126,21 +126,41 @@ public class EventsController : ControllerBase
     // ==========================================
 
     /// <summary>
-    /// GET /api/catalog/events/mine — Organizer: trả tất cả Event của mình.
+    /// GET /api/catalog/events/mine — Organizer: danh sách event của mình, lọc + phân trang ở server.
     /// </summary>
+    /// <remarks>
+    /// <para><b>status</b> — xem <c>OrganizerEventStatus</c>:
+    /// <c>all</c> (mặc định, gồm cả cancelled) | <c>upcoming</c> (Published, chưa qua EndAt) |
+    /// <c>past</c> (Completed, hoặc Published đã qua EndAt) | <c>pending</c> (PendingReview) |
+    /// <c>draft</c> (Draft) | <c>cancelled</c> (Cancelled — riêng, KHÔNG gộp vào past).</para>
+    /// <para>Mốc thời gian là UTC, ghim một lần cho cả request. Từ khóa <c>q</c> khớp tiêu đề,
+    /// không phân biệt hoa thường. page ≥ 1, pageSize 1..100; lọc và đếm chạy trong DB.</para>
+    /// </remarks>
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.read.own")]
     [HttpGet("events/mine")]
-    public async Task<ActionResult<ApiResponse<List<EventDto>>>> GetMyEvents(
+    public async Task<ActionResult<ApiResponse<PagedResult<EventDto>>>> GetMyEvents(
         [FromServices] OrganizerEventQueries queries,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? q = null,
+        string? status = null,
+        string? sort = null,
+        int page = 1,
+        int pageSize = 20)
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
         var organizationId = OrganizationContext.TryRead(HttpContext);
         if (organizationId is null) return Forbid();
-        var events = await queries.GetMyEventsAsync(userId.Value, organizationId.Value, ct);
-        return Ok(ApiResponse<List<EventDto>>.Ok(events));
+        var result = await queries.SearchMyEventsAsync(new OrganizerEventFilter
+        {
+            Q = q,
+            Status = status,
+            Sort = sort,
+            Page = page,
+            PageSize = pageSize
+        }, userId.Value, organizationId.Value, ct);
+        return Ok(ApiResponse<PagedResult<EventDto>>.Ok(result));
     }
 
     /// <summary>

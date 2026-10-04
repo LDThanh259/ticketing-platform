@@ -46,7 +46,7 @@ public class EventCurrencyCommandTests : IDisposable
     private UpdateEventCommandHandler Update() => new(_h.Repository, _h.Media, _h.TransactionProbe, NullLogger<UpdateEventCommandHandler>.Instance);
     private CreateShowCommandHandler CreateShow() => new(_h.Repository, NullLogger<CreateShowCommandHandler>.Instance);
     private CreateTicketTypeCommandHandler CreateTicket() => new(_h.Repository, _h.MapVersions, _h.Media, NullLogger<CreateTicketTypeCommandHandler>.Instance);
-    private OrganizerEventQueries Queries() => new(_h.Repository);
+    private OrganizerEventQueries Queries() => new(_h.Repository, new SystemTime());
 
     private CreateEventCommand CreateCommand(string? currency) => new(
         Title: "Rock Fest", Description: null, CategorySlugs: ["live-music"], Mode: EventMode.Online,

@@ -178,6 +178,208 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EventDto' }
+  /catalog/events/mine:
+    servers: [{ url: /api }]
+    get:
+      tags: [Catalog]
+      operationId: listMyEvents
+      description: >-
+        Organizer Center list. Filtering, counting and paging all run in the database,
+        so the response is a PagedResult and the client never downloads every event
+        just to filter them. The actor and the organization come from the session and
+        the X-Organization-Id header — this operation accepts no organizerId/orgId
+        parameter, because a caller that could name the organization could also name
+        one it has no rights in.
+
+        status semantics (EventStatus plus a UTC instant pinned once per request):
+        `all` (default, includes cancelled) | `upcoming` (Published and EndAt >= now) |
+        `past` (Completed, or Published with EndAt < now) | `pending` (PendingReview) |
+        `draft` (Draft) | `cancelled` (Cancelled). Cancelled is deliberately NOT part of
+        `past`: a cancelled event did not happen.
+
+        q matches the title, case-insensitively. An unknown status falls back to `all`
+        rather than failing the request.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/OrganizationId' }
+        - name: q
+          in: query
+          description: Case-insensitive title filter.
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [all, upcoming, past, pending, draft, cancelled], default: all }
+        - name: sort
+          in: query
+          description: Stable sort; Id is always the final tiebreaker.
+          schema: { type: string, enum: [start_asc, start_desc, title_asc] }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Page of organizer events
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizerEventPageResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /catalog/events/mine/{eventId}/overview:
+    servers: [{ url: /api }]
+    get:
+      tags: [Catalog]
+      operationId: getMyEventOverview
+      description: >-
+        Organizer Center dashboard for ONE event. Each KPI is read from the module that
+        owns the data, and none of them is derived from ticket-type capacity or from
+        client state: ticketsIssued/ticketsRevoked from Ticketing (`tickets` rows, which
+        exist only after payment was verified), paidOrders/grossRevenueMinor from
+        Booking (`orders` in status Paid, windowed on paidAt), refundedRevenueMinor from
+        Payment (attempts in status Refunded, i.e. money already confirmed back to the
+        buyer), checkedIn from Admission (`check_ins`). from/to are UTC; `to` means the
+        end of that day, so the window is [from, to+1day).
+
+        Requires catalog.events.reports.read in the caller's current organization; the
+        event must belong to that organizer. An event owned by someone else answers 404,
+        not 403, so nothing leaks about its existence.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+        - { $ref: '#/components/parameters/OrganizationId' }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Event overview with KPI and breakdowns
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizerEnvelope' }
+              examples:
+                overview:
+                  $ref: '#/components/examples/OrganizerEventOverview'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /catalog/events/mine/{eventId}/attendees:
+    servers: [{ url: /api }]
+    get:
+      tags: [Catalog]
+      operationId: listMyEventAttendees
+      description: >-
+        Attendees of ONE event, one row per ISSUED TICKET — a buyer of 4 tickets appears
+        4 times, matching the unit the gate counts. This is the event's attendee list;
+        organization members are a different resource (Identity's
+        /api/v1/orgs/{orgId}/members) and are never mixed in here.
+
+        Minimal PII by design: buyerEmail only. No name, no phone number, and no payment
+        data of any kind. The internal actorId is not returned either. Requires
+        catalog.events.attendees.read in the current organization.
+
+        There is deliberately no `q` parameter: the rows are owned by Ticketing while the
+        buyer email is owned by Booking, and paging across both sources would make
+        totalCount disagree with the returned rows.
+
+        The response carries `event` and `shows` so this screen needs only
+        catalog.events.attendees.read — it must NOT have to call /overview (which requires
+        catalog.events.reports.read) just to show the event title and the show filter.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+        - { $ref: '#/components/parameters/OrganizationId' }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - name: showId
+          in: query
+          description: Restrict to one show of this event; ignored when it is not one of them.
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          description: Ticket status filter.
+          schema: { type: string, enum: [issued, revoked] }
+      responses:
+        '200':
+          description: Attendees of ONE event, one page, plus the event header and the shows offered as filter options.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizerAttendeePageResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /catalog/events/mine/{eventId}/reports/revenue:
+    servers: [{ url: /api }]
+    get:
+      tags: [Catalog]
+      operationId: getMyEventRevenueReport
+      description: >-
+        Revenue/performance report for ONE event: summary + per-show breakdown + a
+        server-paged order table. It reads exactly the same sources as the overview
+        operation, so the two screens cannot disagree.
+
+        Money is in minor units of the event's single currency. grossRevenueMinor counts
+        only Paid orders in the window; refundedRevenueMinor counts only payment
+        attempts already confirmed as Refunded; netRevenueMinor is their difference.
+        Holds and pending/expired/cancelled orders are never counted as revenue.
+        Refunds are whole-attempt: there is no partial refund, so an attempt's full
+        amount moves to refunded.
+        netRevenueMinor is NOT net of fees - the product has no fee, commission or
+        payout model in any module. When one is added, expose feeMinor and redefine net;
+        do not reuse this field name for the other meaning.
+        `currency` is always the EVENT's currency, even when the window contains no Paid
+        order - an empty window must not render "0 VND" for a USD event.
+
+        `from`/`to` are calendar dates and are interpreted as UTC. A value with no offset
+        is treated as UTC midnight, never as the server's local time.
+
+        Requires catalog.events.reports.read in the current organization. Supplying `q`
+        additionally requires catalog.events.attendees.read - see the parameter.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+        - { $ref: '#/components/parameters/OrganizationId' }
+        - name: from
+          in: query
+          description: Inclusive start of the window, UTC. A date without an offset means UTC midnight.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: >-
+            Inclusive END DATE, UTC - the window closes at 00:00 of the following day.
+            A date without an offset means UTC midnight of that day.
+          schema: { type: string, format: date-time }
+        - name: q
+          in: query
+          description: >-
+            Case-insensitive buyer-email filter for the order table. REQUIRES
+            `catalog.events.attendees.read` in addition to `catalog.events.reports.read`;
+            returns 403 otherwise. Even though the response never echoes an email, a
+            reports-only reader could otherwise probe candidate emails and confirm that an
+            order exists. Omit `q` for a plain revenue report.
+          schema: { type: string }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200':
+          description: Revenue report
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizerEnvelope' }
+              examples:
+                report:
+                  $ref: '#/components/examples/OrganizerRevenueReport'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /catalog/events/{eventId}/shows:
     servers: [{ url: /api }]
     post:
@@ -1172,6 +1374,98 @@ components:
       in: cookie
       name: ticketing_session
       description: Browser-to-BFF HttpOnly session cookie used by the SPA foundation.
+  examples:
+    # Ví dụ tối thiểu cho hai màn hình Ban tổ chức. Giá trị là số liệu MINOR UNIT của VND
+    # (VND không có minor unit nên 1 đồng = 1 minor) và mốc thời gian UTC.
+    OrganizerEventOverview:
+      value:
+        success: true
+        timestamp: '2026-10-05T09:00:00Z'
+        data:
+          event:
+            id: 11111111-1111-1111-1111-111111111111
+            title: Đêm nhạc acoustic
+            status: 2
+            currency: VND
+            startAt: '2026-11-20T10:00:00Z'
+            endAt: '2026-11-20T13:00:00Z'
+            showCount: 2
+          window:
+            from: null
+            toExclusive: null
+            timeZone: UTC
+          ticketsIssued: 320
+          ticketsRevoked: 12
+          paidOrders: 210
+          grossRevenueMinor: 96000000
+          refundedRevenueMinor: 1200000
+          checkedIn: 288
+          currency: VND
+          netRevenueMinor: 94800000
+          byShow:
+            - showId: 22222222-2222-2222-2222-222222222222
+              startAt: '2026-11-20T10:00:00Z'
+              endAt: '2026-11-20T11:30:00Z'
+              status: 0
+              ticketsIssued: 200
+              ticketsRevoked: 8
+              checkedIn: 184
+              firstCheckedInAt: '2026-11-20T09:52:00Z'
+              lastCheckedInAt: '2026-11-20T11:28:00Z'
+              paidOrders: 140
+              grossRevenueMinor: 64000000
+              refundedRevenueMinor: 800000
+              netRevenueMinor: 63200000
+          byTicketType:
+            - ticketTypeId: 33333333-3333-3333-3333-333333333333
+              showId: 22222222-2222-2222-2222-222222222222
+              ticketTypeName: Vé thường
+              ticketsIssued: 150
+              revenueMinor: 30000000
+    OrganizerRevenueReport:
+      value:
+        success: true
+        timestamp: '2026-10-05T09:00:00Z'
+        data:
+          event:
+            id: 11111111-1111-1111-1111-111111111111
+            title: Đêm nhạc acoustic
+            status: 2
+            currency: VND
+            startAt: '2026-11-20T10:00:00Z'
+            endAt: '2026-11-20T13:00:00Z'
+            showCount: 2
+          window:
+            from: '2026-09-01T00:00:00Z'
+            toExclusive: '2026-10-01T00:00:00Z'
+            timeZone: UTC
+          currency: VND
+          summary:
+            paidOrders: 210
+            ticketsIssued: 320
+            ticketsRevoked: 12
+            checkedIn: 288
+            grossRevenueMinor: 96000000
+            refundedRevenueMinor: 1200000
+            netRevenueMinor: 94800000
+          byShow: []
+          orders:
+            items:
+              - orderId: 44444444-4444-4444-4444-444444444444
+                showId: 22222222-2222-2222-2222-222222222222
+                status: Paid
+                amountMinor: 400000
+                currency: VND
+                ticketQuantity: 2
+                createdAt: '2026-09-12T08:15:00Z'
+                paidAt: '2026-09-12T08:16:02Z'
+                refundedAmountMinor: 0
+            totalCount: 210
+            pageNumber: 1
+            pageSize: 20
+            totalPages: 11
+            hasNext: true
+            hasPrevious: false
   parameters:
     Limit:
       name: limit
@@ -1182,6 +1476,8 @@ components:
       in: query
       schema: { type: string }
     EventId: { name: eventId, in: path, required: true, schema: { type: string } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    PageSize: { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
     ShowId: { name: showId, in: path, required: true, schema: { type: string } }
     TicketTypeId: { name: ticketTypeId, in: path, required: true, schema: { type: string, format: uuid } }
     VenueId: { name: venueId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1276,6 +1572,257 @@ components:
             bookingWrite:
               value: { type: 'https://httpstatuses.com/429', title: Too Many Requests, status: 429, code: 1429, message: 'Too many requests. Please try again later.', correlationId: '0f2c...' }
   schemas:
+    # ============================================================
+    # Organizer Center (Tổng quan / Thành viên / Báo cáo).
+    #
+    # Đây là contract read-only read-only của Ban tổ chức. Quy ước áp dụng cho MỌI
+    # trường bên dưới:
+    #   * mọi mốc thời gian là UTC;
+    #   * mọi số tiền là MINOR UNIT của đúng một currency của sự kiện;
+    #   * không có chỉ số nào suy từ capacity hay từ trạng thái client — mỗi chỉ số ghi
+    #     rõ module sở hữu dữ liệu trong `description`.
+    # ============================================================
+    OrganizerEnvelope:
+      type: object
+      description: Standard ApiResponse envelope (see PublicEventPageResponse for the same shape).
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/OrganizerEventOverview' }
+            - { $ref: '#/components/schemas/OrganizerRevenueReport' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    OrganizerEventPageResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/OrganizerEventPage' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    OrganizerAttendeePageResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/OrganizerAttendeePage' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    OrganizerEventPage:
+      type: object
+      required: [items, totalCount, pageNumber, pageSize, totalPages, hasNext, hasPrevious]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/EventDto' }
+        totalCount: { type: integer, format: int64 }
+        pageNumber: { type: integer }
+        pageSize: { type: integer }
+        totalPages: { type: integer }
+        hasNext: { type: boolean }
+        hasPrevious: { type: boolean }
+    OrganizerEventHeader:
+      type: object
+      required: [id, title, status, currency, startAt, endAt, showCount]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        status: { type: integer }
+        currency: { $ref: '#/components/schemas/Currency' }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        showCount: { type: integer }
+    OrganizerWindow:
+      description: Closed-open UTC window [from, toExclusive). `toExclusive` is null when unbounded.
+      type: object
+      required: [timeZone]
+      properties:
+        from: { type: [string, 'null'], format: date-time }
+        toExclusive: { type: [string, 'null'], format: date-time }
+        timeZone: { type: string, enum: [UTC] }
+    OrganizerShowTotal:
+      description: >-
+        Per-show totals. ticketsIssued/ticketsRevoked come from Ticketing, checkedIn from
+        Admission, paidOrders/grossRevenueMinor from Booking, refundedRevenueMinor from
+        Payment. Absent shows report zeros rather than being omitted.
+      type: object
+      required:
+        [showId, startAt, endAt, status, ticketsIssued, ticketsRevoked, checkedIn, paidOrders, grossRevenueMinor, refundedRevenueMinor, netRevenueMinor]
+      properties:
+        showId: { type: string, format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        status: { type: integer }
+        ticketsIssued: { type: integer }
+        ticketsRevoked: { type: integer }
+        checkedIn: { type: integer }
+        firstCheckedInAt: { type: [string, 'null'], format: date-time }
+        lastCheckedInAt: { type: [string, 'null'], format: date-time }
+        paidOrders: { type: integer }
+        grossRevenueMinor: { type: integer, format: int64 }
+        refundedRevenueMinor: { type: integer, format: int64 }
+        netRevenueMinor: { type: integer, format: int64 }
+    OrganizerTicketTypeTotal:
+      description: >-
+        Sold tickets per ticket type, taken from `order_items` of Paid orders inside the
+        window — the same source as gross revenue, so ticket counts and money always agree.
+      type: object
+      required: [ticketTypeId, showId, ticketTypeName, ticketsIssued, revenueMinor]
+      properties:
+        ticketTypeId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        ticketTypeName: { type: string }
+        ticketsIssued: { type: integer }
+        revenueMinor: { type: integer, format: int64 }
+    OrganizerEventOverview:
+      type: object
+      required:
+        [event, window, ticketsIssued, ticketsRevoked, paidOrders, grossRevenueMinor, refundedRevenueMinor, checkedIn, currency, netRevenueMinor, byShow, byTicketType]
+      properties:
+        event: { $ref: '#/components/schemas/OrganizerEventHeader' }
+        window: { $ref: '#/components/schemas/OrganizerWindow' }
+        ticketsIssued: { type: integer }
+        ticketsRevoked: { type: integer }
+        paidOrders: { type: integer }
+        grossRevenueMinor: { type: integer, format: int64 }
+        refundedRevenueMinor: { type: integer, format: int64 }
+        checkedIn: { type: integer }
+        currency: { $ref: '#/components/schemas/Currency' }
+        netRevenueMinor:
+          type: integer
+          format: int64
+          description: >-
+            Gross minus confirmed refunds. NOT net of fees - the product has no fee
+            or commission model. Source: Payment `payment_attempts` where
+            `Status = Refunded`, mapped back to shows through Booking.
+        byShow:
+          type: array
+          items: { $ref: '#/components/schemas/OrganizerShowTotal' }
+        byTicketType:
+          type: array
+          items: { $ref: '#/components/schemas/OrganizerTicketTypeTotal' }
+    OrganizerAttendee:
+      description: >-
+        One issued ticket = one attendee. `buyerEmail` is the only PII returned; there is
+        no name, phone number or payment data. The internal `actorId` is deliberately NOT
+        returned - this screen does not use it, and a stable internal id would let rows be
+        correlated across events.
+      type: object
+      required: [ticketId, showId, status, issuedAt, checkedIn]
+      properties:
+        ticketId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        orderId: { type: [string, 'null'], format: uuid }
+        seatLabel: { type: [string, 'null'] }
+        status: { type: integer, enum: [0, 1], description: '0=Issued, 1=Revoked' }
+        revokeReason: { type: [string, 'null'] }
+        issuedAt: { type: string, format: date-time }
+        checkedIn: { type: boolean }
+        buyerEmail: { type: [string, 'null'], format: email }
+    OrganizerAttendeePage:
+      description: >-
+        One page of attendees PLUS the metadata needed to render the screen (event header
+        and the shows offered as filters).
+
+        `event` and `shows` belong here on purpose: they are the domain of this very filter
+        ("which show do I list?"), and they are not sensitive. Returning them keeps the
+        attendees screen on `catalog.events.attendees.read` alone — a client must not have
+        to call `/overview` (which requires `catalog.events.reports.read`) just to learn
+        the event title.
+      type: object
+      required: [event, shows, attendees]
+      properties:
+        event: { $ref: '#/components/schemas/OrganizerEventHeader' }
+        shows:
+          description: Shows of this event, ascending by startAt — the options of the show filter. Timing only, no sales figures.
+          type: array
+          items: { $ref: '#/components/schemas/OrganizerShowRef' }
+        attendees: { $ref: '#/components/schemas/OrganizerAttendeeResultPage' }
+    OrganizerAttendeeResultPage:
+      type: object
+      required: [items, totalCount, pageNumber, pageSize, totalPages, hasNext, hasPrevious]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OrganizerAttendee' }
+        totalCount: { type: integer, format: int64 }
+        pageNumber: { type: integer }
+        pageSize: { type: integer }
+        totalPages: { type: integer }
+        hasNext: { type: boolean }
+        hasPrevious: { type: boolean }
+    OrganizerShowRef:
+      description: A show offered as a filter value — timing only, no sales or attendee counts.
+      type: object
+      required: [showId, startAt, endAt, status]
+      properties:
+        showId: { type: string, format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        status: { type: integer, description: 'ShowStatus — 0 Scheduled, 1 Ongoing, 2 Completed, 3 Cancelled.' }
+    OrganizerRevenueSummary:
+      type: object
+      required: [paidOrders, ticketsIssued, ticketsRevoked, checkedIn, grossRevenueMinor, refundedRevenueMinor, netRevenueMinor]
+      properties:
+        paidOrders: { type: integer }
+        ticketsIssued: { type: integer }
+        ticketsRevoked: { type: integer }
+        checkedIn: { type: integer }
+        grossRevenueMinor: { type: integer, format: int64 }
+        refundedRevenueMinor: { type: integer, format: int64 }
+        netRevenueMinor: { type: integer, format: int64 }
+    OrganizerOrderRow:
+      description: >-
+        One buyer order. Carries no buyer identity — the order table is the money view; the
+        attendee view (`/attendees`) is where buyer contact is exposed.
+      type: object
+      required: [orderId, showId, status, amountMinor, currency, ticketQuantity, createdAt, refundedAmountMinor]
+      properties:
+        orderId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        status: { type: string, description: 'PendingPayment | Paid | Expired | Cancelled | LateSuccessRefundPending' }
+        amountMinor: { type: integer, format: int64 }
+        currency: { $ref: '#/components/schemas/Currency' }
+        ticketQuantity: { type: integer }
+        createdAt: { type: string, format: date-time }
+        paidAt: { type: [string, 'null'], format: date-time }
+        refundedAmountMinor: { type: integer, format: int64 }
+    OrganizerOrderPage:
+      type: object
+      required: [items, totalCount, pageNumber, pageSize, totalPages, hasNext, hasPrevious]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OrganizerOrderRow' }
+        totalCount: { type: integer, format: int64 }
+        pageNumber: { type: integer }
+        pageSize: { type: integer }
+        totalPages: { type: integer }
+        hasNext: { type: boolean }
+        hasPrevious: { type: boolean }
+    OrganizerRevenueReport:
+      type: object
+      required: [event, window, currency, summary, byShow, orders]
+      properties:
+        event: { $ref: '#/components/schemas/OrganizerEventHeader' }
+        window: { $ref: '#/components/schemas/OrganizerWindow' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        summary: { $ref: '#/components/schemas/OrganizerRevenueSummary' }
+        byShow:
+          type: array
+          items: { $ref: '#/components/schemas/OrganizerShowTotal' }
+        orders: { $ref: '#/components/schemas/OrganizerOrderPage' }
     Problem:
       type: object
       required: [type, title, status, code, message, correlationId]
@@ -1313,6 +1860,7 @@ components:
         authStrength: { type: string, enum: [guest, oidc, password, mfa, federated] }
         subject: { type: [string, 'null'] }
         userName: { type: [string, 'null'] }
+        email: { type: [string, 'null'] }
         roles:
           type: array
           items: { type: string }

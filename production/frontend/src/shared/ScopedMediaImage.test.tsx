@@ -31,18 +31,35 @@ describe('ScopedMediaImage', () => {
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('X-Organization-Id')).toBe('org-1');
   });
 
-  it('keeps a 404/expired asset failure visible', async () => {
+  it('giữ khung ảnh ổn định và nói rõ khi tải lỗi, không lộ lỗi kỹ thuật', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
     function Probe() {
       const resource = useScopedMediaResource('missing-asset');
       return <span>{resource.status}:{resource.error}</span>;
     }
     render(<>
-      <ScopedMediaImage mediaId="missing-asset" alt="Banner" />
+      <ScopedMediaImage mediaId="missing-asset" alt="Banner" className="h-full w-full" />
       <Probe />
     </>);
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/404/));
+    // Khung giữ nguyên: nội dung lỗi nằm TRONG khung (do className của caller đặt
+    // chiều cao), không phải một <span> thay cả khung làm sụp layout.
+    const placeholder = await screen.findByRole('img', { name: /Banner: không tải được ảnh/ });
+    expect(placeholder).toHaveAttribute('title', expect.stringContaining('404'));
     expect(screen.getByText(/error:.*404/)).toBeInTheDocument();
+  });
+
+  it('lỗi mạng không được lộ nguyên văn thông báo của trình duyệt', async () => {
+    // fetch() ném TypeError("Failed to fetch") khi mất mạng — không phải lỗi do ta soạn.
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    function Probe() {
+      const resource = useScopedMediaResource('flaky-asset');
+      return <span data-testid="error">{resource.error}</span>;
+    }
+    render(<Probe />);
+
+    await waitFor(() => expect(screen.getByTestId('error')).not.toHaveTextContent(''));
+    expect(screen.getByTestId('error').textContent).not.toMatch(/failed to fetch|networkerror/i);
+    expect(screen.getByTestId('error')).toHaveTextContent(/Không tải được ảnh/);
   });
 
   it('recognizes internal media download URLs', () => {

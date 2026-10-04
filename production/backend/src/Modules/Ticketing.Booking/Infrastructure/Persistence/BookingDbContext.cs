@@ -31,6 +31,10 @@ public sealed class BookingDbContext : DbContext
             e.Property(x => x.CreatedAt).IsRequired();
             e.HasIndex(x => x.ExpiresAt)
                 .HasFilter("\"Status\" = 'Active'");
+            // Booking là module DUY NHẤT biết order → show (Order.HoldId → Hold.ShowId), nên
+            // mọi báo cáo doanh thu theo suất của Organizer Center đều lọc qua cột này.
+            // Không có index thì mỗi lần mở Tổng quan/Báo cáo đều quét toàn bảng holds.
+            e.HasIndex(x => x.ShowId);
         });
 
         modelBuilder.Entity<HoldItem>(e =>

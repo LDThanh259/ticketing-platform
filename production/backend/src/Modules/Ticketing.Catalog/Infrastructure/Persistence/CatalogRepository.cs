@@ -102,6 +102,80 @@ public sealed class CatalogRepository : ICatalogRepository
             .ToListAsync(ct);
     }
 
+    /// <summary>
+    /// Lọc + đếm + phân trang ở DB cho danh sách Ban tổ chức. `where` và `LongCount` chạy
+    /// trên cùng một IQueryable nên totalCount luôn khớp với items trả về — tải hết
+    /// events về rồi lọc ở client là chính lỗi endpoint này sinh ra để tránh.
+    /// </summary>
+    public async Task<PagedResult<EventDto>> SearchOrganizerEventsAsync(
+        Application.Queries.OrganizerEventFilter filter, Guid organizerId, Guid organizationId, CancellationToken ct = default)
+    {
+        if (organizationId == Guid.Empty) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+
+        var page = Math.Max(1, filter.Page);
+        var pageSize = Math.Clamp(filter.PageSize, 1, Application.Queries.OrganizerEventQueries.MaxPageSize);
+
+        var query = _db.Events
+            .AsNoTracking()
+            .Where(e => e.OrganizerId == organizerId && e.OrganizationId == organizationId);
+
+        if (!string.IsNullOrWhiteSpace(filter.Q))
+        {
+            var q = filter.Q.Trim().ToLowerInvariant();
+            query = query.Where(e => e.Title.ToLower().Contains(q));
+        }
+
+        query = ApplyOrganizerStatus(query, filter.Status, filter.NowUtc);
+
+        // Id là tiebreaker bắt buộc: CreatedAt/StartAt/Title đều có thể trùng giữa hai
+        // event, và thứ tự không ổn định làm trang N+1 lặp lại phần tử đã thấy ở trang N.
+        var ordered = filter.Sort switch
+        {
+            "start_asc" => query.OrderBy(e => e.StartAt).ThenBy(e => e.Id),
+            "start_desc" => query.OrderByDescending(e => e.StartAt).ThenBy(e => e.Id),
+            "title_asc" => query.OrderBy(e => e.Title).ThenBy(e => e.Id),
+            _ => query.OrderByDescending(e => e.CreatedAt).ThenBy(e => e.Id),
+        };
+
+        var totalCount = await ordered.LongCountAsync(ct);
+        var events = await ordered
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
+            .Include(e => e.Shows).ThenInclude(s => s.TicketTypes)
+            .ToListAsync(ct);
+
+        return new PagedResult<EventDto>(
+            events.Select(e => e.ToDto()).ToList(), totalCount, page, pageSize);
+    }
+
+    /// <summary>
+    /// Ngữ nghĩa tab, theo EventStatus + mốc UTC <c>NowUtc</c>:
+    /// <list type="bullet">
+    /// <item><c>draft</c> / <c>pending</c> / <c>cancelled</c> — so khớp thẳng 1 trạng thái.</item>
+    /// <item><c>upcoming</c> — Published và chưa kết thúc (<c>EndAt &gt;= now</c>).</item>
+    /// <item><c>past</c> — Completed, hoặc Published đã qua <c>EndAt</c>. Cancelled KHÔNG
+    /// thuộc nhóm này: hủy không phải đã diễn ra, nên nó có tab riêng.</item>
+    /// </list>
+    /// </summary>
+    private static IQueryable<Event> ApplyOrganizerStatus(
+        IQueryable<Event> query, string? status, DateTime nowUtc) => status switch
+    {
+        Application.Queries.OrganizerEventStatus.Draft =>
+            query.Where(e => e.Status == EventStatus.Draft),
+        Application.Queries.OrganizerEventStatus.Pending =>
+            query.Where(e => e.Status == EventStatus.PendingReview),
+        Application.Queries.OrganizerEventStatus.Cancelled =>
+            query.Where(e => e.Status == EventStatus.Cancelled),
+        Application.Queries.OrganizerEventStatus.Upcoming =>
+            query.Where(e => e.Status == EventStatus.Published && e.EndAt >= nowUtc),
+        Application.Queries.OrganizerEventStatus.Past =>
+            query.Where(e => e.Status == EventStatus.Completed
+                || (e.Status == EventStatus.Published && e.EndAt < nowUtc)),
+        _ => query,
+    };
+
     public async Task<List<Event>> GetPublicEventsAsync(CancellationToken ct = default)
         => await _db.Events
             .AsNoTracking()

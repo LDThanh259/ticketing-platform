@@ -35,6 +35,9 @@ vi.mock('./catalog/EventDetailPage', () => ({ default: () => {
 } }));
 vi.mock('./createEvent/CreateEventPage', () => ({ default: () => <h1>Event editor</h1> }));
 vi.mock('./organizer/MyEventsPage', () => ({ default: () => <h1>My events</h1> }));
+vi.mock('./organizer/EventOverviewPage', () => ({ default: () => <h1>Event overview</h1> }));
+vi.mock('./organizer/EventAttendeesPage', () => ({ default: () => <h1>Event attendees</h1> }));
+vi.mock('./organizer/EventReportsPage', () => ({ default: () => <h1>Event reports</h1> }));
 vi.mock('./map/SeatingMapPage', () => ({ default: () => <h1>Seat map</h1> }));
 vi.mock('./map/MapEditorPage', () => ({ default: () => <h1>Map editor</h1> }));
 vi.mock('./auth/AuthPage', () => ({ AuthPage: ({ onContinue }: { onContinue: () => void }) => <button onClick={onContinue}>Continue login</button> }));
@@ -118,11 +121,33 @@ describe('real application route matching', () => {
     expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
   });
 
-  it.each(['/missing', '/admin/not-real', '/admin/users/extra', '/my-events/unknown'])('shows 404 at %s without fallback navigation', (path) => {
+  // `/my-events/:eventId` GIỜ là route thật (Tổng quan của một sự kiện), nên nó không còn
+  // thuộc danh sách 404 — dùng một sub-path không tồn tại để giữ nguyên ý của test.
+  it.each(['/missing', '/admin/not-real', '/admin/users/extra', '/my-events/unknown/extra'])('shows 404 at %s without fallback navigation', (path) => {
     open(path);
     expect(screen.getByText('404 — Không tìm thấy trang')).toBeInTheDocument();
     expect(screen.getByTestId('url')).toHaveTextContent(path);
     expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument();
+  });
+
+  // Ba màn hình Organizer Center phải mở được bằng deep link và cần đúng quyền của màn hình.
+  it.each([
+    ['/my-events/e-1', 'catalog.events.reports.read', 'Event overview'],
+    ['/my-events/e-1/reports', 'catalog.events.reports.read', 'Event reports'],
+    ['/my-events/e-1/attendees', 'catalog.events.attendees.read', 'Event attendees'],
+  ])('opens %s for a user holding %s', (path, permission, heading) => {
+    signIn([permission]);
+    open(path);
+    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['/my-events/e-1', 'catalog.events.attendees.read'],
+    ['/my-events/e-1/attendees', 'catalog.events.reports.read'],
+  ])('does not open %s without the matching permission', (path, wrongPermission) => {
+    signIn([wrongPermission]);
+    open(path);
+    expect(screen.queryByRole('heading', { name: /Event overview|Event reports|Event attendees/ })).toBeNull();
   });
 
   it('preserves the exact guest destination including query and hash', () => {
