@@ -1,9 +1,9 @@
 /* Ticket wallet — clear status and scan friendly QR access. */
 .ticket-wallet {
-  width: min(1240px, 100%);
+  width: min(1200px, 100%);
   min-height: 56vh;
   margin: 0 auto;
-  padding: 40px 24px 72px;
+  padding: 40px 16px 72px;
 }
 
 .ticket-wallet-hero {

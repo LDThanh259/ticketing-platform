@@ -153,7 +153,7 @@ export function TicketWalletPage() {
   const visibleTickets = tickets.filter((ticket) => filter === 'all' || ticket.status === filter);
 
   return (
-    <main className="page ticket-wallet">
+    <main className="ticket-wallet">
       <header className="ticket-wallet-hero">
         <div>
           <span className="ticket-wallet-eyebrow">VÍ VÉ ĐIỆN TỬ</span>
