@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { CheckCircle2, Ticket, TrendingUp, Users } from 'lucide-react';
+import { CheckCircle2, Receipt, Ticket, TrendingUp } from 'lucide-react';
 import EventWorkspace, { WorkspaceState } from './EventWorkspace';
 import { organizerApi } from '../shared/organizerApi';
 import type { OrganizerEventOverview } from '../shared/organizerApi';
@@ -23,12 +23,12 @@ function KpiCard({
   hint: string;
 }) {
   return (
-    <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
-      <div className="flex items-center gap-2 text-[#9ca3af]">
-        <Icon className="h-4 w-4" aria-hidden="true" />
-        <span className="text-xs font-semibold">{label}</span>
+    <div className="min-w-0 rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
+      <div className="flex items-center justify-between gap-3 text-[#9ca3af]">
+        <span className="truncate text-xs font-semibold">{label}</span>
+        <Icon className="h-4 w-4 shrink-0 text-[#9ca3af]" aria-hidden="true" />
       </div>
-      <p className="mt-2 text-2xl font-black text-white">{value}</p>
+      <p className="mt-2 truncate text-2xl font-black text-white tabular-nums">{value}</p>
       <p className="mt-1 text-xs leading-snug text-[#9ca3af]">{hint}</p>
     </div>
   );
@@ -44,7 +44,12 @@ function formatDateTime(iso?: string | null): string {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: 'UTC',
   });
+}
+
+function formatOverviewMoney(amountMinor: number, currency: string): string {
+  return formatMinor(amountMinor, currency, currency === 'VND' ? 'vi-VN' : 'en-US');
 }
 
 export default function EventOverviewPage() {
@@ -53,17 +58,20 @@ export default function EventOverviewPage() {
   const [data, setData] = useState<OrganizerEventOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const latestRequest = useRef(0);
 
   const load = useCallback(async () => {
     if (!eventId) return;
+    const requestId = ++latestRequest.current;
     setLoading(true);
     setError(null);
     try {
-      setData(await organizerApi.getEventOverview(eventId));
+      const next = await organizerApi.getEventOverview(eventId);
+      if (requestId === latestRequest.current) setData(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải tổng quan sự kiện.');
+      if (requestId === latestRequest.current) setError(err instanceof Error ? err.message : 'Không thể tải tổng quan sự kiện.');
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   }, [eventId]);
 
@@ -74,139 +82,194 @@ export default function EventOverviewPage() {
     (data?.ticketsIssued ?? 0) > 0 ||
     (data?.byShow.length ?? 0) > 0 ||
     (data?.byTicketType.length ?? 0) > 0;
+  const totalShowRevenue = data?.byShow.reduce((sum, show) => sum + show.netRevenueMinor, 0) ?? 0;
+  const totalTypeTickets = data?.byTicketType.reduce((sum, row) => sum + row.ticketsIssued, 0) ?? 0;
+  const checkInRate = data?.ticketsIssued ? Math.round((data.checkedIn / data.ticketsIssued) * 100) : 0;
+  const showDates = new Map(data?.byShow.map((show) => [show.showId, show.startAt]) ?? []);
 
   return (
     <EventWorkspace
       eventId={eventId}
       activeTab="overview"
-      title={data?.event.title ?? 'Tổng quan sự kiện'}
-      subtitle={
-        data ? `${formatDateTime(data.event.startAt)} · ${data.event.showCount} suất diễn` : undefined
-      }
+      title={data?.event.title ?? 'Đang tải sự kiện…'}
+      subtitle={data ? `${formatDateTime(data.event.startAt)} UTC · ${data.event.showCount} suất diễn` : undefined}
       onLogout={() => { window.location.href = '/'; }}
       onNavigateAccount={() => navigate('/admin')}
     >
       <WorkspaceState
-        loading={loading}
-        error={error}
+        loading={loading && !data}
+        error={data ? null : error}
         isEmpty={!data}
         emptyTitle="Chưa có dữ liệu tổng quan cho sự kiện này."
         onRetry={load}
       >
         {data && (
           <>
-            <h2 className="sr-only">Chỉ số tổng quan</h2>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="space-y-5">
+              <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#1f2937] pb-4">
+                <div>
+                  <h2 className="text-xl font-black text-white">Tổng quan sự kiện</h2>
+                  <p className="mt-1 text-xs text-[#9ca3af]">
+                    Số liệu bán vé, check-in và doanh thu đã xác nhận · Mốc giờ UTC.
+                  </p>
+                </div>
+              </header>
+
+              <section aria-label="Chỉ số tổng quan" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <KpiCard
                 icon={Ticket}
-                label="Vé đã bán"
+                label="Vé còn hiệu lực"
                 value={data.ticketsIssued.toLocaleString('vi-VN')}
-                hint="Vé đã phát hành và còn hiệu lực (nguồn Ticketing)."
+                hint="Đã phát hành, chưa thu hồi"
               />
               <KpiCard
                 icon={CheckCircle2}
                 label="Đã check-in"
-                value={data.checkedIn.toLocaleString('vi-VN')}
-                hint="Lượt quét vé được chấp nhận (nguồn Admission)."
+                value={`${data.checkedIn.toLocaleString('vi-VN')} / ${data.ticketsIssued.toLocaleString('vi-VN')}`}
+                hint={`${checkInRate}% số vé còn hiệu lực đã check-in`}
               />
               <KpiCard
                 icon={TrendingUp}
                 label="Doanh thu thực"
-                value={formatMinor(data.netRevenueMinor, currency)}
-                hint={`Gross ${formatMinor(data.grossRevenueMinor, currency)} − hoàn ${formatMinor(
-                  data.refundedRevenueMinor,
-                  currency,
-                )} (nguồn Booking + Payment).`}
+                value={formatOverviewMoney(data.netRevenueMinor, currency)}
+                hint={`Tổng thu ${formatOverviewMoney(data.grossRevenueMinor, currency)} · Hoàn ${formatOverviewMoney(data.refundedRevenueMinor, currency)}`}
               />
               <KpiCard
-                icon={Users}
+                icon={Receipt}
                 label="Đơn đã thanh toán"
                 value={data.paidOrders.toLocaleString('vi-VN')}
-                hint={`${data.ticketsRevoked.toLocaleString('vi-VN')} vé đã bị thu hồi.`}
+                hint={`${data.ticketsRevoked.toLocaleString('vi-VN')} vé đã thu hồi`}
               />
+              </section>
+
+              <div className="space-y-4">
+                <section className="min-w-0 overflow-hidden rounded-xl border border-[#1f2937] bg-[#1c212b]" aria-labelledby="overview-shows-title">
+                  <div className="flex min-h-14 flex-wrap items-center justify-between gap-3 border-b border-[#1f2937] px-4 py-3 sm:px-5">
+                    <div>
+                      <h3 id="overview-shows-title" className="text-sm font-black text-white">Theo suất diễn</h3>
+                      <p className="mt-1 text-xs text-[#9ca3af]">Vé, check-in và tỷ trọng doanh thu thực của từng suất.</p>
+                    </div>
+                    <span className="text-xs text-[#9ca3af]">{data.byShow.length} suất</span>
+                  </div>
+                  {data.byShow.length === 0 ? (
+                    <div className="grid min-h-44 place-items-center px-5 py-8 text-center text-sm text-[#9ca3af]">
+                      Sự kiện chưa có suất diễn nào.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto" role="region" aria-label="Bảng theo suất diễn" tabIndex={0}>
+                      <table className="w-full min-w-[720px] border-collapse text-left text-xs">
+                        <caption className="sr-only">Số vé, lượt check-in và doanh thu theo suất diễn</caption>
+                        <thead>
+                          <tr className="bg-[#111419] text-[#9ca3af]">
+                            <th scope="col" className="px-4 py-3 font-semibold">Suất diễn (UTC)</th>
+                            <th scope="col" className="px-3 py-3 text-right font-semibold">Vé hiệu lực</th>
+                            <th scope="col" className="px-3 py-3 text-right font-semibold">Thu hồi</th>
+                            <th scope="col" className="px-3 py-3 text-right font-semibold">Check-in</th>
+                            <th scope="col" className="px-3 py-3 text-right font-semibold">Đơn hàng</th>
+                            <th scope="col" className="px-4 py-3 text-right font-semibold">Doanh thu</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.byShow.map((show) => (
+                            <tr key={show.showId} className="border-t border-[#1f2937]">
+                              <th scope="row" className="whitespace-nowrap px-4 py-3 font-medium text-white">
+                                {formatDateTime(show.startAt)}
+                              </th>
+                              <td className="px-3 py-3 text-right tabular-nums text-[#d1d5db]">{show.ticketsIssued}</td>
+                              <td className="px-3 py-3 text-right tabular-nums text-[#d1d5db]">{show.ticketsRevoked}</td>
+                              <td className="px-3 py-3 text-right tabular-nums text-[#d1d5db]">{show.checkedIn}</td>
+                              <td className="px-3 py-3 text-right tabular-nums text-[#d1d5db]">{show.paidOrders}</td>
+                              <td className="min-w-44 px-4 py-3 text-right text-white">
+                                <div className="whitespace-nowrap font-semibold tabular-nums">
+                                  {formatOverviewMoney(show.netRevenueMinor, currency)}
+                                </div>
+                                <div className="mt-1.5 flex items-center justify-end gap-2">
+                                  <div className="h-1.5 w-20 overflow-hidden rounded-full bg-[#111419]" role="img" aria-label={`${totalShowRevenue > 0 ? Math.round((show.netRevenueMinor / totalShowRevenue) * 100) : 0}% tổng doanh thu`}>
+                                    <div aria-hidden="true" className="h-full rounded-full bg-[#6b7280]" style={{ width: `${totalShowRevenue > 0 ? Math.max(0, (show.netRevenueMinor / totalShowRevenue) * 100) : 0}%` }} />
+                                  </div>
+                                  <span className="text-[11px] tabular-nums text-[#9ca3af]">
+                                    {totalShowRevenue > 0 ? Math.round((show.netRevenueMinor / totalShowRevenue) * 100) : 0}%
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+
+                <section className="min-w-0 overflow-hidden rounded-xl border border-[#1f2937] bg-[#1c212b]" aria-labelledby="overview-ticket-types-title">
+                  <div className="flex min-h-14 flex-wrap items-center justify-between gap-3 border-b border-[#1f2937] px-4 py-3 sm:px-5">
+                    <div>
+                      <h3 id="overview-ticket-types-title" className="text-sm font-black text-white">Theo hạng vé</h3>
+                      <p className="mt-1 text-xs text-[#9ca3af]">Số vé và tỷ trọng trên tổng vé còn hiệu lực.</p>
+                    </div>
+                    <span className="text-xs text-[#9ca3af]">{data.byTicketType.length} hạng</span>
+                  </div>
+                  {!hasSales || data.byTicketType.length === 0 ? (
+                    <div className="grid min-h-44 place-items-center px-5 py-8 text-center text-sm text-[#9ca3af]">
+                      Chưa có hạng vé nào được bán.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto" role="region" aria-label="Bảng theo hạng vé" tabIndex={0}>
+                      <table className="w-full min-w-[520px] border-collapse text-left text-xs">
+                        <caption className="sr-only">Số vé và doanh thu theo hạng vé</caption>
+                        <thead className="sticky top-0 bg-[#1c212b] text-[#9ca3af]">
+                          <tr className="border-b border-[#1f2937]">
+                            <th scope="col" className="px-4 py-3 font-semibold">Hạng vé</th>
+                            <th scope="col" className="px-3 py-3 text-right font-semibold">Vé hiệu lực</th>
+                            <th scope="col" className="px-4 py-3 text-right font-semibold">Doanh thu</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.byTicketType.map((row) => (
+                            <tr key={`${row.showId}-${row.ticketTypeId}`} className="border-b border-[#1f2937] last:border-0">
+                              <th scope="row" className="px-4 py-3 font-medium text-white">
+                                <span className="block">{row.ticketTypeName}</span>
+                                <span className="mt-1 block text-[11px] font-normal text-[#9ca3af]">
+                                  {formatDateTime(showDates.get(row.showId))} UTC
+                                </span>
+                              </th>
+                              <td className="px-3 py-3 text-right text-[#d1d5db]">
+                                <div className="font-semibold tabular-nums text-white">{row.ticketsIssued.toLocaleString('vi-VN')}</div>
+                                <div className="mt-1.5 flex items-center justify-end gap-2">
+                                  <div className="h-1.5 w-20 overflow-hidden rounded-full bg-[#111419]" role="img" aria-label={`${totalTypeTickets > 0 ? Math.round((row.ticketsIssued / totalTypeTickets) * 100) : 0}% tổng số vé`}>
+                                    <div aria-hidden="true" className="h-full rounded-full bg-[#6b7280]" style={{ width: `${totalTypeTickets > 0 ? (row.ticketsIssued / totalTypeTickets) * 100 : 0}%` }} />
+                                  </div>
+                                  <span className="text-[11px] tabular-nums text-[#9ca3af]">
+                                    {totalTypeTickets > 0 ? Math.round((row.ticketsIssued / totalTypeTickets) * 100) : 0}%
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-white">
+                                {formatOverviewMoney(row.revenueMinor, currency)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              </div>
+
+              <p className="text-xs leading-relaxed text-[#9ca3af]">
+                Mốc thời gian theo UTC. Vé hiệu lực là vé đã phát hành chưa bị thu hồi. Doanh thu thực
+                trừ các khoản hoàn đã được xác nhận; đơn chưa thanh toán không được tính.
+              </p>
             </div>
-
-            <section className="mt-8">
-              <h2 className="text-sm font-black text-white">Theo suất diễn</h2>
-              {data.byShow.length === 0 ? (
-                <p className="mt-3 text-xs text-[#9ca3af]">Sự kiện chưa có suất diễn nào.</p>
-              ) : (
-                <div className="mt-3 overflow-x-auto rounded-xl border border-[#1f2937]">
-                  <table className="w-full min-w-[720px] border-collapse text-left text-xs">
-                    <caption className="sr-only">Số vé, lượt check-in và doanh thu theo suất diễn</caption>
-                    <thead>
-                      <tr className="bg-[#1c212b] text-[#9ca3af]">
-                        <th scope="col" className="px-3 py-2.5 font-semibold">Suất diễn</th>
-                        <th scope="col" className="px-3 py-2.5 text-right font-semibold">Vé bán</th>
-                        <th scope="col" className="px-3 py-2.5 text-right font-semibold">Đã thu hồi</th>
-                        <th scope="col" className="px-3 py-2.5 text-right font-semibold">Check-in</th>
-                        <th scope="col" className="px-3 py-2.5 text-right font-semibold">Đơn</th>
-                        <th scope="col" className="px-3 py-2.5 text-right font-semibold">Doanh thu thực</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.byShow.map((show) => (
-                        <tr key={show.showId} className="border-t border-[#1f2937]">
-                          <th scope="row" className="px-3 py-2.5 font-medium text-white">
-                            {formatDateTime(show.startAt)}
-                          </th>
-                          <td className="px-3 py-2.5 text-right text-[#d1d5db]">{show.ticketsIssued}</td>
-                          <td className="px-3 py-2.5 text-right text-[#d1d5db]">{show.ticketsRevoked}</td>
-                          <td className="px-3 py-2.5 text-right text-[#d1d5db]">{show.checkedIn}</td>
-                          <td className="px-3 py-2.5 text-right text-[#d1d5db]">{show.paidOrders}</td>
-                          <td className="px-3 py-2.5 text-right text-white">
-                            {formatMinor(show.netRevenueMinor, currency)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-
-            <section className="mt-8">
-              <h2 className="text-sm font-black text-white">Theo hạng vé</h2>
-              {!hasSales || data.byTicketType.length === 0 ? (
-                <p className="mt-3 text-xs text-[#9ca3af]">Chưa có hạng vé nào được bán.</p>
-              ) : (
-                <div className="mt-3 overflow-x-auto rounded-xl border border-[#1f2937]">
-                  <table className="w-full min-w-[520px] border-collapse text-left text-xs">
-                    <caption className="sr-only">Số vé và doanh thu theo hạng vé</caption>
-                    <thead>
-                      <tr className="bg-[#1c212b] text-[#9ca3af]">
-                        <th scope="col" className="px-3 py-2.5 font-semibold">Hạng vé</th>
-                        <th scope="col" className="px-3 py-2.5 text-right font-semibold">Số vé</th>
-                        <th scope="col" className="px-3 py-2.5 text-right font-semibold">Doanh thu</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.byTicketType.map((row) => (
-                        <tr key={`${row.showId}-${row.ticketTypeId}`} className="border-t border-[#1f2937]">
-                          <th scope="row" className="px-3 py-2.5 font-medium text-white">
-                            {row.ticketTypeName}
-                          </th>
-                          <td className="px-3 py-2.5 text-right text-[#d1d5db]">{row.ticketsIssued}</td>
-                          <td className="px-3 py-2.5 text-right text-white">
-                            {formatMinor(row.revenueMinor, currency)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-
-            <p className="mt-6 text-xs leading-relaxed text-[#9ca3af]">
-              Mọi mốc thời gian theo UTC. Vé đã bán là vé đã phát hành và còn hiệu lực — không suy từ
-              sức chứa của hạng vé. Doanh thu thực = tổng đơn đã thanh toán trừ phần đã hoàn mà hệ
-              thống đã xác nhận tiền về tới khách. Doanh thu không cộng các giao dịch chưa quyết
-              toán.
-            </p>
           </>
         )}
       </WorkspaceState>
+      {data && loading && <p className="mt-3 text-xs text-[#9ca3af]" role="status">Đang cập nhật dữ liệu…</p>}
+      {data && error && (
+        <p className="mt-3 text-xs text-amber-400" role="alert">
+          {error}{' '}
+          <button type="button" onClick={() => void load()} className="font-bold underline">Thử lại</button>
+        </p>
+      )}
     </EventWorkspace>
   );
 }

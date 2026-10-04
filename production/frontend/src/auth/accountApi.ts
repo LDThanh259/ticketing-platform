@@ -179,6 +179,9 @@ export function updateAccountProfile(input: Pick<AccountProfile, 'displayName' |
   return apiFetch<AccountProfile>('/api/v1/account/profile', {
     method: 'PUT',
     body: JSON.stringify({ displayName: input.displayName, expectedRowVersion: input.rowVersion }),
+  }).then((profile) => {
+    window.dispatchEvent(new CustomEvent('ticketing:account-profile-updated', { detail: profile }));
+    return profile;
   });
 }
 

@@ -70,6 +70,7 @@ export default function EventReportsPage() {
   const [filterError, setFilterError] = useState<string | null>(null);
   /** Đã từng tải thành công ít nhất một lần — để biết 403 là lọc hay là mất quyền hẳn. */
   const loadedOnce = useRef(false);
+  const latestRequest = useRef(0);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query.trim()), SEARCH_DEBOUNCE_MS);
@@ -78,6 +79,7 @@ export default function EventReportsPage() {
 
   const load = useCallback(async () => {
     if (!eventId) return;
+    const requestId = ++latestRequest.current;
     setLoading(true);
     setError(null);
     setFilterError(null);
@@ -90,21 +92,24 @@ export default function EventReportsPage() {
         page,
         pageSize: PAGE_SIZE,
       });
-      setData(report);
-      loadedOnce.current = true;
+      if (requestId === latestRequest.current) {
+        setData(report);
+        loadedOnce.current = true;
+      }
     } catch (err) {
       // 403 chỉ liên quan tới BỘ LỌC, không phải tới báo cáo. Giữ lại báo cáo đã tải và
       // báo riêng lỗi lọc, thay vì thay cả trang bằng trạng thái lỗi — người dùng không
       // mất số liệu chỉ vì gõ một ô không được phép.
       // Đọc qua ref chứ không qua state: đưa `data` vào deps sẽ tạo vòng lặp
       // load → setData → load.
+      if (requestId !== latestRequest.current) return;
       if (err instanceof ApiError && err.status === 403 && loadedOnce.current) {
         setFilterError('Bộ lọc này cần quyền xem người tham dự nên đã bị chặn.');
         return;
       }
       setError(err instanceof Error ? err.message : 'Không thể tải báo cáo.');
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   }, [eventId, from, to, debouncedQuery, page, canSearchByEmail]);
 
@@ -127,7 +132,7 @@ export default function EventReportsPage() {
     <EventWorkspace
       eventId={eventId}
       activeTab="reports"
-      title={data?.event.title ?? 'Quản lý báo cáo'}
+      title={data?.event.title ?? 'Đang tải sự kiện…'}
       subtitle="Doanh thu và hiệu quả bán vé của sự kiện — khoảng ngày theo UTC."
       onLogout={() => { window.location.href = '/'; }}
       onNavigateAccount={() => navigate('/admin')}
@@ -180,8 +185,8 @@ export default function EventReportsPage() {
 
       <div className="mt-5">
         <WorkspaceState
-          loading={loading}
-          error={error}
+          loading={loading && !data}
+          error={data ? null : error}
           isEmpty={!data}
           emptyTitle="Chưa có dữ liệu báo cáo cho khoảng ngày này."
           onRetry={load}
@@ -220,8 +225,7 @@ export default function EventReportsPage() {
                 </div>
               </section>
 
-              {tab === 'revenue' ? (
-                <section className="mt-8">
+              <section className="mt-8" hidden={tab !== 'revenue'}>
                   <h2 className="text-sm font-black text-white">Theo suất diễn</h2>
                   {data.byShow.length === 0 ? (
                     <p className="mt-3 text-xs text-[#9ca3af]">Sự kiện chưa có suất diễn nào.</p>
@@ -260,9 +264,8 @@ export default function EventReportsPage() {
                       </table>
                     </div>
                   )}
-                </section>
-              ) : (
-                <section className="mt-8">
+              </section>
+              <section className="mt-8" hidden={tab !== 'orders'}>
                   <h2 className="text-sm font-black text-white">Đơn hàng</h2>
                   {/* Ô tìm email là quyền riêng: không có `catalog.events.attendees.read` thì không hiện,
                       đừng để người dùng gõ rồi ăn 403. */}
@@ -352,8 +355,7 @@ export default function EventReportsPage() {
                       onChange={setPage}
                     />
                   )}
-                </section>
-              )}
+              </section>
 
               <p className="mt-6 text-xs leading-relaxed text-[#9ca3af]">
                 Khoảng ngày tính trên thời điểm thanh toán (UTC). Doanh thu thực = tổng đơn đã
@@ -363,6 +365,13 @@ export default function EventReportsPage() {
             </>
           )}
         </WorkspaceState>
+        {data && loading && <p className="mt-3 text-xs text-[#9ca3af]" role="status">Đang cập nhật dữ liệu…</p>}
+        {data && error && (
+          <p className="mt-3 text-xs text-amber-400" role="alert">
+            {error}{' '}
+            <button type="button" onClick={() => void load()} className="font-bold underline">Thử lại</button>
+          </p>
+        )}
       </div>
     </EventWorkspace>
   );

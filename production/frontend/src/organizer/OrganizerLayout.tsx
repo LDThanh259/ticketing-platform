@@ -4,6 +4,7 @@ import {
   ChevronDown,
   FileText,
   Folder,
+  LayoutDashboard,
   LogOut,
   PieChart,
   Plus,
@@ -13,8 +14,9 @@ import { apiFetch } from '../shared/apiClient.v2';
 import { useNavigate } from 'react-router-dom';
 import { getCurrentOrganizationId, setCurrentOrganizationId } from '../shared/organizationContext';
 import { useAccountDisplayName } from './useAccountDisplayName';
+import { useAuth } from '../shared/auth';
 
-export type OrganizerNavItem = 'events' | 'reports' | 'terms';
+export type OrganizerNavItem = 'overview' | 'events' | 'reports' | 'terms';
 
 export interface OrganizerLayoutProps {
   /** Mục đang active trong sidebar */
@@ -43,6 +45,7 @@ export interface OrganizerLayoutProps {
  * tốt hơn một nút im lặng không phản hồi.
  */
 const NAV_ITEMS: { key: OrganizerNavItem; label: string; icon: typeof PieChart; to?: string; note?: string }[] = [
+  { key: 'overview', label: 'Tổng quan ban tổ chức', icon: LayoutDashboard, to: '/my-events/overview' },
   { key: 'events', label: 'Sự kiện của tôi', icon: PieChart, to: '/my-events' },
   {
     key: 'reports',
@@ -56,15 +59,14 @@ const NAV_ITEMS: { key: OrganizerNavItem; label: string; icon: typeof PieChart; 
 function OrganizerSidebar({
   activeItem,
   onNavigate,
-  userName,
 }: {
   activeItem: OrganizerNavItem;
   onNavigate?: (item: OrganizerNavItem) => void;
-  userName?: string;
 }) {
   const [organizations, setOrganizations] = useState<{ id: string; displayName: string }[]>([]);
   const navigate = useNavigate();
   const [organizationId, setOrganizationId] = useState(getCurrentOrganizationId() ?? '');
+  const { hasPermission } = useAuth();
   useEffect(() => {
     let active = true;
     void apiFetch<{ id: string; displayName: string }[]>('/api/v1/identity/my-organizations')
@@ -83,7 +85,10 @@ function OrganizerSidebar({
       });
     return () => { active = false; };
   }, []);
-  const available = NAV_ITEMS.filter((item) => item.key === 'events' || item.key === activeItem);
+  const available = NAV_ITEMS.filter((item) =>
+    item.key === 'events' || item.key === activeItem ||
+    (item.key === 'overview' && hasPermission('catalog.events.reports.read')),
+  );
 
   return (
     <aside className="hidden w-60 shrink-0 flex-col border-r border-[#1f2937] bg-[#111419] lg:flex">
@@ -142,18 +147,10 @@ function OrganizerSidebar({
             type="button"
             className="flex items-center gap-1.5 rounded-md bg-[#1f2937] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#2d323f]"
           >
-            <span>Vie 🇻🇳</span>
+            <span>Tiếng Việt</span>
             <ChevronDown className="h-3 w-3 text-[#9ca3af]" />
           </button>
         </div>
-        {userName && (
-          <div className="mt-3 flex items-center gap-2 border-t border-[#1f2937] pt-3">
-            <div className="grid h-7 w-7 place-items-center rounded-full bg-[#22c55e] text-[10px] font-black text-black">
-              {userName.slice(0, 1).toUpperCase()}
-            </div>
-            <span className="truncate text-xs font-medium text-[#d1d5db]">{userName}</span>
-          </div>
-        )}
       </div>
     </aside>
   );
@@ -248,7 +245,7 @@ export default function OrganizerLayout({
   return (
     <div className="flex h-screen overflow-hidden bg-[#111419] text-white">
       {/* ── LEFT SIDEBAR ── */}
-      <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} userName={userName} />
+      <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} />
 
       {/* ── MAIN COLUMN ── */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">

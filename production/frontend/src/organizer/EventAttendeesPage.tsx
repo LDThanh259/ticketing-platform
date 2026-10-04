@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import EventWorkspace, { WorkspacePagination, WorkspaceState } from './EventWorkspace';
 import { organizerApi } from '../shared/organizerApi';
@@ -29,6 +29,7 @@ function formatDateTime(iso?: string | null): string {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: 'UTC',
   });
 }
 
@@ -52,6 +53,7 @@ export default function EventAttendeesPage() {
   const [data, setData] = useState<OrganizerAttendeePage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const latestRequest = useRef(0);
 
   // KHÔNG gọi /overview ở đây: nó cần catalog.events.reports.read, còn route này chỉ cần
   // attendees.read. Tên sự kiện và danh sách suất diễn là tên miền của chính bộ lọc vé nên
@@ -59,19 +61,23 @@ export default function EventAttendeesPage() {
   // người chỉ có quyền thành viên không thấy tên sự kiện lẫn bộ lọc suất diễn.
   const load = useCallback(async () => {
     if (!eventId) return;
+    const requestId = ++latestRequest.current;
     setLoading(true);
     setError(null);
     try {
-      setData(await organizerApi.getEventAttendees(eventId, {
+      const next = await organizerApi.getEventAttendees(eventId, {
         page,
         pageSize: PAGE_SIZE,
         showId: showId || undefined,
         status: (status || undefined) as 'issued' | 'revoked' | undefined,
-      }));
+      });
+      if (requestId === latestRequest.current) setData(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải danh sách người tham dự.');
+      if (requestId === latestRequest.current) {
+        setError(err instanceof Error ? err.message : 'Không thể tải danh sách người tham dự.');
+      }
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   }, [eventId, page, showId, status]);
 
@@ -84,7 +90,7 @@ export default function EventAttendeesPage() {
     <EventWorkspace
       eventId={eventId}
       activeTab="attendees"
-      title={data?.event.title ?? 'Thành viên'}
+      title={data?.event.title ?? 'Đang tải sự kiện…'}
       subtitle="Người đã mua vé của sự kiện — mỗi dòng là một vé đã phát hành."
       onLogout={() => { window.location.href = '/'; }}
       onNavigateAccount={() => navigate('/admin')}
@@ -99,8 +105,8 @@ export default function EventAttendeesPage() {
               onClick={() => changeFilter(() => setStatus(filter.key))}
               className={`rounded-lg px-3 py-2 text-xs font-bold transition ${
                 status === filter.key
-                  ? 'bg-[#22c55e] text-black'
-                  : 'bg-[#1c212b] text-[#9ca3af] hover:bg-[#2d323f] hover:text-white'
+                  ? 'border border-[#22c55e]/40 bg-[#22c55e]/10 text-[#4ade80]'
+                  : 'border border-[#1f2937] bg-[#1c212b] text-[#cbd5e1] hover:bg-[#2d323f] hover:text-white'
               }`}
             >
               {filter.label}
@@ -120,7 +126,7 @@ export default function EventAttendeesPage() {
               <option value="">Tất cả suất diễn</option>
               {data.shows.map((show) => (
                 <option key={show.showId} value={show.showId}>
-                  {formatDateTime(show.startAt)}
+                  {formatDateTime(show.startAt)} UTC
                 </option>
               ))}
             </select>
@@ -133,22 +139,23 @@ export default function EventAttendeesPage() {
             trang vượt quá trang cuối. Coi cả hai là "chưa có vé" là nói dối và giấu luôn cả
             phân trang — tức là không có đường quay lại. */}
         <WorkspaceState
-          loading={loading}
-          error={error}
+          loading={loading && !data}
+          error={data ? null : error}
           isEmpty={!data || data.attendees.totalCount === 0}
-          emptyTitle="Chưa có vé nào được phát hành cho sự kiện này."
-          emptyHint="Vé chỉ xuất hiện sau khi hệ thống xác nhận thanh toán — giữ chỗ và đơn chờ trả tiền không tính là vé."
+          emptyTitle={status || showId ? 'Không có vé khớp với bộ lọc này.' : 'Chưa có vé nào được phát hành cho sự kiện này.'}
+          emptyHint={status || showId ? 'Thử chọn trạng thái hoặc suất diễn khác.' : 'Vé chỉ xuất hiện sau khi hệ thống xác nhận thanh toán — giữ chỗ và đơn chờ trả tiền không tính là vé.'}
           onRetry={load}
         >
           {data && data.attendees.items.length > 0 ? (
-            <div className="overflow-x-auto rounded-xl border border-[#1f2937]">
-              <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+            <div className="overflow-x-auto rounded-xl border border-[#1f2937]" role="region" aria-label="Bảng vé người tham dự; cuộn ngang để xem toàn bộ cột" tabIndex={0}>
+              <table className="w-full min-w-[820px] border-collapse text-left text-xs">
                 <caption className="sr-only">Danh sách vé đã phát hành của sự kiện</caption>
                 <thead>
-                  <tr className="bg-[#1c212b] text-[#9ca3af]">
+                  <tr className="bg-[#1c212b] text-[#cbd5e1]">
                     <th scope="col" className="px-3 py-2.5 font-semibold">Người tham dự</th>
+                    <th scope="col" className="px-3 py-2.5 font-semibold">Mã vé</th>
                     <th scope="col" className="px-3 py-2.5 font-semibold">Ghế</th>
-                    <th scope="col" className="px-3 py-2.5 font-semibold">Thời điểm phát hành</th>
+                    <th scope="col" className="px-3 py-2.5 font-semibold">Phát hành (UTC)</th>
                     <th scope="col" className="px-3 py-2.5 font-semibold">Trạng thái</th>
                     <th scope="col" className="px-3 py-2.5 font-semibold">Check-in</th>
                   </tr>
@@ -159,8 +166,13 @@ export default function EventAttendeesPage() {
                       <th scope="row" className="px-3 py-2.5 font-medium text-white">
                         {attendeeLabel(attendee)}
                       </th>
-                      <td className="px-3 py-2.5 text-[#d1d5db]">{attendee.seatLabel ?? 'Vé không chọn ghế'}</td>
-                      <td className="px-3 py-2.5 text-[#9ca3af]">{formatDateTime(attendee.issuedAt)}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[#cbd5e1]">
+                        <span title={attendee.ticketId}>{attendee.ticketId.slice(0, 8).toUpperCase()}</span>
+                      </td>
+                      <td className={`px-3 py-2.5 ${attendee.seatLabel?.trim() ? 'text-[#d1d5db]' : 'text-[#9ca3af]'}`}>
+                        {attendee.seatLabel?.trim() || <span title="Vé không chọn ghế">—</span>}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-[#cbd5e1]">{formatDateTime(attendee.issuedAt)}</td>
                       <td className="px-3 py-2.5">
                         {attendee.status === 0 ? (
                           <span className="rounded-full bg-[#22c55e]/10 px-2 py-0.5 font-bold text-[#22c55e]">
@@ -175,7 +187,11 @@ export default function EventAttendeesPage() {
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-2.5 text-[#d1d5db]">{attendee.checkedIn ? 'Đã vào cổng' : 'Chưa check-in'}</td>
+                      <td className="px-3 py-2.5">
+                        <span className={`rounded-full px-2 py-0.5 font-semibold ${attendee.checkedIn ? 'bg-[#22c55e]/10 text-[#4ade80]' : 'bg-[#2d323f] text-[#cbd5e1]'}`}>
+                          {attendee.checkedIn ? 'Đã vào cổng' : 'Chưa'}
+                        </span>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -201,6 +217,14 @@ export default function EventAttendeesPage() {
             </div>
           )}
         </WorkspaceState>
+
+        {data && loading && <p className="mt-3 text-xs text-[#9ca3af]" role="status">Đang cập nhật dữ liệu…</p>}
+        {data && error && (
+          <p className="mt-3 text-xs text-amber-400" role="alert">
+            {error}{' '}
+            <button type="button" onClick={() => void load()} className="font-bold underline">Thử lại</button>
+          </p>
+        )}
 
         {data && data.attendees.totalCount > 0 && (
           <WorkspacePagination

@@ -80,6 +80,42 @@ export interface OrganizerEventOverview {
   byTicketType: OrganizerTicketTypeTotal[];
 }
 
+export interface OrganizerPortfolioCurrency {
+  currency: SupportedCurrency;
+  paidOrders: number;
+  grossRevenueMinor: number;
+  refundedRevenueMinor: number;
+  netRevenueMinor: number;
+}
+
+export interface OrganizerPortfolioEvent {
+  eventId: string;
+  title: string;
+  status: EventStatusNumber;
+  currency: SupportedCurrency;
+  startAt: string;
+  endAt: string;
+  showCount: number;
+  ticketsIssued: number;
+  ticketsRevoked: number;
+  checkedIn: number;
+  paidOrders: number;
+  grossRevenueMinor: number;
+  refundedRevenueMinor: number;
+  netRevenueMinor: number;
+}
+
+export interface OrganizerPortfolioOverview {
+  eventCount: number;
+  publishedEventCount: number;
+  ticketsIssued: number;
+  ticketsRevoked: number;
+  checkedIn: number;
+  paidOrders: number;
+  byCurrency: OrganizerPortfolioCurrency[];
+  events: OrganizerPortfolioEvent[];
+}
+
 /**
  * Một vé đã phát hành = một người tham dự.
  *
@@ -190,6 +226,11 @@ function scoped<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 export const organizerApi = {
+  /** All-time dashboard for events owned by the current organizer and organization. */
+  getPortfolioOverview(): Promise<OrganizerPortfolioOverview> {
+    return scoped<OrganizerPortfolioOverview>(`${BASE}/overview`);
+  },
+
   /** Tổng quan sự kiện: KPI + breakdown theo suất diễn và theo hạng vé. */
   getEventOverview(eventId: string, { from, to, signal }: OrganizerOverviewQuery = {}): Promise<OrganizerEventOverview> {
     return scoped<OrganizerEventOverview>(

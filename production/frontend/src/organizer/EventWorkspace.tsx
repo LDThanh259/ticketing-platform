@@ -1,8 +1,11 @@
-import type { ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import OrganizerLayout from './OrganizerLayout';
+import type { OrganizerNavItem } from './OrganizerLayout';
 import { useAuth } from '../shared/auth';
+import { Outlet } from 'react-router-dom';
+import { ForbiddenPage } from '../shared/RouteStates';
 
 // ============================================================
 // Shell dùng chung cho các màn hình gắn với MỘT sự kiện
@@ -29,6 +32,125 @@ const TAB_ROUTES: Record<EventWorkspaceTab, string> = {
   reports: '/reports',
 };
 
+interface EventWorkspaceMetadata {
+  title: string;
+  subtitle?: ReactNode;
+  setMetadata: (title: string, subtitle?: ReactNode) => void;
+}
+
+const EventWorkspaceMetadataContext = createContext<EventWorkspaceMetadata | null>(null);
+
+const logoutToHome = () => { window.location.href = '/'; };
+
+function EventWorkspaceEventTitle() {
+  const metadata = useContext(EventWorkspaceMetadataContext);
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <Link to="/my-events" aria-label="Về danh sách sự kiện" title="Về danh sách sự kiện" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#1f2937] text-[#9ca3af] transition hover:border-[#22c55e] hover:text-white">
+        <ChevronLeft className="h-4 w-4" />
+      </Link>
+      <div className="min-w-0">
+        <h1 className="truncate text-lg font-black text-white">{metadata?.title ?? 'Đang tải sự kiện…'}</h1>
+        {metadata?.subtitle && <p className="truncate text-xs text-[#9ca3af]">{metadata.subtitle}</p>}
+      </div>
+    </div>
+  );
+}
+
+const EventWorkspaceShell = memo(function EventWorkspaceShell({
+  eventId,
+  tabs,
+  onNavigate,
+  onNavigateAccount,
+}: {
+  eventId: string;
+  tabs: typeof TABS;
+  onNavigate: (item: OrganizerNavItem) => void;
+  onNavigateAccount: () => void;
+}) {
+  return (
+    <OrganizerLayout
+      activeItem="events"
+      title={<EventWorkspaceEventTitle />}
+      onLogout={logoutToHome}
+      onNavigate={onNavigate}
+      onNavigateAccount={onNavigateAccount}
+    >
+      <div className="w-full px-5 py-6 sm:px-7">
+        <EventWorkspaceTabs eventId={eventId} tabs={tabs} />
+        <Outlet />
+      </div>
+    </OrganizerLayout>
+  );
+});
+
+export function EventWorkspaceLayout() {
+  const { eventId = '' } = useParams();
+  const navigate = useNavigate();
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+  const { hasPermission } = useAuth();
+  const [metadata, setMetadata] = useState<{ eventId: string; title: string; subtitle?: ReactNode }>({ eventId, title: 'Đang tải sự kiện…' });
+  const tabs = useMemo(() => TABS.filter((tab) => hasPermission(tab.permission)), [hasPermission]);
+  const onNavigate = useCallback((item: OrganizerNavItem) => {
+    navigateRef.current(item === 'overview' ? '/my-events/overview' : '/my-events');
+  }, []);
+  const onNavigateAccount = useCallback(() => navigateRef.current('/admin'), []);
+  const setWorkspaceMetadata = useCallback((title: string, subtitle?: ReactNode) => {
+    setMetadata((current) => current.eventId === eventId && current.title === title && current.subtitle === subtitle
+      ? current
+      : { eventId, title, subtitle });
+  }, [eventId]);
+  const title = metadata.eventId === eventId ? metadata.title : 'Đang tải sự kiện…';
+  const subtitle = metadata.eventId === eventId ? metadata.subtitle : undefined;
+  const value = useMemo<EventWorkspaceMetadata>(() => ({
+    title,
+    subtitle,
+    setMetadata: setWorkspaceMetadata,
+  }), [title, subtitle, setWorkspaceMetadata]);
+
+  if (tabs.length === 0) return <ForbiddenPage />;
+
+  return (
+    <EventWorkspaceMetadataContext.Provider value={value}>
+      <EventWorkspaceShell
+        eventId={eventId}
+        tabs={tabs}
+        onNavigate={onNavigate}
+        onNavigateAccount={onNavigateAccount}
+      />
+    </EventWorkspaceMetadataContext.Provider>
+  );
+}
+
+function EventWorkspaceTabs({ eventId, tabs }: { eventId: string; tabs: typeof TABS }) {
+  const location = useLocation();
+  const activeTab = location.pathname.endsWith('/attendees')
+    ? 'attendees'
+    : location.pathname.endsWith('/reports')
+      ? 'reports'
+      : 'overview';
+
+  return (
+    <nav aria-label="Mục sự kiện" className="mb-6 flex flex-wrap gap-1.5 border-b border-[#1f2937] pb-3">
+      {tabs.map((tab) => {
+        const to = `/my-events/${eventId}${TAB_ROUTES[tab.key]}`;
+        const active = tab.key === activeTab;
+        return (
+          <Link
+            key={tab.key}
+            to={to}
+            aria-current={active ? 'page' : undefined}
+            className={`rounded-lg px-3.5 py-2 text-xs font-bold transition ${active ? 'bg-[#22c55e] text-black' : 'bg-[#1c212b] text-[#9ca3af] hover:bg-[#2d323f] hover:text-white'}`}
+          >
+            {tab.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
 export interface EventWorkspaceProps {
   eventId: string;
   title: string;
@@ -49,10 +171,17 @@ export default function EventWorkspace({
   onNavigateAccount,
   children,
 }: EventWorkspaceProps) {
+  const sharedMetadata = useContext(EventWorkspaceMetadataContext);
   const base = `/my-events/${eventId}`;
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const tabs = TABS.filter((tab) => hasPermission(tab.permission));
+
+  useEffect(() => {
+    if (sharedMetadata && title !== 'Đang tải sự kiện…') sharedMetadata.setMetadata(title, subtitle);
+  }, [sharedMetadata, title, subtitle]);
+
+  if (sharedMetadata) return <>{children}</>;
 
   return (
     // Sidebar tô sáng "Sự kiện của tôi", KHÔNG phải "Quản lý báo cáo": ta đang ở trong
@@ -66,6 +195,7 @@ export default function EventWorkspace({
           <Link
             to="/my-events"
             aria-label="Về danh sách sự kiện"
+            title="Về danh sách sự kiện"
             className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#1f2937] text-[#9ca3af] transition hover:border-[#22c55e] hover:text-white"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -78,10 +208,10 @@ export default function EventWorkspace({
       }
       headerActions={undefined}
       onLogout={onLogout}
-      onNavigate={() => navigate('/my-events')}
+      onNavigate={(item) => navigate(item === 'overview' ? '/my-events/overview' : '/my-events')}
       onNavigateAccount={onNavigateAccount}
     >
-      <div className="mx-auto max-w-5xl px-5 py-6 sm:px-7">
+      <div className="w-full px-5 py-6 sm:px-7">
         {tabs.length === 0 ? (
           // Không có quyền nào trong workspace này: nói rõ thay vì để thanh tab rỗng rác
           // và một màn hình trắng dưới đó.
