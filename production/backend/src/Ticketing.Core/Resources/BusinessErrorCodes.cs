@@ -105,6 +105,9 @@ public static class BusinessErrorCodes
     public const int TemplateNotFound = 8002;
     public const int NotificationNotFound = 8003;
     public const int ScheduledTimeInPast = 8004;
+    public const int NotificationSuppressed = 8005;   // cấu hình chủ động tắt key này
+    public const int NotificationKeyUnknown = 8006;   // key không có trong NotificationKeyCatalog
+    public const int NotificationTemplateVariableInvalid = 8007;
 
     // ==========================================
     // 9000 - 9999: Media Module

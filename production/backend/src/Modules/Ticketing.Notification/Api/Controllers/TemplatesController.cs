@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Ticketing.Core.Resources;
+using Ticketing.Identity;
 using Ticketing.Notification.Application.Interfaces;
 using Ticketing.Notification.Domain.Entities;
 
@@ -8,9 +10,19 @@ namespace Ticketing.Notification.Api.Controllers;
 
 /// <summary>
 /// Quản lý template thông báo (admin).
+///
+/// <para><b>Đây là CRUD template phạm vi HỆ THỐNG.</b> Các template tạo ở đây có
+/// <c>Scope = System</c> và không gắn event. Ban tổ chức không được đọc hay sửa: quyền
+/// cấu hình thông báo sự kiện nằm ở <see cref="NotificationConfigController"/> với
+/// phạm vi event riêng.</para>
+///
+/// <para>Trước đây endpoint này chỉ có <c>[Authorize]</c> — bất kỳ tài khoản đã đăng nhập
+/// nào cũng tạo/sửa được template. <c>[RequirePermission]</c> bắt buộc backend mới là nơi
+/// kiểm soát; ẩn nút ở frontend không thay thế được.</para>
 /// </summary>
 [ApiController]
-[Authorize]
+[Authorize(Policy = "RequirePermission")]
+[RequirePermission(NotificationPermissions.SystemTemplates)]
 [Route("api/notification-templates")]
 public class TemplatesController : ControllerBase
 {
@@ -93,7 +105,12 @@ public class TemplatesController : ControllerBase
     public async Task<ActionResult<ApiResponse<TemplateDto>>> Create(
         [FromBody] CreateTemplateRequest request, CancellationToken ct)
     {
-        if (await _context.NotificationTemplates.AnyAsync(t => t.Code == request.Code, ct))
+        // Unique theo phạm vi: cùng một key vẫn có thể tồn tại ở EventDefault/EventSpecific,
+// nên phải khoanh đúng phạm vi System — nếu không sẽ trùng unique index và 409 sai lý do.
+        if (await _context.NotificationTemplates.AnyAsync(
+                t => t.Code == request.Code
+                     && t.Scope == NotificationTemplateScope.System
+                     && t.EventId == null, ct))
         {
             return Conflict();
         }

@@ -93,6 +93,10 @@ public static class CatalogModuleExtensions
         // được tham chiếu Catalog nên đi qua contract (xem IShowOrganizationResolver).
         services.AddScoped<IShowOrganizationResolver, CatalogShowOrganizationResolver>();
 
+        // Notification dựng nội dung thông báo sự kiện và kiểm tra phạm vi event theo
+        // tổ chức sở hữu; nó không được tham chiếu Catalog nên đi qua contract.
+        services.AddScoped<ICatalogEventReader, CatalogEventReader>();
+
         // Lifecycle events without a cross-module reaction today get an ack so a
         // normal cancel/reject/close is not retried and quarantined by the outbox worker.
         foreach (var eventType in new[]

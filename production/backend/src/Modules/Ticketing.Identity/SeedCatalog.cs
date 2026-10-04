@@ -74,7 +74,23 @@ public static class SeedCatalog
         new SeedPermission("admission.checkin.execute", "admission", "organization",
             "Execute ticket check-in (still requires a staff/show/gate assignment)."),
         new SeedPermission("admission.assignment.manage", "admission", "organization",
-            "Grant and revoke staff check-in assignments (Operations provisioning owner).")
+            "Grant and revoke staff check-in assignments (Operations provisioning owner)."),
+
+        // ============ Notification module ============
+        // Tách 3 quyền riêng, KHÔNG dùng quyền Catalog/Users/Audit hay admin tổng quét
+        // làm quyền thay thế:
+        //  - system: template thông báo hệ thống (bảo mật tài khoản, vận hành nền tảng).
+        //    Phạm vi toàn hệ thống, chỉ admin; ban tổ chức không được đọc hay sửa.
+        new SeedPermission(NotificationPermissions.SystemTemplates, "notification", "global",
+            "Read and configure system notification templates (account security, platform operations)."),
+        //  - event defaults: template mặc định của admin cho thông báo sự kiện, dùng làm
+        //    fallback khi ban tổ chức chưa cấu hình riêng cho event.
+        new SeedPermission(NotificationPermissions.EventDefaultTemplates, "notification", "global",
+            "Read and configure default templates for event notifications (admin fallback)."),
+        //  - event: template riêng cho event mà ban tổ chức được phép quản lý. Scope
+        //    organization để đường ghi phải qua kiểm tra membership + phạm vi event.
+        new SeedPermission(NotificationPermissions.EventTemplates, "notification", "organization",
+            "Read and configure event notification templates for manageable events.")
     ];
 
     /// <summary>Role name (Ordinal) → permission keys được gán mặc định.</summary>
@@ -94,7 +110,9 @@ public static class SeedCatalog
                 "identity.audit.read.global",
                 "media.assets.read.global",
                 "catalog.events.read.admin",
-                "catalog.events.approve.global"
+                "catalog.events.approve.global",
+                "notification.templates.system.manage",
+                "notification.templates.event-defaults.manage"
             ],
             ["support"] =
             [
@@ -113,7 +131,11 @@ public static class SeedCatalog
                 "catalog.events.reports.read",
                 "catalog.shows.manage",
                 "catalog.tickettypes.manage",
-                "media.assets.upload.org"
+                "media.assets.upload.org",
+                // Ban tổ chức chỉ cấu hình được template SỰ KIỆN của event mình quản lý.
+                // Cố ý KHÔNG có notification.templates.system.manage /
+                // .event-defaults.manage: đó là cấu hình toàn hệ thống của admin.
+                "notification.templates.event.manage"
             ],
             ["customer"] = [],
             ["org_owner"] =
@@ -124,7 +146,8 @@ public static class SeedCatalog
                 "identity.roles.manage.org",
                 "identity.audit.read.org",
                 "admission.assignment.manage",
-                "media.assets.upload.org"
+                "media.assets.upload.org",
+                "notification.templates.event.manage"
             ],
             ["org_admin"] =
             [

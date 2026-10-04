@@ -42,6 +42,26 @@ public static class NotificationFallbackDefaults
         {
             NotificationTemplateConstants.ChatNewMessage,
             ("Tin nhắn mới", "Bạn có tin nhắn mới từ {{SenderName}} về {{ListingTitle}}: \"{{MessageContent}}\".")
+        },
+
+        // Thông báo sự kiện — key ổn định. Có fallback riêng để lúc chưa có template ở
+        // CẢ hai tầng (event-specific và event-default) vẫn gửi được nội dung đúng loại,
+        // thay vì rơi vào câu chung "Thông báo hệ thống" của nhánh cuối.
+        {
+            NotificationTemplateConstants.BookingSucceeded,
+            ("Booking thành công", "Đơn {{BookingCode}} của bạn cho {{EventName}} đã được thanh toán thành công. Số lượng: {{Quantity}} vé. Tổng tiền: {{TotalAmount}} {{Currency}}.")
+        },
+        {
+            NotificationTemplateConstants.BookingFailed,
+            ("Booking không hoàn tất", "Đơn {{BookingCode}} của bạn cho {{EventName}} không hoàn tất. Lý do: {{Reason}}.")
+        },
+        {
+            NotificationTemplateConstants.PaymentSucceeded,
+            ("Thanh toán thành công", "Thanh toán {{TotalAmount}} {{Currency}} cho {{EventName}} đã hoàn tất. Mã giao dịch: {{TransactionId}}.")
+        },
+        {
+            NotificationTemplateConstants.PaymentFailedEvent,
+            ("Thanh toán thất bại", "Thanh toán cho {{EventName}} không thành công. Lý do: {{Reason}}.")
         }
     };
 

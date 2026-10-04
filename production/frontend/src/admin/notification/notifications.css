@@ -612,3 +612,156 @@ textarea.form-input {
 .admin-layout.admin-theme-tbx .ntf-page {
   gap: 18px;
 }
+
+.admin-layout.admin-theme-tbx .ntf-page-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-layout.admin-theme-tbx .ntf-page-actions .btn,
+.admin-layout.admin-theme-tbx .ntf-filter-grid > .btn,
+.admin-layout.admin-theme-tbx .ntf-read-action {
+  min-height: 42px;
+}
+
+.admin-layout.admin-theme-tbx .ntf-page-actions svg,
+.admin-layout.admin-theme-tbx .ntf-filter-grid > .btn svg,
+.admin-layout.admin-theme-tbx .ntf-read-action svg,
+.admin-layout.admin-theme-tbx .ntf-filter-panel .t-panel-t svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
+.admin-layout.admin-theme-tbx .ntf-filter-panel .t-panel-t {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-layout.admin-theme-tbx .ntf-filter-count {
+  border: 1px solid var(--t-rule);
+  border-radius: 999px;
+  padding: 5px 10px;
+  color: var(--t-muted);
+  font-size: var(--t-fs-m1);
+  white-space: nowrap;
+}
+
+.admin-layout.admin-theme-tbx .ntf-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 2fr) minmax(160px, 1fr) minmax(160px, 1fr) auto auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.admin-layout.admin-theme-tbx .ntf-filter-grid .form-group {
+  min-width: 0;
+  margin: 0;
+}
+
+.admin-layout.admin-theme-tbx .ntf-filter-grid .form-input,
+.admin-layout.admin-theme-tbx .ntf-filter-grid .form-select {
+  min-height: 42px;
+  width: 100%;
+}
+
+.admin-layout.admin-theme-tbx .ntf-input-with-icon {
+  position: relative;
+}
+
+.admin-layout.admin-theme-tbx .ntf-input-with-icon > svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  color: var(--t-dim);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.admin-layout.admin-theme-tbx .ntf-input-with-icon .form-input {
+  padding-left: 38px;
+}
+
+.admin-layout.admin-theme-tbx .ntf-message-title {
+  color: var(--t-ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.admin-layout.admin-theme-tbx .ntf-message-title.is-read {
+  color: var(--t-muted);
+}
+
+.admin-layout.admin-theme-tbx .ntf-message-content {
+  display: -webkit-box;
+  max-width: 520px;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--t-dim);
+  font-size: var(--t-fs-m1);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.admin-layout.admin-theme-tbx .ntf-created-at {
+  color: var(--t-muted);
+  white-space: nowrap;
+}
+
+.admin-layout.admin-theme-tbx .ntf-read-action {
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.admin-layout.admin-theme-tbx .ntf-pagination {
+  margin: -8px 0 0;
+}
+
+.admin-layout.admin-theme-tbx .ntf-spinning {
+  animation: ntf-spin 1s linear infinite;
+}
+
+@keyframes ntf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 1000px) {
+  .admin-layout.admin-theme-tbx .ntf-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-layout.admin-theme-tbx .ntf-filter-grid .ntf-search-field {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-layout.admin-theme-tbx .ntf-page-actions {
+    width: 100%;
+  }
+  .admin-layout.admin-theme-tbx .ntf-page-actions .btn {
+    flex: 1 1 140px;
+    justify-content: center;
+  }
+  .admin-layout.admin-theme-tbx .ntf-filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-layout.admin-theme-tbx .ntf-filter-grid .ntf-search-field {
+    grid-column: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-layout.admin-theme-tbx .ntf-spinning {
+    animation: none;
+  }
+}

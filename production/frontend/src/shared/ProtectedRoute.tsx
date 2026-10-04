@@ -10,12 +10,21 @@ import { ForbiddenPage } from './RouteStates';
 interface ProtectedRouteProps {
   area?: AuthRedirectContext;
   permissionKey?: string;
+  /** Mở khi có bất kỳ mã nào; bỏ trống thì chỉ xét `permissionKey`. */
+  permissionKeys?: string[];
   roleName?: string;
   redirectTo?: string;
   children?: ReactNode;
 }
 
-export function ProtectedRoute({ area, permissionKey, roleName, redirectTo, children }: ProtectedRouteProps) {
+export function ProtectedRoute({
+  area,
+  permissionKey,
+  permissionKeys,
+  roleName,
+  redirectTo,
+  children,
+}: ProtectedRouteProps) {
   const { isAuthenticated, isLoading, sessionError, reloadSession, hasPermission, hasRole, session } = useAuth();
   const location = useLocation();
 
@@ -36,7 +45,12 @@ export function ProtectedRoute({ area, permissionKey, roleName, redirectTo, chil
     : area === 'my-events' && !permissionKey
       ? true
       : true;
-  if (!areaAllowed || (permissionKey && !hasPermission(permissionKey)) || (roleName && !hasRole(roleName))) {
+  // Không khai báo quyền nào thì route mở cho mọi phiên đã đăng nhập — giữ đúng hành vi cũ.
+  const requiredKeys = permissionKey ? [permissionKey] : (permissionKeys ?? []);
+  const hasRequiredPermission =
+    requiredKeys.length === 0 || requiredKeys.some((key) => hasPermission(key));
+
+  if (!areaAllowed || !hasRequiredPermission || (roleName && !hasRole(roleName))) {
     return <ForbiddenPage />;
   }
 
