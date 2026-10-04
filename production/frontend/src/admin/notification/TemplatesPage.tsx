@@ -1,7 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
-import { MiniStatistics } from '../../components/card/MiniStatistics';
-import { IconBox } from '../../components/icons/IconBox';
 import { InputField } from '../../components/fields/InputField';
 import { SwitchField } from '../../components/fields/SwitchField';
 import { DataTable } from '../../components/dataDisplay/DataTable';
@@ -109,7 +107,9 @@ export function TemplatesPage() {
       setActiveModal(null);
       loadTemplates();
     } catch (err) {
-      alert('Tạo template thất bại: ' + (err instanceof Error ? err.message : 'lỗi không xác định'));
+      alert(
+        'Tạo template thất bại: ' + (err instanceof Error ? err.message : 'lỗi không xác định')
+      );
     }
   };
 
@@ -165,7 +165,9 @@ export function TemplatesPage() {
       setVLanguage('vi');
       openVersions(selected);
     } catch (err) {
-      alert('Thêm version thất bại: ' + (err instanceof Error ? err.message : 'lỗi không xác định'));
+      alert(
+        'Thêm version thất bại: ' + (err instanceof Error ? err.message : 'lỗi không xác định')
+      );
     } finally {
       setVersionBusy(false);
     }
@@ -245,47 +247,41 @@ export function TemplatesPage() {
   ];
 
   return (
-    <div className="ntf-page">
-      <div className="ntf-hero">
+    <section className="t-stack ntf-page" aria-labelledby="notification-templates-title">
+      <div className="page-header">
         <div>
-          <h2 className="ntf-hero-title">🎫 Quản lý template thông báo</h2>
-          <div className="ntf-hero-sub">
-            Template dùng chung cho Push / Email / SMS với nhiều phiên bản nội dung
-          </div>
+          <h2 className="page-title" id="notification-templates-title">
+            Mẫu thông báo
+          </h2>
+          <p className="page-subtitle">
+            Quản lý mẫu dùng cho Push, Email và SMS cùng các phiên bản nội dung.
+          </p>
         </div>
-        <button className="btn ntf-btn-primary" onClick={openCreate}>
-          ➕ Tạo template
+        <button className="btn btn-accent" onClick={openCreate}>
+          Tạo mẫu
         </button>
       </div>
 
-      <div className="stat-grid">
-        <div className="ntf-stat">
-          <MiniStatistics
-            name="Tổng template"
-            value={templates.length.toLocaleString('vi-VN')}
-            startContent={<IconBox>🎫</IconBox>}
-          />
+      <div className="t-kpis" aria-label="Thống kê mẫu thông báo">
+        <div className="t-kpi acc">
+          <span className="t-kpi-l">Tổng mẫu</span>
+          <strong className="t-kpi-v">{templates.length.toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Trong danh mục</span>
         </div>
-        <div className="ntf-stat">
-          <MiniStatistics
-            name="Đang hoạt động"
-            value={activeCount.toLocaleString('vi-VN')}
-            startContent={<IconBox>✅</IconBox>}
-          />
+        <div className="t-kpi">
+          <span className="t-kpi-l">Đang hoạt động</span>
+          <strong className="t-kpi-v">{activeCount.toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Có thể sử dụng</span>
         </div>
-        <div className="ntf-stat">
-          <MiniStatistics
-            name="Bật Push"
-            value={pushCount.toLocaleString('vi-VN')}
-            startContent={<IconBox>📲</IconBox>}
-          />
+        <div className="t-kpi">
+          <span className="t-kpi-l">Bật Push</span>
+          <strong className="t-kpi-v">{pushCount.toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Mẫu có kênh Push</span>
         </div>
-        <div className="ntf-stat">
-          <MiniStatistics
-            name="Bật Email"
-            value={emailCount.toLocaleString('vi-VN')}
-            startContent={<IconBox>📧</IconBox>}
-          />
+        <div className="t-kpi">
+          <span className="t-kpi-l">Bật Email</span>
+          <strong className="t-kpi-v">{emailCount.toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Mẫu có kênh Email</span>
         </div>
       </div>
 
@@ -296,7 +292,7 @@ export function TemplatesPage() {
         subtitle="Tạo mới, cấu hình kênh gửi và quản lý phiên bản nội dung"
         actions={
           <button className="btn btn-secondary" onClick={loadTemplates}>
-            🔄 Làm mới
+            Làm mới
           </button>
         }
         columns={columns}
@@ -353,7 +349,12 @@ export function TemplatesPage() {
                 />
               </div>
               <div
-                style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.5rem' }}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  gap: '0.5rem',
+                  marginTop: '1.5rem',
+                }}
               >
                 <button
                   type="button"
@@ -400,7 +401,14 @@ export function TemplatesPage() {
                 onChange={setEditSms}
               />
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.5rem' }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: '0.5rem',
+                marginTop: '1.5rem',
+              }}
+            >
               <button className="btn btn-secondary" onClick={() => setActiveModal(null)}>
                 Hủy
               </button>
@@ -441,9 +449,16 @@ export function TemplatesPage() {
             {addVersionOpen && (
               <form
                 onSubmit={handleAddVersion}
-                style={{ border: '1px dashed rgba(255,122,24,0.5)', borderRadius: 12, padding: '1rem', margin: '0.75rem 0 1.25rem' }}
+                style={{
+                  border: '1px dashed rgba(255,122,24,0.5)',
+                  borderRadius: 12,
+                  padding: '1rem',
+                  margin: '0.75rem 0 1.25rem',
+                }}
               >
-                <h4 style={{ margin: '0 0 0.75rem', fontSize: '0.95rem' }}>Nội dung phiên bản mới</h4>
+                <h4 style={{ margin: '0 0 0.75rem', fontSize: '0.95rem' }}>
+                  Nội dung phiên bản mới
+                </h4>
                 <div className="ntf-grid-2">
                   <InputField
                     label="Push Title"
@@ -548,9 +563,7 @@ export function TemplatesPage() {
                     </span>
                   </div>
                   <div className="ntf-version-content">
-                    <div>
-                      📲 Push: {v.pushContent || '—'}
-                    </div>
+                    <div>📲 Push: {v.pushContent || '—'}</div>
                     <div>
                       📧 Email: {v.emailSubject || '—'} · {v.emailHtmlContent ? '(có HTML)' : ''}
                     </div>
@@ -568,6 +581,6 @@ export function TemplatesPage() {
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }

@@ -5,7 +5,15 @@ import { ComplexTable } from './components/ComplexTable';
 
 export default function DataTables() {
   return (
-    <div className="view-page">
+    <section className="t-stack view-page" aria-labelledby="data-tables-title">
+      <div className="page-header">
+        <div>
+          <h2 id="data-tables-title" className="page-title">
+            Bảng dữ liệu
+          </h2>
+          <p className="page-subtitle">Bảng mẫu dùng chung bố cục và trạng thái của admin.</p>
+        </div>
+      </div>
       <div className="view-grid-2">
         <DevelopmentTable />
         <CheckTable />
@@ -14,6 +22,6 @@ export default function DataTables() {
         <ColumnsTable />
         <ComplexTable />
       </div>
-    </div>
+    </section>
   );
 }
