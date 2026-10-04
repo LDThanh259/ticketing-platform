@@ -26,7 +26,13 @@
      ở phạm vi TOÀN CỤC, nên admin trước đây kế thừa Inter dù prototype và
      tailwind.config đều xếp Be Vietnam Pro trước. Selector lớp (0-2-0) đè được
      selector phần tử (0-0-1) nên khai báo ở đây là đủ cho mọi màn admin. */
-  font-family: 'Be Vietnam Pro', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family:
+    'Be Vietnam Pro',
+    Inter,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
 
   /* Màu: viết lại bằng oklch() từ đúng hex brand của repo.
      Bậc chữ được nâng lên để CẢ BA đều đạt WCAG AA trên nền sáng nhất
@@ -1205,6 +1211,9 @@
 .t-c5 {
   grid-column: span 5;
 }
+.t-c6 {
+  grid-column: span 6;
+}
 .t-c7 {
   grid-column: span 7;
 }
@@ -1213,6 +1222,110 @@
 }
 .t-c12 {
   grid-column: span 12;
+}
+
+/* Shared organization management controls */
+.admin-layout.admin-theme-tbx .t-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.admin-layout.admin-theme-tbx .t-panel-actions .btn {
+  white-space: nowrap;
+}
+.admin-layout.admin-theme-tbx .t-member-select {
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--t-ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.admin-layout.admin-theme-tbx .t-member-select:hover,
+.admin-layout.admin-theme-tbx .t-member-select[aria-pressed='true'] {
+  color: var(--t-accent);
+}
+.admin-layout.admin-theme-tbx .t-member-select:focus-visible,
+.admin-layout.admin-theme-tbx .t-assignment-chip:focus-visible {
+  outline: 2px solid var(--t-ink);
+  outline-offset: 3px;
+}
+.admin-layout.admin-theme-tbx .t-assignment-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.admin-layout.admin-theme-tbx .t-assignment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--t-rule);
+  border-radius: var(--t-r);
+  background: var(--t-raise);
+  color: var(--t-ink);
+  font: inherit;
+  font-size: var(--t-fs-m1);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.admin-layout.admin-theme-tbx .t-assignment-chip:hover {
+  border-color: color-mix(in oklch, var(--t-ink) 28%, transparent);
+}
+.admin-layout.admin-theme-tbx .t-assignment-chip > span {
+  flex: 0 0 auto;
+  color: var(--t-dim);
+  font-size: var(--t-fs-m2);
+}
+.admin-layout.admin-theme-tbx .t-assignment-chip[data-effect='deny'] {
+  border-color: color-mix(in oklch, var(--t-cancel) 40%, transparent);
+}
+.admin-layout.admin-theme-tbx .t-selection-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--t-rule);
+  color: var(--t-muted);
+  background: var(--t-surface);
+}
+.admin-layout.admin-theme-tbx .t-org-name {
+  font-weight: 600;
+}
+.admin-layout.admin-theme-tbx .t-muted {
+  color: var(--t-muted);
+}
+.admin-layout.admin-theme-tbx .t-code-muted {
+  color: var(--t-muted);
+  font: inherit;
+  font-size: var(--t-fs-m1);
+}
+.admin-layout.admin-theme-tbx .t-ic-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--t-muted);
+  font-size: var(--t-fs-m1);
+}
+.admin-layout.admin-theme-tbx .t-org-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+.admin-layout.admin-theme-tbx .t-org-form-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 12px;
 }
 
 /* Panel: vuông, chỉ hairline. */
@@ -1380,7 +1493,7 @@
   background: var(--tbx-surface);
   border: 1px solid var(--tbx-border);
   border-radius: 6px;
-  box-shadow: 0 8px 24px oklch(0 0 0 / .38);
+  box-shadow: 0 8px 24px oklch(0 0 0 / 0.38);
   color: var(--tbx-ink);
 }
 .t-user-action-popover .btn {
@@ -1428,6 +1541,48 @@
   width: 22px;
   height: 22px;
   color: var(--t-muted);
+}
+.admin-layout.admin-theme-tbx .t-overview-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-layout.admin-theme-tbx .t-overview-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--t-rule);
+  color: var(--t-ink);
+  font-size: var(--t-fs-1);
+}
+.admin-layout.admin-theme-tbx .t-overview-list-row:last-child {
+  border-bottom: 0;
+}
+.admin-layout.admin-theme-tbx .t-overview-list-row > span:first-child {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.admin-layout.admin-theme-tbx .t-overview-list-row strong,
+.admin-layout.admin-theme-tbx .t-overview-list-row time {
+  overflow-wrap: anywhere;
+}
+.admin-layout.admin-theme-tbx .t-overview-list-row small,
+.admin-layout.admin-theme-tbx .t-overview-list-row time {
+  color: var(--t-dim);
+  font-size: var(--t-fs-0);
+}
+.admin-layout.admin-theme-tbx .t-overview-list-row .badge-pending {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: rgb(234 179 8 / 12%);
+  color: #facc15;
+  padding: 4px 9px;
+  font-size: var(--t-fs-0);
 }
 .t-kpi.acc .t-kpi-v {
   color: var(--t-accent);
@@ -2191,6 +2346,7 @@
   .admin-layout.admin-theme-tbx .t-c3,
   .admin-layout.admin-theme-tbx .t-c4,
   .admin-layout.admin-theme-tbx .t-c5,
+  .admin-layout.admin-theme-tbx .t-c6,
   .admin-layout.admin-theme-tbx .t-c7,
   .admin-layout.admin-theme-tbx .t-c8,
   .admin-layout.admin-theme-tbx .t-c12 {
@@ -2217,6 +2373,16 @@
   }
   .admin-layout.admin-theme-tbx .t-media-preview {
     width: 100%;
+  }
+
+  .admin-layout.admin-theme-tbx .t-org-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-layout.admin-theme-tbx .t-org-form-actions {
+    grid-column: 1;
+  }
+  .admin-layout.admin-theme-tbx .t-panel-actions {
+    justify-content: flex-start;
   }
 }
 

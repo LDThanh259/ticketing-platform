@@ -1,7 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
-import { MiniStatistics } from '../../components/card/MiniStatistics';
-import { IconBox } from '../../components/icons/IconBox';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import {
@@ -211,7 +209,9 @@ export function NotificationsPage() {
       loadNotifications();
       loadStats();
     } catch (err) {
-      setComposeError('Gửi thất bại: ' + (err instanceof Error ? err.message : 'lỗi không xác định'));
+      setComposeError(
+        'Gửi thất bại: ' + (err instanceof Error ? err.message : 'lỗi không xác định')
+      );
     } finally {
       setSending(false);
     }
@@ -333,47 +333,41 @@ export function NotificationsPage() {
   const unread = stats?.unreadCount ?? 0;
 
   return (
-    <div className="ntf-page">
-      <div className="ntf-hero">
+    <section className="t-stack ntf-page" aria-labelledby="notifications-title">
+      <div className="page-header">
         <div>
-          <h2 className="ntf-hero-title">🎟️ Trung tâm thông báo</h2>
-          <div className="ntf-hero-sub">
-            Quản lý thông báo, gửi thử & lên lịch gửi — phong cách Ticketbox
-          </div>
+          <h2 className="page-title" id="notifications-title">
+            Thông báo
+          </h2>
+          <p className="page-subtitle">Quản lý nội dung gửi, xem trước và lên lịch thông báo.</p>
         </div>
-        <div className="ntf-hero-badge">
-          🔔 {unread.toLocaleString('vi-VN')} chưa đọc
+        <div className="t-bd" data-st="1">
+          {unread.toLocaleString('vi-VN')} chưa đọc
         </div>
       </div>
 
-      <div className="stat-grid">
-        <div className="ntf-stat">
-          <MiniStatistics
-            name="Tổng thông báo"
-            value={(stats?.totalNotifications ?? 0).toLocaleString('vi-VN')}
-            startContent={<IconBox>🔔</IconBox>}
-          />
+      <div className="t-kpis" aria-label="Thống kê thông báo">
+        <div className="t-kpi">
+          <span className="t-kpi-l">Tổng thông báo</span>
+          <strong className="t-kpi-v">
+            {(stats?.totalNotifications ?? 0).toLocaleString('vi-VN')}
+          </strong>
+          <span className="t-kpi-d">Trong hệ thống</span>
         </div>
-        <div className="ntf-stat">
-          <MiniStatistics
-            name="Chưa đọc"
-            value={unread.toLocaleString('vi-VN')}
-            startContent={<IconBox>📬</IconBox>}
-          />
+        <div className="t-kpi">
+          <span className="t-kpi-l">Chưa đọc</span>
+          <strong className="t-kpi-v">{unread.toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Cần theo dõi</span>
         </div>
-        <div className="ntf-stat">
-          <MiniStatistics
-            name="Đã gửi thành công"
-            value={(stats?.sentCount ?? 0).toLocaleString('vi-VN')}
-            startContent={<IconBox>✅</IconBox>}
-          />
+        <div className="t-kpi">
+          <span className="t-kpi-l">Đã gửi thành công</span>
+          <strong className="t-kpi-v">{(stats?.sentCount ?? 0).toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Gửi thành công</span>
         </div>
-        <div className="ntf-stat">
-          <MiniStatistics
-            name="Gửi thất bại"
-            value={(stats?.failedCount ?? 0).toLocaleString('vi-VN')}
-            startContent={<IconBox>⚠️</IconBox>}
-          />
+        <div className="t-kpi">
+          <span className="t-kpi-l">Gửi thất bại</span>
+          <strong className="t-kpi-v">{(stats?.failedCount ?? 0).toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Cần kiểm tra</span>
         </div>
       </div>
 
@@ -385,10 +379,10 @@ export function NotificationsPage() {
         actions={
           <>
             <button className="btn btn-secondary" onClick={loadNotifications}>
-              🔄 Làm mới
+              Làm mới
             </button>
-            <button className="btn ntf-btn-primary" onClick={openCompose}>
-              ✉️ Soạn & Gửi
+            <button className="btn btn-accent" onClick={openCompose}>
+              Soạn & gửi
             </button>
           </>
         }
@@ -400,82 +394,90 @@ export function NotificationsPage() {
         emptyMessage="Không có thông báo nào"
       />
 
-      <div className="card">
-        <div className="filter-row">
-          <div className="form-group" style={{ flex: '2 1 260px' }}>
-            <label className="form-label" htmlFor="ntf-search">
-              Tìm kiếm
-            </label>
-            <input
-              id="ntf-search"
-              className="form-input"
-              value={searchDraft}
-              placeholder="Tìm theo tiêu đề hoặc nội dung..."
-              onChange={(e) => setSearchDraft(e.target.value)}
-            />
+      <div className="t-panel">
+        <div className="t-panel-hd">
+          <div>
+            <div className="t-panel-t">Bộ lọc</div>
+            <div className="t-panel-x">Thu hẹp danh sách theo nội dung và trạng thái.</div>
           </div>
-          <div className="form-group">
-            <label className="form-label" htmlFor="ntf-read">
-              Trạng thái đọc
-            </label>
-            <select
-              id="ntf-read"
-              className="form-select"
-              value={isReadDraft}
-              onChange={(e) => setIsReadDraft(e.target.value)}
-            >
-              <option value="">Tất cả</option>
-              <option value="true">Đã đọc</option>
-              <option value="false">Chưa đọc</option>
-            </select>
-          </div>
-          <div className="form-group">
-            <label className="form-label" htmlFor="ntf-type">
-              Loại thông báo
-            </label>
-            <select
-              id="ntf-type"
-              className="form-select"
-              value={typeDraft}
-              onChange={(e) => setTypeDraft(e.target.value)}
-            >
-              <option value="">Tất cả</option>
-              {NOTIFICATION_TYPES.map((t) => (
-                <option key={t.value} value={t.key}>
-                  {t.icon} {t.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <button className="btn btn-primary" onClick={applyFilters}>
-            🔍 Lọc
-          </button>
-          <button className="btn btn-secondary" onClick={resetFilters}>
-            Xóa bộ lọc
-          </button>
         </div>
+        <div className="t-panel-bd">
+          <div className="filter-row">
+            <div className="form-group" style={{ flex: '2 1 260px' }}>
+              <label className="form-label" htmlFor="ntf-search">
+                Tìm kiếm
+              </label>
+              <input
+                id="ntf-search"
+                className="form-input"
+                value={searchDraft}
+                placeholder="Tìm theo tiêu đề hoặc nội dung..."
+                onChange={(e) => setSearchDraft(e.target.value)}
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="ntf-read">
+                Trạng thái đọc
+              </label>
+              <select
+                id="ntf-read"
+                className="form-select"
+                value={isReadDraft}
+                onChange={(e) => setIsReadDraft(e.target.value)}
+              >
+                <option value="">Tất cả</option>
+                <option value="true">Đã đọc</option>
+                <option value="false">Chưa đọc</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="ntf-type">
+                Loại thông báo
+              </label>
+              <select
+                id="ntf-type"
+                className="form-select"
+                value={typeDraft}
+                onChange={(e) => setTypeDraft(e.target.value)}
+              >
+                <option value="">Tất cả</option>
+                {NOTIFICATION_TYPES.map((t) => (
+                  <option key={t.value} value={t.key}>
+                    {t.icon} {t.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button className="btn btn-primary" onClick={applyFilters}>
+              🔍 Lọc
+            </button>
+            <button className="btn btn-secondary" onClick={resetFilters}>
+              Xóa bộ lọc
+            </button>
+          </div>
 
-        <div className="pagination-footer">
-          <span>
-            Trang {page} / {totalPages} — tổng {totalCount.toLocaleString('vi-VN')} thông báo
-          </span>
-          <div className="pagination-actions">
-            <button
-              className="btn btn-secondary"
-              style={{ padding: '0.35rem 0.8rem' }}
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              ← Trước
-            </button>
-            <button
-              className="btn btn-secondary"
-              style={{ padding: '0.35rem 0.8rem' }}
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Sau →
-            </button>
+          <div className="pagination-footer">
+            <span>
+              Trang {page} / {totalPages} — tổng {totalCount.toLocaleString('vi-VN')} thông báo
+            </span>
+            <div className="pagination-actions">
+              <button
+                className="btn btn-secondary"
+                style={{ padding: '0.35rem 0.8rem' }}
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                ← Trước
+              </button>
+              <button
+                className="btn btn-secondary"
+                style={{ padding: '0.35rem 0.8rem' }}
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Sau →
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -624,7 +626,9 @@ export function NotificationsPage() {
               <div className="ntf-ticket" style={{ marginBottom: '1rem' }}>
                 <div className="ntf-ticket-stub">
                   <div>
-                    <strong>{preview.pushTitle || preview.emailSubject || 'Xem trước nội dung'}</strong>
+                    <strong>
+                      {preview.pushTitle || preview.emailSubject || 'Xem trước nội dung'}
+                    </strong>
                     <small>
                       {preview.pushContent || preview.emailBody || preview.smsContent || '—'}
                     </small>
@@ -634,7 +638,8 @@ export function NotificationsPage() {
                 <div className="ntf-ticket-body">
                   {preview.emailBody ? (
                     <>
-                      <strong style={{ color: 'var(--tbx-accent)' }}>📧 Email:</strong> {preview.emailSubject}
+                      <strong style={{ color: 'var(--tbx-accent)' }}>📧 Email:</strong>{' '}
+                      {preview.emailSubject}
                       <br />
                       {preview.emailBody}
                     </>
@@ -642,7 +647,8 @@ export function NotificationsPage() {
                   {preview.smsContent ? (
                     <>
                       {preview.emailBody ? <br /> : null}
-                      <strong style={{ color: 'var(--ntf-green)' }}>💬 SMS:</strong> {preview.smsContent}
+                      <strong style={{ color: 'var(--ntf-green)' }}>💬 SMS:</strong>{' '}
+                      {preview.smsContent}
                     </>
                   ) : null}
                 </div>
@@ -667,6 +673,6 @@ export function NotificationsPage() {
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }

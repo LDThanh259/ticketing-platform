@@ -8,7 +8,15 @@ import { Upload } from './components/Upload';
 
 export default function Profile() {
   return (
-    <div className="view-page">
+    <section className="t-stack view-page" aria-labelledby="admin-profile-title">
+      <div className="page-header">
+        <div>
+          <h2 id="admin-profile-title" className="page-title">
+            Hồ sơ quản trị
+          </h2>
+          <p className="page-subtitle">Thông tin hồ sơ và tùy chọn tài khoản.</p>
+        </div>
+      </div>
       <Banner />
       <div className="view-grid-2">
         <Information />
@@ -22,6 +30,6 @@ export default function Profile() {
         </div>
       </div>
       <Projects />
-    </div>
+    </section>
   );
 }

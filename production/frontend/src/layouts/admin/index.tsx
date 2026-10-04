@@ -8,6 +8,7 @@ import { FooterAdmin } from '../../components/footer/FooterAdmin';
 import { HSeparator } from '../../components/separator/Separator';
 import { UI_ICONS } from '../../components/sidebar/routeIcons';
 import { adminRoutes } from '../../routes';
+import { useAccountDisplayName } from '../../organizer/useAccountDisplayName';
 import '../../components/components.css';
 import '../../admin/admin.css';
 import '../../admin/tbx-admin.css';
@@ -43,6 +44,7 @@ export function AdminLayout() {
 
 function AdminShell() {
   const { session, logout, rateLimited, hasPermission, hasRole } = useAuth();
+  const displayName = useAccountDisplayName();
   const { toggleSidebar, setToggleSidebar } = useSidebar();
   const tbxTheme = useTbxTheme();
   const location = useLocation();
@@ -70,8 +72,7 @@ function AdminShell() {
 
   const activeRoute = visibleRoutes.find((route) => route.path === activePath);
 
-  const displayName = session?.userName ?? session?.subject ?? 'Guest User';
-  const avatarText = initials(session?.userName, session?.subject);
+  const avatarText = initials(displayName);
 
   return (
     <div className={['admin-layout', tbxTheme ? 'admin-theme-tbx' : ''].filter(Boolean).join(' ')}>

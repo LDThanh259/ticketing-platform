@@ -96,7 +96,7 @@ export const adminRoutes: (AppRoute & { roleName?: string; group?: AdminNavGroup
     secondary: true,
   },
   {
-    name: 'Notifications',
+    name: 'Thông báo',
     path: 'notifications',
     icon: 'bell',
     group: 'Thông báo',

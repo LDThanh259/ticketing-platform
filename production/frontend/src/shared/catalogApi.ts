@@ -128,12 +128,7 @@ export interface PagedResult<T> {
  * - `cancelled` : Cancelled — trạng thái riêng, vì hủy không phải đã diễn ra.
  */
 export type OrganizerEventStatusFilter =
-  | 'all'
-  | 'upcoming'
-  | 'past'
-  | 'pending'
-  | 'draft'
-  | 'cancelled';
+  'all' | 'upcoming' | 'past' | 'pending' | 'draft' | 'cancelled';
 
 /** Sort ổn định (server luôn tie-break bằng Id). */
 export type OrganizerEventSort = 'start_asc' | 'start_desc' | 'title_asc';
@@ -147,11 +142,31 @@ export interface PublicEventCategoryDto {
   slug: string;
   name: string;
 }
-export type PublicEventDto = Pick<CatalogEventDto,
-  'id' | 'title' | 'description' | 'categorySlug' | 'category' | 'categoryName' | 'categorySlugs' | 'categoryNames' | 'mode' | 'venueId' |
-  'bannerMediaId' | 'bannerMobileMediaId' | 'deliveryMode' | 'refundPolicy' |
-  'supportContactName' | 'supportContactPhone' | 'organizerName' | 'organizerInfo' |
-  'organizerLogoMediaId' | 'startAt' | 'endAt' | 'status'> & {
+export type PublicEventDto = Pick<
+  CatalogEventDto,
+  | 'id'
+  | 'title'
+  | 'description'
+  | 'categorySlug'
+  | 'category'
+  | 'categoryName'
+  | 'categorySlugs'
+  | 'categoryNames'
+  | 'mode'
+  | 'venueId'
+  | 'bannerMediaId'
+  | 'bannerMobileMediaId'
+  | 'deliveryMode'
+  | 'refundPolicy'
+  | 'supportContactName'
+  | 'supportContactPhone'
+  | 'organizerName'
+  | 'organizerInfo'
+  | 'organizerLogoMediaId'
+  | 'startAt'
+  | 'endAt'
+  | 'status'
+> & {
   isFeatured?: boolean;
   /** Giá vé của sự kiện luôn đi kèm currency. */
   currency?: SupportedCurrency;
@@ -253,11 +268,16 @@ export interface PublicEventsQueryOptions {
 }
 
 export const catalogApi = {
-  getAdminEvents(): Promise<CatalogEventDto[]> {
-    return apiFetch<CatalogEventDto[]>(`${BASE}/events/admin`);
+  getAdminEvents(signal?: AbortSignal): Promise<CatalogEventDto[]> {
+    return apiFetch<CatalogEventDto[]>(`${BASE}/events/admin`, { signal });
   },
 
-  reviewEvent(id: string, approve: boolean, reason?: string, expectedUpdatedAt?: string): Promise<CatalogEventDto> {
+  reviewEvent(
+    id: string,
+    approve: boolean,
+    reason?: string,
+    expectedUpdatedAt?: string
+  ): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events/${encodeURIComponent(id)}/review`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -296,7 +316,9 @@ export const catalogApi = {
     if (uncategorized) params.set('uncategorized', 'true');
     if (sort) params.set('sort', sort);
     const query = params.toString();
-    return apiFetch<PagedResult<PublicEventDto>>(`${BASE}/events${query ? `?${query}` : ''}`, { signal });
+    return apiFetch<PagedResult<PublicEventDto>>(`${BASE}/events${query ? `?${query}` : ''}`, {
+      signal,
+    });
   },
 
   /**
@@ -320,7 +342,7 @@ export const catalogApi = {
       page?: number;
       pageSize?: number;
     } = {},
-    signal?: AbortSignal,
+    signal?: AbortSignal
   ): Promise<PagedResult<CatalogEventDto>> {
     const params = new URLSearchParams();
     if (q) params.set('q', q);
@@ -331,14 +353,17 @@ export const catalogApi = {
     const query = params.toString();
     return apiFetch<PagedResult<CatalogEventDto>>(
       `${BASE}/events/mine${query ? `?${query}` : ''}`,
-      { signal, headers: requireOrganizationHeaders() },
+      { signal, headers: requireOrganizationHeaders() }
     );
   },
 
   /**
    * Organizer: chi tiết event của mình (mọi trạng thái) */
   getMyEvent(id: string, signal?: AbortSignal): Promise<CatalogEventDto> {
-    return apiFetch<CatalogEventDto>(`${BASE}/events/mine/${id}`, { signal, headers: requireOrganizationHeaders() });
+    return apiFetch<CatalogEventDto>(`${BASE}/events/mine/${id}`, {
+      signal,
+      headers: requireOrganizationHeaders(),
+    });
   },
 
   /** Public: chi tiết event */
@@ -349,7 +374,9 @@ export const catalogApi = {
   /** Public: resolve the immutable map assigned to one show. */
   async getPublicShowMap(showId: string, signal?: AbortSignal): Promise<VenueMapDto | null> {
     try {
-      return await apiFetch<VenueMapDto>(`${BASE}/shows/${encodeURIComponent(showId)}/map`, { signal });
+      return await apiFetch<VenueMapDto>(`${BASE}/shows/${encodeURIComponent(showId)}/map`, {
+        signal,
+      });
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) return null;
       throw err;
@@ -362,7 +389,10 @@ export const catalogApi = {
    */
   async getPublicLegacyShowMap(showId: string, signal?: AbortSignal): Promise<VenueMapDto | null> {
     try {
-      return await apiFetch<VenueMapDto>(`${BASE}/shows/${encodeURIComponent(showId)}/legacy-map`, { cache: 'no-store', signal });
+      return await apiFetch<VenueMapDto>(`${BASE}/shows/${encodeURIComponent(showId)}/legacy-map`, {
+        cache: 'no-store',
+        signal,
+      });
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) return null;
       throw err;
@@ -431,13 +461,17 @@ export const catalogApi = {
   },
 
   /** Cập nhật liên kết khu vực sơ đồ ghế và/hoặc capacity (chỉ khi sự kiện chưa publish) */
-  updateTicketType(id: string, request: {
-    /** true = áp dụng seatMapSectionId của payload (kể cả null để bỏ gắn → GA) */
-    seatMapSectionSpecified: boolean;
-    seatMapSectionId?: string;
-    capacity?: number;
-    expectedRevision: number;
-  }, signal?: AbortSignal): Promise<TicketTypeDto> {
+  updateTicketType(
+    id: string,
+    request: {
+      /** true = áp dụng seatMapSectionId của payload (kể cả null để bỏ gắn → GA) */
+      seatMapSectionSpecified: boolean;
+      seatMapSectionId?: string;
+      capacity?: number;
+      expectedRevision: number;
+    },
+    signal?: AbortSignal
+  ): Promise<TicketTypeDto> {
     return apiFetch<TicketTypeDto>(`${BASE}/ticket-types/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
@@ -455,7 +489,10 @@ export const catalogApi = {
   },
 
   /** Create Show for Event */
-  createShow(eventId: string, request: { startAt: string; endAt: string; clientId?: string }): Promise<ShowDto> {
+  createShow(
+    eventId: string,
+    request: { startAt: string; endAt: string; clientId?: string }
+  ): Promise<ShowDto> {
     return apiFetch<ShowDto>(`${BASE}/events/${eventId}/shows`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
@@ -474,19 +511,22 @@ export const catalogApi = {
   },
 
   /** Create TicketType for Show */
-  createTicketType(showId: string, request: {
-    seatMapSectionId?: string;
-    name: string;
-    price: number;
-    capacity: number;
-    minPerOrder?: number;
-    maxPerOrder?: number;
-    description?: string;
-    imageMediaId?: string;
-    saleStartAt: string;
-    saleEndAt: string;
-    clientId?: string;
-  }): Promise<TicketTypeDto> {
+  createTicketType(
+    showId: string,
+    request: {
+      seatMapSectionId?: string;
+      name: string;
+      price: number;
+      capacity: number;
+      minPerOrder?: number;
+      maxPerOrder?: number;
+      description?: string;
+      imageMediaId?: string;
+      saleStartAt: string;
+      saleEndAt: string;
+      clientId?: string;
+    }
+  ): Promise<TicketTypeDto> {
     return apiFetch<TicketTypeDto>(`${BASE}/shows/${showId}/ticket-types`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
@@ -499,7 +539,7 @@ export const catalogApi = {
 export async function uploadMediaFile(
   file: File,
   ownerModule = 'Catalog',
-  ownerEntityId?: string,
+  ownerEntityId?: string
 ): Promise<MediaAssetResponse> {
   const form = new FormData();
   form.append('OwnerModule', ownerModule);
@@ -521,7 +561,10 @@ function isReady(status: MediaAssetResponse['status']): boolean {
 }
 
 /** Re-fetch through the owner-scoped API so foreign assets cannot enter a wizard checkpoint. */
-async function verifyReadyMediaAsset(asset: MediaAssetResponse, ownerModule: string): Promise<MediaAssetResponse> {
+async function verifyReadyMediaAsset(
+  asset: MediaAssetResponse,
+  ownerModule: string
+): Promise<MediaAssetResponse> {
   if (!isReady(asset.status)) {
     throw new Error('Media đã tải nhưng chưa ở trạng thái Ready. Vui lòng thử lại sau.');
   }
@@ -542,7 +585,8 @@ function internalUploadHeaders(uploadUrl: string): HeadersInit {
   try {
     const target = new URL(uploadUrl, window.location.origin);
     const apiOrigin = new URL(apiBaseUrl || window.location.origin, window.location.origin).origin;
-    if (target.origin !== apiOrigin && !target.pathname.startsWith('/api/media/internal-upload/')) return {};
+    if (target.origin !== apiOrigin && !target.pathname.startsWith('/api/media/internal-upload/'))
+      return {};
 
     const headers = new Headers(requireOrganizationHeaders());
     const csrf = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/);
@@ -554,12 +598,23 @@ function internalUploadHeaders(uploadUrl: string): HeadersInit {
 }
 
 /** Presigned flow for larger media; server decides the strategy and owner scope. */
-export async function uploadMediaFilePresigned(file: File, ownerModule = 'Catalog'): Promise<MediaAssetResponse> {
-  const intent = await apiFetch<{ mediaId: string; uploadUrl: string; expiresAt: string }>('/api/media/upload-intent', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
-    body: JSON.stringify({ ownerModule, fileName: file.name, contentType: file.type, sizeBytes: file.size }),
-  });
+export async function uploadMediaFilePresigned(
+  file: File,
+  ownerModule = 'Catalog'
+): Promise<MediaAssetResponse> {
+  const intent = await apiFetch<{ mediaId: string; uploadUrl: string; expiresAt: string }>(
+    '/api/media/upload-intent',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
+      body: JSON.stringify({
+        ownerModule,
+        fileName: file.name,
+        contentType: file.type,
+        sizeBytes: file.size,
+      }),
+    }
+  );
   try {
     const response = await fetch(intent.uploadUrl, {
       method: 'PUT',
@@ -576,9 +631,12 @@ export async function uploadMediaFilePresigned(file: File, ownerModule = 'Catalo
     if (err instanceof Error && /Signed URL/.test(err.message)) throw err;
     throw new Error('Không thể upload media qua signed URL. Vui lòng thử lại.');
   }
-  const asset = await apiFetch<MediaAssetResponse>(`/api/media/${encodeURIComponent(intent.mediaId)}/confirm`, {
-    method: 'POST',
-    headers: requireOrganizationHeaders(),
-  });
+  const asset = await apiFetch<MediaAssetResponse>(
+    `/api/media/${encodeURIComponent(intent.mediaId)}/confirm`,
+    {
+      method: 'POST',
+      headers: requireOrganizationHeaders(),
+    }
+  );
   return verifyReadyMediaAsset(asset, ownerModule);
 }

@@ -35,23 +35,23 @@ export function DataTable<T>({
   onRowClick,
 }: DataTableProps<T>) {
   return (
-    <Card className="ui-data-table-card">
+    <Card className="ui-data-table-card t-panel">
       {title || actions ? (
-        <div className="ui-data-table-header">
+        <div className="ui-data-table-header t-panel-hd">
           <div>
-            {title ? <h3 className="ui-data-table-title">{title}</h3> : null}
-            {subtitle ? <span className="ui-data-table-subtitle">{subtitle}</span> : null}
+            {title ? <h3 className="ui-data-table-title t-panel-t">{title}</h3> : null}
+            {subtitle ? <span className="ui-data-table-subtitle t-panel-x">{subtitle}</span> : null}
           </div>
-          {actions ? <div className="ui-data-table-actions">{actions}</div> : null}
+          {actions ? <div className="ui-data-table-actions t-panel-actions">{actions}</div> : null}
         </div>
       ) : null}
       {loading ? (
-        <div className="ui-data-table-empty">{loadingText}</div>
+        <div className="ui-data-table-empty t-empty">{loadingText}</div>
       ) : rows.length === 0 ? (
-        <div className="ui-data-table-empty">{emptyMessage}</div>
+        <div className="ui-data-table-empty t-empty">{emptyMessage}</div>
       ) : (
-        <div className="ui-data-table-scroll">
-          <table className="data-table">
+        <div className="ui-data-table-scroll t-tbl-wrap">
+          <table className="data-table t-tbl">
             <thead>
               <tr>
                 {columns.map((column) => (

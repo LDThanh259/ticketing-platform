@@ -14,6 +14,10 @@ import { useAuth } from '../shared/auth';
  */
 export const ACCOUNT_FALLBACK_LABEL = 'Tài khoản';
 
+function isUuid(value: string): boolean {
+  return /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value);
+}
+
 let cachedIdentity = '';
 let cachedName = '';
 let profileLoaded = false;
@@ -42,7 +46,9 @@ function profileName(identity: string): Promise<string> {
         if (cachedIdentity === requestedIdentity) profileLoaded = true;
         return '';
       })
-      .finally(() => { if (profileRequest === request) profileRequest = null; });
+      .finally(() => {
+        if (profileRequest === request) profileRequest = null;
+      });
     profileRequest = request;
   }
   return profileRequest;
@@ -74,18 +80,26 @@ export function useAccountDisplayName(): string {
       return;
     }
     let active = true;
-    void profileName(identity).then((name) => { if (active) setDisplayName({ identity, name }); });
+    void profileName(identity).then((name) => {
+      if (active) setDisplayName({ identity, name });
+    });
     const onProfileUpdated = (event: Event) => {
       updateCachedProfile(event);
       if (active) setDisplayName({ identity, name: cachedName });
     };
     window.addEventListener('ticketing:account-profile-updated', onProfileUpdated);
-    return () => { active = false; window.removeEventListener('ticketing:account-profile-updated', onProfileUpdated); };
+    return () => {
+      active = false;
+      window.removeEventListener('ticketing:account-profile-updated', onProfileUpdated);
+    };
   }, [session?.authenticated, identity]);
 
   return (
     (displayName.identity === identity ? displayName.name : '') ||
-    session?.userName?.trim() ||
+    (session?.userName?.trim() && !isUuid(session.userName.trim())
+      ? session.userName.trim()
+      : '') ||
+    session?.email?.trim() ||
     ACCOUNT_FALLBACK_LABEL
   );
 }
