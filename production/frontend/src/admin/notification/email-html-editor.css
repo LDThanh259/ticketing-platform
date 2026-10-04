@@ -1,0 +1,47 @@
+.ntf-html-editor-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.ntf-html-editor-heading .form-label {
+  margin-bottom: 0.5rem;
+}
+
+.ntf-html-preview-toggle {
+  flex: 0 0 auto;
+  margin-bottom: 0.5rem;
+}
+
+.ntf-email-preview-dialog {
+  width: min(900px, calc(100vw - 2rem));
+  max-width: none;
+  max-height: 90vh;
+  padding: 1rem;
+  border: 1px solid var(--tbx-border, #d6dbe1);
+  border-radius: 0.75rem;
+  background: var(--surface, #fff);
+  color: var(--text, #20242a);
+}
+
+.ntf-email-preview-dialog::backdrop {
+  background: rgb(10 14 20 / 65%);
+}
+
+.ntf-email-preview-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.ntf-html-preview {
+  display: block;
+  width: 100%;
+  height: min(70vh, 720px);
+  border: 1px solid var(--tbx-border, #d6dbe1);
+  border-radius: 0.5rem;
+  background: #fff;
+}

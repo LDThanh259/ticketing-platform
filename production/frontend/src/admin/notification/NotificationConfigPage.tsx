@@ -4,6 +4,7 @@ import { organizationHeaders } from '../../shared/organizationContext';
 import { ApiError } from '../../shared/apiTypes';
 import { useAuth } from '../../shared/auth';
 import { InputField } from '../../components/fields/InputField';
+import { EmailHtmlEditor } from './EmailHtmlEditor';
 import {
   effectiveSourceLabel,
   NOTIFICATION_CONFIG_SCOPES,
@@ -19,9 +20,9 @@ import {
 import './notification-config.css';
 
 /** Mã quyền khớp SeedCatalog của backend. */
-const PERMISSION_SYSTEM = 'notification.templates.system.manage';
 const PERMISSION_EVENT_DEFAULTS = 'notification.templates.event-defaults.manage';
 const PERMISSION_EVENT = 'notification.templates.event.manage';
+const PERMISSION_SYSTEM = 'notification.templates.system.manage';
 
 const SCOPE_SYSTEM = 0;
 const SCOPE_EVENT_DEFAULT = 1;
@@ -205,7 +206,15 @@ export function NotificationConfigPage() {
     configFetch<NotificationConfigKeysResponse>('/api/notification-config/keys')
       .then(async (data) => {
         if (cancelled) return;
-        const flat = data.groups.flatMap((g) => g.keys);
+        // Chỉ hiện key thuộc phạm vi người gọi có quyền. Backend cũng lọc cùng quy tắc;
+        // giữ kiểm tra phía UI để không lộ key nếu response từ proxy/cache bị cũ.
+        const flat = data.groups
+          .filter((group) =>
+            group.group === 'system'
+              ? data.capabilities.canManageSystem
+              : data.capabilities.canManageEventDefaults || data.capabilities.canManageEvent
+          )
+          .flatMap((group) => group.keys);
         setKeys(flat);
         setCapabilities(data.capabilities);
 
@@ -216,7 +225,7 @@ export function NotificationConfigPage() {
           setEventId((current) => current || orgEvents[0]?.eventId || '');
         }
 
-        const first = data.groups.find((g) => g.keys.length > 0)?.keys[0];
+        const first = flat[0];
         setSelectedKey((current) => current || (first?.key ?? ''));
 
         // Chọn key VÀ phạm vi hợp lệ của key đó trong cùng một lần cập nhật. Nếu để
@@ -461,7 +470,7 @@ export function NotificationConfigPage() {
         <div className="page-header">
           <div>
             <h2 id="ntf-config-title" className="page-title">
-              Cấu hình thông báo
+              Cấu hình thông báo dùng chung
             </h2>
             <p className="page-subtitle">Đang tải danh sách thông báo…</p>
           </div>
@@ -475,10 +484,10 @@ export function NotificationConfigPage() {
       <div className="page-header">
         <div>
           <h2 id="ntf-config-title" className="page-title">
-            Cấu hình thông báo
+            Cấu hình thông báo dùng chung
           </h2>
           <p className="page-subtitle">
-            Template riêng của ban tổ chức thắng template mặc định của admin. Tắt gửi ở phạm vi
+            Quản lý nội dung và kênh gửi cho thông báo hệ thống, mặc định sự kiện và cấu hình riêng từng sự kiện. Tắt gửi ở phạm vi
             riêng là lựa chọn có chủ ý — hệ thống sẽ không gửi thông báo đó.
           </p>
         </div>
@@ -492,8 +501,7 @@ export function NotificationConfigPage() {
 
       {!hasPermission(PERMISSION_SYSTEM) && !hasPermission(PERMISSION_EVENT_DEFAULTS) && !hasPermission(PERMISSION_EVENT) && (
         <div className="ntfc-readonly" role="status">
-          Bạn chưa được cấp quyền cấu hình thông báo nào
-          {hasPermission(PERMISSION_SYSTEM) ? '' : ' (system, sự kiện)'}.
+          Bạn chưa được cấp quyền cấu hình thông báo nào.
         </div>
       )}
 
@@ -716,12 +724,31 @@ export function NotificationConfigPage() {
 
                   {DRAFT_FIELDS.map(({ field, label }) => {
                     const issue = fieldIssues.get(field);
+                    if (field === 'emailHtmlContent') {
+                      return (
+                        <div key={field}>
+                          <EmailHtmlEditor
+                            id={`ntfc-${field}`}
+                            label={label}
+                            value={draft.emailHtmlContent}
+                            onChange={(value) => updateText(field, value)}
+                            errorId={issue ? `ntfc-${field}-error` : undefined}
+                            invalid={Boolean(issue)}
+                          />
+                          {issue ? (
+                            <span id={`ntfc-${field}-error`} className="ntfc-field-error">
+                              {issue}
+                            </span>
+                          ) : null}
+                        </div>
+                      );
+                    }
                     return (
                       <div key={field} className="form-group">
                         <label className="form-label" htmlFor={`ntfc-${field}`}>
                           {label}
                         </label>
-                        {field === 'pushContent' || field === 'emailHtmlContent' ? (
+                        {field === 'pushContent' ? (
                           <textarea
                             id={`ntfc-${field}`}
                             className={issue ? 'form-input ntfc-invalid' : 'form-input'}
@@ -777,23 +804,6 @@ export function NotificationConfigPage() {
                     Đã lưu cấu hình.
                   </div>
                 )}
-
-                {/* Xem trước — dùng tập biến hợp lệ của key, render ở backend */}
-                <div className="ntfc-preview">
-                  <div className="t-lab">Xem trước (nội dung đang có hiệu lực)</div>
-                  {config?.preview ? (
-                    <>
-                      <PreviewRow label="Push" title={config.preview.pushTitle} body={config.preview.pushContent} />
-                      <PreviewRow label="Email" title={config.preview.emailSubject} body={config.preview.emailBody} />
-                      <PreviewRow label="SMS" body={config.preview.smsContent} />
-                    </>
-                  ) : (
-                    <p className="form-hint">
-                      Chưa có cấu hình nào cho thông báo này — hệ thống sẽ dùng nội dung
-                      dự phòng.
-                    </p>
-                  )}
-                </div>
 
                 <div className="t-panel-actions">
                   {dirty && (
@@ -880,19 +890,6 @@ function SourceBadge({
     <span className="t-bd" data-kind="source" data-st={suppressed ? 4 : inherited ? 2 : 1}>
       {label}
     </span>
-  );
-}
-
-function PreviewRow({ label, title, body }: { label: string; title?: string; body?: string }) {
-  if (!title && !body) return null;
-  return (
-    <div className="ntfc-preview-row">
-      <span className="ntfc-preview-ch">{label}</span>
-      <div>
-        {title ? <strong className="ntfc-preview-t">{title}</strong> : null}
-        {body ? <p className="ntfc-preview-b">{body}</p> : null}
-      </div>
-    </div>
   );
 }
 

@@ -49,9 +49,9 @@ public class NotificationConfigController : ControllerBase
     }
 
     /// <summary>
-    /// Danh sách notification key theo nhóm kèm tập biến hợp lệ, và quyền người gọi đang có
-    /// trên từng phạm vi. Chỉ cần MỘT trong ba quyền thông báo để xem danh sách key —
-    /// nhưng danh sách đó không mở ra nội dung của phạm vi người gọi không có quyền.
+    /// Danh sách notification key theo nhóm kèm tập biến hợp lệ và quyền người gọi.
+    /// Chỉ trả nhóm hệ thống khi người gọi có quyền system; nhóm event cần quyền mặc định
+    /// hoặc quyền event của ban tổ chức.
     /// </summary>
     [HttpGet("keys")]
     public async Task<ActionResult<ApiResponse<object>>> GetKeys(CancellationToken ct)
@@ -62,9 +62,18 @@ public class NotificationConfigController : ControllerBase
             return Forbid();
         }
 
+        var groups = _config.GetKeyGroups()
+            .Where(group => group.Group switch
+            {
+                "system" => capabilities.CanManageSystem,
+                "event" => capabilities.CanManageEventDefaults || capabilities.CanManageEvent,
+                _ => false,
+            })
+            .ToList();
+
         return Ok(ApiResponse<object>.Ok(new
         {
-            groups = _config.GetKeyGroups(),
+            groups,
             capabilities,
         }));
     }
