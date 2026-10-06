@@ -47,6 +47,15 @@ public static class NotificationKeyCatalog
         // ---------------- Thông báo hệ thống ----------------
         new(NotificationTemplateConstants.ChangePasswordSuccess, "Đổi mật khẩu thành công", NotificationKeyGroup.System,
             ["Username", "Time"]),
+
+        // Email xác thực đăng ký. Tập biến bám theo luồng LINK của
+        // IdentityAccountEmailConsumer, KHÔNG phải OTP: template seed từng dùng {{Otp}} trong
+        // khi consumer không bao giờ cấp biến đó, nên nội dung gửi ra bị chỗ trống. Tập biến ở
+        // đây cũng chính là thứ validate template dùng, nên hai bên phải khớp.
+        new(NotificationTemplateConstants.IdentityRegistration, "Xác thực người dùng (Đăng ký)", NotificationKeyGroup.System,
+            ["Username", "ConfirmationLink"]),
+        new(NotificationTemplateConstants.IdentityForgotPassword, "Đặt lại mật khẩu", NotificationKeyGroup.System,
+            ["Username", "ResetLink"]),
     ];
 
     public static IReadOnlyList<NotificationKeyDefinition> All => Definitions;

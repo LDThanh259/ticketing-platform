@@ -144,6 +144,10 @@ Hệ thống permission (seed mặc định) — nhóm `identity.*`:
 }
 ```
 
+Set `AuthServer:NotificationServiceClientSecret` to register the confidential
+`ticketing-notification-service` client. It can request `ticketing-api` and
+`notification.internal.send`; without the secret, that service credential is not created.
+
 ## Kiến trúc lưu trữ
 
 - Có `ConnectionStrings:Postgres` → `IdentityDbContext` (Npgsql) + các service Postgres.

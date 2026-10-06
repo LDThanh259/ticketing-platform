@@ -69,6 +69,11 @@ public static class NotificationModuleExtensions
         services.AddScoped<NotificationDataSeeder>();
         services.AddScoped<IOutboxMessageConsumer, IdentityAccountEmailConsumer>();
         services.AddScoped<IOutboxMessageConsumer, IdentityPasswordResetEmailConsumer>();
+        services.AddScoped<IOutboxMessageConsumer, IdentityPasswordChangedEmailConsumer>();
+
+        // Đồng bộ hồ sơ (email/số điện thoại) từ Identity sang bảng mirror NotificationUsers.
+        // Không có event này thì mọi kênh Email/SMS đều bị bỏ qua vì không tìm được địa chỉ.
+        services.AddScoped<IOutboxMessageConsumer, IdentityUserProfileChangedConsumer>();
 
         // Thông báo sự kiện cho người mua. Chạy sau khi transaction thanh toán commit,
         // nên lỗi gửi không đụng tới trạng thái booking/thanh toán.

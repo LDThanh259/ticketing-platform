@@ -183,7 +183,7 @@ export interface NotificationPreference {
 
 export interface DeviceTokenDto {
   id: string;
-  token: string;
+  tokenHint: string;
   deviceType: number | string;
   platform: string;
   appVersion: string;

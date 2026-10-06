@@ -13,6 +13,7 @@ using System.Security.Claims;
 using System.IdentityModel.Tokens.Jwt;
 using System.IO;
 using System.Security.Cryptography.X509Certificates;
+using Ticketing.Core.Resources;
 using Ticketing.Identity.Application;
 using Ticketing.Identity.Application.Import;
 using Ticketing.Identity.Domain;
@@ -194,6 +195,11 @@ public static class IdentityModuleExtensions
             options.AddPolicy("Admin", policy => policy.RequireRole("admin"));
             options.AddPolicy("OrgMember", policy => policy.Requirements.Add(new OrgMemberRequirement()));
             options.AddPolicy("RequirePermission", policy => policy.Requirements.Add(new PermissionRequirement()));
+            options.AddPolicy("NotificationInternalSend", policy => policy
+                .RequireAuthenticatedUser()
+                .RequireAssertion(context => context.User.FindAll("scope")
+                    .SelectMany(claim => claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    .Contains(NotificationPermissions.InternalSend, StringComparer.Ordinal)));
             // IDENTITY-042: endpoint đặc quyền yêu cầu phiên xác thực MẠNH (MFA).
             // Bằng chứng acr/amr chỉ đọc từ token do server validate (session BFF
             // hoặc bearer JWT đã kiểm chữ ký) — handler không bao giờ tin client.

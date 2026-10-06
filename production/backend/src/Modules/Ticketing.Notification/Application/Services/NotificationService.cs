@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using System.Text.Json;
 using Ticketing.Notification.Application.Interfaces;
 using Ticketing.Notification.Domain.Constants;
 using Ticketing.Notification.Domain.Entities;
@@ -62,14 +64,12 @@ public class NotificationService : INotificationService
         Dictionary<string, object>? payload = null,
         List<NotificationAttachment>? attachments = null,
         NotificationPriority priority = NotificationPriority.Normal,
-        Guid? eventId = null)
+        Guid? eventId = null,
+        string? dedupKey = null)
     {
-        // Chọn template ở BACKEND tại thời điểm dispatch theo phạm vi: không tin
-        // template key/nội dung do client gửi lên.
+        // Recheck current configuration on every attempt, including retries, so an
+        // administrator can suppress delivery after the original attempt.
         var resolution = await _templateResolver.ResolveAsync(templateCode, eventId);
-
-        // Người quản trị đã cấu hình key này và chủ động tắt gửi → không gửi, và KHÔNG
-        // tự rơi xuống template mặc định của tầng dưới.
         if (resolution.Suppressed)
         {
             _logger.LogInformation(
@@ -78,6 +78,22 @@ public class NotificationService : INotificationService
             throw new NotificationSuppressedException(templateCode);
         }
 
+        // Lần gọi lại sau một lần gửi hỏng phải gặp LẠI đúng thông báo cũ để chỉ gửi lại
+        // kênh chưa thành công. Nếu không, mỗi vòng retry sẽ tạo một bản ghi mới và người
+        // dùng nhận trùng thông báo.
+        if (dedupKey is not null)
+        {
+            var existing = await LoadForRetryAsync(NotificationDedupKey.ToNotificationId(dedupKey));
+            if (existing is not null)
+            {
+                await DispatchAsync(
+                    existing, await ResolveDeliveryChannelsAsync(userId, resolution.Template, type));
+                return existing;
+            }
+        }
+
+        // Chọn template ở BACKEND tại thời điểm dispatch theo phạm vi: không tin
+        // template key/nội dung do client gửi lên.
         var template = resolution.Template;
 
         NotificationContent content;
@@ -97,6 +113,7 @@ public class NotificationService : INotificationService
         }
 
         var notification = NotificationEntity.Create(
+            dedupKey is null ? Guid.NewGuid() : NotificationDedupKey.ToNotificationId(dedupKey),
             userId, templateId, content, type, data, actionCode, payload, attachments,
             priority, _dateTime.UtcNow.AddHours(72));
 
@@ -111,6 +128,25 @@ public class NotificationService : INotificationService
             notification.Id, userId, channels.Count);
 
         return notification;
+    }
+
+    /// <summary>
+    /// Tải lại thông báo đã tồn tại (kèm log kênh) để retry chỉ gửi lại phần chưa thành công.
+    /// Trả null nếu chưa có — đó là lần gọi đầu tiên.
+    /// </summary>
+    private async Task<NotificationEntity?> LoadForRetryAsync(Guid notificationId)
+    {
+        var existing = await _context.Notifications
+            .Include(n => n.Logs)
+            .FirstOrDefaultAsync(n => n.Id == notificationId);
+
+        if (existing is not null)
+        {
+            _logger.LogInformation(
+                "Retrying failed channels of existing notification {NotificationId}.", notificationId);
+        }
+
+        return existing;
     }
 
     public async Task<NotificationEntity> CreateManualNotificationAsync(
@@ -142,7 +178,8 @@ public class NotificationService : INotificationService
         DateTime scheduledAt,
         string? actionCode = null,
         Dictionary<string, object>? payload = null,
-        List<NotificationAttachment>? attachments = null)
+        List<NotificationAttachment>? attachments = null,
+        NotificationPriority priority = NotificationPriority.Normal)
     {
         if (scheduledAt <= _dateTime.UtcNow)
         {
@@ -162,19 +199,24 @@ public class NotificationService : INotificationService
         var clonedData = new Dictionary<string, object>(data);
         if (!string.IsNullOrEmpty(actionCode))
         {
-            clonedData["_ActionCode"] = actionCode;
+            clonedData[ScheduledNotification.KeyActionCode] = actionCode;
         }
 
         if (payload != null)
         {
-            clonedData["_Payload"] = payload;
+            clonedData[ScheduledNotification.KeyPayload] = payload;
         }
 
         if (attachments is { Count: > 0 })
         {
-            clonedData["_Attachments"] = attachments
+            clonedData[ScheduledNotification.KeyAttachments] = attachments
                 .Select(a => new { a.FileName, a.FilePath, a.ContentType, a.FileSize })
                 .ToList();
+        }
+
+        if (priority != NotificationPriority.Normal)
+        {
+            clonedData[ScheduledNotification.KeyPriority] = (int)priority;
         }
 
         var scheduled = ScheduledNotification.Create(
@@ -190,16 +232,22 @@ public class NotificationService : INotificationService
         return scheduled;
     }
 
+    /// <summary>
+    /// Gửi thông báo đã lên lịch bằng snapshot content (không render lại).
+    /// Worker gọi khi đến hạn; đánh dấu Sent khi thành công.
+    /// </summary>
     public async Task<NotificationEntity> SendScheduledNotificationAsync(ScheduledNotification scheduled)
     {
-        if (scheduled.Status != ScheduledNotificationStatus.Pending)
+        // Worker đã claim lịch (Pending -> Processing) trước khi gọi. Chỉ nhận Pending
+        // hoặc Processing: nhận thêm trạng thái khác nghĩa là có worker khác đã xử lý.
+        if (scheduled.Status is not (ScheduledNotificationStatus.Pending or ScheduledNotificationStatus.Processing))
         {
             throw new DomainException(
                 BusinessErrorCodes.Conflict,
                 "Scheduled notification is not pending.");
         }
 
-        if (!scheduled.IsDue())
+        if (!IsReadyToSend(scheduled, _dateTime.UtcNow))
         {
             throw new ValidationException(
                 BusinessErrorCodes.ValidationError,
@@ -209,14 +257,38 @@ public class NotificationService : INotificationService
         var template = await _templateService.GetByIdAsync(scheduled.TemplateId);
         var channels = await ResolveDeliveryChannelsAsync(scheduled.UserId, template, scheduled.Type);
 
+        // Khôi phục đúng những gì yêu cầu ban đầu đã yêu cầu. Trước đây lịch chỉ nhét
+        // action/payload/attachment vào Data rồi bỏ qua khi gửi, và priority luôn rơi
+        // về Normal — người dùng nhận thông báo không đúng hành vi đã đặt.
+        scheduled.TryGetOriginalRequest(
+            out var actionCode, out var payload, out var attachments, out var priority);
+
+        var notificationId = NotificationDedupKey.ToNotificationId($"scheduled:{scheduled.Id:D}");
+        var existing = await _context.Notifications
+            .Include(n => n.Logs)
+            .FirstOrDefaultAsync(n => n.Id == notificationId);
+
+        if (existing is not null)
+        {
+            await DispatchAsync(existing, channels);
+            scheduled.MarkAsSent();
+            await _context.SaveChangesAsync();
+            return existing;
+        }
+
         var notification = NotificationEntity.Create(
+            notificationId,
             scheduled.UserId,
             scheduled.TemplateId,
-            scheduled.Content,
+            // Bản sao, không dùng chung instance với lịch — xem NotificationContent.Copy().
+            scheduled.Content.Copy(),
             scheduled.Type,
-            scheduled.Data,
-            priority: NotificationPriority.Normal,
-            expiredAt: _dateTime.UtcNow.AddHours(72));
+            PublicData(scheduled.Data),
+            actionCode,
+            payload,
+            attachments,
+            priority,
+            _dateTime.UtcNow.AddHours(72));
 
         _context.Notifications.Add(notification);
         await _context.SaveChangesAsync();
@@ -231,6 +303,31 @@ public class NotificationService : INotificationService
             scheduled.Id, notification.Id);
 
         return notification;
+    }
+
+    /// <summary>
+    /// Lịch chỉ được gửi khi đã tới giờ VÀ không còn đang chờ backoff từ lần thử trước.
+    /// Không phụ thuộc Status vì worker đã claim sang <c>Processing</c> trước khi gọi.
+    /// </summary>
+    private static bool IsReadyToSend(ScheduledNotification scheduled, DateTime nowUtc)
+        => scheduled.ScheduledAt <= nowUtc
+           && (scheduled.NextAttemptAtUtc() is not { } next || next <= nowUtc);
+
+    /// <summary>
+    /// Bỏ các khoá nội bộ (dùng để dựng lại yêu cầu) khỏi Data trước khi lưu vào
+    /// <c>Notifications</c>, để dữ liệu thông báo không lẫn thuật toán lịch gửi.
+    /// </summary>
+    private static Dictionary<string, object> PublicData(Dictionary<string, object> data)
+    {
+        static bool IsInternal(string key)
+            => key is ScheduledNotification.KeyActionCode
+                or ScheduledNotification.KeyPayload
+                or ScheduledNotification.KeyAttachments
+                or ScheduledNotification.KeyPriority
+                or ScheduledNotification.KeyRetryCount
+                or ScheduledNotification.KeyNextAttemptAt;
+
+        return data.Where(kv => !IsInternal(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
     }
 
     public async Task<NotificationPreview> PreviewNotificationAsync(
@@ -272,24 +369,51 @@ public class NotificationService : INotificationService
             notificationId, userId);
     }
 
-    public async Task<bool> CancelScheduledNotificationAsync(Guid scheduleId, Guid userId)
+    public async Task<ScheduledNotificationCancellationResult> CancelScheduledNotificationAsync(
+        Guid scheduleId, Guid userId)
     {
-        var scheduled = await _context.ScheduledNotifications
-            .FirstOrDefaultAsync(s => s.Id == scheduleId && s.UserId == userId);
-
-        if (scheduled == null)
+        var now = _dateTime.UtcNow;
+        if (!_context.Database.IsRelational())
         {
-            return false;
+            var scheduled = await _context.ScheduledNotifications
+                .FirstOrDefaultAsync(s => s.Id == scheduleId && s.UserId == userId);
+            if (scheduled is null)
+            {
+                return ScheduledNotificationCancellationResult.NotFound;
+            }
+
+            if (!scheduled.Cancel(now))
+            {
+                return ScheduledNotificationCancellationResult.NotPending;
+            }
+
+            await _context.SaveChangesAsync();
+            return ScheduledNotificationCancellationResult.Cancelled;
         }
 
-        scheduled.Cancel();
-        await _context.SaveChangesAsync();
+        var updated = await _context.ScheduledNotifications
+            .Where(s => s.Id == scheduleId
+                        && s.UserId == userId
+                        && s.Status == ScheduledNotificationStatus.Pending)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(s => s.Status, ScheduledNotificationStatus.Cancelled)
+                .SetProperty(s => s.CancelledAt, now)
+                .SetProperty(s => s.UpdatedAt, now));
+
+        if (updated == 0)
+        {
+            var exists = await _context.ScheduledNotifications
+                .AnyAsync(s => s.Id == scheduleId && s.UserId == userId);
+            return exists
+                ? ScheduledNotificationCancellationResult.NotPending
+                : ScheduledNotificationCancellationResult.NotFound;
+        }
 
         _logger.LogInformation(
             "Cancelled scheduled notification {ScheduleId} for user {UserId}",
             scheduleId, userId);
 
-        return true;
+        return ScheduledNotificationCancellationResult.Cancelled;
     }
 
     private async Task<List<NotificationChannel>> ResolveDeliveryChannelsAsync(
@@ -337,11 +461,28 @@ public class NotificationService : INotificationService
         return channels;
     }
 
+    /// <summary>
+    /// Gửi thông báo qua từng kênh, ghi log kết quả từng kênh.
+    ///
+    /// <para><b>Phân biệt "hỏng" và "bỏ qua có chủ ý".</b> Kênh không có dữ liệu người nhận
+    /// (thiếu email/số điện thoại, không có token thiết bị) trả false và được ghi log
+    /// <c>Skipped</c> — không phải lỗi. Chỉ provider NÉM exception mới được coi là hỏng và
+    /// làm hỏng cả lần gửi, để tầng trên retry đúng thứ đáng retry.</para>
+    ///
+    /// <exception cref="NotificationDeliveryFailedException">
+    /// Có ít nhất một kênh hỏng. Thông báo và log đã được commit trước khi ném, nên lần retry
+    /// với cùng <c>dedupKey</c> sẽ chỉ gửi lại những kênh chưa có log <c>Success</c>.
+    /// </exception>
+    /// </summary>
     private async Task DispatchAsync(NotificationEntity notification, IReadOnlyList<NotificationChannel> channels)
     {
+        var failures = new Dictionary<NotificationChannel, string>();
+        var newLogs = new List<NotificationLog>();
+
         foreach (var channel in channels)
         {
-            // Idempotency in-process.
+            // Idempotency: kênh đã gửi thành công không gửi lại, kể cả khi lần retry
+            // của cùng một thông báo chạy lại qua toàn bộ danh sách kênh.
             if (notification.HasSuccessfulLogForChannel(channel))
             {
                 continue;
@@ -350,29 +491,58 @@ public class NotificationService : INotificationService
             try
             {
                 var dispatched = await DispatchChannelAsync(notification, channel);
-                notification.AddLog(
+                newLogs.Add(notification.AddLog(
                     channel,
-                    dispatched ? NotificationLogStatus.Success : NotificationLogStatus.Skipped);
+                    dispatched ? NotificationLogStatus.Success : NotificationLogStatus.Skipped));
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex,
                     "Failed to dispatch channel {Channel} for notification {NotificationId}",
                     channel, notification.Id);
-                notification.AddLog(channel, NotificationLogStatus.Failed, ex.Message);
+                var successfulDeviceIds = ex is FcmDeliveryException fcmFailure
+                    ? fcmFailure.SuccessfulDeviceTokenIds
+                    : IsFcmChannel(channel)
+                        ? GetPreviouslySuccessfulDeviceTokenIds(notification, channel)
+                        : null;
+                newLogs.Add(notification.AddLog(
+                    channel,
+                    NotificationLogStatus.Failed,
+                    ex.Message,
+                    responsePayload: successfulDeviceIds));
+                failures[channel] = ex.Message;
             }
         }
+
+        // Add tường minh: log có khóa do code sinh nên EF coi là entity đã tồn tại và phát
+        // UPDATE thay vì INSERT, khiến lần gửi hỏng bằng lỗi concurrency. Chỉ thêm những
+        // bản ghi vừa tạo — log đã lưu từ lần trước không được chèn lại.
+        _context.NotificationLogs.AddRange(newLogs);
+
+        // Trạng thái tổng thể ghi CÙNG một lần lưu với log kênh, để không có khoảng
+        // thời gian nào thông báo đã lưu nhưng trạng thái chưa khớp với log của nó.
+        notification.UpdateStatus(
+            failures.Count > 0 ? NotificationStatus.Failed : NotificationStatus.Sent);
 
         try
         {
             await _context.SaveChangesAsync();
         }
-        catch (DbUpdateException ex)
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation
+        })
         {
             // Unique partial index (NotificationId, Channel) — instance khác đã gửi.
             _logger.LogWarning(ex,
                 "Duplicate dispatch detected for notification {NotificationId}; skipping log save.",
                 notification.Id);
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new NotificationDeliveryFailedException(
+                notification.Id, failures.Keys.ToList(), failures);
         }
     }
 
@@ -418,16 +588,20 @@ public class NotificationService : INotificationService
                     ? DeviceType.Mobile
                     : DeviceType.Web;
 
-                var tokens = await _context.UserDeviceTokens
+                var devices = await _context.UserDeviceTokens
                     .Where(t => t.UserId == notification.UserId
                                 && t.IsActive
                                 && t.DeviceType == deviceType)
-                    .Select(t => t.Token)
                     .ToListAsync();
 
-                if (tokens.Count == 0)
+                var successfulDeviceIds = GetPreviouslySuccessfulDeviceTokenIds(notification, channel);
+                var pendingDevices = devices
+                    .Where(device => !successfulDeviceIds.Contains(device.Id))
+                    .ToList();
+
+                if (pendingDevices.Count == 0)
                 {
-                    return false;
+                    return successfulDeviceIds.Count > 0;
                 }
 
                 var data = new Dictionary<string, string>();
@@ -446,21 +620,49 @@ public class NotificationService : INotificationService
                     data["imageUrl"] = notification.GetImageUrl(channel)!;
                 }
 
-                var result = await _pushService.SendAsync(
-                    tokens,
-                    notification.GetTitle(channel),
-                    notification.GetContent(channel),
-                    data,
-                    notification.Priority,
-                    ttlHours: 72,
-                    collapseKey: notification.Id.ToString("n"));
+                PushNotificationResult result;
+                try
+                {
+                    result = await _pushService.SendAsync(
+                        pendingDevices.Select(device => device.Token).ToList(),
+                        notification.GetTitle(channel),
+                        notification.GetContent(channel),
+                        data,
+                        notification.Priority,
+                        ttlHours: 72,
+                        collapseKey: notification.Id.ToString("n"));
+                }
+                catch (Exception ex)
+                {
+                    throw new FcmDeliveryException(
+                        ex.Message, successfulDeviceIds, ex);
+                }
+
+                var successfulTokens = result.SuccessfulTokens.ToHashSet(StringComparer.Ordinal);
+                successfulDeviceIds.UnionWith(pendingDevices
+                    .Where(device => successfulTokens.Contains(device.Token))
+                    .Select(device => device.Id));
 
                 if (result.InvalidTokens.Count > 0)
                 {
-                    await DeactivateInvalidTokensAsync(result.InvalidTokens);
+                    try
+                    {
+                        await DeactivateInvalidTokensAsync(result.InvalidTokens);
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new FcmDeliveryException(ex.Message, successfulDeviceIds, ex);
+                    }
                 }
 
-                return result.SuccessCount > 0;
+                if (result.FailureCount > result.InvalidTokens.Count)
+                {
+                    throw new FcmDeliveryException(
+                        $"FCM delivery failed for {result.FailureCount - result.InvalidTokens.Count} token(s).",
+                        successfulDeviceIds);
+                }
+
+                return successfulDeviceIds.Count > 0;
             }
 
             default:
@@ -483,6 +685,44 @@ public class NotificationService : INotificationService
         {
             _logger.LogInformation("Deactivated {Count} invalid device token(s).", invalid.Count);
         }
+    }
+
+    private static bool IsFcmChannel(NotificationChannel channel)
+        => channel is NotificationChannel.FcmApp or NotificationChannel.FcmWeb;
+
+    private static HashSet<Guid> GetPreviouslySuccessfulDeviceTokenIds(
+        NotificationEntity notification,
+        NotificationChannel channel)
+    {
+        var successfulIds = new HashSet<Guid>();
+        foreach (var response in notification.Logs
+                     .Where(log => log.Channel == channel && log.Status == NotificationLogStatus.Failed)
+                     .Select(log => log.ResponsePayload))
+        {
+            if (string.IsNullOrWhiteSpace(response))
+            {
+                continue;
+            }
+
+            try
+            {
+                successfulIds.UnionWith(JsonSerializer.Deserialize<List<Guid>>(response) ?? []);
+            }
+            catch (JsonException)
+            {
+                // Older log formats may not contain per-token delivery state.
+            }
+        }
+
+        return successfulIds;
+    }
+
+    private sealed class FcmDeliveryException(
+        string message,
+        HashSet<Guid> successfulDeviceTokenIds,
+        Exception? innerException = null) : Exception(message, innerException)
+    {
+        public HashSet<Guid> SuccessfulDeviceTokenIds { get; } = successfulDeviceTokenIds;
     }
 
     private Task<string?> GetUserEmailAsync(Guid userId)

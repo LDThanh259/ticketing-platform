@@ -1,9 +1,12 @@
 using System.Text.Json;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using OpenIddict.Abstractions;
+using Ticketing.Core.Resources;
 using Ticketing.Api;
 using Ticketing.Identity;
 using Xunit;
@@ -122,6 +125,48 @@ public sealed class OpenIddictServerFoundationTests : IClassFixture<WebApplicati
         Assert.Contains(OpenIddictConstants.Permissions.GrantTypes.ClientCredentials, machine.Permissions);
         Assert.DoesNotContain(OpenIddictConstants.Permissions.GrantTypes.AuthorizationCode, machine.Permissions);
         Assert.DoesNotContain(OpenIddictConstants.Permissions.Scopes.Email, machine.Permissions);
+        var internalSendScopePermission = OpenIddictConstants.Permissions.Prefixes.Scope
+            + NotificationPermissions.InternalSend;
+        Assert.DoesNotContain(internalSendScopePermission, machine.Permissions);
+        Assert.DoesNotContain(internalSendScopePermission, bff.Permissions);
+
+        Assert.Contains(
+            Program.BuildOpenIddictScopeDescriptors(),
+            scope => scope.Name == NotificationPermissions.InternalSend
+                     && scope.Resources.Contains("ticketing-api"));
+    }
+
+    [Fact]
+    public void NotificationServiceCredential_IsCreatedOnlyWithConfiguredSecretAndGetsInternalScope()
+    {
+        var withoutSecret = Program.BuildOpenIddictApplicationDescriptors(Config([]));
+        Assert.DoesNotContain(withoutSecret, app => app.ClientId == "ticketing-notification-service");
+
+        var withSecret = Program.BuildOpenIddictApplicationDescriptors(Config(new()
+        {
+            ["AuthServer:NotificationServiceClientSecret"] = "configured-secret"
+        }));
+        var service = Assert.Single(withSecret, app => app.ClientId == "ticketing-notification-service");
+
+        Assert.Contains(OpenIddictConstants.Permissions.GrantTypes.ClientCredentials, service.Permissions);
+        Assert.Contains(
+            OpenIddictConstants.Permissions.Prefixes.Scope + NotificationPermissions.InternalSend,
+            service.Permissions);
+    }
+
+    [Fact]
+    public async Task NotificationInternalPolicy_RequiresDedicatedScope()
+    {
+        var authorization = TestFactory().Services.GetRequiredService<IAuthorizationService>();
+        var servicePrincipal = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("scope", NotificationPermissions.InternalSend)], "test"));
+        var adminWithoutScope = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.Role, "admin")], "test"));
+
+        Assert.True((await authorization.AuthorizeAsync(
+            servicePrincipal, resource: null, "NotificationInternalSend")).Succeeded);
+        Assert.False((await authorization.AuthorizeAsync(
+            adminWithoutScope, resource: null, "NotificationInternalSend")).Succeeded);
     }
 
     [Fact]

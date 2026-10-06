@@ -542,7 +542,7 @@ namespace Ticketing.Notification.Infrastructure.Persistence.Migrations
 
                             b1.HasKey("NotificationEntityId");
 
-                            b1.ToTable("Notifications");
+                            b1.ToTable("Notifications", (string)null);
 
                             b1.ToJson("Content");
 
@@ -615,7 +615,7 @@ namespace Ticketing.Notification.Infrastructure.Persistence.Migrations
 
                             b1.HasKey("ScheduledNotificationId");
 
-                            b1.ToTable("ScheduledNotifications");
+                            b1.ToTable("ScheduledNotifications", (string)null);
 
                             b1.ToJson("Content");
 

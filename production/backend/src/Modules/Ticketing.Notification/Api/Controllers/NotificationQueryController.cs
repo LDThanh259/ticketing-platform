@@ -67,10 +67,12 @@ public class NotificationQueryController : ControllerBase
 
         var totalCount = await query.CountAsync();
 
+        var paging = PageRequest.From(page, pageSize);
+
         var items = await query
             .OrderByDescending(n => n.CreatedAt)
-            .Skip(Math.Max(0, (page - 1) * pageSize))
-            .Take(pageSize)
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
             .Select(n => new NotificationQueryItem
             {
                 Id = n.Id,
@@ -86,7 +88,7 @@ public class NotificationQueryController : ControllerBase
             .ToListAsync();
 
         return Ok(ApiResponse<PagedResult<NotificationQueryItem>>.Ok(
-            new PagedResult<NotificationQueryItem>(items, totalCount, page, pageSize)));
+            new PagedResult<NotificationQueryItem>(items, totalCount, paging.Page, paging.PageSize)));
     }
 
     /// <summary>

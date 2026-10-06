@@ -25,9 +25,13 @@ public class SmsService : ISmsService
 
     public async Task SendSmsAsync(string phoneNumber, string message)
     {
+        // Số điện thoại và nội dung tin nhắn là dữ liệu cá nhân. Log chỉ giữ số đã che và
+        // độ dài nội dung: log hệ thống thường lưu lâu hơn và truy cập rộng hơn hệ thống
+        // gửi tin, ghi cả hai vào đây là rò rỉ không cần thiết.
+        var maskedPhone = MaskPhone(phoneNumber);
         _logger.LogInformation(
-            "Simulating SMS to {PhoneNumber} via Telegram: {Message}",
-            phoneNumber, message);
+            "Simulating SMS to {PhoneNumber} via Telegram ({MessageLength} chars).",
+            maskedPhone, message?.Length ?? 0);
 
         if (string.IsNullOrEmpty(_config.BotToken) || string.IsNullOrEmpty(_config.ChatId))
         {
@@ -38,32 +42,37 @@ public class SmsService : ISmsService
 
         try
         {
-            var telegramMessage = $"[SMS Simulation to {phoneNumber}]\n{message}";
+            // Số che vẫn được đưa vào nội dung gửi để người trực đêm đối soát được, nhưng
+            // nội dung tin nhắn gốc thì không — đó là dữ liệu người dùng, không phải log vận hành.
+            var telegramMessage = $"[SMS Simulation to {maskedPhone}]\nLength: {message?.Length ?? 0} chars";
             var url = $"https://api.telegram.org/bot{_config.BotToken}/sendMessage" +
                       $"?chat_id={_config.ChatId}&text={Uri.EscapeDataString(telegramMessage)}";
 
-            var response = await _httpClient.GetAsync(url);
-
-            if (response.IsSuccessStatusCode)
-            {
-                _logger.LogInformation(
-                    "Telegram message sent successfully for SMS simulation to {PhoneNumber}",
-                    phoneNumber);
-            }
-            else
-            {
-                var errorContent = await response.Content.ReadAsStringAsync();
-                _logger.LogError(
-                    "Failed to send Telegram message. Status: {Status}, Error: {Error}",
-                    response.StatusCode, errorContent);
-            }
+            using var response = await _httpClient.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+            _logger.LogInformation(
+                "Telegram message sent successfully for SMS simulation to {PhoneNumber}",
+                maskedPhone);
         }
         catch (Exception ex)
         {
             _logger.LogError(
                 ex,
                 "Error occurred while sending SMS simulation to Telegram for {PhoneNumber}",
-                phoneNumber);
+                maskedPhone);
+            throw;
         }
+    }
+
+    /// <summary>Che giữa số điện thoại, giữ lại 3 số đầu và 2 số cuối để vẫn nhận diện được.</summary>
+    private static string MaskPhone(string? phoneNumber)
+    {
+        if (string.IsNullOrWhiteSpace(phoneNumber))
+        {
+            return "unknown";
+        }
+
+        var digits = phoneNumber.Trim();
+        return digits.Length <= 5 ? "*****" : $"{digits[..3]}****{digits[^2..]}";
     }
 }
