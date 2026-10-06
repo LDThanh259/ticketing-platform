@@ -108,6 +108,7 @@ public static class BusinessErrorCodes
     public const int NotificationSuppressed = 8005;   // cấu hình chủ động tắt key này
     public const int NotificationKeyUnknown = 8006;   // key không có trong NotificationKeyCatalog
     public const int NotificationTemplateVariableInvalid = 8007;
+    public const int NotificationSendFailed = 8008;      // ít nhất một kênh gửi hỏng (retry được)
 
     // ==========================================
     // 9000 - 9999: Media Module

@@ -155,6 +155,8 @@ services:
       AuthServer__Issuer: "http://localhost:${BACKEND_HOST_PORT:-5000}/"
       AuthServer__InternalIssuer: "http://backend:8080/"
       AuthServer__DataProtectionKeyPath: "/app/App_Data/keys"
+      # Optional confidential client that alone receives notification.internal.send.
+      AuthServer__NotificationServiceClientSecret: ${NOTIFICATION_SERVICE_CLIENT_SECRET:-}
 
       # CORS: FE container (nginx) + Vite dev chạy ngoài compose
       Cors__AllowedOrigins__0: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}

@@ -74,10 +74,10 @@ public class DeviceTokensController : ControllerBase
     }
 
     /// <summary>
-    /// Vô hiệu hóa device token (chỉ token của user hiện tại).
+    /// Vô hiệu hóa device token (chỉ thiết bị thuộc user hiện tại).
     /// </summary>
-    [HttpDelete("{token}")]
-    public async Task<ActionResult<ApiResponse<bool>>> DeactivateToken(string token)
+    [HttpDelete("{id:guid}")]
+    public async Task<ActionResult<ApiResponse<bool>>> DeactivateToken(Guid id)
     {
         if (!_currentUser.UserId.HasValue)
         {
@@ -85,7 +85,7 @@ public class DeviceTokensController : ControllerBase
         }
 
         var deviceToken = await _context.UserDeviceTokens
-            .FirstOrDefaultAsync(t => t.Token == token && t.UserId == _currentUser.UserId.Value);
+            .FirstOrDefaultAsync(t => t.Id == id && t.UserId == _currentUser.UserId.Value);
 
         if (deviceToken == null)
         {
@@ -95,12 +95,19 @@ public class DeviceTokensController : ControllerBase
         deviceToken.Deactivate();
         await _context.SaveChangesAsync();
 
-        _logger.LogInformation("Deactivated device token {Token}", token);
+        // Không ghi token thô: đây là bí mật đẩy tới thiết bị của người dùng, đọc được từ log
+        // là đọc được khả năng gửi thông báo tới thiết bị đó.
+        _logger.LogInformation(
+            "Deactivated device token {TokenId} for user {UserId}", deviceToken.Id, _currentUser.UserId);
         return Ok(ApiResponse<bool>.Ok(true, "Device token deactivated"));
     }
 
     /// <summary>
     /// Danh sách token đang active của user hiện tại.
+    ///
+    /// <para><b>Vì sao không trả token thô.</b> Token FCM là bí mật đẩy tới thiết bị: đọc được
+    /// token là gửi được thông báo tới thiết bị đó. Trả về chỉ cần đủ để client đối soát và quản
+    /// lý danh sách thiết bị của chính mình (id, loại, nền tảng, phiên bản, lần dùng cuối).</para>
     /// </summary>
     [HttpGet]
     public async Task<ActionResult<ApiResponse<List<object>>>> GetUserTokens()
@@ -115,17 +122,33 @@ public class DeviceTokensController : ControllerBase
         var tokens = await _context.UserDeviceTokens
             .AsNoTracking()
             .Where(t => t.UserId == userId && t.IsActive)
-            .Select(t => new
-            {
-                t.Id,
-                t.Token,
-                t.DeviceType,
-                t.Platform,
-                t.AppVersion,
-                t.LastUsedAt
-            })
             .ToListAsync();
 
-        return Ok(ApiResponse<List<object>>.Ok(tokens.Cast<object>().ToList()));
+        // Mask ở tầng ứng dụng: đây là hàm C# thuần, không dịch được xuống SQL.
+        var result = tokens.Select(t => (object)new
+        {
+            t.Id,
+            TokenHint = Mask(t.Token),
+            t.DeviceType,
+            t.Platform,
+            t.AppVersion,
+            t.LastUsedAt
+        }).ToList();
+
+        return Ok(ApiResponse<List<object>>.Ok(result));
+    }
+
+    /// <summary>
+    /// Thu gọn token thành dạng gợi nhớ (4 ký tự đầu + 4 ký tự cuối) đủ để nhận diện mà
+    /// không cấu thành bí mật đẩy.
+    /// </summary>
+    private static string Mask(string token)
+    {
+        if (string.IsNullOrEmpty(token) || token.Length <= 12)
+        {
+            return "****";
+        }
+
+        return $"{token[..4]}****{token[^4..]}";
     }
 }

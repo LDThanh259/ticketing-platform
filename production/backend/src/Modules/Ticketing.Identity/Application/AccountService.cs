@@ -77,6 +77,15 @@ public sealed class AccountService(
     private const string Accepted = "Account action accepted.";
     private const string Invalid = "Email confirmation token is invalid.";
 
+    /// <summary>
+    /// Event outbox mang hồ sơ người dùng sang module Notification (bảng mirror
+    /// <c>NotificationUsers</c>) để gửi email/SMS. Xem
+    /// <c>EnqueueUserProfileChangedAsync</c>.
+    /// </summary>
+    public const string UserProfileChangedEventType = "identity.user_profile_changed";
+
+    public const string PasswordChangedEventType = "identity.password_changed";
+
     public async Task<AccountActionResult> RegisterAsync(RegisterAccountRequest request, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.Email)
@@ -190,6 +199,7 @@ public sealed class AccountService(
             return InvalidResetResult();
         }
 
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var result = await users.ResetPasswordAsync(user, request.Token, request.NewPassword);
         if (!result.Succeeded)
         {
@@ -202,6 +212,8 @@ public sealed class AccountService(
         // khẩu mới nên không còn bị đánh dấu bắt buộc reset.
         user.PasswordResetRequired = false;
         await db.SaveChangesAsync(cancellationToken);
+        await EnqueuePasswordChangedAsync(user, "reset", transaction, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         await AfterPasswordChangeAsync(user.Id, "password.reset", cancellationToken);
         return new AccountActionResult(StatusCodes.Status200OK, 0, "Password reset.");
@@ -215,6 +227,7 @@ public sealed class AccountService(
             return InvalidResetResult();
         }
 
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var result = await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
         if (!result.Succeeded)
         {
@@ -222,6 +235,8 @@ public sealed class AccountService(
         }
 
         await users.UpdateSecurityStampAsync(user);
+        await EnqueuePasswordChangedAsync(user, "change", transaction, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         await AfterPasswordChangeAsync(user.Id, "password.change", cancellationToken);
         return new AccountActionResult(StatusCodes.Status200OK, 0, "Password changed.");
     }
@@ -376,13 +391,59 @@ public sealed class AccountService(
                 (NpgsqlConnection)db.Database.GetDbConnection(),
                 (NpgsqlTransaction)transaction.GetDbTransaction(),
                 cancellationToken);
+        }
+        else
+        {
+            await outbox.WriteAsync(
+                "identity.user",
+                user.Id.ToString("D"),
+                "identity.email_confirmation_requested",
+                payload,
+                cancellationToken);
+        }
+
+        await EnqueueUserProfileChangedAsync(user, transaction, cancellationToken);
+    }
+
+    /// <summary>
+    /// Phát sự kiện đồng bộ hồ sơ sang module Notification.
+    ///
+    /// <para><b>Vì sao cần.</b> Notification gửi email/SMS bằng bảng mirror
+    /// <c>NotificationUsers</c> để không phải truy vấn xuyên module. Trước đây KHÔNG có
+    /// đường nào ghi bảng đó, nên mọi thông báo đi qua service đều không tìm được email/số
+    /// điện thoại và kênh tương ứng bị bỏ qua trong im lặng.</para>
+    ///
+    /// <para><b>Vì sao đi qua outbox.</b> Ghi chung transaction với lúc tạo user: hoặc user
+    /// tồn tại và sẽ có hồ sơ ở Notification, hoặc không có gì cả — không có trạng thái
+    /// "đã đăng ký nhưng Notification không biết".</para>
+    /// </summary>
+    private async Task EnqueueUserProfileChangedAsync(ApplicationUser user, IDbContextTransaction? transaction, CancellationToken cancellationToken)
+    {
+        var payload = new
+        {
+            userId = user.Id,
+            email = user.Email,
+            phoneNumber = user.PhoneNumber,
+            username = user.UserName
+        };
+
+        if (transaction is not null && db.Database.IsRelational())
+        {
+            await outbox.WriteAsync(
+                "identity.user",
+                user.Id.ToString("D"),
+                UserProfileChangedEventType,
+                payload,
+                (NpgsqlConnection)db.Database.GetDbConnection(),
+                (NpgsqlTransaction)transaction.GetDbTransaction(),
+                cancellationToken);
             return;
         }
 
         await outbox.WriteAsync(
             "identity.user",
             user.Id.ToString("D"),
-            "identity.email_confirmation_requested",
+            UserProfileChangedEventType,
             payload,
             cancellationToken);
     }
@@ -401,6 +462,31 @@ public sealed class AccountService(
             token,
             purpose = "password_reset"
         },
+            cancellationToken);
+    }
+
+    private Task EnqueuePasswordChangedAsync(
+        ApplicationUser user,
+        string changeType,
+        IDbContextTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        var payload = new
+        {
+            userId = user.Id,
+            email = user.Email,
+            username = user.UserName,
+            timeUtc = DateTime.UtcNow,
+            changeType
+        };
+
+        return outbox.WriteAsync(
+            "identity.user",
+            user.Id.ToString("D"),
+            PasswordChangedEventType,
+            payload,
+            (NpgsqlConnection)db.Database.GetDbConnection(),
+            (NpgsqlTransaction)transaction.GetDbTransaction(),
             cancellationToken);
     }
 

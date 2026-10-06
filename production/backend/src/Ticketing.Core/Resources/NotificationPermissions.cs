@@ -14,4 +14,7 @@ public static class NotificationPermissions
 
     /// <summary>Đọc/cài đặt template thông báo sự kiện cho event trong phạm vi được quản lý.</summary>
     public const string EventTemplates = "notification.templates.event.manage";
+
+    /// <summary>OAuth scope required by service principals to push internal SignalR messages.</summary>
+    public const string InternalSend = "notification.internal.send";
 }

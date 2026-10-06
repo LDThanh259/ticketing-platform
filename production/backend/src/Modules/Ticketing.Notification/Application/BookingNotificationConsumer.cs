@@ -49,6 +49,7 @@ public sealed class BookingSucceededNotificationConsumer(
             NotificationTemplateConstants.BookingSucceeded,
             NotificationType.Order,
             extra: BookingOutboxPayload.EmptyExtras,
+            dedupKey: $"{ConsumerName}:{message.Id}",
             logger, ct);
     }
 }
@@ -87,6 +88,7 @@ public sealed class BookingFailedNotificationConsumer(
             {
                 ["Reason"] = "Sự kiện không còn bán được hoặc đơn đã hết thời gian thanh toán. Số tiền sẽ được hoàn lại.",
             },
+            dedupKey: $"{ConsumerName}:{message.Id}",
             logger, ct);
     }
 }
@@ -148,6 +150,7 @@ internal sealed record BookingNotificationContext(
         string notificationKey,
         NotificationType type,
         IReadOnlyDictionary<string, object> extra,
+        string dedupKey,
         ILogger logger,
         CancellationToken ct)
     {
@@ -163,7 +166,11 @@ internal sealed record BookingNotificationContext(
                 attachments: null,
                 priority: NotificationPriority.Normal,
                 // Phạm vi sự kiện quyết định template — truyền ở đây, ở BACKEND.
-                eventId: context.EventId);
+                eventId: context.EventId,
+                // Gắn thông báo này với đúng message outbox đã sinh ra nó. Worker thử lại
+                // sau khi một kênh hỏng sẽ gặp lại thông báo cũ và chỉ gửi lại kênh hỏng,
+                // thay vì tạo bản ghi mới khiến người mua nhận trùng mỗi vòng retry.
+                dedupKey: dedupKey);
 
             logger.LogInformation(
                 "Sent {NotificationKey} to buyer {BuyerUserId} for order {OrderId} (event {EventId}).",
@@ -177,6 +184,10 @@ internal sealed record BookingNotificationContext(
                 "{NotificationKey} is disabled for event {EventId}; buyer {BuyerUserId} not notified.",
                 notificationKey, context.EventId, context.BuyerUserId);
         }
+
+        // NotificationDeliveryFailedException CỐ TÌNH không bắt ở đây: nó phải nổi lên để
+        // outbox worker retry. Thông báo đã lưu kèm log Failed và dedupKey bảo đảm lần
+        // retry chỉ gửi lại kênh chưa thành công.
     }
 
     /// <summary>

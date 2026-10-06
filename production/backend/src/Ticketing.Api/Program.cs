@@ -6,6 +6,7 @@ using System.Threading.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 using Npgsql;
+using Ticketing.Core.Resources;
 using Serilog;
 using Ticketing.Admission;
 using Ticketing.Admission.Api;
@@ -539,7 +540,13 @@ public class Program
         new() { Name = OpenIddictConstants.Scopes.OpenId, DisplayName = "OpenID" },
         new() { Name = OpenIddictConstants.Scopes.Profile, DisplayName = "Profile" },
         new() { Name = OpenIddictConstants.Scopes.Email, DisplayName = "Email" },
-        new() { Name = "ticketing-api", DisplayName = "Ticketing API", Resources = { "ticketing-api" } }
+        new() { Name = "ticketing-api", DisplayName = "Ticketing API", Resources = { "ticketing-api" } },
+        new()
+        {
+            Name = NotificationPermissions.InternalSend,
+            DisplayName = "Send internal SignalR notifications",
+            Resources = { "ticketing-api" }
+        }
     ];
 
     internal static OpenIddictApplicationDescriptor[] BuildOpenIddictApplicationDescriptors(IConfiguration configuration)
@@ -577,9 +584,29 @@ public class Program
         machine.Permissions.UnionWith([
             OpenIddictConstants.Permissions.Endpoints.Token,
             OpenIddictConstants.Permissions.GrantTypes.ClientCredentials,
-            OpenIddictConstants.Permissions.Prefixes.Scope + "ticketing-api"]);
+            OpenIddictConstants.Permissions.Prefixes.Scope + "ticketing-api",
+        ]);
 
-        return [bff, machine];
+        var applications = new List<OpenIddictApplicationDescriptor> { bff, machine };
+        var notificationServiceSecret = configuration["AuthServer:NotificationServiceClientSecret"];
+        if (!string.IsNullOrWhiteSpace(notificationServiceSecret))
+        {
+            var notificationService = new OpenIddictApplicationDescriptor
+            {
+                ClientId = "ticketing-notification-service",
+                ClientSecret = notificationServiceSecret,
+                ClientType = OpenIddictConstants.ClientTypes.Confidential,
+                DisplayName = "Ticketing notification service"
+            };
+            notificationService.Permissions.UnionWith([
+                OpenIddictConstants.Permissions.Endpoints.Token,
+                OpenIddictConstants.Permissions.GrantTypes.ClientCredentials,
+                OpenIddictConstants.Permissions.Prefixes.Scope + "ticketing-api",
+                OpenIddictConstants.Permissions.Prefixes.Scope + NotificationPermissions.InternalSend]);
+            applications.Add(notificationService);
+        }
+
+        return applications.ToArray();
     }
 
     private static async Task CreateIfMissingAsync(

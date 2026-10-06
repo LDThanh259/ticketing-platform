@@ -66,7 +66,7 @@ Tất cả `[Authorize]` — user lấy từ claims (`ICurrentUserContext`).
 | Method | Route | Mô tả |
 |---|---|---|
 | POST | `/api/device-tokens` | Đăng ký / kích hoạt lại token |
-| DELETE | `/api/device-tokens/{token}` | Vô hiệu hoá token (của user hiện tại) |
+| DELETE | `/api/device-tokens/{id}` | Vô hiệu hoá thiết bị theo ID (chỉ của user hiện tại) |
 | GET | `/api/device-tokens` | Danh sách token active |
 
 ### Preferences

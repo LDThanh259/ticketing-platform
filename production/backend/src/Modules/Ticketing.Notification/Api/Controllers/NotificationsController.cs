@@ -112,11 +112,18 @@ public class NotificationsController : ControllerBase
         }
 
         var result = await _notificationService.CancelScheduledNotificationAsync(scheduleId, userId);
-        if (!result)
+        if (result == ScheduledNotificationCancellationResult.NotFound)
         {
             return ApiProblem.Result(
                 HttpContext, StatusCodes.Status404NotFound,
                 BusinessErrorCodes.NotFound, "Scheduled notification not found");
+        }
+
+        if (result == ScheduledNotificationCancellationResult.NotPending)
+        {
+            return ApiProblem.Result(
+                HttpContext, StatusCodes.Status409Conflict,
+                BusinessErrorCodes.Conflict, "Scheduled notification can no longer be cancelled");
         }
 
         return Ok(ApiResponse<bool>.Ok(true, "Scheduled notification cancelled"));
@@ -145,15 +152,18 @@ public class NotificationsController : ControllerBase
             query = query.Where(n => n.IsRead == isRead.Value);
         }
 
+        var paging = PageRequest.From(page, pageSize);
+
         var totalCount = await query.CountAsync();
         var items = await query
             .OrderByDescending(n => n.CreatedAt)
-            .Skip(Math.Max(0, (page - 1) * pageSize))
-            .Take(pageSize)
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
             .ToListAsync();
 
         return Ok(ApiResponse<PagedResult<NotificationResponse>>.Ok(
-            new PagedResult<NotificationResponse>(items.Select(MapToResponse).ToList(), totalCount, page, pageSize)));
+            new PagedResult<NotificationResponse>(items.Select(MapToResponse).ToList(),
+                totalCount, paging.Page, paging.PageSize)));
     }
 
     /// <summary>

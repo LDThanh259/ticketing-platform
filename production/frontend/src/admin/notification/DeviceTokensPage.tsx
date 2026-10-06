@@ -67,7 +67,7 @@ export function DeviceTokensPage() {
       return;
     }
     try {
-      await apiFetch(`/api/device-tokens/${encodeURIComponent(t.token)}`, { method: 'DELETE' });
+      await apiFetch(`/api/device-tokens/${encodeURIComponent(t.id)}`, { method: 'DELETE' });
       loadTokens();
     } catch (err) {
       alert('Vô hiệu hóa thất bại: ' + (err instanceof Error ? err.message : 'lỗi không xác định'));
@@ -97,8 +97,8 @@ export function DeviceTokensPage() {
       key: 'token',
       header: 'FCM Token',
       render: (t) => (
-        <span className="ntf-token" title={t.token}>
-          {t.token}
+        <span className="ntf-token" title={t.tokenHint}>
+          {t.tokenHint}
         </span>
       ),
     },

@@ -41,13 +41,20 @@ public sealed class RabbitMqMessagePublisher : IRabbitMqMessagePublisher
             var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
             try
             {
-                await channel.QueueDeclareAsync(
-                    queue: queueName,
-                    durable: true,
-                    exclusive: false,
-                    autoDelete: false,
-                    arguments: null,
-                    cancellationToken: cancellationToken);
+                if (queueName == NotificationQueues.GenericRequest)
+                {
+                    await NotificationQueues.DeclareGenericRequestQueuesAsync(channel, cancellationToken);
+                }
+                else
+                {
+                    await channel.QueueDeclareAsync(
+                        queue: queueName,
+                        durable: true,
+                        exclusive: false,
+                        autoDelete: false,
+                        arguments: null,
+                        cancellationToken: cancellationToken);
+                }
 
                 var properties = new BasicProperties
                 {

@@ -18,6 +18,17 @@ public interface INotificationService
     /// <exception cref="NotificationSuppressedException">
     /// Người quản trị đã tắt chủ động key này trong phạm vi — không gửi, không fallback.
     /// </exception>
+    /// <exception cref="NotificationDeliveryFailedException">
+    /// Ít nhất một kênh gửi hỏng do lỗi provider. Thông báo đã được lưu kèm log
+    /// <c>Failed</c>; gọi lại với CÙNG <paramref name="dedupKey"/> sẽ chỉ gửi lại
+    /// những kênh chưa thành công, không tạo bản ghi trùng.
+    /// </exception>
+    /// <param name="dedupKey">
+    /// Khoá nghiệp vụ ổn định cho thông báo này (vd <c>payment.confirmed:{messageId}:buyer</c>).
+    /// Bắt buộc với mọi đường gọi qua outbox/RabbitMQ: nó biến lần retry thành
+    /// "gửi lại kênh hỏng" thay vì "tạo thông báo mới". Bỏ trống thì mỗi lần gọi tạo
+    /// một thông báo mới — chỉ dùng cho thông báo thủ công, một lần, không retry.
+    /// </param>
     Task<NotificationEntity> CreateNotificationAsync(
         Guid userId,
         string templateCode,
@@ -27,7 +38,8 @@ public interface INotificationService
         Dictionary<string, object>? payload = null,
         List<NotificationAttachment>? attachments = null,
         NotificationPriority priority = NotificationPriority.Normal,
-        Guid? eventId = null);
+        Guid? eventId = null,
+        string? dedupKey = null);
 
     Task<NotificationEntity> CreateManualNotificationAsync(
         Guid userId,
@@ -47,7 +59,8 @@ public interface INotificationService
         DateTime scheduledAt,
         string? actionCode = null,
         Dictionary<string, object>? payload = null,
-        List<NotificationAttachment>? attachments = null);
+        List<NotificationAttachment>? attachments = null,
+        NotificationPriority priority = NotificationPriority.Normal);
 
     /// <summary>
     /// Gửi thông báo đã lên lịch bằng snapshot content (không render lại).
@@ -59,7 +72,14 @@ public interface INotificationService
 
     Task MarkAsReadAsync(Guid notificationId, Guid userId);
 
-    Task<bool> CancelScheduledNotificationAsync(Guid scheduleId, Guid userId);
+    Task<ScheduledNotificationCancellationResult> CancelScheduledNotificationAsync(Guid scheduleId, Guid userId);
+}
+
+public enum ScheduledNotificationCancellationResult
+{
+    Cancelled,
+    NotFound,
+    NotPending
 }
 
 public class NotificationPreview

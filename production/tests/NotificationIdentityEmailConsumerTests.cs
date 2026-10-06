@@ -3,6 +3,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Notification.Application;
 using Ticketing.Notification.Application.Interfaces;
+using Ticketing.Notification.Application.Services;
+using Ticketing.Notification.Domain.Entities;
 using Xunit;
 
 public sealed class NotificationIdentityEmailConsumerTests
@@ -22,7 +24,8 @@ public sealed class NotificationIdentityEmailConsumerTests
             $$"""{"userId":"{{userId}}","email":"a@example.test","token":"a+b/c","purpose":"email_confirmation"}""");
 
         var consumer = new IdentityAccountEmailConsumer(
-            email, config, NullLogger<IdentityAccountEmailConsumer>.Instance);
+            email, config, new EmptyTemplateResolver(), new UnusedTemplateRenderer(),
+            NullLogger<IdentityAccountEmailConsumer>.Instance);
 
         await consumer.HandleAsync(message, CancellationToken.None);
 
@@ -46,7 +49,8 @@ public sealed class NotificationIdentityEmailConsumerTests
             $$"""{"userId":"{{userId}}","email":"b@example.test","token":"reset token","purpose":"password_reset"}""");
 
         var consumer = new IdentityPasswordResetEmailConsumer(
-            email, config, NullLogger<IdentityPasswordResetEmailConsumer>.Instance);
+            email, config, new EmptyTemplateResolver(), new UnusedTemplateRenderer(),
+            NullLogger<IdentityPasswordResetEmailConsumer>.Instance);
 
         await consumer.HandleAsync(message, CancellationToken.None);
 
@@ -80,5 +84,19 @@ public sealed class NotificationIdentityEmailConsumerTests
             Body = body;
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class EmptyTemplateResolver : INotificationTemplateResolver
+    {
+        public Task<NotificationTemplateResolution> ResolveAsync(
+            string notificationKey, Guid? eventId, CancellationToken cancellationToken = default)
+            => Task.FromResult(NotificationTemplateResolution.None);
+    }
+
+    private sealed class UnusedTemplateRenderer : ITemplateRenderingService
+    {
+        public Task<NotificationContent> RenderAsync(
+            NotificationTemplate template, Dictionary<string, object> data)
+            => throw new NotSupportedException();
     }
 }
