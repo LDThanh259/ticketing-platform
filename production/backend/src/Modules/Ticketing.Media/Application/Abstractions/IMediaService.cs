@@ -25,6 +25,10 @@ public interface IMediaService
 
     Task<Stream?> OpenAssetStreamAsync(Guid id, CancellationToken cancellationToken = default);
 
+    Task<(Stream Stream, string ContentType)?> OpenPublicThumbnailStreamAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Presigned URL để browser tải thẳng ảnh media công khai từ object storage, hoặc
     /// <c>null</c> khi phải stream qua API. Chỉ trả URL cho asset đã qua đúng chính sách

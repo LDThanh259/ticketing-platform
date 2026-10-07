@@ -1,9 +1,13 @@
 using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using QRCoder;
 using Ticketing.Core.Contracts;
 using Ticketing.Core.Money;
 using Ticketing.Core.Resources;
 using Ticketing.Infrastructure.Outbox;
+using Ticketing.Notification.Application.Interfaces;
 using Ticketing.Notification.Application.Services;
 using Ticketing.Notification.Domain.Entities;
 using Ticketing.Notification.Domain.Exceptions;
@@ -27,30 +31,80 @@ public sealed class BookingSucceededNotificationConsumer(
     IBookingOrderReader orders,
     ICatalogEventReader events,
     ICatalogShowScheduleReader schedule,
+    ITicketDeliveryReader tickets,
     ILogger<BookingSucceededNotificationConsumer> logger)
     : IOutboxMessageConsumer
 {
-    public string EventType => "payment.confirmed";
+    public string EventType => "ticket.issued";
 
-    public string ConsumerName => "notification:booking-succeeded";
+    public string ConsumerName => "notification:booking-ticket-email";
 
     public async Task HandleAsync(OutboxMessage message, CancellationToken ct)
     {
         var orderId = BookingOutboxPayload.ReadOrderId(message);
-        var context = await BookingNotificationContext.LoadAsync(orders, events, schedule, orderId, ct, logger);
+        var context = await BookingNotificationContext.LoadAsync(orders, events, schedule, orderId, ct, logger)
+            ?? throw new InvalidOperationException("Issued tickets reference an unreadable order or event.");
+        var issuedTickets = await tickets.GetIssuedOrderTicketsAsync(orderId, ct);
+        if (issuedTickets.Count != context.Quantity)
+            throw new InvalidOperationException("Ticket issuance is incomplete; ticket email is not ready.");
 
-        if (context is null)
+        var (ticketListHtml, images) = BuildTicketList(issuedTickets);
+        var data = context.ToTemplateData(BookingOutboxPayload.EmptyExtras);
+        data["OrderCode"] = context.OrderId.ToString("N").ToUpperInvariant();
+        data["TicketTypeSummary"] = string.Join(", ", context.Lines
+            .GroupBy(line => line.TicketTypeName, StringComparer.Ordinal)
+            .Select(group => $"{group.Key} × {group.Sum(line => line.Quantity)}"));
+        data["TicketListHtml"] = ticketListHtml;
+
+        await notifications.SendEssentialEmailAsync(
+            context.BuyerUserId,
+            NotificationTemplateConstants.BookingSucceeded,
+            data,
+            context.EventId,
+            $"booking-ticket-email:{context.OrderId:D}",
+            images,
+            ct,
+            context.BannerMediaId);
+
+        logger.LogInformation(
+            "Ticket email processed for order {OrderId} (event {EventId}, tickets {TicketCount}).",
+            context.OrderId, context.EventId, issuedTickets.Count);
+    }
+
+    private static (string Html, List<EmailAttachment> Images) BuildTicketList(
+        IReadOnlyList<TicketDeliveryQrDto> tickets)
+    {
+        var html = new StringBuilder();
+        var images = new List<EmailAttachment>(tickets.Count);
+        foreach (var ticket in tickets)
         {
-            return;
+            var fileName = $"ticket-{ticket.TicketId:N}.png";
+            var qrData = new QRCodeGenerator().CreateQrCode(ticket.Token, QRCodeGenerator.ECCLevel.Q);
+            var qrBytes = new PngByteQRCode(qrData).GetGraphic(pixelsPerModule: 6, drawQuietZones: true);
+            images.Add(new EmailAttachment { FileName = fileName, ContentType = "image/png", Content = qrBytes });
+
+            var seat = ticket.SeatLabel is null
+                ? string.Empty
+                : $"<div>Ghế: {HtmlEncoder.Default.Encode(ticket.SeatLabel)}</div>";
+            var section = ticket.SectionId is null
+                ? string.Empty
+                : $"<div>Khu vực (mã): {HtmlEncoder.Default.Encode(ticket.SectionId.Value.ToString("D"))}</div>";
+            html.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;max-width:420px;margin:0 auto 14px;border:1px solid #e2e6df;border-collapse:separate;border-spacing:0;background-color:#fffefa;\">")
+                .Append("<tr><td align=\"center\" bgcolor=\"#f8f5ed\" style=\"padding:16px 14px 12px;background-color:#f8f5ed;\">")
+                .Append("<p style=\"margin:0 0 10px;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:16px;font-weight:bold;letter-spacing:1.2px;color:#895532;\">VÉ #")
+                .Append(ticket.Ordinal.ToString(CultureInfo.InvariantCulture))
+                .Append("</p></td></tr><tr><td style=\"padding:14px 18px 18px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:20px;color:#59635f;\">")
+                .Append("<p style=\"margin:0 0 5px;font-size:16px;line-height:22px;font-weight:bold;color:#26312f;\">")
+                .Append(HtmlEncoder.Default.Encode(ticket.TicketTypeName))
+                .Append("</p>")
+                .Append(seat).Append(section)
+                .Append("<p style=\"margin:8px 0 0;font-size:12px;line-height:18px;\">Mã QR đính kèm: <strong>")
+                .Append(HtmlEncoder.Default.Encode(fileName))
+                .Append("</strong></p>")
+                .Append("</td></tr></table>");
         }
 
-        await BookingNotificationContext.SendAsync(
-            notifications, context,
-            NotificationTemplateConstants.BookingSucceeded,
-            NotificationType.Order,
-            extra: BookingOutboxPayload.EmptyExtras,
-            dedupKey: $"{ConsumerName}:{message.Id}",
-            logger, ct);
+        return (html.ToString(), images);
     }
 }
 
@@ -98,11 +152,13 @@ internal sealed record BookingNotificationContext(
     Guid OrderId,
     Guid BuyerUserId,
     Guid EventId,
+    Guid? BannerMediaId,
     string EventName,
     string ShowName,
     int Quantity,
     long AmountMinor,
-    string Currency)
+    string Currency,
+    IReadOnlyList<BookingOrderLineDto> Lines)
 {
     internal static async Task<BookingNotificationContext?> LoadAsync(
         IBookingOrderReader orders,
@@ -137,11 +193,13 @@ internal sealed record BookingNotificationContext(
             order.OrderId,
             order.BuyerUserId,
             catalogEvent.EventId,
+            catalogEvent.BannerMediaId,
             catalogEvent.Title,
             FormatShowName(showSchedule?.StartAt),
             order.Lines.Sum(l => l.Quantity),
             order.AmountMinor,
-            order.Currency);
+            order.Currency,
+            order.Lines);
     }
 
     internal static async Task SendAsync(
@@ -194,7 +252,7 @@ internal sealed record BookingNotificationContext(
     /// Biến template lấy 100% từ dữ liệu backend đã xác thực. Tập biến phải khớp
     /// <see cref="NotificationKeyCatalog"/> — thiếu biến là chỗ trống trong nội dung gửi.
     /// </summary>
-    private Dictionary<string, object> ToTemplateData(IReadOnlyDictionary<string, object> extra)
+    internal Dictionary<string, object> ToTemplateData(IReadOnlyDictionary<string, object> extra)
     {
         var data = new Dictionary<string, object>(StringComparer.Ordinal)
         {

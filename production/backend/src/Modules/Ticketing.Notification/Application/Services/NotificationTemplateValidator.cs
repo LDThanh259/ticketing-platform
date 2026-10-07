@@ -83,5 +83,8 @@ public static partial class NotificationTemplateValidator
     /// trị chưa nhập giá trị. KHÔNG dùng tên hiển thị làm key.
     /// </summary>
     public static Dictionary<string, object> SampleData(string notificationKey) =>
-        AllowedVariables(notificationKey).ToDictionary(v => v, v => (object)v, StringComparer.Ordinal);
+        AllowedVariables(notificationKey).ToDictionary(
+            variable => variable,
+            variable => (object)(variable == "EventBannerUrl" ? string.Empty : variable),
+            StringComparer.Ordinal);
 }

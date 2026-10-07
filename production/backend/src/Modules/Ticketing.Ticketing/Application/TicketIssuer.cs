@@ -47,6 +47,7 @@ public sealed class TicketIssuer(
     BookingDbContext booking,
     IOrderSeatAllocationReader allocations,
     ICrossModuleUnitOfWork uow,
+    IOutboxRepository outbox,
     ILogger<TicketIssuer> logger) : ITicketIssuer
 {
     public async Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct)
@@ -138,6 +139,12 @@ public sealed class TicketIssuer(
         }
 
         await db.SaveChangesAsync(ct);
+        if (created > 0)
+        {
+            await outbox.WriteAsync(
+                "order", orderId.ToString("D"), "ticket.issued",
+                new { orderId }, uow.Connection!, uow.Transaction, ct);
+        }
         await uow.CommitAsync(ct);
 
         if (created > 0)

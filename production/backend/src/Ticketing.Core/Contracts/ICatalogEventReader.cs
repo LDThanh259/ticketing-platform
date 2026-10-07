@@ -10,7 +10,11 @@ namespace Ticketing.Core.Contracts;
 /// Tổ chức sở hữu event. Header <c>X-Organization-Id</c> của người gọi KHÔNG đủ để
 /// kết luận họ được phép chạm vào event này — phải so với giá trị này.
 /// </param>
-public sealed record CatalogEventContextDto(Guid EventId, string Title, Guid? OrganizationId);
+public sealed record CatalogEventContextDto(
+    Guid EventId,
+    string Title,
+    Guid? OrganizationId,
+    Guid? BannerMediaId = null);
 
 /// <summary>
 /// Catalog → module khác: tra cứu event theo event hoặc theo suất diễn.

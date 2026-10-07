@@ -46,7 +46,7 @@ public sealed class BookingOrderReader(
         var items = await db.OrderItems
             .AsNoTracking()
             .Where(i => i.OrderId == row.Id)
-            .Select(i => new { i.TicketTypeId, i.Quantity })
+            .Select(i => new { i.Id, i.TicketTypeId, i.Quantity })
             .ToListAsync(cancellationToken);
 
         var ticketTypes = await catalogTicketTypes.GetBatchByIdsAsync(
@@ -55,6 +55,7 @@ public sealed class BookingOrderReader(
         var lines = items
             .OrderBy(i => i.TicketTypeId)
             .Select(i => new BookingOrderLineDto(
+                i.Id,
                 i.TicketTypeId,
                 ticketTypes.TryGetValue(i.TicketTypeId, out var t) ? t.Name : string.Empty,
                 i.Quantity))

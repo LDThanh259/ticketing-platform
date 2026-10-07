@@ -82,7 +82,9 @@ public class NotificationDataSeeder
                 pushContent: content,
                 pushImageUrl: string.Empty,
                 emailSubject: title,
-                emailHtmlContent: $"<div>{content}</div>",
+                emailHtmlContent: definition.Key == NotificationTemplateConstants.BookingSucceeded
+                    ? NotificationFallbackDefaults.BookingSucceededEmailHtml
+                    : $"<div>{content}</div>",
                 emailInlineImageUrl: string.Empty,
                 smsTextContent: content,
                 variables: [.. definition.Variables],

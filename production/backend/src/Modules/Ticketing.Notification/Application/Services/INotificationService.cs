@@ -1,5 +1,6 @@
 using Ticketing.Notification.Domain.Entities;
 using Ticketing.Notification.Domain.Exceptions;
+using Ticketing.Notification.Application.Interfaces;
 
 namespace Ticketing.Notification.Application.Services;
 
@@ -40,6 +41,17 @@ public interface INotificationService
         NotificationPriority priority = NotificationPriority.Normal,
         Guid? eventId = null,
         string? dedupKey = null);
+
+    /// <summary>Delivers mandatory booking tickets by email, bypassing preferences and template channel flags.</summary>
+    Task SendEssentialEmailAsync(
+        Guid userId,
+        string templateCode,
+        Dictionary<string, object> data,
+        Guid eventId,
+        string dedupKey,
+        IReadOnlyList<EmailAttachment> qrImages,
+        CancellationToken cancellationToken = default,
+        Guid? eventBannerMediaId = null);
 
     Task<NotificationEntity> CreateManualNotificationAsync(
         Guid userId,
