@@ -15,7 +15,7 @@ public sealed class CatalogEventReader(CatalogDbContext db) : ICatalogEventReade
         Guid eventId, CancellationToken cancellationToken = default) =>
         db.Events.AsNoTracking()
             .Where(e => e.Id == eventId)
-            .Select(e => new CatalogEventContextDto(e.Id, e.Title, e.OrganizationId))
+            .Select(e => new CatalogEventContextDto(e.Id, e.Title, e.OrganizationId, e.BannerMediaId))
             .FirstOrDefaultAsync(cancellationToken);
 
     public Task<CatalogEventContextDto?> GetByShowAsync(
@@ -24,7 +24,7 @@ public sealed class CatalogEventReader(CatalogDbContext db) : ICatalogEventReade
             from show in db.Shows.AsNoTracking()
             join evt in db.Events.AsNoTracking() on show.EventId equals evt.Id
             where show.Id == showId
-            select new CatalogEventContextDto(evt.Id, evt.Title, evt.OrganizationId))
+            select new CatalogEventContextDto(evt.Id, evt.Title, evt.OrganizationId, evt.BannerMediaId))
             .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<IReadOnlyList<CatalogEventContextDto>> ListByOrganizationAsync(
@@ -32,6 +32,6 @@ public sealed class CatalogEventReader(CatalogDbContext db) : ICatalogEventReade
         await db.Events.AsNoTracking()
             .Where(e => e.OrganizationId == organizationId)
             .OrderBy(e => e.StartAt)
-            .Select(e => new CatalogEventContextDto(e.Id, e.Title, e.OrganizationId))
+            .Select(e => new CatalogEventContextDto(e.Id, e.Title, e.OrganizationId, e.BannerMediaId))
             .ToListAsync(cancellationToken);
 }

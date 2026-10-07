@@ -28,7 +28,8 @@ public sealed class NotificationServiceHarness
         NotificationDbContext context,
         NotificationTemplate? template = null,
         FakeEmailService? email = null,
-        FakeSmsService? sms = null)
+        FakeSmsService? sms = null,
+        INotificationTemplateResolver? templateResolver = null)
     {
         var emailService = email ?? new FakeEmailService();
         var smsService = sms ?? new FakeSmsService();
@@ -36,13 +37,13 @@ public sealed class NotificationServiceHarness
         var push = new FakePushService();
         var clock = new FixedClock();
 
-        var resolver = new FakeTemplateResolver(template);
+        var resolver = templateResolver as FakeTemplateResolver ?? new FakeTemplateResolver(template);
         var service = new NotificationService(
             context,
             clock,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<NotificationService>.Instance,
             new FakeTemplateService(template),
-            resolver,
+            templateResolver ?? resolver,
             new FakeTemplateRenderer(),
             new AllowAllPreferenceService(),
             emailService,

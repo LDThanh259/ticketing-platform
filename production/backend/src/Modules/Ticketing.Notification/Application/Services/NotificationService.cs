@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using Ticketing.Core.Contracts;
 using Ticketing.Notification.Application.Interfaces;
 using Ticketing.Notification.Domain.Constants;
 using Ticketing.Notification.Domain.Entities;
@@ -28,6 +30,7 @@ public class NotificationService : INotificationService
     private readonly ISmsService _smsService;
     private readonly IPushNotificationService _pushService;
     private readonly ISignalRNotificationService _signalRService;
+    private readonly IEventBannerUrlReader? _eventBannerUrlReader;
 
     public NotificationService(
         INotificationDbContext context,
@@ -40,7 +43,8 @@ public class NotificationService : INotificationService
         IEmailService emailService,
         ISmsService smsService,
         IPushNotificationService pushService,
-        ISignalRNotificationService signalRService)
+        ISignalRNotificationService signalRService,
+        IEventBannerUrlReader? eventBannerUrlReader = null)
     {
         _context = context;
         _dateTime = dateTime;
@@ -53,6 +57,7 @@ public class NotificationService : INotificationService
         _smsService = smsService;
         _pushService = pushService;
         _signalRService = signalRService;
+        _eventBannerUrlReader = eventBannerUrlReader;
     }
 
     public async Task<NotificationEntity> CreateNotificationAsync(
@@ -128,6 +133,165 @@ public class NotificationService : INotificationService
             notification.Id, userId, channels.Count);
 
         return notification;
+    }
+
+    public async Task SendEssentialEmailAsync(
+        Guid userId,
+        string templateCode,
+        Dictionary<string, object> data,
+        Guid eventId,
+        string dedupKey,
+        IReadOnlyList<EmailAttachment> qrImages,
+        CancellationToken cancellationToken = default,
+        Guid? eventBannerMediaId = null)
+    {
+        if (qrImages.Count == 0)
+            throw new ArgumentException("Essential ticket email requires a QR image for every ticket.", nameof(qrImages));
+
+        var notificationId = NotificationDedupKey.ToNotificationId(dedupKey);
+        var notification = await _context.Notifications
+            .Include(n => n.Logs)
+            .FirstOrDefaultAsync(n => n.Id == notificationId, cancellationToken);
+
+        if (notification?.HasSuccessfulLogForChannel(NotificationChannel.Email) == true)
+            return;
+
+        string body;
+        string subject;
+        Guid? templateId = null;
+        if (notification is not null)
+        {
+            body = notification.Content.EmailBody ?? string.Empty;
+            subject = notification.Content.EmailSubject ?? string.Empty;
+            templateId = notification.TemplateId;
+        }
+        else
+        {
+            var resolution = await _templateResolver.ResolveAsync(templateCode, eventId, cancellationToken);
+            var template = resolution.Suppressed ? null : resolution.Template;
+            var bannerUrl = IsEventSpecificTemplate(template, eventId) && eventBannerMediaId is { } mediaId
+                ? await GetEventBannerUrlAsync(eventId, mediaId, cancellationToken)
+                : null;
+            var safeHtmlData = data.ToDictionary(
+                pair => pair.Key,
+                pair => pair.Key == "TicketListHtml"
+                    ? pair.Value
+                    : (object)HtmlEncoder.Default.Encode(pair.Value?.ToString() ?? string.Empty),
+                StringComparer.Ordinal);
+            safeHtmlData["EventBannerUrl"] = HtmlEncoder.Default.Encode(bannerUrl ?? string.Empty);
+
+            if (template?.GetCurrentVersion() is { } version)
+            {
+                templateId = template.Id;
+                subject = version.RenderField(version.EmailSubject, data);
+                body = version.RenderField(version.EmailHtmlContent, safeHtmlData);
+            }
+            else
+            {
+                var fallback = NotificationFallbackDefaults.GetFallbackDefinition(templateCode);
+                subject = fallback?.Title is { } fallbackTitle
+                    ? RenderTemplate(fallbackTitle, data)
+                    : "Vé điện tử";
+                body = templateCode == NotificationTemplateConstants.BookingSucceeded
+                    ? RenderTemplate(NotificationFallbackDefaults.BookingSucceededEmailHtml, safeHtmlData)
+                    : fallback?.Content is { } fallbackBody
+                        ? $"<div>{RenderTemplate(fallbackBody, safeHtmlData)}</div>"
+                        : "<div>Vé điện tử của bạn</div>";
+            }
+
+            var ticketListHtml = data.GetValueOrDefault("TicketListHtml")?.ToString() ?? string.Empty;
+            var requiredValues = new[] { "EventName", "ShowName", "OrderCode", "Quantity", "TicketTypeSummary", "TotalAmount", "Currency" }
+                .Select(key => data.GetValueOrDefault(key)?.ToString() ?? string.Empty)
+                .Where(value => value.Length > 0);
+            var missingAttachmentNotice = qrImages.Any(image =>
+                !body.Contains(HtmlEncoder.Default.Encode(image.FileName), StringComparison.Ordinal));
+            if (string.IsNullOrWhiteSpace(subject))
+                subject = NotificationFallbackDefaults.GetFallbackDefinition(templateCode)?.Title is { } fallbackTitle
+                    ? RenderTemplate(fallbackTitle, data)
+                    : "Vé điện tử";
+            if (requiredValues.Any(value => !body.Contains(HtmlEncoder.Default.Encode(value), StringComparison.Ordinal))
+                || missingAttachmentNotice)
+            {
+                body += BuildRequiredTicketDetails(data, missingAttachmentNotice ? ticketListHtml : string.Empty);
+            }
+
+            notification = NotificationEntity.Create(
+                notificationId, userId, templateId,
+                NotificationContent.CreateForEmail(subject, body),
+                NotificationType.Order, data, priority: NotificationPriority.High);
+            _context.Notifications.Add(notification);
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+
+        var email = await GetUserEmailAsync(userId);
+        var error = string.IsNullOrWhiteSpace(email) ? "RecipientEmailUnavailable" : null;
+        try
+        {
+            if (error is not null)
+                throw new InvalidOperationException(error);
+
+            // QR images remain attachments, so each image is encoded only once in Brevo's request.
+            await _emailService.SendEmailAsync(email!, subject, body, qrImages.ToList());
+        }
+        catch (Exception ex)
+        {
+            error = error ?? ex.GetType().Name;
+            var failedLog = notification.AddLog(
+                NotificationChannel.Email, NotificationLogStatus.Failed, errorMessage: error);
+            _context.NotificationLogs.Add(failedLog);
+            notification.UpdateStatus(NotificationStatus.Failed);
+            await _context.SaveChangesAsync(cancellationToken);
+            throw new NotificationDeliveryFailedException(
+                notification.Id,
+                [NotificationChannel.Email],
+                new Dictionary<NotificationChannel, string> { [NotificationChannel.Email] = error });
+        }
+
+        var successLog = notification.AddLog(NotificationChannel.Email, NotificationLogStatus.Success);
+        _context.NotificationLogs.Add(successLog);
+        notification.UpdateStatus(NotificationStatus.Sent);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    private static bool IsEventSpecificTemplate(NotificationTemplate? template, Guid eventId) =>
+        template?.Scope == NotificationTemplateScope.EventSpecific && template.EventId == eventId;
+
+    private async Task<string?> GetEventBannerUrlAsync(
+        Guid eventId,
+        Guid mediaId,
+        CancellationToken cancellationToken)
+    {
+        if (_eventBannerUrlReader is null) return null;
+
+        try
+        {
+            return await _eventBannerUrlReader.GetUrlAsync(eventId, mediaId, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex,
+                "Could not prepare event banner {MediaId} for ticket email for event {EventId}.",
+                mediaId, eventId);
+            return null;
+        }
+    }
+
+    private static string RenderTemplate(string template, Dictionary<string, object> data)
+    {
+        var result = template;
+        foreach (var (key, value) in data)
+            result = result.Replace($"{{{{{key}}}}}", value?.ToString() ?? string.Empty, StringComparison.Ordinal);
+        return result;
+    }
+
+    private static string BuildRequiredTicketDetails(Dictionary<string, object> data, string ticketListHtml)
+    {
+        string Value(string key) => HtmlEncoder.Default.Encode(data.GetValueOrDefault(key)?.ToString() ?? string.Empty);
+        return $"<section><h2>Thông tin vé</h2><p>Sự kiện: {Value("EventName")}</p>"
+            + $"<p>Suất diễn: {Value("ShowName")}</p><p>Mã order: {Value("OrderCode")}</p>"
+            + $"<p>Số lượng: {Value("Quantity")} vé ({Value("TicketTypeSummary")})</p>"
+            + $"<p>Tổng tiền: {Value("TotalAmount")} {Value("Currency")}</p>"
+            + ticketListHtml + "</section>";
     }
 
     /// <summary>

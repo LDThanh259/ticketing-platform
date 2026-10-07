@@ -162,6 +162,20 @@ public class MediaController : ControllerBase
         return File(stream, asset?.ContentType ?? "application/octet-stream", asset?.FileName);
     }
 
+    /// <summary>GET /api/media/{id}/thumbnail — stable public thumbnail URL for email and embeds.</summary>
+    [HttpGet("{id:guid}/thumbnail")]
+    public async Task<ActionResult> DownloadThumbnail(Guid id)
+    {
+        var image = await _mediaService.OpenPublicThumbnailStreamAsync(id, HttpContext.RequestAborted);
+        if (image is null)
+            return NotFound(ApiResponse<MediaAssetResponse>.Fail(
+                BusinessErrorCodes.NotFound, "Public media thumbnail not found."));
+
+        Response.Headers.CacheControl = "public, max-age=86400";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(image.Value.Stream, image.Value.ContentType);
+    }
+
     /// <summary>
     /// DELETE /api/media/{id} — soft delete.
     /// </summary>

@@ -1,7 +1,7 @@
 namespace Ticketing.Core.Contracts;
 
 /// <summary>Một dòng vé của order, đã gắn tên hạng vé để dựng biến template.</summary>
-public sealed record BookingOrderLineDto(Guid TicketTypeId, string TicketTypeName, int Quantity);
+public sealed record BookingOrderLineDto(Guid OrderItemId, Guid TicketTypeId, string TicketTypeName, int Quantity);
 
 /// <summary>
 /// Dữ liệu order tối thiểu để dựng thông báo booking. Lấy từ DB tại thời điểm dispatch,

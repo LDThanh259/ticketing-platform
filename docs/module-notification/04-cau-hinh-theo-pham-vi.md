@@ -75,20 +75,26 @@ hay nội dung template do client gửi trong request booking.
 
 ```
 PaymentSettlementService (trong transaction thanh toán)
-  └─ outbox "payment.confirmed"                    → BookingSucceededNotificationConsumer  → booking.succeeded
-  └─ outbox "payment.late_success_refund_pending"   → BookingFailedNotificationConsumer     → booking.failed
+  └─ outbox "payment.confirmed" → PaymentConfirmedConsumer (Ticketing phát hành vé)
+       └─ cùng transaction: outbox "ticket.issued"
+            └─ BookingSucceededNotificationConsumer → booking.succeeded email + QR từng vé
+  └─ outbox "payment.late_success_refund_pending" → BookingFailedNotificationConsumer → booking.failed
 ```
 
 - Lỗi gửi thông báo **không** làm sai trạng thái booking/thanh toán: message chỉ tồn tại
   sau khi transaction commit, consumer chạy ở scope riêng.
-- Idempotency: `RoutingOutboxPublisher` + inbox khoá theo `(consumer, messageId)` — booking
-  retry hoặc xử lý lại không gửi trùng. Lỗi thì worker retry theo backoff sẵn có.
+- `ticket.issued` được ghi chung transaction với các vé đã phát hành; Notification không dựa
+  vào thứ tự consumer `payment.confirmed` và không đọc DbContext của Ticketing.
+- Idempotency: inbox khoá theo `(consumer, messageId)` và notification ID xác định từ order;
+  email thành công không gửi lại khi outbox retry. Lỗi gửi thì worker retry theo backoff.
 - Payload outbox chỉ mang `orderId`. **Người nhận, sự kiện, suất diễn, hạng vé, số vé và
-  tiền đều đọc lại từ DB** qua `IBookingOrderReader` + `ICatalogEventReader` +
-  `ICatalogTicketTypeReader` — không có dữ liệu nào đến từ client.
+  tiền đều đọc lại qua contracts**; Ticketing cấp token QR trong kết quả in-process từ đúng
+  `TicketQrSigner`. QR PNG chỉ nằm trong bộ nhớ và attachment của request gửi email; HTML và
+  notification không lưu token hoặc Base64 ảnh. Banner sự kiện dùng `EventBannerUrl` trỏ tới
+  thumbnail công khai.
 
-Biến dựng ở backend: `BookingCode`, `EventName`, `ShowName`, `Quantity`, `TotalAmount`,
-`Currency` (và `Reason` cho `booking.failed`). Tập biến khai báo trong
+Biến dựng ở backend: `BookingCode`, `OrderCode`, `EventName`, `ShowName`, `Quantity`,
+`TotalAmount`, `Currency`, `TicketListHtml`, `EventBannerUrl` (và `Reason` cho `booking.failed`). Tập biến khai báo trong
 `NotificationKeyCatalog` là nguồn sự thật; template dùng biến ngoài tập này bị từ chối khi
 lưu, và preview chỉ nhận các biến đã khai báo.
 

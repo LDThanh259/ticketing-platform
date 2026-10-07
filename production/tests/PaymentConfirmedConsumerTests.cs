@@ -150,6 +150,7 @@ public sealed class PaymentConfirmedConsumerTests
             sp.GetRequiredService<BookingDbContext>(),
             sp.GetRequiredService<IOrderSeatAllocationReader>(),
             sp.GetRequiredService<ICrossModuleUnitOfWork>(),
+            new InMemoryOutboxRepository(),
             NullLogger<TicketIssuer>.Instance));
         services.AddScoped<IOutboxMessageConsumer, PaymentConfirmedConsumer>();
         var provider = services.BuildServiceProvider();

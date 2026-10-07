@@ -216,15 +216,33 @@ public sealed class MediaService : IMediaService
         return await OpenStoredAssetAsync(asset, ct);
     }
 
+    public async Task<(Stream Stream, string ContentType)?> OpenPublicThumbnailStreamAsync(
+        Guid id, CancellationToken ct = default)
+    {
+        var asset = await _mediaRepository.GetByIdAsync(id, ct);
+        if (asset is null || !await IsPublicCatalogImageAsync(asset, ct))
+            return null;
+
+        var thumbnail = asset.Variants.FirstOrDefault(v => v.VariantType == MediaVariantType.Thumbnail_200);
+        var storageKey = thumbnail?.StorageKey ?? asset.StorageKey;
+        var stream = await OpenStoredObjectAsync(asset.Id, storageKey, ct);
+        return stream is null
+            ? null
+            : (stream, thumbnail is null ? asset.ContentType : "image/png");
+    }
+
     private async Task<Stream?> OpenStoredAssetAsync(MediaAsset asset, CancellationToken ct)
+        => await OpenStoredObjectAsync(asset.Id, asset.StorageKey, ct);
+
+    private async Task<Stream?> OpenStoredObjectAsync(Guid assetId, string storageKey, CancellationToken ct)
     {
         try
         {
-            return await _storageProvider.GetAsync(asset.StorageKey, ct);
+            return await _storageProvider.GetAsync(storageKey, ct);
         }
         catch (Minio.Exceptions.ObjectNotFoundException ex)
         {
-            _logger.LogWarning(ex, "Media object is missing from storage. AssetId={AssetId} StorageKey={StorageKey}", asset.Id, asset.StorageKey);
+            _logger.LogWarning(ex, "Media object is missing from storage. AssetId={AssetId} StorageKey={StorageKey}", assetId, storageKey);
             return null;
         }
     }

@@ -35,10 +35,13 @@ public abstract class FailingProvider
 
 public sealed class FakeEmailService : FailingProvider, IEmailService
 {
+    public List<(string To, string Subject, string Body, List<EmailAttachment>? Attachments)> Sent { get; } = [];
+
     public Task SendEmailAsync(
         string to, string subject, string body, List<EmailAttachment>? attachments = null)
     {
         RecordSend();
+        Sent.Add((to, subject, body, attachments));
         return Task.CompletedTask;
     }
 }

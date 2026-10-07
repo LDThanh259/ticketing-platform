@@ -72,10 +72,7 @@ public class EmailService : IEmailService
             return;
         }
 
-        var error = await response.Content.ReadAsStringAsync();
-        _logger.LogError(
-            "Failed to send email via Brevo API. Status: {Status}, Error: {Error}",
-            response.StatusCode, error);
-        throw new InvalidOperationException($"Brevo API Error: {error}");
+        _logger.LogError("Failed to send email via Brevo API. Status: {Status}", response.StatusCode);
+        throw new InvalidOperationException($"Brevo API returned {(int)response.StatusCode}.");
     }
 }

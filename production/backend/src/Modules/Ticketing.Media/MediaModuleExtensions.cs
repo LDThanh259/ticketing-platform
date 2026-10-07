@@ -1,5 +1,6 @@
 using Minio;
 using Microsoft.AspNetCore.DataProtection;
+using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Media.Application;
 using Ticketing.Media.Application.Abstractions;
@@ -89,6 +90,7 @@ public static class MediaModuleExtensions
 
         // Cross-module contracts
         services.AddScoped<IMediaReader, MediaReader>();
+        services.AddScoped<IEventBannerUrlReader, MediaEventBannerUrlReader>();
         services.AddScoped<IOutboxMessageConsumer, MediaDeletedConsumer>();
 
         // Background workers

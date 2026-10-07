@@ -617,7 +617,8 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
         await using var booking = fixture.CreateBookingDb();
         var uow = fixture.CreateUow();
         var issuer = new TicketIssuer(
-            ticketing, booking, new OrderSeatAllocationReader(booking), uow, NullLogger<TicketIssuer>.Instance);
+            ticketing, booking, new OrderSeatAllocationReader(booking), uow,
+            new InMemoryOutboxRepository(), NullLogger<TicketIssuer>.Instance);
         try
         {
             return await issuer.IssueForPaidOrderAsync(orderId, CancellationToken.None);
