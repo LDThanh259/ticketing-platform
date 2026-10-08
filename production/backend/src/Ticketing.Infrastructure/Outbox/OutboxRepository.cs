@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Text.Json;
 using Npgsql;
@@ -6,6 +7,13 @@ using NpgsqlTypes;
 using Ticketing.Infrastructure.Inbox;
 
 namespace Ticketing.Infrastructure.Outbox;
+
+internal static class OutboxCorrelationContext
+{
+    public static string? CurrentId() =>
+        Activity.Current?.GetTagItem("correlation.id") as string
+        ?? (Activity.Current is { } activity ? activity.TraceId.ToString() : null);
+}
 
 public sealed record OutboxMessage(
     Guid Id,
@@ -22,6 +30,7 @@ public sealed record OutboxMessage(
 {
     public DateTimeOffset? QuarantinedAt { get; init; }
     public string? QuarantineReason { get; init; }
+    public string? CorrelationId { get; init; }
 }
 
 public interface IOutboxRepository
@@ -44,6 +53,11 @@ public interface IOutboxRepository
 
     Task<IReadOnlyList<OutboxMessage>> ClaimPendingAsync(int limit, CancellationToken cancellationToken = default);
     Task MarkPublishedAsync(Guid id, CancellationToken cancellationToken = default);
+    async Task<bool> MarkPublishedAsync(Guid id, int expectedAttempts, CancellationToken cancellationToken = default)
+    {
+        await MarkPublishedAsync(id, cancellationToken);
+        return true;
+    }
     Task MarkFailedAsync(Guid id, string error, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default);
     /// <summary>
     /// Conditional form used by a worker so a stale lease cannot release a newer claim.
@@ -59,6 +73,12 @@ public interface IOutboxRepository
     Task QuarantineAsync(Guid id, int expectedAttempts, string reason, CancellationToken cancellationToken = default)
         => QuarantineAsync(id, reason, cancellationToken);
     Task<long> GetBacklogCountAsync(CancellationToken cancellationToken = default);
+    Task<long> GetQuarantinedCountAsync(CancellationToken cancellationToken = default) => Task.FromResult(0L);
+    Task<double> GetOldestPendingAgeSecondsAsync(CancellationToken cancellationToken = default) => Task.FromResult(0d);
+    Task<IReadOnlyList<OutboxMessage>> ListQuarantinedAsync(int limit, int offset, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<OutboxMessage>>([]);
+    Task<bool> ReplayQuarantinedAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult(false);
+    Task<bool> RenewLeaseAsync(Guid id, int expectedAttempts, CancellationToken cancellationToken = default) => Task.FromResult(true);
 }
 
 public interface IOutboxPublisher
@@ -100,6 +120,7 @@ public sealed class InMemoryOutboxRepository : IOutboxRepository
             now,
             null,
             null);
+        message = message with { CorrelationId = OutboxCorrelationContext.CurrentId() };
         _messages[id] = message;
         return Task.CompletedTask;
     }
@@ -162,6 +183,28 @@ public sealed class InMemoryOutboxRepository : IOutboxRepository
         {
             _gate.Release();
         }
+    }
+
+    public async Task<bool> MarkPublishedAsync(Guid id, int expectedAttempts, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!_messages.TryGetValue(id, out var message) || message.Attempts != expectedAttempts
+                || message.QuarantinedAt is not null || message.PublishedAt is not null)
+                return false;
+
+            _messages[id] = message with
+            {
+                PublishedAt = _clock(),
+                QuarantinedAt = null,
+                QuarantineReason = null,
+                LeaseUntil = null,
+                LastError = null,
+            };
+            return true;
+        }
+        finally { _gate.Release(); }
     }
 
     public Task MarkFailedAsync(Guid id, string error, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default)
@@ -228,7 +271,62 @@ public sealed class InMemoryOutboxRepository : IOutboxRepository
     }
 
     public Task<long> GetBacklogCountAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult(_messages.Values.LongCount(m => m.PublishedAt is null && m.QuarantinedAt is null));
+        Task.FromResult(_messages.Values.LongCount(m => m.PublishedAt is null));
+
+    public Task<long> GetQuarantinedCountAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(_messages.Values.LongCount(m => m.PublishedAt is null && m.QuarantinedAt is not null));
+
+    public Task<double> GetOldestPendingAgeSecondsAsync(CancellationToken cancellationToken = default)
+    {
+        var oldest = _messages.Values
+            .Where(m => m.PublishedAt is null && m.QuarantinedAt is null)
+            .Select(m => (DateTimeOffset?)m.OccurredAt)
+            .Min();
+        return Task.FromResult(oldest is null ? 0 : Math.Max(0, (_clock() - oldest.Value).TotalSeconds));
+    }
+
+    public Task<IReadOnlyList<OutboxMessage>> ListQuarantinedAsync(int limit, int offset, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<OutboxMessage>>(_messages.Values
+            .Where(m => m.PublishedAt is null && m.QuarantinedAt is not null)
+            .OrderBy(m => m.QuarantinedAt)
+            .Skip(Math.Max(0, offset))
+            .Take(Math.Clamp(limit, 1, 100))
+            .ToArray());
+
+    public async Task<bool> ReplayQuarantinedAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!_messages.TryGetValue(id, out var message) || message.PublishedAt is not null || message.QuarantinedAt is null)
+                return false;
+            _messages[id] = message with
+            {
+                Attempts = 0,
+                NextAttemptAt = _clock(),
+                LeaseUntil = null,
+                QuarantinedAt = null,
+                QuarantineReason = null,
+                LastError = null
+            };
+            return true;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<bool> RenewLeaseAsync(Guid id, int expectedAttempts, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!_messages.TryGetValue(id, out var message) || message.Attempts != expectedAttempts
+                || message.PublishedAt is not null || message.QuarantinedAt is not null)
+                return false;
+            _messages[id] = message with { LeaseUntil = _clock() + _lease };
+            return true;
+        }
+        finally { _gate.Release(); }
+    }
 }
 
 public sealed class PostgresOutboxRepository : IOutboxRepository
@@ -236,10 +334,10 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
     private const string InsertSql = """
         INSERT INTO outbox_messages (
             id, aggregate_type, aggregate_id, event_type, payload_json,
-            occurred_at, published_at, attempts, next_attempt_at, last_error)
+            occurred_at, published_at, attempts, next_attempt_at, last_error, correlation_id)
         VALUES (
             @id, @aggregate_type, @aggregate_id, @event_type, @payload_json::jsonb,
-            now(), NULL, 0, now(), NULL);
+            now(), NULL, 0, now(), NULL, @correlation_id);
         """;
 
     private readonly IConfiguration _configuration;
@@ -287,6 +385,8 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
         cmd.Parameters.AddWithValue("aggregate_id", aggregateId);
         cmd.Parameters.AddWithValue("event_type", eventType);
         cmd.Parameters.AddWithValue("payload_json", JsonSerializer.Serialize(payload));
+        cmd.Parameters.Add("correlation_id", NpgsqlDbType.Text).Value =
+            (object?)OutboxCorrelationContext.CurrentId() ?? DBNull.Value;
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -314,7 +414,7 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
             WHERE m.id = cte.id
             RETURNING m.id, m.aggregate_type, m.aggregate_id, m.event_type, m.payload_json::text,
                       m.occurred_at, m.published_at, m.attempts, m.next_attempt_at, m.lease_until, m.last_error,
-                      m.quarantined_at, m.quarantine_reason;
+                      m.quarantined_at, m.quarantine_reason, m.correlation_id;
             """,
             connection,
             tx);
@@ -347,6 +447,21 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
             connection);
         cmd.Parameters.AddWithValue("id", id);
         await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<bool> MarkPublishedAsync(Guid id, int expectedAttempts, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            """
+            UPDATE outbox_messages
+            SET published_at = now(), last_error = NULL, lease_until = NULL,
+                quarantined_at = NULL, quarantine_reason = NULL
+            WHERE id = @id AND attempts = @attempts AND published_at IS NULL AND quarantined_at IS NULL;
+            """, connection);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("attempts", expectedAttempts);
+        return await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
     public Task MarkFailedAsync(Guid id, string error, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default)
@@ -414,10 +529,77 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
     {
         await using var connection = await OpenAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(
-            "SELECT COUNT(*) FROM outbox_messages WHERE published_at IS NULL AND quarantined_at IS NULL;",
+            "SELECT COUNT(*) FROM outbox_messages WHERE published_at IS NULL;",
             connection);
         var result = await cmd.ExecuteScalarAsync(cancellationToken);
         return Convert.ToInt64(result);
+    }
+
+    public async Task<long> GetQuarantinedCountAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            "SELECT COUNT(*) FROM outbox_messages WHERE published_at IS NULL AND quarantined_at IS NOT NULL;", connection);
+        return Convert.ToInt64(await cmd.ExecuteScalarAsync(cancellationToken));
+    }
+
+    public async Task<double> GetOldestPendingAgeSecondsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            "SELECT COALESCE(EXTRACT(EPOCH FROM now() - MIN(occurred_at)), 0) FROM outbox_messages WHERE published_at IS NULL AND quarantined_at IS NULL;",
+            connection);
+        return Convert.ToDouble(await cmd.ExecuteScalarAsync(cancellationToken));
+    }
+
+    public async Task<IReadOnlyList<OutboxMessage>> ListQuarantinedAsync(int limit, int offset, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            """
+            SELECT id, aggregate_type, aggregate_id, event_type, payload_json::text,
+                   occurred_at, published_at, attempts, next_attempt_at, lease_until, last_error,
+                   quarantined_at, quarantine_reason, correlation_id
+            FROM outbox_messages
+            WHERE published_at IS NULL AND quarantined_at IS NOT NULL
+            ORDER BY quarantined_at, id
+            LIMIT @limit OFFSET @offset;
+            """, connection);
+        cmd.Parameters.AddWithValue("limit", Math.Clamp(limit, 1, 100));
+        cmd.Parameters.AddWithValue("offset", Math.Max(offset, 0));
+        var result = new List<OutboxMessage>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) result.Add(ReadMessage(reader));
+        return result;
+    }
+
+    public async Task<bool> ReplayQuarantinedAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            """
+            UPDATE outbox_messages
+            SET attempts = 0, next_attempt_at = now(), lease_until = NULL,
+                quarantined_at = NULL, quarantine_reason = NULL, last_error = NULL
+            WHERE id = @id AND published_at IS NULL AND quarantined_at IS NOT NULL;
+            """, connection);
+        cmd.Parameters.AddWithValue("id", id);
+        return await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
+    }
+
+    public async Task<bool> RenewLeaseAsync(Guid id, int expectedAttempts, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            """
+            UPDATE outbox_messages
+            SET lease_until = now() + make_interval(secs => @lease_seconds)
+            WHERE id = @id AND attempts = @attempts AND published_at IS NULL AND quarantined_at IS NULL;
+            """, connection);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("attempts", expectedAttempts);
+        cmd.Parameters.AddWithValue("lease_seconds", _leaseSeconds);
+        return await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
     private async Task<NpgsqlConnection> OpenAsync(CancellationToken cancellationToken)
@@ -450,7 +632,9 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
             QuarantinedAt = reader.IsDBNull(11) ? null : new DateTimeOffset(
                 DateTime.SpecifyKind(reader.GetDateTime(11), DateTimeKind.Utc)),
             QuarantineReason = reader.IsDBNull(12) ? null : reader.GetString(12),
+            CorrelationId = reader.IsDBNull(13) ? null : reader.GetString(13),
         };
+
 }
 
 public static class OutboxMetrics
@@ -459,11 +643,24 @@ public static class OutboxMetrics
     public static readonly ObservableGauge<long> Backlog = Meter.CreateObservableGauge(
         "outbox_backlog",
         () => _backlogObserver?.Invoke() ?? 0,
-        description: "Unpublished, non-quarantined outbox messages");
+        description: "Unpublished outbox messages, including quarantined messages");
+    public static readonly ObservableGauge<long> Quarantined = Meter.CreateObservableGauge(
+        "outbox_quarantined_count",
+        () => _quarantinedObserver?.Invoke() ?? 0,
+        description: "Unpublished outbox messages in quarantine");
+    public static readonly ObservableGauge<double> OldestPendingAge = Meter.CreateObservableGauge(
+        "outbox_oldest_pending_age",
+        () => _oldestPendingAgeObserver?.Invoke() ?? 0,
+        unit: "s",
+        description: "Age in seconds of the oldest retryable outbox message");
 
     private static Func<long>? _backlogObserver;
+    private static Func<long>? _quarantinedObserver;
+    private static Func<double>? _oldestPendingAgeObserver;
 
     public static void SetBacklogObserver(Func<long> observer) => _backlogObserver = observer;
+    public static void SetQuarantinedObserver(Func<long> observer) => _quarantinedObserver = observer;
+    public static void SetOldestPendingAgeObserver(Func<double> observer) => _oldestPendingAgeObserver = observer;
 }
 
 public sealed class FakeOutboxPublisher(ILogger<FakeOutboxPublisher> logger, IInboxRepository inbox) : IOutboxPublisher

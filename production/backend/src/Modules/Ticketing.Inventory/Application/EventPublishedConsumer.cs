@@ -7,6 +7,7 @@ using Ticketing.MapDefinition.Application.Abstractions;
 using Ticketing.Inventory.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 
 namespace Ticketing.Inventory.Application;
 
@@ -167,8 +168,19 @@ public sealed class EventPublishedConsumer(
                 }
             }
 
+            // The inventory changes and inbox acknowledgement commit together. A crash
+            // cannot leave provisioned inventory without a processed inbox row (or vice versa).
             if (transaction is not null)
+            {
+                await inbox.MarkProcessedAsync(ConsumerName, messageId, message.PayloadJson,
+                    (NpgsqlConnection)database.Database.GetDbConnection(),
+                    (NpgsqlTransaction)transaction.GetDbTransaction(), ct);
                 await transaction.CommitAsync(ct);
+            }
+            else
+            {
+                await inbox.MarkProcessedAsync(ConsumerName, messageId, message.PayloadJson, ct);
+            }
         }
         catch
         {
@@ -182,7 +194,6 @@ public sealed class EventPublishedConsumer(
                 await transaction.DisposeAsync();
         }
 
-        await inbox.MarkProcessedAsync(ConsumerName, messageId, message.PayloadJson, ct);
     }
 
     private static void ValidateLegacyCompatibility(EventPublishedIntegrationEvent evt)

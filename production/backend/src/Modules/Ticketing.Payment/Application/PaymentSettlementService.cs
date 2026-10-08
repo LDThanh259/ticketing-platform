@@ -220,51 +220,7 @@ public sealed class PaymentSettlementService(
 
         if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= dbNow || !showIsSellable)
         {
-            // Late/unknown success: tiền đã về nhưng không còn hàng để bán — không MarkSold, không phát vé,
-            // chuyển sang hàng chờ refund và KHÔNG tự refund (cần người duyệt).
-            var exception = await db.PaymentExceptions.FirstOrDefaultAsync(
-                x => x.PaymentAttemptId == attempt.Id && x.Type == PaymentExceptionTypes.LateSuccessRefundPending, ct);
-            if (exception is null)
-            {
-                exception = new PaymentException
-                {
-                    Id = Guid.NewGuid(),
-                    PaymentAttemptId = attempt.Id,
-                    Type = PaymentExceptionTypes.LateSuccessRefundPending,
-                    AmountMinor = attempt.AmountMinor,
-                    ProviderReference = attempt.ProviderReference,
-                    Status = PaymentExceptionStatus.Pending,
-                    CreatedAt = dbNow
-                };
-                db.PaymentExceptions.Add(exception);
-                attempt.Status = PaymentStatus.UnknownPendingReconciliation;
-                // Không hạ một order đã Paid xuống LateSuccess (order đó đã được bán qua đường khác);
-                // khoản tiền thừa được theo dõi bằng exception trên attempt này.
-                if (order.Status != OrderStatus.Paid)
-                    order.Status = OrderStatus.LateSuccessRefundPending;
-                await outbox.WriteAsync("payment", attempt.Id.ToString(), "payment.late_success_refund_pending",
-                    new { attemptId = attempt.Id, orderId = order.Id, amountMinor = attempt.AmountMinor, reference = attempt.ProviderReference },
-                    uow.Connection!, uow.Transaction, ct);
-            }
-            else
-            {
-                attempt.Status = PaymentStatus.UnknownPendingReconciliation;
-            }
-
-            attempt.NextReconciliationAt = null;
-            attempt.RequiresManualReview = false;
-            attempt.ReconciliationNote = null;
-            attempt.LastReconciledAt = dbNow;
-            await ResolveManualReviewArtifactsAsync(attempt.Id, dbNow, ct);
-            if (providerEvent is not null)
-                providerEvent.ResponseJson = JsonSerializer.Serialize(new { status = "late_success_refund_pending" }, Json);
-            await booking.SaveChangesAsync(ct);
-            await db.SaveChangesAsync(ct);
-            await uow.CommitAsync(ct);
-            logger.LogWarning("Late payment success parked for refund: attempt {AttemptId} order {OrderId} source {Source}",
-                attempt.Id, order.Id, success.Source);
-            return new PaymentSettlementResult(PaymentSettlementOutcome.LateSuccessRefundPending, attempt.Id,
-                exception.Id, Detail: success.Source);
+            return await ParkLateSuccessAsync(attempt, order, providerEvent, success.Source, dbNow, ct);
         }
 
         await LockAsync(uow, """SELECT "Id" FROM "holds" WHERE "Id" = @id FOR UPDATE""", order.HoldId, ct);
@@ -273,13 +229,29 @@ public sealed class PaymentSettlementService(
         var buckets = hold.Items.Where(x => x.BucketId.HasValue).GroupBy(x => x.BucketId!.Value)
             .ToDictionary(x => x.Key, x => x.Sum(i => i.Quantity));
 
+        var transaction = booking.Database.CurrentTransaction
+            ?? throw new InvalidOperationException("Payment settlement transaction was not enlisted in Booking.");
+        await transaction.CreateSavepointAsync("before_inventory_sale", ct);
         try
         {
             // Kết quả thực tế của MarkSold được kiểm tra: service này throw khi hold không còn
             // sở hữu đủ inventory, và lỗi đó rollback toàn bộ transaction (không bán một phần).
             await inventory.MarkSoldAsync(hold.Id, dbNow, seatIds, buckets, ct);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or DbUpdateException or NpgsqlException)
+        catch (InvalidOperationException ex)
+        {
+            // Ownership can be lost if expiry released the hold just before settlement.
+            // Roll back only the inventory attempt, then commit this verified payment as
+            // late-success/refund-pending instead of discarding the provider confirmation.
+            await transaction.RollbackToSavepointAsync("before_inventory_sale", ct);
+            inventoryDb.ChangeTracker.Clear();
+            logger.LogWarning(ex,
+                "Verified payment for order {OrderId} arrived after inventory ownership was lost; parking for refund.",
+                order.Id);
+            return await ParkLateSuccessAsync(attempt, order, providerEvent,
+                "inventory_ownership_lost", dbNow, ct);
+        }
+        catch (Exception ex) when (ex is DbUpdateException or NpgsqlException)
         {
             await uow.RollbackAsync(ct);
             logger.LogError(ex,
@@ -288,6 +260,7 @@ public sealed class PaymentSettlementService(
             return new PaymentSettlementResult(PaymentSettlementOutcome.InventoryUnavailable, attempt.Id,
                 Detail: "inventory_not_owned");
         }
+        await transaction.ReleaseSavepointAsync("before_inventory_sale", ct);
 
         hold.Status = HoldStatus.Converted;
         order.Status = OrderStatus.Paid;
@@ -319,6 +292,7 @@ public sealed class PaymentSettlementService(
     {
         var dbNow = await uow.BeginAsync(ct);
         uow.Enlist(db);
+        uow.Enlist(booking);
 
         // Đọc attempt id trước khi lock (không giữ lock nào), rồi lock theo đúng thứ tự của nhánh
         // payment: attempt -> exception. Ngược thứ tự sẽ tạo chu kỳ chờ chéo với webhook/reconciliation.
@@ -385,6 +359,8 @@ public sealed class PaymentSettlementService(
             return new PaymentSettlementResult(PaymentSettlementOutcome.ReferenceMismatch, attempt.Id, exception.Id,
                 Detail: "refund_reference_mismatch");
         }
+        var orderWasPaid = attempt.Status == PaymentStatus.Paid;
+        var refundIsAutomaticLateSuccess = exception.Reason == PaymentExceptionTypes.AutomaticLateSuccessRefund;
         exception.ProviderRefundReference = providerRefundReference;
         attempt.Status = PaymentStatus.Refunded;
         attempt.RefundedAt ??= dbNow;
@@ -406,6 +382,15 @@ public sealed class PaymentSettlementService(
             item.LastReconciledAt = dbNow;
         }
 
+        if (orderWasPaid || refundIsAutomaticLateSuccess)
+        {
+            await LockAsync(uow, """SELECT "Id" FROM "orders" WHERE "Id" = @id FOR UPDATE""", attempt.OrderId, ct);
+            var order = await booking.Orders.SingleAsync(x => x.Id == attempt.OrderId, ct);
+            if ((orderWasPaid && order.Status == OrderStatus.Paid)
+                || (refundIsAutomaticLateSuccess && order.Status == OrderStatus.LateSuccessRefundPending))
+                order.Status = OrderStatus.Refunded;
+        }
+
         await outbox.WriteAsync("payment", attempt.Id.ToString(), "payment.refunded",
             new
             {
@@ -416,6 +401,8 @@ public sealed class PaymentSettlementService(
                 providerRefundReference
             },
             uow.Connection!, uow.Transaction, ct);
+        // Refund does not reopen inventory; that is the current platform policy (ADR-booking-inventory-consistency.md).
+        await booking.SaveChangesAsync(ct);
         await db.SaveChangesAsync(ct);
         await uow.CommitAsync(ct);
         logger.LogInformation("Payment refund settled Refunded: attempt {AttemptId} order {OrderId} source {Source}",
@@ -519,6 +506,55 @@ public sealed class PaymentSettlementService(
             item.NextReconciliationAt = null;
             item.LastReconciledAt = dbNow;
         }
+    }
+
+    private async Task<PaymentSettlementResult> ParkLateSuccessAsync(
+        PaymentAttempt attempt,
+        Order order,
+        PaymentProviderEvent? providerEvent,
+        string source,
+        DateTime dbNow,
+        CancellationToken ct)
+    {
+        var exception = await db.PaymentExceptions.FirstOrDefaultAsync(
+            x => x.PaymentAttemptId == attempt.Id
+                && x.Type == PaymentExceptionTypes.LateSuccessRefundPending, ct);
+        if (exception is null)
+        {
+            exception = new PaymentException
+            {
+                Id = Guid.NewGuid(),
+                PaymentAttemptId = attempt.Id,
+                Type = PaymentExceptionTypes.LateSuccessRefundPending,
+                AmountMinor = attempt.AmountMinor,
+                ProviderReference = attempt.ProviderReference,
+                Status = PaymentExceptionStatus.Pending,
+                CreatedAt = dbNow
+            };
+            db.PaymentExceptions.Add(exception);
+            await outbox.WriteAsync("payment", attempt.Id.ToString(), "payment.late_success_refund_pending",
+                new { attemptId = attempt.Id, orderId = order.Id, amountMinor = attempt.AmountMinor, reference = attempt.ProviderReference },
+                uow.Connection!, uow.Transaction, ct);
+        }
+
+        attempt.Status = PaymentStatus.UnknownPendingReconciliation;
+        if (order.Status != OrderStatus.Paid)
+            order.Status = OrderStatus.LateSuccessRefundPending;
+        attempt.NextReconciliationAt = null;
+        attempt.RequiresManualReview = false;
+        attempt.ReconciliationNote = null;
+        attempt.LastReconciledAt = dbNow;
+        await ResolveManualReviewArtifactsAsync(attempt.Id, dbNow, ct);
+        if (providerEvent is not null)
+            providerEvent.ResponseJson = JsonSerializer.Serialize(new { status = "late_success_refund_pending" }, Json);
+        await booking.SaveChangesAsync(ct);
+        await db.SaveChangesAsync(ct);
+        await uow.CommitAsync(ct);
+        logger.LogWarning(
+            "Late payment success parked for refund: attempt {AttemptId} order {OrderId} source {Source}",
+            attempt.Id, order.Id, source);
+        return new PaymentSettlementResult(PaymentSettlementOutcome.LateSuccessRefundPending,
+            attempt.Id, exception.Id, Detail: source);
     }
 
     private static async Task LockAsync(ICrossModuleUnitOfWork uow, string sql, Guid id, CancellationToken ct)

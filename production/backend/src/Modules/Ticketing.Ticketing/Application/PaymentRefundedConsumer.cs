@@ -65,8 +65,8 @@ public sealed class PaymentRefundedConsumer(
             throw new OutboxPermanentException(
                 $"payment.refunded message {message.Id} carries no usable orderId.");
 
-        var result = await revoker.RevokeOrderAsync(
-            orderId, TicketRevoker.PaymentRefundedReason, ct);
+        var result = await revoker.RevokeOrderForMessageAsync(
+            orderId, TicketRevoker.PaymentRefundedReason, message.Id, ct);
 
         if (result.Revoked == 0)
         {

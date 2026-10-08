@@ -1,5 +1,8 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
+using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Notification.Application.Interfaces;
 using Ticketing.Notification.Domain.Entities;
@@ -21,6 +24,7 @@ namespace Ticketing.Notification.Application;
 /// </summary>
 public sealed class IdentityUserProfileChangedConsumer(
     INotificationDbContext context,
+    IInboxRepository inbox,
     ILogger<IdentityUserProfileChangedConsumer> logger) : IOutboxMessageConsumer
 {
     // Khớp với AccountService.UserProfileChangedEventType ở Identity. Các event identity.*
@@ -47,33 +51,52 @@ public sealed class IdentityUserProfileChangedConsumer(
         var phone = Normalize(payload.PhoneNumber);
         var username = Normalize(payload.Username);
 
-        var existing = await context.NotificationUsers
-            .FirstOrDefaultAsync(u => u.Id == payload.UserId, ct);
-
-        if (existing is null)
+        await using var transaction = context.Database.IsRelational()
+            ? await context.Database.BeginTransactionAsync(ct)
+            : null;
+        try
         {
-            context.NotificationUsers.Add(new NotificationUser(payload.UserId, email, phone, username));
-            await context.SaveChangesAsync(ct);
+            var existing = await context.NotificationUsers
+                .FirstOrDefaultAsync(u => u.Id == payload.UserId, ct);
 
-            logger.LogInformation(
-                "Mirrored profile for new user {UserId} (hasEmail={HasEmail}, hasPhone={HasPhone}).",
-                payload.UserId, email is not null, phone is not null);
-            return;
+            if (existing is null)
+            {
+                context.NotificationUsers.Add(new NotificationUser(payload.UserId, email, phone, username));
+                await context.SaveChangesAsync(ct);
+
+                logger.LogInformation(
+                    "Mirrored profile for new user {UserId} (hasEmail={HasEmail}, hasPhone={HasPhone}).",
+                    payload.UserId, email is not null, phone is not null);
+            }
+            else if (existing.Email != email
+                || existing.PhoneNumber != phone
+                || existing.Username != username)
+            {
+                existing.UpdateProfile(email, phone, username);
+                await context.SaveChangesAsync(ct);
+
+                logger.LogInformation(
+                    "Updated mirrored profile for user {UserId} (hasEmail={HasEmail}, hasPhone={HasPhone}).",
+                    payload.UserId, email is not null, phone is not null);
+            }
+
+            if (transaction is not null)
+            {
+                await inbox.MarkProcessedAsync(ConsumerName, message.Id.ToString("n"), null,
+                    (NpgsqlConnection)context.Database.GetDbConnection(),
+                    (NpgsqlTransaction)transaction.GetDbTransaction(), ct);
+                await transaction.CommitAsync(ct);
+            }
+            else
+            {
+                await inbox.MarkProcessedAsync(ConsumerName, message.Id.ToString("n"), null, ct);
+            }
         }
-
-        if (existing.Email == email
-            && existing.PhoneNumber == phone
-            && existing.Username == username)
+        catch
         {
-            return;
+            if (transaction is not null) await transaction.RollbackAsync(CancellationToken.None);
+            throw;
         }
-
-        existing.UpdateProfile(email, phone, username);
-        await context.SaveChangesAsync(ct);
-
-        logger.LogInformation(
-            "Updated mirrored profile for user {UserId} (hasEmail={HasEmail}, hasPhone={HasPhone}).",
-            payload.UserId, email is not null, phone is not null);
     }
 
     /// <summary>

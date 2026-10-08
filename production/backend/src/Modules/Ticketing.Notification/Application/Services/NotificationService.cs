@@ -231,7 +231,8 @@ public class NotificationService : INotificationService
                 throw new InvalidOperationException(error);
 
             // QR images remain attachments, so each image is encoded only once in Brevo's request.
-            await _emailService.SendEmailAsync(email!, subject, body, qrImages.ToList());
+            await _emailService.SendEmailAsync(
+                email!, subject, body, qrImages.ToList(), EmailIdempotencyKey.ForNotification(notification.Id));
         }
         catch (Exception ex)
         {
@@ -729,7 +730,8 @@ public class NotificationService : INotificationService
                 await _emailService.SendEmailAsync(
                     email,
                     notification.GetTitle(NotificationChannel.Email),
-                    notification.GetContent(NotificationChannel.Email));
+                    notification.GetContent(NotificationChannel.Email),
+                    idempotencyKey: EmailIdempotencyKey.ForNotification(notification.Id));
                 return true;
             }
 

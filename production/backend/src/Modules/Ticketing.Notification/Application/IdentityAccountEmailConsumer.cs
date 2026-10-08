@@ -49,7 +49,8 @@ public sealed class IdentityAccountEmailConsumer(
         await email.SendEmailAsync(
             evt.Email,
             content?.EmailSubject ?? "Xac nhan email",
-            content?.EmailBody ?? $"Chao ban,\n\nVui long xac nhan email tai: {link}\n\nNeu ban khong yeu cau, hay bo qua email nay.");
+            content?.EmailBody ?? $"Chao ban,\n\nVui long xac nhan email tai: {link}\n\nNeu ban khong yeu cau, hay bo qua email nay.",
+            idempotencyKey: EmailIdempotencyKey.ForMessage(ConsumerName, message.Id));
         logger.LogInformation("Queued identity confirmation email for user {UserId}.", evt.UserId);
     }
 }
@@ -91,7 +92,8 @@ public sealed class IdentityPasswordResetEmailConsumer(
         await email.SendEmailAsync(
             evt.Email,
             content?.EmailSubject ?? "Đặt lại mật khẩu",
-            content?.EmailBody ?? $"Chào bạn,\n\nĐặt lại mật khẩu tại: {link}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này.");
+            content?.EmailBody ?? $"Chào bạn,\n\nĐặt lại mật khẩu tại: {link}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này.",
+            idempotencyKey: EmailIdempotencyKey.ForMessage(ConsumerName, message.Id));
         logger.LogInformation("Queued identity password reset email for user {UserId}.", evt.UserId);
     }
 }
@@ -133,7 +135,8 @@ public sealed class IdentityPasswordChangedEmailConsumer(
         await email.SendEmailAsync(
             evt.Email,
             content?.EmailSubject ?? "Mật khẩu tài khoản đã được thay đổi",
-            content?.EmailBody ?? $"Mật khẩu tài khoản của bạn đã được thay đổi lúc {data["Time"]}. Nếu không phải bạn, hãy liên hệ bộ phận hỗ trợ.");
+            content?.EmailBody ?? $"Mật khẩu tài khoản của bạn đã được thay đổi lúc {data["Time"]}. Nếu không phải bạn, hãy liên hệ bộ phận hỗ trợ.",
+            idempotencyKey: EmailIdempotencyKey.ForMessage(ConsumerName, message.Id));
         logger.LogInformation("Queued password changed email for user {UserId}.", evt.UserId);
     }
 }

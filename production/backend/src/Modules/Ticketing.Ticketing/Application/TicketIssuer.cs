@@ -6,6 +6,7 @@ using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Infrastructure.Persistence;
+using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Ticketing.Domain;
 using Ticketing.Ticketing.Persistence;
@@ -22,6 +23,8 @@ public interface ITicketIssuer
     /// order (kể cả từ message khác, replica khác, retry sau lỗi) không tạo vé trùng.
     /// </summary>
     Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct);
+    Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct, Guid sourceMessageId) =>
+        IssueForPaidOrderAsync(orderId, ct);
 }
 
 /// <summary>
@@ -48,9 +51,16 @@ public sealed class TicketIssuer(
     IOrderSeatAllocationReader allocations,
     ICrossModuleUnitOfWork uow,
     IOutboxRepository outbox,
+    IInboxRepository inbox,
     ILogger<TicketIssuer> logger) : ITicketIssuer
 {
-    public async Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct)
+    public Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct) =>
+        IssueCoreAsync(orderId, ct, null);
+
+    public Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct, Guid sourceMessageId) =>
+        IssueCoreAsync(orderId, ct, sourceMessageId);
+
+    private async Task<TicketIssuanceResult> IssueCoreAsync(Guid orderId, CancellationToken ct, Guid? sourceMessageId)
     {
         await using var unit = uow;
         var dbNow = await uow.BeginAsync(ct);
@@ -144,6 +154,12 @@ public sealed class TicketIssuer(
             await outbox.WriteAsync(
                 "order", orderId.ToString("D"), "ticket.issued",
                 new { orderId }, uow.Connection!, uow.Transaction, ct);
+        }
+        if (sourceMessageId is Guid messageId)
+        {
+            await inbox.MarkProcessedAsync(
+                PaymentConfirmedConsumer.ConsumerName, messageId.ToString("n"), null,
+                uow.Connection!, uow.Transaction, ct);
         }
         await uow.CommitAsync(ct);
 

@@ -1,6 +1,9 @@
 using System.Text.Json;
+using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Hosting;
+using Npgsql;
 using Ticketing.Payment.Application;
 using Ticketing.Payment.Contracts;
 using Ticketing.Payment.Domain;
@@ -33,27 +36,62 @@ public sealed record PaymentReconciliationRunResult(
 public sealed class PaymentReconciliationWorker(
     IServiceScopeFactory scopes,
     PaymentReconciliationOptions options,
+    IConfiguration configuration,
     ILogger<PaymentReconciliationWorker> logger) : BackgroundService
 {
+    private static readonly Meter Metrics = new("Ticketing.Payment.Reconciliation");
+    private static long _refundPendingCount;
+    private static double _refundPendingOldestAge;
     private readonly PaymentReconciliationOptions _options = options;
+    private readonly bool _autoRefundPayPalLateSuccessDefault = options.AutoRefundPayPalLateSuccess;
+    private bool AutoRefundPayPalLateSuccessEnabled => configuration.GetValue(
+        "Payment:Reconciliation:AutoRefundPayPalLateSuccess", _autoRefundPayPalLateSuccessDefault);
+    private readonly int _lateSuccessRefundAlertAgeSeconds = Math.Max(
+        configuration.GetValue("Payment:LateSuccessRefundAlertAgeSeconds", 300), 1);
+
+    static PaymentReconciliationWorker()
+    {
+        Metrics.CreateObservableGauge("payment_refund_pending_count",
+            () => Interlocked.Read(ref _refundPendingCount),
+            unit: "orders", description: "Payment exceptions still awaiting a verified refund");
+        Metrics.CreateObservableGauge("payment_refund_pending_oldest_age",
+            () => Volatile.Read(ref _refundPendingOldestAge),
+            unit: "s", description: "Age of the oldest payment exception still awaiting a verified refund");
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!_options.Enabled)
         {
-            logger.LogInformation("Payment reconciliation worker disabled by configuration ({Section}).",
+            logger.LogInformation("Provider reconciliation is disabled by configuration ({Section}); late-success refund queue monitoring remains active.",
                 PaymentReconciliationOptions.SectionName);
-            return;
         }
-
-        logger.LogInformation(
-            "Payment reconciliation worker started: interval {Interval}s batch {Batch} maxAttempts {MaxAttempts} providerTimeout {Timeout}s",
-            _options.Interval.TotalSeconds, _options.EffectiveBatchSize, _options.EffectiveMaxAttempts,
-            _options.ProviderTimeout.TotalSeconds);
+        else
+        {
+            logger.LogInformation(
+                "Payment reconciliation worker started: interval {Interval}s batch {Batch} maxAttempts {MaxAttempts} providerTimeout {Timeout}s",
+                _options.Interval.TotalSeconds, _options.EffectiveBatchSize, _options.EffectiveMaxAttempts,
+                _options.ProviderTimeout.TotalSeconds);
+        }
 
         using var timer = new PeriodicTimer(_options.Interval);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
+            try
+            {
+                await UpdateRefundMetricsAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Could not refresh refund queue metrics; next tick retries.");
+            }
+
+            if (!_options.Enabled) continue;
+
             try
             {
                 var result = await RunOnceAsync(stoppingToken);
@@ -115,6 +153,30 @@ public sealed class PaymentReconciliationWorker(
             }
         }
 
+        foreach (var candidate in await ReadLateSuccessRefundCandidatesAsync(providerName, now, ct))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!await ClaimRefundAsync(candidate, ct)) continue;
+            try
+            {
+                if (await ConvertLateSuccessToRefundAsync(candidate, ct))
+                    logger.LogInformation(
+                        "Queued idempotent PayPal refund for late-success exception {ExceptionId}.",
+                        candidate.ExceptionId);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                unresolved++;
+                logger.LogError(ex,
+                    "Could not queue PayPal refund for late-success exception {ExceptionId}.",
+                    candidate.ExceptionId);
+            }
+        }
+
         foreach (var candidate in await ReadRefundCandidatesAsync(providerName, now, ct))
         {
             ct.ThrowIfCancellationRequested();
@@ -143,6 +205,30 @@ public sealed class PaymentReconciliationWorker(
 
         return new PaymentReconciliationRunResult(attemptsChecked, attemptsSettled, attemptsExpired,
             attemptsResolvedLate, refundsChecked, refundsSettled, markedManualReview, unresolved);
+    }
+
+    private async Task UpdateRefundMetricsAsync(CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var pending = db.PaymentExceptions.AsNoTracking()
+            .Where(x => (x.Type == PaymentExceptionTypes.LateSuccessRefundPending
+                    || x.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation)
+                && x.Status == PaymentExceptionStatus.Pending);
+        var count = await pending.LongCountAsync(ct);
+        var oldest = await pending.Select(x => (DateTime?)x.CreatedAt).MinAsync(ct);
+        var dbNow = await db.Database.SqlQueryRaw<DateTime>("SELECT NOW() AS \"Value\"").SingleAsync(ct);
+        var age = oldest is null ? 0 : Math.Max(0, (DateTime.SpecifyKind(dbNow, DateTimeKind.Utc)
+            - DateTime.SpecifyKind(oldest.Value, DateTimeKind.Utc)).TotalSeconds);
+
+        Interlocked.Exchange(ref _refundPendingCount, count);
+        Volatile.Write(ref _refundPendingOldestAge, age);
+        if (age >= _lateSuccessRefundAlertAgeSeconds)
+        {
+            logger.LogCritical(
+                "Refund queue oldest item is {AgeSeconds:F0}s old (alert threshold {ThresholdSeconds}s; pending {Count}).",
+                age, _lateSuccessRefundAlertAgeSeconds, count);
+        }
     }
 
     private async Task<bool> ClaimAttemptAsync(AttemptCandidate candidate, CancellationToken ct)
@@ -179,7 +265,7 @@ public sealed class PaymentReconciliationWorker(
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
         var row = await db.PaymentExceptions.SingleOrDefaultAsync(x => x.Id == candidate.ExceptionId, ct);
         var now = DateTime.UtcNow;
-        if (row is null || row.Status != PaymentExceptionStatus.Pending
+        if (row is null || row.Type != candidate.ExceptionType || row.Status != PaymentExceptionStatus.Pending
             || row.RequiresManualReview || row.NextReconciliationAt > now
             || row.ReconciliationAttempts != candidate.ReconciliationAttempts) return false;
         if (row.ReconciliationAttempts >= _options.EffectiveMaxAttempts)
@@ -205,8 +291,9 @@ public sealed class PaymentReconciliationWorker(
         int ReconciliationAttempts, DateTime ExpiresAt);
 
     private sealed record RefundCandidate(
-        Guid ExceptionId, Guid PaymentAttemptId, string ProviderRefundReference,
-        long AmountMinor, string Currency, int ReconciliationAttempts);
+        Guid ExceptionId, Guid PaymentAttemptId, string ExceptionType, string? ProviderRefundReference,
+        long AmountMinor, string Currency, int ReconciliationAttempts,
+        string? ProviderCaptureReference, string? IdempotencyKey, bool AutoSubmit);
 
     private async Task<string> ReadProviderNameAsync(CancellationToken ct)
     {
@@ -261,7 +348,12 @@ public sealed class PaymentReconciliationWorker(
                 && (x.NextReconciliationAt == null || x.NextReconciliationAt <= now)
                 // Unknown: cần xác minh lại. Pending quá hạn + hết grace: hỏi provider TRƯỚC khi kết luận Expired.
                 && (x.Status == PaymentStatus.UnknownPendingReconciliation
-                    || (x.Status == PaymentStatus.Pending && (x.CreatedAt <= cutoff || x.ExpiresAt <= now)))
+                    || (x.Status == PaymentStatus.Pending && (x.CreatedAt <= cutoff || x.ExpiresAt <= now))
+                    // Retry a PayPal no-capture expiry after its scheduled delay. A failed
+                    // checkout has only our local request id and must never be queried as an order.
+                    || (providerName == "PayPal" && x.Status == PaymentStatus.Expired
+                        && x.NextReconciliationAt != null
+                        && x.ReconciliationNote != "checkout_creation_failed_no_approval_url"))
                 // Attempt đang có việc chờ xử lý (refund/late success) thuộc nhánh refund, không query lại ở đây.
                 && !db.PaymentExceptions.Any(e => e.PaymentAttemptId == x.Id && e.Status == PaymentExceptionStatus.Pending))
             .OrderBy(x => x.NextReconciliationAt ?? x.CreatedAt)
@@ -280,14 +372,121 @@ public sealed class PaymentReconciliationWorker(
                       join attempt in db.PaymentAttempts.AsNoTracking() on exception.PaymentAttemptId equals attempt.Id
                       where exception.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation
                           && exception.Status == PaymentExceptionStatus.Pending
-                          && (exception.ProviderRefundReference != null || exception.CreatedAt <= now - _options.ExpiryGrace)
+                          && (exception.ProviderRefundReference != null
+                              || exception.Reason == PaymentExceptionTypes.AutomaticLateSuccessRefund
+                              || exception.CreatedAt <= now - _options.ExpiryGrace)
                           && !exception.RequiresManualReview
+                          // Stop switch prevents new refund submissions immediately. Refunds
+                          // already accepted by PayPal may still be queried to resolve status.
+                          && (exception.Reason != PaymentExceptionTypes.AutomaticLateSuccessRefund
+                              || exception.ProviderRefundReference != null
+                              || AutoRefundPayPalLateSuccessEnabled)
                           && (exception.NextReconciliationAt == null || exception.NextReconciliationAt <= now)
                           && attempt.Provider == providerName
                       orderby exception.NextReconciliationAt ?? exception.CreatedAt
-                      select new RefundCandidate(exception.Id, attempt.Id, exception.ProviderRefundReference!,                          exception.AmountMinor, attempt.Currency, exception.ReconciliationAttempts))
+                      select new RefundCandidate(exception.Id, attempt.Id, exception.Type,
+                          exception.ProviderRefundReference, exception.AmountMinor, attempt.Currency,
+                          exception.ReconciliationAttempts, attempt.ProviderTransactionReference,
+                          exception.IdempotencyKey,
+                          exception.Reason == PaymentExceptionTypes.AutomaticLateSuccessRefund))
             .Take(_options.EffectiveBatchSize)
             .ToListAsync(ct);
+    }
+
+    private async Task<IReadOnlyList<RefundCandidate>> ReadLateSuccessRefundCandidatesAsync(
+        string providerName, DateTime now, CancellationToken ct)
+    {
+        if (!AutoRefundPayPalLateSuccessEnabled
+            || !string.Equals(providerName, "PayPal", StringComparison.OrdinalIgnoreCase)) return [];
+
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        return await (from exception in db.PaymentExceptions.AsNoTracking()
+                      join attempt in db.PaymentAttempts.AsNoTracking() on exception.PaymentAttemptId equals attempt.Id
+                      where exception.Type == PaymentExceptionTypes.LateSuccessRefundPending
+                          && exception.Status == PaymentExceptionStatus.Pending
+                          && !exception.RequiresManualReview
+                          && (exception.NextReconciliationAt == null || exception.NextReconciliationAt <= now)
+                          && attempt.Provider == providerName
+                          && !db.PaymentExceptions.Any(other => other.PaymentAttemptId == attempt.Id
+                              && other.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation
+                              && other.Status == PaymentExceptionStatus.Pending)
+                      orderby exception.NextReconciliationAt ?? exception.CreatedAt
+                      select new RefundCandidate(exception.Id, attempt.Id, exception.Type,
+                          exception.ProviderRefundReference, exception.AmountMinor, attempt.Currency,
+                          exception.ReconciliationAttempts, attempt.ProviderTransactionReference,
+                          exception.IdempotencyKey, false))
+            .Take(_options.EffectiveBatchSize)
+            .ToListAsync(ct);
+    }
+
+    private async Task<bool> ConvertLateSuccessToRefundAsync(RefundCandidate candidate, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        await using var transaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
+        var exception = await db.PaymentExceptions.SingleOrDefaultAsync(x => x.Id == candidate.ExceptionId, ct);
+        if (exception is null || exception.Type != PaymentExceptionTypes.LateSuccessRefundPending
+            || exception.Status != PaymentExceptionStatus.Pending
+            || exception.ReconciliationAttempts != candidate.ReconciliationAttempts + 1)
+            return false;
+
+        var orderId = await db.PaymentAttempts.AsNoTracking()
+            .Where(x => x.Id == candidate.PaymentAttemptId)
+            .Select(x => x.OrderId)
+            .SingleAsync(ct);
+        if (transaction is not null)
+        {
+            // Settlement takes this same row lock before deciding whether another attempt
+            // may become Paid. The check below therefore cannot race an in-flight settlement.
+            await using var lockOrder = new NpgsqlCommand(
+                "SELECT \"Id\" FROM \"orders\" WHERE \"Id\" = @order_id FOR UPDATE",
+                (NpgsqlConnection)db.Database.GetDbConnection(),
+                (NpgsqlTransaction)transaction.GetDbTransaction());
+            lockOrder.Parameters.AddWithValue("order_id", orderId);
+            await lockOrder.ExecuteScalarAsync(ct);
+        }
+
+        if (await db.PaymentAttempts.AnyAsync(x => x.OrderId == orderId
+                && x.Id != candidate.PaymentAttemptId
+                && x.Status == PaymentStatus.Paid, ct))
+        {
+            exception.RequiresManualReview = true;
+            exception.ReconciliationNote = "order_has_another_paid_attempt";
+            await db.SaveChangesAsync(ct);
+            if (transaction is not null) await transaction.CommitAsync(ct);
+            logger.LogWarning(
+                "Late-success exception {ExceptionId} requires manual review because another attempt for order {OrderId} is Paid; no refund was submitted.",
+                exception.Id, orderId);
+            return false;
+        }
+
+        if (await db.PaymentExceptions.AnyAsync(x => x.PaymentAttemptId == candidate.PaymentAttemptId
+                && x.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation
+                && x.Status == PaymentExceptionStatus.Pending, ct))
+            return false;
+
+        exception.Type = PaymentExceptionTypes.RefundPendingProviderConfirmation;
+        exception.IdempotencyKey = exception.Id.ToString("N");
+        exception.Reason = PaymentExceptionTypes.AutomaticLateSuccessRefund;
+        exception.ReconciliationAttempts = 0;
+        exception.NextReconciliationAt = null;
+        exception.LastReconciledAt = DateTime.UtcNow;
+        exception.ReconciliationNote = null;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            if (transaction is not null) await transaction.CommitAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException)
+        {
+            // An admin refund may have won the unique (attempt, refund-type) race. It owns
+            // the single logical refund now; never submit a second provider refund.
+            return false;
+        }
     }
 
     private async Task<ItemOutcome> ReconcileAttemptAsync(AttemptCandidate candidate, CancellationToken ct)
@@ -341,6 +540,7 @@ public sealed class PaymentReconciliationWorker(
         {
             // Provider xác nhận không có tiền.
             if (candidate.Status == PaymentStatus.Pending) return await ExpireAsync(candidate.Id, ct);
+            if (candidate.Status == PaymentStatus.Expired) return await ConfirmExpiredAsync(candidate.Id, ct);
             return await ParkForManualReviewAsync(candidate.Id, "provider_reports_failed_after_unknown", ct);
         }
 
@@ -352,7 +552,50 @@ public sealed class PaymentReconciliationWorker(
     private async Task<ItemOutcome> ReconcileRefundAsync(RefundCandidate candidate, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(candidate.ProviderRefundReference))
-            return await ParkRefundForManualReviewAsync(candidate, "missing_provider_refund_reference_after_timeout", ct);
+        {
+            if (!candidate.AutoSubmit)
+                return await ParkRefundForManualReviewAsync(candidate, "missing_provider_refund_reference_after_timeout", ct);
+            if (!AutoRefundPayPalLateSuccessEnabled)
+                return ItemOutcome.Unresolved;
+            if (string.IsNullOrWhiteSpace(candidate.ProviderCaptureReference))
+                return await ParkRefundForManualReviewAsync(candidate, "missing_provider_capture_reference", ct);
+
+            PaymentProviderRefundResult submitted;
+            try
+            {
+                submitted = await QueryProviderAsync((provider, token) => provider.CreateRefundAsync(
+                    new PaymentProviderRefundRequest(
+                        candidate.ProviderCaptureReference,
+                        candidate.AmountMinor,
+                        candidate.Currency,
+                        candidate.IdempotencyKey ?? candidate.ExceptionId.ToString("N"),
+                        "Late payment after order expiry"), token), ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (IsTransientProviderFailure(ex))
+            {
+                // Retry uses the same exception ID as PayPal-Request-Id. If PayPal accepted
+                // the first request but its response was lost, the retry resolves that same refund.
+                return await DeferRefundAsync(candidate, ProviderFailureNote("provider_refund_submit_failed", ex), ct);
+            }
+
+            if (string.IsNullOrWhiteSpace(submitted.ProviderRefundReference))
+                return await ParkRefundForManualReviewAsync(candidate, "provider_refund_reference_missing", ct);
+            if (submitted.Status == PaymentProviderStatus.Failed)
+                return await ParkRefundForManualReviewAsync(candidate, "provider_rejected_automatic_refund", ct);
+
+            if (submitted.Status == PaymentProviderStatus.Succeeded)
+                return await SettleVerifiedRefundAsync(candidate, submitted.ProviderRefundReference,
+                    submitted.AmountMinor, submitted.Currency, "late_success_auto_refund", ct);
+
+            if (!await StoreProviderRefundReferenceAsync(candidate, submitted.ProviderRefundReference, ct))
+                return ItemOutcome.Unresolved;
+            return await DeferRefundAsync(candidate, $"provider_refund_status_{submitted.Status}", ct);
+        }
+
         PaymentProviderQueryResult result;
         try
         {
@@ -374,41 +617,62 @@ public sealed class PaymentReconciliationWorker(
 
         if (result.Status != PaymentProviderStatus.Succeeded)
         {
-            // Refund Failed/Unknown: KHÔNG bao giờ gửi lại refund (không blind resend) — người xử lý quyết định.
+            // Once a provider refund reference exists, query it; never create another refund.
             return result.Status == PaymentProviderStatus.Failed
                 ? await ParkRefundForManualReviewAsync(candidate, "provider_reports_refund_failed", ct)
                 : await DeferRefundAsync(candidate, $"provider_refund_status_{result.Status}", ct);
         }
 
-        // Refund đã xác minh: transition dùng chung tự verify reference + money, nên worker phải đưa
-        // đúng số tiền provider báo — thiếu/không khớp thì chuyển người xử lý, không gọi transition.
-        var refundedMinor = result.AmountMinor;
-        var providerCurrency = result.Currency;
-        if (refundedMinor is not long amount || string.IsNullOrWhiteSpace(providerCurrency))
-        {
-            return await ParkRefundForManualReviewAsync(candidate, "refund_query_money_unverified", ct);
-        }
+        return await SettleVerifiedRefundAsync(candidate, result.RefundReference,
+            result.AmountMinor, result.Currency, "reconciliation", ct);
+    }
 
+    private async Task<ItemOutcome> SettleVerifiedRefundAsync(
+        RefundCandidate candidate, string? refundReference, long? amountMinor, string? currency,
+        string source, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(refundReference))
+            return await ParkRefundForManualReviewAsync(candidate, "refund_reference_missing", ct);
+        if (amountMinor is not long amount || string.IsNullOrWhiteSpace(currency))
+            return await ParkRefundForManualReviewAsync(candidate, "refund_money_unverified", ct);
         if (amount != candidate.AmountMinor)
-        {
             return await ParkRefundForManualReviewAsync(candidate,
                 $"refund_amount_mismatch expected={candidate.AmountMinor} provider={amount}", ct);
-        }
-
-        if (!string.Equals(providerCurrency, candidate.Currency, StringComparison.OrdinalIgnoreCase))
-        {
+        if (!string.Equals(currency, candidate.Currency, StringComparison.OrdinalIgnoreCase))
             return await ParkRefundForManualReviewAsync(candidate,
-                $"refund_currency_mismatch expected={candidate.Currency} provider={providerCurrency}", ct);
-        }
+                $"refund_currency_mismatch expected={candidate.Currency} provider={currency}", ct);
 
-        var settlement = await SettleRefundAsync(
-            candidate.ExceptionId, candidate.ProviderRefundReference, amount, providerCurrency, ct);
+        var settlement = await SettleRefundAsync(candidate.ExceptionId, refundReference, amount, currency, source, ct);
         return settlement.Outcome switch
         {
             PaymentSettlementOutcome.Settled => ItemOutcome.Settled,
             PaymentSettlementOutcome.AlreadyResolved => ItemOutcome.Settled,
             _ => await ParkRefundForManualReviewAsync(candidate, settlement.Detail ?? settlement.Outcome.ToString(), ct)
         };
+    }
+
+    private async Task<bool> StoreProviderRefundReferenceAsync(
+        RefundCandidate candidate, string providerRefundReference, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var exception = await db.PaymentExceptions.SingleOrDefaultAsync(x => x.Id == candidate.ExceptionId, ct);
+        if (exception is null || exception.Status != PaymentExceptionStatus.Pending
+            || exception.ReconciliationAttempts != candidate.ReconciliationAttempts + 1)
+            return false;
+        if (exception.ProviderRefundReference is not null
+            && exception.ProviderRefundReference != providerRefundReference)
+        {
+            exception.RequiresManualReview = true;
+            exception.ReconciliationNote = "provider_refund_reference_mismatch";
+            exception.NextReconciliationAt = null;
+            await db.SaveChangesAsync(ct);
+            return false;
+        }
+
+        exception.ProviderRefundReference = providerRefundReference;
+        await db.SaveChangesAsync(ct);
+        return true;
     }
 
     private async Task<PaymentSettlementResult> SettlePaymentAsync(
@@ -429,12 +693,12 @@ public sealed class PaymentReconciliationWorker(
 
     private async Task<PaymentSettlementResult> SettleRefundAsync(
         Guid refundExceptionId, string providerRefundReference, long amountMinor, string currency,
-        CancellationToken ct)
+        string source, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var settlement = scope.ServiceProvider.GetRequiredService<IPaymentSettlementService>();
         return await settlement.ApplyVerifiedRefundAsync(
-            refundExceptionId, providerRefundReference, amountMinor, currency, "reconciliation", ct);
+            refundExceptionId, providerRefundReference, amountMinor, currency, source, ct);
     }
 
     /// <summary>Provider trả lời nhưng chưa kết luận được: giữ nguyên trạng thái, ghi lịch retry + dấu vết.</summary>
@@ -511,7 +775,7 @@ public sealed class PaymentReconciliationWorker(
 
         db.Entry(attempt).Property(x => x.Status).OriginalValue = PaymentStatus.Pending;
         attempt.Status = PaymentStatus.Expired;
-        attempt.NextReconciliationAt = null;
+        attempt.NextReconciliationAt = DateTime.UtcNow + _options.Interval;
         attempt.LastReconciledAt = DateTime.UtcNow;
         attempt.ReconciliationNote = "provider_reports_no_capture";
         try
@@ -522,6 +786,30 @@ public sealed class PaymentReconciliationWorker(
         {
             // Webhook/settlement vừa thắng race — không ghi đè trạng thái tài chính.
             logger.LogInformation("Attempt {AttemptId} changed state during expiry; left as is.", attemptId);
+            return ItemOutcome.Unresolved;
+        }
+
+        return ItemOutcome.Expired;
+    }
+
+    private async Task<ItemOutcome> ConfirmExpiredAsync(Guid attemptId, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var attempt = await db.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == attemptId, ct);
+        if (attempt is null) return ItemOutcome.Unresolved;
+        if (attempt.Status is PaymentStatus.Paid or PaymentStatus.Refunded) return ItemOutcome.Settled;
+        if (attempt.Status != PaymentStatus.Expired) return ItemOutcome.Unresolved;
+
+        attempt.NextReconciliationAt = null;
+        attempt.LastReconciledAt = DateTime.UtcNow;
+        attempt.ReconciliationNote = "provider_reports_no_capture_confirmed";
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
             return ItemOutcome.Unresolved;
         }
 

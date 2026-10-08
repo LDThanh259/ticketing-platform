@@ -1,0 +1,38 @@
+groups:
+  - name: ticketing-critical
+    rules:
+      - alert: OutboxOldestPendingTooOld
+        expr: outbox_oldest_pending_age > 600
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Outbox contains an old pending message
+          description: The oldest non-quarantined outbox message has been pending for more than 10 minutes.
+
+      - alert: OutboxMessageQuarantined
+        expr: outbox_quarantined_count > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Outbox has quarantined messages
+          description: At least one payment or ticketing event is quarantined and needs operator review.
+
+      - alert: PaidOrderMissingTickets
+        expr: orders_paid_without_tickets > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: A paid order is missing tickets
+          description: Paid orders older than the configured reconciliation age still have fewer tickets than purchased.
+
+      - alert: RefundPendingTooOld
+        expr: payment_refund_pending_oldest_age > 300
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: A refund exception is waiting too long
+          description: The oldest unverified refund has been pending for more than five minutes.

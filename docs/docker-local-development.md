@@ -60,6 +60,17 @@ Khi backend start lần đầu, nó **tự chạy migration** (`Migrations__Appl
 tất cả EF migration của các module, tạo bảng `outbox_messages`/`inbox_messages`,
 seed OpenIddict applications. Không cần chạy migration bằng tay.
 
+Outbox worker mặc định tắt. Để opt-in payment event RabbitMQ POC, đặt
+`OUTBOX_ENABLED=true` trong `production/.env` rồi khởi động lại backend:
+
+```bash
+docker compose -f production/docker-compose.yml up -d backend
+```
+
+Worker sao chép `payment.confirmed`, `payment.refunded` và
+`payment.late_success_refund_pending` vào queue durable `ticketing.payment.events`.
+Queue chỉ nhận bản sao; xử lý Ticketing hiện tại vẫn chạy qua outbox và Inbox.
+
 ## 4. Xem log
 
 ```bash
@@ -286,3 +297,16 @@ Production cần: secret injection (không dùng default), HTTPS + trusted forwa
 headers, AuthServer signing certificate + DataProtection keys persisted/dùng chung,
 `ASPNETCORE_ENVIRONMENT=Production`, và tách admin network — tham khảo
 `docs/archive/operations/deployment.md` và runbook module.
+
+## 17. Metrics và email alerts
+
+Compose gửi metric từ API qua OpenTelemetry Collector sang Prometheus và nạp bốn
+rule trong `production/observability/alerts.yml`. Prometheus chuyển cảnh báo tới
+Alertmanager trên `http://localhost:9093` (port có thể đổi bằng
+`ALERTMANAGER_HOST_PORT`).
+
+`production/observability/alertmanager.yml` là mẫu SMTP: thay relay, địa chỉ gửi
+và địa chỉ nhận bằng thông tin môi trường của bạn trước khi dựa vào email alert.
+Nếu relay cần xác thực, cấu hình username và password bằng secret file trong môi
+trường chạy; không commit mật khẩu. Giá trị `example.com` chỉ để cấu hình mẫu,
+không gửi email thật.

@@ -57,7 +57,8 @@ public sealed class GaHoldExpiryWorker(
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             var service = scope.ServiceProvider.GetRequiredService<IInventoryReservationService>();
-            released = await service.ReleaseExpiredGaBatchAsync(_batchSize, DateTime.UtcNow, ct);
+            var dbNow = await InventoryDatabaseClock.ReadUtcNowAsync(configuration, ct);
+            released = await service.ReleaseExpiredGaBatchAsync(_batchSize, dbNow, ct);
             total += released;
 
             if (released > 0)

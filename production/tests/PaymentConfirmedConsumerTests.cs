@@ -95,7 +95,7 @@ public sealed class PaymentConfirmedConsumerTests
     // ------------------------------------------------------------------
 
     [PostgresFact]
-    public async Task FailureBetweenIssuanceAndInboxMark_KeepsTickets_AndRetriesWithoutDuplicating()
+    public async Task FailureBetweenIssuanceAndInboxMark_RollsBackTickets_AndRetryIssuesOnce()
     {
         var fixture = new TicketPostgresFixture();
         await fixture.InitializeAsync();
@@ -105,19 +105,18 @@ public sealed class PaymentConfirmedConsumerTests
             var seeded = await SeedPaidOrderAsync(fixture, 2, 3);
             var message = Message(JsonSerializer.Serialize(new { attemptId = Guid.NewGuid(), orderId = seeded }));
 
-            // Lần 1: vé ĐÃ phát hành và commit, nhưng việc ghi inbox chết (crash/DB lỗi).
+            // Lần 1: lỗi ghi inbox cùng transaction phải rollback cả vé lẫn inbox.
             var brokenInbox = new FailingInboxRepository();
             var first = BuildPublisher(fixture, brokenInbox);
             await Assert.ThrowsAsync<InboxWriteException>(
                 () => first.PublishAsync(message, CancellationToken.None));
-            // Ghi inbox ĐÃ được thử và hỏng ⇒ message KHÔNG bị coi là processed, nên
-            // worker sẽ giao lại. Vé đã commit vẫn còn nguyên.
+            // Ghi inbox lỗi ⇒ message chưa processed, và vé cũng chưa được commit.
             Assert.Single(brokenInbox.Attempts);
             Assert.False(await brokenInbox.IsProcessedAsync(
                 PaymentConfirmedConsumer.ConsumerName, message.Id.ToString("n"), CancellationToken.None));
-            Assert.Equal(5, (await ReadTicketsAsync(fixture, seeded)).Count);
+            Assert.Empty(await ReadTicketsAsync(fixture, seeded));
 
-            // Lần 2 (retry của worker): chạy lại từ đầu — KHÔNG vé trùng, KHÔNG mất vé.
+            // Lần 2: retry tạo đủ vé và commit inbox trong cùng transaction.
             var workingInbox = new InMemoryInboxRepository();
             var second = BuildPublisher(fixture, workingInbox);
             await second.PublishAsync(message, CancellationToken.None);
@@ -143,6 +142,7 @@ public sealed class PaymentConfirmedConsumerTests
         services.AddScoped<TicketingDbContext>(_ => fixture.CreateTicketingDb());
         services.AddScoped<BookingDbContext>(_ => fixture.CreateBookingDb());
         services.AddScoped<ICrossModuleUnitOfWork>(_ => fixture.CreateUow());
+        services.AddScoped<IInboxRepository>(_ => inbox);
         services.AddScoped<IOrderSeatAllocationReader>(sp =>
             new OrderSeatAllocationReader(sp.GetRequiredService<BookingDbContext>()));
         services.AddScoped<ITicketIssuer>(sp => new TicketIssuer(
@@ -151,6 +151,7 @@ public sealed class PaymentConfirmedConsumerTests
             sp.GetRequiredService<IOrderSeatAllocationReader>(),
             sp.GetRequiredService<ICrossModuleUnitOfWork>(),
             new InMemoryOutboxRepository(),
+            sp.GetRequiredService<IInboxRepository>(),
             NullLogger<TicketIssuer>.Instance));
         services.AddScoped<IOutboxMessageConsumer, PaymentConfirmedConsumer>();
         var provider = services.BuildServiceProvider();

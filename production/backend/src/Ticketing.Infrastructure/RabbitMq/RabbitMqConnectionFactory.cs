@@ -10,7 +10,8 @@ public sealed class RabbitMqConnectionFactory : IRabbitMqConnectionFactory
 {
     private readonly RabbitMqOptions _options;
     private readonly ILogger<RabbitMqConnectionFactory> _logger;
-    private readonly Lazy<IConnection?> _connection;
+    private readonly object _connectionLock = new();
+    private IConnection? _connection;
 
     public RabbitMqConnectionFactory(
         IOptions<RabbitMqOptions> options,
@@ -18,10 +19,16 @@ public sealed class RabbitMqConnectionFactory : IRabbitMqConnectionFactory
     {
         _options = options.Value;
         _logger = logger;
-        _connection = new Lazy<IConnection?>(CreateConnection);
     }
 
-    public IConnection? GetConnection() => _connection.Value;
+    public IConnection? GetConnection()
+    {
+        if (_connection is not null)
+            return _connection;
+
+        lock (_connectionLock)
+            return _connection ??= CreateConnection();
+    }
 
     private IConnection? CreateConnection()
     {

@@ -20,10 +20,24 @@ public sealed class RabbitMqMessagePublisher : IRabbitMqMessagePublisher
         _logger = logger;
     }
 
-    public async Task<bool> PublishAsync<T>(
+    public Task<bool> PublishAsync<T>(
         string queueName,
         T message,
         CancellationToken cancellationToken = default)
+        => PublishCoreAsync(queueName, message, messageId: null, cancellationToken);
+
+    public Task<bool> PublishAsync<T>(
+        string queueName,
+        string messageId,
+        T message,
+        CancellationToken cancellationToken = default)
+        => PublishCoreAsync(queueName, message, messageId, cancellationToken);
+
+    private async Task<bool> PublishCoreAsync<T>(
+        string queueName,
+        T message,
+        string? messageId,
+        CancellationToken cancellationToken)
     {
         var connection = _connectionFactory.GetConnection();
         if (connection == null)
@@ -38,7 +52,13 @@ public sealed class RabbitMqMessagePublisher : IRabbitMqMessagePublisher
             var json = JsonSerializer.Serialize(message);
             var body = Encoding.UTF8.GetBytes(json);
 
-            var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
+            var channel = messageId is null
+                ? await connection.CreateChannelAsync(cancellationToken: cancellationToken)
+                : await connection.CreateChannelAsync(
+                    new CreateChannelOptions(
+                        publisherConfirmationsEnabled: true,
+                        publisherConfirmationTrackingEnabled: true),
+                    cancellationToken);
             try
             {
                 if (queueName == NotificationQueues.GenericRequest)
@@ -60,7 +80,7 @@ public sealed class RabbitMqMessagePublisher : IRabbitMqMessagePublisher
                 {
                     Persistent = true,
                     ContentType = "application/json",
-                    MessageId = Guid.NewGuid().ToString("n")
+                    MessageId = messageId ?? Guid.NewGuid().ToString("n")
                 };
 
                 await channel.BasicPublishAsync(

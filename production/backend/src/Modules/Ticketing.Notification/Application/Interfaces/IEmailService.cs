@@ -5,7 +5,14 @@ namespace Ticketing.Notification.Application.Interfaces;
 /// </summary>
 public interface IEmailService
 {
-    Task SendEmailAsync(string to, string subject, string body, List<EmailAttachment>? attachments = null);
+    /// <param name="idempotencyKey">
+    /// Stable UUID for retried outbox deliveries. The Brevo adapter forwards it to its
+    /// transactional-email idempotency header so a send accepted just before a crash is not repeated.
+    /// </param>
+    Task SendEmailAsync(
+        string to, string subject, string body,
+        List<EmailAttachment>? attachments = null,
+        string? idempotencyKey = null);
 }
 
 /// <summary>

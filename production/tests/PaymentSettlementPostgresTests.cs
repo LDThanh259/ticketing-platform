@@ -6,6 +6,8 @@ using Ticketing.Booking.Domain;
 using Ticketing.Core.Contracts;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Inventory.Application;
+using Ticketing.Inventory.Domain;
+using Ticketing.Inventory.Domain.Enums;
 using Ticketing.Inventory.Infrastructure.Persistence;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Payment.Application;
@@ -61,6 +63,9 @@ public sealed class PaymentPostgresFixture : IAsyncLifetime
 
         await using (var booking = CreateBookingDb())
             await booking.Database.MigrateAsync();
+
+        await using (var inventory = CreateInventoryDb())
+            await inventory.Database.MigrateAsync();
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -183,18 +188,93 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         var inventory = new StubInventoryReservation();
         var eventKey = $"paypal:{Guid.NewGuid():N}";
 
-        var first = await SettleAsync(outbox, inventory, seeded, eventKey);
-        var paidAt = (await ReadStateAsync(seeded)).Attempt.PaidAt;
-        var second = await SettleAsync(outbox, inventory, seeded, eventKey);
+        var results = await Task.WhenAll(Enumerable.Range(0, 5)
+            .Select(_ => SettleAsync(outbox, inventory, seeded, eventKey)));
 
-        Assert.Equal(PaymentSettlementOutcome.Settled, first.Outcome);
-        Assert.Equal(PaymentSettlementOutcome.Duplicate, second.Outcome);
+        Assert.Single(results.Where(x => x.Outcome == PaymentSettlementOutcome.Settled));
+        Assert.Equal(4, results.Count(x => x.Outcome is PaymentSettlementOutcome.Duplicate
+            or PaymentSettlementOutcome.AlreadyResolved));
 
         var state = await ReadStateAsync(seeded);
         Assert.Equal(PaymentStatus.Paid, state.Attempt.Status);
-        Assert.Equal(paidAt, state.Attempt.PaidAt);                        // không double update
         Assert.Equal(1, outbox.CountOf("payment.confirmed", seeded.AttemptId)); // không double outbox
         Assert.Equal(1, inventory.MarkSoldCalls);
+    }
+
+    [PostgresFact]
+    public async Task FiveDuplicateWebhooksAtHoldExpiry_CommitExactlyOneAllowedOutcome()
+    {
+        var seeded = await SeedAsync(
+            attemptStatus: PaymentStatus.Pending,
+            orderExpired: false,
+            expiresIn: TimeSpan.FromMilliseconds(150));
+        var outbox = new RecordingOutbox();
+        var inventory = new StubInventoryReservation();
+        var eventKey = $"paypal:{Guid.NewGuid():N}";
+
+        await Task.Delay(125);
+        var results = await Task.WhenAll(Enumerable.Range(0, 5)
+            .Select(_ => SettleAsync(outbox, inventory, seeded, eventKey)));
+
+        var state = await ReadStateAsync(seeded);
+        Assert.Contains(state.Order.Status, new[] { OrderStatus.Paid, OrderStatus.LateSuccessRefundPending });
+        if (state.Order.Status == OrderStatus.Paid)
+        {
+            Assert.Equal(PaymentStatus.Paid, state.Attempt.Status);
+            Assert.Equal(1, outbox.CountOf("payment.confirmed", seeded.AttemptId));
+            Assert.Equal(0, outbox.CountOf("payment.late_success_refund_pending", seeded.AttemptId));
+            Assert.Equal(1, inventory.MarkSoldCalls);
+        }
+        else
+        {
+            Assert.Equal(PaymentStatus.UnknownPendingReconciliation, state.Attempt.Status);
+            Assert.Equal(0, outbox.CountOf("payment.confirmed", seeded.AttemptId));
+            Assert.Equal(1, outbox.CountOf("payment.late_success_refund_pending", seeded.AttemptId));
+            Assert.Equal(0, inventory.MarkSoldCalls);
+        }
+
+        Assert.Equal(1, outbox.Events.Count(x => x.AggregateId == seeded.AttemptId.ToString()));
+        Assert.Equal(1, results.Count(x => x.StateChanged));
+        Assert.Equal(4, results.Count(x => x.Outcome is PaymentSettlementOutcome.Duplicate
+            or PaymentSettlementOutcome.AlreadyResolved));
+    }
+
+    [PostgresFact]
+    public async Task SettlementAndHoldExpiryAtDeadline_KeepPaidInventoryConsistent()
+    {
+        const int orderCount = 40;
+        var databaseNow = await ReadDatabaseUtcNowAsync();
+        var expiresAt = databaseNow.AddSeconds(5);
+        var orders = await SeedSeatRaceBatchAsync(orderCount, expiresAt);
+        var outbox = new RecordingOutbox();
+
+        var expiryTask = ReleaseSeatsAtDeadlineAsync(expiresAt);
+        await WaitForDatabaseUtcAsync(expiresAt.AddMilliseconds(-75));
+        var settlements = orders.Select(order => SettleWithRealInventoryAsync(outbox, order)).ToArray();
+        var results = await Task.WhenAll(settlements);
+        await expiryTask;
+
+        for (var i = 0; i < orders.Count; i++)
+        {
+            var state = await ReadRaceStateAsync(orders[i]);
+            if (state.Order.Status == OrderStatus.Paid)
+            {
+                Assert.Equal(PaymentStatus.Paid, state.Attempt.Status);
+                Assert.Equal(InventoryUnitStatus.Sold, state.Inventory.Status);
+                Assert.Equal(PaymentSettlementOutcome.Settled, results[i].Outcome);
+                Assert.Equal(1, outbox.CountOf("payment.confirmed", orders[i].AttemptId));
+                Assert.Equal(0, outbox.CountOf("payment.late_success_refund_pending", orders[i].AttemptId));
+            }
+            else
+            {
+                Assert.Equal(OrderStatus.LateSuccessRefundPending, state.Order.Status);
+                Assert.Equal(PaymentStatus.UnknownPendingReconciliation, state.Attempt.Status);
+                Assert.Equal(InventoryUnitStatus.Available, state.Inventory.Status);
+                Assert.Equal(PaymentSettlementOutcome.LateSuccessRefundPending, results[i].Outcome);
+                Assert.Equal(0, outbox.CountOf("payment.confirmed", orders[i].AttemptId));
+                Assert.Equal(1, outbox.CountOf("payment.late_success_refund_pending", orders[i].AttemptId));
+            }
+        }
     }
 
     [PostgresFact]
@@ -392,7 +472,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
     }
 
     [PostgresFact]
-    public async Task VerifiedSuccess_WhenInventoryNoLongerOwned_StaysPendingWithoutOutbox()
+    public async Task VerifiedSuccess_WhenInventoryNoLongerOwned_BecomesLateSuccess()
     {
         var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: false);
         var outbox = new RecordingOutbox();
@@ -403,11 +483,11 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
 
         var result = await SettleAsync(outbox, inventory, seeded, $"paypal:{Guid.NewGuid():N}");
 
-        Assert.Equal(PaymentSettlementOutcome.InventoryUnavailable, result.Outcome);
+        Assert.Equal(PaymentSettlementOutcome.LateSuccessRefundPending, result.Outcome);
         var state = await ReadStateAsync(seeded);
-        Assert.Equal(PaymentStatus.Pending, state.Attempt.Status);   // giữ nguyên để retry/người xử lý
-        Assert.Equal(OrderStatus.PendingPayment, state.Order.Status);
-        Assert.Empty(outbox.Events);
+        Assert.Equal(PaymentStatus.UnknownPendingReconciliation, state.Attempt.Status);
+        Assert.Equal(OrderStatus.LateSuccessRefundPending, state.Order.Status);
+        Assert.Equal(1, outbox.CountOf("payment.late_success_refund_pending", seeded.AttemptId));
     }
 
     // ------------------------------------------------------------------
@@ -545,7 +625,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
     // ------------------------------------------------------------------
 
     private async Task<PaymentSettlementResult> SettleAsync(
-        RecordingOutbox outbox, StubInventoryReservation inventory, Seeded seeded, string eventKey,
+        RecordingOutbox outbox, IInventoryReservationService inventory, Seeded seeded, string eventKey,
         long? amountMinor = AmountMinor, string? currency = Currency, string? providerReference = null,
         bool showIsSellable = true)
     {
@@ -570,6 +650,129 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         {
             await uow.DisposeAsync();
         }
+    }
+
+    private async Task<PaymentSettlementResult> SettleWithRealInventoryAsync(
+        RecordingOutbox outbox, Seeded seeded)
+    {
+        await using var db = fixture.CreatePaymentDb();
+        await using var booking = fixture.CreateBookingDb();
+        await using var inventoryDb = fixture.CreateInventoryDb();
+        var uow = fixture.CreateUow();
+        var inventory = new InventoryReservationService(inventoryDb, new NullAvailabilityNotifier());
+        var service = new PaymentSettlementService(db, booking, inventoryDb, inventory, outbox, uow,
+            NullLogger<PaymentSettlementService>.Instance, new StubShowAccessibilityChecker(true));
+        try
+        {
+            return await service.ApplyVerifiedPaymentSuccessAsync(new VerifiedPaymentSuccess(
+                seeded.AttemptId, seeded.ProviderReference, $"paypal:{Guid.NewGuid():N}", "CAP-RACE",
+                AmountMinor, Currency, Source: "postgres-expiry-race"), CancellationToken.None);
+        }
+        finally
+        {
+            await uow.DisposeAsync();
+        }
+    }
+
+    private async Task<int> ReleaseSeatsAtDeadlineAsync(DateTime expiresAt)
+    {
+        await WaitForDatabaseUtcAsync(expiresAt);
+        var now = await ReadDatabaseUtcNowAsync();
+        await using var inventoryDb = fixture.CreateInventoryDb();
+        var inventory = new InventoryReservationService(inventoryDb, new NullAvailabilityNotifier());
+        return await inventory.ReleaseExpiredBatchAsync(100, now, CancellationToken.None);
+    }
+
+    private async Task<List<Seeded>> SeedSeatRaceBatchAsync(int count, DateTime expiresAt)
+    {
+        var rows = Enumerable.Range(0, count).Select(_ =>
+        {
+            var attemptId = Guid.NewGuid();
+            var orderId = Guid.NewGuid();
+            var holdId = Guid.NewGuid();
+            var inventoryUnitId = Guid.NewGuid();
+            var showId = Guid.NewGuid();
+            return (AttemptId: attemptId, OrderId: orderId, HoldId: holdId,
+                InventoryUnitId: inventoryUnitId, ShowId: showId,
+                ProviderReference: $"PP-ORDER-{attemptId:N}");
+        }).ToArray();
+
+        var createdAt = await ReadDatabaseUtcNowAsync();
+        await using (var booking = fixture.CreateBookingDb())
+        {
+            booking.Holds.AddRange(rows.Select(x => new Hold
+            {
+                Id = x.HoldId, ShowId = x.ShowId, ActorId = Guid.NewGuid(), Status = HoldStatus.Active,
+                ExpiresAt = expiresAt, CreatedAt = createdAt
+            }));
+            booking.HoldItems.AddRange(rows.Select(x => new HoldItem
+            {
+                Id = Guid.NewGuid(), HoldId = x.HoldId, InventoryUnitId = x.InventoryUnitId,
+                Quantity = 1, SelectionOrdinal = 1
+            }));
+            booking.Orders.AddRange(rows.Select(x => new Order
+            {
+                Id = x.OrderId, HoldId = x.HoldId, ActorId = Guid.NewGuid(),
+                Status = OrderStatus.PendingPayment, AmountMinor = AmountMinor, Currency = Currency,
+                ExpiresAt = expiresAt, CreatedAt = createdAt
+            }));
+            await booking.SaveChangesAsync();
+        }
+
+        await using (var payments = fixture.CreatePaymentDb())
+        {
+            payments.PaymentAttempts.AddRange(rows.Select(x => new PaymentAttempt
+            {
+                Id = x.AttemptId, OrderId = x.OrderId, ActorId = Guid.NewGuid(),
+                IdempotencyKey = $"race-{x.AttemptId:N}", Provider = "PayPal",
+                ProviderReference = x.ProviderReference, AmountMinor = AmountMinor, Currency = Currency,
+                Status = PaymentStatus.Pending, ExpiresAt = expiresAt, CreatedAt = createdAt
+            }));
+            await payments.SaveChangesAsync();
+        }
+
+        await using (var inventory = fixture.CreateInventoryDb())
+        {
+            inventory.InventoryUnits.AddRange(rows.Select(x => new InventoryUnit
+            {
+                Id = x.InventoryUnitId, ShowId = x.ShowId, TicketTypeId = Guid.NewGuid(),
+                SeatDefinitionId = Guid.NewGuid(), RowLabel = "A", SeatNumber = "1",
+                Status = InventoryUnitStatus.Held, ActiveHoldId = x.HoldId,
+                HoldExpiresAt = expiresAt, Version = 1
+            }));
+            await inventory.SaveChangesAsync();
+        }
+
+        return rows.Select(x => new Seeded(x.AttemptId, x.OrderId, x.HoldId,
+            x.ProviderReference, x.InventoryUnitId)).ToList();
+    }
+
+    private async Task WaitForDatabaseUtcAsync(DateTime target)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (await ReadDatabaseUtcNowAsync(timeout.Token) < target)
+            await Task.Delay(20, timeout.Token);
+    }
+
+    private async Task<DateTime> ReadDatabaseUtcNowAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = new NpgsqlConnection(fixture.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("SELECT NOW()", connection);
+        var value = (DateTime)(await command.ExecuteScalarAsync(cancellationToken)
+            ?? throw new InvalidOperationException("PostgreSQL did not return its current time."));
+        return DateTime.SpecifyKind(value, DateTimeKind.Utc);
+    }
+
+    private async Task<RaceState> ReadRaceStateAsync(Seeded seeded)
+    {
+        await using var payments = fixture.CreatePaymentDb();
+        await using var booking = fixture.CreateBookingDb();
+        await using var inventory = fixture.CreateInventoryDb();
+        return new RaceState(
+            await payments.PaymentAttempts.AsNoTracking().SingleAsync(x => x.Id == seeded.AttemptId),
+            await booking.Orders.AsNoTracking().SingleAsync(x => x.Id == seeded.OrderId),
+            await inventory.InventoryUnits.AsNoTracking().SingleAsync(x => x.Id == seeded.InventoryUnitId));
     }
 
     /// <summary>
@@ -598,12 +801,15 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         }
     }
 
-    private async Task<Seeded> SeedAsync(PaymentStatus attemptStatus, bool orderExpired)
+    private async Task<Seeded> SeedAsync(
+        PaymentStatus attemptStatus, bool orderExpired, TimeSpan? expiresIn = null)
     {
         var attemptId = Guid.NewGuid();
         var orderId = Guid.NewGuid();
         var holdId = Guid.NewGuid();
-        var expiresAt = orderExpired ? DateTime.UtcNow.AddMinutes(-5) : DateTime.UtcNow.AddMinutes(15);
+        var expiresAt = expiresIn is { } duration
+            ? DateTime.UtcNow.Add(duration)
+            : orderExpired ? DateTime.UtcNow.AddMinutes(-5) : DateTime.UtcNow.AddMinutes(15);
 
         await using (var booking = fixture.CreateBookingDb())
         {
@@ -723,8 +929,10 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         return await db.PaymentExceptions.AsNoTracking().SingleAsync(x => x.Id == exceptionId);
     }
 
-    private sealed record Seeded(Guid AttemptId, Guid OrderId, Guid HoldId, string ProviderReference);
+    private sealed record Seeded(Guid AttemptId, Guid OrderId, Guid HoldId, string ProviderReference,
+        Guid InventoryUnitId = default);
     private sealed record PaymentState(PaymentAttempt Attempt, Order Order, Hold Hold);
+    private sealed record RaceState(PaymentAttempt Attempt, Order Order, InventoryUnit Inventory);
 }
 
 /// <summary>

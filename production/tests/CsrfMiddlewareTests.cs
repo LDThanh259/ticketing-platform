@@ -50,7 +50,11 @@ public class CsrfMiddlewareTests : IClassFixture<WebApplicationFactory<Program>>
     public async Task StateChanging_Endpoint_Accepts_Matching_Csrf_Token()
     {
         var client = _factory.CreateClient();
+        var session = await TestSessionFactory.CreateMfaOidcSessionAsync(_factory);
         using var request = CreateOutboxRequest("good-token", "good-token");
+        request.Headers.Remove("Cookie");
+        request.Headers.TryAddWithoutValidation(
+            "Cookie", $"ticketing_session={session}; XSRF-TOKEN=good-token");
         var response = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();

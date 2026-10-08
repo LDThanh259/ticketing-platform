@@ -62,7 +62,7 @@ public sealed class PaymentConfirmedConsumer(
             throw new OutboxPermanentException(
                 $"payment.confirmed message {message.Id} carries no usable orderId.");
 
-        var result = await issuer.IssueForPaidOrderAsync(orderId, ct);
+        var result = await issuer.IssueForPaidOrderAsync(orderId, ct, message.Id);
         if (result.Created == 0)
         {
             logger.LogInformation(

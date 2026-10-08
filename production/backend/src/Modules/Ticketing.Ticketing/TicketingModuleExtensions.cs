@@ -44,12 +44,14 @@ public static class TicketingModuleExtensions
         // consumer nào nên RoutingOutboxPublisher ném OutboxConsumerMissingException và mọi
         // message bị quarantine — tiền đã thu mà khách không có vé.
         services.AddScoped<ITicketIssuer, TicketIssuer>();
+        services.AddHostedService<PaidOrderTicketReconciliationWorker>();
         services.AddScoped<ITicketDeliveryReader, TicketDeliveryReader>();
         services.AddScoped<IOutboxMessageConsumer, PaymentConfirmedConsumer>();
 
         // TICKETING-003: consumer THẬT cho payment.refunded. Cùng lý do: không có consumer thì
         // vé đã phát hành không bao giờ bị thu hồi khi khách được hoàn tiền.
         services.AddScoped<ITicketRevoker, TicketRevoker>();
+        services.AddScoped<IOrderAcceptedTicketLookup, OrderAcceptedTicketLookup>();
         services.AddScoped<IOutboxMessageConsumer, PaymentRefundedConsumer>();
 
         // D15 (chốt 2026-10-02): thu hồi vé ĐÃ có check-in vẫn thực hiện, nhưng phải hỏi Admission

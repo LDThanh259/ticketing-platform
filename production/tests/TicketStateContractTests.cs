@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auditing;
+using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Ticketing.Application;
 using Ticketing.Ticketing.Domain;
@@ -257,6 +258,7 @@ public sealed class TicketStateGuardPostgresTests(TicketPostgresFixture fixture)
             ticketing, booking, uow,
             new EmptyAcceptedTicketLookup(),
             new UnavailableAuditLogWriter(NullLogger<UnavailableAuditLogWriter>.Instance),
+            new InMemoryInboxRepository(),
             NullLogger<TicketRevoker>.Instance);
         try
         {

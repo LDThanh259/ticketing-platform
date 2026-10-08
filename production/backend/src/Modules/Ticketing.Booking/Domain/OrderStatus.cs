@@ -9,5 +9,15 @@ public enum OrderStatus
     Paid = 1,
     Expired = 2,
     Cancelled = 3,
-    LateSuccessRefundPending = 4
+    LateSuccessRefundPending = 4,
+    Refunded = 5
+}
+
+public static class OrderStatusRules
+{
+    public static OrderStatus EffectiveStatus(OrderStatus status, DateTime expiresAt, DateTime dbNow) =>
+        status == OrderStatus.PendingPayment && expiresAt <= dbNow
+            ? OrderStatus.Expired
+            : status;
+
 }

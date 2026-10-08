@@ -75,7 +75,8 @@ public sealed class CancelHoldHandler(
                     o => o.HoldId == holdId
                         && (o.Status == OrderStatus.PendingPayment
                             || o.Status == OrderStatus.Paid
-                            || o.Status == OrderStatus.LateSuccessRefundPending), ct))
+                            || o.Status == OrderStatus.LateSuccessRefundPending
+                            || o.Status == OrderStatus.Refunded), ct))
             {
                 await uow.RollbackAsync(ct);
                 return CancelHoldResult.Fail(BookingErrorCode.OrderAlreadyCreated);

@@ -58,9 +58,8 @@ public sealed class HoldExpiryWorker(
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             var service = scope.ServiceProvider.GetRequiredService<IInventoryReservationService>();
-            // dbNow = UtcNow của worker: lệch vài trăm ms so với DB clock không ảnh hưởng
-            // TTL 15 phút (CreateHold dùng SELECT NOW() chỉ để nhất quán expiresAt ghi xuống).
-            released = await service.ReleaseExpiredBatchAsync(_batchSize, DateTime.UtcNow, ct);
+            var dbNow = await InventoryDatabaseClock.ReadUtcNowAsync(configuration, ct);
+            released = await service.ReleaseExpiredBatchAsync(_batchSize, dbNow, ct);
             total += released;
 
             if (released > 0)
@@ -72,5 +71,21 @@ public sealed class HoldExpiryWorker(
         while (released > 0); // dừng khi batch trả về 0 (hết backlog)
 
         return total;
+    }
+}
+
+internal static class InventoryDatabaseClock
+{
+    public static async Task<DateTime> ReadUtcNowAsync(IConfiguration configuration, CancellationToken ct)
+    {
+        var connectionString = configuration.GetConnectionString("Postgres");
+        if (string.IsNullOrWhiteSpace(connectionString)) return DateTime.UtcNow;
+
+        await using var connection = new Npgsql.NpgsqlConnection(connectionString);
+        await connection.OpenAsync(ct);
+        await using var command = new Npgsql.NpgsqlCommand("SELECT NOW()", connection);
+        var value = (DateTime)(await command.ExecuteScalarAsync(ct)
+            ?? throw new InvalidOperationException("Postgres did not return its current time."));
+        return DateTime.SpecifyKind(value, DateTimeKind.Utc);
     }
 }
