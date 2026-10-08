@@ -3,6 +3,7 @@ using Npgsql;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auditing;
+using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Ticketing.Domain;
@@ -36,6 +37,10 @@ public interface ITicketRevoker
         string reason,
         CancellationToken ct,
         IReadOnlySet<Guid>? skipTicketIds = null);
+
+    Task<TicketRevocationResult> RevokeOrderForMessageAsync(
+        Guid orderId, string reason, Guid sourceMessageId, CancellationToken ct) =>
+        RevokeOrderAsync(orderId, reason, ct);
 }
 
 /// <summary>
@@ -67,6 +72,7 @@ public sealed class TicketRevoker(
     ICrossModuleUnitOfWork uow,
     IAcceptedTicketLookup acceptedTickets,
     IAuditLogWriter audit,
+    IInboxRepository inbox,
     ILogger<TicketRevoker> logger) : ITicketRevoker
 {
     /// <summary>Mã lý do dùng khi vé bị thu hồi vì order đã hoàn tiền.</summary>
@@ -80,6 +86,18 @@ public sealed class TicketRevoker(
         string reason,
         CancellationToken ct,
         IReadOnlySet<Guid>? skipTicketIds = null)
+        => await RevokeOrderCoreAsync(orderId, reason, ct, skipTicketIds, null);
+
+    public Task<TicketRevocationResult> RevokeOrderForMessageAsync(
+        Guid orderId, string reason, Guid sourceMessageId, CancellationToken ct) =>
+        RevokeOrderCoreAsync(orderId, reason, ct, null, sourceMessageId);
+
+    private async Task<TicketRevocationResult> RevokeOrderCoreAsync(
+        Guid orderId,
+        string reason,
+        CancellationToken ct,
+        IReadOnlySet<Guid>? skipTicketIds,
+        Guid? sourceMessageId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
 
@@ -175,6 +193,7 @@ public sealed class TicketRevoker(
                 orderId, reason, toRevoke.Select(item => item.Ticket), acceptedIds, dbNow, ct);
 
             await db.SaveChangesAsync(ct);
+            await MarkInboxInTransactionAsync(sourceMessageId, ct);
             await uow.CommitAsync(ct);
 
             // KHÔNG log actor hay token; chỉ id nội bộ đã chuẩn hoá.
@@ -184,11 +203,18 @@ public sealed class TicketRevoker(
         }
         else
         {
+            await MarkInboxInTransactionAsync(sourceMessageId, ct);
             await uow.CommitAsync(ct);
         }
 
         return new TicketRevocationResult(revoked, already, skipped, revokedAfterCheckIn);
     }
+
+    private Task MarkInboxInTransactionAsync(Guid? sourceMessageId, CancellationToken ct) =>
+        sourceMessageId is Guid messageId
+            ? inbox.MarkProcessedAsync(PaymentRefundedConsumer.ConsumerName, messageId.ToString("n"), null,
+                uow.Connection!, uow.Transaction, ct)
+            : Task.CompletedTask;
 
     /// <summary>
     /// D15: một dòng audit cho MỖI vé đã vào cổng rồi mới bị thu hồi. Không có vé nào bị bỏ qua

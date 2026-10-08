@@ -8,11 +8,10 @@ namespace Ticketing.Payment.Application;
 /// Đọc số tiền đã HOÀN TIỀN thực sự cho một tập đơn. <b>Chỉ đọc bảng <c>payment_attempts</c>
 /// của Payment.</b>
 ///
-/// <para><b>Vì sao không lấy hoàn tiền từ Booking.</b> Order của Booking không đổi trạng
-/// thái khoản hoàn tiền bình thường — chỉ <c>LateSuccessRefundPending</c> mới được đánh dấu.
-/// Tín hiệu chuẩn là <see cref="PaymentStatus.Refunded"/> + <c>RefundedAt</c>, chỉ Payment
-/// được đánh dấu sau khi đã xác minh tiền về từ provider (xem
-/// <c>PaymentSettlementService</c>). Giao dịch chưa settle giữ nguyên trạng thái
+/// <para><b>Vì sao Payment vẫn là nguồn tiền hoàn.</b> Booking có trạng thái
+/// <c>Refunded</c> để lọc đơn và báo cáo, nhưng chỉ Payment ghi số tiền hoàn sau khi đã xác minh
+/// kết quả từ provider. Tín hiệu chuẩn là <see cref="PaymentStatus.Refunded"/> + <c>RefundedAt</c>
+/// (xem <c>PaymentSettlementService</c>). Giao dịch chưa settle giữ nguyên trạng thái
 /// <c>Pending</c>/<c>UnknownPendingReconciliation</c> nên không bao giờ bị trừ nhầm.</para>
 ///
 /// <para>Payment không biết show nào thuộc sự kiện nào, nên caller phải truyền xuống đúng

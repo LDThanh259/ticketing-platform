@@ -140,9 +140,9 @@ public sealed class BookingFailedNotificationConsumer(
             NotificationType.Payment,
             extra: new Dictionary<string, object>
             {
-                ["Reason"] = "Sự kiện không còn bán được hoặc đơn đã hết thời gian thanh toán. Số tiền sẽ được hoàn lại.",
+                ["Reason"] = "Khoản thanh toán đến sau khi đơn hết hiệu lực nên vé chưa được cấp. Chúng tôi đã ghi nhận giao dịch và đang kiểm tra việc hoàn tiền; hiện chưa thể xác nhận tiền đã được hoàn. Bộ phận hỗ trợ sẽ cập nhật cho bạn khi có kết quả.",
             },
-            dedupKey: $"{ConsumerName}:{message.Id}",
+            dedupKey: $"{ConsumerName}:{NotificationTemplateConstants.BookingFailed}:{context.OrderId:D}",
             logger, ct);
     }
 }

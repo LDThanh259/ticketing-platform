@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Notification.Application;
 using Ticketing.Notification.Domain.Entities;
@@ -40,7 +41,8 @@ public sealed class IdentityUserProfileSyncTests
             LastError: null);
 
     private static IdentityUserProfileChangedConsumer CreateConsumer(NotificationDbContext context)
-        => new(context, NullLogger<IdentityUserProfileChangedConsumer>.Instance);
+        => new(context, new InMemoryInboxRepository(),
+            NullLogger<IdentityUserProfileChangedConsumer>.Instance);
 
     [Fact]
     public async Task FirstEvent_CreatesTheMirrorRow_SoEmailChannelCanResolve()

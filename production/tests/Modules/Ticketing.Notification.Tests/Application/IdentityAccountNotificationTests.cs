@@ -95,13 +95,17 @@ public sealed class IdentityAccountNotificationTests
         public string? To { get; private set; }
         public string? Subject { get; private set; }
         public string? Body { get; private set; }
+        public string? IdempotencyKey { get; private set; }
 
         public Task SendEmailAsync(
-            string to, string subject, string body, List<EmailAttachment>? attachments = null)
+            string to, string subject, string body,
+            List<EmailAttachment>? attachments = null,
+            string? idempotencyKey = null)
         {
             To = to;
             Subject = subject;
             Body = body;
+            IdempotencyKey = idempotencyKey;
             return Task.CompletedTask;
         }
     }

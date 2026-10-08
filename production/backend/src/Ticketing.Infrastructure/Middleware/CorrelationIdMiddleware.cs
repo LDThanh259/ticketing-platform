@@ -18,6 +18,7 @@ public sealed class CorrelationIdMiddleware
 
         context.TraceIdentifier = correlationId;
         context.Response.Headers[HeaderName] = correlationId;
+        Activity.Current?.SetTag("correlation.id", correlationId);
 
         using var scope = context.RequestServices
             .GetRequiredService<ILogger<CorrelationIdMiddleware>>()

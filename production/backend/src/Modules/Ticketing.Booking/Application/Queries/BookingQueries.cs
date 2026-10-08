@@ -56,7 +56,7 @@ public sealed class BookingQueries(BookingDbContext db)
             .AsNoTracking()
             .Include(o => o.Items)
             .FirstOrDefaultAsync(o => o.Id == orderId && o.ActorId == actorId, ct);
-        return order is null ? null : ToView(order);
+        return order is null ? null : ToView(order, await ReadDbNowAsync(ct));
     }
 
     /// <summary>
@@ -104,8 +104,9 @@ public sealed class BookingQueries(BookingDbContext db)
                 .ToListAsync(ct);
         }
 
+        var dbNow = await ReadDbNowAsync(ct);
         return new OrderPageResponse(
-            rows.Select(ToView).ToList(),
+            rows.Select(row => ToView(row, dbNow)).ToList(),
             totalCount,
             effectivePage,
             effectivePageSize);
@@ -123,10 +124,10 @@ public sealed class BookingQueries(BookingDbContext db)
     private static DateTime Utc(DateTime value) =>
         value.Kind == DateTimeKind.Utc ? value : DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
-    private static OrderView ToView(OrderRow row) => new(
+    private static OrderView ToView(OrderRow row, DateTime dbNow) => new(
         row.OrderId,
         row.HoldId,
-        row.Status.ToString(),
+        OrderStatusRules.EffectiveStatus(row.Status, row.ExpiresAt, dbNow).ToString(),
         row.AmountMinor,
         row.Currency,
         Utc(row.ExpiresAt),
@@ -135,10 +136,10 @@ public sealed class BookingQueries(BookingDbContext db)
             .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor))
             .ToList());
 
-    private static OrderView ToView(Order order) => new(
+    private static OrderView ToView(Order order, DateTime dbNow) => new(
         order.Id,
         order.HoldId,
-        order.Status.ToString(),
+        OrderStatusRules.EffectiveStatus(order.Status, order.ExpiresAt, dbNow).ToString(),
         order.AmountMinor,
         order.Currency,
         Utc(order.ExpiresAt),
@@ -154,7 +155,7 @@ public sealed class BookingQueries(BookingDbContext db)
         {
             // SqlQuery chỉ nhận FormattableString; không có tham số để nội suy nên
             // dùng SqlQueryRaw với hằng string.
-            const string sql = "SELECT NOW() AS \"Value\"";
+            const string sql = "SELECT CURRENT_TIMESTAMP AS \"Value\"";
             var now = await db.Database.SqlQueryRaw<DateTime>(sql).ToListAsync(ct);
             if (now.Count > 0)
             {

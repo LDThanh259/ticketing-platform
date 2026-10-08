@@ -14,6 +14,7 @@ using Ticketing.Admission.Tests;
 using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auditing;
+using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Ticketing.Application;
 using Ticketing.Ticketing.Application.Qr;
@@ -1028,6 +1029,7 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
                     ticketing, booking, uow,
                     new AdmissionAcceptedTicketLookup(admission),
                     audit ?? new CapturingAuditWriter(),
+                    new InMemoryInboxRepository(),
                     NullLogger<TicketRevoker>.Instance)
                 .RevokeOrderAsync(orderId, TicketRevoker.PaymentRefundedReason, CancellationToken.None);
         }

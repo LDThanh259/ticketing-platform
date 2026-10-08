@@ -21,7 +21,8 @@ public sealed class OutboxWorkerTests
 
         await worker.RunOnceAsync(CancellationToken.None);
 
-        Assert.Equal(0, await outbox.GetBacklogCountAsync());
+        Assert.Equal(1, await outbox.GetBacklogCountAsync());
+        Assert.Equal(1, await outbox.GetQuarantinedCountAsync());
         Assert.Empty(await outbox.ClaimPendingAsync(1));
     }
 
@@ -38,7 +39,8 @@ public sealed class OutboxWorkerTests
 
         await worker.RunOnceAsync(CancellationToken.None);
 
-        Assert.Equal(0, await outbox.GetBacklogCountAsync());
+        Assert.Equal(1, await outbox.GetBacklogCountAsync());
+        Assert.Equal(1, await outbox.GetQuarantinedCountAsync());
         Assert.Empty(await outbox.ClaimPendingAsync(1));
     }
 

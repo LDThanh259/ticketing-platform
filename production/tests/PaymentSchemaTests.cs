@@ -68,7 +68,7 @@ public sealed class PaymentSchemaTests
     {
         var adapter = NewVnpayAdapter();
 
-        var url = adapter.CreateUrl("TP123", 12500, "VND", Guid.NewGuid());
+        var url = adapter.CreateUrl("TP123", 12500, "VND", Guid.NewGuid(), DateTime.UtcNow.AddMinutes(10));
         var query = QueryHelpers.ParseQuery(new Uri(url).Query)
             .ToDictionary(x => x.Key, x => x.Value.ToString(), StringComparer.Ordinal);
 
@@ -113,7 +113,7 @@ public sealed class PaymentSchemaTests
         var adapter = NewVnpayAdapter();
 
         var ex = Assert.Throws<InvalidOperationException>(
-            () => adapter.CreateUrl("TP123", 12500, code, Guid.NewGuid()));
+            () => adapter.CreateUrl("TP123", 12500, code, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(10)));
         Assert.Contains(code, ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 

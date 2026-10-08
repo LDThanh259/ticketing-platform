@@ -82,6 +82,9 @@ public static class PaymentExceptionTypes
     /// <summary>Approved full refund whose provider outcome is not yet confirmed.</summary>
     public const string RefundPendingProviderConfirmation = "RefundPendingProviderConfirmation";
 
+    /// <summary>Marks the full PayPal refund created automatically for a verified late success.</summary>
+    public const string AutomaticLateSuccessRefund = "automatic_late_success_refund";
+
     /// <summary>
     /// Reconciliation đã hết retry hoặc phát hiện discrepancy (amount/reference/inventory):
     /// item giữ nguyên trạng thái và được đưa vào hàng chờ người xử lý qua admin queue.

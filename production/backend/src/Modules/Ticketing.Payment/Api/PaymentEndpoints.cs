@@ -6,6 +6,8 @@ using Microsoft.EntityFrameworkCore;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Abstractions;
+using Ticketing.Core.Contracts;
+using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Payment.Application;
 using Ticketing.Payment.Contracts;
@@ -111,7 +113,7 @@ public static class PaymentEndpoints
             return Results.Ok(new
             {
                 attemptId = sameKey.Id,
-                redirectUrl = vnpay.CreateUrl(sameKey.ProviderReference, sameKey.AmountMinor, sameKey.Currency, orderId)
+                redirectUrl = vnpay.CreateUrl(sameKey.ProviderReference, sameKey.AmountMinor, sameKey.Currency, orderId, sameKey.ExpiresAt)
             });
         }
 
@@ -161,7 +163,7 @@ public static class PaymentEndpoints
                 return Results.Ok(new
                 {
                     attemptId = concurrent.Id,
-                    redirectUrl = vnpay.CreateUrl(concurrent.ProviderReference, concurrent.AmountMinor, concurrent.Currency, orderId)
+                    redirectUrl = vnpay.CreateUrl(concurrent.ProviderReference, concurrent.AmountMinor, concurrent.Currency, orderId, concurrent.ExpiresAt)
                 });
             }
             // INSERT thua: attempt Pending của provider khác đã chiếm chỗ. Báo provider
@@ -173,7 +175,7 @@ public static class PaymentEndpoints
         return Results.Created($"/api/payments/attempts/{attempt.Id}", new
         {
             attemptId = attempt.Id,
-            redirectUrl = vnpay.CreateUrl(attempt.ProviderReference, attempt.AmountMinor, attempt.Currency, orderId)
+            redirectUrl = vnpay.CreateUrl(attempt.ProviderReference, attempt.AmountMinor, attempt.Currency, orderId, order.ExpiresAt)
         });
     }
 
@@ -589,7 +591,8 @@ public static class PaymentEndpoints
 
     private static async Task<IResult> Refund(
         HttpContext http, Guid id, PaymentDbContext db, ICurrentUserContext user,
-        IPaymentProvider provider, IPaymentSettlementService settlement, CancellationToken ct)
+        IPaymentProvider provider, IPaymentSettlementService settlement,
+        IOrderAcceptedTicketLookup acceptedTickets, IAuditLogWriter audit, CancellationToken ct)
     {
         if (!user.IsAuthenticated || !user.HasRole("admin")) return Results.Forbid();
         var key = http.Request.Headers["Idempotency-Key"].ToString();
@@ -599,6 +602,11 @@ public static class PaymentEndpoints
         if (string.IsNullOrWhiteSpace(request?.Reason))
             return Results.BadRequest(new { error = "refund_reason_required" });
         var reason = request.Reason.Trim();
+        var overrideReason = request.OverrideReason?.Trim();
+        if (request.OverrideCheckedIn && string.IsNullOrWhiteSpace(overrideReason))
+            return Results.BadRequest(new { error = "refund_override_reason_required" });
+        if (overrideReason?.Length > 1000)
+            return Results.BadRequest(new { error = "refund_override_reason_too_long" });
 
         var attempt = await db.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (attempt is null) return Results.NotFound();
@@ -613,6 +621,32 @@ public static class PaymentEndpoints
             return Results.Conflict(new { error = "payment_not_refundable" });
         if (!string.Equals(attempt.Provider, provider.ProviderName, StringComparison.OrdinalIgnoreCase))
             return Results.Conflict(new { error = "refund_provider_not_supported" });
+
+        var checkedInTicketIds = await acceptedTickets.GetAcceptedTicketIdsAsync(attempt.OrderId, ct);
+        if (checkedInTicketIds.Count > 0 && !request.OverrideCheckedIn)
+            return Results.Conflict(new
+            {
+                error = "order_has_checked_in_tickets",
+                checkedInTicketCount = checkedInTicketIds.Count,
+                overrideRequired = true
+            });
+
+        if (checkedInTicketIds.Count > 0)
+        {
+            await audit.WriteAsync(new AuditLogEntry(
+                Guid.NewGuid(),
+                user.UserId,
+                "payment.refund.checked_in_override",
+                "order",
+                attempt.OrderId.ToString(),
+                AuditMetadata.From(
+                    ("paymentAttemptId", attempt.Id.ToString()),
+                    ("checkedInTicketCount", checkedInTicketIds.Count),
+                    ("overrideReason", overrideReason)),
+                http.Connection.RemoteIpAddress?.ToString(),
+                http.Request.Headers.UserAgent.ToString(),
+                DateTimeOffset.UtcNow), ct);
+        }
 
         // Unique (PaymentAttemptId, Type) chọn đúng MỘT logical refund cho mỗi payment:
         // caller dùng key khác cũng không tạo refund thứ hai và không gọi provider lần hai.
@@ -717,5 +751,6 @@ public static class PaymentEndpoints
         });
 
     private sealed record CreateAttemptRequest(Guid? OrderId);
-    private sealed record RefundRequest(string? Reason);
+    private sealed record RefundRequest(
+        string? Reason, bool OverrideCheckedIn = false, string? OverrideReason = null);
 }

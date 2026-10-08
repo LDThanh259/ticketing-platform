@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using Ticketing.Api;
 using Ticketing.Infrastructure.Outbox;
 using Xunit;
 
@@ -105,9 +107,7 @@ public sealed class OutboxLeaseTests
     // ---- Integration Postgres (chạy khi có DB thật; bỏ qua nếu không có) ----
 
     private static string GetConnectionString() =>
-        (Environment.GetEnvironmentVariable("TICKETING_TEST_DB")
-        ?? "Host=localhost;Port=5432;Database=ticketing_dev;Username=postgres;Password=postgres")
-        + ";Maximum Pool Size=10";
+        PaymentPostgresFixture.Resolve() + ";Maximum Pool Size=30";
 
     private static bool IsPostgresAvailable()
     {
@@ -132,11 +132,13 @@ public sealed class OutboxLeaseTests
                 lease_until timestamp with time zone,
                 last_error text,
                 quarantined_at timestamp with time zone,
-                quarantine_reason text
+                quarantine_reason text,
+                correlation_id text
             );
             ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS lease_until timestamp with time zone;
             ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS quarantined_at timestamp with time zone;
             ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS quarantine_reason text;
+            ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS correlation_id text;
             """,
             conn);
         await cmd.ExecuteNonQueryAsync();
@@ -224,6 +226,81 @@ public sealed class OutboxLeaseTests
         }
     }
 
+    [PostgresFact]
+    public async Task Postgres_TwoWorkersProcessHundredMessagesOnce_WhenConsumerOutlivesLease()
+    {
+        var connectionString = GetConnectionString();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Postgres"] = connectionString,
+                ["Outbox:Enabled"] = "true",
+                ["Outbox:BatchSize"] = "100",
+                ["Outbox:LeaseSeconds"] = "3",
+                ["Outbox:MaxAttempts"] = "3"
+            })
+            .Build();
+        var ids = Enumerable.Range(0, 100).Select(_ => Guid.NewGuid()).ToArray();
+
+        await using (var connection = new NpgsqlConnection(connectionString))
+        {
+            await connection.OpenAsync();
+            await EnsureOutboxTableAsync(connection);
+            await using var tx = await connection.BeginTransactionAsync();
+            await using var seed = new NpgsqlCommand(
+                """
+                INSERT INTO outbox_messages
+                    (id, aggregate_type, aggregate_id, event_type, payload_json, occurred_at)
+                VALUES (@id, 'test', @aggregate, @event_type, '{}'::jsonb, @occurred_at);
+                """, connection, tx);
+            var idParameter = seed.Parameters.Add("id", NpgsqlTypes.NpgsqlDbType.Uuid);
+            var aggregateParameter = seed.Parameters.Add("aggregate", NpgsqlTypes.NpgsqlDbType.Text);
+            var eventTypeParameter = seed.Parameters.Add("event_type", NpgsqlTypes.NpgsqlDbType.Text);
+            var occurredAtParameter = seed.Parameters.Add("occurred_at", NpgsqlTypes.NpgsqlDbType.TimestampTz);
+            for (var i = 0; i < ids.Length; i++)
+            {
+                idParameter.Value = ids[i];
+                aggregateParameter.Value = ids[i].ToString("N");
+                eventTypeParameter.Value = i == 0 ? "test.slow" : "test.fast";
+                occurredAtParameter.Value = i == 0
+                    ? DateTimeOffset.UtcNow.AddMinutes(-1)
+                    : DateTimeOffset.UtcNow;
+                await seed.ExecuteNonQueryAsync();
+            }
+            await tx.CommitAsync();
+        }
+
+        var repository = new PostgresOutboxRepository(configuration);
+        var publisher = new CountingPublisher(TimeSpan.FromSeconds(5));
+        var first = new OutboxWorker(configuration, repository, publisher, NullLogger<OutboxWorker>.Instance);
+        var second = new OutboxWorker(configuration, repository, publisher, NullLogger<OutboxWorker>.Instance);
+        try
+        {
+            await Task.WhenAll(
+                first.RunOnceAsync(CancellationToken.None),
+                second.RunOnceAsync(CancellationToken.None));
+
+            Assert.Equal(ids.Length, publisher.Calls.Count);
+            Assert.All(ids, id => Assert.Equal(1, publisher.Calls[id]));
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync();
+            await using var check = new NpgsqlCommand(
+                "SELECT COUNT(*) FROM outbox_messages WHERE id = ANY(@ids) AND published_at IS NOT NULL;",
+                connection);
+            check.Parameters.AddWithValue("ids", ids);
+            Assert.Equal((long)ids.Length, Convert.ToInt64(await check.ExecuteScalarAsync()));
+        }
+        finally
+        {
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync();
+            await using var cleanup = new NpgsqlCommand(
+                "DELETE FROM outbox_messages WHERE id = ANY(@ids);", connection);
+            cleanup.Parameters.AddWithValue("ids", ids);
+            await cleanup.ExecuteNonQueryAsync();
+        }
+    }
+
     [Fact]
     public async Task Postgres_WriteOnSharedTransaction_IsAtomicWithCaller()
     {
@@ -279,6 +356,18 @@ public sealed class OutboxLeaseTests
                 "DELETE FROM outbox_messages WHERE aggregate_id = @agg;", connection);
             cleanup.Parameters.AddWithValue("agg", "agg-x");
             await cleanup.ExecuteNonQueryAsync();
+        }
+    }
+
+    private sealed class CountingPublisher(TimeSpan slowDelay) : IOutboxPublisher
+    {
+        public System.Collections.Concurrent.ConcurrentDictionary<Guid, int> Calls { get; } = new();
+
+        public async Task PublishAsync(OutboxMessage message, CancellationToken cancellationToken = default)
+        {
+            Calls.AddOrUpdate(message.Id, 1, (_, count) => count + 1);
+            if (message.EventType == "test.slow")
+                await Task.Delay(slowDelay, cancellationToken);
         }
     }
 }

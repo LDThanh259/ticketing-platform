@@ -73,3 +73,5 @@ UseAuthentication / UseAuthorization
 
 - Đăng ký qua `RabbitMqOptions` (section `RabbitMq`). Nếu không cấu hình endpoint, publisher trả về no-op (an toàn khi chạy local không có broker).
 - Các module publish message qua `IRabbitMqMessagePublisher` (vd: `GenericNotificationRequest` đến `NotificationQueues`).
+- POC payment events: khi `Outbox:Enabled=true`, các event `payment.confirmed`, `payment.refunded` và `payment.late_success_refund_pending` được sao chép vào queue durable `ticketing.payment.events` bằng message persistent và publisher confirm. Envelope có `messageId` chính là outbox ID, `eventType`, aggregate metadata, timestamp và payload trong `data`.
+- Publish lỗi/false làm consumer ném lỗi để OutboxWorker retry. Các consumer local đã thành công được inbox bỏ qua ở lần retry. Giao nhận RabbitMQ là at-least-once; consumer tương lai cần deduplicate theo `messageId`. POC không đăng ký consumer RabbitMQ cho các payment event.

@@ -33,7 +33,7 @@ public sealed class VnpayAdapter(IOptions<VnpayOptions> options)
     public bool SupportsCurrency(string currency) =>
         string.Equals(currency?.Trim(), Ticketing.Core.Money.CurrencyCatalog.Vnd.Code, StringComparison.OrdinalIgnoreCase);
 
-    public string CreateUrl(string reference, long amountMinor, string currency, Guid orderId)
+    public string CreateUrl(string reference, long amountMinor, string currency, Guid orderId, DateTime expiresAt)
     {
         if (!SupportsCurrency(currency))
             throw new InvalidOperationException($"VNPay does not support currency {currency}.");
@@ -43,7 +43,9 @@ public sealed class VnpayAdapter(IOptions<VnpayOptions> options)
             // VNPay contract: vnp_Amount = số tiền ×100 (VND không có phần lẻ, nên đây
             // chính là minor unit của CurrencyCatalog cho VND — xem SupportsCurrency).
             ["vnp_Amount"] = checked(amountMinor * 100).ToString(CultureInfo.InvariantCulture),
-            ["vnp_Command"] = _options.Command, ["vnp_CreateDate"] = DateTime.UtcNow.ToString("yyyyMMddHHmmss"),
+            ["vnp_Command"] = _options.Command,
+            ["vnp_CreateDate"] = ToVnTime(DateTime.UtcNow),
+            ["vnp_ExpireDate"] = ToVnTime(DateTime.SpecifyKind(expiresAt, DateTimeKind.Utc)),
             ["vnp_CurrCode"] = currency, ["vnp_IpAddr"] = "0.0.0.0", ["vnp_Locale"] = "vn",
             ["vnp_OrderInfo"] = $"Payment {orderId}", ["vnp_OrderType"] = "other",
             ["vnp_ReturnUrl"] = _options.ReturnUrl, ["vnp_TmnCode"] = _options.TmnCode,
@@ -72,6 +74,10 @@ public sealed class VnpayAdapter(IOptions<VnpayOptions> options)
         using var hmac = new HMACSHA512(Encoding.UTF8.GetBytes(_options.HashSecret));
         return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(data))).ToLowerInvariant();
     }
+
+    private static string ToVnTime(DateTime utc) =>
+        TimeZoneInfo.ConvertTimeFromUtc(utc, TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh"))
+            .ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
 
     private static string BuildQuery(IEnumerable<KeyValuePair<string, string>> fields) =>
         string.Join("&", fields.Select(p => $"{WebUtility.UrlEncode(p.Key)}={WebUtility.UrlEncode(p.Value)}"));

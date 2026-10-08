@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using System.Text.Json;
 using Ticketing.Infrastructure.Outbox;
+using Ticketing.Infrastructure.Inbox;
 using Ticketing.Notification.Application;
 using Ticketing.Notification.Application.Services;
 using Ticketing.Notification.Api.Controllers;
@@ -191,6 +192,7 @@ public sealed class NotificationPostgresIntegrationTests(
         var userId = Guid.NewGuid();
         var consumer = new IdentityUserProfileChangedConsumer(
             db,
+            new InMemoryInboxRepository(),
             NullLogger<IdentityUserProfileChangedConsumer>.Instance);
 
         await consumer.HandleAsync(ProfileEvent(userId, " first@example.com ", "0900000000"), CancellationToken.None);

@@ -30,7 +30,7 @@ public sealed class OutboxRepositoryTests
     }
 
     [Fact]
-    public async Task Quarantine_RemovesMessageFromPendingBacklog()
+    public async Task Quarantine_RemainsVisibleInBacklogButCannotBeClaimed()
     {
         var outbox = new InMemoryOutboxRepository();
         await outbox.WriteAsync("demo", "agg-quarantine", "demo.legacy", new { ok = false });
@@ -38,7 +38,8 @@ public sealed class OutboxRepositoryTests
         var claimed = Assert.Single(await outbox.ClaimPendingAsync(1));
         await outbox.QuarantineAsync(claimed.Id, claimed.Attempts, "legacy payload is incompatible");
 
-        Assert.Equal(0, await outbox.GetBacklogCountAsync());
+        Assert.Equal(1, await outbox.GetBacklogCountAsync());
+        Assert.Equal(1, await outbox.GetQuarantinedCountAsync());
         Assert.Empty(await outbox.ClaimPendingAsync(1));
     }
 

@@ -17,8 +17,11 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Ticketing.Api;
+using Ticketing.Admission.Application;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Core.Contracts;
+using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Inventory.Infrastructure.Persistence;
 using Ticketing.Payment.Application;
@@ -46,6 +49,8 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
     private readonly ScriptedPaymentProvider _provider = new();
     private readonly FakeSettlementService _settlement = new();
     private readonly RecordingOutbox _outbox = new();
+    private readonly FakeOrderAcceptedTicketLookup _acceptedTickets = new();
+    private readonly RecordingAuditLogWriter _audit = new();
     private readonly WebApplicationFactory<Program> _factory;
 
     public PaymentEndpointBehaviorTests()
@@ -72,6 +77,10 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
                 services.AddSingleton<IPaymentSettlementService>(_settlement);
                 services.RemoveAll<IOutboxRepository>();
                 services.AddSingleton<IOutboxRepository>(_outbox);
+                services.RemoveAll<IOrderAcceptedTicketLookup>();
+                services.AddSingleton<IOrderAcceptedTicketLookup>(_acceptedTickets);
+                services.RemoveAll<IAuditLogWriter>();
+                services.AddSingleton<IAuditLogWriter>(_audit);
             });
         });
     }
@@ -80,6 +89,14 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
     {
         foreach (var factory in _simulatedFactories) factory.Dispose();
         _factory.Dispose();
+    }
+
+    [Fact]
+    public void PaymentHost_UsesAdmissionBackedCheckInLookup()
+    {
+        using var scope = _factory.Services.CreateScope();
+        Assert.IsType<AdmissionAcceptedTicketLookup>(
+            scope.ServiceProvider.GetRequiredService<IAcceptedTicketLookup>());
     }
 
     // ------------------------------------------------------------------
@@ -261,6 +278,46 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal(0, _provider.RefundCalls);
+    }
+
+    [Fact]
+    public async Task Refund_CheckedInTicket_IsBlockedBeforeProviderCall()
+    {
+        var attemptId = await SeedAttemptAsync(PaymentStatus.Paid, OrderExpiry(TimeSpan.FromMinutes(15)),
+            providerTransactionReference: "CAP-SEEDED-1");
+        _acceptedTickets.AcceptedTicketIds.Add(Guid.NewGuid());
+
+        var response = await PostRefundAsync(attemptId, "refund-key-1", "customer request");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("order_has_checked_in_tickets",
+            (await ReadJsonAsync(response)).GetProperty("error").GetString());
+        Assert.Equal(0, _provider.RefundCalls);
+        Assert.Equal(0, await CountExceptionsAsync(attemptId));
+        Assert.Empty(_audit.Entries);
+    }
+
+    [Fact]
+    public async Task Refund_CheckedInOverride_RequiresReasonAndWritesAudit()
+    {
+        var attemptId = await SeedAttemptAsync(PaymentStatus.Paid, OrderExpiry(TimeSpan.FromMinutes(15)),
+            providerTransactionReference: "CAP-SEEDED-1");
+        _acceptedTickets.AcceptedTicketIds.Add(Guid.NewGuid());
+
+        var missingReason = await PostRefundAsync(attemptId, "refund-key-1", "customer request",
+            overrideCheckedIn: true);
+        Assert.Equal(HttpStatusCode.BadRequest, missingReason.StatusCode);
+        Assert.Equal(0, _provider.RefundCalls);
+
+        var response = await PostRefundAsync(attemptId, "refund-key-2", "customer request",
+            overrideCheckedIn: true, overrideReason: "Finance approved exception");
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(1, _provider.RefundCalls);
+        var audit = Assert.Single(_audit.Entries);
+        Assert.Equal("payment.refund.checked_in_override", audit.Action);
+        Assert.Equal(ActorId, audit.ActorUserId);
+        Assert.Equal("Finance approved exception", audit.Metadata!.Values["overrideReason"]);
     }
 
     [Fact]
@@ -631,12 +688,14 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
     }
 
     private async Task<HttpResponseMessage> PostRefundAsync(
-        Guid attemptId, string idempotencyKey, string reason)
+        Guid attemptId, string idempotencyKey, string reason,
+        bool overrideCheckedIn = false, string? overrideReason = null)
     {
         var client = await NewAdminClientAsync();
         using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/admin/payments/{attemptId}/refunds")
         {
-            Content = new StringContent(JsonSerializer.Serialize(new { reason }), Encoding.UTF8, "application/json")
+            Content = new StringContent(JsonSerializer.Serialize(new { reason, overrideCheckedIn, overrideReason }),
+                Encoding.UTF8, "application/json")
         };
         if (!string.IsNullOrEmpty(idempotencyKey))
             request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
@@ -775,9 +834,10 @@ public sealed class PaymentReconciliationWorkerBehaviorTests : IDisposable
     /// worker giữ reference nên đổi BatchSize/MaxAttempts ngay trước RunOnceAsync có hiệu lực,
     /// và scope/DbContext/provider vẫn lấy từ DI.
     /// </summary>
-    private PaymentReconciliationWorker NewWorker() =>
+    private PaymentReconciliationWorker NewWorker(IConfiguration? configuration = null) =>
         new(_services.GetRequiredService<IServiceScopeFactory>(),
             _options,
+            configuration ?? new ConfigurationBuilder().Build(),
             _services.GetRequiredService<ILogger<PaymentReconciliationWorker>>());
 
     // ------------------------------------------------------------------
@@ -976,7 +1036,71 @@ public sealed class PaymentReconciliationWorkerBehaviorTests : IDisposable
         var attempt = await ReadAttemptAsync(attemptId);
         Assert.Equal(PaymentStatus.Expired, attempt.Status);
         Assert.Null(attempt.PaidAt);
+        Assert.NotNull(attempt.NextReconciliationAt);
+        Assert.Equal("provider_reports_no_capture", attempt.ReconciliationNote);
         Assert.Empty(_settlement.PaymentCalls);
+    }
+
+    [Fact]
+    public async Task ExpiredPayPalAttempt_IsQueriedForLateSuccess()
+    {
+        var attemptId = await SeedAttemptAsync(PaymentStatus.Expired);
+        await UpdateAttemptAsync(attemptId, attempt =>
+        {
+            attempt.ReconciliationNote = "provider_reports_no_capture";
+            attempt.NextReconciliationAt = DateTime.UtcNow.AddSeconds(-1);
+        });
+        var reference = $"PP-ORDER-{attemptId:N}";
+        _provider.PaymentQueryResult = new PaymentProviderQueryResult(
+            reference, PaymentProviderStatus.Succeeded, "CAP-LATE", null, "{}", AmountMinor, Currency);
+        _settlement.PaymentOutcome = PaymentSettlementOutcome.LateSuccessRefundPending;
+
+        var result = await NewWorker().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(1, result.AttemptsChecked);
+        Assert.Equal(1, result.AttemptsResolvedLate);
+        Assert.Equal(1, _provider.PaymentQueryCalls);
+        var call = Assert.Single(_settlement.PaymentCalls);
+        Assert.Equal(attemptId, call.AttemptId);
+        Assert.Equal(reference, call.ProviderReference);
+        Assert.Equal("reconciliation", call.Source);
+    }
+
+    [Fact]
+    public async Task ExpiredCheckoutCreationFailure_IsNotQueriedAsProviderOrder()
+    {
+        var attemptId = await SeedAttemptAsync(PaymentStatus.Expired);
+        await UpdateAttemptAsync(attemptId, attempt =>
+        {
+            attempt.ReconciliationNote = "checkout_creation_failed_no_approval_url";
+            attempt.NextReconciliationAt = null;
+        });
+
+        var result = await NewWorker().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(0, result.AttemptsChecked);
+        Assert.Equal(0, _provider.PaymentQueryCalls);
+    }
+
+    [Fact]
+    public async Task ExpiredPayPalAttempt_ProviderAgainConfirmsNoCapture_StopsPolling()
+    {
+        var attemptId = await SeedAttemptAsync(PaymentStatus.Expired);
+        await UpdateAttemptAsync(attemptId, attempt =>
+        {
+            attempt.ReconciliationNote = "provider_reports_no_capture";
+            attempt.NextReconciliationAt = DateTime.UtcNow.AddSeconds(-1);
+        });
+        _provider.PaymentQueryResult = new PaymentProviderQueryResult(
+            $"PP-ORDER-{attemptId:N}", PaymentProviderStatus.Failed, null, null, "{}");
+
+        var result = await NewWorker().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(1, result.AttemptsExpired);
+        var attempt = await ReadAttemptAsync(attemptId);
+        Assert.Equal(PaymentStatus.Expired, attempt.Status);
+        Assert.Null(attempt.NextReconciliationAt);
+        Assert.Equal("provider_reports_no_capture_confirmed", attempt.ReconciliationNote);
     }
 
     [Fact]
@@ -1236,14 +1360,73 @@ public sealed class PaymentReconciliationWorkerBehaviorTests : IDisposable
         Assert.Equal(0, _provider.RefundQueryCalls);
     }
 
-    private async Task<Guid> SeedAttemptAsync(PaymentStatus status, DateTime? expiresAt = null, string provider = "PayPal")
+    [Fact]
+    public async Task LateSuccessAutoRefund_IsOffUntilExplicitlyEnabled()
+    {
+        var attemptId = await SeedAttemptAsync(PaymentStatus.UnknownPendingReconciliation);
+        var exceptionId = await SeedLateSuccessExceptionAsync(attemptId);
+
+        var result = await NewWorker().RunOnceAsync(default);
+
+        Assert.Equal(0, result.RefundsChecked);
+        Assert.Equal(0, _provider.RefundCalls);
+        var exception = await ReadExceptionAsync(exceptionId);
+        Assert.Equal(PaymentExceptionTypes.LateSuccessRefundPending, exception.Type);
+        Assert.False(exception.RequiresManualReview);
+    }
+
+    [Fact]
+    public async Task LateSuccessPayPalRefund_UsesExceptionIdAsStableKey()
+    {
+        var attemptId = await SeedAttemptAsync(PaymentStatus.UnknownPendingReconciliation);
+        await UpdateAttemptAsync(attemptId, x => x.ProviderTransactionReference = "CAP-LATE");
+        var exceptionId = await SeedLateSuccessExceptionAsync(attemptId);
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                ["Payment:Reconciliation:AutoRefundPayPalLateSuccess"] = "true"
+            }).Build();
+
+        await NewWorker(configuration).RunOnceAsync(default);
+
+        var request = Assert.Single(_provider.RefundRequests);
+        Assert.Equal(exceptionId.ToString("N"), request.IdempotencyKey);
+        Assert.Equal("CAP-LATE", request.ProviderCaptureReference);
+    }
+
+    [Fact]
+    public async Task LateSuccessPayPalRefund_IsParkedWhenAnotherAttemptForOrderIsPaid()
+    {
+        var orderId = Guid.NewGuid();
+        var lateAttemptId = await SeedAttemptAsync(
+            PaymentStatus.UnknownPendingReconciliation, orderId: orderId);
+        await UpdateAttemptAsync(lateAttemptId, x => x.ProviderTransactionReference = "CAP-LATE");
+        var exceptionId = await SeedLateSuccessExceptionAsync(lateAttemptId);
+        await SeedAttemptAsync(PaymentStatus.Paid, orderId: orderId);
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                ["Payment:Reconciliation:AutoRefundPayPalLateSuccess"] = "true"
+            }).Build();
+
+        await NewWorker(configuration).RunOnceAsync(default);
+
+        Assert.Empty(_provider.RefundRequests);
+        var exception = await ReadExceptionAsync(exceptionId);
+        Assert.Equal(PaymentExceptionTypes.LateSuccessRefundPending, exception.Type);
+        Assert.True(exception.RequiresManualReview);
+        Assert.Equal("order_has_another_paid_attempt", exception.ReconciliationNote);
+    }
+
+    private async Task<Guid> SeedAttemptAsync(
+        PaymentStatus status, DateTime? expiresAt = null, string provider = "PayPal", Guid? orderId = null)
     {
         var attemptId = Guid.NewGuid();
         await using var scope = _services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
         db.PaymentAttempts.Add(new PaymentAttempt
         {
-            Id = attemptId, OrderId = Guid.NewGuid(), ActorId = Guid.NewGuid(),
+            Id = attemptId, OrderId = orderId ?? Guid.NewGuid(), ActorId = Guid.NewGuid(),
             IdempotencyKey = $"seed-{attemptId:N}", Provider = provider,
             ProviderReference = $"PP-ORDER-{attemptId:N}",
             ProviderTransactionReference = status == PaymentStatus.Paid ? "CAP-SEEDED" : null,
@@ -1269,6 +1452,26 @@ public sealed class PaymentReconciliationWorkerBehaviorTests : IDisposable
             AmountMinor = AmountMinor, ProviderReference = $"PP-ORDER-{attemptId:N}",
             ProviderRefundReference = providerRefundReference,
             Status = PaymentExceptionStatus.Pending, CreatedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+        return exceptionId;
+    }
+
+    private async Task<Guid> SeedLateSuccessExceptionAsync(Guid attemptId)
+    {
+        var exceptionId = Guid.NewGuid();
+        await using var scope = _services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var attempt = await db.PaymentAttempts.SingleAsync(x => x.Id == attemptId);
+        db.PaymentExceptions.Add(new PaymentException
+        {
+            Id = exceptionId,
+            PaymentAttemptId = attemptId,
+            Type = PaymentExceptionTypes.LateSuccessRefundPending,
+            AmountMinor = AmountMinor,
+            ProviderReference = attempt.ProviderReference,
+            Status = PaymentExceptionStatus.Pending,
+            CreatedAt = DateTime.UtcNow.AddMinutes(-10)
         });
         await db.SaveChangesAsync();
         return exceptionId;
@@ -1308,6 +1511,30 @@ public sealed class PaymentReconciliationWorkerBehaviorTests : IDisposable
 // ----------------------------------------------------------------------
 // Test doubles dùng chung
 // ----------------------------------------------------------------------
+
+internal sealed class FakeOrderAcceptedTicketLookup : IOrderAcceptedTicketLookup
+{
+    public HashSet<Guid> AcceptedTicketIds { get; } = [];
+
+    public Task<IReadOnlySet<Guid>> GetAcceptedTicketIdsAsync(
+        Guid orderId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlySet<Guid>>(AcceptedTicketIds.ToHashSet());
+}
+
+internal sealed class RecordingAuditLogWriter : IAuditLogWriter
+{
+    public List<AuditLogEntry> Entries { get; } = [];
+
+    public Task WriteAsync(AuditLogEntry entry, CancellationToken ct = default)
+    {
+        Entries.Add(entry);
+        return Task.CompletedTask;
+    }
+
+    public Task WriteInTransactionAsync(
+        AuditLogEntry entry, NpgsqlConnection connection, NpgsqlTransaction transaction,
+        CancellationToken ct = default) => WriteAsync(entry, ct);
+}
 
 /// <summary>Provider PayPal có kịch bản — không gọi mạng, đếm số lần gọi từng API.</summary>
 internal sealed class ScriptedPaymentProvider : IPaymentProvider

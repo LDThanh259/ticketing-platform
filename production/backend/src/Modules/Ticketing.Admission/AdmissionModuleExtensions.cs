@@ -53,10 +53,10 @@ public static class AdmissionModuleExtensions
         // Organizer Center: thống kê đã check-in theo show (chỉ đọc check_ins).
         services.AddScoped<OrganizerCheckInQueries>();
 
-        // D15: Ticketing hỏi "vé nào đã vào cổng" qua contract này khi thu hồi sau hoàn tiền.
-        // TryAdd để module Admission đứng sau Ticketing trong thứ tự đăng ký mà vẫn thắng.
-        services.TryAddScoped<Ticketing.Core.Contracts.IAcceptedTicketLookup,
-            AdmissionAcceptedTicketLookup>();
+        // Thay fallback của Ticketing bằng lookup thật. AddAdmissionModule chạy sau
+        // AddTicketingModule trong composition root.
+        services.Replace(ServiceDescriptor.Scoped<Ticketing.Core.Contracts.IAcceptedTicketLookup,
+            AdmissionAcceptedTicketLookup>());
 
         // Observability (Prompt 11). Meter là singleton: tạo Meter theo scope sẽ đăng ký
         // instrument trùng tên mỗi request và rò rỉ handle.

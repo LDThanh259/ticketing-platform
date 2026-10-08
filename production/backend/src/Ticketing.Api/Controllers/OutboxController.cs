@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Infrastructure.Outbox;
@@ -5,6 +6,7 @@ using Ticketing.Infrastructure.Outbox;
 namespace Ticketing.Api.Controllers;
 
 [ApiController]
+[Authorize(Policy = "PrivilegedMfa")]
 [Route("/api/v1/outbox")]
 public sealed class OutboxController : ControllerBase
 {
@@ -58,6 +60,25 @@ public sealed class OutboxController : ControllerBase
         }
 
         return Ok(response);
+    }
+
+    [HttpGet("quarantine")]
+    public async Task<IActionResult> ListQuarantined(
+        [FromQuery] int take = 50,
+        [FromQuery] int skip = 0,
+        CancellationToken cancellationToken = default)
+    {
+        var messages = await _outboxRepository.ListQuarantinedAsync(
+            Math.Clamp(take, 1, 100), Math.Max(skip, 0), cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { items = messages, take = Math.Clamp(take, 1, 100), skip = Math.Max(skip, 0) }));
+    }
+
+    [HttpPost("quarantine/{id:guid}/replay")]
+    public async Task<IActionResult> ReplayQuarantined(Guid id, CancellationToken cancellationToken)
+    {
+        var replayed = await _outboxRepository.ReplayQuarantinedAsync(id, cancellationToken);
+        if (!replayed) return NotFound();
+        return Accepted(ApiResponse<object>.Ok(new { id, queued = true }));
     }
 }
 

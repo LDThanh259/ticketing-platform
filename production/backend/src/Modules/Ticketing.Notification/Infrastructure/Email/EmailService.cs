@@ -23,7 +23,10 @@ public class EmailService : IEmailService
         _logger = logger;
     }
 
-    public async Task SendEmailAsync(string to, string subject, string body, List<EmailAttachment>? attachments = null)
+    public async Task SendEmailAsync(
+        string to, string subject, string body,
+        List<EmailAttachment>? attachments = null,
+        string? idempotencyKey = null)
     {
         _logger.LogInformation("Sending email to {To} via Brevo API v3", to);
 
@@ -42,13 +45,15 @@ public class EmailService : IEmailService
             ["htmlContent"] = body
         };
 
+        var headers = new Dictionary<string, string>();
         if (_config.SandboxMode)
         {
-            payload["headers"] = new Dictionary<string, string>
-            {
-                ["X-Sib-Sandbox"] = "drop"
-            };
+            headers["X-Sib-Sandbox"] = "drop";
         }
+        if (!string.IsNullOrWhiteSpace(idempotencyKey))
+            headers["idempotencyKey"] = idempotencyKey;
+        if (headers.Count > 0)
+            payload["headers"] = headers;
 
         // Brevo báo lỗi nếu gửi mảng attachment rỗng — chỉ thêm khi thực sự có file.
         if (attachments is { Count: > 0 })

@@ -37,23 +37,40 @@ public sealed class RoutingOutboxPublisher(
         var messageId = message.Id.ToString("n");
         foreach (var consumer in consumers)
         {
-            var alreadyProcessed = await inbox.IsProcessedAsync(consumer.ConsumerName, messageId, ct);
-            if (alreadyProcessed)
+            var claimToken = await inbox.TryClaimProcessingAsync(
+                consumer.ConsumerName, messageId, TimeSpan.FromMinutes(2), ct);
+            if (claimToken is not Guid token)
             {
+                if (await inbox.IsProcessedAsync(consumer.ConsumerName, messageId, ct))
+                {
+                    logger.LogInformation(
+                        "Outbox {EventType} already processed by {Consumer}; skipping.",
+                        message.EventType, consumer.ConsumerName);
+                    continue;
+                }
+
                 logger.LogInformation(
-                    "Outbox {EventType} already processed by {Consumer}; skipping.",
+                    "Outbox {EventType} is currently claimed by another worker for {Consumer}; retrying this delivery later.",
                     message.EventType, consumer.ConsumerName);
-                continue;
+                throw new InvalidOperationException($"Inbox message {consumer.ConsumerName}/{messageId} is being processed by another worker.");
             }
 
             logger.LogInformation(
                 "Dispatching outbox {EventType} to consumer {Consumer}",
                 message.EventType, consumer.ConsumerName);
-            await consumer.HandleAsync(message, ct);
-
-            // Chỉ đánh dấu processed SAU khi consumer thành công — lỗi sẽ để
-            // worker retry, consumer đó chạy lại từ đầu (idempotent theo inbox).
-            await inbox.MarkProcessedAsync(consumer.ConsumerName, messageId, null, ct);
+            try
+            {
+                await consumer.HandleAsync(message, ct);
+                // Atomic claim prevents concurrent consumers; domain-level idempotency
+                // protects the small crash window after an external side effect.
+                if (!await inbox.CompleteProcessingAsync(consumer.ConsumerName, messageId, token, null, ct))
+                    throw new InvalidOperationException($"Inbox claim for {consumer.ConsumerName}/{messageId} was lost.");
+            }
+            catch
+            {
+                await inbox.ReleaseProcessingClaimAsync(consumer.ConsumerName, messageId, token, ct);
+                throw;
+            }
         }
     }
 

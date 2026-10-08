@@ -32,6 +32,14 @@ public sealed class NotificationIdentityEmailConsumerTests
         Assert.Equal("a@example.test", email.To);
         Assert.Contains("https://app.example.test/auth/confirm-email", email.Body);
         Assert.Contains("token=a%2Bb%2Fc", email.Body);
+        var idempotencyKey = email.IdempotencyKey;
+        Assert.NotNull(idempotencyKey);
+        Assert.Matches("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            idempotencyKey);
+        Assert.Equal(idempotencyKey, EmailIdempotencyKey.ForMessage(
+            "notification:identity-email-confirmation", message.Id));
+        await consumer.HandleAsync(message, CancellationToken.None);
+        Assert.Equal(idempotencyKey, email.IdempotencyKey);
     }
 
     [Fact]
@@ -57,6 +65,7 @@ public sealed class NotificationIdentityEmailConsumerTests
         Assert.Equal("b@example.test", email.To);
         Assert.Contains("https://app.example.test/auth/reset-password", email.Body);
         Assert.Contains("token=reset+token", email.Body);
+        Assert.NotNull(email.IdempotencyKey);
     }
 
     private static OutboxMessage Message(string eventType, string payload) =>
@@ -77,11 +86,16 @@ public sealed class NotificationIdentityEmailConsumerTests
     {
         public string? To { get; private set; }
         public string? Body { get; private set; }
+        public string? IdempotencyKey { get; private set; }
 
-        public Task SendEmailAsync(string to, string subject, string body, List<EmailAttachment>? attachments = null)
+        public Task SendEmailAsync(
+            string to, string subject, string body,
+            List<EmailAttachment>? attachments = null,
+            string? idempotencyKey = null)
         {
             To = to;
             Body = body;
+            IdempotencyKey = idempotencyKey;
             return Task.CompletedTask;
         }
     }

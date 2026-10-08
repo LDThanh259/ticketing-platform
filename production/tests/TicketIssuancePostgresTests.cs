@@ -7,6 +7,7 @@ using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auditing;
+using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Ticketing.Application;
@@ -599,6 +600,7 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
             ticketing, booking, uow,
             new EmptyAcceptedTicketLookup(),
             new UnavailableAuditLogWriter(NullLogger<UnavailableAuditLogWriter>.Instance),
+            new InMemoryInboxRepository(),
             NullLogger<TicketRevoker>.Instance);
         try
         {
@@ -618,7 +620,7 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
         var uow = fixture.CreateUow();
         var issuer = new TicketIssuer(
             ticketing, booking, new OrderSeatAllocationReader(booking), uow,
-            new InMemoryOutboxRepository(), NullLogger<TicketIssuer>.Instance);
+            new InMemoryOutboxRepository(), new InMemoryInboxRepository(), NullLogger<TicketIssuer>.Instance);
         try
         {
             return await issuer.IssueForPaidOrderAsync(orderId, CancellationToken.None);

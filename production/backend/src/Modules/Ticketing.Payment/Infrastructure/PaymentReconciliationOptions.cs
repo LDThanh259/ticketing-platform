@@ -11,6 +11,9 @@ public sealed class PaymentReconciliationOptions
     /// <summary>Tắt worker khi provider chưa sẵn sàng (route/worker vẫn rollback được bằng config).</summary>
     public bool Enabled { get; set; } = true;
 
+    /// <summary>Explicit kill switch for automatically moving money on late PayPal successes.</summary>
+    public bool AutoRefundPayPalLateSuccess { get; set; }
+
     public int IntervalSeconds { get; set; } = 60;
 
     /// <summary>Số item tối đa mỗi vòng cho mỗi loại (attempt/refund); clamp 1..100.</summary>

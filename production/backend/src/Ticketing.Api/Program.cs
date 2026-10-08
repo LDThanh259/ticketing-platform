@@ -19,8 +19,12 @@ using Ticketing.Identity;
 using Ticketing.Identity.Infrastructure;
 using Ticketing.Identity.Infrastructure.Persistence;
 using OpenIddict.Abstractions;
+using OpenTelemetry.Metrics;
 using Ticketing.Infrastructure;
+using Ticketing.Infrastructure.Health;
 using Ticketing.Infrastructure.Middleware;
+using Ticketing.Infrastructure.Outbox;
+using Ticketing.Infrastructure.RabbitMq;
 using Ticketing.Inventory;
 using Ticketing.Inventory.Api.Hubs;
 using Ticketing.Inventory.Infrastructure.Persistence;
@@ -51,6 +55,13 @@ public class Program
         // Serilog bootstrap: đọc cấu hình từ appsettings (Serilog section)
         // trước khi host được dựng, để log sớm nhất có thể (Program start, DI lỗi...).
         var builder = WebApplication.CreateBuilder(args);
+
+        builder.Services.AddOpenTelemetry()
+            .WithMetrics(metrics => metrics
+                .AddMeter("Ticketing.Infrastructure.Outbox")
+                .AddMeter("Ticketing.Payment.Reconciliation")
+                .AddMeter("Ticketing.Ticketing.Reconciliation")
+                .AddOtlpExporter());
 
         builder.Host.UseSerilog((context, services, loggerConfiguration) =>
             loggerConfiguration
@@ -115,8 +126,23 @@ public class Program
         builder.Services.AddAdmissionModule(builder.Configuration);
         builder.Services.AddMediaModule(builder.Configuration);
 
+        // Keep RabbitMQ fanout last: local Ticketing/notification consumers complete
+        // first and are protected by the outbox inbox if RabbitMQ needs a retry.
+        foreach (var eventType in new[]
+        {
+            PaymentEventOutboxConsumer.PaymentConfirmed,
+            PaymentEventOutboxConsumer.PaymentRefunded,
+            PaymentEventOutboxConsumer.PaymentLateSuccessRefundPending
+        })
+        {
+            builder.Services.AddScoped<IOutboxMessageConsumer>(sp =>
+                new PaymentEventOutboxConsumer(
+                    sp.GetRequiredService<IRabbitMqMessagePublisher>(), eventType));
+        }
+
         // Hosted Services
         builder.Services.AddHostedService<OutboxWorker>();
+        builder.Services.AddHealthChecks().AddCheck<OutboxReadinessCheck>("outbox-worker-ready");
 
         // Rate limiter cho endpoint nội bộ nhạy cảm (F1b hardening):
         //   - "internal-confirm": 20 req/phút theo actor (user) — lạm dụng bởi 1 tài khoản
@@ -668,13 +694,15 @@ public class Program
                 lease_until timestamp with time zone,
                 last_error text,
                 quarantined_at timestamp with time zone,
-                quarantine_reason text
+                quarantine_reason text,
+                correlation_id text
             );
 
             -- Upgrade cho DB đã tồn tại trước khi có cột lease/quarantine (idempotent).
             ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS lease_until timestamp with time zone;
             ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS quarantined_at timestamp with time zone;
             ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS quarantine_reason text;
+            ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS correlation_id text;
 
             CREATE INDEX IF NOT EXISTS outbox_messages_pending_idx
                 ON outbox_messages (next_attempt_at)
@@ -684,13 +712,27 @@ public class Program
                 ON outbox_messages (next_attempt_at)
                 WHERE published_at IS NULL AND quarantined_at IS NULL;
 
+            CREATE INDEX IF NOT EXISTS outbox_messages_oldest_pending_idx
+                ON outbox_messages (occurred_at)
+                WHERE published_at IS NULL AND quarantined_at IS NULL;
+
+            CREATE INDEX IF NOT EXISTS outbox_messages_quarantine_idx
+                ON outbox_messages (quarantined_at)
+                WHERE published_at IS NULL AND quarantined_at IS NOT NULL;
+
             CREATE TABLE IF NOT EXISTS inbox_messages (
                 consumer text NOT NULL,
                 message_id text NOT NULL,
-                processed_at timestamp with time zone NOT NULL DEFAULT now(),
+                processed_at timestamp with time zone DEFAULT now(),
                 result_hash text,
+                lease_until timestamp with time zone,
+                claim_token uuid,
                 CONSTRAINT inbox_messages_pk PRIMARY KEY (consumer, message_id)
             );
+
+            ALTER TABLE inbox_messages ALTER COLUMN processed_at DROP NOT NULL;
+            ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS lease_until timestamp with time zone;
+            ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS claim_token uuid;
 
             WITH moved AS (
                 INSERT INTO outbox_messages (

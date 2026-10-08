@@ -120,6 +120,16 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command: ["chown -R 1654:1654 /keys"]
 
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.143.0
+    container_name: ticketing-otel-collector
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./observability/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    expose:
+      - "4317"
+      - "9464"
+
   backend:
     build:
       context: ..                       # repo root — Dockerfile COPY tính từ đây
@@ -137,9 +147,14 @@ services:
         condition: service_completed_successfully
       data-protection-keys-init:
         condition: service_completed_successfully
+      otel-collector:
+        condition: service_started
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:8080
+      OTEL_SERVICE_NAME: ticketing-api
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
 
       # PostgreSQL — migrations apply khi backend start (Migrations__ApplyOnStartup)
       ConnectionStrings__Postgres: "${POSTGRES_CONNECTION_STRING:-Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing_dev};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true}"
@@ -171,6 +186,9 @@ services:
       RabbitMq__Port: "5672"
       RabbitMq__UserName: ${RABBITMQ_USER:-ticketing}
       RabbitMq__Password: ${RABBITMQ_PASSWORD:-ticketing}
+
+      # The outbox worker issues tickets and reconciles critical payment events.
+      Outbox__Enabled: "${OUTBOX_ENABLED:-true}"
 
       # JWT/OIDC ngoài (Keycloak). Không có Keycloak chạy thì app vẫn boot và
       # vẫn nhận token do AuthServer nhúng cấp (BearerMode=Dual).
@@ -221,6 +239,8 @@ services:
       # Khoá cho header X-Simulated-Webhook-Key, dùng khi gọi qua Docker publish (IP nguồn
       # là bridge chứ không phải loopback). Rỗng ⇒ không có nắp thò, chỉ loopback thật.
       Payment__SimulateWebhook__Key: ${PAYMENT_SIMULATE_WEBHOOK_KEY:-}
+      # Stop switch: automatic late-success refunds stay off until explicitly enabled.
+      Payment__Reconciliation__AutoRefundPayPalLateSuccess: ${PAYMENT_AUTO_REFUND_PAYPAL_LATE_SUCCESS:-false}
 
       # Media — MinIO là backend object storage duy nhất của compose local/CI.
       Media__StorageProvider: ${MEDIA_STORAGE_PROVIDER:-MinIO}
@@ -258,9 +278,41 @@ services:
     ports:
       - "127.0.0.1:${FRONTEND_HOST_PORT:-3000}:80"
 
+  prometheus:
+    image: prom/prometheus:v3.14.0
+    container_name: ticketing-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    depends_on:
+      otel-collector:
+        condition: service_started
+      alertmanager:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+
+  alertmanager:
+    image: prom/alertmanager:v0.34.1
+    container_name: ticketing-alertmanager
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_HOST_PORT:-9093}:9093"
+    volumes:
+      - ./observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+
 volumes:
   pgdata:
   rabbitmq-data:
   media-data:
   data-protection-keys:
   minio-data:
+  prometheus-data:
+  alertmanager-data:
