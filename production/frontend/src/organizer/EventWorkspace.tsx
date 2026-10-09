@@ -13,7 +13,7 @@ import { ForbiddenPage } from '../shared/RouteStates';
 // đường quay lại danh sách + thanh chuyển mục, để điều hướng luôn đoán được.
 // ============================================================
 
-export type EventWorkspaceTab = 'overview' | 'attendees' | 'reports';
+export type EventWorkspaceTab = 'overview' | 'attendees' | 'reports' | 'gates';
 
 /**
  * Mỗi tab bị route guard bằng một quyền RIÊNG (xem `App.tsx`): Tổng quan và Báo cáo cần
@@ -24,12 +24,14 @@ const TABS: { key: EventWorkspaceTab; label: string; permission: string }[] = [
   { key: 'overview', label: 'Tổng quan', permission: 'catalog.events.reports.read' },
   { key: 'attendees', label: 'Thành viên', permission: 'catalog.events.attendees.read' },
   { key: 'reports', label: 'Quản lý báo cáo', permission: 'catalog.events.reports.read' },
+  { key: 'gates', label: 'Cổng check-in', permission: 'admission.assignment.manage' },
 ];
 
 const TAB_ROUTES: Record<EventWorkspaceTab, string> = {
   overview: '',
   attendees: '/attendees',
   reports: '/reports',
+  gates: '/gates',
 };
 
 interface EventWorkspaceMetadata {
@@ -125,7 +127,9 @@ export function EventWorkspaceLayout() {
 
 function EventWorkspaceTabs({ eventId, tabs }: { eventId: string; tabs: typeof TABS }) {
   const location = useLocation();
-  const activeTab = location.pathname.endsWith('/attendees')
+  const activeTab = location.pathname.endsWith('/gates')
+    ? 'gates'
+    : location.pathname.endsWith('/attendees')
     ? 'attendees'
     : location.pathname.endsWith('/reports')
       ? 'reports'

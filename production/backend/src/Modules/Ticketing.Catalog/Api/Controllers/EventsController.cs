@@ -2,11 +2,14 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Catalog.Api.DTOs;
 using Ticketing.Catalog.Application;
+using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Application.Queries;
 using Ticketing.Catalog.Domain;
 using Ticketing.Catalog.Options;
+using Ticketing.Core.Abstractions;
+using Ticketing.Core.Contracts;
 using Ticketing.Core.Models.Paging;
 using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
@@ -180,6 +183,38 @@ public class EventsController : ControllerBase
         if (organizationId is null) return Forbid();
         var eventDto = await queries.GetMyEventAsync(id, userId.Value, organizationId.Value, ct);
         return Ok(ApiResponse<EventDto>.Ok(eventDto));
+    }
+
+    /// <summary>Suất diễn tối thiểu để cấu hình cổng; chỉ Admission managers trong cùng org.</summary>
+    [Authorize(Policy = "PrivilegedMfa")]
+    [HttpGet("events/{id:guid}/admission-shows")]
+    public async Task<IActionResult> GetAdmissionShows(
+        Guid id,
+        [FromServices] ICatalogRepository repository,
+        [FromServices] IOrgPermissionEvaluator permissions,
+        CancellationToken ct)
+    {
+        if (_currentUser.UserId is not Guid userId) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is not Guid orgId
+            || !await permissions.HasPermissionAsync(userId, "admission.assignment.manage", orgId, ct))
+            return Forbid();
+
+        var eventAggregate = await repository.GetEventByIdAsync(id, ct);
+        if (eventAggregate is null || eventAggregate.OrganizationId != orgId) return NotFound();
+
+        return Ok(new
+        {
+            eventId = id,
+            eventTitle = eventAggregate.Title,
+            items = eventAggregate.Shows.Select(show => new
+            {
+                showId = show.Id,
+                show.StartAt,
+                show.EndAt,
+                show.Status
+            })
+        });
     }
 
     /// <summary>

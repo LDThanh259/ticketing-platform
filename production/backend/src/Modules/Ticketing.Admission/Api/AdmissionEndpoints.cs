@@ -44,13 +44,19 @@ public static class AdmissionEndpoints
             .RequireRateLimiting(AdmissionRateLimitPolicies.CheckInIp)
             .WithTags("Admission");
 
+        app.MapGet("/api/admission/my-check-in-scopes", ListMyCheckInScopesAsync)
+            .RequireAuthorization()
+            .WithTags("Admission");
+
         // ------------------------------------------------------------------
-        // Provisioning assignment — Operations (permission admission.assignment.manage).
-        // Chưa có FE quản trị trong Phase 9 (D8/D14). Route ghi tường minh thay vì MapGroup(""),
-        // vì group + segment rỗng sinh ra dấu "/" ở cuối: trông như route khác hẳn và dễ sai
-        // khi đối chiếu với docs.
+        // Organizer provisioning — permission admission.assignment.manage.
+        // Route ghi tường minh thay vì MapGroup(""), vì group + segment rỗng sinh dấu "/" cuối.
         // ------------------------------------------------------------------
         app.MapPost(AssignmentsRoute, GrantAssignmentAsync)
+            .RequireAuthorization(ProvisioningPolicy)
+            .WithTags("Admission");
+
+        app.MapGet(AssignmentsRoute, ListAssignmentsAsync)
             .RequireAuthorization(ProvisioningPolicy)
             .WithTags("Admission");
 
@@ -64,6 +70,10 @@ public static class AdmissionEndpoints
         // sử check-in là dữ liệu đối soát, nên cách ngừng dùng là kích hoạt/vô hiệu hoá.
         // ------------------------------------------------------------------
         app.MapPost(ShowGatesRoute, CreateGateAsync)
+            .RequireAuthorization(ProvisioningPolicy)
+            .WithTags("Admission");
+
+        app.MapGet("/api/admission/internal/organizations/members", ListOrganizationStaffAsync)
             .RequireAuthorization(ProvisioningPolicy)
             .WithTags("Admission");
 
@@ -127,6 +137,22 @@ public static class AdmissionEndpoints
         return Results.Json(result.Body, statusCode: result.Status);
     }
 
+    private static async Task<IResult> ListMyCheckInScopesAsync(
+        ICurrentUserContext user,
+        CheckInAssignmentStore assignments,
+        CancellationToken ct)
+    {
+        if (user.UserId is not Guid staffId)
+        {
+            return Results.Json(
+                new { error = "ValidationError", errorCode = "UNAUTHENTICATED" },
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        var items = await assignments.ListActiveCheckInScopesAsync(staffId, DateTime.UtcNow, ct);
+        return Results.Ok(new { items });
+    }
+
     // ------------------------------------------------------------------
     // Assignment provisioning
     // ------------------------------------------------------------------
@@ -135,6 +161,7 @@ public static class AdmissionEndpoints
         AssignmentGrantRequest request,
         HttpContext http,
         CheckInAssignmentStore assignments,
+        IOrganizationStaffDirectory staffDirectory,
         GateStore gates,
         AdmissionDbContext db,
         ICurrentUserContext user,
@@ -149,6 +176,13 @@ public static class AdmissionEndpoints
         if (request.StaffUserId == Guid.Empty || request.ShowId == Guid.Empty || request.GateId == Guid.Empty)
         {
             return BadRequestRequest("staffUserId, showId and gateId are required.");
+        }
+
+        if (!await staffDirectory.IsActiveAsync(org, request.StaffUserId, ct))
+        {
+            return Results.Json(
+                new { error = "ValidationError", errorCode = "STAFF_NOT_ACTIVE_ORG_MEMBER" },
+                statusCode: StatusCodes.Status422UnprocessableEntity);
         }
 
         // organizationId trong body KHÔNG quyết định gì: tổ chức là header. Nếu client gửi
@@ -316,6 +350,49 @@ public static class AdmissionEndpoints
             assignment.RevokedAt,
             revokedBy = actor
         });
+    }
+
+    private static async Task<IResult> ListAssignmentsAsync(
+        Guid showId,
+        HttpContext http,
+        CheckInAssignmentStore assignments,
+        ICurrentUserContext user,
+        IOrgPermissionEvaluator permissions,
+        IShowOrganizationResolver showOrganizations,
+        CancellationToken ct)
+    {
+        var allowed = await DenyProvisioningAsync(user, http, permissions, ct);
+        if (allowed is not var (_, org)) return Forbidden();
+        if (await AuthorizeShowAsync(showId, showOrganizations, org, ct) is { } denied) return denied;
+
+        var items = await assignments.ListForShowAsync(showId, org, ct);
+        return Results.Ok(new
+        {
+            showId,
+            items = items.Select(assignment => new
+            {
+                assignment.Id,
+                assignment.StaffUserId,
+                assignment.ShowId,
+                assignment.GateId,
+                assignment.ValidFrom,
+                assignment.ValidUntil,
+                assignment.RevokedAt
+            })
+        });
+    }
+
+    private static async Task<IResult> ListOrganizationStaffAsync(
+        HttpContext http,
+        ICurrentUserContext user,
+        IOrgPermissionEvaluator permissions,
+        IOrganizationStaffDirectory staffDirectory,
+        CancellationToken ct)
+    {
+        var allowed = await DenyProvisioningAsync(user, http, permissions, ct);
+        if (allowed is not var (_, org)) return Forbidden();
+        var items = await staffDirectory.ListActiveAsync(org, ct);
+        return Results.Ok(new { items });
     }
 
     // ------------------------------------------------------------------

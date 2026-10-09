@@ -25,6 +25,7 @@
     "@tiptap/react": "^2.27.2",
     "@tiptap/starter-kit": "^2.27.2",
     "@vitejs/plugin-react": "^4.3.3",
+    "@zxing/browser": "^0.2.1",
     "konva": "^9.3.22",
     "lucide-react": "^1.31.0",
     "qrcode.react": "^4.2.0",

@@ -20,7 +20,8 @@ import MyEventsPage from './organizer/MyEventsPage';
 import OrganizerPortfolioOverviewPage from './organizer/OrganizerPortfolioOverviewPage';
 import EventOverviewPage from './organizer/EventOverviewPage';
 import EventAttendeesPage from './organizer/EventAttendeesPage';
-import EventReportsPage from './organizer/EventReportsPage';
+  import EventReportsPage from './organizer/EventReportsPage';
+  import OrganizerGatesPage from './organizer/OrganizerGatesPage';
 import { AdminLayout } from './layouts/admin';
 import { adminRoutes } from './routes';
 import { AuthPage } from './auth/AuthPage';
@@ -38,10 +39,12 @@ import { PayPalPaymentTestPage } from './payment/PayPalPaymentTestPage';
 import { PayPalReturnPage } from './payment/PayPalReturnPage';
 import { CheckoutPage } from './checkout/CheckoutPage';
 import { TicketWalletPage } from './tickets/TicketWalletPage';
-import { StaffScannerPage } from './scanner/StaffScannerPage';
 
 const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 const MapEditorPage = lazy(() => import('./map/MapEditorPage'));
+const StaffScannerPage = lazy(() =>
+  import('./scanner/StaffScannerPage').then(({ StaffScannerPage }) => ({ default: StaffScannerPage }))
+);
 
 function PublicLayout() {
   const { pathname } = useLocation();
@@ -148,6 +151,7 @@ export function App() {
               <Route index element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventOverviewPage /></ProtectedRoute>} />
               <Route path="reports" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventReportsPage /></ProtectedRoute>} />
               <Route path="attendees" element={<ProtectedRoute permissionKey="catalog.events.attendees.read"><EventAttendeesPage /></ProtectedRoute>} />
+              <Route path="gates" element={<ProtectedRoute permissionKey="admission.assignment.manage"><OrganizerGatesPage /></ProtectedRoute>} />
             </Route>
           </Route>
         </Routes>
