@@ -52,7 +52,8 @@ public interface INotificationService
         string dedupKey,
         IReadOnlyList<EmailAttachment> qrImages,
         CancellationToken cancellationToken = default,
-        Guid? eventBannerMediaId = null);
+        Guid? eventBannerMediaId = null,
+        string? recipientEmail = null);
 
     Task<NotificationEntity> CreateManualNotificationAsync(
         Guid userId,

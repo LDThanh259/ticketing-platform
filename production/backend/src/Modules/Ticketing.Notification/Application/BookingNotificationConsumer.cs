@@ -64,7 +64,8 @@ public sealed class BookingSucceededNotificationConsumer(
             $"booking-ticket-email:{context.OrderId:D}",
             images,
             ct,
-            context.BannerMediaId);
+            context.BannerMediaId,
+            context.BuyerEmail);
 
         logger.LogInformation(
             "Ticket email processed for order {OrderId} (event {EventId}, tickets {TicketCount}).",
@@ -151,6 +152,7 @@ public sealed class BookingFailedNotificationConsumer(
 internal sealed record BookingNotificationContext(
     Guid OrderId,
     Guid BuyerUserId,
+    string? BuyerEmail,
     Guid EventId,
     Guid? BannerMediaId,
     string EventName,
@@ -192,6 +194,7 @@ internal sealed record BookingNotificationContext(
         return new BookingNotificationContext(
             order.OrderId,
             order.BuyerUserId,
+            order.BuyerEmail,
             catalogEvent.EventId,
             catalogEvent.BannerMediaId,
             catalogEvent.Title,

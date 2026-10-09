@@ -145,7 +145,8 @@ public class NotificationService : INotificationService
         string dedupKey,
         IReadOnlyList<EmailAttachment> qrImages,
         CancellationToken cancellationToken = default,
-        Guid? eventBannerMediaId = null)
+        Guid? eventBannerMediaId = null,
+        string? recipientEmail = null)
     {
         if (qrImages.Count == 0)
             throw new ArgumentException("Essential ticket email requires a QR image for every ticket.", nameof(qrImages));
@@ -225,8 +226,15 @@ public class NotificationService : INotificationService
             await _context.SaveChangesAsync(cancellationToken);
         }
 
-        var email = await GetUserEmailAsync(userId);
-        var error = string.IsNullOrWhiteSpace(email) ? "RecipientEmailUnavailable" : null;
+        var profile = await _context.NotificationUsers
+            .AsNoTracking()
+            .Where(user => user.Id == userId)
+            .Select(user => new { user.Email })
+            .SingleOrDefaultAsync(cancellationToken);
+        var email = string.IsNullOrWhiteSpace(recipientEmail) ? profile?.Email : recipientEmail.Trim();
+        var error = string.IsNullOrWhiteSpace(email)
+            ? profile is null ? "RecipientProfileNotSynced" : "RecipientEmailUnavailable"
+            : null;
         try
         {
             if (error is not null)

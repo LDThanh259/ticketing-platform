@@ -67,7 +67,7 @@ public static class AdmissionModuleExtensions
         services.AddHealthChecks()
             .AddCheck<Health.AdmissionQrConfigurationHealthCheck>(
                 Health.AdmissionQrConfigurationHealthCheck.Name,
-                tags: new[] { "ready" });
+                tags: new[] { "readiness" });
 
         // Audit provisioning — ghi vào audit_logs chung của platform (Identity sở hữu bảng).
         // Luôn đăng ký một hiện thực: endpoint nhận IAuditLogWriter làm tham số nên thiếu

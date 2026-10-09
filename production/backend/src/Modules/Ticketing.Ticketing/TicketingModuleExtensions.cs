@@ -83,7 +83,7 @@ public static class TicketingModuleExtensions
         services.AddTicketingQrSigning(configuration);
         services.AddScoped<TicketQrQueries>();
         services.AddHealthChecks().AddCheck<QrSigningHealthCheck>(
-            QrSigningHealthCheck.Name, tags: new[] { "ready" });
+            QrSigningHealthCheck.Name, tags: new[] { "readiness" });
 
         return services;
     }

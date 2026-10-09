@@ -13,7 +13,8 @@ public sealed record BookingOrderNotificationDto(
     long AmountMinor,
     string Currency,
     Guid ShowId,
-    IReadOnlyList<BookingOrderLineDto> Lines);
+    IReadOnlyList<BookingOrderLineDto> Lines,
+    string? BuyerEmail = null);
 
 /// <summary>
 /// Booking → module khác: đọc dữ liệu order phục vụ thông báo.
