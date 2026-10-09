@@ -10,14 +10,23 @@ groups:
           summary: Outbox contains an old pending message
           description: The oldest non-quarantined outbox message has been pending for more than 10 minutes.
 
-      - alert: OutboxMessageQuarantined
-        expr: outbox_quarantined_count > 0
+      - alert: OutboxMoneyMessageQuarantined
+        expr: outbox_quarantined_count{group="money"} > 0
         for: 1m
         labels:
           severity: critical
         annotations:
-          summary: Outbox has quarantined messages
-          description: At least one payment or ticketing event is quarantined and needs operator review.
+          summary: A payment event is quarantined
+          description: A payment state transition is quarantined and needs immediate operator review.
+
+      - alert: OutboxNonMoneyMessageQuarantined
+        expr: outbox_quarantined_count{group=~"notification|other"} > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: A notification or ancillary event is quarantined
+          description: A non-payment outbox message is quarantined and needs operator review.
 
       - alert: PaidOrderMissingTickets
         expr: orders_paid_without_tickets > 0

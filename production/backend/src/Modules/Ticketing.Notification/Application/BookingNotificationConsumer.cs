@@ -228,7 +228,8 @@ internal sealed record BookingNotificationContext(
                 // Gắn thông báo này với đúng message outbox đã sinh ra nó. Worker thử lại
                 // sau khi một kênh hỏng sẽ gặp lại thông báo cũ và chỉ gửi lại kênh hỏng,
                 // thay vì tạo bản ghi mới khiến người mua nhận trùng mỗi vòng retry.
-                dedupKey: dedupKey);
+                dedupKey: dedupKey,
+                cancellationToken: ct);
 
             logger.LogInformation(
                 "Sent {NotificationKey} to buyer {BuyerUserId} for order {OrderId} (event {EventId}).",

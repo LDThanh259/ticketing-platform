@@ -7,6 +7,7 @@ using Ticketing.Notification.Application.Interfaces;
 using Ticketing.Notification.Domain.Constants;
 using Ticketing.Notification.Domain.Entities;
 using Ticketing.Notification.Domain.Exceptions;
+using Ticketing.Infrastructure.Outbox;
 
 namespace Ticketing.Notification.Application.Services;
 
@@ -70,11 +71,12 @@ public class NotificationService : INotificationService
         List<NotificationAttachment>? attachments = null,
         NotificationPriority priority = NotificationPriority.Normal,
         Guid? eventId = null,
-        string? dedupKey = null)
+        string? dedupKey = null,
+        CancellationToken cancellationToken = default)
     {
         // Recheck current configuration on every attempt, including retries, so an
         // administrator can suppress delivery after the original attempt.
-        var resolution = await _templateResolver.ResolveAsync(templateCode, eventId);
+        var resolution = await _templateResolver.ResolveAsync(templateCode, eventId, cancellationToken);
         if (resolution.Suppressed)
         {
             _logger.LogInformation(
@@ -88,11 +90,11 @@ public class NotificationService : INotificationService
         // dùng nhận trùng thông báo.
         if (dedupKey is not null)
         {
-            var existing = await LoadForRetryAsync(NotificationDedupKey.ToNotificationId(dedupKey));
+            var existing = await LoadForRetryAsync(NotificationDedupKey.ToNotificationId(dedupKey), cancellationToken);
             if (existing is not null)
             {
                 await DispatchAsync(
-                    existing, await ResolveDeliveryChannelsAsync(userId, resolution.Template, type));
+                    existing, await ResolveDeliveryChannelsAsync(userId, resolution.Template, type), cancellationToken);
                 return existing;
             }
         }
@@ -123,10 +125,10 @@ public class NotificationService : INotificationService
             priority, _dateTime.UtcNow.AddHours(72));
 
         _context.Notifications.Add(notification);
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(cancellationToken);
 
         var channels = await ResolveDeliveryChannelsAsync(userId, template, type);
-        await DispatchAsync(notification, channels);
+        await DispatchAsync(notification, channels, cancellationToken);
 
         _logger.LogInformation(
             "Created notification {NotificationId} for user {UserId} with {ChannelCount} channel(s)",
@@ -232,11 +234,12 @@ public class NotificationService : INotificationService
 
             // QR images remain attachments, so each image is encoded only once in Brevo's request.
             await _emailService.SendEmailAsync(
-                email!, subject, body, qrImages.ToList(), EmailIdempotencyKey.ForNotification(notification.Id));
+                email!, subject, body, qrImages.ToList(), EmailIdempotencyKey.ForNotification(notification.Id),
+                cancellationToken);
         }
         catch (Exception ex)
         {
-            error = error ?? ex.GetType().Name;
+            error = error ?? ex.Message;
             var failedLog = notification.AddLog(
                 NotificationChannel.Email, NotificationLogStatus.Failed, errorMessage: error);
             _context.NotificationLogs.Add(failedLog);
@@ -245,7 +248,8 @@ public class NotificationService : INotificationService
             throw new NotificationDeliveryFailedException(
                 notification.Id,
                 [NotificationChannel.Email],
-                new Dictionary<NotificationChannel, string> { [NotificationChannel.Email] = error });
+                new Dictionary<NotificationChannel, string> { [NotificationChannel.Email] = error },
+                isPermanent: error == "RecipientEmailUnavailable" || ex is OutboxPermanentException);
         }
 
         var successLog = notification.AddLog(NotificationChannel.Email, NotificationLogStatus.Success);
@@ -299,11 +303,11 @@ public class NotificationService : INotificationService
     /// Tải lại thông báo đã tồn tại (kèm log kênh) để retry chỉ gửi lại phần chưa thành công.
     /// Trả null nếu chưa có — đó là lần gọi đầu tiên.
     /// </summary>
-    private async Task<NotificationEntity?> LoadForRetryAsync(Guid notificationId)
+    private async Task<NotificationEntity?> LoadForRetryAsync(Guid notificationId, CancellationToken cancellationToken = default)
     {
         var existing = await _context.Notifications
             .Include(n => n.Logs)
-            .FirstOrDefaultAsync(n => n.Id == notificationId);
+            .FirstOrDefaultAsync(n => n.Id == notificationId, cancellationToken);
 
         if (existing is not null)
         {
@@ -639,10 +643,14 @@ public class NotificationService : INotificationService
     /// với cùng <c>dedupKey</c> sẽ chỉ gửi lại những kênh chưa có log <c>Success</c>.
     /// </exception>
     /// </summary>
-    private async Task DispatchAsync(NotificationEntity notification, IReadOnlyList<NotificationChannel> channels)
+    private async Task DispatchAsync(
+        NotificationEntity notification,
+        IReadOnlyList<NotificationChannel> channels,
+        CancellationToken cancellationToken = default)
     {
         var failures = new Dictionary<NotificationChannel, string>();
         var newLogs = new List<NotificationLog>();
+        var allFailuresPermanent = true;
 
         foreach (var channel in channels)
         {
@@ -655,7 +663,7 @@ public class NotificationService : INotificationService
 
             try
             {
-                var dispatched = await DispatchChannelAsync(notification, channel);
+                var dispatched = await DispatchChannelAsync(notification, channel, cancellationToken);
                 newLogs.Add(notification.AddLog(
                     channel,
                     dispatched ? NotificationLogStatus.Success : NotificationLogStatus.Skipped));
@@ -676,6 +684,8 @@ public class NotificationService : INotificationService
                     ex.Message,
                     responsePayload: successfulDeviceIds));
                 failures[channel] = ex.Message;
+                allFailuresPermanent &= ex is OutboxPermanentException
+                    || ex is IOutboxFailureClassification { IsPermanent: true };
             }
         }
 
@@ -707,11 +717,14 @@ public class NotificationService : INotificationService
         if (failures.Count > 0)
         {
             throw new NotificationDeliveryFailedException(
-                notification.Id, failures.Keys.ToList(), failures);
+                notification.Id, failures.Keys.ToList(), failures, allFailuresPermanent);
         }
     }
 
-    private async Task<bool> DispatchChannelAsync(NotificationEntity notification, NotificationChannel channel)
+    private async Task<bool> DispatchChannelAsync(
+        NotificationEntity notification,
+        NotificationChannel channel,
+        CancellationToken cancellationToken = default)
     {
         switch (channel)
         {
@@ -731,7 +744,8 @@ public class NotificationService : INotificationService
                     email,
                     notification.GetTitle(NotificationChannel.Email),
                     notification.GetContent(NotificationChannel.Email),
-                    idempotencyKey: EmailIdempotencyKey.ForNotification(notification.Id));
+                    idempotencyKey: EmailIdempotencyKey.ForNotification(notification.Id),
+                    cancellationToken: cancellationToken);
                 return true;
             }
 

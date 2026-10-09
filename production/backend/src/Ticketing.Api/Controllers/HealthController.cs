@@ -18,13 +18,28 @@ public sealed class HealthController(
     [HttpGet("ready")]
     public async Task<IActionResult> Ready(CancellationToken cancellationToken)
     {
-        var report = await healthCheckService.CheckHealthAsync(cancellationToken);
+        var report = await healthCheckService.CheckHealthAsync(
+            registration => registration.Tags.Contains("readiness"), cancellationToken);
         if (report.Status == HealthStatus.Healthy)
         {
             return FormatJson(ApiResponse<object>.Ok(new { status = "ready" }));
         }
 
         return ApiProblem.Result(HttpContext, StatusCodes.Status503ServiceUnavailable, BusinessErrorCodes.InternalError, "Service is not ready.");
+    }
+
+    [HttpGet("outbox")]
+    public async Task<IActionResult> Outbox(CancellationToken cancellationToken)
+    {
+        var report = await healthCheckService.CheckHealthAsync(
+            registration => registration.Name == "outbox-worker-ready", cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            status = report.Status.ToString().ToLowerInvariant(),
+            checks = report.Entries.ToDictionary(
+                entry => entry.Key,
+                entry => new { status = entry.Value.Status.ToString().ToLowerInvariant(), entry.Value.Description })
+        }));
     }
 
     private IActionResult FormatJson(ApiResponse<object> data)

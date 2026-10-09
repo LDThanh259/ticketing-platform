@@ -40,7 +40,8 @@ public interface INotificationService
         List<NotificationAttachment>? attachments = null,
         NotificationPriority priority = NotificationPriority.Normal,
         Guid? eventId = null,
-        string? dedupKey = null);
+        string? dedupKey = null,
+        CancellationToken cancellationToken = default);
 
     /// <summary>Delivers mandatory booking tickets by email, bypassing preferences and template channel flags.</summary>
     Task SendEssentialEmailAsync(

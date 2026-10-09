@@ -91,7 +91,8 @@ public sealed class NotificationIdentityEmailConsumerTests
         public Task SendEmailAsync(
             string to, string subject, string body,
             List<EmailAttachment>? attachments = null,
-            string? idempotencyKey = null)
+            string? idempotencyKey = null,
+            CancellationToken cancellationToken = default)
         {
             To = to;
             Body = body;

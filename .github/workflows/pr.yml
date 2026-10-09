@@ -63,6 +63,40 @@ jobs:
       - name: Run Catalog tests with PostgreSQL
         run: dotnet test production/tests/Modules/Ticketing.Catalog.Tests/Ticketing.Catalog.Tests.csproj --configuration Release --no-build --verbosity normal -m:1 -nodeReuse:false
 
+  outbox-postgres:
+    name: Outbox PostgreSQL concurrency tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ticketing
+          POSTGRES_PASSWORD: ticketing
+          POSTGRES_DB: ticketing
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ticketing -d ticketing"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_POSTGRES: Host=localhost;Port=5432;Database=ticketing;Username=ticketing;Password=ticketing
+      REQUIRE_TEST_POSTGRES: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Require the PostgreSQL connection
+        shell: pwsh
+        run: if (-not $env:TEST_POSTGRES) { throw 'TEST_POSTGRES is required for outbox integration tests.' }
+      - name: Run outbox and late-refund PostgreSQL tests
+        shell: pwsh
+        run: ./scripts/test.ps1 -Project Ticketing.Api.Tests -Filter 'FullyQualifiedName~OutboxLeaseTests|FullyQualifiedName~LatePaymentConfirmed'
+
   frontend-checks:
     name: Frontend lint & type
     runs-on: ubuntu-latest

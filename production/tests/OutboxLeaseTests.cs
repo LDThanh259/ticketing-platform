@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using Ticketing.Infrastructure.Inbox;
 using Ticketing.Api;
 using Ticketing.Infrastructure.Outbox;
 using Xunit;
@@ -109,10 +111,32 @@ public sealed class OutboxLeaseTests
     private static string GetConnectionString() =>
         PaymentPostgresFixture.Resolve() + ";Maximum Pool Size=30";
 
-    private static bool IsPostgresAvailable()
+    private static async Task<IsolatedOutboxSchema> CreateIsolatedSchemaAsync()
     {
-        try { using var conn = new NpgsqlConnection(GetConnectionString()); conn.Open(); return true; }
-        catch { return false; }
+        var adminConnectionString = GetConnectionString();
+        var schemaName = $"outbox_test_{Guid.NewGuid():N}";
+        await using var connection = new NpgsqlConnection(adminConnectionString);
+        await connection.OpenAsync();
+        await using var create = new NpgsqlCommand($"CREATE SCHEMA \"{schemaName}\";", connection);
+        await create.ExecuteNonQueryAsync();
+        var builder = new NpgsqlConnectionStringBuilder(adminConnectionString) { SearchPath = schemaName };
+        return new IsolatedOutboxSchema(adminConnectionString, schemaName, builder.ConnectionString);
+    }
+
+    private sealed class IsolatedOutboxSchema(
+        string adminConnectionString,
+        string schemaName,
+        string connectionString) : IAsyncDisposable
+    {
+        public string ConnectionString { get; } = connectionString;
+
+        public async ValueTask DisposeAsync()
+        {
+            await using var connection = new NpgsqlConnection(adminConnectionString);
+            await connection.OpenAsync();
+            await using var drop = new NpgsqlCommand($"DROP SCHEMA IF EXISTS \"{schemaName}\" CASCADE;", connection);
+            await drop.ExecuteNonQueryAsync();
+        }
     }
 
     private static async Task EnsureOutboxTableAsync(NpgsqlConnection conn)
@@ -139,25 +163,37 @@ public sealed class OutboxLeaseTests
             ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS quarantined_at timestamp with time zone;
             ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS quarantine_reason text;
             ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS correlation_id text;
+            ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS dismissed_at timestamp with time zone;
+
+            CREATE TABLE IF NOT EXISTS inbox_messages (
+                consumer text NOT NULL,
+                message_id text NOT NULL,
+                processed_at timestamp with time zone DEFAULT now(),
+                result_hash text,
+                lease_until timestamp with time zone,
+                claim_token uuid,
+                CONSTRAINT inbox_messages_pk PRIMARY KEY (consumer, message_id)
+            );
+            ALTER TABLE inbox_messages ALTER COLUMN processed_at DROP NOT NULL;
             """,
             conn);
         await cmd.ExecuteNonQueryAsync();
     }
 
-    [Fact]
+    [PostgresFact]
     public async Task Postgres_ClaimUsesAtomicLease_AndExpiryAllowsReclaim()
     {
-        if (!IsPostgresAvailable()) return;
-
+        await using var schema = await CreateIsolatedSchemaAsync();
+        var connectionString = schema.ConnectionString;
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Postgres"] = GetConnectionString(),
+                ["ConnectionStrings:Postgres"] = connectionString,
                 ["Outbox:LeaseSeconds"] = "60"
             })
             .Build();
 
-        await using var connection = new NpgsqlConnection(GetConnectionString());
+        await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
         await EnsureOutboxTableAsync(connection);
 
@@ -177,59 +213,49 @@ public sealed class OutboxLeaseTests
             await cmd.ExecuteNonQueryAsync();
         }
 
-        try
+        var first = await repo.ClaimPendingAsync(10);
+        Assert.Equal(2, first.Count);
+        Assert.All(first, m => Assert.NotNull(m.LeaseUntil));
+
+        // Worker khác (hoặc replica khác) claim ngay → không lấy message đang lease.
+        Assert.Empty(await repo.ClaimPendingAsync(10));
+
+        // Ép hết hạn lease → claim lại được, attempts tăng.
+        await using (var expire = new NpgsqlCommand(
+            "UPDATE outbox_messages SET lease_until = now() - interval '1 second' WHERE id = @id1 OR id = @id2;",
+            connection))
         {
-            var first = await repo.ClaimPendingAsync(10);
-            Assert.Equal(2, first.Count);
-            Assert.All(first, m => Assert.NotNull(m.LeaseUntil));
-
-            // Worker khác (hoặc replica khác) claim ngay → không lấy message đang lease.
-            Assert.Empty(await repo.ClaimPendingAsync(10));
-
-            // Ép hết hạn lease → claim lại được, attempts tăng.
-            await using (var expire = new NpgsqlCommand(
-                "UPDATE outbox_messages SET lease_until = now() - interval '1 second' WHERE id = @id1 OR id = @id2;",
-                connection))
-            {
-                expire.Parameters.AddWithValue("id1", id1);
-                expire.Parameters.AddWithValue("id2", id2);
-                await expire.ExecuteNonQueryAsync();
-            }
-
-            var second = await repo.ClaimPendingAsync(10);
-            Assert.Equal(2, second.Count);
-            Assert.All(second, m => Assert.Equal(2, m.Attempts));
-
-            await repo.MarkPublishedAsync(id1);
-            Assert.Equal(1, await repo.GetBacklogCountAsync());
-
-            // id2 đang giữ lease mới từ lần claim thứ 2 → ép hết hạn rồi mới claim lại được.
-            await using (var expire = new NpgsqlCommand(
-                "UPDATE outbox_messages SET lease_until = now() - interval '1 second' WHERE id = @id2;",
-                connection))
-            {
-                expire.Parameters.AddWithValue("id2", id2);
-                await expire.ExecuteNonQueryAsync();
-            }
-
-            var remaining = Assert.Single(await repo.ClaimPendingAsync(10));
-            Assert.Equal(id2, remaining.Id);
-            Assert.Equal(3, remaining.Attempts);
+            expire.Parameters.AddWithValue("id1", id1);
+            expire.Parameters.AddWithValue("id2", id2);
+            await expire.ExecuteNonQueryAsync();
         }
-        finally
+
+        var second = await repo.ClaimPendingAsync(10);
+        Assert.Equal(2, second.Count);
+        Assert.All(second, m => Assert.Equal(2, m.Attempts));
+
+        await repo.MarkPublishedAsync(id1);
+        Assert.Equal(1, await repo.GetBacklogCountAsync());
+
+        // id2 đang giữ lease mới từ lần claim thứ 2 → ép hết hạn rồi mới claim lại được.
+        await using (var expire = new NpgsqlCommand(
+            "UPDATE outbox_messages SET lease_until = now() - interval '1 second' WHERE id = @id2;",
+            connection))
         {
-            await using var cleanup = new NpgsqlCommand(
-                "DELETE FROM outbox_messages WHERE id = @id1 OR id = @id2;", connection);
-            cleanup.Parameters.AddWithValue("id1", id1);
-            cleanup.Parameters.AddWithValue("id2", id2);
-            await cleanup.ExecuteNonQueryAsync();
+            expire.Parameters.AddWithValue("id2", id2);
+            await expire.ExecuteNonQueryAsync();
         }
+
+        var remaining = Assert.Single(await repo.ClaimPendingAsync(10));
+        Assert.Equal(id2, remaining.Id);
+        Assert.Equal(3, remaining.Attempts);
     }
 
     [PostgresFact]
-    public async Task Postgres_TwoWorkersProcessHundredMessagesOnce_WhenConsumerOutlivesLease()
+    public async Task Postgres_TwoWorkersProcessHundredMessagesOnce_ThroughRoutingPublisherAndInbox()
     {
-        var connectionString = GetConnectionString();
+        await using var schema = await CreateIsolatedSchemaAsync();
+        var connectionString = schema.ConnectionString;
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -271,54 +297,62 @@ public sealed class OutboxLeaseTests
         }
 
         var repository = new PostgresOutboxRepository(configuration);
-        var publisher = new CountingPublisher(TimeSpan.FromSeconds(5));
+        var calls = new System.Collections.Concurrent.ConcurrentDictionary<Guid, int>();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddScoped<IOutboxMessageConsumer>(_ =>
+            new RecordingOutboxConsumer("test.slow", "test:slow", calls, TimeSpan.FromSeconds(5)));
+        services.AddScoped<IOutboxMessageConsumer>(_ =>
+            new RecordingOutboxConsumer("test.fast", "test:fast", calls, TimeSpan.Zero));
+        await using var serviceProvider = services.BuildServiceProvider();
+        var inbox = new PostgresInboxRepository(configuration);
+        var publisher = new RoutingOutboxPublisher(
+            serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+            inbox,
+            NullLogger<RoutingOutboxPublisher>.Instance);
         var first = new OutboxWorker(configuration, repository, publisher, NullLogger<OutboxWorker>.Instance);
         var second = new OutboxWorker(configuration, repository, publisher, NullLogger<OutboxWorker>.Instance);
-        try
-        {
-            await Task.WhenAll(
-                first.RunOnceAsync(CancellationToken.None),
-                second.RunOnceAsync(CancellationToken.None));
+        await Task.WhenAll(
+            first.RunOnceAsync(CancellationToken.None),
+            second.RunOnceAsync(CancellationToken.None));
 
-            Assert.Equal(ids.Length, publisher.Calls.Count);
-            Assert.All(ids, id => Assert.Equal(1, publisher.Calls[id]));
-            await using var connection = new NpgsqlConnection(connectionString);
-            await connection.OpenAsync();
-            await using var check = new NpgsqlCommand(
-                "SELECT COUNT(*) FROM outbox_messages WHERE id = ANY(@ids) AND published_at IS NOT NULL;",
-                connection);
-            check.Parameters.AddWithValue("ids", ids);
-            Assert.Equal((long)ids.Length, Convert.ToInt64(await check.ExecuteScalarAsync()));
-        }
-        finally
-        {
-            await using var connection = new NpgsqlConnection(connectionString);
-            await connection.OpenAsync();
-            await using var cleanup = new NpgsqlCommand(
-                "DELETE FROM outbox_messages WHERE id = ANY(@ids);", connection);
-            cleanup.Parameters.AddWithValue("ids", ids);
-            await cleanup.ExecuteNonQueryAsync();
-        }
+        Assert.Equal(ids.Length, calls.Count);
+        Assert.All(ids, id => Assert.Equal(1, calls[id]));
+        await using var resultConnection = new NpgsqlConnection(connectionString);
+        await resultConnection.OpenAsync();
+        await using var check = new NpgsqlCommand(
+            """
+            SELECT COUNT(*) FROM outbox_messages
+            WHERE id = ANY(@ids) AND published_at IS NOT NULL;
+            """,
+            resultConnection);
+        check.Parameters.AddWithValue("ids", ids);
+        Assert.Equal((long)ids.Length, Convert.ToInt64(await check.ExecuteScalarAsync()));
+
+        await using var inboxCheck = new NpgsqlCommand(
+            "SELECT COUNT(*) FROM inbox_messages WHERE message_id = ANY(@message_ids) AND processed_at IS NOT NULL;",
+            resultConnection);
+        inboxCheck.Parameters.AddWithValue("message_ids", ids.Select(id => id.ToString("n")).ToArray());
+        Assert.Equal((long)ids.Length, Convert.ToInt64(await inboxCheck.ExecuteScalarAsync()));
     }
 
-    [Fact]
+    [PostgresFact]
     public async Task Postgres_WriteOnSharedTransaction_IsAtomicWithCaller()
     {
-        if (!IsPostgresAvailable()) return;
-
+        await using var schema = await CreateIsolatedSchemaAsync();
+        var connectionString = schema.ConnectionString;
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Postgres"] = GetConnectionString()
+                ["ConnectionStrings:Postgres"] = connectionString
             })
             .Build();
 
-        await using var connection = new NpgsqlConnection(GetConnectionString());
+        await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
         await EnsureOutboxTableAsync(connection);
 
         var repo = new PostgresOutboxRepository(configuration);
-        var id = Guid.NewGuid();
 
         // Viết 2 message trên cùng connection/transaction; rollback → không còn message nào.
         await using (var tx = await connection.BeginTransactionAsync())
@@ -328,46 +362,167 @@ public sealed class OutboxLeaseTests
             await tx.RollbackAsync();
         }
 
-        try
-        {
-            await using (var cmd = new NpgsqlCommand(
+        await using (var cmd = new NpgsqlCommand(
                 "SELECT COUNT(*) FROM outbox_messages WHERE aggregate_id = @agg;", connection))
-            {
-                cmd.Parameters.AddWithValue("agg", "agg-x");
-                var count = Convert.ToInt64(await cmd.ExecuteScalarAsync());
-                Assert.Equal(0, count); // rollback xoá cả outbox INSERT
-            }
-
-            // Commit → message tồn tại, có thể claim.
-            await using (var tx = await connection.BeginTransactionAsync())
-            {
-                await repo.WriteAsync("demo", "agg-x", "demo.created", new { n = 3 }, connection, tx);
-                await tx.CommitAsync();
-            }
-
-            Assert.Equal(1, await repo.GetBacklogCountAsync());
-            var claimed = Assert.Single(await repo.ClaimPendingAsync(10));
-            Assert.NotNull(claimed);
-            await repo.MarkPublishedAsync(claimed.Id);
-        }
-        finally
         {
-            await using var cleanup = new NpgsqlCommand(
-                "DELETE FROM outbox_messages WHERE aggregate_id = @agg;", connection);
-            cleanup.Parameters.AddWithValue("agg", "agg-x");
-            await cleanup.ExecuteNonQueryAsync();
+            cmd.Parameters.AddWithValue("agg", "agg-x");
+            var count = Convert.ToInt64(await cmd.ExecuteScalarAsync());
+            Assert.Equal(0, count); // rollback xoá cả outbox INSERT
+        }
+
+        // Commit → message tồn tại, có thể claim.
+        await using (var tx = await connection.BeginTransactionAsync())
+        {
+            await repo.WriteAsync("demo", "agg-x", "demo.created", new { n = 3 }, connection, tx);
+            await tx.CommitAsync();
+        }
+
+        Assert.Equal(1, await repo.GetBacklogCountAsync());
+        var claimed = Assert.Single(await repo.ClaimPendingAsync(10));
+        Assert.NotNull(claimed);
+        await repo.MarkPublishedAsync(claimed.Id);
+    }
+
+    [PostgresFact]
+    public async Task Postgres_StaleWorkerCannotAcknowledgeAfterLeaseReclaimed()
+    {
+        await using var schema = await CreateIsolatedSchemaAsync();
+        var connectionString = schema.ConnectionString;
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Postgres"] = connectionString,
+                ["Outbox:LeaseSeconds"] = "30"
+            })
+            .Build();
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await EnsureOutboxTableAsync(connection);
+
+        var repository = new PostgresOutboxRepository(configuration);
+        var id = Guid.NewGuid();
+        await using (var seed = new NpgsqlCommand(
+            "INSERT INTO outbox_messages (id, aggregate_type, aggregate_id, event_type, payload_json) VALUES (@id, 'test', @aggregate, 'test.stale', '{}'::jsonb);",
+            connection))
+        {
+            seed.Parameters.AddWithValue("id", id);
+            seed.Parameters.AddWithValue("aggregate", id.ToString("n"));
+            await seed.ExecuteNonQueryAsync();
+        }
+        var firstClaim = Assert.Single(await repository.ClaimPendingAsync(1));
+        Assert.Equal(id, firstClaim.Id);
+        await using (var expire = new NpgsqlCommand(
+            "UPDATE outbox_messages SET lease_until = now() - interval '1 second' WHERE id = @id;",
+            connection))
+        {
+            expire.Parameters.AddWithValue("id", id);
+            Assert.Equal(1, await expire.ExecuteNonQueryAsync());
+        }
+
+        await using (var leaseCheck = new NpgsqlCommand(
+            "SELECT lease_until < now() FROM outbox_messages WHERE id = @id;", connection))
+        {
+            leaseCheck.Parameters.AddWithValue("id", id);
+            Assert.True(Convert.ToBoolean(await leaseCheck.ExecuteScalarAsync()));
+        }
+
+        var secondClaim = Assert.Single(await repository.ClaimPendingAsync(1));
+        Assert.Equal(firstClaim.Attempts + 1, secondClaim.Attempts);
+        Assert.False(await repository.MarkPublishedAsync(id, firstClaim.Attempts));
+        Assert.True(await repository.MarkPublishedAsync(id, secondClaim.Attempts));
+    }
+
+    [PostgresFact]
+    public async Task Postgres_ShutdownDuringMessageLeavesOnlyCurrentLeaseForReclaim()
+    {
+        await using var schema = await CreateIsolatedSchemaAsync();
+        var connectionString = schema.ConnectionString;
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Postgres"] = connectionString,
+                ["Outbox:Enabled"] = "true",
+                ["Outbox:BatchSize"] = "2",
+                ["Outbox:LeaseSeconds"] = "30",
+                ["Outbox:MessageTimeoutSeconds"] = "60"
+            })
+            .Build();
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await EnsureOutboxTableAsync(connection);
+        var currentId = Guid.NewGuid();
+        var nextId = Guid.NewGuid();
+        await using (var seed = new NpgsqlCommand(
+            """
+            INSERT INTO outbox_messages
+                (id, aggregate_type, aggregate_id, event_type, payload_json, occurred_at, next_attempt_at)
+            VALUES
+                (@current, 'test', 'current', 'test.blocked', '{}'::jsonb, now() - interval '1 minute', now() - interval '1 minute'),
+                (@next, 'test', 'next', 'test.untouched', '{}'::jsonb, now(), now());
+            """, connection))
+        {
+            seed.Parameters.AddWithValue("current", currentId);
+            seed.Parameters.AddWithValue("next", nextId);
+            await seed.ExecuteNonQueryAsync();
+        }
+
+        var repository = new PostgresOutboxRepository(configuration);
+        var publisher = new BlockingOutboxPublisher();
+        var worker = new OutboxWorker(configuration, repository, publisher, NullLogger<OutboxWorker>.Instance);
+        using var stopping = new CancellationTokenSource();
+        var run = worker.RunOnceAsync(stopping.Token);
+        await publisher.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        stopping.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+
+        await using (var check = new NpgsqlCommand(
+            "SELECT id, attempts FROM outbox_messages WHERE id = ANY(@ids);", connection))
+        {
+            check.Parameters.AddWithValue("ids", new[] { currentId, nextId });
+            await using var reader = await check.ExecuteReaderAsync();
+            var attempts = new Dictionary<Guid, int>();
+            while (await reader.ReadAsync()) attempts[reader.GetGuid(0)] = reader.GetInt32(1);
+            Assert.Equal(1, attempts[currentId]);
+            Assert.Equal(0, attempts[nextId]);
+        }
+
+        await using (var expire = new NpgsqlCommand(
+            "UPDATE outbox_messages SET lease_until = now() - interval '1 second' WHERE id = @id;", connection))
+        {
+            expire.Parameters.AddWithValue("id", currentId);
+            Assert.Equal(1, await expire.ExecuteNonQueryAsync());
+        }
+
+        var reclaimed = Assert.Single(await repository.ClaimPendingAsync(1));
+        Assert.Equal(currentId, reclaimed.Id);
+        Assert.Equal(2, reclaimed.Attempts);
+    }
+
+    private sealed class RecordingOutboxConsumer(
+        string eventType,
+        string consumerName,
+        System.Collections.Concurrent.ConcurrentDictionary<Guid, int> calls,
+        TimeSpan delay) : IOutboxMessageConsumer
+    {
+        public string EventType => eventType;
+        public string ConsumerName => consumerName;
+
+        public async Task HandleAsync(OutboxMessage message, CancellationToken ct)
+        {
+            calls.AddOrUpdate(message.Id, 1, (_, count) => count + 1);
+            if (delay > TimeSpan.Zero) await Task.Delay(delay, ct);
         }
     }
 
-    private sealed class CountingPublisher(TimeSpan slowDelay) : IOutboxPublisher
+    private sealed class BlockingOutboxPublisher : IOutboxPublisher
     {
-        public System.Collections.Concurrent.ConcurrentDictionary<Guid, int> Calls { get; } = new();
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task PublishAsync(OutboxMessage message, CancellationToken cancellationToken = default)
         {
-            Calls.AddOrUpdate(message.Id, 1, (_, count) => count + 1);
-            if (message.EventType == "test.slow")
-                await Task.Delay(slowDelay, cancellationToken);
+            Started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         }
     }
 }

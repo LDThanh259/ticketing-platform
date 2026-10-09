@@ -6,12 +6,23 @@ public sealed class OutboxWorker(
     IConfiguration configuration,
     IOutboxRepository outboxRepository,
     IOutboxPublisher publisher,
+    OutboxLane lane,
     ILogger<OutboxWorker> logger) : BackgroundService
 {
+    public OutboxWorker(
+        IConfiguration configuration,
+        IOutboxRepository outboxRepository,
+        IOutboxPublisher publisher,
+        ILogger<OutboxWorker> logger)
+        : this(configuration, outboxRepository, publisher, OutboxLane.All, logger)
+    {
+    }
+
     private readonly bool _enabled = configuration.GetValue("Outbox:Enabled", false);
     private readonly int _batchSize = Math.Max(configuration.GetValue("Outbox:BatchSize", 20), 1);
     private readonly int _pollSeconds = Math.Max(configuration.GetValue("Outbox:PollSeconds", 2), 1);
     private readonly int _maxAttempts = Math.Max(configuration.GetValue("Outbox:MaxAttempts", 8), 1);
+    private readonly int _messageTimeoutSeconds = Math.Max(configuration.GetValue("Outbox:MessageTimeoutSeconds", 60), 1);
     private readonly TimeSpan _leaseRenewInterval = TimeSpan.FromSeconds(
         Math.Max(1, configuration.GetValue("Outbox:LeaseSeconds", 30) / 3));
 
@@ -19,6 +30,8 @@ public sealed class OutboxWorker(
     {
         OutboxMetrics.SetBacklogObserver(() => outboxRepository.GetBacklogCountAsync(CancellationToken.None).GetAwaiter().GetResult());
         OutboxMetrics.SetQuarantinedObserver(() => outboxRepository.GetQuarantinedCountAsync(CancellationToken.None).GetAwaiter().GetResult());
+        OutboxMetrics.SetQuarantinedGroupObserver(() => outboxRepository
+            .GetQuarantinedCountsByGroupAsync(CancellationToken.None).GetAwaiter().GetResult());
         OutboxMetrics.SetOldestPendingAgeObserver(() => outboxRepository.GetOldestPendingAgeSecondsAsync(CancellationToken.None).GetAwaiter().GetResult());
 
         if (!_enabled)
@@ -49,7 +62,7 @@ public sealed class OutboxWorker(
         // the later messages lose their lease before their processing even starts.
         for (var i = 0; i < _batchSize; i++)
         {
-            var pending = await outboxRepository.ClaimPendingAsync(1, stoppingToken);
+            var pending = await outboxRepository.ClaimPendingAsync(1, lane, stoppingToken);
             if (pending.Count == 0) return;
             await ProcessAsync(pending[0], stoppingToken);
         }
@@ -62,6 +75,7 @@ public sealed class OutboxWorker(
             ["CorrelationId"] = message.CorrelationId ?? string.Empty
         });
         using var processing = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        processing.CancelAfter(TimeSpan.FromSeconds(_messageTimeoutSeconds));
         var heartbeat = KeepLeaseAliveAsync(message, processing);
 
         try
@@ -95,7 +109,7 @@ public sealed class OutboxWorker(
             logger.LogError(ex,
                 "Outbox message {MessageId} was published but acknowledgement failed; retrying at {NextAttempt}.",
                 message.Id, nextAttempt);
-            await outboxRepository.MarkFailedAsync(message.Id, message.Attempts, ex.Message, nextAttempt, stoppingToken);
+            await outboxRepository.MarkFailedAsync(message.Id, message.Attempts, FailureMessage(ex), nextAttempt, stoppingToken);
         }
     }
 
@@ -126,19 +140,27 @@ public sealed class OutboxWorker(
 
     private async Task HandleFailureAsync(OutboxMessage message, Exception ex, CancellationToken stoppingToken)
     {
-        if (ex is OutboxPermanentException || message.Attempts >= _maxAttempts)
+        var failureMessage = FailureMessage(ex);
+        var isPermanent = ex is OutboxPermanentException
+            || ex is IOutboxFailureClassification { IsPermanent: true };
+        if (isPermanent || message.Attempts >= _maxAttempts)
         {
-            await outboxRepository.QuarantineAsync(message.Id, message.Attempts, ex.Message, stoppingToken);
+            await outboxRepository.QuarantineAsync(message.Id, message.Attempts, failureMessage, stoppingToken);
             logger.LogError(ex,
                 "Outbox message {MessageId} quarantined after {Attempts} attempt(s): {Reason}",
-                message.Id, message.Attempts, ex.Message);
+                message.Id, message.Attempts, failureMessage);
             return;
         }
 
         var nextAttempt = DateTimeOffset.UtcNow.AddSeconds(RetryDelaySeconds(message.Attempts));
         logger.LogWarning(ex, "Outbox message {MessageId} failed; retry at {NextAttempt}.", message.Id, nextAttempt);
-        await outboxRepository.MarkFailedAsync(message.Id, message.Attempts, ex.Message, nextAttempt, stoppingToken);
+        await outboxRepository.MarkFailedAsync(message.Id, message.Attempts, failureMessage, nextAttempt, stoppingToken);
     }
+
+    private static string FailureMessage(Exception exception) =>
+        exception is IOutboxFailureClassification { FailureMessage.Length: > 0 } classified
+            ? classified.FailureMessage
+            : exception.Message;
 
     private static double RetryDelaySeconds(int attempts) => Math.Min(300, Math.Pow(2, Math.Min(attempts, 8)));
 }

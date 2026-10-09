@@ -1,6 +1,7 @@
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
 using Ticketing.Notification.Domain.Entities;
+using Ticketing.Infrastructure.Outbox;
 
 namespace Ticketing.Notification.Domain.Exceptions;
 
@@ -25,11 +26,12 @@ namespace Ticketing.Notification.Domain.Exceptions;
 public sealed class NotificationDeliveryFailedException(
     Guid notificationId,
     IReadOnlyList<NotificationChannel> failedChannels,
-    IReadOnlyDictionary<NotificationChannel, string> errors)
+    IReadOnlyDictionary<NotificationChannel, string> errors,
+    bool isPermanent = false)
     : DomainException(
         BusinessErrorCodes.NotificationSendFailed,
         $"Notification {notificationId} failed on channel(s): "
-        + $"{string.Join(", ", failedChannels)}.")
+        + $"{string.Join(", ", failedChannels)}.") , IOutboxFailureClassification
 {
     public Guid NotificationId { get; } = notificationId;
 
@@ -38,4 +40,6 @@ public sealed class NotificationDeliveryFailedException(
 
     /// <summary>Thông điệp lỗi theo kênh, để log chẩn đoán không phải mở lại stack trace.</summary>
     public IReadOnlyDictionary<NotificationChannel, string> Errors { get; } = errors;
+    public bool IsPermanent { get; } = isPermanent;
+    public string FailureMessage => string.Join("; ", Errors.Select(error => $"{error.Key}: {error.Value}"));
 }

@@ -108,7 +108,7 @@ public static class CatalogModuleExtensions
                  })
         {
             var eventTypeConstant = eventType;
-            services.AddScoped<IOutboxMessageConsumer>(sp => new CatalogLifecycleAcknowledgedConsumer(
+            services.AddOutboxConsumer(eventType, sp => new CatalogLifecycleAcknowledgedConsumer(
                 eventTypeConstant,
                 sp.GetRequiredService<ILogger<CatalogLifecycleAcknowledgedConsumer>>()));
         }

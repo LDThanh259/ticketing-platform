@@ -197,6 +197,34 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
     }
 
     [PostgresFact]
+    public async Task LatePaymentConfirmed_ForRefundedOrderIsAcknowledgedWithoutIssuingTickets()
+    {
+        var seeded = await SeedOrderAsync(OrderStatus.Refunded, [2]);
+        var messageId = Guid.NewGuid();
+        var inbox = new InMemoryInboxRepository();
+        await using var ticketing = fixture.CreateTicketingDb();
+        await using var booking = fixture.CreateBookingDb();
+        var uow = fixture.CreateUow();
+        var issuer = new TicketIssuer(
+            ticketing, booking, new OrderSeatAllocationReader(booking), uow,
+            new InMemoryOutboxRepository(), inbox, NullLogger<TicketIssuer>.Instance);
+        try
+        {
+            var result = await issuer.IssueForPaidOrderAsync(seeded.OrderId, CancellationToken.None, messageId);
+
+            Assert.Equal(0, result.Created);
+            Assert.Equal(0, result.AlreadyIssued);
+            Assert.Empty(await ReadTicketsAsync(seeded.OrderId));
+            Assert.True(await inbox.IsProcessedAsync(
+                PaymentConfirmedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
+        }
+        finally
+        {
+            await uow.DisposeAsync();
+        }
+    }
+
+    [PostgresFact]
     public async Task UnknownOrder_IssuesNothing_AndFailsPermanently()
     {
         var ex = await Assert.ThrowsAsync<OutboxPermanentException>(
