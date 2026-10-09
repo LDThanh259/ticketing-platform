@@ -13,6 +13,7 @@ using System.Security.Claims;
 using System.IdentityModel.Tokens.Jwt;
 using System.IO;
 using System.Security.Cryptography.X509Certificates;
+using Ticketing.Core.Contracts;
 using Ticketing.Core.Resources;
 using Ticketing.Identity.Application;
 using Ticketing.Identity.Application.Import;
@@ -372,6 +373,7 @@ public static class IdentityModuleExtensions
             sp.GetService<Ticketing.Infrastructure.Caching.ICacheStore>(),
             sp.GetService<Ticketing.Infrastructure.Caching.IKeyedLockProvider>()));
         services.AddSingleton<IAuthorizationDecisionService, AuthorizationDecisionService>();
+        services.AddSingleton<IOrganizationStaffDirectory, OrganizationStaffDirectory>();
         // Cùng một hiện thực, qua contract của shared kernel, để module không tham chiếu
         // Identity vẫn hỏi được quyền org-scoped.
         services.AddSingleton<IOrgPermissionEvaluator>(

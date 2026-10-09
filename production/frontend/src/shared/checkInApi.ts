@@ -9,6 +9,14 @@ export interface CheckInRequest {
   gateId: string;
 }
 
+export interface StaffCheckInScope {
+  assignmentId: string;
+  showId: string;
+  gateId: string;
+  gateCode: string;
+  gateName: string;
+}
+
 export interface CheckInAccepted {
   ticketId: string;
   showId: string;
@@ -54,10 +62,18 @@ export type CheckInOutcome =
        * `auth` = phiên nhân viên hết hạn/chưa đăng nhập. Server KHÔNG hề xem vé nên tuyệt đối
        * không được gộp vào `denied` (xem `submitCheckIn`).
        */
-      reason: 'network' | 'timeout' | 'server' | 'auth';
+      reason: 'network' | 'timeout' | 'server' | 'auth' | 'processing' | 'rate-limited';
       errorCode?: CheckInErrorCode;
       retryAfterSeconds?: number;
-    };
+  };
+
+export async function getMyCheckInScopes(signal?: AbortSignal): Promise<StaffCheckInScope[]> {
+  const response = await apiFetch<{ items: StaffCheckInScope[] }>(
+    `${ADMISSION}/my-check-in-scopes`,
+    { signal }
+  );
+  return response.items;
+}
 
 export function checkInErrorCode(error: unknown): CheckInErrorCode | undefined {
   if (!(error instanceof ApiError)) return undefined;
@@ -99,6 +115,22 @@ export async function submitCheckIn(
       // về vé; báo "từ chối vào cổng" là nói dối khách và khiến nhân viên chặn nhầm một vé hợp lệ.
       if (error.status === 401) return { status: 'unconfirmed', reason: 'auth' };
       const code = checkInErrorCode(error);
+      // These responses happen before the ticket decision. Keep the same key/body so the
+      // operator can safely retry this exact scan after the server's short cooldown.
+      if (code === 'IDEMPOTENCY_IN_PROGRESS') {
+        return {
+          status: 'unconfirmed',
+          reason: 'processing',
+          retryAfterSeconds: error.retryAfterSeconds ?? 2,
+        };
+      }
+      if (error.status === 429 || code === 'RATE_LIMITED') {
+        return {
+          status: 'unconfirmed',
+          reason: 'rate-limited',
+          retryAfterSeconds: error.retryAfterSeconds,
+        };
+      }
       if (!code) {
         // 401/403/422 không kèm mã lỗi quen thuộc vẫn là "bị từ chối", không phải chưa xác nhận.
         return { status: 'denied', code: code ?? 'VALIDATION_ERROR' };
@@ -106,7 +138,8 @@ export async function submitCheckIn(
       return {
         status: 'denied',
         code,
-        firstCheckedInAt: (error.problem as { firstCheckedInAt?: string } | undefined)?.firstCheckedInAt,
+        firstCheckedInAt: (error.problem as { firstCheckedInAt?: string } | undefined)
+          ?.firstCheckedInAt,
       };
     }
     return { status: 'unconfirmed', reason: 'network' };

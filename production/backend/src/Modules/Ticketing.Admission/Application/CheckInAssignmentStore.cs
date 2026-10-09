@@ -15,6 +15,13 @@ public sealed record AssignmentGrantRequest(
     DateTime ValidFrom,
     DateTime? ValidUntil);
 
+public sealed record ActiveCheckInScope(
+    Guid AssignmentId,
+    Guid ShowId,
+    Guid GateId,
+    string GateCode,
+    string GateName);
+
 /// <summary>
 /// Nguồn sự thật cho "staff này có được phép quét vé ở show/cổng này không" (D8).
 ///
@@ -46,6 +53,23 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
             ct);
     }
 
+    public Task<List<ActiveCheckInScope>> ListActiveCheckInScopesAsync(
+        Guid staffUserId, DateTime now, CancellationToken ct) =>
+        (from assignment in db.Assignments.AsNoTracking()
+         join gate in db.Gates.AsNoTracking()
+             on new { assignment.GateId, assignment.ShowId }
+             equals new { GateId = gate.Id, gate.ShowId }
+         where assignment.StaffUserId == staffUserId
+               && assignment.Permission == AdmissionPermissions.CheckInExecute
+               && assignment.RevokedAt == null
+               && assignment.ValidFrom <= now
+               && (assignment.ValidUntil == null || assignment.ValidUntil > now)
+               && gate.Status == GateStatus.Active
+         orderby assignment.ShowId, gate.Code
+         select new ActiveCheckInScope(
+             assignment.Id, assignment.ShowId, gate.Id, gate.Code, gate.Name))
+        .ToListAsync(ct);
+
     /// <summary>Danh sách phân công còn hiệu lực của một staff (dùng cho chẩn đoán/audit).</summary>
     public Task<List<CheckInAssignment>> ListActiveAsync(Guid staffUserId, DateTime now, CancellationToken ct) =>
         db.Assignments.AsNoTracking()
@@ -54,6 +78,12 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
                         && a.ValidFrom <= now
                         && (a.ValidUntil == null || a.ValidUntil > now))
             .OrderBy(a => a.ShowId).ThenBy(a => a.GateId)
+            .ToListAsync(ct);
+
+    public Task<List<CheckInAssignment>> ListForShowAsync(Guid showId, Guid organizationId, CancellationToken ct) =>
+        db.Assignments.AsNoTracking()
+            .Where(a => a.ShowId == showId && a.OrganizationId == organizationId)
+            .OrderBy(a => a.GateId).ThenBy(a => a.StaffUserId)
             .ToListAsync(ct);
 
     /// <summary>
