@@ -66,7 +66,7 @@ public static class IdentityModuleExtensions
         authServer.ValidateRedirectUris(isDevelopment);
         services.AddSingleton(authServer);
         services.AddHealthChecks()
-            .AddCheck<AuthServerReadinessCheck>("auth-server-config-ready");
+            .AddCheck<AuthServerReadinessCheck>("auth-server-config-ready", tags: new[] { "readiness" });
         services.AddOpenIddict()
             .AddServer(options =>
             {

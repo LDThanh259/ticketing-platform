@@ -359,8 +359,6 @@ public sealed class PaymentSettlementService(
             return new PaymentSettlementResult(PaymentSettlementOutcome.ReferenceMismatch, attempt.Id, exception.Id,
                 Detail: "refund_reference_mismatch");
         }
-        var orderWasPaid = attempt.Status == PaymentStatus.Paid;
-        var refundIsAutomaticLateSuccess = exception.Reason == PaymentExceptionTypes.AutomaticLateSuccessRefund;
         exception.ProviderRefundReference = providerRefundReference;
         attempt.Status = PaymentStatus.Refunded;
         attempt.RefundedAt ??= dbNow;
@@ -382,14 +380,9 @@ public sealed class PaymentSettlementService(
             item.LastReconciledAt = dbNow;
         }
 
-        if (orderWasPaid || refundIsAutomaticLateSuccess)
-        {
-            await LockAsync(uow, """SELECT "Id" FROM "orders" WHERE "Id" = @id FOR UPDATE""", attempt.OrderId, ct);
-            var order = await booking.Orders.SingleAsync(x => x.Id == attempt.OrderId, ct);
-            if ((orderWasPaid && order.Status == OrderStatus.Paid)
-                || (refundIsAutomaticLateSuccess && order.Status == OrderStatus.LateSuccessRefundPending))
-                order.Status = OrderStatus.Refunded;
-        }
+        await LockAsync(uow, """SELECT "Id" FROM "orders" WHERE "Id" = @id FOR UPDATE""", attempt.OrderId, ct);
+        var order = await booking.Orders.SingleAsync(x => x.Id == attempt.OrderId, ct);
+        order.Status = OrderStatus.Refunded;
 
         await outbox.WriteAsync("payment", attempt.Id.ToString(), "payment.refunded",
             new

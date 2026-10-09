@@ -34,7 +34,8 @@ public sealed class BookingOrderReader(
                 order.ActorId,
                 order.AmountMinor,
                 order.Currency,
-                hold.ShowId
+                hold.ShowId,
+                order.BuyerEmail
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -67,6 +68,7 @@ public sealed class BookingOrderReader(
             row.AmountMinor,
             row.Currency,
             row.ShowId,
-            lines);
+            lines,
+            row.BuyerEmail);
     }
 }
