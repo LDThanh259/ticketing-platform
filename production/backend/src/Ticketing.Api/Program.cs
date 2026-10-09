@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 using Npgsql;
 using Ticketing.Core.Resources;
+using Ticketing.Core.Contracts.IntegrationEvents;
 using Serilog;
 using Ticketing.Admission;
 using Ticketing.Admission.Api;
@@ -126,23 +127,41 @@ public class Program
         builder.Services.AddAdmissionModule(builder.Configuration);
         builder.Services.AddMediaModule(builder.Configuration);
 
-        // Keep RabbitMQ fanout last: local Ticketing/notification consumers complete
-        // first and are protected by the outbox inbox if RabbitMQ needs a retry.
-        foreach (var eventType in new[]
+        // RabbitMQ payment fanout is opt-in until a downstream consumer is deployed.
+        // A broker outage must not keep payment/ticketing outbox rows pending after the
+        // local money side effect has committed.
+        if (builder.Configuration.GetValue("Outbox:RabbitCopyEnabled", false))
         {
-            PaymentEventOutboxConsumer.PaymentConfirmed,
-            PaymentEventOutboxConsumer.PaymentRefunded,
-            PaymentEventOutboxConsumer.PaymentLateSuccessRefundPending
-        })
-        {
-            builder.Services.AddScoped<IOutboxMessageConsumer>(sp =>
-                new PaymentEventOutboxConsumer(
-                    sp.GetRequiredService<IRabbitMqMessagePublisher>(), eventType));
+            foreach (var eventType in new[]
+            {
+                PaymentEventOutboxConsumer.PaymentConfirmed,
+                PaymentEventOutboxConsumer.PaymentRefunded,
+                PaymentEventOutboxConsumer.PaymentLateSuccessRefundPending
+            })
+            {
+                builder.Services.AddOutboxConsumer(eventType, sp =>
+                    new PaymentEventOutboxConsumer(
+                        sp.GetRequiredService<IRabbitMqMessagePublisher>(), eventType));
+            }
         }
 
-        // Hosted Services
-        builder.Services.AddHostedService<OutboxWorker>();
-        builder.Services.AddHealthChecks().AddCheck<OutboxReadinessCheck>("outbox-worker-ready");
+        // Payment state transitions run independently from email/media/ancillary events.
+        // Register separate IHostedService instances directly: AddHostedService<T> deduplicates
+        // by worker type, but both lanes use the same implementation type.
+        builder.Services.AddSingleton<IHostedService>(sp => new OutboxWorker(
+            sp.GetRequiredService<IConfiguration>(),
+            sp.GetRequiredService<IOutboxRepository>(),
+            sp.GetRequiredService<IOutboxPublisher>(),
+            OutboxLane.Money,
+            sp.GetRequiredService<ILogger<OutboxWorker>>()));
+        builder.Services.AddSingleton<IHostedService>(sp => new OutboxWorker(
+            sp.GetRequiredService<IConfiguration>(),
+            sp.GetRequiredService<IOutboxRepository>(),
+            sp.GetRequiredService<IOutboxPublisher>(),
+            OutboxLane.Auxiliary,
+            sp.GetRequiredService<ILogger<OutboxWorker>>()));
+        builder.Services.AddHealthChecks().AddCheck<OutboxReadinessCheck>(
+            "outbox-worker-ready", tags: ["diagnostic"]);
 
         // Rate limiter cho endpoint nội bộ nhạy cảm (F1b hardening):
         //   - "internal-confirm": 20 req/phút theo actor (user) — lạm dụng bởi 1 tài khoản
@@ -255,6 +274,31 @@ public class Program
         });
 
         var app = builder.Build();
+        var emittedOutboxEventTypes = new[]
+        {
+            CatalogEventTypes.EventPublished,
+            CatalogEventTypes.EventRejected,
+            CatalogEventTypes.EventCancelled,
+            CatalogEventTypes.ShowCancelled,
+            CatalogEventTypes.TicketTypeClosed,
+            PaymentEventOutboxConsumer.PaymentConfirmed,
+            PaymentEventOutboxConsumer.PaymentRefunded,
+            PaymentEventOutboxConsumer.PaymentLateSuccessRefundPending,
+            "ticket.issued",
+            "identity.email_confirmation_requested",
+            "identity.password_reset_requested",
+            "identity.password_changed",
+            "identity.user_profile_changed",
+            "media.ready",
+            "media.deleted"
+        };
+        OutboxConsumerRegistrationValidator.Validate(
+            emittedOutboxEventTypes,
+            app.Services.GetServices<OutboxConsumerRegistration>()
+                .Select(registration => registration.EventType),
+            app.Environment.IsDevelopment(),
+            app.Logger);
+
         if (!app.Services.GetRequiredService<global::Ticketing.Identity.MfaOptions>().Enabled)
         {
             app.Logger.LogWarning("Privileged MFA policy is disabled by Identity:Mfa:Enabled=false.");
@@ -695,7 +739,8 @@ public class Program
                 last_error text,
                 quarantined_at timestamp with time zone,
                 quarantine_reason text,
-                correlation_id text
+                correlation_id text,
+                dismissed_at timestamp with time zone
             );
 
             -- Upgrade cho DB đã tồn tại trước khi có cột lease/quarantine (idempotent).
@@ -703,6 +748,7 @@ public class Program
             ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS quarantined_at timestamp with time zone;
             ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS quarantine_reason text;
             ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS correlation_id text;
+            ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS dismissed_at timestamp with time zone;
 
             CREATE INDEX IF NOT EXISTS outbox_messages_pending_idx
                 ON outbox_messages (next_attempt_at)
@@ -718,7 +764,18 @@ public class Program
 
             CREATE INDEX IF NOT EXISTS outbox_messages_quarantine_idx
                 ON outbox_messages (quarantined_at)
-                WHERE published_at IS NULL AND quarantined_at IS NOT NULL;
+                WHERE published_at IS NULL AND quarantined_at IS NOT NULL AND dismissed_at IS NULL;
+
+            CREATE TABLE IF NOT EXISTS outbox_admin_actions (
+                id uuid PRIMARY KEY,
+                message_id uuid NOT NULL,
+                action text NOT NULL CHECK (action IN ('replay', 'dismiss')),
+                actor text NOT NULL,
+                reason text NOT NULL,
+                at timestamp with time zone NOT NULL DEFAULT now()
+            );
+            CREATE INDEX IF NOT EXISTS outbox_admin_actions_message_idx
+                ON outbox_admin_actions (message_id, at DESC);
 
             CREATE TABLE IF NOT EXISTS inbox_messages (
                 consumer text NOT NULL,

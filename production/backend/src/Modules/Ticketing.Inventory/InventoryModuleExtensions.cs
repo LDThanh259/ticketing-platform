@@ -91,7 +91,7 @@ public static class InventoryModuleExtensions
 
         // Provisioning + consumer (ADR-010) — Scoped vì dùng DbContext + IInboxRepository
         services.AddScoped<IInventoryProvisioningService, InventoryProvisioningService>();
-        services.AddScoped<IOutboxMessageConsumer, EventPublishedConsumer>();
+        services.AddOutboxConsumer<EventPublishedConsumer>("catalog.event.published");
 
         return services;
     }

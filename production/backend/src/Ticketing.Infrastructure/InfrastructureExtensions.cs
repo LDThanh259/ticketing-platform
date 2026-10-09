@@ -65,7 +65,7 @@ public static class InfrastructureExtensions
 
         // Health
         services.AddHealthChecks()
-            .AddCheck<PostgresReadinessCheck>("postgres-config-ready");
+            .AddCheck<PostgresReadinessCheck>("postgres-config-ready", tags: ["readiness"]);
 
         return services;
     }

@@ -91,7 +91,8 @@ public static class MediaModuleExtensions
         // Cross-module contracts
         services.AddScoped<IMediaReader, MediaReader>();
         services.AddScoped<IEventBannerUrlReader, MediaEventBannerUrlReader>();
-        services.AddScoped<IOutboxMessageConsumer, MediaDeletedConsumer>();
+        services.AddOutboxConsumer<MediaReadyConsumer>("media.ready");
+        services.AddOutboxConsumer<MediaDeletedConsumer>("media.deleted");
 
         // Background workers
         services.AddHostedService<VideoTranscodeWorker>();

@@ -41,7 +41,8 @@ public sealed class FakeEmailService : FailingProvider, IEmailService
     public Task SendEmailAsync(
         string to, string subject, string body,
         List<EmailAttachment>? attachments = null,
-        string? idempotencyKey = null)
+        string? idempotencyKey = null,
+        CancellationToken cancellationToken = default)
     {
         RecordSend();
         Sent.Add((to, subject, body, attachments));

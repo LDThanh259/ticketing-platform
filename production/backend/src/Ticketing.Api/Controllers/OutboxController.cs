@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Infrastructure.Outbox;
 
@@ -74,12 +75,51 @@ public sealed class OutboxController : ControllerBase
     }
 
     [HttpPost("quarantine/{id:guid}/replay")]
-    public async Task<IActionResult> ReplayQuarantined(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> ReplayQuarantined(
+        Guid id, [FromBody] OutboxQuarantineActionRequest request, CancellationToken cancellationToken)
     {
-        var replayed = await _outboxRepository.ReplayQuarantinedAsync(id, cancellationToken);
+        var validation = ValidateAdminAction(request, out var actor, out var reason);
+        if (validation is not null) return validation;
+        var replayed = await _outboxRepository.ReplayQuarantinedAsync(id, actor!, reason!, cancellationToken);
         if (!replayed) return NotFound();
         return Accepted(ApiResponse<object>.Ok(new { id, queued = true }));
     }
+
+    [HttpPost("quarantine/{id:guid}/dismiss")]
+    public async Task<IActionResult> DismissQuarantined(
+        Guid id, [FromBody] OutboxQuarantineActionRequest request, CancellationToken cancellationToken)
+    {
+        var validation = ValidateAdminAction(request, out var actor, out var reason);
+        if (validation is not null) return validation;
+        var dismissed = await _outboxRepository.DismissQuarantinedAsync(id, actor!, reason!, cancellationToken);
+        if (!dismissed) return NotFound();
+        return Ok(ApiResponse<object>.Ok(new { id, dismissed = true }));
+    }
+
+    [HttpGet("quarantine/{id:guid}/actions")]
+    public async Task<IActionResult> GetAdminActions(Guid id, CancellationToken cancellationToken)
+    {
+        var actions = await _outboxRepository.ListAdminActionsAsync(id, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { id, items = actions }));
+    }
+
+    private IActionResult? ValidateAdminAction(
+        OutboxQuarantineActionRequest request, out string? actor, out string? reason)
+    {
+        actor = User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.Identity?.Name;
+        reason = request.Reason?.Trim();
+        if (string.IsNullOrWhiteSpace(actor))
+            return Unauthorized();
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 1000)
+            return ApiProblem.Result(HttpContext, StatusCodes.Status400BadRequest,
+                BusinessErrorCodes.ValidationError, "A reason of 1 to 1000 characters is required.");
+        return null;
+    }
+}
+
+public sealed class OutboxQuarantineActionRequest
+{
+    public string? Reason { get; init; }
 }
 
 public sealed class FakeOutboxEventRequest

@@ -1,6 +1,9 @@
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using Ticketing.Notification.Application.Interfaces;
+using Ticketing.Infrastructure.Outbox;
 
 namespace Ticketing.Notification.Infrastructure.Email;
 
@@ -26,7 +29,8 @@ public class EmailService : IEmailService
     public async Task SendEmailAsync(
         string to, string subject, string body,
         List<EmailAttachment>? attachments = null,
-        string? idempotencyKey = null)
+        string? idempotencyKey = null,
+        CancellationToken cancellationToken = default)
     {
         _logger.LogInformation("Sending email to {To} via Brevo API v3", to);
 
@@ -69,7 +73,7 @@ public class EmailService : IEmailService
         request.Headers.Add("api-key", apiKey);
         request.Content = JsonContent.Create(payload);
 
-        var response = await _httpClient.SendAsync(request);
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
 
         if (response.IsSuccessStatusCode)
         {
@@ -77,7 +81,51 @@ public class EmailService : IEmailService
             return;
         }
 
-        _logger.LogError("Failed to send email via Brevo API. Status: {Status}", response.StatusCode);
-        throw new InvalidOperationException($"Brevo API returned {(int)response.StatusCode}.");
+        var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+        var safeDetail = SanitizeProviderError(responseBody);
+        var error = $"Brevo API returned {(int)response.StatusCode}: {safeDetail}";
+        _logger.LogError("Failed to send email via Brevo API. Status: {Status}; Detail: {Detail}",
+            response.StatusCode, safeDetail);
+
+        var statusCode = (int)response.StatusCode;
+        if (statusCode is >= 400 and < 500 && statusCode is not (408 or 429))
+            throw new OutboxPermanentException(error);
+
+        throw new InvalidOperationException(error);
     }
+
+    private static string SanitizeProviderError(string responseBody)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(responseBody);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                return "provider returned a non-object error response";
+
+            var code = ReadSafeString(document.RootElement, "code");
+            var message = ReadSafeString(document.RootElement, "message");
+            var detail = string.Join(": ", new[] { code, message }.Where(value => !string.IsNullOrWhiteSpace(value)));
+            if (string.IsNullOrWhiteSpace(detail))
+                return "provider returned no safe error details";
+
+            detail = Regex.Replace(detail, @"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", "[redacted-email]",
+                RegexOptions.IgnoreCase);
+            detail = Regex.Replace(detail, @"https?://[^\s""'<>]+", "[redacted-url]",
+                RegexOptions.IgnoreCase);
+            detail = Regex.Replace(detail,
+                @"(?i)\b(api[_ -]?key|access[_ -]?token|refresh[_ -]?token|token|secret|password|authorization)\b\s*[:=]\s*[^\s,;]+",
+                "$1=[redacted]");
+            detail = Regex.Replace(detail, @"\s+", " ").Trim();
+            return detail.Length <= 500 ? detail : detail[..500];
+        }
+        catch (JsonException)
+        {
+            return "provider returned a non-JSON error response";
+        }
+    }
+
+    private static string? ReadSafeString(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 }

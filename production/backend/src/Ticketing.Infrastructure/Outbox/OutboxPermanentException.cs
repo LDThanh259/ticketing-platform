@@ -6,3 +6,10 @@ namespace Ticketing.Infrastructure.Outbox;
 /// </summary>
 public sealed class OutboxPermanentException(string message, Exception? innerException = null)
     : InvalidOperationException(message, innerException);
+
+/// <summary>Allows a wrapped consumer error to preserve retry/permanent classification.</summary>
+public interface IOutboxFailureClassification
+{
+    bool IsPermanent { get; }
+    string FailureMessage { get; }
+}

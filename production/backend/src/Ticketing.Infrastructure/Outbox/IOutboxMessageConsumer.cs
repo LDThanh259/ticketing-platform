@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+
 namespace Ticketing.Infrastructure.Outbox;
 
 /// <summary>
@@ -18,4 +20,29 @@ public interface IOutboxMessageConsumer
 
     /// <summary>Xử lý message. Idempotency được đảm bảo bởi publisher qua inbox (ConsumerName, messageId).</summary>
     Task HandleAsync(OutboxMessage message, CancellationToken ct);
+}
+
+/// <summary>Constructor-free metadata used to validate the registered routing table at startup.</summary>
+public sealed record OutboxConsumerRegistration(string EventType);
+
+public static class OutboxConsumerServiceCollectionExtensions
+{
+    public static IServiceCollection AddOutboxConsumer<TConsumer>(
+        this IServiceCollection services, string eventType)
+        where TConsumer : class, IOutboxMessageConsumer
+    {
+        services.AddScoped<IOutboxMessageConsumer, TConsumer>();
+        services.AddSingleton(new OutboxConsumerRegistration(eventType));
+        return services;
+    }
+
+    public static IServiceCollection AddOutboxConsumer(
+        this IServiceCollection services,
+        string eventType,
+        Func<IServiceProvider, IOutboxMessageConsumer> factory)
+    {
+        services.AddScoped<IOutboxMessageConsumer>(factory);
+        services.AddSingleton(new OutboxConsumerRegistration(eventType));
+        return services;
+    }
 }

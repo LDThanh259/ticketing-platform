@@ -123,8 +123,8 @@ public sealed class PaymentPostgresFixture : IAsyncLifetime
 
 /// <summary>
 /// <see cref="FactAttribute"/> cho test cần PostgreSQL thật: probe lúc discovery, không kết nối
-/// được thì runner báo <c>Skipped</c> (không phải passed, không silent return). Set TEST_POSTGRES
-/// (hoặc TICKETING_TEST_DB) để chạy.
+/// được thì runner báo <c>Skipped</c> ở máy dev. Job CI đặt REQUIRE_TEST_POSTGRES=true để thiếu
+/// DB trở thành lỗi discovery thay vì một lần skip xanh.
 /// </summary>
 public sealed class PostgresFactAttribute : FactAttribute
 {
@@ -132,8 +132,15 @@ public sealed class PostgresFactAttribute : FactAttribute
     {
         if (!PaymentPostgresFixture.ProbeAvailable())
         {
+            if (string.Equals(Environment.GetEnvironmentVariable("REQUIRE_TEST_POSTGRES"), "true", StringComparison.OrdinalIgnoreCase)
+                || Environment.GetEnvironmentVariable("REQUIRE_TEST_POSTGRES") == "1")
+            {
+                throw new InvalidOperationException(
+                    "PostgreSQL-backed tests are required in this job, but TEST_POSTGRES/TICKETING_TEST_DB is unavailable.");
+            }
+
             Skip = "SKIPPED: PostgreSQL không khả dụng — set TEST_POSTGRES/TICKETING_TEST_DB hoặc bật Docker "
-                + "để chạy real-service payment tests (không tính là evidence khi skip).";
+                + "để chạy các integration tests cần PostgreSQL thật (không tính là evidence khi skip).";
         }
     }
 }

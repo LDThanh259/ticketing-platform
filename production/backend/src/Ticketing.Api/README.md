@@ -102,7 +102,7 @@ MapControllers() + MapHub<NotificationHub>("/hubs/notifications")
 9. `Ticketing.Ticketing` — (placeholder)
 10. `Ticketing.Admission` — (placeholder)
 11. `Ticketing.Media` — upload/storage
-12. `OutboxWorker` — hosted service outbox
+12. Hai `OutboxWorker` hosted service — lane payment/ticketing và lane phụ
 
 ## Bootstrap persistence
 

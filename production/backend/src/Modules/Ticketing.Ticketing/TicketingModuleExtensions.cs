@@ -46,13 +46,13 @@ public static class TicketingModuleExtensions
         services.AddScoped<ITicketIssuer, TicketIssuer>();
         services.AddHostedService<PaidOrderTicketReconciliationWorker>();
         services.AddScoped<ITicketDeliveryReader, TicketDeliveryReader>();
-        services.AddScoped<IOutboxMessageConsumer, PaymentConfirmedConsumer>();
+        services.AddOutboxConsumer<PaymentConfirmedConsumer>("payment.confirmed");
 
         // TICKETING-003: consumer THẬT cho payment.refunded. Cùng lý do: không có consumer thì
         // vé đã phát hành không bao giờ bị thu hồi khi khách được hoàn tiền.
         services.AddScoped<ITicketRevoker, TicketRevoker>();
         services.AddScoped<IOrderAcceptedTicketLookup, OrderAcceptedTicketLookup>();
-        services.AddScoped<IOutboxMessageConsumer, PaymentRefundedConsumer>();
+        services.AddOutboxConsumer<PaymentRefundedConsumer>("payment.refunded");
 
         // D15 (chốt 2026-10-02): thu hồi vé ĐÃ có check-in vẫn thực hiện, nhưng phải hỏi Admission
         // vé nào đã vào cổng để ghi tín hiệu manual-review. Admission đăng ký bằng TryAdd nên

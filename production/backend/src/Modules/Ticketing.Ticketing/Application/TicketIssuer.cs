@@ -82,6 +82,20 @@ public sealed class TicketIssuer(
         if (order is null)
             throw new OutboxPermanentException(
                 $"payment.confirmed references order {orderId} which does not exist.");
+        if (order.Status == OrderStatus.Refunded)
+        {
+            if (sourceMessageId is Guid refundedMessageId)
+            {
+                await inbox.MarkProcessedAsync(
+                    PaymentConfirmedConsumer.ConsumerName, refundedMessageId.ToString("n"), null,
+                    uow.Connection!, uow.Transaction, ct);
+            }
+
+            await uow.CommitAsync(ct);
+            logger.LogInformation(
+                "Skipping late payment.confirmed for refunded order {OrderId}; no tickets issued.", orderId);
+            return new TicketIssuanceResult(0, 0);
+        }
         if (order.Status != OrderStatus.Paid || order.PaidAt is null)
             throw new OutboxPermanentException(
                 $"Order {orderId} is {order.Status}, not Paid. Refusing to issue tickets.");
