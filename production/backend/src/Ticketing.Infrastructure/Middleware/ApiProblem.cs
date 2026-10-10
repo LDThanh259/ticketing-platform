@@ -68,6 +68,7 @@ public static class ApiProblem
         StatusCodes.Status429TooManyRequests => BusinessErrorCodes.RateLimited,
         StatusCodes.Status500InternalServerError => BusinessErrorCodes.InternalError,
         StatusCodes.Status502BadGateway => BusinessErrorCodes.BadGateway,
+        StatusCodes.Status503ServiceUnavailable => BusinessErrorCodes.DependencyUnavailable,
         _ => BusinessErrorCodes.InternalError
     };
 

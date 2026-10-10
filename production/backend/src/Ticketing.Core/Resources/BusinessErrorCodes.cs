@@ -16,6 +16,7 @@ public static class BusinessErrorCodes
     public const int RateLimited = 1429;
     public const int InternalError = 1500;
     public const int BadGateway = 1502;
+    public const int DependencyUnavailable = 1503;
 
     // ==========================================
     // 2000 - 2999: Identity & Authentication Module
@@ -78,6 +79,7 @@ public static class BusinessErrorCodes
     public const int TicketTypeNotActive = 5009;
     public const int OrderAlreadyCreated = 5010;
     public const int HoldNotActive = 5011;
+    public const int ActiveHoldExists = 5012;
 
     // ==========================================
     // 6000 - 6999: Payment Module

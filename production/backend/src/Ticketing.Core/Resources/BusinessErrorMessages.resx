@@ -74,6 +74,9 @@
   <data name="ERR_1502" xml:space="preserve">
     <value>Bad gateway or upstream connection failure.</value>
   </data>
+  <data name="ERR_1503" xml:space="preserve">
+    <value>A required service is temporarily unavailable.</value>
+  </data>
 
   <!-- 2000 - 2999: Identity Module -->
   <data name="ERR_2001" xml:space="preserve">

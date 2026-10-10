@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Caching.Memory;
+using Npgsql;
 using Ticketing.Core.Resources;
 using Ticketing.Infrastructure.Middleware;
 
@@ -20,9 +21,9 @@ namespace Ticketing.Booking.Api;
 ///   NAT) nên ngưỡng IP rộng hơn ngưỡng actor. Vì cả hai cùng áp, tài khoản đơn lẻ vẫn bị
 ///   chặn ở ngưỡng actor kể cả khi đổi IP, và một IP không gánh nổi nhiều tài khoản.
 ///
-/// Hạn chế đã biết: limiter sống TRONG TIẾN TRÌNH. Scale API ra nhiều replica thì mỗi
-/// replica có bộ đếm riêng và ngưỡng thực tế nhân lên theo số replica. Giới hạn toàn cục
-/// cần limiter dùng store dùng chung (Redis) — repo chưa có, xem gate còn mở trong report.
+/// Có Postgres thì hai ngân sách được cập nhật nguyên tử trong store dùng chung, nên
+/// nhiều replica vẫn áp cùng một hạn mức. Không có Postgres (chế độ dev/test) thì dùng
+/// bộ đếm trong tiến trình; khi đó giới hạn chỉ có hiệu lực trên từng replica.
 /// </summary>
 public sealed class BookingRateLimitOptions
 {
@@ -76,13 +77,25 @@ public static class BookingRateLimiterSetup
         var window = cfg.Window > TimeSpan.Zero ? cfg.Window : TimeSpan.FromMinutes(1);
 
         var budgets = new BudgetRegistry(window, cfg.MaxTrackedBudgets);
-        Add(options, BookingRateLimitPolicies.Write, cfg.WritePermitPerActor, cfg.WritePermitPerIp, window, budgets);
-        Add(options, BookingRateLimitPolicies.Read, cfg.ReadPermitPerActor, cfg.ReadPermitPerIp, window, budgets);
+        var sharedStoreEnabled = !string.IsNullOrWhiteSpace(configuration.GetConnectionString("Postgres"));
+        Add(options, BookingRateLimitPolicies.Write, cfg.WritePermitPerActor, cfg.WritePermitPerIp, window, budgets, sharedStoreEnabled);
+        Add(options, BookingRateLimitPolicies.Read, cfg.ReadPermitPerActor, cfg.ReadPermitPerIp, window, budgets, sharedStoreEnabled);
         // Rejection mặc định của ASP.NET Core là text thuần, lệch với Problem Details mà
         // mọi endpoint khác trong repo trả về. Ghi đè để 429 cùng shape với phần còn lại.
         options.OnRejected = async (rejected, _) =>
         {
             if (rejected.HttpContext.Response.HasStarted) return;
+
+            if (rejected.Lease.TryGetMetadata(BookingLease.StoreUnavailableMetadata, out var storeUnavailable)
+                && storeUnavailable is true)
+            {
+                await ApiProblem.WriteAsync(
+                    rejected.HttpContext,
+                    StatusCodes.Status503ServiceUnavailable,
+                    BusinessErrorCodes.DependencyUnavailable,
+                    "Booking rate limiting is temporarily unavailable.");
+                return;
+            }
 
             // Retry-After lấy từ lease thật (fixed window) thay vì nhét số cứng: client biết
             // chính xác cần chờ bao lâu. Body giống hệt nhau dù vượt ngưỡng actor hay IP,
@@ -104,7 +117,7 @@ public static class BookingRateLimiterSetup
 
     private static void Add(
         RateLimiterOptions options, string policy,
-        int actorLimit, int ipLimit, TimeSpan window, BudgetRegistry budgets)
+        int actorLimit, int ipLimit, TimeSpan window, BudgetRegistry budgets, bool sharedStoreEnabled)
     {
         options.AddPolicy(policy, httpContext =>
         {
@@ -114,12 +127,84 @@ public static class BookingRateLimiterSetup
             var actor = ActorKey(httpContext);
             var ip = IpKey(httpContext);
 
-            return RateLimitPartition.Get(actor + "|" + ip, _ => (RateLimiter)new TwoBudgetLimiter(
-                // Policy nằm TRONG khoá bộ đếm: đọc và ghi là hai ngân sách khác nhau.
-                // Nếu không, bộ đếm đầu tiên được tạo ra sẽ quyết định ngưỡng cho cả hai
-                // (một GET đầu tiên sẽ khiến POST sau đó chạy với ngưỡng đọc rộng hơn).
-                budgets, policy, actor, ip, actorLimit, ipLimit, window));
+            return RateLimitPartition.Get(actor + "|" + ip, _ => sharedStoreEnabled
+                ? new PostgresTwoBudgetLimiter(
+                    httpContext.RequestServices.GetRequiredService<PostgresBookingRateLimitStore>(),
+                    budgets, policy, actor, ip, actorLimit, ipLimit, window,
+                    httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                        .CreateLogger("BookingRateLimiter"))
+                : new TwoBudgetLimiter(
+                    // Policy nằm TRONG khoá bộ đếm: đọc và ghi là hai ngân sách khác nhau.
+                    // Nếu không, bộ đếm đầu tiên được tạo ra sẽ quyết định ngưỡng cho cả hai
+                    // (một GET đầu tiên sẽ khiến POST sau đó chạy với ngưỡng đọc rộng hơn).
+                    budgets, policy, actor, ip, actorLimit, ipLimit, window));
         });
+    }
+
+    private sealed class PostgresTwoBudgetLimiter(
+        PostgresBookingRateLimitStore store, BudgetRegistry budgets, string policy, string actor, string ip,
+        int actorLimit, int ipLimit, TimeSpan window, ILogger logger) : RateLimiter
+    {
+        public override TimeSpan? IdleDuration => window;
+
+        public override RateLimiterStatistics GetStatistics() => new();
+
+        protected override RateLimitLease AttemptAcquireCore(int leaseRequested) =>
+            throw new NotSupportedException("The shared Booking limiter requires asynchronous acquisition.");
+
+        protected override async ValueTask<RateLimitLease> AcquireAsyncCore(
+            int leaseRequested, CancellationToken cancellationToken)
+        {
+            if (leaseRequested != 1) return new BookingLease(false, null);
+
+            // Local budgets are a cheap first line: abusive requests stop here before
+            // touching the shared counter rows. PostgreSQL remains the cross-replica cap.
+            if (!budgets.ForActor(policy, actor, actorLimit).Budget.TryAcquire(1)
+                || !budgets.ForIp(policy, ip, ipLimit).Budget.TryAcquire(1))
+                return new BookingLease(false, null);
+
+            try
+            {
+                var result = await store.ConsumeAsync(
+                    policy, actor, ip, actorLimit, ipLimit, window, cancellationToken);
+                return new BookingLease(result.Allowed, result.RetryAfter);
+            }
+            catch (Exception ex) when (ex is NpgsqlException or TimeoutException)
+            {
+                logger.LogError(ex, "Shared Booking rate limit store failed; rejecting request.");
+                return BookingLease.StoreUnavailable;
+            }
+        }
+    }
+
+    private sealed class BookingLease(bool acquired, TimeSpan? retryAfter, bool storeUnavailable = false) : RateLimitLease
+    {
+        public const string StoreUnavailableMetadata = "ticketing.booking.rate-limit-store-unavailable";
+        private static readonly string[] RetryAfterNames = [MetadataName.RetryAfter.Name];
+        private static readonly string[] UnavailableNames = [StoreUnavailableMetadata];
+        public static BookingLease StoreUnavailable { get; } = new(false, null, true);
+
+        public override bool IsAcquired => acquired;
+
+        public override IEnumerable<string> MetadataNames =>
+            storeUnavailable ? UnavailableNames : retryAfter.HasValue ? RetryAfterNames : Array.Empty<string>();
+
+        public override bool TryGetMetadata(string metadataName, out object? metadata)
+        {
+            if (storeUnavailable && metadataName == StoreUnavailableMetadata)
+            {
+                metadata = true;
+                return true;
+            }
+            if (retryAfter.HasValue && metadataName == MetadataName.RetryAfter.Name)
+            {
+                metadata = retryAfter.Value;
+                return true;
+            }
+
+            metadata = null;
+            return false;
+        }
     }
 
     private static string ActorKey(HttpContext httpContext) =>
@@ -212,8 +297,8 @@ public static class BookingRateLimiterSetup
         /// <c>MaxTrackedBudgets</c> là trần MỀM: nó chỉ quyết định quét bao lâu một lần,
         /// không phải quyết định loại entry nào.
         ///
-        /// Ràng buộc bộ nhớ thực tế vẫn có: số entry tăng theo tốc độ key mới × 2 window,
-        /// và mỗi entry chỉ vài chục byte. Xem gate về Redis cho giới hạn toàn cục.
+    /// Ràng buộc bộ nhớ thực tế vẫn có: số entry tăng theo tốc độ key mới × 2 window,
+    /// và mỗi entry chỉ vài chục byte. Đường production dùng Postgres thay cho registry này.
         ///
         /// CHỈ MỘT SWEEP CHẠY MỘT LẦN. Cờ <c>_sweeping</c> là mutex thật: throttle bên
         /// dưới dùng check-rồi-ghi mốc nên KHÔNG chặn được hai sweep chạy song song. Với

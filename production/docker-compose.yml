@@ -162,6 +162,11 @@ services:
       OTEL_EXPORTER_OTLP_PROTOCOL: grpc
       OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-10000}
 
+      # Trust only the real frontend/Nginx address or its dedicated subnet so
+      # forwarded client IPs partition the per-IP booking rate budget correctly.
+      ReverseProxy__KnownProxies__0: ${REVERSE_PROXY_KNOWN_PROXY_0:-}
+      ReverseProxy__KnownNetworks__0: ${REVERSE_PROXY_KNOWN_NETWORK_0:-}
+
       # PostgreSQL — migrations apply khi backend start (Migrations__ApplyOnStartup)
       ConnectionStrings__Postgres: "${POSTGRES_CONNECTION_STRING:-Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing_dev};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true}"
       Migrations__ApplyOnStartup: "${MIGRATIONS_APPLY_ON_STARTUP:-true}"
@@ -253,6 +258,7 @@ services:
       Payment__SimulateWebhook__Key: ${PAYMENT_SIMULATE_WEBHOOK_KEY:-}
       # Stop switch: automatic late-success refunds stay off until explicitly enabled.
       Payment__Reconciliation__AutoRefundPayPalLateSuccess: ${PAYMENT_AUTO_REFUND_PAYPAL_LATE_SUCCESS:-false}
+      Payment__Reconciliation__AutoRefundEventCancellation: ${PAYMENT_AUTO_REFUND_EVENT_CANCELLATION:-true}
 
       # Media — MinIO là backend object storage duy nhất của compose local/CI.
       Media__StorageProvider: ${MEDIA_STORAGE_PROVIDER:-MinIO}
