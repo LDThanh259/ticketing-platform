@@ -97,12 +97,10 @@ public static class CatalogModuleExtensions
         // tổ chức sở hữu; nó không được tham chiếu Catalog nên đi qua contract.
         services.AddScoped<ICatalogEventReader, CatalogEventReader>();
 
-        // Lifecycle events without a cross-module reaction today get an ack so a
-        // normal cancel/reject/close is not retried and quarantined by the outbox worker.
+        // Lifecycle events without a cross-module reaction get an ack so they are not
+        // retried forever. Cancellation refund consumers are registered by Payment.
         foreach (var eventType in new[]
                  {
-                     CatalogEventTypes.EventCancelled,
-                     CatalogEventTypes.ShowCancelled,
                      CatalogEventTypes.EventRejected,
                      CatalogEventTypes.TicketTypeClosed,
                  })

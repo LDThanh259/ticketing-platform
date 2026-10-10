@@ -3,6 +3,8 @@ using Ticketing.Payment.Application;
 using Ticketing.Payment.Infrastructure;
 using Ticketing.Payment.Persistence;
 using Ticketing.Payment.Contracts;
+using Ticketing.Core.Contracts.IntegrationEvents;
+using Ticketing.Infrastructure.Outbox;
 
 /// <summary>
 /// Composition root extension for the Payment module.
@@ -40,7 +42,8 @@ public static class PaymentModuleExtensions
         services.AddSingleton(sp => sp
             .GetRequiredService<Microsoft.Extensions.Options.IOptions<PaymentReconciliationOptions>>().Value);
         // Nguồn duy nhất của transition Paid/Refunded dùng chung cho webhook, admin refund và worker.
-        services.AddScoped<IPaymentSettlementService, PaymentSettlementService>();
+        services.AddScoped<PaymentSettlementService>();
+        services.AddScoped<IPaymentSettlementService, RetryingPaymentSettlementService>();
         // Organizer Center: số tiền đã hoàn thực sự theo tập order (chỉ đọc payment_attempts).
         services.AddScoped<OrganizerRefundQueries>();
         services.AddDbContext<PaymentDbContext>(options =>
@@ -51,6 +54,17 @@ public static class PaymentModuleExtensions
             else
                 options.UseNpgsql(connection);
         });
+        foreach (var eventType in new[] { CatalogEventTypes.EventCancelled, CatalogEventTypes.ShowCancelled })
+        {
+            var cancellationEventType = eventType;
+            services.AddOutboxConsumer(eventType, sp => new PaymentCancellationRefundConsumer(
+                cancellationEventType,
+                sp.GetRequiredService<PaymentDbContext>(),
+                sp.GetRequiredService<Ticketing.Booking.Infrastructure.Persistence.BookingDbContext>(),
+                sp.GetRequiredService<Ticketing.Core.Contracts.ICatalogEventReader>(),
+                sp.GetRequiredService<PaymentReconciliationOptions>(),
+                sp.GetRequiredService<ILogger<PaymentCancellationRefundConsumer>>()));
+        }
         services.AddHostedService<PaymentReconciliationWorker>();
         return services;
     }

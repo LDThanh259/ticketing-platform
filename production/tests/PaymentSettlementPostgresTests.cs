@@ -699,8 +699,9 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
             var holdId = Guid.NewGuid();
             var inventoryUnitId = Guid.NewGuid();
             var showId = Guid.NewGuid();
+            var actorId = Guid.NewGuid();
             return (AttemptId: attemptId, OrderId: orderId, HoldId: holdId,
-                InventoryUnitId: inventoryUnitId, ShowId: showId,
+                InventoryUnitId: inventoryUnitId, ShowId: showId, ActorId: actorId,
                 ProviderReference: $"PP-ORDER-{attemptId:N}");
         }).ToArray();
 
@@ -709,7 +710,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         {
             booking.Holds.AddRange(rows.Select(x => new Hold
             {
-                Id = x.HoldId, ShowId = x.ShowId, ActorId = Guid.NewGuid(), Status = HoldStatus.Active,
+                Id = x.HoldId, ShowId = x.ShowId, ActorId = x.ActorId, Status = HoldStatus.Active,
                 ExpiresAt = expiresAt, CreatedAt = createdAt
             }));
             booking.HoldItems.AddRange(rows.Select(x => new HoldItem
@@ -719,7 +720,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
             }));
             booking.Orders.AddRange(rows.Select(x => new Order
             {
-                Id = x.OrderId, HoldId = x.HoldId, ActorId = Guid.NewGuid(),
+                Id = x.OrderId, HoldId = x.HoldId, ActorId = x.ActorId,
                 Status = OrderStatus.PendingPayment, AmountMinor = AmountMinor, Currency = Currency,
                 ExpiresAt = expiresAt, CreatedAt = createdAt
             }));
@@ -730,7 +731,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         {
             payments.PaymentAttempts.AddRange(rows.Select(x => new PaymentAttempt
             {
-                Id = x.AttemptId, OrderId = x.OrderId, ActorId = Guid.NewGuid(),
+                Id = x.AttemptId, OrderId = x.OrderId, ActorId = x.ActorId,
                 IdempotencyKey = $"race-{x.AttemptId:N}", Provider = "PayPal",
                 ProviderReference = x.ProviderReference, AmountMinor = AmountMinor, Currency = Currency,
                 Status = PaymentStatus.Pending, ExpiresAt = expiresAt, CreatedAt = createdAt
@@ -814,6 +815,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         var attemptId = Guid.NewGuid();
         var orderId = Guid.NewGuid();
         var holdId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
         var expiresAt = expiresIn is { } duration
             ? DateTime.UtcNow.Add(duration)
             : orderExpired ? DateTime.UtcNow.AddMinutes(-5) : DateTime.UtcNow.AddMinutes(15);
@@ -822,7 +824,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         {
             booking.Holds.Add(new Hold
             {
-                Id = holdId, ShowId = Guid.NewGuid(), ActorId = Guid.NewGuid(), Status = HoldStatus.Active,
+                Id = holdId, ShowId = Guid.NewGuid(), ActorId = actorId, Status = HoldStatus.Active,
                 ExpiresAt = expiresAt, CreatedAt = DateTime.UtcNow.AddMinutes(-30)
             });
             booking.HoldItems.Add(new HoldItem
@@ -835,7 +837,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
             });
             booking.Orders.Add(new Order
             {
-                Id = orderId, HoldId = holdId, ActorId = Guid.NewGuid(), Status = OrderStatus.PendingPayment,
+                Id = orderId, HoldId = holdId, ActorId = actorId, Status = OrderStatus.PendingPayment,
                 AmountMinor = AmountMinor, Currency = Currency, ExpiresAt = expiresAt,
                 CreatedAt = DateTime.UtcNow.AddMinutes(-30)
             });
@@ -847,7 +849,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         {
             db.PaymentAttempts.Add(new PaymentAttempt
             {
-                Id = attemptId, OrderId = orderId, ActorId = Guid.NewGuid(),
+                Id = attemptId, OrderId = orderId, ActorId = actorId,
                 IdempotencyKey = $"seed-{attemptId:N}", Provider = "PayPal",
                 ProviderReference = providerReference,
                 ProviderTransactionReference = attemptStatus == PaymentStatus.Paid ? "CAP-SEEDED" : null,
