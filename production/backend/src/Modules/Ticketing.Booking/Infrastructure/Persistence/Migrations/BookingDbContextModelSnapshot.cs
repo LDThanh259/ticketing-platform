@@ -55,6 +55,11 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ShowId");
 
+                    b.HasIndex("ActorId", "ShowId");
+
+                    b.HasIndex("ActorId", "ShowId", "ExpiresAt")
+                        .HasFilter("\"Status\" = 'Active'");
+
                     b.ToTable("holds", (string)null);
                 });
 
@@ -138,6 +143,8 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Scope", "ActorId", "KeyHash")
                         .IsUnique();
+
+                    b.HasIndex("ExpiresAt");
 
                     b.ToTable("booking_idempotency_records", (string)null);
                 });
