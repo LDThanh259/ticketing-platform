@@ -25,6 +25,12 @@ public enum BookingErrorCode
     /// <summary>Bản ghi idempotency Completed nhưng resource tương ứng không còn đọc được.</summary>
     IdempotencyReplayUnavailable,
 
+    /// <summary>Actor already has a live hold for this show.</summary>
+    ActiveHoldExists,
+
+    /// <summary>A pending order owns the actor's hold until payment or expiry.</summary>
+    PendingOrderExists,
+
     /// <summary>Dữ liệu request không hợp lệ (buyer, terms, boundary).</summary>
     Validation,
 

@@ -30,9 +30,8 @@ public sealed record CancelHoldResult(
 ///        trả cùng một inventory cho hai hold, tức bán quá số)
 ///   - Hold Active còn hạn .......................... release + Cancelled, 200
 ///
-/// Thứ tự khóa (hop-dong-chung.md:36): lock hold trước, rồi units theo Id tăng dần —
-/// cùng thứ tự với CreateHold và PaymentSettlementService nên không deadlock.
-/// Lock hold cũng là thứ bảo đảm hai DELETE đồng thời chỉ release đúng một lần.
+/// Thứ tự khóa: order trước hold, rồi seat IDs và GA buckets tăng dần — cùng thứ tự
+/// với settlement. Lock hold cũng bảo đảm hai DELETE đồng thời chỉ release một lần.
 /// </summary>
 public sealed class CancelHoldHandler(
     ICrossModuleUnitOfWork uow,
@@ -48,6 +47,10 @@ public sealed class CancelHoldHandler(
 
         try
         {
+            // Settlement locks order before hold; follow the same order so a cancel racing
+            // a successful webhook cannot deadlock or overwrite the winning state.
+            await TryLockOrderForHoldAsync(holdId, ct);
+
             if (!await TryLockHoldAsync(holdId, actorId, ct))
             {
                 await uow.RollbackAsync(ct);
@@ -63,21 +66,29 @@ public sealed class CancelHoldHandler(
                 return CancelHoldResult.Fail(BookingErrorCode.HoldNotOwned);
             }
 
-            if (hold.Status == HoldStatus.Converted)
+            var order = await bookingDb.Orders.SingleOrDefaultAsync(o => o.HoldId == holdId, ct);
+            if (order?.Status == OrderStatus.PendingPayment && order.ExpiresAt <= dbNow)
+                order.Status = OrderStatus.Expired;
+
+            // A still-payable/paid order owns this hold. A stale PendingPayment row is
+            // changed to Expired under its row lock and no longer blocks the effective state.
+            if (order?.Status is OrderStatus.Paid or OrderStatus.LateSuccessRefundPending or OrderStatus.Refunded
+                || order?.Status == OrderStatus.PendingPayment)
             {
                 await uow.RollbackAsync(ct);
                 return CancelHoldResult.Fail(BookingErrorCode.OrderAlreadyCreated);
             }
 
-            // Order còn sống (đang chờ/đã trả tiền) thì suất ghế là của luồng thanh toán —
-            // hủy hold lúc này sẽ lấy mất hàng của order.
-            if (await bookingDb.Orders.AnyAsync(
-                    o => o.HoldId == holdId
-                        && (o.Status == OrderStatus.PendingPayment
-                            || o.Status == OrderStatus.Paid
-                            || o.Status == OrderStatus.LateSuccessRefundPending
-                            || o.Status == OrderStatus.Refunded), ct))
+            if (hold.Status == HoldStatus.Converted)
             {
+                if (order?.Status == OrderStatus.Expired && hold.ExpiresAt <= dbNow)
+                {
+                    hold.Status = HoldStatus.Expired;
+                    await bookingDb.SaveChangesAsync(ct);
+                    await uow.CommitAsync(ct);
+                    return CancelHoldResult.Ok(holdId, HoldStatus.Expired);
+                }
+
                 await uow.RollbackAsync(ct);
                 return CancelHoldResult.Fail(BookingErrorCode.OrderAlreadyCreated);
             }
@@ -85,7 +96,15 @@ public sealed class CancelHoldHandler(
             if (hold.Status == HoldStatus.Cancelled)
             {
                 // Đã hủy ở lần trước: trả hiện trạng, tuyệt đối không release lần hai.
-                await uow.RollbackAsync(ct);
+                if (order?.Status == OrderStatus.Expired)
+                {
+                    await bookingDb.SaveChangesAsync(ct);
+                    await uow.CommitAsync(ct);
+                }
+                else
+                {
+                    await uow.RollbackAsync(ct);
+                }
                 return CancelHoldResult.Ok(holdId, HoldStatus.Cancelled);
             }
 
@@ -125,6 +144,16 @@ public sealed class CancelHoldHandler(
         return await cmd.ExecuteScalarAsync(ct) is not null;
     }
 
+    private async Task TryLockOrderForHoldAsync(Guid holdId, CancellationToken ct)
+    {
+        var conn = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
+        await using var cmd = new NpgsqlCommand(
+            "SELECT \"Id\" FROM \"orders\" WHERE \"HoldId\" = @holdId FOR UPDATE",
+            conn, uow.Transaction);
+        cmd.Parameters.AddWithValue("holdId", holdId);
+        await cmd.ExecuteScalarAsync(ct);
+    }
+
     /// <summary>
     /// Trả ghế + capacity GA về kho trong CÙNG transaction của Booking. Điều kiện
     /// "ActiveHoldId = @holdId" / "Released = FALSE" làm thao tác idempotent ở tầng DB:
@@ -146,14 +175,22 @@ public sealed class CancelHoldHandler(
         {
             await using var seatCmd = new NpgsqlCommand(
                 """
+                WITH locked AS MATERIALIZED (
+                    SELECT u."Id"
+                    FROM "inventory_units" u
+                    WHERE u."Id" = ANY(@ids)
+                      AND u."ActiveHoldId" = @holdId
+                      AND u."Status" = 'Held'
+                    ORDER BY u."Id"
+                    FOR UPDATE OF u
+                )
                 UPDATE "inventory_units"
                 SET "Status" = 'Available',
                     "ActiveHoldId" = NULL,
                     "HoldExpiresAt" = NULL,
                     "Version" = "Version" + 1
-                WHERE "Id" = ANY(@ids)
-                  AND "ActiveHoldId" = @holdId
-                  AND "Status" = 'Held'
+                FROM locked
+                WHERE "inventory_units"."Id" = locked."Id"
                 """,
                 conn, tx);
             seatCmd.Parameters.Add(new NpgsqlParameter<Guid[]>("ids", seatIds));
@@ -182,11 +219,18 @@ public sealed class CancelHoldHandler(
                 SELECT "BucketId", SUM("Quantity")::int AS qty
                 FROM released
                 GROUP BY "BucketId"
+            ), locked_buckets AS MATERIALIZED (
+                SELECT b."Id"
+                FROM "inventory_buckets" b
+                JOIN agg a ON a."BucketId" = b."Id"
+                ORDER BY b."Id"
+                FOR UPDATE OF b
             ), decremented AS (
                 UPDATE "inventory_buckets" b
                 SET "HeldQuantity" = b."HeldQuantity" - agg.qty,
                     "Version" = b."Version" + 1
                 FROM agg
+                JOIN locked_buckets l ON l."Id" = agg."BucketId"
                 WHERE b."Id" = agg."BucketId"
                   AND b."HeldQuantity" >= agg.qty
                 RETURNING b."Id"

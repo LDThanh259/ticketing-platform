@@ -98,6 +98,10 @@ public static class BookingProblem
             (StatusCodes.Status409Conflict, BusinessErrorCodes.OrderAlreadyCreated, "ORDER_ALREADY_CREATED"),
         BookingErrorCode.HoldNotActive =>
             (StatusCodes.Status409Conflict, BusinessErrorCodes.HoldNotActive, "HOLD_NOT_ACTIVE"),
+        BookingErrorCode.ActiveHoldExists =>
+            (StatusCodes.Status409Conflict, BusinessErrorCodes.ActiveHoldExists, "ACTIVE_HOLD_EXISTS"),
+        BookingErrorCode.PendingOrderExists =>
+            (StatusCodes.Status409Conflict, BusinessErrorCodes.ActiveHoldExists, "PENDING_ORDER_EXISTS"),
         BookingErrorCode.PriceChanged =>
             (StatusCodes.Status409Conflict, BusinessErrorCodes.PriceChanged, "PRICE_CHANGED"),
         BookingErrorCode.IdempotencyKeyReused =>

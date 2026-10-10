@@ -43,6 +43,7 @@ function EventDetail({ eventId }: { eventId: string }) {
   const [holdError, setHoldError] = useState('');
   const availabilityRealtime = useRef<AvailabilityRealtime | null>(null);
   const availabilityRef = useRef<AvailabilitySnapshot | null>(null);
+  const periodicSnapshotInFlight = useRef(false);
   const holdKey = useRef(new IdempotencyKey());
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
@@ -133,6 +134,25 @@ function EventDetail({ eventId }: { eventId: string }) {
       void client.stop();
     };
   }, [selectedShow?.id]);
+
+  useEffect(() => {
+    let active = true;
+    const timer = window.setInterval(() => {
+      const client = availabilityRealtime.current;
+      if (!active || document.visibilityState !== 'visible' || !client || periodicSnapshotInFlight.current) return;
+
+      periodicSnapshotInFlight.current = true;
+      void client.resync()
+        .catch(() => { if (active) setRealtimeError(true); })
+        .finally(() => { periodicSnapshotInFlight.current = false; });
+    }, 45_000);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
   const loadAvailability = () => {
     if (!selectedShow) return;
     setAvailabilityError(false);
@@ -494,6 +514,10 @@ function holdErrorMessage(error: unknown): string {
   switch (bookingErrorCode(error)) {
     case 'INVENTORY_UNAVAILABLE':
       return 'Vé vừa được người khác giữ. Vui lòng chọn lại trên sơ đồ.';
+    case 'ACTIVE_HOLD_EXISTS':
+      return 'Bạn đã có một phiên giữ chỗ cho suất diễn này. Hãy hủy hoặc hoàn tất phiên đó trước.';
+    case 'PENDING_ORDER_EXISTS':
+      return 'Bạn đã có đơn đang chờ thanh toán cho suất diễn này. Hãy tiếp tục thanh toán hoặc đợi đơn hết hạn rồi chọn vé lại.';
     case 'TICKET_TYPE_NOT_ACTIVE':
       return 'Hạng vé không còn mở bán. Vui lòng chọn hạng vé khác.';
     case 'ORDER_QUANTITY_OUT_OF_RANGE':
