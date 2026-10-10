@@ -63,7 +63,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   const url = apiUrl(path);
   options.signal?.throwIfAborted();
   const headers = new Headers(options.headers);
-  if (path.startsWith('/api/v1/session') && !headers.has('X-Organization-Id')) {
+  if (path.startsWith('/api/v1/session') && options.headers === undefined && !headers.has('X-Organization-Id')) {
     const organization = organizationHeaders();
     Object.entries(organization).forEach(([key, value]) => headers.set(key, String(value)));
   }

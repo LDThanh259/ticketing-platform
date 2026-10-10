@@ -92,6 +92,46 @@ describe('AuthProvider (BFF session contract)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it('clears the previous account organization before rendering a global admin session', async () => {
+    localStorage.setItem('ticketing.currentOrganizationId', 'organizer-org');
+    localStorage.setItem('ticketing.currentOrganizationSubject', 'organizer-user');
+    const admin = { ...VALID, subject: 'admin-user', permissions: ['identity.users.read.global'] };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: admin }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: [] }));
+
+    renderAuth();
+    await vi.waitFor(() => expect(observed?.hasPermission('identity.users.read.global')).toBe(true));
+
+    expect(localStorage.getItem('ticketing.currentOrganizationId')).toBeNull();
+    expect(localStorage.getItem('ticketing.currentOrganizationSubject')).toBe('admin-user');
+    expect(new Headers(fetchMock.mock.calls[0][1].headers).has('X-Organization-Id')).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('re-resolves permissions without the old organization when the account changes in place', async () => {
+    const organizer = { ...VALID, subject: 'organizer-user', roles: ['organizer'], permissions: ['catalog.events.create'] };
+    const admin = { ...VALID, subject: 'admin-user', permissions: [] };
+    const globalAdmin = { ...admin, permissions: ['identity.users.read.global'] };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: organizer }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: [{ id: 'organizer-org' }] }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: organizer }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: admin }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: [] }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: globalAdmin }));
+
+    renderAuth();
+    await vi.waitFor(() => expect(localStorage.getItem('ticketing.currentOrganizationId')).toBe('organizer-org'));
+    await vi.waitFor(() => expect(observed?.isLoading).toBe(false));
+    await observed!.reloadSession();
+
+    await vi.waitFor(() => expect(observed?.hasPermission('identity.users.read.global')).toBe(true));
+    expect(localStorage.getItem('ticketing.currentOrganizationId')).toBeNull();
+    expect(localStorage.getItem('ticketing.currentOrganizationSubject')).toBe('admin-user');
+    expect(new Headers(fetchMock.mock.calls[5][1].headers).has('X-Organization-Id')).toBe(false);
+  });
+
   it('rejects a session payload with a fabricated admin role but no permissions', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ success: true, data: { ...VALID, roles: ['admin'], permissions: [] } }));
     renderAuth();

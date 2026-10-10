@@ -35,6 +35,7 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null);
 const guest: UserSessionData = { authenticated: false, authStrength: 'guest' };
+const ORGANIZATION_SUBJECT_KEY = 'ticketing.currentOrganizationSubject';
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<UserSessionData | null>(null);
@@ -65,7 +66,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setRetryAt(null);
   }, [applySession]);
 
-  const loadSession = useCallback(async (rotate = false) => {
+  const loadSession = useCallback(async (rotate = false, withoutOrganization = false) => {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -81,7 +82,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       if (rotate) await apiFetch('/api/v1/session/refresh', { method: 'POST', signal });
-      const data = await apiFetch<UserSessionData>('/api/v1/session', { signal });
+      // Resolve the cookie identity without applying a persisted organization from another account.
+      const data = await apiFetch<UserSessionData>('/api/v1/session', {
+        signal,
+        ...(!rotate && (withoutOrganization || !organizationBootstrapAttempted.current) ? { headers: {} } : {}),
+      });
       if (signal.aborted) return;
       if (!data || typeof data.authenticated !== 'boolean' || typeof data.authStrength !== 'string'
         || (data.isMfa != null && typeof data.isMfa !== 'boolean')
@@ -91,22 +96,51 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         throw new ApiError(502, 'Phản hồi phiên không hợp lệ.');
       }
       const nextSession = data.authenticated && Date.parse(data.expiresAt!) <= Date.now() ? guest : data;
+      const accountChanged = Boolean(nextSession.authenticated && nextSession.subject
+        && sessionRef.current?.subject && sessionRef.current.subject !== nextSession.subject);
+      if (accountChanged) {
+        hasResolvedInitialSession.current = false;
+        organizationBootstrapAttempted.current = false;
+      }
+      if (nextSession.authenticated && nextSession.subject) {
+        const storedSubject = window.localStorage.getItem(ORGANIZATION_SUBJECT_KEY);
+        if (storedSubject !== nextSession.subject) {
+          suppressOrganizationReload.current = true;
+          setCurrentOrganizationId(null);
+          window.localStorage.setItem(ORGANIZATION_SUBJECT_KEY, nextSession.subject);
+          suppressOrganizationReload.current = false;
+        }
+      }
       applySession(nextSession);
+      if (accountChanged && rotate) {
+        await loadSession(false, true);
+        return;
+      }
       if (nextSession.authenticated && !rotate && !organizationBootstrapAttempted.current) {
         organizationBootstrapAttempted.current = true;
+        let selected: string | undefined;
         try {
           const organizations = await apiFetch<{ id: string }[]>('/api/v1/identity/my-organizations', { signal });
           const valid = organizations.filter((organization) => typeof organization?.id === 'string' && organization.id.trim());
           const current = getCurrentOrganizationId();
-          if (valid.length > 0 && !valid.some((organization) => organization.id === current)) {
+          selected = valid.find((organization) => organization.id === current)?.id ?? valid[0]?.id;
+          if (selected !== current) {
             suppressOrganizationReload.current = true;
-            setCurrentOrganizationId(valid[0].id);
+            setCurrentOrganizationId(selected ?? null);
             suppressOrganizationReload.current = false;
-            await loadSession();
-            return;
           }
         } catch (error) {
           if (signal.aborted) throw error;
+          // Keep a same-account selection usable during a temporary membership-list outage.
+          selected = getCurrentOrganizationId();
+        }
+        if (selected) {
+          await loadSession();
+          return;
+        }
+        if (accountChanged) {
+          await loadSession(false, true);
+          return;
         }
       }
       setRateLimited({ isRateLimited: false });

@@ -284,6 +284,39 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
         Assert.Contains(targetRole.Id, await userRoles.GetRoleIdsAsync(target, orgId));
     }
 
+    [Fact]
+    public async Task OrgMemberAssignment_HeaderCannotAuthorizeDifferentRouteOrganization()
+    {
+        var factory = IsolatedFactory();
+        var authorizedOrgId = Guid.NewGuid();
+        var targetOrgId = Guid.NewGuid();
+        var store = factory.Services.GetRequiredService<InMemoryRbacStore>();
+        var userStore = factory.Services.GetRequiredService<InMemoryUserStore>();
+        userStore.Seed(ActorId, "active", externalSubject: "11111111-1111-1111-1111-111111111111");
+        store.AddOrgMember(authorizedOrgId, ActorId);
+        store.AddOrgMember(targetOrgId, Guid.NewGuid());
+        var target = Guid.NewGuid();
+        userStore.Seed(target, "active", externalSubject: target.ToString("N"));
+        var permissions = factory.Services.GetRequiredService<IPermissionService>();
+        var roles = factory.Services.GetRequiredService<IRoleService>();
+        var userRoles = factory.Services.GetRequiredService<IUserRoleService>();
+
+        var manageOrg = await permissions.GetByKeyAsync("identity.roles.manage.org")
+            ?? await permissions.CreateAsync(new CreatePermissionRequest("identity.roles.manage.org", "identity", "organization"));
+        var adminRole = await roles.CreateAsync(new CreateRoleRequest($"org-admin-{Guid.NewGuid():N}", null, "organization"));
+        await roles.AddPermissionAsync(adminRole.Id, manageOrg.Id);
+        await userRoles.AssignAsync(ActorId, adminRole.Id, authorizedOrgId, null);
+        var targetRole = await roles.CreateAsync(new CreateRoleRequest($"target-org-role-{Guid.NewGuid():N}", null, "organization"));
+        var client = await NewAdminClientAsync(factory);
+        client.DefaultRequestHeaders.Add("X-Organization-Id", authorizedOrgId.ToString());
+
+        var res = await client.PostAsJsonAsync($"/api/v1/orgs/{targetOrgId}/members/{target}/roles",
+            new { roleId = targetRole.Id });
+
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        Assert.DoesNotContain(targetRole.Id, await userRoles.GetRoleIdsAsync(target, targetOrgId));
+    }
+
     private WebApplicationFactory<Program> IsolatedFactory() =>
         _factory.UseInMemoryIdentity();
 

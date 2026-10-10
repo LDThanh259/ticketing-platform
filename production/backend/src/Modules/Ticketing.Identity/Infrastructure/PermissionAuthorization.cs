@@ -9,8 +9,8 @@ public sealed class PermissionRequirement : IAuthorizationRequirement { }
 
 /// <summary>
 /// Chạy khi policy "RequirePermission" được kích hoạt. Đọc [RequirePermission] từ
-/// endpoint metadata, lấy userId từ claim sub (GUID nội bộ), organization từ
-/// X-Organization-Id cho permission organization-scoped, rồi hỏi
+/// endpoint metadata, lấy userId từ claim sub (GUID nội bộ), organization từ route orgId
+/// hoặc X-Organization-Id cho permission organization-scoped, rồi hỏi
 /// IAuthorizationDecisionService (default-deny nếu không đủ quyền).
 /// </summary>
 public sealed class PermissionAuthorizationHandler(IAuthorizationDecisionService decisions) : AuthorizationHandler<PermissionRequirement>
