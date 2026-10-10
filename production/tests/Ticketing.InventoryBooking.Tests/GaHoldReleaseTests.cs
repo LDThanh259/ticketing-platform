@@ -122,7 +122,9 @@ public class GaHoldReleaseTests(InventoryTestFixture db, ITestOutputHelper outpu
 
         for (var i = 0; i < holdCount; i++)
         {
-            var r = await HoldGaAsync(bucketId, qtyPerHold, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-1));
+            // Keep the rows live while seeding: expired rows are now reclaimed inline
+            // by the next GA reservation, so they cannot build up for the sweeper test.
+            var r = await HoldGaAsync(bucketId, qtyPerHold, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(1));
             Assert.True(r.Success);
         }
         Assert.Equal(holdCount * qtyPerHold, await HeldQuantityAsync(bucketId));
@@ -130,7 +132,7 @@ public class GaHoldReleaseTests(InventoryTestFixture db, ITestOutputHelper outpu
         // 2 "replica" sweep cùng lúc trên cùng backlog
         var s1 = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
         var s2 = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
-        var sweepNow = DateTime.UtcNow.AddSeconds(1);
+        var sweepNow = DateTime.UtcNow.AddMinutes(2);
         var tasks = new[]
         {
             Task.Run(() => s1.ReleaseExpiredGaBatchAsync(500, sweepNow, CancellationToken.None)),

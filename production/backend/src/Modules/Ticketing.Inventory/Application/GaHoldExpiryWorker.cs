@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Ticketing.Inventory.Application;
+using Ticketing.Inventory.Infrastructure.Persistence;
 
 namespace Ticketing.Inventory.Application;
 
@@ -41,6 +42,7 @@ public sealed class GaHoldExpiryWorker(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                InventoryExpiryMetrics.RecordSweepFailure("ga");
                 logger.LogError(ex, "GA hold expiry sweep cycle failed; will retry next interval.");
             }
 
@@ -60,6 +62,10 @@ public sealed class GaHoldExpiryWorker(
             var dbNow = await InventoryDatabaseClock.ReadUtcNowAsync(configuration, ct);
             released = await service.ReleaseExpiredGaBatchAsync(_batchSize, dbNow, ct);
             total += released;
+            InventoryExpiryMetrics.MarkSweepCompleted("ga");
+
+            await InventoryExpiryMetrics.RefreshBacklogAsync(
+                scope.ServiceProvider.GetRequiredService<InventoryDbContext>(), dbNow, ct);
 
             if (released > 0)
             {

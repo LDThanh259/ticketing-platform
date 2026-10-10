@@ -62,8 +62,10 @@ public class Program
         builder.Services.AddOpenTelemetry()
             .WithMetrics(metrics => metrics
                 .AddMeter("Ticketing.Infrastructure.Outbox")
+                .AddMeter("Ticketing.Transactions")
                 .AddMeter("Ticketing.Payment.Reconciliation")
                 .AddMeter("Ticketing.Ticketing.Reconciliation")
+                .AddMeter("Ticketing.Inventory")
                 .AddOtlpExporter());
 
         builder.Host.UseSerilog((context, services, loggerConfiguration) =>
@@ -128,6 +130,9 @@ public class Program
         builder.Services.AddTicketingModule(builder.Configuration);
         builder.Services.AddAdmissionModule(builder.Configuration);
         builder.Services.AddMediaModule(builder.Configuration);
+
+        if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Postgres")))
+            builder.Services.AddHostedService<InventoryBookingReconciliationWorker>();
 
         // RabbitMQ payment fanout is opt-in until a downstream consumer is deployed.
         // A broker outage must not keep payment/ticketing outbox rows pending after the
@@ -512,6 +517,13 @@ public class Program
                 throw new InvalidOperationException("Non-Development startup blocked: " + string.Join(" ", errors));
             return;
         }
+
+        var trustedProxyCount = (configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [])
+            .Count(value => IPAddress.TryParse(value?.Trim(), out _));
+        var trustedNetworkCount = (configuration.GetSection("ReverseProxy:KnownNetworks").Get<string[]>() ?? [])
+            .Count(value => Microsoft.AspNetCore.HttpOverrides.IPNetwork.TryParse(value?.Trim(), out _));
+        if (trustedProxyCount + trustedNetworkCount == 0)
+            errors.Add("Production requires at least one valid ReverseProxy:KnownProxies or ReverseProxy:KnownNetworks entry so client IP rate limits cannot collapse to the proxy address.");
 
         void RequireSecret(string key, params string[] defaults)
         {
