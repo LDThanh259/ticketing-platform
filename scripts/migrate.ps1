@@ -14,15 +14,18 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
-$migrationsDir = Join-Path $repoRoot 'production\backend\Migrations'
+$projectPath = Join-Path $repoRoot 'production\backend\src\Ticketing.Api\Ticketing.Api.csproj'
 
 Write-Host "Migration helper — action=$Action"
 
 switch ($Action) {
     'plan' {
-        Get-ChildItem -Path $migrationsDir -Filter 'V*.sql' | Sort-Object Name | ForEach-Object {
-            Write-Host " - $($_.Name)"
+        Get-ChildItem -Path (Join-Path $repoRoot 'production\backend\src\Modules') -Recurse -Filter '*.cs' |
+            Where-Object { $_.BaseName -match '^\d{14}_.+' -and $_.BaseName -notmatch '\.Designer$' } |
+            Sort-Object Name | ForEach-Object {
+                Write-Host " - $($_.BaseName)"
         }
+        Write-Host 'These are available EF migrations; pending migrations are reported by the database migration log.'
     }
     'apply' {
         $cs = $env:ConnectionStrings__Postgres
@@ -33,16 +36,17 @@ switch ($Action) {
             throw "Set ConnectionStrings__Postgres (or PG_CONNECTION_STRING) before applying migrations."
         }
 
-        Push-Location (Join-Path $repoRoot 'production\backend')
+        if (-not (Test-Path -LiteralPath $projectPath)) {
+            throw "API project was not found at $projectPath."
+        }
+
+        Push-Location (Split-Path -Parent $projectPath)
         try {
             $env:ConnectionStrings__Postgres = $cs
             $env:Migrations__ApplyOnStartup = 'false'
-            dotnet run --no-build --configuration Release -- --migrate 2>$null
-            if ($LASTEXITCODE -ne 0) {
-                dotnet build Ticketing.Api.csproj -c Release
-                if ($LASTEXITCODE -ne 0) { throw "Backend build failed." }
-                dotnet run --no-build --configuration Release -- --migrate
-            }
+            dotnet build $projectPath --configuration Release
+            if ($LASTEXITCODE -ne 0) { throw "Backend build failed." }
+            dotnet run --no-build --configuration Release --project $projectPath -- --migrate
             if ($LASTEXITCODE -ne 0) { throw "Migration apply failed." }
             Write-Host "Migrations applied successfully."
         } finally {

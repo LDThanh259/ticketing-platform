@@ -1,6 +1,42 @@
 groups:
   - name: ticketing-critical
     rules:
+      - alert: OutboxWorkerDisabled
+        expr: outbox_worker_enabled == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: An outbox worker lane is disabled
+          description: "Outbox worker lane {{ $labels.lane }} is disabled on {{ $labels.service_instance_id }}."
+
+      - alert: OutboxWorkerPollStale
+        expr: outbox_worker_enabled == 1 and time() - outbox_worker_last_poll_timestamp_seconds > 60
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: An outbox worker lane has stopped polling
+          description: "Outbox worker lane {{ $labels.lane }} has not polled or renewed a lease for over one minute on {{ $labels.service_instance_id }}."
+
+      - alert: OutboxWorkerMetricMissing
+        expr: absent(outbox_worker_enabled{lane="money"}) or absent(outbox_worker_enabled{lane="auxiliary"})
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Outbox worker telemetry is missing
+          description: An outbox worker lane has not exported its enabled state.
+
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: critical
+          watchdog: "true"
+        annotations:
+          summary: Prometheus Watchdog heartbeat
+          description: This alert is continuously firing; route it to an external dead-man switch before production.
+
       - alert: OutboxOldestPendingTooOld
         expr: outbox_oldest_pending_age > 600
         for: 2m

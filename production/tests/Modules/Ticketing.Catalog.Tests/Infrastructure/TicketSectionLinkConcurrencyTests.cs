@@ -39,7 +39,12 @@ public sealed class CatalogPostgresFactAttribute : FactAttribute
     public CatalogPostgresFactAttribute()
     {
         if (!TicketSectionLinkPostgres.CanConnect())
+        {
+            if (string.Equals(Environment.GetEnvironmentVariable("REQUIRE_TEST_POSTGRES"), "true", StringComparison.OrdinalIgnoreCase)
+                || Environment.GetEnvironmentVariable("REQUIRE_TEST_POSTGRES") == "1")
+                throw new InvalidOperationException("PostgreSQL is required for catalog integration tests, but the configured connection is unavailable.");
             Skip = "PostgreSQL is unavailable; this is not production evidence.";
+        }
     }
 }
 

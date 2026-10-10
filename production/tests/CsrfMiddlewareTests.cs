@@ -13,7 +13,8 @@ public class CsrfMiddlewareTests : IClassFixture<WebApplicationFactory<Program>>
     public CsrfMiddlewareTests(WebApplicationFactory<Program> factory)
     {
         System.Environment.SetEnvironmentVariable("ManualJsonFormatting", "true");
-        _factory = factory.UseInMemoryIdentity();
+        _factory = factory.UseInMemoryIdentity().WithWebHostBuilder(builder =>
+            builder.UseSetting("Outbox:DemoEvents:Enabled", "true"));
     }
 
     [Fact]
@@ -59,6 +60,23 @@ public class CsrfMiddlewareTests : IClassFixture<WebApplicationFactory<Program>>
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
         Assert.Contains("queued", body);
+    }
+
+    [Fact]
+    public async Task OutboxEndpoint_RejectsBusinessEventInjection()
+    {
+        var client = _factory.CreateClient();
+        var session = await TestSessionFactory.CreateMfaOidcSessionAsync(_factory);
+        using var request = CreateOutboxRequest("good-token", "good-token");
+        request.Content = new StringContent(
+            "{\"eventType\":\"payment.confirmed\"}", Encoding.UTF8, "application/json");
+        request.Headers.Remove("Cookie");
+        request.Headers.TryAddWithoutValidation(
+            "Cookie", $"ticketing_session={session}; XSRF-TOKEN=good-token");
+
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     [Fact]
@@ -113,7 +131,7 @@ public class CsrfMiddlewareTests : IClassFixture<WebApplicationFactory<Program>>
         var client = _factory.CreateClient();
         using var request = CreateOutboxRequest("good-token", "good-token");
         request.Headers.TryAddWithoutValidation("Referer", "https://evil.example/form");
-        request.Content = new FormUrlEncodedContent([new KeyValuePair<string, string>("eventType", "test.event")]);
+        request.Content = new FormUrlEncodedContent([new KeyValuePair<string, string>("eventType", "demo.csrf.test")]);
 
         var response = await client.SendAsync(request);
 
@@ -140,7 +158,7 @@ public class CsrfMiddlewareTests : IClassFixture<WebApplicationFactory<Program>>
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/outbox/events")
         {
-            Content = new StringContent("{\"eventType\":\"test.event\"}", Encoding.UTF8, "application/json")
+            Content = new StringContent("{\"eventType\":\"demo.csrf.test\"}", Encoding.UTF8, "application/json")
         };
         if (cookieToken is not null)
         {

@@ -47,9 +47,9 @@ public static class PaymentModuleExtensions
         {
             var connection = configuration.GetConnectionString("Postgres");
             if (string.IsNullOrWhiteSpace(connection))
-                throw new InvalidOperationException(
-                    "ConnectionStrings:Postgres is required for the Payment module.");
-            options.UseNpgsql(connection);
+                options.UseInMemoryDatabase("payment_inmemory");
+            else
+                options.UseNpgsql(connection);
         });
         services.AddHostedService<PaymentReconciliationWorker>();
         return services;

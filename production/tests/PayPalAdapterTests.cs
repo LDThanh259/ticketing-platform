@@ -173,6 +173,21 @@ public sealed class PayPalAdapterTests
     }
 
     [Fact]
+    public async Task Webhook_MissingWebhookIdFailsBeforeRemoteVerification()
+    {
+        var handler = new StubHttp("""{"verification_status":"SUCCESS"}""", HttpStatusCode.OK);
+        var adapter = new PayPalAdapter(handler, Options.Create(new PayPalOptions
+        {
+            ClientId = "test-only", ClientSecret = "test-only", WebhookId = " "
+        }));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.VerifyWebhookAsync(
+            new PaymentProviderWebhookRequest(Headers(), "{}"), default));
+
+        Assert.Null(handler.LastPath);
+    }
+
+    [Fact]
     public async Task Webhook_VerifiedCaptureCarriesMoneyAndReferences()
     {
         var (adapter, _) = Adapter("""{"verification_status":"SUCCESS"}""");

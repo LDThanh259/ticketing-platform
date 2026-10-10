@@ -134,8 +134,11 @@ services:
     build:
       context: ..                       # repo root — Dockerfile COPY tính từ đây
       dockerfile: production/backend/Dockerfile
-    image: ticketing-api:local
+      args:
+        GIT_SHA: ${GIT_SHA:-local}
+    image: ${API_IMAGE:-ticketing-api:local}
     container_name: ticketing-api
+    stop_grace_period: 75s
     depends_on:
       postgres:
         condition: service_healthy
@@ -150,15 +153,18 @@ services:
       otel-collector:
         condition: service_started
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      Deployment__Tier: ${DEPLOYMENT_TIER:-development}
       ASPNETCORE_URLS: http://+:8080
+      GIT_SHA: ${GIT_SHA:-local}
       OTEL_SERVICE_NAME: ticketing-api
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-10000}
 
       # PostgreSQL — migrations apply khi backend start (Migrations__ApplyOnStartup)
       ConnectionStrings__Postgres: "${POSTGRES_CONNECTION_STRING:-Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing_dev};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true}"
-      Migrations__ApplyOnStartup: "true"
+      Migrations__ApplyOnStartup: "${MIGRATIONS_APPLY_ON_STARTUP:-true}"
 
       # Brevo transactional email. Set BREVO_API_KEY in the host environment;
       # sandbox mode adds X-Sib-Sandbox=drop and never sends to recipients.
@@ -167,18 +173,23 @@ services:
       Notification__Email__SandboxMode: "${BREVO_SANDBOX_MODE:-false}"
 
       # AuthServer nhúng (OpenIddict) — issuer phải là URL host truy cập backend
-      AuthServer__Issuer: "http://localhost:${BACKEND_HOST_PORT:-5000}/"
+      AuthServer__Issuer: ${AUTH_SERVER_ISSUER:-http://localhost:${BACKEND_HOST_PORT:-5000}/}
       AuthServer__InternalIssuer: "http://backend:8080/"
       AuthServer__DataProtectionKeyPath: "/app/App_Data/keys"
+      AuthServer__MachineClientSecret: ${AUTH_SERVER_MACHINE_CLIENT_SECRET:-}
+      AuthServer__AllowedRedirectUris__0: ${AUTH_SERVER_ALLOWED_REDIRECT_URI_0:-http://localhost:5173/auth/callback}
+      AuthServer__AllowedRedirectUris__1: ${AUTH_SERVER_ALLOWED_REDIRECT_URI_1:-http://localhost:5174/auth/callback}
+      AuthServer__AllowedRedirectUris__2: ${AUTH_SERVER_ALLOWED_REDIRECT_URI_2:-http://localhost:3000/auth/callback}
       # Optional confidential client that alone receives notification.internal.send.
       AuthServer__NotificationServiceClientSecret: ${NOTIFICATION_SERVICE_CLIENT_SECRET:-}
 
       # CORS: FE container (nginx) + Vite dev chạy ngoài compose
       Cors__AllowedOrigins__0: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
-      Cors__AllowedOrigins__1: http://localhost:5173
-      Cors__AllowedOrigins__2: http://localhost:5174
-      Cors__AllowedOrigins__3: http://127.0.0.1:3000
+      Cors__AllowedOrigins__1: ${CORS_ALLOWED_ORIGIN_1:-http://localhost:5173}
+      Cors__AllowedOrigins__2: ${CORS_ALLOWED_ORIGIN_2:-http://localhost:5174}
+      Cors__AllowedOrigins__3: ${CORS_ALLOWED_ORIGIN_3:-http://127.0.0.1:3000}
       Frontend__BaseUrl: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
+      Identity__BootstrapAdminEmail: ${BOOTSTRAP_ADMIN_EMAIL:-admin1@example.com}
 
       # RabbitMQ — graceful disable nếu broker chưa sẵn sàng
       RabbitMq__Enabled: "true"
@@ -189,11 +200,12 @@ services:
 
       # The outbox worker issues tickets and reconciles critical payment events.
       Outbox__Enabled: "${OUTBOX_ENABLED:-true}"
+      Outbox__DemoEvents__Enabled: "${OUTBOX_DEMO_EVENTS_ENABLED:-true}"
 
       # JWT/OIDC ngoài (Keycloak). Không có Keycloak chạy thì app vẫn boot và
       # vẫn nhận token do AuthServer nhúng cấp (BearerMode=Dual).
       Jwt__Authority: ${JWT_AUTHORITY:-http://host.docker.internal:8080/realms/ticket-dev}
-      Jwt__RequireHttpsMetadata: "false"
+      Jwt__RequireHttpsMetadata: "${JWT_REQUIRE_HTTPS_METADATA:-false}"
       Identity__Mfa__Enabled: ${IDENTITY_MFA_ENABLED:-false}
       Catalog__BackfillPublishedShowMapsOnStartup: ${CATALOG_BACKFILL_PUBLISHED_SHOW_MAPS:-true}
 
@@ -306,6 +318,7 @@ services:
       - "127.0.0.1:${ALERTMANAGER_HOST_PORT:-9093}:9093"
     volumes:
       - ./observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./secrets/telegram_token:/etc/alertmanager/secrets/telegram_token:ro
       - alertmanager-data:/alertmanager
 
 volumes:

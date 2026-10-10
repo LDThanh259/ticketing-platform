@@ -8,6 +8,11 @@ jobs:
   build-backend:
     name: Build & Test Backend
     runs-on: ubuntu-latest
+    env:
+      ConnectionStrings__Postgres: ""
+      ASPNETCORE_ENVIRONMENT: Development
+      Deployment__Tier: development
+      Migrations__ApplyOnStartup: "false"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -24,7 +29,8 @@ jobs:
         run: dotnet build production/Ticketing.sln --no-restore --configuration Debug
 
       - name: Run unit tests
-        run: dotnet test production/Ticketing.sln --no-build --verbosity normal -m:1 -nodeReuse:false
+        shell: pwsh
+        run: ./scripts/test.ps1
 
   catalog-postgres:
     name: Catalog PostgreSQL races
@@ -45,6 +51,7 @@ jobs:
           --health-retries 10
     env:
       TEST_POSTGRES: Host=localhost;Port=5432;Database=ticketing;Username=ticketing;Password=ticketing
+      REQUIRE_TEST_POSTGRES: "true"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -61,7 +68,8 @@ jobs:
         run: dotnet build production/tests/Modules/Ticketing.Catalog.Tests/Ticketing.Catalog.Tests.csproj --configuration Release --no-restore
 
       - name: Run Catalog tests with PostgreSQL
-        run: dotnet test production/tests/Modules/Ticketing.Catalog.Tests/Ticketing.Catalog.Tests.csproj --configuration Release --no-build --verbosity normal -m:1 -nodeReuse:false
+        shell: pwsh
+        run: ./scripts/test.ps1 -Project Ticketing.Catalog.Tests
 
   outbox-postgres:
     name: Outbox PostgreSQL concurrency tests
@@ -96,6 +104,47 @@ jobs:
       - name: Run outbox and late-refund PostgreSQL tests
         shell: pwsh
         run: ./scripts/test.ps1 -Project Ticketing.Api.Tests -Filter 'FullyQualifiedName~OutboxLeaseTests|FullyQualifiedName~LatePaymentConfirmed'
+
+  api-postgres:
+    name: Payment settlement and ticket issuance PostgreSQL tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ticketing
+          POSTGRES_PASSWORD: ticketing
+          POSTGRES_DB: ticketing
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ticketing -d ticketing"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_POSTGRES: Host=localhost;Port=5432;Database=ticketing;Username=ticketing;Password=ticketing
+      ConnectionStrings__Postgres: Host=localhost;Port=5432;Database=ticketing;Username=ticketing;Password=ticketing
+      REQUIRE_TEST_POSTGRES: "true"
+      ASPNETCORE_ENVIRONMENT: Development
+      Deployment__Tier: development
+      Migrations__ApplyOnStartup: "false"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Prepare PostgreSQL schema for API tests
+        working-directory: production/backend/src/Ticketing.Api
+        run: |
+          dotnet build Ticketing.Api.csproj --configuration Release
+          dotnet run --no-build --configuration Release -- --migrate
+      - name: Require the PostgreSQL connection
+        shell: pwsh
+        run: if (-not $env:TEST_POSTGRES) { throw 'TEST_POSTGRES is required for payment and ticket integration tests.' }
+      - name: Run backend PostgreSQL tests
+        shell: pwsh
+        run: ./scripts/test.ps1 -Project Ticketing.Api.Tests
 
   frontend-checks:
     name: Frontend lint & type
@@ -162,6 +211,9 @@ jobs:
           --health-retries 10
     env:
       ConnectionStrings__Postgres: Host=localhost;Port=5432;Database=ticketing;Username=ticketing;Password=ticketing
+      ASPNETCORE_ENVIRONMENT: Development
+      Deployment__Tier: development
+      Migrations__ApplyOnStartup: "false"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -179,5 +231,5 @@ jobs:
           dotnet run --no-build -c Release -- --migrate
 
       - name: Run migration idempotency tests
-        working-directory: production/tests
-        run: dotnet test Ticketing.Api.Tests.csproj -c Release --filter FullyQualifiedName~MigrationRunnerTests --verbosity normal
+        shell: pwsh
+        run: ./scripts/test.ps1 -Project Ticketing.Api.Tests -Filter "FullyQualifiedName~Migration"
