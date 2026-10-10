@@ -398,9 +398,12 @@ export function CheckoutPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 className="text-lg font-bold text-ink">Hoàn tất đơn hàng</h1>
             {order ? (
-              // Đã có order: deadline của hold không còn ý nghĩa, hiện hạn của đơn.
-              <span className="rounded-lg bg-accent-soft px-3 py-1 text-sm font-semibold text-accent">
-                Hạn thanh toán {formatDateOnly(order.expiresAt)} · {formatTimeOnly(order.expiresAt)}
+              <span
+                role="timer"
+                aria-live="off"
+                className={`rounded-lg px-3 py-1 text-sm font-bold tabular-nums ${expired ? 'bg-red-500/20 text-red-400' : 'bg-accent-soft text-accent'}`}
+              >
+                {expired ? 'Đơn đã hết hạn' : `Còn ${formatRemaining(remainingMs)} để thanh toán`}
               </span>
             ) : (
               <span
@@ -419,7 +422,9 @@ export function CheckoutPage() {
 
         {expired && (
           <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-            Phiên giữ chỗ đã hết hạn. Không thể tạo đơn với chỗ này.
+            {order
+              ? 'Đơn hàng đã hết hạn. Vui lòng giữ chỗ lại để bắt đầu một phiên thanh toán mới.'
+              : 'Phiên giữ chỗ đã hết hạn. Không thể tạo đơn với chỗ này.'}
           </div>
         )}
 
@@ -661,6 +666,8 @@ function paymentErrorMessage(error: unknown): string {
   switch (paymentErrorCode(error)) {
     case 'order_not_payable':
       return 'Đơn hàng không còn ở trạng thái chờ thanh toán. Vui lòng tải lại trạng thái đơn.';
+    case 'hold_expiring':
+      return 'Thời hạn giữ chỗ còn dưới 3 phút nên không thể bắt đầu phiên thanh toán mới. Hãy quay lại sự kiện và giữ chỗ lại sau khi đơn hiện tại hết hạn.';
     case 'payment_attempt_active':
       return blockingProviderMessage(error);
     case 'checkout_creation_failed':

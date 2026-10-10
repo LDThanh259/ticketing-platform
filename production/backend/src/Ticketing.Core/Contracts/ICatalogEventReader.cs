@@ -33,6 +33,9 @@ public interface ICatalogEventReader
     /// <summary>Event cha của suất diễn, hoặc <c>null</c> khi suất diễn không tồn tại.</summary>
     Task<CatalogEventContextDto?> GetByShowAsync(Guid showId, CancellationToken cancellationToken = default);
 
+    /// <summary>Show IDs thuộc một event, để module khác xử lý lifecycle event.</summary>
+    Task<IReadOnlyList<Guid>> GetShowIdsByEventAsync(Guid eventId, CancellationToken cancellationToken = default);
+
     /// <summary>Event của một tổ chức — danh sách event mà ban tổ chức được quản lý.</summary>
     Task<IReadOnlyList<CatalogEventContextDto>> ListByOrganizationAsync(
         Guid organizationId, CancellationToken cancellationToken = default);

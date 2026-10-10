@@ -191,6 +191,8 @@ public sealed class BookingTicketEmailTests
             => Task.FromResult<CatalogEventContextDto?>(value.EventId == eventId ? value : null);
         public Task<CatalogEventContextDto?> GetByShowAsync(Guid showId, CancellationToken cancellationToken = default)
             => Task.FromResult<CatalogEventContextDto?>(value);
+        public Task<IReadOnlyList<Guid>> GetShowIdsByEventAsync(Guid eventId, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<Guid>>([]);
         public Task<IReadOnlyList<CatalogEventContextDto>> ListByOrganizationAsync(Guid organizationId, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<CatalogEventContextDto>>([value]);
     }

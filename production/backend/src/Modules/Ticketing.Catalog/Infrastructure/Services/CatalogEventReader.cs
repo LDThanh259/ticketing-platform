@@ -27,6 +27,13 @@ public sealed class CatalogEventReader(CatalogDbContext db) : ICatalogEventReade
             select new CatalogEventContextDto(evt.Id, evt.Title, evt.OrganizationId, evt.BannerMediaId))
             .FirstOrDefaultAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Guid>> GetShowIdsByEventAsync(
+        Guid eventId, CancellationToken cancellationToken = default) =>
+        await db.Shows.AsNoTracking()
+            .Where(show => show.EventId == eventId)
+            .Select(show => show.Id)
+            .ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<CatalogEventContextDto>> ListByOrganizationAsync(
         Guid organizationId, CancellationToken cancellationToken = default) =>
         await db.Events.AsNoTracking()

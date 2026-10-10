@@ -44,8 +44,11 @@ public sealed class PaymentReconciliationWorker(
     private static double _refundPendingOldestAge;
     private readonly PaymentReconciliationOptions _options = options;
     private readonly bool _autoRefundPayPalLateSuccessDefault = options.AutoRefundPayPalLateSuccess;
+    private readonly bool _autoRefundEventCancellationDefault = options.AutoRefundEventCancellation;
     private bool AutoRefundPayPalLateSuccessEnabled => configuration.GetValue(
         "Payment:Reconciliation:AutoRefundPayPalLateSuccess", _autoRefundPayPalLateSuccessDefault);
+    private bool AutoRefundEventCancellationEnabled => configuration.GetValue(
+        "Payment:Reconciliation:AutoRefundEventCancellation", _autoRefundEventCancellationDefault);
     private readonly int _lateSuccessRefundAlertAgeSeconds = Math.Max(
         configuration.GetValue("Payment:LateSuccessRefundAlertAgeSeconds", 300), 1);
 
@@ -291,7 +294,7 @@ public sealed class PaymentReconciliationWorker(
         int ReconciliationAttempts, DateTime ExpiresAt);
 
     private sealed record RefundCandidate(
-        Guid ExceptionId, Guid PaymentAttemptId, string ExceptionType, string? ProviderRefundReference,
+        Guid ExceptionId, Guid PaymentAttemptId, string ExceptionType, string? Reason, string? ProviderRefundReference,
         long AmountMinor, string Currency, int ReconciliationAttempts,
         string? ProviderCaptureReference, string? IdempotencyKey, bool AutoSubmit);
 
@@ -374,6 +377,9 @@ public sealed class PaymentReconciliationWorker(
                           && exception.Status == PaymentExceptionStatus.Pending
                           && (exception.ProviderRefundReference != null
                               || exception.Reason == PaymentExceptionTypes.AutomaticLateSuccessRefund
+                              || (exception.Reason != null &&
+                                  (exception.Reason.StartsWith(PaymentExceptionTypes.EventCancellationRefundReasonPrefix)
+                                   || exception.Reason.StartsWith(PaymentExceptionTypes.ShowCancellationRefundReasonPrefix)))
                               || exception.CreatedAt <= now - _options.ExpiryGrace)
                           && !exception.RequiresManualReview
                           // Stop switch prevents new refund submissions immediately. Refunds
@@ -381,14 +387,22 @@ public sealed class PaymentReconciliationWorker(
                           && (exception.Reason != PaymentExceptionTypes.AutomaticLateSuccessRefund
                               || exception.ProviderRefundReference != null
                               || AutoRefundPayPalLateSuccessEnabled)
+                          && ((exception.Reason == null
+                               || (!exception.Reason.StartsWith(PaymentExceptionTypes.EventCancellationRefundReasonPrefix)
+                                   && !exception.Reason.StartsWith(PaymentExceptionTypes.ShowCancellationRefundReasonPrefix)))
+                              || exception.ProviderRefundReference != null
+                              || AutoRefundEventCancellationEnabled)
                           && (exception.NextReconciliationAt == null || exception.NextReconciliationAt <= now)
                           && attempt.Provider == providerName
                       orderby exception.NextReconciliationAt ?? exception.CreatedAt
-                      select new RefundCandidate(exception.Id, attempt.Id, exception.Type,
+                      select new RefundCandidate(exception.Id, attempt.Id, exception.Type, exception.Reason,
                           exception.ProviderRefundReference, exception.AmountMinor, attempt.Currency,
                           exception.ReconciliationAttempts, attempt.ProviderTransactionReference,
                           exception.IdempotencyKey,
-                          exception.Reason == PaymentExceptionTypes.AutomaticLateSuccessRefund))
+                          exception.Reason == PaymentExceptionTypes.AutomaticLateSuccessRefund
+                              || (AutoRefundEventCancellationEnabled && exception.Reason != null
+                                  && (exception.Reason.StartsWith(PaymentExceptionTypes.EventCancellationRefundReasonPrefix)
+                                      || exception.Reason.StartsWith(PaymentExceptionTypes.ShowCancellationRefundReasonPrefix)))))
             .Take(_options.EffectiveBatchSize)
             .ToListAsync(ct);
     }
@@ -412,7 +426,7 @@ public sealed class PaymentReconciliationWorker(
                               && other.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation
                               && other.Status == PaymentExceptionStatus.Pending)
                       orderby exception.NextReconciliationAt ?? exception.CreatedAt
-                      select new RefundCandidate(exception.Id, attempt.Id, exception.Type,
+                      select new RefundCandidate(exception.Id, attempt.Id, exception.Type, exception.Reason,
                           exception.ProviderRefundReference, exception.AmountMinor, attempt.Currency,
                           exception.ReconciliationAttempts, attempt.ProviderTransactionReference,
                           exception.IdempotencyKey, false))
@@ -555,8 +569,6 @@ public sealed class PaymentReconciliationWorker(
         {
             if (!candidate.AutoSubmit)
                 return await ParkRefundForManualReviewAsync(candidate, "missing_provider_refund_reference_after_timeout", ct);
-            if (!AutoRefundPayPalLateSuccessEnabled)
-                return ItemOutcome.Unresolved;
             if (string.IsNullOrWhiteSpace(candidate.ProviderCaptureReference))
                 return await ParkRefundForManualReviewAsync(candidate, "missing_provider_capture_reference", ct);
 
@@ -569,7 +581,7 @@ public sealed class PaymentReconciliationWorker(
                         candidate.AmountMinor,
                         candidate.Currency,
                         candidate.IdempotencyKey ?? candidate.ExceptionId.ToString("N"),
-                        "Late payment after order expiry"), token), ct);
+                        ProviderRefundReason(candidate)), token), ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -625,6 +637,15 @@ public sealed class PaymentReconciliationWorker(
 
         return await SettleVerifiedRefundAsync(candidate, result.RefundReference,
             result.AmountMinor, result.Currency, "reconciliation", ct);
+    }
+
+    private static string ProviderRefundReason(RefundCandidate candidate)
+    {
+        if (candidate.Reason?.StartsWith(PaymentExceptionTypes.EventCancellationRefundReasonPrefix, StringComparison.Ordinal) == true)
+            return $"Event cancelled: {candidate.Reason[PaymentExceptionTypes.EventCancellationRefundReasonPrefix.Length..]}";
+        if (candidate.Reason?.StartsWith(PaymentExceptionTypes.ShowCancellationRefundReasonPrefix, StringComparison.Ordinal) == true)
+            return candidate.Reason[PaymentExceptionTypes.ShowCancellationRefundReasonPrefix.Length..];
+        return "Late payment after order expiry";
     }
 
     private async Task<ItemOutcome> SettleVerifiedRefundAsync(
