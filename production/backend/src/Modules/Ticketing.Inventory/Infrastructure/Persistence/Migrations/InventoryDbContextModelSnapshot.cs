@@ -55,6 +55,7 @@ namespace Ticketing.Inventory.Infrastructure.Persistence.Migrations
                     b.ToTable("inventory_buckets", null, t =>
                         {
                             t.HasCheckConstraint("chk_bucket_capacity", "\"HeldQuantity\" + \"SoldQuantity\" <= \"SellableCapacity\"");
+                            t.HasCheckConstraint("chk_bucket_nonnegative", "\"HeldQuantity\" >= 0 AND \"SoldQuantity\" >= 0 AND \"SellableCapacity\" >= 0");
                         });
                 });
 
@@ -84,6 +85,9 @@ namespace Ticketing.Inventory.Infrastructure.Persistence.Migrations
 
                     b.Property<bool>("Released")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("SoldAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 
@@ -155,7 +159,10 @@ namespace Ticketing.Inventory.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ShowId", "Status");
 
-                    b.ToTable("inventory_units", (string)null);
+                    b.ToTable("inventory_units", null, t =>
+                        {
+                            t.HasCheckConstraint("chk_inventory_unit_hold_state", "(\"Status\" = 'Held' AND \"ActiveHoldId\" IS NOT NULL AND \"HoldExpiresAt\" IS NOT NULL) OR (\"Status\" <> 'Held' AND \"ActiveHoldId\" IS NULL)");
+                        });
                 });
 #pragma warning restore 612, 618
         }

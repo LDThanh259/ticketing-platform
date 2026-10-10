@@ -35,6 +35,9 @@ public sealed class BookingDbContext : DbContext
             // mọi báo cáo doanh thu theo suất của Organizer Center đều lọc qua cột này.
             // Không có index thì mỗi lần mở Tổng quan/Báo cáo đều quét toàn bảng holds.
             e.HasIndex(x => x.ShowId);
+            e.HasIndex(x => new { x.ActorId, x.ShowId });
+            e.HasIndex(x => new { x.ActorId, x.ShowId, x.ExpiresAt })
+                .HasFilter("\"Status\" = 'Active'");
         });
 
         modelBuilder.Entity<HoldItem>(e =>
@@ -162,6 +165,7 @@ public sealed class BookingDbContext : DbContext
             e.Property(x => x.ExpiresAt).IsRequired();
 
             e.HasIndex(x => new { x.Scope, x.ActorId, x.KeyHash }).IsUnique();
+            e.HasIndex(x => x.ExpiresAt);
         });
     }
 }
