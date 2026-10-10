@@ -80,66 +80,145 @@ public sealed class PaymentCancellationRefundConsumer : IOutboxMessageConsumer
             select order.Id).ToListAsync(ct);
         if (paidOrderIds.Count == 0) return;
 
-        var attempts = await _payments.PaymentAttempts
-            .Where(attempt => paidOrderIds.Contains(attempt.OrderId) && attempt.Status == PaymentStatus.Paid)
-            .ToListAsync(ct);
-
-        foreach (var attempt in attempts)
+        var processed = 0;
+        var failuresWithoutDurableReview = new List<Exception>();
+        Guid? cursor = null;
+        const int pageSize = 100;
+        while (true)
         {
-            var exception = await _payments.PaymentExceptions.SingleOrDefaultAsync(
-                item => item.PaymentAttemptId == attempt.Id
-                    && item.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation, ct);
+            var attemptsQuery = _payments.PaymentAttempts.AsNoTracking()
+                .Where(attempt => paidOrderIds.Contains(attempt.OrderId) && attempt.Status == PaymentStatus.Paid);
+            if (cursor is Guid afterId)
+                attemptsQuery = attemptsQuery.Where(attempt => attempt.Id > afterId);
+            var attemptIds = await attemptsQuery.OrderBy(attempt => attempt.Id)
+                .Take(pageSize).Select(attempt => attempt.Id).ToListAsync(ct);
+            if (attemptIds.Count == 0) break;
 
-            if (exception is null)
+            foreach (var attemptId in attemptIds)
             {
-                exception = new PaymentException
+                try
                 {
-                    Id = Guid.NewGuid(),
-                    PaymentAttemptId = attempt.Id,
-                    Type = PaymentExceptionTypes.RefundPendingProviderConfirmation,
-                    IdempotencyKey = Guid.NewGuid().ToString("N"),
-                    Reason = Truncate($"{reasonPrefix}{reason}"),
-                    AmountMinor = attempt.AmountMinor,
-                    ProviderReference = attempt.ProviderReference,
-                    Status = PaymentExceptionStatus.Pending,
-                    CreatedAt = DateTime.UtcNow
-                };
-                _payments.PaymentExceptions.Add(exception);
+                    await QueueRefundAsync(attemptId, reasonPrefix, reason, ct);
+                    processed++;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Could not queue cancellation refund for attempt {AttemptId}; recording manual review and continuing the batch.", attemptId);
+                    try
+                    {
+                        await RecordQueueFailureForManualReviewAsync(attemptId, reasonPrefix, reason, ex, ct);
+                        processed++;
+                    }
+                    catch (Exception reviewError) when (reviewError is not OperationCanceledException)
+                    {
+                        _logger.LogError(reviewError, "Could not persist cancellation refund manual review for attempt {AttemptId}.", attemptId);
+                        failuresWithoutDurableReview.Add(reviewError);
+                    }
+                }
             }
-            else if (exception.Status != PaymentExceptionStatus.Pending)
-            {
-                continue;
-            }
-
-            if (exception.ProviderRefundReference is null)
-                exception.Reason = Truncate($"{reasonPrefix}{reason}");
-
-            if (!_options.AutoRefundEventCancellation)
-            {
-                exception.RequiresManualReview = true;
-                exception.ReconciliationNote = "automatic_event_cancellation_refund_disabled";
-            }
-            else if (!string.Equals(attempt.Provider, "PayPal", StringComparison.OrdinalIgnoreCase))
-            {
-                exception.RequiresManualReview = true;
-                exception.ReconciliationNote = $"refund_provider_not_supported:{attempt.Provider}";
-            }
-            else if (string.IsNullOrWhiteSpace(attempt.ProviderTransactionReference))
-            {
-                exception.RequiresManualReview = true;
-                exception.ReconciliationNote = "missing_provider_capture_reference";
-            }
-
-            var order = await _booking.Orders.SingleOrDefaultAsync(x => x.Id == attempt.OrderId, ct);
-            if (order?.Status == OrderStatus.Paid)
-                order.Status = OrderStatus.RefundPending;
+            cursor = attemptIds[^1];
         }
 
-        await _booking.SaveChangesAsync(ct);
-        await _payments.SaveChangesAsync(ct);
+        if (failuresWithoutDurableReview.Count > 0)
+            throw new AggregateException("Some cancellation refunds could not be recorded for manual review.",
+                failuresWithoutDurableReview);
+
         _logger.LogInformation(
-            "Cancellation {EventType} queued refunds for {Count} paid payment attempt(s); manual review required for unsupported providers or disabled automation.",
-            message.EventType, attempts.Count);
+            "Cancellation {EventType} processed {Count} paid payment attempt(s) in cursor batches; unsupported providers, disabled automation, and item errors require manual review.",
+            message.EventType, processed);
+    }
+
+    private async Task QueueRefundAsync(Guid attemptId, string reasonPrefix, string reason, CancellationToken ct)
+    {
+        _payments.ChangeTracker.Clear();
+        _booking.ChangeTracker.Clear();
+        var attempt = await _payments.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == attemptId, ct);
+        if (attempt is null || attempt.Status != PaymentStatus.Paid) return;
+
+        var exception = await _payments.PaymentExceptions.SingleOrDefaultAsync(
+            item => item.PaymentAttemptId == attempt.Id
+                && item.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation, ct);
+        if (exception is null)
+        {
+            var requestId = Guid.NewGuid().ToString("N");
+            exception = new PaymentException
+            {
+                Id = Guid.NewGuid(), PaymentAttemptId = attempt.Id,
+                Type = PaymentExceptionTypes.RefundPendingProviderConfirmation,
+                IdempotencyKey = requestId, ProviderRequestId = requestId,
+                Reason = Truncate($"{reasonPrefix}{reason}"), AmountMinor = attempt.AmountMinor,
+                ProviderReference = attempt.ProviderReference, Status = PaymentExceptionStatus.Pending,
+                CreatedAt = DateTime.UtcNow
+            };
+            _payments.PaymentExceptions.Add(exception);
+        }
+        else if (exception.Status != PaymentExceptionStatus.Pending)
+        {
+            return;
+        }
+
+        if (exception.ProviderRefundReference is null)
+            exception.Reason = Truncate($"{reasonPrefix}{reason}");
+
+        if (!_options.AutoRefundEventCancellation)
+        {
+            exception.RequiresManualReview = true;
+            exception.ReconciliationNote = "automatic_event_cancellation_refund_disabled";
+        }
+        else if (!string.Equals(attempt.Provider, "PayPal", StringComparison.OrdinalIgnoreCase))
+        {
+            exception.RequiresManualReview = true;
+            exception.ReconciliationNote = $"refund_provider_not_supported:{attempt.Provider}";
+        }
+        else if (string.IsNullOrWhiteSpace(attempt.ProviderTransactionReference))
+        {
+            exception.RequiresManualReview = true;
+            exception.ReconciliationNote = "missing_provider_capture_reference";
+        }
+
+        var order = await _booking.Orders.SingleOrDefaultAsync(x => x.Id == attempt.OrderId, ct);
+        if (order?.Status == OrderStatus.Paid) order.Status = OrderStatus.RefundPending;
+        await _payments.SaveChangesAsync(ct);
+        await _booking.SaveChangesAsync(ct);
+    }
+
+    private async Task RecordQueueFailureForManualReviewAsync(
+        Guid attemptId, string reasonPrefix, string reason, Exception failure, CancellationToken ct)
+    {
+        _payments.ChangeTracker.Clear();
+        _booking.ChangeTracker.Clear();
+        var attempt = await _payments.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == attemptId, ct);
+        if (attempt is null || attempt.Status != PaymentStatus.Paid) return;
+
+        var exception = await _payments.PaymentExceptions.SingleOrDefaultAsync(
+            item => item.PaymentAttemptId == attempt.Id
+                && item.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation, ct);
+        if (exception is null)
+        {
+            var requestId = Guid.NewGuid().ToString("N");
+            exception = new PaymentException
+            {
+                Id = Guid.NewGuid(), PaymentAttemptId = attempt.Id,
+                Type = PaymentExceptionTypes.RefundPendingProviderConfirmation,
+                IdempotencyKey = requestId, ProviderRequestId = requestId,
+                AmountMinor = attempt.AmountMinor, ProviderReference = attempt.ProviderReference,
+                Status = PaymentExceptionStatus.Pending, CreatedAt = DateTime.UtcNow
+            };
+            _payments.PaymentExceptions.Add(exception);
+        }
+        exception.Reason = Truncate($"{reasonPrefix}{reason}");
+        exception.RequiresManualReview = true;
+        exception.ReconciliationNote = Truncate($"cancellation_refund_queue_failed:{failure.GetType().Name}");
+        attempt.RequiresManualReview = true;
+
+        var order = await _booking.Orders.SingleOrDefaultAsync(x => x.Id == attempt.OrderId, ct);
+        if (order?.Status == OrderStatus.Paid) order.Status = OrderStatus.RefundPending;
+        await _payments.SaveChangesAsync(ct);
+        await _booking.SaveChangesAsync(ct);
     }
 
     private static string Truncate(string value) => value.Length <= 1000 ? value : value[..1000];

@@ -25,6 +25,9 @@ public sealed class PayPalAdapter(
     IOptions<PayPalOptions> options) : IPaymentProvider
 {
     private readonly PayPalOptions _options = options.Value;
+    private readonly SemaphoreSlim _tokenGate = new(1, 1);
+    private string? _accessToken;
+    private DateTimeOffset _accessTokenExpiresAt;
     public string ProviderName => "PayPal";
 
     /// <summary>
@@ -77,7 +80,7 @@ public sealed class PayPalAdapter(
             }
         };
         using var response = await SendAsync(HttpMethod.Post, "/v2/checkout/orders", body,
-            request.ProviderReference, ct);
+            request.IdempotencyKey ?? request.ProviderReference, ct);
         using var json = await ParseAsync(response, ct);
         var providerReference = Required(json.RootElement, "id");
         var redirect = json.RootElement.GetProperty("links").EnumerateArray()
@@ -102,7 +105,16 @@ public sealed class PayPalAdapter(
     public async Task<PaymentProviderWebhookResult?> VerifyWebhookAsync(
         PaymentProviderWebhookRequest request, CancellationToken ct)
     {
+        _ = RequiredOption(_options.WebhookId, "PayPal:WebhookId");
+        ValidateWebhookHeaders(request.Headers);
         using var eventJson = JsonDocument.Parse(request.RawBody);
+        if (eventJson.RootElement.ValueKind != JsonValueKind.Object
+            || string.IsNullOrWhiteSpace(FindString(eventJson.RootElement, "id"))
+            || string.IsNullOrWhiteSpace(FindString(eventJson.RootElement, "event_type"))
+            || !eventJson.RootElement.TryGetProperty("resource", out var resource)
+            || resource.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("PayPal webhook event envelope is invalid.");
+
         var headers = request.Headers;
         var verifyBody = new
         {
@@ -120,22 +132,32 @@ public sealed class PayPalAdapter(
             return null;
 
         var eventType = eventJson.RootElement.GetProperty("event_type").GetString() ?? "";
-        var resource = eventJson.RootElement.GetProperty("resource");
-        var reference = FindString(resource, "supplementary_data", "related_ids", "order_id")
-            ?? FindString(resource, "custom_id")
-            ?? throw new InvalidOperationException("PayPal webhook has no order reference.");
-        var transaction = FindString(resource, "id");
-        var currency = FindString(resource, "amount", "currency_code") ?? "";
-        var amount = ParseAmount(FindString(resource, "amount", "value"));
+        var reference = eventType == "CHECKOUT.ORDER.APPROVED"
+            ? FindString(resource, "id")
+            : FindString(resource, "supplementary_data", "related_ids", "order_id")
+                ?? FindString(resource, "disputed_transactions", "0", "seller_transaction_id")
+                ?? FindString(resource, "custom_id");
+        var transaction = eventType == "CHECKOUT.ORDER.APPROVED"
+            ? null
+            : FindString(resource, "id")
+                ?? FindString(resource, "disputed_transactions", "0", "seller_transaction_id");
+        var amountValue = FindString(resource, "amount", "value")
+            ?? FindString(resource, "purchase_units", "0", "amount", "value")
+            ?? FindString(resource, "disputed_transactions", "0", "gross_amount", "value");
+        var currency = FindString(resource, "amount", "currency_code")
+            ?? FindString(resource, "purchase_units", "0", "amount", "currency_code")
+            ?? FindString(resource, "disputed_transactions", "0", "gross_amount", "currency_code");
+        long? amount = string.IsNullOrWhiteSpace(amountValue) ? null : ParseAmount(amountValue);
         var status = eventType switch
         {
             "PAYMENT.CAPTURE.COMPLETED" => PaymentProviderStatus.Succeeded,
-            "PAYMENT.CAPTURE.DENIED" or "PAYMENT.CAPTURE.REVERSED" => PaymentProviderStatus.Failed,
+            "PAYMENT.CAPTURE.DENIED" or "PAYMENT.CAPTURE.REVERSED"
+                or "PAYMENT.CAPTURE.REFUNDED" or "CHECKOUT.PAYMENT-APPROVAL.REVERSED" => PaymentProviderStatus.Failed,
             _ => PaymentProviderStatus.Pending
         };
         return new PaymentProviderWebhookResult(
-            FindString(eventJson.RootElement, "id") ?? Header(headers, "PAYPAL-TRANSMISSION-ID"),
-            reference, transaction, status, amount, currency, eventJson.RootElement.GetRawText());
+            Required(eventJson.RootElement, "id"), reference ?? "", transaction, status,
+            amount, currency, eventJson.RootElement.GetRawText(), eventType);
     }
 
     public async Task<PaymentProviderRefundResult> CreateRefundAsync(PaymentProviderRefundRequest request, CancellationToken ct)
@@ -196,13 +218,7 @@ public sealed class PayPalAdapter(
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body, string? requestId, CancellationToken ct)
     {
         var client = clients.CreateClient("PayPal");
-        using var tokenRequest = new HttpRequestMessage(HttpMethod.Post, "/v1/oauth2/token");
-        tokenRequest.Headers.Authorization = new AuthenticationHeaderValue("Basic",
-            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{RequiredOption(_options.ClientId, "PayPal:ClientId")}:{RequiredOption(_options.ClientSecret, "PayPal:ClientSecret")}")));
-        tokenRequest.Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["grant_type"] = "client_credentials" });
-        using var tokenResponse = await client.SendAsync(tokenRequest, ct);
-        using var tokenJson = await ParseAsync(tokenResponse, ct);
-        var token = Required(tokenJson.RootElement, "access_token");
+        var token = await GetAccessTokenAsync(client, ct);
 
         using var request = new HttpRequestMessage(method, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -210,6 +226,62 @@ public sealed class PayPalAdapter(
         if (body is not null)
             request.Content = JsonContent.Create(body);
         return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+    }
+
+    private async Task<string> GetAccessTokenAsync(HttpClient client, CancellationToken ct)
+    {
+        if (_accessToken is not null && _accessTokenExpiresAt > DateTimeOffset.UtcNow.AddMinutes(1))
+            return _accessToken;
+
+        await _tokenGate.WaitAsync(ct);
+        try
+        {
+            if (_accessToken is not null && _accessTokenExpiresAt > DateTimeOffset.UtcNow.AddMinutes(1))
+                return _accessToken;
+
+        using var tokenRequest = new HttpRequestMessage(HttpMethod.Post, "/v1/oauth2/token");
+        tokenRequest.Headers.Authorization = new AuthenticationHeaderValue("Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{RequiredOption(_options.ClientId, "PayPal:ClientId")}:{RequiredOption(_options.ClientSecret, "PayPal:ClientSecret")}")));
+            tokenRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        tokenRequest.Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["grant_type"] = "client_credentials" });
+            using var tokenResponse = await client.SendAsync(tokenRequest, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var tokenJson = await ParseAsync(tokenResponse, ct);
+        var token = Required(tokenJson.RootElement, "access_token");
+            if (!tokenJson.RootElement.TryGetProperty("expires_in", out var expiresElement)
+                || !expiresElement.TryGetInt32(out var expiresIn) || expiresIn <= 60)
+                throw new InvalidOperationException("PayPal token response has no usable expiry.");
+
+            _accessToken = token;
+            _accessTokenExpiresAt = DateTimeOffset.UtcNow.AddSeconds(expiresIn);
+            return token;
+        }
+        finally
+        {
+            _tokenGate.Release();
+        }
+    }
+
+    private static void ValidateWebhookHeaders(IReadOnlyDictionary<string, string> headers)
+    {
+        var certUrl = Header(headers, "PAYPAL-CERT-URL");
+        if (!Uri.TryCreate(certUrl, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps
+            || !string.IsNullOrEmpty(uri.UserInfo)
+            || !string.IsNullOrEmpty(uri.Query)
+            || !string.IsNullOrEmpty(uri.Fragment)
+            || !(uri.Host.Equals("paypal.com", StringComparison.OrdinalIgnoreCase)
+                || uri.Host.EndsWith(".paypal.com", StringComparison.OrdinalIgnoreCase))
+            || !uri.AbsolutePath.StartsWith("/v1/notifications/certs/", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("PayPal certificate URL is not trusted.");
+
+        _ = Header(headers, "PAYPAL-AUTH-ALGO");
+        _ = Header(headers, "PAYPAL-TRANSMISSION-ID");
+        _ = Header(headers, "PAYPAL-TRANSMISSION-SIG");
+        var transmissionTime = Header(headers, "PAYPAL-TRANSMISSION-TIME");
+        if (!DateTimeOffset.TryParse(transmissionTime, CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var sentAt)
+            || (DateTimeOffset.UtcNow - sentAt).Duration() > TimeSpan.FromMinutes(5))
+            throw new InvalidOperationException("PayPal webhook transmission time is outside the allowed window.");
     }
 
     private static async Task<JsonDocument> ParseAsync(HttpResponseMessage response, CancellationToken ct)

@@ -8,6 +8,8 @@ public sealed class PaymentAttempt
     public string IdempotencyKey { get; set; } = "";
     public string Provider { get; set; } = "VNPay";
     public string ProviderReference { get; set; } = "";
+    /// <summary>Stable PayPal checkout POST idempotency key persisted before the network call.</summary>
+    public string? ProviderRequestId { get; set; }
     public string? ProviderTransactionReference { get; set; }
 
     /// <summary>
@@ -49,6 +51,8 @@ public sealed class PaymentProviderEvent
     public Guid Id { get; set; }
     public string ProviderEventKey { get; set; } = "";
     public string ProviderReference { get; set; } = "";
+    public string? EventType { get; set; }
+    public Guid? PaymentAttemptId { get; set; }
     public string ResponseJson { get; set; } = "";
     public DateTime CreatedAt { get; set; }
 }
@@ -59,6 +63,7 @@ public sealed class PaymentException
     public Guid PaymentAttemptId { get; set; }
     public string Type { get; set; } = "";
     public string? IdempotencyKey { get; set; }
+    public string? ProviderRequestId { get; set; }
     public string? Reason { get; set; }
     public long AmountMinor { get; set; }
     public long? ActualAmountMinor { get; set; }
@@ -103,4 +108,8 @@ public static class PaymentExceptionTypes
     /// item giữ nguyên trạng thái và được đưa vào hàng chờ người xử lý qua admin queue.
     /// </summary>
     public const string PaymentRequiresManualReview = "PaymentRequiresManualReview";
+
+    public const string ProviderReversedOrRefundedExternally = "ReversedOrRefundedExternally";
+
+    public const string ProviderDispute = "ProviderDispute";
 }

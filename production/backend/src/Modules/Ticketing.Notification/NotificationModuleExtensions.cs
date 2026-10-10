@@ -47,6 +47,8 @@ public static class NotificationModuleExtensions
 
         // Channel configuration
         services.Configure<EmailConfiguration>(configuration.GetSection("Notification:Email"));
+        services.AddSingleton<EmailSendPacer>(sp => new EmailSendPacer(
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<EmailConfiguration>>().Value.MaxSendsPerSecond));
         services.Configure<TelegramConfiguration>(configuration.GetSection("Notification:Telegram"));
         services.Configure<FirebaseConfiguration>(configuration.GetSection("Notification:Firebase"));
 
@@ -80,6 +82,17 @@ public static class NotificationModuleExtensions
         // nên lỗi gửi không đụng tới trạng thái booking/thanh toán.
         services.AddOutboxConsumer<BookingSucceededNotificationConsumer>("ticket.issued");
         services.AddOutboxConsumer<BookingFailedNotificationConsumer>("payment.late_success_refund_pending");
+        foreach (var eventType in new[] { "payment.refund_requested", "payment.refunded" })
+        {
+            var refundEventType = eventType;
+            services.AddOutboxConsumer(refundEventType, sp => new PaymentRefundNotificationConsumer(
+                refundEventType,
+                sp.GetRequiredService<INotificationService>(),
+                sp.GetRequiredService<Ticketing.Core.Contracts.IBookingOrderReader>(),
+                sp.GetRequiredService<Ticketing.Core.Contracts.ICatalogEventReader>(),
+                sp.GetRequiredService<Ticketing.Core.Contracts.ICatalogShowScheduleReader>(),
+                sp.GetRequiredService<ILogger<PaymentRefundNotificationConsumer>>()));
+        }
         foreach (var eventType in new[] { CatalogEventTypes.EventCancelled, CatalogEventTypes.ShowCancelled })
         {
             var cancellationEventType = eventType;

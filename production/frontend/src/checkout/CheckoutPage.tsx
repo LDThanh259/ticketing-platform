@@ -53,6 +53,7 @@ export function CheckoutPage() {
   const [load, setLoad] = useState<LoadState>({ phase: 'loading' });
   const [order, setOrder] = useState<OrderView | null>(null);
   const [notice, setNotice] = useState('');
+  const [pollingPaymentStatus, setPollingPaymentStatus] = useState(false);
   const [formError, setFormError] = useState('');
   const [pendingPrice, setPendingPrice] = useState<{ amountMinor: number; currency: SupportedCurrency } | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -77,6 +78,40 @@ export function CheckoutPage() {
     paypal: new IdempotencyKey(),
   });
   const holdRef = useRef<{ expiresAt: string; serverTime: string } | null>(null);
+
+  useEffect(() => {
+    if (!pollingPaymentStatus || !order) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+
+    const poll = async () => {
+      try {
+        const latest = await bookingApi.getOrder(order.orderId, controller.signal);
+        if (controller.signal.aborted) return;
+        setOrder(latest);
+        if (!isAwaitingVerification(latest.status)) {
+          setPollingPaymentStatus(false);
+          setNotice(latest.status === 'Paid'
+            ? 'Thanh toán đã được xác nhận.'
+            : latest.status === 'LateSuccessRefundPending'
+              ? 'Thanh toán đến muộn; hệ thống đang xử lý hoàn tiền.'
+              : `Trạng thái đơn đã cập nhật: ${latest.status}.`);
+          return;
+        }
+      } catch {
+        if (controller.signal.aborted) return;
+      }
+
+      if (!controller.signal.aborted)
+        timer = window.setTimeout(poll, 2000);
+    };
+
+    void poll();
+    return () => {
+      controller.abort();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [order?.orderId, pollingPaymentStatus]);
 
   useEffect(() => {
     if (!pointer) return;
@@ -343,6 +378,8 @@ export function CheckoutPage() {
         // checkout_creation_failed giữ nguyên key sẽ fail mãi — phải xoá key để lần bấm
         // sau sinh key mới, đúng như server yêu cầu.
         if (retryWithNewKey(error)) paymentKey.current[provider].reset();
+        if (paymentErrorCode(error) === 'payment_pending_reconciliation')
+          setPollingPaymentStatus(true);
         setNotice(paymentErrorMessage(error));
       } finally {
         setPayingWith(null);
@@ -431,6 +468,11 @@ export function CheckoutPage() {
         {notice && (
           <p role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
             {notice}
+          </p>
+        )}
+        {pollingPaymentStatus && (
+          <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+            Đang tự kiểm tra trạng thái đơn. Vui lòng chờ xác nhận trước khi thử thanh toán lại.
           </p>
         )}
 
@@ -547,7 +589,7 @@ export function CheckoutPage() {
             <div className="mt-4 space-y-2">
               <button
                 type="button"
-                disabled={payingWith !== null || !isAwaitingVerification(order.status)}
+                disabled={payingWith !== null || pollingPaymentStatus || !isAwaitingVerification(order.status)}
                 onClick={() => void startPayment('vnpay')}
                 className="w-full rounded-lg bg-accent px-5 py-3 text-sm font-bold text-black disabled:opacity-50"
               >
@@ -555,7 +597,7 @@ export function CheckoutPage() {
               </button>
               <button
                 type="button"
-                disabled={payingWith !== null || !isAwaitingVerification(order.status)}
+                disabled={payingWith !== null || pollingPaymentStatus || !isAwaitingVerification(order.status)}
                 onClick={() => void startPayment('paypal')}
                 className="w-full rounded-lg border border-border px-5 py-3 text-sm font-bold text-ink disabled:opacity-50"
               >
@@ -666,6 +708,10 @@ function paymentErrorMessage(error: unknown): string {
   switch (paymentErrorCode(error)) {
     case 'order_not_payable':
       return 'Đơn hàng không còn ở trạng thái chờ thanh toán. Vui lòng tải lại trạng thái đơn.';
+    case 'payment_pending_reconciliation':
+      return 'Nhà cung cấp đang xác nhận yêu cầu thanh toán trước đó. Không tạo giao dịch mới; trạng thái đơn sẽ được kiểm tra tự động.';
+    case 'payment_amount_not_positive':
+      return 'Đơn hàng không có số tiền cần thanh toán nên chưa thể mở cổng. Vui lòng kiểm tra lại giá vé với đơn vị tổ chức.';
     case 'hold_expiring':
       return 'Thời hạn giữ chỗ còn dưới 3 phút nên không thể bắt đầu phiên thanh toán mới. Hãy quay lại sự kiện và giữ chỗ lại sau khi đơn hiện tại hết hạn.';
     case 'payment_attempt_active':

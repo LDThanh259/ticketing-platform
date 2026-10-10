@@ -40,6 +40,7 @@ public sealed class AdmissionEndpointContractTests
         builder.Services.AddSingleton<global::Ticketing.Admission.Persistence.AdmissionDbContext>(_ => null!);
         builder.Services.AddSingleton<global::Ticketing.Core.Abstractions.IOrgPermissionEvaluator>(_ => null!);
         builder.Services.AddSingleton<global::Ticketing.Core.Contracts.IShowOrganizationResolver>(_ => null!);
+        builder.Services.AddSingleton<global::Ticketing.Core.Contracts.IOrganizationStaffDirectory>(_ => null!);
         builder.Services.AddSingleton<global::Ticketing.Core.Abstractions.ICurrentUserContext>(
             new StubCurrentUser(Guid.NewGuid()));
         var app = builder.Build();
@@ -124,7 +125,10 @@ public sealed class AdmissionEndpointContractTests
         Assert.Equal(
             new[]
             {
+                "GET /api/admission/internal/assignments",
+                "GET /api/admission/internal/organizations/members",
                 "GET /api/admission/internal/shows/{showId:guid}/gates",
+                "GET /api/admission/my-check-in-scopes",
                 "POST /api/admission/check-ins",
                 "POST /api/admission/internal/assignments",
                 "POST /api/admission/internal/assignments/{assignmentId:guid}/revoke",

@@ -161,6 +161,7 @@ export type PaymentErrorName =
   | 'invalid_idempotency_key'
   | 'order_id_required'
   | 'order_not_payable'
+  | 'payment_pending_reconciliation'
   | 'hold_expiring'
   | 'payment_attempt_active'
   | 'checkout_creation_failed'

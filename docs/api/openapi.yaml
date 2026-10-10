@@ -899,6 +899,8 @@ paths:
             another currency cannot be started here. No attempt row is created, no
             idempotency key is burnt and VNPay is never called; retrying cannot help.
             `order_not_payable` — the order is no longer awaiting payment.
+            `payment_pending_reconciliation` — an earlier provider request may have charged
+            the buyer; do not create another attempt. Poll the order status until resolved.
             `payment_attempt_active` with `provider` — the order already has a pending
             attempt that this call must not resume. `idempotency_key_provider_mismatch`
             with `provider` — this key already created an attempt through the other
@@ -983,6 +985,8 @@ paths:
             `retryWithNewIdempotencyKey` is sent. `hold_expiring` with
             `retryWithNewHold: true` — fewer than three minutes remain; create a new hold
             and order before starting a payment attempt.
+            `payment_pending_reconciliation` — an earlier provider request may have charged
+            the buyer; do not create another attempt. Poll the order status until resolved.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PaymentError' }
@@ -2885,6 +2889,7 @@ components:
           enum:
             [
               order_not_payable,
+              payment_pending_reconciliation,
               payment_attempt_active,
               checkout_creation_failed,
               approval_url_unavailable,

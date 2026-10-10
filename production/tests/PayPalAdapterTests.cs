@@ -123,6 +123,25 @@ public sealed class PayPalAdapterTests
         Assert.DoesNotContain("USD", handler.LastBody);
     }
 
+    [Fact]
+    public async Task RestRequests_ReuseTheOAuthTokenUntilItExpires()
+    {
+        var (adapter, handler) = Adapter(Order("COMPLETED", "12.34"));
+        await adapter.QueryPaymentAsync("ORDER", default);
+        await adapter.QueryPaymentAsync("ORDER", default);
+
+        Assert.Equal(1, handler.TokenCalls);
+    }
+
+    [Fact]
+    public async Task RestRequests_ConcurrentTokenRefreshIsSingleFlight()
+    {
+        var (adapter, handler) = Adapter(Order("COMPLETED", "12.34"));
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => adapter.QueryPaymentAsync("ORDER", default)));
+
+        Assert.Equal(1, handler.TokenCalls);
+    }
+
     private static string CheckoutCreated() => """
         {"id":"PROVIDER-ORDER","status":"CREATED",
          "links":[{"rel":"approve","href":"https://paypal.test/approve/PROVIDER-ORDER"}]}
@@ -168,8 +187,55 @@ public sealed class PayPalAdapterTests
     public async Task Webhook_FailedSignatureReturnsNoVerifiedEvent()
     {
         var (adapter, _) = Adapter("""{"verification_status":"FAILURE"}""");
-        var result = await adapter.VerifyWebhookAsync(new PaymentProviderWebhookRequest(Headers(), "{}"), default);
+        var result = await adapter.VerifyWebhookAsync(new PaymentProviderWebhookRequest(Headers(), """
+            {"id":"EVENT","event_type":"PAYMENT.CAPTURE.COMPLETED","resource":{"id":"CAPTURE"}}
+            """), default);
         Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task Webhook_RejectsUntrustedCertificateUrlBeforeRemoteVerification()
+    {
+        var handler = new StubHttp("{}", HttpStatusCode.OK);
+        var adapter = new PayPalAdapter(handler, Options.Create(new PayPalOptions
+        {
+            ClientId = "test-only", ClientSecret = "test-only", WebhookId = "test-only"
+        }));
+        var headers = Headers();
+        headers["PAYPAL-CERT-URL"] = "https://paypal.com.attacker.invalid/v1/notifications/certs/CERT";
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.VerifyWebhookAsync(
+            new PaymentProviderWebhookRequest(headers, "{}"), default));
+
+        Assert.Null(handler.LastPath);
+        Assert.Equal(0, handler.TokenCalls);
+    }
+
+    [Fact]
+    public async Task Webhook_RejectsStaleTransmissionBeforeRemoteVerification()
+    {
+        var (adapter, handler) = Adapter("{}");
+        var headers = Headers();
+        headers["PAYPAL-TRANSMISSION-TIME"] = DateTimeOffset.UtcNow.AddMinutes(-6).ToString("O");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.VerifyWebhookAsync(
+            new PaymentProviderWebhookRequest(headers, "{}"), default));
+
+        Assert.Null(handler.LastPath);
+        Assert.Equal(0, handler.TokenCalls);
+    }
+
+    [Fact]
+    public async Task Webhook_RejectsMissingEventIdInsteadOfUsingTransmissionId()
+    {
+        var (adapter, handler) = Adapter("""{"verification_status":"SUCCESS"}""");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.VerifyWebhookAsync(
+            new PaymentProviderWebhookRequest(Headers(), """
+                {"event_type":"PAYMENT.CAPTURE.COMPLETED","resource":{"id":"CAPTURE"}}
+                """), default));
+
+        Assert.Null(handler.LastPath);
     }
 
     [Fact]
@@ -201,6 +267,24 @@ public sealed class PayPalAdapterTests
         Assert.Equal("CAPTURE", result.TransactionReference);
         Assert.Equal(1234, result.AmountMinor);
         Assert.Equal("USD", result.Currency);
+        Assert.Equal("PAYMENT.CAPTURE.COMPLETED", result.EventType);
+    }
+
+    [Fact]
+    public async Task Webhook_ApprovedCheckoutCarriesOrderReferenceForServerCapture()
+    {
+        var (adapter, _) = Adapter("""{"verification_status":"SUCCESS"}""");
+        var result = await adapter.VerifyWebhookAsync(new PaymentProviderWebhookRequest(Headers(), """
+            {"id":"APPROVAL-EVENT","event_type":"CHECKOUT.ORDER.APPROVED","resource":{
+                "id":"ORDER","purchase_units":[{"amount":{"value":"12.34","currency_code":"USD"}}]}}
+            """), default);
+
+        Assert.NotNull(result);
+        Assert.Equal("CHECKOUT.ORDER.APPROVED", result.EventType);
+        Assert.Equal("ORDER", result.ProviderReference);
+        Assert.Null(result.TransactionReference);
+        Assert.Equal(1234, result.AmountMinor);
+        Assert.Equal("USD", result.Currency);
     }
 
     [Fact]
@@ -223,9 +307,9 @@ public sealed class PayPalAdapterTests
 
     private static Dictionary<string, string> Headers() => new(StringComparer.OrdinalIgnoreCase)
     {
-        ["PAYPAL-AUTH-ALGO"] = "test", ["PAYPAL-CERT-URL"] = "https://example.invalid/cert",
-        ["PAYPAL-TRANSMISSION-ID"] = "test", ["PAYPAL-TRANSMISSION-SIG"] = "test",
-        ["PAYPAL-TRANSMISSION-TIME"] = "test"
+        ["PAYPAL-AUTH-ALGO"] = "SHA256withRSA", ["PAYPAL-CERT-URL"] = "https://api-m.sandbox.paypal.com/v1/notifications/certs/CERT-123",
+        ["PAYPAL-TRANSMISSION-ID"] = "transmission-test", ["PAYPAL-TRANSMISSION-SIG"] = "test",
+        ["PAYPAL-TRANSMISSION-TIME"] = DateTimeOffset.UtcNow.ToString("O")
     };
 
     private static (PayPalAdapter, StubHttp) Adapter(string json, HttpStatusCode code = HttpStatusCode.OK)
@@ -240,6 +324,7 @@ public sealed class PayPalAdapterTests
     private sealed class StubHttp(string json, HttpStatusCode code) : HttpMessageHandler, IHttpClientFactory
     {
         public string? LastPath { get; private set; }
+        public int TokenCalls { get; private set; }
         public string? RequestId { get; private set; }
         /// <summary>Body JSON của request gần nhất — cần để assert số tiền đã format.</summary>
         public string? LastBody { get; private set; }
@@ -247,7 +332,13 @@ public sealed class PayPalAdapterTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             if (request.RequestUri!.AbsolutePath == "/v1/oauth2/token")
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"access_token\":\"test-token\"}") };
+            {
+                TokenCalls++;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"access_token\":\"test-token\",\"expires_in\":3600}")
+                };
+            }
             LastPath = request.RequestUri.AbsolutePath;
             LastBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
             RequestId = request.Headers.TryGetValues("PayPal-Request-Id", out var values) ? values.Single() : null;

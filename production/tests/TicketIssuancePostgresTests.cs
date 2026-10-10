@@ -233,15 +233,14 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
     }
 
     [PostgresFact]
-    public async Task OrderWithInvalidQuantity_IssuesNothing_AndFailsPermanently()
+    public async Task OrderWithInvalidQuantity_IsRejectedByDatabaseCheckConstraint()
     {
-        var seeded = await SeedOrderAsync(OrderStatus.Paid, [0]);
+        var ex = await Assert.ThrowsAsync<DbUpdateException>(
+            () => SeedOrderAsync(OrderStatus.Paid, [0]));
 
-        var ex = await Assert.ThrowsAsync<OutboxPermanentException>(
-            () => IssueAsync(seeded.OrderId));
-
-        Assert.Contains("non-positive quantity", ex.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Empty(await ReadTicketsAsync(seeded.OrderId));
+        var postgres = Assert.IsType<PostgresException>(ex.InnerException);
+        Assert.Equal(PostgresErrorCodes.CheckViolation, postgres.SqlState);
+        Assert.Equal("chk_order_item_quantity_positive", postgres.ConstraintName);
     }
 
     // ------------------------------------------------------------------

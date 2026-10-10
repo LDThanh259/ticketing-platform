@@ -26,7 +26,7 @@ public interface IPaymentProvider
 
 public sealed record PaymentProviderCreateRequest(
     Guid AttemptId, Guid OrderId, string ProviderReference, long AmountMinor, string Currency,
-    string ReturnUrl, string WebhookUrl);
+    string ReturnUrl, string WebhookUrl, string? IdempotencyKey = null);
 
 public sealed record PaymentProviderCheckoutResult(string RedirectUrl, string ProviderReference, string? RawProviderRequestMetadata);
 public sealed record PaymentProviderCaptureResult(string? TransactionReference, PaymentProviderStatus Status, string RawPayloadSafeJson);
@@ -36,7 +36,8 @@ public sealed record PaymentProviderWebhookRequest(
 
 public sealed record PaymentProviderWebhookResult(
     string ProviderEventKey, string ProviderReference, string? TransactionReference,
-    PaymentProviderStatus Status, long AmountMinor, string Currency, string RawPayloadSafeJson);
+    PaymentProviderStatus Status, long? AmountMinor, string? Currency, string RawPayloadSafeJson,
+    string EventType = "");
 
 public sealed record PaymentProviderRefundRequest(
     string ProviderCaptureReference, long AmountMinor, string Currency, string IdempotencyKey, string Reason);

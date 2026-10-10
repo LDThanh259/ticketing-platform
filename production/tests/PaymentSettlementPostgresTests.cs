@@ -1,9 +1,20 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Npgsql;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Ticketing.Admission.Application;
+using Ticketing.Admission.Application.Qr;
+using Ticketing.Admission.Domain;
+using Ticketing.Admission.Persistence;
+using Ticketing.Core.Abstractions;
 using Ticketing.Booking.Domain;
+using Ticketing.Booking.Application.Queries;
 using Ticketing.Core.Contracts;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Booking.Infrastructure.Workers;
@@ -11,10 +22,17 @@ using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Domain;
 using Ticketing.Inventory.Domain.Enums;
 using Ticketing.Inventory.Infrastructure.Persistence;
+using Ticketing.Infrastructure.Auditing;
+using Ticketing.Infrastructure.Inbox;
+using Ticketing.Infrastructure.Outbox;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Payment.Application;
 using Ticketing.Payment.Domain;
 using Ticketing.Payment.Persistence;
+using Ticketing.Ticketing.Application;
+using Ticketing.Ticketing.Application.Qr;
+using Ticketing.Ticketing.Domain;
+using Ticketing.Ticketing.Persistence;
 using Xunit;
 
 namespace Ticketing.Api.Tests;
@@ -68,6 +86,10 @@ public sealed class PaymentPostgresFixture : IAsyncLifetime
 
         await using (var inventory = CreateInventoryDb())
             await inventory.Database.MigrateAsync();
+        await using (var ticketing = CreateTicketingDb())
+            await ticketing.Database.MigrateAsync();
+        await using (var admission = CreateAdmissionDb())
+            await admission.Database.MigrateAsync();
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -96,6 +118,12 @@ public sealed class PaymentPostgresFixture : IAsyncLifetime
 
     public InventoryDbContext CreateInventoryDb() =>
         new(new DbContextOptionsBuilder<InventoryDbContext>().UseNpgsql(ConnectionString).Options);
+
+    public TicketingDbContext CreateTicketingDb() =>
+        new(new DbContextOptionsBuilder<TicketingDbContext>().UseNpgsql(ConnectionString).Options);
+
+    public AdmissionDbContext CreateAdmissionDb() =>
+        new(new DbContextOptionsBuilder<AdmissionDbContext>().UseNpgsql(ConnectionString).Options);
 
     public ICrossModuleUnitOfWork CreateUow() =>
         new CrossModuleUnitOfWork(new ConfigurationBuilder()
@@ -356,6 +384,50 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
     }
 
     [PostgresFact]
+    public async Task VerifiedSecondCapture_WhenOriginalAttemptIsPaid_IsRecordedAsLateSuccessWithoutUniqueIndexFailure()
+    {
+        var second = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: false);
+        await using (var booking = fixture.CreateBookingDb())
+        {
+            var order = await booking.Orders.SingleAsync(x => x.Id == second.OrderId);
+            order.Status = OrderStatus.Paid;
+            order.PaidAt = DateTime.UtcNow.AddMinutes(-1);
+            await booking.SaveChangesAsync();
+        }
+
+        await SeedPaidOriginalAttemptAsync(second.OrderId);
+        var eventKey = $"paypal:{Guid.NewGuid():N}";
+        var outbox = new RecordingOutbox();
+        var result = await SettleAsync(outbox, new StubInventoryReservation(), second, eventKey,
+            providerEventType: "PAYMENT.CAPTURE.COMPLETED");
+
+        Assert.Equal(PaymentSettlementOutcome.LateSuccessRefundPending, result.Outcome);
+        Assert.NotNull(result.ExceptionId);
+        Assert.Equal(0, outbox.CountOf("payment.confirmed", second.AttemptId));
+        Assert.Equal(1, outbox.CountOf("payment.late_success_refund_pending", second.AttemptId));
+
+        await using var payments = fixture.CreatePaymentDb();
+        var attempt = await payments.PaymentAttempts.AsNoTracking().SingleAsync(x => x.Id == second.AttemptId);
+        Assert.Equal(PaymentStatus.UnknownPendingReconciliation, attempt.Status);
+        Assert.Equal("CAP-QUERY", attempt.ProviderTransactionReference);
+        var exception = await payments.PaymentExceptions.AsNoTracking().SingleAsync(x => x.Id == result.ExceptionId);
+        Assert.Equal(PaymentExceptionTypes.LateSuccessRefundPending, exception.Type);
+        Assert.Equal(PaymentExceptionStatus.Pending, exception.Status);
+        Assert.Equal(AmountMinor, exception.ActualAmountMinor);
+        Assert.Equal(Currency, exception.ActualCurrency);
+        Assert.Equal(eventKey, exception.ProviderEventKey);
+
+        var providerEvent = await payments.ProviderEvents.AsNoTracking()
+            .SingleAsync(x => x.ProviderEventKey == eventKey);
+        Assert.Equal(second.AttemptId, providerEvent.PaymentAttemptId);
+        Assert.Equal("PAYMENT.CAPTURE.COMPLETED", providerEvent.EventType);
+        using var response = JsonDocument.Parse(providerEvent.ResponseJson!);
+        Assert.Equal("late_success_refund_pending", response.RootElement.GetProperty("status").GetString());
+        Assert.Equal(AmountMinor, response.RootElement.GetProperty("amountMinor").GetInt64());
+        Assert.Equal(Currency, response.RootElement.GetProperty("currency").GetString());
+    }
+
+    [PostgresFact]
     public async Task OrderExpiryWorker_PersistsExpiredStatusForOverdueOrder()
     {
         var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: true);
@@ -367,12 +439,22 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
             new ConfigurationBuilder().Build(),
             NullLogger<OrderExpiryWorker>.Instance);
 
-        Assert.Equal(1, await worker.RunCycleAsync(CancellationToken.None));
+        int eligibleBefore;
+        await using (var booking = fixture.CreateBookingDb())
+            eligibleBefore = await booking.Orders.CountAsync(x =>
+                x.Status == OrderStatus.PendingPayment && x.ExpiresAt <= DateTime.UtcNow);
+        Assert.True(eligibleBefore > 0);
+
+        var processed = await worker.RunCycleAsync(CancellationToken.None);
+        Assert.Equal(eligibleBefore, processed);
 
         var state = await ReadStateAsync(seeded);
         Assert.Equal(OrderStatus.Expired, state.Order.Status);
         Assert.Equal(PaymentStatus.Pending, state.Attempt.Status);
         Assert.Equal(HoldStatus.Active, state.Hold.Status);
+        await using var after = fixture.CreateBookingDb();
+        Assert.Equal(0, await after.Orders.CountAsync(x =>
+            x.Status == OrderStatus.PendingPayment && x.ExpiresAt <= DateTime.UtcNow));
     }
 
     [PostgresFact]
@@ -564,6 +646,143 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
     }
 
     [PostgresFact]
+    public async Task VerifiedRefund_OfDuplicateCapture_KeepsOrderPaidWhileOriginalAttemptRemainsPaid()
+    {
+        var duplicate = await SeedAsync(PaymentStatus.UnknownPendingReconciliation, orderExpired: false);
+        await using (var booking = fixture.CreateBookingDb())
+        {
+            var order = await booking.Orders.SingleAsync(x => x.Id == duplicate.OrderId);
+            order.Status = OrderStatus.Paid;
+            order.PaidAt = DateTime.UtcNow.AddMinutes(-1);
+            await booking.SaveChangesAsync();
+        }
+
+        await using (var db = fixture.CreatePaymentDb())
+        {
+            db.PaymentAttempts.Add(new PaymentAttempt
+            {
+                Id = Guid.NewGuid(), OrderId = duplicate.OrderId, ActorId = Guid.NewGuid(),
+                IdempotencyKey = $"original-{Guid.NewGuid():N}", Provider = "PayPal",
+                ProviderReference = $"PP-ORIGINAL-{Guid.NewGuid():N}",
+                ProviderTransactionReference = "CAP-ORIGINAL", AmountMinor = AmountMinor,
+                Currency = Currency, Status = PaymentStatus.Paid, ExpiresAt = DateTime.UtcNow,
+                CreatedAt = DateTime.UtcNow.AddMinutes(-2), PaidAt = DateTime.UtcNow.AddMinutes(-1)
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var exceptionId = await SeedRefundExceptionAsync(duplicate.AttemptId);
+        var outbox = new RecordingOutbox();
+        var result = await ApplyRefundAsync(outbox, exceptionId, "REF-1");
+
+        Assert.Equal(PaymentSettlementOutcome.Settled, result.Outcome);
+        await using var verifyPayments = fixture.CreatePaymentDb();
+        Assert.Equal(PaymentStatus.Refunded,
+            (await verifyPayments.PaymentAttempts.AsNoTracking().SingleAsync(x => x.Id == duplicate.AttemptId)).Status);
+        await using var verifyBooking = fixture.CreateBookingDb();
+        var orderState = await verifyBooking.Orders.AsNoTracking().SingleAsync(x => x.Id == duplicate.OrderId);
+        Assert.Equal(OrderStatus.Paid, orderState.Status);
+        var refundEvent = Assert.Single(outbox.Events);
+        Assert.Equal("payment.refunded", refundEvent.EventType);
+        using var payload = JsonDocument.Parse(refundEvent.PayloadJson);
+        Assert.Equal(exceptionId, payload.RootElement.GetProperty("exceptionId").GetGuid());
+        Assert.True(payload.RootElement.GetProperty("orderRemainsPaid").GetBoolean());
+    }
+
+    [PostgresFact]
+    public async Task ConcurrentRefundsOfOriginalAndExtraCapture_SerializeOnOrder_AndEndRefunded()
+    {
+        var extra = await SeedAsync(PaymentStatus.UnknownPendingReconciliation, orderExpired: false);
+        await using (var booking = fixture.CreateBookingDb())
+        {
+            var order = await booking.Orders.SingleAsync(x => x.Id == extra.OrderId);
+            order.Status = OrderStatus.Paid;
+            order.PaidAt = DateTime.UtcNow.AddMinutes(-1);
+            await booking.SaveChangesAsync();
+        }
+        var originalAttemptId = await SeedPaidOriginalAttemptAsync(extra.OrderId);
+        var extraException = await SeedRefundExceptionAsync(extra.AttemptId);
+        var originalException = await SeedRefundExceptionAsync(originalAttemptId);
+        var outbox = new RecordingOutbox();
+
+        var results = await Task.WhenAll(
+            ApplyRefundAsync(outbox, extraException, "REF-1"),
+            ApplyRefundAsync(outbox, originalException, "REF-1"));
+
+        Assert.All(results, result => Assert.Equal(PaymentSettlementOutcome.Settled, result.Outcome));
+        await using var payments = fixture.CreatePaymentDb();
+        Assert.All(await payments.PaymentAttempts.AsNoTracking()
+                .Where(x => x.OrderId == extra.OrderId).ToListAsync(),
+            attempt => Assert.Equal(PaymentStatus.Refunded, attempt.Status));
+        await using var bookingVerify = fixture.CreateBookingDb();
+        Assert.Equal(OrderStatus.Refunded,
+            (await bookingVerify.Orders.AsNoTracking().SingleAsync(x => x.Id == extra.OrderId)).Status);
+        Assert.Equal(2, outbox.Events.Count(x => x.EventType == "payment.refunded"));
+    }
+
+    [PostgresFact]
+    public async Task ExtraCaptureRefund_LeavesOriginalQrScannable_UntilOriginalRefundRevokesIt()
+    {
+        var extra = await SeedAsync(PaymentStatus.Pending, orderExpired: false);
+        var orderItemId = Guid.NewGuid();
+        await using (var booking = fixture.CreateBookingDb())
+        {
+            var order = await booking.Orders.SingleAsync(x => x.Id == extra.OrderId);
+            order.Status = OrderStatus.Paid;
+            order.PaidAt = DateTime.UtcNow.AddMinutes(-2);
+            booking.OrderItems.Add(new OrderItem
+            {
+                Id = orderItemId,
+                OrderId = extra.OrderId,
+                TicketTypeId = Guid.NewGuid(),
+                TicketTypeName = "Standard",
+                UnitPriceMinor = AmountMinor,
+                Quantity = 1
+            });
+            await booking.SaveChangesAsync();
+        }
+        var originalAttemptId = await SeedPaidOriginalAttemptAsync(extra.OrderId);
+        var ticketId = await IssueTicketAsync(extra.OrderId);
+        var ticket = await ReadTicketAsync(ticketId);
+        var (signer, keyProvider, qrOptions) = CreateQrKeys();
+        var qrToken = signer.Sign(ticketId, ticket.ShowId, ticket.TokenVersion,
+            DateTimeOffset.UtcNow.AddHours(2)).Token;
+        var (staffId, gateId) = await SeedCheckInAssignmentAsync(ticket.ShowId);
+
+        var paymentOutbox = new RecordingOutbox();
+        var lateSuccess = await SettleAsync(paymentOutbox, new StubInventoryReservation(), extra,
+            $"paypal:{Guid.NewGuid():N}");
+        Assert.Equal(PaymentSettlementOutcome.LateSuccessRefundPending, lateSuccess.Outcome);
+
+        var extraRefundException = await SeedRefundExceptionAsync(extra.AttemptId);
+        var extraRefundOutbox = new RecordingOutbox();
+        var extraRefund = await ApplyRefundAsync(extraRefundOutbox, extraRefundException, "REF-1");
+        Assert.Equal(PaymentSettlementOutcome.Settled, extraRefund.Outcome);
+        await ProcessRefundEventAsync(Assert.Single(extraRefundOutbox.Events));
+
+        var afterExtraRefund = await ReadTicketAsync(ticketId);
+        Assert.Equal(TicketStatus.Issued, afterExtraRefund.Status);
+        Assert.Equal(1, afterExtraRefund.TokenVersion);
+        Assert.Equal(CheckInResultCode.Accepted,
+            (await ScanAsync(staffId, gateId, ticket.ShowId, qrToken, keyProvider, qrOptions)).Code);
+
+        var originalRefundException = await SeedRefundExceptionAsync(originalAttemptId);
+        var originalRefundOutbox = new RecordingOutbox();
+        var originalRefund = await ApplyRefundAsync(originalRefundOutbox, originalRefundException, "REF-1");
+        Assert.Equal(PaymentSettlementOutcome.Settled, originalRefund.Outcome);
+        await ProcessRefundEventAsync(Assert.Single(originalRefundOutbox.Events));
+
+        await using var verifyBooking = fixture.CreateBookingDb();
+        Assert.Equal(OrderStatus.Refunded,
+            (await verifyBooking.Orders.AsNoTracking().SingleAsync(x => x.Id == extra.OrderId)).Status);
+        var afterOriginalRefund = await ReadTicketAsync(ticketId);
+        Assert.Equal(TicketStatus.Revoked, afterOriginalRefund.Status);
+        Assert.Equal(2, afterOriginalRefund.TokenVersion);
+        Assert.Equal(CheckInResultCode.Revoked,
+            (await ScanAsync(staffId, gateId, ticket.ShowId, qrToken, keyProvider, qrOptions)).Code);
+    }
+
+    [PostgresFact]
     public async Task VerifiedRefund_OnAttemptAlreadyRefunded_DoesNotWriteSecondOutbox()
     {
         var seeded = await SeedAsync(attemptStatus: PaymentStatus.Paid, orderExpired: false);
@@ -673,7 +892,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
     private async Task<PaymentSettlementResult> SettleAsync(
         RecordingOutbox outbox, IInventoryReservationService inventory, Seeded seeded, string eventKey,
         long? amountMinor = AmountMinor, string? currency = Currency, string? providerReference = null,
-        bool showIsSellable = true)
+        bool showIsSellable = true, string? providerEventType = "PAYMENT.CAPTURE.COMPLETED")
     {
         await using var db = fixture.CreatePaymentDb();
         await using var booking = fixture.CreateBookingDb();
@@ -690,7 +909,8 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
                 "CAP-QUERY",
                 amountMinor,
                 currency,
-                Source: "test"), CancellationToken.None);
+                Source: "test",
+                ProviderEventType: providerEventType), CancellationToken.None);
         }
         finally
         {
@@ -848,6 +1068,205 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         }
     }
 
+    [PostgresFact]
+    public async Task PaymentAttemptInvariantMigration_PreflightsLegacyRowsAndRecoversAfterCleanup()
+    {
+        const string previousMigration = "20261010112733_AddRefundProviderRequestId";
+        const string latestMigration = "20261010113347_EnforcePaymentAttemptInvariants";
+        var orderId = Guid.NewGuid();
+        var firstId = Guid.NewGuid();
+        var duplicateId = Guid.NewGuid();
+        var invalidId = Guid.NewGuid();
+
+        await using (var down = fixture.CreatePaymentDb())
+            await down.GetService<IMigrator>().MigrateAsync(previousMigration);
+
+        Exception migrationFailure;
+        try
+        {
+            await using var legacy = fixture.CreatePaymentDb();
+            legacy.PaymentAttempts.AddRange(
+                LegacyAttempt(firstId, orderId, PaymentStatus.Paid, AmountMinor, Currency),
+                LegacyAttempt(duplicateId, orderId, PaymentStatus.Paid, AmountMinor, Currency),
+                LegacyAttempt(invalidId, Guid.NewGuid(), PaymentStatus.Expired, 0, "JPY"));
+            await legacy.SaveChangesAsync();
+
+            Assert.Equal(2, await legacy.PaymentAttempts.AsNoTracking()
+                .Where(x => x.Status == PaymentStatus.Paid)
+                .GroupBy(x => x.OrderId)
+                .Where(group => group.Count() > 1)
+                .Select(group => group.Count())
+                .SingleAsync());
+            Assert.Equal(invalidId, await legacy.PaymentAttempts.AsNoTracking()
+                .Where(x => x.AmountMinor <= 0 || !new[] { "VND", "USD", "EUR", "GBP" }.Contains(x.Currency))
+                .Select(x => x.Id)
+                .SingleAsync());
+
+            migrationFailure = await Assert.ThrowsAnyAsync<Exception>(
+                () => legacy.GetService<IMigrator>().MigrateAsync(latestMigration));
+        }
+        finally
+        {
+            await using var cleanup = fixture.CreatePaymentDb();
+            var invalidRows = await cleanup.PaymentAttempts
+                .Where(x => x.Id == firstId || x.Id == duplicateId || x.Id == invalidId)
+                .ToListAsync();
+            cleanup.PaymentAttempts.RemoveRange(invalidRows);
+            await cleanup.SaveChangesAsync();
+            await cleanup.GetService<IMigrator>().MigrateAsync(latestMigration);
+        }
+
+        var postgresFailure = Assert.IsType<PostgresException>(migrationFailure);
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, postgresFailure.SqlState);
+        await using var retry = fixture.CreatePaymentDb();
+        Assert.True(await retry.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (
+                SELECT 1 FROM pg_indexes
+                WHERE schemaname = current_schema()
+                  AND indexname = 'IX_payment_attempts_OrderId_Paid'
+            ) AS "Value"
+            """).SingleAsync());
+        Assert.True(await retry.Database.SqlQuery<bool>($"""
+            SELECT bool_and(convalidated) AS "Value"
+            FROM pg_constraint
+            WHERE conrelid = 'payment_attempts'::regclass
+              AND conname IN ('chk_payment_attempt_amount_positive', 'chk_payment_attempt_currency')
+            """).SingleAsync());
+    }
+
+    private async Task<Guid> IssueTicketAsync(Guid orderId)
+    {
+        await using var ticketing = fixture.CreateTicketingDb();
+        await using var booking = fixture.CreateBookingDb();
+        var uow = fixture.CreateUow();
+        var issuer = new TicketIssuer(ticketing, booking, new OrderSeatAllocationReader(booking), uow,
+            new InMemoryOutboxRepository(), new InMemoryInboxRepository(), NullLogger<TicketIssuer>.Instance);
+        try
+        {
+            var result = await issuer.IssueForPaidOrderAsync(orderId, CancellationToken.None);
+            Assert.Equal(1, result.Created);
+        }
+        finally
+        {
+            await uow.DisposeAsync();
+        }
+
+        await using var verify = fixture.CreateTicketingDb();
+        await using var verifyBooking = fixture.CreateBookingDb();
+        var itemIds = await verifyBooking.OrderItems.AsNoTracking()
+            .Where(x => x.OrderId == orderId)
+            .Select(x => x.Id)
+            .ToArrayAsync();
+        return await verify.Tickets.AsNoTracking()
+            .Where(x => itemIds.Contains(x.OrderItemId))
+            .Select(x => x.Id)
+            .SingleAsync();
+    }
+
+    private async Task<Ticket> ReadTicketAsync(Guid ticketId)
+    {
+        await using var db = fixture.CreateTicketingDb();
+        return await db.Tickets.AsNoTracking().SingleAsync(x => x.Id == ticketId);
+    }
+
+    private async Task<(Guid StaffId, Guid GateId)> SeedCheckInAssignmentAsync(Guid showId)
+    {
+        var staffId = Guid.NewGuid();
+        var gateId = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        await using var admission = fixture.CreateAdmissionDb();
+        admission.Gates.Add(new Gate
+        {
+            Id = gateId,
+            ShowId = showId,
+            Code = $"G{Guid.NewGuid():N}"[..9],
+            Name = "Test gate",
+            Status = GateStatus.Active,
+            CreatedBy = staffId,
+            CreatedAt = now,
+            UpdatedAt = now
+        });
+        await admission.SaveChangesAsync();
+        await new CheckInAssignmentStore(admission).GrantAsync(
+            new AssignmentGrantRequest(staffId, showId, gateId, Guid.NewGuid(), staffId,
+                AdmissionPermissions.CheckInExecute, now.AddMinutes(-1), null),
+            now, CancellationToken.None);
+        return (staffId, gateId);
+    }
+
+    private static (TicketQrSigner Signer, ITicketQrKeyProvider Provider, AdmissionQrOptions Options) CreateQrKeys()
+    {
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var signing = Options.Create(new QrSigningOptions
+        {
+            Issuer = "urn:ticketing-platform:payment-refund-test",
+            Audience = "admission-test",
+            Keys = [new QrKeyOptions { Kid = "payment-refund-test", PrivateKeyPem = ecdsa.ExportPkcs8PrivateKeyPem() }]
+        });
+        var ring = new QrKeyRing(signing);
+        return (new TicketQrSigner(ring, signing), new TicketQrKeyProvider(ring), new AdmissionQrOptions
+        {
+            Issuer = signing.Value.Issuer,
+            Audience = signing.Value.Audience,
+            ClockSkewSeconds = 0
+        });
+    }
+
+    private async Task<CheckInOutcomeResult> ScanAsync(
+        Guid staffId, Guid gateId, Guid showId, string qrToken,
+        ITicketQrKeyProvider keyProvider, AdmissionQrOptions qrOptions)
+    {
+        await using var admission = fixture.CreateAdmissionDb();
+        var uow = fixture.CreateUow();
+        var service = new CheckInService(
+            admission,
+            uow,
+            new TicketStateGuard(),
+            keyProvider,
+            Options.Create(qrOptions),
+            new CheckInAuthorizationService(new CheckInAssignmentStore(admission), new TestCurrentUser(staffId)),
+            new CheckInIdempotencyStore(uow),
+            TimeProvider.System,
+            NullLogger<CheckInService>.Instance);
+        return await service.ExecuteAsync(
+            new CheckInRequest(showId, qrToken, gateId), Guid.NewGuid().ToString("N"), staffId,
+            "payment-refund-e2e", CancellationToken.None);
+    }
+
+    private async Task ProcessRefundEventAsync(RecordedOutboxEvent recorded)
+    {
+        Assert.Equal("payment.refunded", recorded.EventType);
+        var message = new OutboxMessage(Guid.NewGuid(), recorded.AggregateType, recorded.AggregateId,
+            recorded.EventType, recorded.PayloadJson, DateTimeOffset.UtcNow, null, 0,
+            DateTimeOffset.UtcNow, null, null);
+        await using var ticketing = fixture.CreateTicketingDb();
+        await using var booking = fixture.CreateBookingDb();
+        await using var admission = fixture.CreateAdmissionDb();
+        var uow = fixture.CreateUow();
+        var revoker = new TicketRevoker(ticketing, booking, uow,
+            new AdmissionAcceptedTicketLookup(admission), new InMemoryAuditLogWriter(),
+            new InMemoryInboxRepository(), NullLogger<TicketRevoker>.Instance);
+        try
+        {
+            await new PaymentRefundedConsumer(revoker, NullLogger<PaymentRefundedConsumer>.Instance)
+                .HandleAsync(message, CancellationToken.None);
+        }
+        finally
+        {
+            await uow.DisposeAsync();
+        }
+    }
+
+    private sealed class TestCurrentUser(Guid userId) : ICurrentUserContext
+    {
+        public Guid? UserId => userId;
+        public string? UserEmail => null;
+        public string? AuthStrength => "test";
+        public bool IsAuthenticated => true;
+        public IReadOnlyList<string> Roles => [];
+        public bool HasRole(string role) => false;
+    }
+
     private async Task<Seeded> SeedAsync(
         PaymentStatus attemptStatus, bool orderExpired, TimeSpan? expiresIn = null)
     {
@@ -902,11 +1321,39 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         return new Seeded(attemptId, orderId, holdId, providerReference);
     }
 
+    private async Task<Guid> SeedPaidOriginalAttemptAsync(Guid orderId)
+    {
+        var attemptId = Guid.NewGuid();
+        await using var db = fixture.CreatePaymentDb();
+        db.PaymentAttempts.Add(new PaymentAttempt
+        {
+            Id = attemptId,
+            OrderId = orderId,
+            ActorId = Guid.NewGuid(),
+            IdempotencyKey = $"original-{attemptId:N}",
+            Provider = "PayPal",
+            ProviderReference = $"PP-ORIGINAL-{attemptId:N}",
+            ProviderTransactionReference = $"CAP-ORIGINAL-{attemptId:N}",
+            AmountMinor = AmountMinor,
+            Currency = Currency,
+            Status = PaymentStatus.Paid,
+            ExpiresAt = DateTime.UtcNow,
+            CreatedAt = DateTime.UtcNow.AddMinutes(-2),
+            PaidAt = DateTime.UtcNow.AddMinutes(-1)
+        });
+        await db.SaveChangesAsync();
+        return attemptId;
+    }
+
     private async Task<Guid> SeedRefundExceptionAsync(Guid attemptId)
     {
         var exception = NewRefundException(attemptId, $"refund-{Guid.NewGuid():N}");
         exception.ProviderRefundReference = "REF-1";
         await using var db = fixture.CreatePaymentDb();
+        exception.ProviderReference = await db.PaymentAttempts.AsNoTracking()
+            .Where(x => x.Id == attemptId)
+            .Select(x => x.ProviderReference)
+            .SingleAsync();
         db.PaymentExceptions.Add(exception);
         await db.SaveChangesAsync();
         return exception.Id;
@@ -948,6 +1395,22 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
             Status = status, ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow
         };
     }
+
+    private static PaymentAttempt LegacyAttempt(
+        Guid id, Guid orderId, PaymentStatus status, long amountMinor, string currency) => new()
+    {
+        Id = id,
+        OrderId = orderId,
+        ActorId = Guid.NewGuid(),
+        IdempotencyKey = $"legacy-{id:N}",
+        Provider = "PayPal",
+        ProviderReference = $"PP-LEGACY-{id:N}",
+        AmountMinor = amountMinor,
+        Currency = currency,
+        Status = status,
+        ExpiresAt = DateTime.UtcNow.AddMinutes(15),
+        CreatedAt = DateTime.UtcNow
+    };
 
     private async Task<PaymentState> ReadStateAsync(Seeded seeded)
     {

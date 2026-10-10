@@ -73,7 +73,8 @@ public sealed record VerifiedPaymentSuccess(
     string? ProviderTransactionReference,
     long? AmountMinor,
     string? Currency,
-    string Source);
+    string Source,
+    string? ProviderEventType = null);
 
 public interface IPaymentSettlementService
 {
@@ -152,6 +153,8 @@ public sealed class PaymentSettlementService(
                 Id = Guid.NewGuid(),
                 ProviderEventKey = success.ProviderEventKey!,
                 ProviderReference = attempt.ProviderReference,
+                EventType = success.ProviderEventType,
+                PaymentAttemptId = attempt.Id,
                 CreatedAt = dbNow
             };
             db.ProviderEvents.Add(providerEvent);
@@ -220,14 +223,14 @@ public sealed class PaymentSettlementService(
 
         if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= dbNow || !showIsSellable)
         {
-            return await ParkLateSuccessAsync(attempt, order, providerEvent, success.Source, dbNow, ct);
+            return await ParkLateSuccessAsync(attempt, order, providerEvent, success, success.Source, dbNow, ct);
         }
 
         await LockAsync(uow, """SELECT "Id" FROM "holds" WHERE "Id" = @id FOR UPDATE""", order.HoldId, ct);
         var hold = await booking.Holds.Include(x => x.Items).SingleAsync(x => x.Id == order.HoldId, ct);
         if (hold.ActorId != order.ActorId)
         {
-            return await ParkLateSuccessAsync(attempt, order, providerEvent,
+            return await ParkLateSuccessAsync(attempt, order, providerEvent, success,
                 "hold_actor_mismatch", dbNow, ct);
         }
 
@@ -254,7 +257,7 @@ public sealed class PaymentSettlementService(
             logger.LogWarning(ex,
                 "Verified payment for order {OrderId} arrived after inventory ownership was lost; parking for refund.",
                 order.Id);
-            return await ParkLateSuccessAsync(attempt, order, providerEvent,
+            return await ParkLateSuccessAsync(attempt, order, providerEvent, success,
                 "inventory_ownership_lost", dbNow, ct);
         }
         catch (Exception ex) when (ex is DbUpdateException or NpgsqlException)
@@ -391,16 +394,23 @@ public sealed class PaymentSettlementService(
 
         await LockAsync(uow, """SELECT "Id" FROM "orders" WHERE "Id" = @id FOR UPDATE""", attempt.OrderId, ct);
         var order = await booking.Orders.SingleAsync(x => x.Id == attempt.OrderId, ct);
-        order.Status = OrderStatus.Refunded;
+        // A late success can be the duplicate payment for an order that already has a
+        // different Paid attempt. Refund only this attempt's capture and keep the order
+        // Paid while the original capture remains settled.
+        var anotherPaidAttemptRemains = await db.PaymentAttempts.AnyAsync(
+            x => x.OrderId == attempt.OrderId && x.Id != attempt.Id && x.Status == PaymentStatus.Paid, ct);
+        order.Status = anotherPaidAttemptRemains ? OrderStatus.Paid : OrderStatus.Refunded;
 
         await outbox.WriteAsync("payment", attempt.Id.ToString(), "payment.refunded",
             new
             {
+                exceptionId = exception.Id,
                 attemptId = attempt.Id,
                 orderId = attempt.OrderId,
                 amountMinor,
                 currency,
-                providerRefundReference
+                providerRefundReference,
+                orderRemainsPaid = anotherPaidAttemptRemains
             },
             uow.Connection!, uow.Transaction, ct);
         // Refund does not reopen inventory; that is the current platform policy (ADR-booking-inventory-consistency.md).
@@ -561,6 +571,7 @@ public sealed class PaymentSettlementService(
         PaymentAttempt attempt,
         Order order,
         PaymentProviderEvent? providerEvent,
+        VerifiedPaymentSuccess success,
         string source,
         DateTime dbNow,
         CancellationToken ct)
@@ -586,6 +597,13 @@ public sealed class PaymentSettlementService(
                 uow.Connection!, uow.Transaction, ct);
         }
 
+        exception.ActualAmountMinor = success.AmountMinor;
+        exception.ActualCurrency = success.Currency;
+        exception.Provider = attempt.Provider;
+        exception.ProviderEventKey = success.ProviderEventKey;
+        exception.CreatedBy = success.Source;
+        exception.Reason = source.Length <= 1000 ? source : source[..1000];
+
         attempt.Status = PaymentStatus.UnknownPendingReconciliation;
         if (order.Status != OrderStatus.Paid)
             order.Status = OrderStatus.LateSuccessRefundPending;
@@ -595,7 +613,13 @@ public sealed class PaymentSettlementService(
         attempt.LastReconciledAt = dbNow;
         await ResolveManualReviewArtifactsAsync(attempt.Id, dbNow, ct);
         if (providerEvent is not null)
-            providerEvent.ResponseJson = JsonSerializer.Serialize(new { status = "late_success_refund_pending" }, Json);
+            providerEvent.ResponseJson = JsonSerializer.Serialize(new
+            {
+                status = "late_success_refund_pending",
+                amountMinor = success.AmountMinor,
+                currency = success.Currency,
+                captureReference = attempt.ProviderTransactionReference
+            }, Json);
         await booking.SaveChangesAsync(ct);
         await db.SaveChangesAsync(ct);
         await uow.CommitAsync(ct);

@@ -32,6 +32,56 @@ jobs:
         shell: pwsh
         run: ./scripts/test.ps1
 
+  backend-full-postgres:
+    name: Full backend suite with required PostgreSQL
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ticketing
+          POSTGRES_PASSWORD: ticketing
+          POSTGRES_DB: ticketing
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ticketing -d ticketing"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_POSTGRES: Host=localhost;Port=5432;Database=ticketing_api_tests;Username=ticketing;Password=ticketing
+      ConnectionStrings__Postgres: Host=localhost;Port=5432;Database=ticketing_api_tests;Username=ticketing;Password=ticketing
+      TICKETING_TEST_DB: Host=localhost;Port=5432;Database=ticketing_booking_tests;Username=ticketing;Password=ticketing
+      TICKETING_INV_TEST_DB: Host=localhost;Port=5432;Database=ticketing_inventory_tests;Username=ticketing;Password=ticketing
+      TICKETING_MAP_TEST_DB: Host=localhost;Port=5432;Database=ticketing_map_tests;Username=ticketing;Password=ticketing
+      TICKETING_BOOKING_API_TEST_DB: Host=localhost;Port=5432;Database=ticketing_booking_api_tests;Username=ticketing;Password=ticketing
+      TICKETING_CONFIRM_TEST_DB: Host=localhost;Port=5432;Database=ticketing_confirm_tests;Username=ticketing;Password=ticketing
+      REQUIRE_TEST_POSTGRES: "true"
+      ASPNETCORE_ENVIRONMENT: Development
+      Deployment__Tier: development
+      Migrations__ApplyOnStartup: "false"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Restore backend tests
+        run: dotnet restore production/Ticketing.sln
+      - name: Create isolated PostgreSQL test databases
+        env:
+          PGPASSWORD: ticketing
+        run: |
+          psql --host=localhost --port=5432 --username=ticketing --dbname=postgres --command='CREATE DATABASE ticketing_api_tests'
+          psql --host=localhost --port=5432 --username=ticketing --dbname=postgres --command='CREATE DATABASE ticketing_booking_tests'
+          psql --host=localhost --port=5432 --username=ticketing --dbname=postgres --command='CREATE DATABASE ticketing_inventory_tests'
+          psql --host=localhost --port=5432 --username=ticketing --dbname=postgres --command='CREATE DATABASE ticketing_map_tests'
+          psql --host=localhost --port=5432 --username=ticketing --dbname=postgres --command='CREATE DATABASE ticketing_booking_api_tests'
+          psql --host=localhost --port=5432 --username=ticketing --dbname=postgres --command='CREATE DATABASE ticketing_confirm_tests'
+      - name: Run every backend suite with PostgreSQL required
+        shell: pwsh
+        run: ./scripts/test.ps1
+
   catalog-postgres:
     name: Catalog PostgreSQL races
     runs-on: ubuntu-latest
@@ -180,6 +230,26 @@ jobs:
           dotnet run --no-build -c Release -- --migrate
           dotnet run --no-build -c Release -- --migrate
 
+      - name: Apply migrations concurrently on a fresh database
+        shell: bash
+        working-directory: production/backend/src/Ticketing.Api
+        run: |
+          set -euo pipefail
+          PGPASSWORD=ticketing psql --host=localhost --port=5432 --username=ticketing --dbname=postgres \
+            --command='CREATE DATABASE ticketing_concurrent'
+          export ConnectionStrings__Postgres='Host=localhost;Port=5432;Database=ticketing_concurrent;Username=ticketing;Password=ticketing'
+          dotnet run --no-build -c Release -- --migrate > /tmp/migrate-a.log 2>&1 &
+          migrate_a=$!
+          dotnet run --no-build -c Release -- --migrate > /tmp/migrate-b.log 2>&1 &
+          migrate_b=$!
+          status_a=0
+          status_b=0
+          wait "$migrate_a" || status_a=$?
+          wait "$migrate_b" || status_b=$?
+          cat /tmp/migrate-a.log /tmp/migrate-b.log
+          test "$status_a" -eq 0
+          test "$status_b" -eq 0
+
       - name: Migration tests with Postgres
         shell: pwsh
         run: ./scripts/test.ps1 -Project Ticketing.Api.Tests -Filter "FullyQualifiedName~Migration"
@@ -233,7 +303,7 @@ jobs:
 
   verify-integration:
     runs-on: ubuntu-latest
-    needs: [build-backend, build-frontend, security-scans, migrate-foundation]
+    needs: [build-backend, backend-full-postgres, build-frontend, security-scans, migrate-foundation]
     timeout-minutes: 20
     env:
       GIT_SHA: ${{ github.sha }}
@@ -270,7 +340,7 @@ jobs:
   publish-api-image:
     name: Build, scan, and publish API image
     if: github.event_name == 'push'
-    needs: [verify-integration, security-scans]
+    needs: [verify-integration, security-scans, build-backend, backend-full-postgres, catalog-postgres, outbox-postgres, api-postgres, migrate-foundation]
     runs-on: ubuntu-latest
     permissions:
       contents: read

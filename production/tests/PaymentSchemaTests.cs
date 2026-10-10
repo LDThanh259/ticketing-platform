@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 using Ticketing.Payment.Domain;
 using Ticketing.Payment.Infrastructure;
 using Ticketing.Payment.Persistence;
+using Ticketing.Core.Money;
 using Xunit;
 
 public sealed class PaymentSchemaTests
@@ -19,19 +21,42 @@ public sealed class PaymentSchemaTests
         Assert.Contains("20260914210000_UniquePaymentExceptions", migrations);
         Assert.Contains("20260915120000_PaymentAttemptConcurrencyAndRefundAudit", migrations);
         Assert.Contains("20260915172205_AddPayPalProviderReferencesAndRefund", migrations);
+        Assert.Contains("20261010111104_AddUnresolvedPaymentAttemptOrderIndex", migrations);
+        Assert.Contains("20261010112304_PersistPayPalWebhookAndCheckoutKeys", migrations);
+        Assert.Contains("20261010112733_AddRefundProviderRequestId", migrations);
+        Assert.Contains("20261010113347_EnforcePaymentAttemptInvariants", migrations);
     }
 
     [Fact]
-    public void PaymentAttempt_HasUniquePendingOrderIndex()
+    public void PaymentAttempt_HasUniqueUnresolvedOrderIndex()
     {
         using var db = NewContext();
 
-        var entity = db.Model.FindEntityType(typeof(PaymentAttempt))!;
-        var index = entity.GetIndexes().Single(i => i.GetDatabaseName() == "IX_payment_attempts_OrderId_Pending");
+        var entity = db.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(PaymentAttempt))!;
+        var index = entity.GetIndexes().Single(i => i.GetDatabaseName() == "IX_payment_attempts_OrderId_Unresolved");
 
         Assert.True(index.IsUnique);
         Assert.Equal(["OrderId"], index.Properties.Select(p => p.Name).ToArray());
-        Assert.Equal("\"Status\" = 'Pending'", index.GetFilter());
+        Assert.Equal("\"Status\" IN ('Pending','UnknownPendingReconciliation')", index.GetFilter());
+    }
+
+    [Fact]
+    public void PaymentAttempt_EnforcesPositiveAmountAllowedCurrenciesAndSinglePaidAttempt()
+    {
+        using var db = NewContext();
+
+        var entity = db.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(PaymentAttempt))!;
+        var paidIndex = entity.GetIndexes().Single(i => i.GetDatabaseName() == "IX_payment_attempts_OrderId_Paid");
+        var checks = entity.GetCheckConstraints().ToArray();
+
+        Assert.True(paidIndex.IsUnique);
+        Assert.Equal(["OrderId"], paidIndex.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal("\"Status\" = 'Paid'", paidIndex.GetFilter());
+        Assert.Equal("\"AmountMinor\" > 0",
+            Assert.Single(checks, c => c.Name == "chk_payment_attempt_amount_positive").Sql);
+        var supportedCurrencies = string.Join(",", CurrencyCatalog.Supported.Select(currency => $"'{currency.Code}'"));
+        Assert.Equal($"\"Currency\" IN ({supportedCurrencies})",
+            Assert.Single(checks, c => c.Name == "chk_payment_attempt_currency").Sql);
     }
 
     [Fact]
@@ -51,6 +76,7 @@ public sealed class PaymentSchemaTests
                 nameof(PaymentException.IdempotencyKey)
             ]));
         Assert.Equal(100, entity.FindProperty(nameof(PaymentException.ProviderRefundReference))!.GetMaxLength());
+        Assert.Equal(255, entity.FindProperty(nameof(PaymentException.ProviderRequestId))!.GetMaxLength());
     }
 
     [Fact]
@@ -61,6 +87,19 @@ public sealed class PaymentSchemaTests
 
         Assert.Equal(32, entity.FindProperty(nameof(PaymentAttempt.Provider))!.GetMaxLength());
         Assert.Equal(100, entity.FindProperty(nameof(PaymentAttempt.ProviderTransactionReference))!.GetMaxLength());
+        Assert.Equal(255, entity.FindProperty(nameof(PaymentAttempt.ProviderRequestId))!.GetMaxLength());
+    }
+
+    [Fact]
+    public void ProviderEvents_KeepVerifiedEventTypeAndAttemptLink()
+    {
+        using var db = NewContext();
+        var entity = db.Model.FindEntityType(typeof(PaymentProviderEvent))!;
+
+        Assert.Equal(120, entity.FindProperty(nameof(PaymentProviderEvent.EventType))!.GetMaxLength());
+        Assert.Equal(typeof(Guid?), entity.FindProperty(nameof(PaymentProviderEvent.PaymentAttemptId))!.ClrType);
+        Assert.Contains(entity.GetIndexes(), i => i.IsUnique
+            && i.Properties.Select(p => p.Name).SequenceEqual([nameof(PaymentProviderEvent.ProviderEventKey)]));
     }
 
     [Fact]

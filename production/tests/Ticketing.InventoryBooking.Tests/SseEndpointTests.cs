@@ -22,12 +22,14 @@ namespace Ticketing.InventoryBooking.Tests;
 /// Phase 5 — test SSE endpoint response format.
 /// Dùng TestHost (minimal, không cần Program.cs) để verify SSE response headers + body format.
 /// </summary>
-public class SseEndpointTests
+[Collection("InventoryDb")]
+public class SseEndpointTests(InventoryTestFixture fixture) : IAsyncLifetime
 {
-    private static string ConnectionString =>
-        (Environment.GetEnvironmentVariable("TICKETING_INV_TEST_DB")
-        ?? "Host=localhost;Port=5433;Database=ticketing_inv_test;Username=postgres;Password=postgres")
-        + ";Maximum Pool Size=20;Connection Idle Lifetime=60";
+    private string ConnectionString => fixture.ConnectionString;
+
+    public Task InitializeAsync() => fixture.ResetAsync();
+
+    public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
     public async Task SseStream_ReturnsCorrectHeadersAndFormat()

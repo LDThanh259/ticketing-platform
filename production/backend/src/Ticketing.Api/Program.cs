@@ -201,6 +201,15 @@ public class Program
                         Window = TimeSpan.FromHours(1),
                         QueueLimit = 0
                     }));
+            options.AddPolicy("paypal-webhook-ip", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    "paypal-webhook:" + (httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = builder.Configuration.GetValue("Payment:PayPal:WebhookRateLimitPerMinute", 120),
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    }));
 
             // Public Booking API — ngưỡng đọc từ cấu hình Booking:RateLimit.
             options.AddBookingRateLimitPolicies(builder.Configuration);
@@ -292,7 +301,7 @@ public class Program
         {
             if (string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString("Postgres")))
                 throw new InvalidOperationException("--migrate requires ConnectionStrings:Postgres.");
-            await BootstrapPersistenceAsync(app, force: true);
+            await BootstrapPersistenceAsync(app, force: true, seedIdentity: false);
             app.Logger.LogInformation("Migration-only run completed; exiting without starting the web host.");
             await app.DisposeAsync();
             return;
@@ -449,7 +458,7 @@ public class Program
         // nhánh Payment→Order đầy đủ chưa có. [Authorize] + audit log.
         app.MapBookingInternalEndpoints();
         app.MapBookingPublicEndpoints();
-        app.MapPaymentEndpoints();
+        app.MapPaymentEndpoints(app.Configuration);
         // Chỉ local + phải bật tay (Payment:SimulateWebhook:Enabled); Production không có route.
         app.MapSimulatedPayPalWebhookEndpoints(app.Configuration, app.Environment);
         app.MapTicketingEndpoints();
@@ -464,7 +473,7 @@ public class Program
         app.Run();
     }
 
-    private static void ValidateRuntimeConfiguration(IConfiguration configuration, IHostEnvironment environment)
+    internal static void ValidateRuntimeConfiguration(IConfiguration configuration, IHostEnvironment environment)
     {
         var errors = new List<string>();
         var tier = configuration["Deployment:Tier"]?.Trim();
@@ -589,11 +598,29 @@ public class Program
             RequireSecret("RabbitMq:Password", "ticketing");
         }
         RequireSecret("Notification:Email:ApiKey");
-        if (!string.IsNullOrWhiteSpace(configuration["VNPay:TmnCode"]))
+        var vnpayEnabled = configuration.GetValue<bool>("Payment:Vnpay:Enabled", false);
+        if (vnpayEnabled)
+        {
+            RequireSecret("VNPay:TmnCode");
             RequireSecret("VNPay:HashSecret");
+            if (!Uri.TryCreate(configuration["VNPay:BaseUrl"], UriKind.Absolute, out var vnpayBaseUrl)
+                || vnpayBaseUrl.Scheme != Uri.UriSchemeHttps)
+                errors.Add("Enabled VNPay requires an absolute HTTPS VNPay:BaseUrl.");
+            if (isProductionTier
+                && configuration["VNPay:BaseUrl"]?.Contains("sandbox", StringComparison.OrdinalIgnoreCase) == true)
+                errors.Add("Enabled VNPay cannot use a sandbox URL in Production.");
+        }
         if (!string.IsNullOrWhiteSpace(configuration["PayPal:ClientId"]))
             RequireSecret("PayPal:ClientSecret");
         RequireSecret("PayPal:WebhookId");
+        if (!Uri.TryCreate(configuration["PayPal:BaseUrl"], UriKind.Absolute, out var paypalBaseUrl)
+            || paypalBaseUrl.Scheme != Uri.UriSchemeHttps
+            || !string.IsNullOrEmpty(paypalBaseUrl.UserInfo)
+            || !string.IsNullOrEmpty(paypalBaseUrl.Query)
+            || !string.IsNullOrEmpty(paypalBaseUrl.Fragment)
+            || !(paypalBaseUrl.Host.Equals("paypal.com", StringComparison.OrdinalIgnoreCase)
+                || paypalBaseUrl.Host.EndsWith(".paypal.com", StringComparison.OrdinalIgnoreCase)))
+            errors.Add("PayPal:BaseUrl must be an HTTPS PayPal API URL.");
         if (configuration.GetValue<bool>("Migrations:ApplyOnStartup", false))
             errors.Add("Migrations:ApplyOnStartup must be false in production; run migrations as a release step.");
 
@@ -623,7 +650,8 @@ public class Program
                 || uri.Scheme != Uri.UriSchemeHttps
                 || uri.IsLoopback))
             errors.Add("Cors:AllowedOrigins must contain only explicit public HTTPS origins.");
-        if (configuration["VNPay:BaseUrl"]?.Contains("sandbox", StringComparison.OrdinalIgnoreCase) == true
+        if ((vnpayEnabled
+                && configuration["VNPay:BaseUrl"]?.Contains("sandbox", StringComparison.OrdinalIgnoreCase) == true)
             || configuration["PayPal:BaseUrl"]?.Contains("sandbox", StringComparison.OrdinalIgnoreCase) == true)
             errors.Add("Payment provider sandbox URLs are not allowed outside Development.");
 
@@ -664,7 +692,10 @@ public class Program
         return eventTypes;
     }
 
-    private static async Task BootstrapPersistenceAsync(WebApplication app, bool force = false)
+    private static async Task BootstrapPersistenceAsync(
+        WebApplication app,
+        bool force = false,
+        bool seedIdentity = true)
     {
         if (!force && !app.Configuration.GetValue<bool>("Migrations:ApplyOnStartup", false))
         {
@@ -689,10 +720,14 @@ public class Program
             return;
         }
 
+        await using var migrationLock = await AcquirePersistenceMigrationLockAsync(
+            connectionString,
+            cancellationToken);
+
         var identityDb = scope.ServiceProvider.GetService<IdentityDbContext>();
         if (identityDb is not null)
         {
-            await identityDb.Database.MigrateAsync(cancellationToken);
+            await MigrateDatabaseAsync(identityDb, cancellationToken);
         }
 
         var authDb = scope.ServiceProvider.GetService<global::Ticketing.Identity.Infrastructure.Persistence.Auth.AuthDbContext>();
@@ -700,25 +735,28 @@ public class Program
         {
             if (authDb.Database.IsRelational())
             {
-                await authDb.Database.MigrateAsync(cancellationToken);
+                await MigrateDatabaseAsync(authDb, cancellationToken);
             }
             else
             {
                 await authDb.Database.EnsureCreatedAsync(cancellationToken);
             }
-            await SeedOpenIddictApplicationsAsync(scope.ServiceProvider, app.Configuration, cancellationToken);
+            if (seedIdentity)
+            {
+                await SeedOpenIddictApplicationsAsync(scope.ServiceProvider, app.Configuration, cancellationToken);
+            }
         }
 
         var notificationDb = scope.ServiceProvider.GetService<NotificationDbContext>();
         if (notificationDb is not null)
         {
-            await notificationDb.Database.MigrateAsync(cancellationToken);
+            await MigrateDatabaseAsync(notificationDb, cancellationToken);
         }
 
         var mediaDb = scope.ServiceProvider.GetService<MediaDbContext>();
         if (mediaDb is not null)
         {
-            await mediaDb.Database.MigrateAsync(cancellationToken);
+            await MigrateDatabaseAsync(mediaDb, cancellationToken);
         }
 
         // Inventory + MapDefinition: có migrations riêng nhưng trước đây bị thiếu trong
@@ -727,13 +765,13 @@ public class Program
         var inventoryDb = scope.ServiceProvider.GetService<InventoryDbContext>();
         if (inventoryDb is not null)
         {
-            await inventoryDb.Database.MigrateAsync(cancellationToken);
+            await MigrateDatabaseAsync(inventoryDb, cancellationToken);
         }
 
         var mapDefinitionDb = scope.ServiceProvider.GetService<MapDefinitionDbContext>();
         if (mapDefinitionDb is not null)
         {
-            await mapDefinitionDb.Database.MigrateAsync(cancellationToken);
+            await MigrateDatabaseAsync(mapDefinitionDb, cancellationToken);
         }
 
         var catalogDb = scope.ServiceProvider.GetService<CatalogDbContext>();
@@ -749,8 +787,10 @@ public class Program
                     migration => migration.EndsWith("_GatePublishedMapBackfill", StringComparison.Ordinal));
                 if (rolloutGateIndex > 0)
                 {
-                    await catalogDb.Database.MigrateAsync(
-                        pendingCatalogMigrations[rolloutGateIndex - 1], cancellationToken);
+                    await MigrateDatabaseAsync(
+                        catalogDb,
+                        cancellationToken,
+                        pendingCatalogMigrations[rolloutGateIndex - 1]);
                 }
 
                 await PublishedShowMapBackfill.RunAsync(
@@ -761,7 +801,7 @@ public class Program
                     cancellationToken);
             }
 
-            await catalogDb.Database.MigrateAsync(cancellationToken);
+            await MigrateDatabaseAsync(catalogDb, cancellationToken);
         }
 
         // Booking (VAN_HANH-002): trước đây bị bỏ sót trong bootstrap nên DB sạch
@@ -772,13 +812,13 @@ public class Program
         var bookingDb = scope.ServiceProvider.GetService<BookingDbContext>();
         if (bookingDb is not null)
         {
-            await bookingDb.Database.MigrateAsync(cancellationToken);
+            await MigrateDatabaseAsync(bookingDb, cancellationToken);
         }
 
         var paymentDb = scope.ServiceProvider.GetService<PaymentDbContext>();
         if (paymentDb is not null)
         {
-            await paymentDb.Database.MigrateAsync(cancellationToken);
+            await MigrateDatabaseAsync(paymentDb, cancellationToken);
         }
 
         // Ticketing: `tickets` có FK sang `order_items` của Booking, nên PHẢI migrate sau
@@ -786,7 +826,7 @@ public class Program
         var ticketingDb = scope.ServiceProvider.GetService<TicketingDbContext>();
         if (ticketingDb is not null)
         {
-            await ticketingDb.Database.MigrateAsync(cancellationToken);
+            await MigrateDatabaseAsync(ticketingDb, cancellationToken);
         }
 
         // Admission (ADMISSION-001..003): `check_ins` có FK sang `tickets` của Ticketing nên
@@ -794,10 +834,56 @@ public class Program
         var admissionDb = scope.ServiceProvider.GetService<AdmissionDbContext>();
         if (admissionDb is not null)
         {
-            await admissionDb.Database.MigrateAsync(cancellationToken);
+            await MigrateDatabaseAsync(admissionDb, cancellationToken);
         }
 
         await EnsureInboxOutboxTablesAsync(app.Configuration, cancellationToken);
+    }
+
+    private static async Task<NpgsqlConnection> AcquirePersistenceMigrationLockAsync(
+        string connectionString,
+        CancellationToken cancellationToken)
+    {
+        // A session advisory lock serializes migrations across app processes, including
+        // migrations with CREATE/DROP INDEX CONCURRENTLY that cannot use a transaction.
+        // Disable pooling so closing this dedicated session always releases the lock.
+        var unpooledConnectionString = new NpgsqlConnectionStringBuilder(connectionString)
+        {
+            Pooling = false
+        }.ConnectionString;
+        var connection = new NpgsqlConnection(unpooledConnectionString);
+
+        try
+        {
+            await connection.OpenAsync(cancellationToken);
+            while (true)
+            {
+                await using var command = new NpgsqlCommand(
+                    "SELECT pg_try_advisory_lock(hashtext('ticketing.persistence.bootstrap')::bigint);",
+                    connection);
+                if (await command.ExecuteScalarAsync(cancellationToken) is true)
+                {
+                    return connection;
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);
+            }
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
+    }
+
+    private static Task MigrateDatabaseAsync(
+        DbContext db,
+        CancellationToken cancellationToken,
+        string? targetMigration = null)
+    {
+        // Concurrent index builds may take longer than the provider's 30 second default.
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(15));
+        return db.Database.MigrateAsync(targetMigration, cancellationToken);
     }
 
     private static async Task SeedOpenIddictApplicationsAsync(

@@ -15,15 +15,18 @@ public class EmailService : IEmailService
     private readonly HttpClient _httpClient;
     private readonly EmailConfiguration _config;
     private readonly ILogger<EmailService> _logger;
+    private readonly EmailSendPacer _sendPacer;
 
     public EmailService(
         HttpClient httpClient,
         IOptions<EmailConfiguration> options,
-        ILogger<EmailService> logger)
+        ILogger<EmailService> logger,
+        EmailSendPacer? sendPacer = null)
     {
         _httpClient = httpClient;
         _config = options.Value;
         _logger = logger;
+        _sendPacer = sendPacer ?? new EmailSendPacer(_config.MaxSendsPerSecond);
     }
 
     public async Task SendEmailAsync(
@@ -40,6 +43,8 @@ public class EmailService : IEmailService
             _logger.LogError("Brevo API Key is missing or using placeholder in configuration.");
             throw new InvalidOperationException("Brevo API Key is not configured correctly.");
         }
+
+        await _sendPacer.WaitAsync(cancellationToken);
 
         var payload = new Dictionary<string, object>
         {
@@ -128,4 +133,36 @@ public class EmailService : IEmailService
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+}
+
+/// <summary>Limits email request starts per process so cancellation bursts are paced.</summary>
+public sealed class EmailSendPacer
+{
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly TimeSpan _interval;
+    private DateTimeOffset _nextSendAt;
+
+    public EmailSendPacer(int maxSendsPerSecond)
+    {
+        if (maxSendsPerSecond is < 1 or > 100)
+            throw new ArgumentOutOfRangeException(nameof(maxSendsPerSecond), "Email send rate must be between 1 and 100 per second.");
+        _interval = TimeSpan.FromSeconds(1d / maxSendsPerSecond);
+    }
+
+    public async ValueTask WaitAsync(CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (_nextSendAt > now)
+                await Task.Delay(_nextSendAt - now, cancellationToken);
+
+            _nextSendAt = (DateTimeOffset.UtcNow > _nextSendAt ? DateTimeOffset.UtcNow : _nextSendAt) + _interval;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 }

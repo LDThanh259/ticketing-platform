@@ -256,6 +256,7 @@ services:
       # Khoá cho header X-Simulated-Webhook-Key, dùng khi gọi qua Docker publish (IP nguồn
       # là bridge chứ không phải loopback). Rỗng ⇒ không có nắp thò, chỉ loopback thật.
       Payment__SimulateWebhook__Key: ${PAYMENT_SIMULATE_WEBHOOK_KEY:-}
+      Payment__Vnpay__Enabled: ${PAYMENT_VNPAY_ENABLED:-false}
       # Stop switch: automatic late-success refunds stay off until explicitly enabled.
       Payment__Reconciliation__AutoRefundPayPalLateSuccess: ${PAYMENT_AUTO_REFUND_PAYPAL_LATE_SUCCESS:-false}
       Payment__Reconciliation__AutoRefundEventCancellation: ${PAYMENT_AUTO_REFUND_EVENT_CANCELLATION:-true}

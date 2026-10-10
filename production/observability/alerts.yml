@@ -91,6 +91,24 @@ groups:
           summary: A verified payment amount mismatch needs review
           description: Provider-reported payment money differs from the attempt and has not been resolved.
 
+      - alert: PaymentManualReviewBacklog
+        expr: payment_manual_review_count > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Payment items are waiting for manual review
+          description: Payment exceptions or attempts require an operator decision.
+
+      - alert: PaymentManualReviewTooOld
+        expr: payment_manual_review_oldest_age > 300
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: A payment manual-review item is overdue
+          description: The oldest unresolved payment manual-review item has been waiting for more than five minutes.
+
       - alert: InventoryExpiryWorkerStale
         expr: time() - max by (worker) (inventory_expiry_worker_last_sweep_timestamp_seconds) > 60
         for: 15s

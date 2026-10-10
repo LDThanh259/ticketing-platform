@@ -23,14 +23,23 @@ public static class PaymentModuleExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.Configure<VnpayOptions>(configuration.GetSection(VnpayOptions.SectionName));
-        services.AddSingleton<VnpayAdapter>();
+        if (configuration.GetValue<bool>("Payment:Vnpay:Enabled", false))
+        {
+            services.Configure<VnpayOptions>(configuration.GetSection(VnpayOptions.SectionName));
+            services.AddSingleton<VnpayAdapter>();
+        }
         services.Configure<PayPalOptions>(configuration.GetSection(PayPalOptions.SectionName));
         services.AddHttpClient("PayPal", (provider, client) =>
         {
             var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<PayPalOptions>>().Value;
-            if (!Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUri))
-                throw new InvalidOperationException("PayPal:BaseUrl must be an absolute URL.");
+            if (!Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUri)
+                || baseUri.Scheme != Uri.UriSchemeHttps
+                || !string.IsNullOrEmpty(baseUri.UserInfo)
+                || !string.IsNullOrEmpty(baseUri.Query)
+                || !string.IsNullOrEmpty(baseUri.Fragment)
+                || !(baseUri.Host.Equals("paypal.com", StringComparison.OrdinalIgnoreCase)
+                    || baseUri.Host.EndsWith(".paypal.com", StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("PayPal:BaseUrl must be an HTTPS PayPal API URL.");
             client.BaseAddress = baseUri;
             client.Timeout = TimeSpan.FromSeconds(15);
         });

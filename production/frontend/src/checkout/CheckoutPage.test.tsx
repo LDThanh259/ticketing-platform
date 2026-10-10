@@ -356,6 +356,30 @@ it('surfaces the payment conflict instead of retrying blindly', async () => {
   expect(redirect.calls).toEqual([]);
 });
 
+it('polls the order after an unresolved payment and displays the server status', async () => {
+  const paidOrder = { ...ORDER, status: 'Paid' };
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    if (url.endsWith('/api/booking/orders')) return raw(ORDER, 201);
+    if (url.endsWith('/api/payments/attempts'))
+      return raw({ error: 'payment_pending_reconciliation' }, 409);
+    if (url.endsWith('/api/booking/orders/order-1')) return raw(paidOrder);
+    throw new Error(`unexpected request ${url}`);
+  });
+  open();
+  await waitForPrice();
+  fillBuyer();
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Thanh toán bằng VNPay' }));
+
+  expect(await screen.findByText('Thanh toán đã được xác nhận.')).toBeInTheDocument();
+  expect(screen.getByText('Paid', { exact: true })).toBeInTheDocument();
+  expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/booking/orders/order-1'))).toBe(true);
+  expect(redirect.calls).toEqual([]);
+});
+
 it('names the blocking provider when another one is still in progress', async () => {  fetchMock.mockImplementation(async (url: string) => {
     if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
     if (url.endsWith('/availability')) return raw(AVAILABILITY);
@@ -429,6 +453,26 @@ it('explains an unsupported currency instead of inviting a pointless retry', asy
   fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
   await waitFor(() => expect(calls).toBe(2));
   expect(await screen.findByText(/Cổng PayPal không hỗ trợ loại tiền tệ/)).toBeInTheDocument();
+});
+
+it('explains that a zero-total order cannot start a payment session', async () => {
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
+    if (url.endsWith('/availability')) return raw(AVAILABILITY);
+    if (url.includes('/api/catalog/events/')) return raw({ success: true, data: EVENT });
+    if (url.endsWith('/api/booking/orders')) return raw({ ...ORDER, amountMinor: 0 }, 201);
+    if (url.endsWith('/api/payments/paypal/attempts'))
+      return raw({ error: 'payment_amount_not_positive' }, 409);
+    throw new Error(`unexpected request ${url}`);
+  });
+  open();
+  await waitForPrice();
+  fillBuyer();
+  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' }));
+
+  expect(await screen.findByText(/không có số tiền cần thanh toán/)).toBeInTheDocument();
+  expect(redirect.calls).toEqual([]);
 });
 
 it('explains a key already consumed by the other provider and recovers on retry', async () => {
@@ -543,7 +587,7 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
     // Không bắt buyer tạo đơn thứ hai — server sẽ trả ORDER_ALREADY_CREATED.
     expect(screen.queryByRole('button', { name: /Tạo đơn/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Họ và tên')).not.toBeInTheDocument();
-    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+    expect(screen.getByRole('timer')).toBeInTheDocument();
     // `orderCalls()` chỉ khớp POST /orders — GET order-1 có hậu tố khác.
     expect(orderCalls()).toHaveLength(0);
   });

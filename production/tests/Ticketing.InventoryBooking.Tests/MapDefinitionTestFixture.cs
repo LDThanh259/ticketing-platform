@@ -13,7 +13,7 @@ namespace Ticketing.InventoryBooking.Tests;
 
 /// <summary>
 /// Fixture cho EventPublishedConsumer tests — tạo schema MapDefinition + Inventory
-/// trên cùng test DB (ticketing_inv_test), seed layout thật (2 section: Seated + GA).
+/// trên test DB riêng (TICKETING_MAP_TEST_DB), seed layout thật (2 section: Seated + GA).
 /// Dùng migrations thật để đảm bảo schema khớp production.
 /// </summary>
 public sealed class MapDefinitionTestFixture : IAsyncLifetime
@@ -32,8 +32,8 @@ public sealed class MapDefinitionTestFixture : IAsyncLifetime
     public const string GaSectionId = "7f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a62";
 
     public string ConnectionString { get; private set; } =
-        (Environment.GetEnvironmentVariable("TICKETING_INV_TEST_DB")
-        ?? "Host=localhost;Port=5433;Database=ticketing_inv_test;Username=postgres;Password=postgres")
+        (Environment.GetEnvironmentVariable("TICKETING_MAP_TEST_DB")
+        ?? "Host=localhost;Port=5433;Database=ticketing_map_test;Username=postgres;Password=postgres")
         + ";Maximum Pool Size=50;Connection Idle Lifetime=60";
 
     private bool _schemaInitialized;

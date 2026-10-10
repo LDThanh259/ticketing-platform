@@ -24,6 +24,10 @@ internal static class TestSessionFactory
         => factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("ConnectionStrings:Postgres", "");
+            // Bootstrap the in-memory auth schema and seed the OpenIddict BFF client.
+            // CI disables PostgreSQL startup migrations globally, so make this test-only
+            // in-memory bootstrap explicit for WebApplicationFactory tests.
+            builder.UseSetting("Migrations:ApplyOnStartup", "true");
             builder.UseSetting("ReverseProxy:KnownProxies:0", "127.0.0.1");
             builder.UseSetting("ReverseProxy:KnownProxies:1", "::1");
         });
