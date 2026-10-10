@@ -3,8 +3,8 @@ using Microsoft.AspNetCore.Http;
 namespace Ticketing.Infrastructure.Auth;
 
 /// <summary>
-/// Quy ước chung của platform: tổ chức đang hành động lấy từ header <c>X-Organization-Id</c>
-/// (hoặc route value <c>orgId</c>).
+/// Quy ước chung của platform: tổ chức đang hành động lấy từ route value <c>orgId</c> nếu có,
+/// nếu không thì từ header <c>X-Organization-Id</c>.
 ///
 /// <para>Nằm ở Infrastructure chứ không ở Identity để mọi module — kể cả module cấm tham chiếu
 /// Identity — đọc cùng một chỗ. Nếu để trong Identity, mọi module muốn ràng buộc phạm vi tổ
@@ -20,14 +20,17 @@ public static class OrganizationContext
 
     public static Guid? TryRead(HttpContext httpContext)
     {
-        if (httpContext.Request.Headers.TryGetValue(HeaderName, out var header)
-            && Guid.TryParse(header.FirstOrDefault(), out var orgId))
+        // A route-scoped endpoint must authorize the same organization it acts on.
+        // Otherwise a caller can authorize against an organization in the header
+        // while targeting a different organization in the route.
+        if (httpContext.Request.RouteValues.TryGetValue("orgId", out var value)
+            && Guid.TryParse(value?.ToString(), out var orgId))
         {
             return orgId;
         }
 
-        if (httpContext.Request.RouteValues.TryGetValue("orgId", out var value)
-            && Guid.TryParse(value?.ToString(), out orgId))
+        if (httpContext.Request.Headers.TryGetValue(HeaderName, out var header)
+            && Guid.TryParse(header.FirstOrDefault(), out orgId))
         {
             return orgId;
         }
