@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Booking.Domain;
+using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Domain.Enums;
 using Xunit;
 
@@ -344,6 +345,7 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
         // Bản ghi vượt retention 24h: key phải được giải phóng, không replay hold cũ.
         await fixture.AgeIdempotencyRecordAsync(
             BookingPublicApiFixture.CreateHoldScope, DateTime.UtcNow.AddMinutes(-1));
+        await ExpireHoldAsync(firstHold, DateTime.UtcNow.AddMinutes(-1));
 
         using var second = await client.SendAsync(fixture.Json(
             HttpMethod.Post, "/api/booking/holds",
@@ -371,6 +373,7 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
             fixture.OrderRequest(firstHold, fixture.ExpectedTotal(1, 0), "order-expired"));
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         var firstOrder = (await ReadJsonAsync(first)).RootElement.GetProperty("orderId").GetGuid();
+        await ExpireHoldAsync(firstHold, DateTime.UtcNow.AddMinutes(-1));
 
         await fixture.AgeIdempotencyRecordAsync(
             BookingPublicApiFixture.CreateOrderScope, DateTime.UtcNow.AddMinutes(-1));
@@ -496,6 +499,7 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
     {
         var (u1, u2, _) = await fixture.GetSeedIdsAsync();
         using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+        using var otherActor = fixture.CreateClient(BookingPublicApiFixture.ActorB);
 
         using var holder = await client.SendAsync(fixture.Json(
             HttpMethod.Post, "/api/booking/holds",
@@ -503,7 +507,7 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
             "key-holder"));
         Assert.Equal(HttpStatusCode.Created, holder.StatusCode);
 
-        using var response = await client.SendAsync(fixture.Json(
+        using var response = await otherActor.SendAsync(fixture.Json(
             HttpMethod.Post, "/api/booking/holds",
             new
             {
@@ -698,6 +702,100 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
         Assert.Equal(0, await fixture.CountReleasedGaHoldsAsync(holdId));
         Assert.Equal(3, await fixture.ReadBucketHeldAsync(bucketId));
         Assert.Equal(InventoryUnitStatus.Held, await fixture.ReadSeatStatusAsync(u1));
+    }
+
+    [Fact]
+    public async Task CreateHold_WhenAnOrderIsPending_ReturnsClearPendingOrderConflict()
+    {
+        var (seatId, otherSeatId, _) = await fixture.GetSeedIdsAsync();
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+        var holdId = await CreateHoldAsync(seatId, null, 0);
+        using var orderResponse = await client.SendAsync(
+            fixture.OrderRequest(holdId, fixture.ExpectedTotal(1, 0), "pending-order-blocks-second-hold"));
+        Assert.Equal(HttpStatusCode.Created, orderResponse.StatusCode);
+
+        using var nextHold = await client.SendAsync(fixture.Json(
+            HttpMethod.Post, "/api/booking/holds",
+            new { showId = BookingPublicApiFixture.ShowId, seats = new[] { new { inventoryUnitId = otherSeatId } } },
+            "pending-order-second-hold"));
+
+        Assert.Equal(HttpStatusCode.Conflict, nextHold.StatusCode);
+        var problem = await ReadJsonAsync(nextHold);
+        Assert.Equal("PENDING_ORDER_EXISTS", problem.RootElement.GetProperty("errorCode").GetString());
+        Assert.Contains("wait for it to expire", problem.RootElement.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task CreateHold_ReclaimsExpiredSeatBeforeExpiryWorkerRuns()
+    {
+        var (seatId, _, _) = await fixture.GetSeedIdsAsync();
+        var oldHoldId = await CreateHoldAsync(seatId, null, 0);
+        await ExpireHoldAsync(oldHoldId, DateTime.UtcNow.AddMinutes(-1));
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+
+        using var response = await client.SendAsync(fixture.Json(
+            HttpMethod.Post, "/api/booking/holds",
+            new { showId = BookingPublicApiFixture.ShowId, seats = new[] { new { inventoryUnitId = seatId } } },
+            "key-reclaim-expired-seat"));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var newHoldId = (await ReadJsonAsync(response)).RootElement.GetProperty("holdId").GetGuid();
+        await using var inventoryDb = fixture.CreateInventoryDb();
+        var unit = await inventoryDb.InventoryUnits.SingleAsync(unit => unit.Id == seatId);
+        Assert.Equal(InventoryUnitStatus.Held, unit.Status);
+        Assert.Equal(newHoldId, unit.ActiveHoldId);
+        Assert.NotEqual(oldHoldId, newHoldId);
+    }
+
+    [Fact]
+    public async Task DeleteHold_RacingExpirySweep_ReleasesInventoryOnlyOnce()
+    {
+        var (seatId, _, bucketId) = await fixture.GetSeedIdsAsync();
+        var holdId = await CreateHoldAsync(seatId, bucketId, 3);
+        await ExpireHoldAsync(holdId, DateTime.UtcNow.AddMinutes(-1));
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+
+        var cancelTask = client.DeleteAsync($"/api/booking/holds/{holdId}");
+        var sweepTask = Task.Run(async () =>
+        {
+            await using var inventoryDb = fixture.CreateInventoryDb();
+            var service = new InventoryReservationService(inventoryDb, new NullAvailabilityNotifier());
+            var now = DateTime.UtcNow;
+            var seatReleases = await service.ReleaseExpiredBatchAsync(500, now, CancellationToken.None);
+            var gaReleases = await service.ReleaseExpiredGaBatchAsync(500, now, CancellationToken.None);
+            return (seatReleases, gaReleases);
+        });
+
+        using var response = await cancelTask;
+        var (seatReleases, gaReleases) = await sweepTask;
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Expired", (await ReadJsonAsync(response)).RootElement.GetProperty("status").GetString());
+        Assert.Equal(1, seatReleases);
+        Assert.Equal(1, gaReleases);
+        Assert.Equal(InventoryUnitStatus.Available, await fixture.ReadSeatStatusAsync(seatId));
+        Assert.Equal(0, await fixture.ReadBucketHeldAsync(bucketId));
+        Assert.Equal(1, await fixture.CountReleasedGaHoldsAsync(holdId));
+    }
+
+    [Fact]
+    public async Task DeleteHold_ExpiredPendingOrder_ExpiresOrderAndHold_WithoutFalseConflict()
+    {
+        var (u1, _, _) = await fixture.GetSeedIdsAsync();
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+        var holdId = await CreateHoldAsync(u1, null, 0);
+        using (var order = await client.SendAsync(
+                   fixture.OrderRequest(holdId, fixture.ExpectedTotal(1, 0), "order-expired-hold")))
+            Assert.Equal(HttpStatusCode.Created, order.StatusCode);
+
+        await ExpireHoldAsync(holdId, DateTime.UtcNow.AddMinutes(-1));
+        using var response = await client.DeleteAsync($"/api/booking/holds/{holdId}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Expired", (await ReadJsonAsync(response)).RootElement.GetProperty("status").GetString());
+        Assert.Equal(HoldStatus.Expired, await fixture.ReadHoldStatusAsync(holdId));
+        await using var db = fixture.CreateBookingDb();
+        var expiredOrder = await db.Orders.SingleAsync(o => o.HoldId == holdId);
+        Assert.Equal(OrderStatus.Expired, expiredOrder.Status);
     }
 
     [Fact]
@@ -910,13 +1008,16 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
     {
         var (u1, u2, _) = await fixture.GetSeedIdsAsync();
         var holdA = await CreateHoldAsync(u1, null, 0);
-        var holdB = await CreateHoldAsync(u2, null, 0);
         using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
         var total = fixture.ExpectedTotal(1, 0);
 
         using var first = await client.SendAsync(fixture.OrderRequest(holdA, total, "order-key"));
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
 
+        // The first order still owns a live hold until payment completes. Expire it
+        // to make room for the distinct request under the one-live-hold limit.
+        await ExpireHoldAsync(holdA, DateTime.UtcNow.AddMinutes(-1));
+        var holdB = await CreateHoldAsync(u2, null, 0);
         using var second = await client.SendAsync(fixture.OrderRequest(holdB, total, "order-key"));
         Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
         Assert.Equal(
@@ -1001,13 +1102,16 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
 
         for (var i = 0; i < 3; i++)
         {
-            await CreateOrderForClientAsync(clientA, $"list-a-{i}", seatIndex: i);
+            var orderId = await CreateOrderForClientAsync(clientA, $"list-a-{i}", seatIndex: i);
+            await ExpireOrderHoldAsync(orderId);
         }
 
         var foreignSeats = await fixture.GetFreeSeatIdsAsync(5);
         using var foreignClient = fixture.CreateClient(BookingPublicApiFixture.ActorB);
-        await CreateOrderOnSeatAsync(foreignClient, foreignSeats[3], "list-b-1");
-        await CreateOrderOnSeatAsync(foreignClient, foreignSeats[4], "list-b-2");
+        var firstForeignOrder = await CreateOrderOnSeatAsync(foreignClient, foreignSeats[3], "list-b-1");
+        await ExpireOrderHoldAsync(firstForeignOrder);
+        var secondForeignOrder = await CreateOrderOnSeatAsync(foreignClient, foreignSeats[4], "list-b-2");
+        await ExpireOrderHoldAsync(secondForeignOrder);
 
         using var response = await clientA.GetAsync("/api/booking/orders?page=1&pageSize=2");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -1046,7 +1150,9 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
     {
         using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
         var first = await CreateOrderForClientAsync(client, "sort-0", seatIndex: 0);
+        await ExpireOrderHoldAsync(first);
         var second = await CreateOrderForClientAsync(client, "sort-1", seatIndex: 1);
+        await ExpireOrderHoldAsync(second);
         var third = await CreateOrderForClientAsync(client, "sort-2", seatIndex: 2);
 
         using var response = await client.GetAsync("/api/booking/orders?page=1&pageSize=3");
@@ -1187,12 +1293,28 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
         return (await ReadJsonAsync(orderResponse)).RootElement.GetProperty("orderId").GetGuid();
     }
 
+    private async Task ExpireOrderHoldAsync(Guid orderId)
+    {
+        Guid holdId;
+        await using (var db = fixture.CreateBookingDb())
+        {
+            holdId = await db.Orders.AsNoTracking()
+                .Where(order => order.Id == orderId)
+                .Select(order => order.HoldId)
+                .SingleAsync();
+        }
+
+        await ExpireHoldAsync(holdId, DateTime.UtcNow.AddMinutes(-1));
+    }
+
     private async Task ExpireHoldAsync(Guid holdId, DateTime expiresAt)
     {
         await using var db = fixture.CreateBookingDb();
         var hold = await db.Holds.SingleAsync(h => h.Id == holdId);
         hold.ExpiresAt = expiresAt;
         await db.SaveChangesAsync();
+        await db.Orders.Where(o => o.HoldId == holdId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(o => o.ExpiresAt, expiresAt));
 
         await using var inv = fixture.CreateInventoryDb();
         var seatIds = await db.HoldItems.AsNoTracking()

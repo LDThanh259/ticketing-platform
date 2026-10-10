@@ -8,6 +8,7 @@ using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Abstractions;
+using Ticketing.Infrastructure.Persistence;
 
 namespace Ticketing.Booking.Api;
 
@@ -54,7 +55,8 @@ public static class BookingPublicEndpoints
 
     private static async Task<IResult> CreateHoldAsync(
         HttpContext http,
-        CreateHoldHandler handler,
+        IServiceScopeFactory scopeFactory,
+        ILoggerFactory loggerFactory,
         ICurrentUserContext currentUser,
         CancellationToken ct)
     {
@@ -107,11 +109,14 @@ public static class BookingPublicEndpoints
             gaItems.Select(g => new GaHoldRequest(g.BucketId, g.Quantity)).ToList(),
             key);
 
-        var result = await handler.HandleAsync(request, actor, ct);
+        var logger = loggerFactory.CreateLogger("BookingPublicEndpoints");
+        var result = await PostgresTransactionRetry.ExecuteInFreshScopeAsync<CreateHoldHandler, CreateHoldResult>(
+            scopeFactory, handler => handler.HandleAsync(request, actor, ct),
+            "booking.create_hold", logger, ct);
 
         if (!result.Success)
         {
-            return BookingProblem.Result(http, result.ErrorCode ?? BookingErrorCode.Validation);
+            return BookingProblem.Result(http, result.ErrorCode ?? BookingErrorCode.Validation, result.ErrorMessage);
         }
 
         var response = new CreateHoldResponse(
@@ -144,7 +149,8 @@ public static class BookingPublicEndpoints
     private static async Task<IResult> CancelHoldAsync(
         HttpContext http,
         Guid id,
-        CancelHoldHandler handler,
+        IServiceScopeFactory scopeFactory,
+        ILoggerFactory loggerFactory,
         ICurrentUserContext currentUser,
         CancellationToken ct)
     {
@@ -153,7 +159,10 @@ public static class BookingPublicEndpoints
             return BookingProblem.Unauthorized(http);
         }
 
-        var result = await handler.HandleAsync(id, actor, ct);
+        var logger = loggerFactory.CreateLogger("BookingPublicEndpoints");
+        var result = await PostgresTransactionRetry.ExecuteInFreshScopeAsync<CancelHoldHandler, CancelHoldResult>(
+            scopeFactory, handler => handler.HandleAsync(id, actor, ct),
+            "booking.cancel_hold", logger, ct);
         if (!result.Success)
         {
             return BookingProblem.Result(http, result.ErrorCode ?? BookingErrorCode.Validation);
@@ -168,7 +177,8 @@ public static class BookingPublicEndpoints
 
     private static async Task<IResult> CreateOrderAsync(
         HttpContext http,
-        CreateOrderHandler handler,
+        IServiceScopeFactory scopeFactory,
+        ILoggerFactory loggerFactory,
         BookingQueries queries,
         ICurrentUserContext currentUser,
         CancellationToken ct)
@@ -207,7 +217,10 @@ public static class BookingPublicEndpoints
 
         var command = new CreateOrderCommand(
             body.HoldId, buyer, body.TermsAccepted, body.AcceptedTotal, key, body.AcceptedCurrency);
-        var result = await handler.HandleAsync(command, actor, ct);
+        var logger = loggerFactory.CreateLogger("BookingPublicEndpoints");
+        var result = await PostgresTransactionRetry.ExecuteInFreshScopeAsync<CreateOrderHandler, CreateOrderResult>(
+            scopeFactory, handler => handler.HandleAsync(command, actor, ct),
+            "booking.create_order", logger, ct);
 
         if (!result.Success)
         {

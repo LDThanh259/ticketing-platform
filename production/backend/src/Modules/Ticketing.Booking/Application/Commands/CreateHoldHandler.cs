@@ -33,6 +33,9 @@ public sealed class CreateHoldHandler(
     /// <summary>Scope idempotency cho luồng tạo Hold.</summary>
     public const string IdempotencyScope = BookingIdempotencyStore.CreateHoldScope;
 
+    public const int MaxActiveHoldsPerActorPerShow = 1;
+    public const int MaxTicketsPerActorPerShow = 10;
+
     public async Task<CreateHoldResult> HandleAsync(
         CreateHoldRequest request, Guid actorId, CancellationToken ct)
     {
@@ -47,6 +50,7 @@ public sealed class CreateHoldHandler(
             .GroupBy(g => g.BucketId)
             .Select(g => new GaHoldRequest(g.Key, g.Sum(x => x.Quantity)))
             .Where(g => g.Quantity > 0)
+            .OrderBy(g => g.BucketId)
             .ToList();
 
         // Fingerprint do SERVER canonicalize (hop-dong-chung.md:22) và chỉ phụ thuộc
@@ -122,6 +126,33 @@ public sealed class CreateHoldHandler(
                 }
             }
 
+            InventoryHoldMetrics.RecordRequest();
+
+            if (seatIds.Count + mergedGaItems.Sum(x => x.Quantity) > MaxTicketsPerActorPerShow)
+            {
+                await uow.RollbackAsync(ct);
+                return CreateHoldResult.Fail(BookingErrorCode.OrderQuantityOutOfRange,
+                    $"A maximum of {MaxTicketsPerActorPerShow} tickets may be held per show.");
+            }
+
+            var requestedTickets = seatIds.Count + mergedGaItems.Sum(x => x.Quantity);
+            var usage = await ReadActorShowUsageAsync(actorId, request.ShowId, dbNow, ct);
+            if (usage.ActiveHolds >= MaxActiveHoldsPerActorPerShow)
+            {
+                await uow.RollbackAsync(ct);
+                return usage.HasPendingOrder
+                    ? CreateHoldResult.Fail(BookingErrorCode.PendingOrderExists,
+                        "A pending order already uses your hold for this show. Continue that checkout or wait for it to expire.")
+                    : CreateHoldResult.Fail(BookingErrorCode.ActiveHoldExists,
+                        "Cancel or finish the existing hold for this show before creating another.");
+            }
+            if (usage.Tickets + requestedTickets > MaxTicketsPerActorPerShow)
+            {
+                await uow.RollbackAsync(ct);
+                return CreateHoldResult.Fail(BookingErrorCode.OrderQuantityOutOfRange,
+                    $"A maximum of {MaxTicketsPerActorPerShow} tickets may be held per show.");
+            }
+
             // 5. Từ đây là đường TẠO MỚI. Các điều kiện dưới đây đều phụ thuộc trạng
             //    thái bán hàng theo thời gian — cố ý chạy SAU idempotency (xem lý do ở bước 4).
             //    Mọi nhánh fail đều rollback để bản ghi Processing không bị commit.
@@ -151,7 +182,7 @@ public sealed class CreateHoldHandler(
             if (allTicketTypeIds.Length > 0)
             {
                 var ticketTypes = await catalogReader.GetBatchByIdsAsync(allTicketTypeIds, ct);
-                var now = DateTime.UtcNow;
+                var now = dbNow;
 
                 // Validate từng ghế theo MinPerOrder/MaxPerOrder của TicketType
                 foreach (var seatId in seatIds)
@@ -204,6 +235,7 @@ public sealed class CreateHoldHandler(
                     request.ShowId, seatIds, holdId, expiresAt, dbNow, conn, tx, ct);
                 if (!seatResult.Success)
                 {
+                    InventoryHoldMetrics.RecordUnavailable("seat");
                     await uow.RollbackAsync(ct);
                     return CreateHoldResult.Fail(BookingErrorCode.InventoryUnavailable,
                         $"Seat unavailable ({seatResult.ReservedCount}/{seatResult.RequestedCount} held)");
@@ -220,6 +252,11 @@ public sealed class CreateHoldHandler(
                 if (!gaResult.Success)
                 {
                     await uow.RollbackAsync(ct);
+                    if (gaResult.Retryable)
+                        return CreateHoldResult.Fail(BookingErrorCode.ConcurrentModification,
+                            "Inventory is being released by another request. Retry with the same idempotency key.");
+
+                    InventoryHoldMetrics.RecordUnavailable("ga");
                     return CreateHoldResult.Fail(BookingErrorCode.InventoryUnavailable,
                         $"GA unavailable, available={gaResult.Available}");
                 }
@@ -315,6 +352,44 @@ public sealed class CreateHoldHandler(
         cmd.Parameters.AddWithValue("actorId", actorId);
         var value = await cmd.ExecuteScalarAsync(ct);
         return value is DateTime expiresAt ? DateTime.SpecifyKind(expiresAt, DateTimeKind.Utc) : null;
+    }
+
+    private async Task<(int ActiveHolds, long Tickets, bool HasPendingOrder)> ReadActorShowUsageAsync(
+        Guid actorId, Guid showId, DateTime dbNow, CancellationToken ct)
+    {
+        var connection = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
+        var transaction = uow.Transaction;
+        var lockKey = $"booking-hold:{actorId:N}:{showId:N}";
+
+        await using (var lockCommand = new NpgsqlCommand(
+            "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", connection, transaction))
+        {
+            lockCommand.Parameters.AddWithValue("key", lockKey);
+            await lockCommand.ExecuteScalarAsync(ct);
+        }
+
+        await using var command = new NpgsqlCommand(
+            """
+             SELECT COUNT(DISTINCT h."Id") FILTER (
+                        WHERE h."Status" = 'Active' AND h."ExpiresAt" > @dbNow)::int AS active_holds,
+                   COALESCE(SUM(hi."Quantity") FILTER (
+                       WHERE (h."Status" = 'Active' AND h."ExpiresAt" > @dbNow)
+                          OR (o."Status" = 'PendingPayment' AND o."ExpiresAt" > @dbNow)
+                          OR o."Status" = 'Paid'), 0)::bigint AS tickets,
+                   COALESCE(BOOL_OR(o."Status" = 'PendingPayment' AND o."ExpiresAt" > @dbNow), FALSE)
+                       AS has_pending_order
+            FROM "holds" h
+            JOIN "hold_items" hi ON hi."HoldId" = h."Id"
+            LEFT JOIN "orders" o ON o."HoldId" = h."Id"
+            WHERE h."ActorId" = @actorId AND h."ShowId" = @showId
+            """,
+            connection, transaction);
+        command.Parameters.AddWithValue("actorId", actorId);
+        command.Parameters.AddWithValue("showId", showId);
+        command.Parameters.AddWithValue("dbNow", dbNow);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return (0, 0, false);
+        return (reader.GetInt32(0), reader.GetInt64(1), reader.GetBoolean(2));
     }
 
     private static bool WithinSaleWindow(TicketTypeValidationDto tt, DateTime now) =>

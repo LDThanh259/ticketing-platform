@@ -264,6 +264,66 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
     }
 
     [Fact]
+    public async Task CreateHold_EnforcesOneLiveHoldAndTenTotalTicketsPerActorPerShow()
+    {
+        var actorId = Guid.NewGuid();
+        Guid[] seats;
+        Guid bucketId;
+        await using (var inv = db.CreateInventoryDb())
+        {
+            seats = await inv.InventoryUnits.Where(u => u.ShowId == Guid.Parse(BookingTestFixture.ShowId))
+                .OrderBy(u => u.SeatNumber).Select(u => u.Id).Take(6).ToArrayAsync();
+            bucketId = await inv.InventoryBuckets.Where(b => b.ShowId == Guid.Parse(BookingTestFixture.ShowId))
+                .Select(b => b.Id).SingleAsync();
+        }
+
+        async Task<CreateHoldResult> CreateAsync(Guid[] selectedSeats, int gaQuantity = 0)
+        {
+            await using var inv = db.CreateInventoryDb();
+            await using var bk = db.CreateBookingDb();
+            return await CreateHandlerSharedContext(inv, bk).HandleAsync(
+                new CreateHoldRequest(Guid.Parse(BookingTestFixture.ShowId),
+                    selectedSeats.Select(id => new SeatHoldRequest(id)).ToArray(),
+                    gaQuantity == 0 ? [] : [new GaHoldRequest(bucketId, gaQuantity)]),
+                actorId, CancellationToken.None);
+        }
+
+        async Task MarkPaidAsync(Guid holdId)
+        {
+            await using var bk = db.CreateBookingDb();
+            var hold = await bk.Holds.SingleAsync(h => h.Id == holdId);
+            hold.Status = HoldStatus.Converted;
+            bk.Orders.Add(new Order
+            {
+                Id = Guid.NewGuid(), HoldId = holdId, ActorId = actorId,
+                Status = OrderStatus.Paid, AmountMinor = 1, Currency = "VND",
+                ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow
+            });
+            await bk.SaveChangesAsync();
+        }
+
+        var first = await CreateAsync(seats[..4], gaQuantity: 5);
+        Assert.True(first.Success, first.ErrorMessage);
+        var secondWhileActive = await CreateAsync([seats[4]]);
+        Assert.Equal(BookingErrorCode.ActiveHoldExists, secondWhileActive.ErrorCode);
+        await MarkPaidAsync(first.HoldId!.Value);
+
+        var second = await CreateAsync([seats[4]]);
+        Assert.True(second.Success, second.ErrorMessage); // 9 paid + 1 held = the 10 ticket per-show limit.
+        await MarkPaidAsync(second.HoldId!.Value);
+
+        var overLimit = await CreateAsync([seats[5]]);
+        Assert.Equal(BookingErrorCode.OrderQuantityOutOfRange, overLimit.ErrorCode);
+
+        await using (var bk = db.CreateBookingDb())
+        {
+            await bk.Orders.ExecuteUpdateAsync(setters => setters.SetProperty(order => order.Status, OrderStatus.Refunded));
+        }
+        var afterRefund = await CreateAsync([], gaQuantity: 5);
+        Assert.True(afterRefund.Success); // Refunded tickets no longer consume the per-show limit.
+    }
+
+    [Fact]
     public async Task CreateHold_SeatUnavailable_NoPartialHold()
     {
         var (u1, u2, _) = await db.GetSeedIdsAsync();
