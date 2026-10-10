@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Booking.Application.Commands;
 using Ticketing.Booking.Application.Queries;
+using Ticketing.Booking.Api;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Booking.Infrastructure.Services;
+using Ticketing.Booking.Infrastructure.Workers;
 using Ticketing.Core.Contracts;
 
 namespace Ticketing.Booking;
@@ -38,6 +40,13 @@ public static class BookingModuleExtensions
                 options.UseInMemoryDatabase("booking_inmemory");
             }
         });
+
+        if (hasPostgres)
+        {
+            services.AddSingleton(new PostgresBookingRateLimitStore(postgresConnection!));
+            services.AddHostedService<BookingIdempotencyCleanupWorker>();
+            services.AddHostedService<BookingRateLimitCleanupWorker>();
+        }
 
         // Application — command handlers
         services.AddScoped<BookingIdempotencyStore>();
