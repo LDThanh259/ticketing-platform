@@ -8,8 +8,7 @@ namespace Ticketing.Catalog.Application.Commands;
 
 /// <summary>
 /// Hủy Event — hợp lệ từ Draft | PendingReview | Published.
-/// Ghi EventCancelledIntegrationEvent vào Outbox (consumer hiện chỉ ack; hold đã bị
-/// chặn sẵn bởi IShowAccessibilityChecker nên không cần phản ứng Booking/Inventory).
+/// Ghi EventCancelledIntegrationEvent vào Outbox; Payment tạo refund exception cho các order Paid.
 /// </summary>
 public sealed class CancelEventCommandHandler
 {

@@ -14,6 +14,9 @@ public sealed class PaymentReconciliationOptions
     /// <summary>Explicit kill switch for automatically moving money on late PayPal successes.</summary>
     public bool AutoRefundPayPalLateSuccess { get; set; }
 
+    /// <summary>Submit provider refunds for paid orders affected by a cancelled event/show.</summary>
+    public bool AutoRefundEventCancellation { get; set; } = true;
+
     public int IntervalSeconds { get; set; } = 60;
 
     /// <summary>Số item tối đa mỗi vòng cho mỗi loại (attempt/refund); clamp 1..100.</summary>

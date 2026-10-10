@@ -902,7 +902,8 @@ paths:
             `payment_attempt_active` with `provider` — the order already has a pending
             attempt that this call must not resume. `idempotency_key_provider_mismatch`
             with `provider` — this key already created an attempt through the other
-            provider.
+            provider. `hold_expiring` with `retryWithNewHold: true` — fewer than three
+            minutes remain; create a new hold and order before starting a payment attempt.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PaymentError' }
@@ -979,7 +980,9 @@ paths:
             not a transient failure: no attempt row is created, no idempotency key is burnt,
             and the provider is never called. The client should not offer this provider for
             this currency — retrying with a new key cannot help, so no
-            `retryWithNewIdempotencyKey` is sent.
+            `retryWithNewIdempotencyKey` is sent. `hold_expiring` with
+            `retryWithNewHold: true` — fewer than three minutes remain; create a new hold
+            and order before starting a payment attempt.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PaymentError' }
@@ -2887,8 +2890,14 @@ components:
               approval_url_unavailable,
               idempotency_key_provider_mismatch,
               currency_not_supported,
+              hold_expiring,
             ]
         retryWithNewIdempotencyKey: { type: boolean }
+        retryWithNewHold:
+          type: boolean
+          description: >-
+            Present with `hold_expiring`; the current hold is too close to its deadline
+            to start a payment attempt. Create a new hold and order, then retry checkout.
         provider:
           type: string
           description: >-

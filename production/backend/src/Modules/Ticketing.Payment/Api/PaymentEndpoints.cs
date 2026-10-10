@@ -24,6 +24,8 @@ namespace Ticketing.Payment.Api;
 /// </summary>
 public static class PaymentEndpoints
 {
+    private static readonly TimeSpan MinimumAttemptRemaining = TimeSpan.FromMinutes(3);
+
     public static IEndpointRouteBuilder MapPaymentEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost("/api/payments/attempts", CreateAttempt).RequireAuthorization();
@@ -119,8 +121,11 @@ public static class PaymentEndpoints
 
         var order = await booking.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
         if (order is null || order.ActorId != actor) return Results.NotFound();
-        if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= DateTime.UtcNow)
+        var now = await DatabaseNowAsync(db, ct);
+        if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= now)
             return Results.Conflict(new { error = "order_not_payable" });
+        if (order.ExpiresAt - now < MinimumAttemptRemaining)
+            return HoldExpiring();
 
         // Provider phải hỗ trợ tiền tệ của order, chặn TRƯỚC khi ghi attempt. "Không hỗ
         // trợ" là lỗi CẤU HÌNH tất định — retry không bao giờ thành công, và để tới đó
@@ -133,7 +138,7 @@ public static class PaymentEndpoints
         // PayPal rồi đổi sang VNPay) thay vì thông báo chung.
         var blocking = await db.PaymentAttempts.AsNoTracking()
             .FirstOrDefaultAsync(x => x.OrderId == orderId && x.Status == PaymentStatus.Pending
-                && x.ExpiresAt > DateTime.UtcNow, ct);
+                && x.ExpiresAt > now, ct);
         if (blocking is not null)
             return Results.Conflict(new { error = "payment_attempt_active", provider = blocking.Provider });
 
@@ -142,7 +147,7 @@ public static class PaymentEndpoints
             Id = Guid.NewGuid(), OrderId = orderId, ActorId = actor, IdempotencyKey = key,
             ProviderReference = $"TP{Guid.NewGuid():N}", AmountMinor = order.AmountMinor,
             Currency = order.Currency, Status = PaymentStatus.Pending, ExpiresAt = order.ExpiresAt,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = now
         };
         db.Add(attempt);
         try
@@ -185,6 +190,18 @@ public static class PaymentEndpoints
     /// nhánh xử lý; kèm provider/currency để UI nói rõ cổng nào không dùng được.
     /// Trả trước khi tạo attempt: lỗi cấu hình tất định thì retry chỉ đốt thêm key rác.
     /// </summary>
+    private static IResult HoldExpiring() => Results.Conflict(new
+    {
+        error = "hold_expiring",
+        retryWithNewHold = true
+    });
+
+    private static async Task<DateTime> DatabaseNowAsync(PaymentDbContext db, CancellationToken ct)
+    {
+        if (!db.Database.IsRelational()) return DateTime.UtcNow;
+        return await db.Database.SqlQuery<DateTime>($"SELECT NOW() AS \"Value\"").SingleAsync(ct);
+    }
+
     private static IResult CurrencyNotSupported(string provider, string currency) =>
         Results.Conflict(new
         {
@@ -210,7 +227,7 @@ public static class PaymentEndpoints
         if (request?.OrderId is not Guid orderId) return Results.BadRequest(new { error = "order_id_required" });
         // Một mốc thời gian cho cả request: đọc `now` nhiều lần giữa các nhánh có thể lệch
         // vài mili-giây, đủ để hết hạn giữa lúc kiểm tra và lúc trả lời.
-        var now = DateTime.UtcNow;
+        var now = await DatabaseNowAsync(db, ct);
         // Replay chỉ hợp lệ khi cùng (actor, order, key) VÀ cùng provider — lý do xem
         // `IsProviderMismatch`.
         var sameKey = await db.PaymentAttempts.AsNoTracking()
@@ -225,6 +242,8 @@ public static class PaymentEndpoints
         if (order is null || order.ActorId != actor) return Results.NotFound();
         if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= now)
             return Results.Conflict(new { error = "order_not_payable" });
+        if (order.ExpiresAt - now < MinimumAttemptRemaining)
+            return HoldExpiring();
 
         // Provider phải hỗ trợ tiền tệ của order. Không có VND ở PayPal: sandbox trả
         // `422 CURRENCY_NOT_SUPPORTED`, tức lỗi CẤU HÌNH tất định — retry vô ích, và
@@ -243,7 +262,7 @@ public static class PaymentEndpoints
             Id = Guid.NewGuid(), OrderId = orderId, ActorId = actor, IdempotencyKey = key,
             ProviderReference = $"TP{Guid.NewGuid():N}", AmountMinor = order.AmountMinor,
             Currency = order.Currency, Status = PaymentStatus.Pending, ExpiresAt = order.ExpiresAt,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = now
         };
         attempt.Provider = "PayPal";
         db.PaymentAttempts.Add(attempt);

@@ -85,6 +85,11 @@ public static class PaymentExceptionTypes
     /// <summary>Marks the full PayPal refund created automatically for a verified late success.</summary>
     public const string AutomaticLateSuccessRefund = "automatic_late_success_refund";
 
+    /// <summary>Reason prefix that asks reconciliation to refund a cancelled event/show.</summary>
+    public const string EventCancellationRefundReasonPrefix = "event_cancelled:";
+
+    public const string ShowCancellationRefundReasonPrefix = "show_cancelled:";
+
     /// <summary>
     /// Reconciliation đã hết retry hoặc phát hiện discrepancy (amount/reference/inventory):
     /// item giữ nguyên trạng thái và được đưa vào hàng chờ người xử lý qua admin queue.
