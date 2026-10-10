@@ -156,7 +156,6 @@ public sealed class OrganizerSalesQueryTests
         AddOrder(db, show, OrderStatus.Paid, 400_000, Now.AddDays(-1));
         AddOrder(db, show, OrderStatus.PendingPayment, 900_000);
         AddOrder(db, show, OrderStatus.Expired, 700_000);
-        AddOrder(db, show, OrderStatus.Cancelled, 600_000);
         // Tiền ĐÃ thu nhưng còn nợ hoàn: không phải doanh thu đã ghi nhận.
         AddOrder(db, show, OrderStatus.LateSuccessRefundPending, 500_000);
         db.SaveChanges();

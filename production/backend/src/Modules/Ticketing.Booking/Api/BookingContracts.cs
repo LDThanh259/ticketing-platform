@@ -76,7 +76,7 @@ public sealed record CancelHoldResponse(Guid HoldId, string Status);
 /// item của GET /orders — một shape duy nhất, không suy ra biến thể.
 ///
 /// Field được phép trả cho client: orderId, holdId, status, amountMinor, currency,
-/// expiresAt, createdAt, items.
+/// expiresAt, createdAt, event/show/venue snapshots, items.
 /// Field KHÔNG được trả: buyer PII, payment instrument/gateway reference/secret,
 /// actorId, idempotencyKey, tenant nội bộ.
 /// </summary>
@@ -88,10 +88,14 @@ public sealed record OrderView(
     string Currency,
     DateTime ExpiresAt,
     DateTime CreatedAt,
-    IReadOnlyList<OrderItemView> Items);
+    IReadOnlyList<OrderItemView> Items,
+    string? EventName = null,
+    DateTime? ShowStartAt = null,
+    string? VenueName = null,
+    string? VenueAddress = null);
 
 /// <summary>Snapshot giá tại thời điểm checkout, gom theo TicketTypeId.</summary>
-public sealed record OrderItemView(Guid TicketTypeId, int Quantity, long UnitPriceMinor);
+public sealed record OrderItemView(Guid TicketTypeId, int Quantity, long UnitPriceMinor, string? TicketTypeName = null);
 
 /// <summary>
 /// GET /api/booking/orders — envelope phẳng {items,totalCount,page,pageSize}.

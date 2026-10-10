@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Ticketing.Booking.Application;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Contracts;
@@ -52,14 +53,15 @@ public sealed record CreateOrderResult(
 /// sang Converted ở bước này — PaymentSettlementService mới là chủ sở hữu transition đó
 /// (kèm MarkSold trong cùng transaction).
 ///
-/// Thứ tự khóa (hop-dong-chung.md:36): hold → units theo Id ổn định. Giữ đúng thứ tự
-/// với CancelHold và PaymentSettlementService để không deadlock.
+/// Khóa hold trước khi tạo order; order row chưa tồn tại nên chưa thể khóa. Các luồng settlement
+/// và cancel khóa order trước hold; expiry worker chỉ khóa order và không chờ hold.
 /// </summary>
 public sealed class CreateOrderHandler(
     ICrossModuleUnitOfWork uow,
     BookingIdempotencyStore idempotency,
     ICatalogTicketTypeReader catalogReader,
     ICatalogShowMapReader catalogShowMap,
+    IShowAccessibilityChecker showAccessibility,
     IInventoryItemMetadataReader inventoryMetadata,
     BookingDbContext bookingDb,
     ILogger<CreateOrderHandler> logger)
@@ -160,6 +162,14 @@ public sealed class CreateOrderHandler(
                 return CreateOrderResult.Fail(BookingErrorCode.OrderAlreadyCreated);
             }
 
+            // Recheck Catalog after owning the hold lock. A hold can outlive a cancellation
+            // or a ticket type closing, and the buyer must see that before creating an order.
+            if (!await showAccessibility.IsSubscribableAsync(hold.ShowId, ct))
+            {
+                await uow.RollbackAsync(ct);
+                return CreateOrderResult.Fail(BookingErrorCode.TicketTypeNotActive, "Show is no longer available");
+            }
+
             // 4. Buyer + terms — server validate, không tin client.
             var validationError = ValidateBuyer(command);
             if (validationError is not null)
@@ -169,7 +179,7 @@ public sealed class CreateOrderHandler(
             }
 
             // 5. Giá máy chủ (authoritative) — client acceptedTotal chỉ để phát hiện đổi giá.
-            var priced = await PriceAsync(hold, ct);
+            var priced = await PriceAsync(hold, dbNow, ct);
             if (priced.ErrorCode is not null)
             {
                 await uow.RollbackAsync(ct);
@@ -181,6 +191,7 @@ public sealed class CreateOrderHandler(
                     && !string.Equals(accepted.Trim(), priced.Currency, StringComparison.OrdinalIgnoreCase)))
             {
                 await uow.RollbackAsync(ct);
+                BookingMetrics.RecordPriceChanged();
                 return CreateOrderResult.Fail(
                     BookingErrorCode.PriceChanged,
                     "Accepted total or currency does not match the server price.",
@@ -188,6 +199,7 @@ public sealed class CreateOrderHandler(
             }
 
             // 6. Ghi Order + OrderItems (UNIQUE orders.HoldId chống hai order cho một hold).
+            var catalogSnapshot = priced.CatalogSnapshot!;
             var order = new Order
             {
                 Id = Guid.NewGuid(),
@@ -198,6 +210,10 @@ public sealed class CreateOrderHandler(
                 // Currency chụp từ Catalog cùng lúc với giá. Order là bản ghi tài chính
                 // tự đủ: đổi Event.Currency về sau không được làm nó sai nghĩa.
                 Currency = priced.Currency,
+                EventName = catalogSnapshot.EventName,
+                ShowStartAt = catalogSnapshot.ShowStartAt,
+                VenueName = catalogSnapshot.VenueName,
+                VenueAddress = FormatVenueAddress(catalogSnapshot),
                 // Kế thừa deadline của hold — checkout KHÔNG gia hạn TTL.
                 ExpiresAt = hold.ExpiresAt,
                 CreatedAt = dbNow,
@@ -341,6 +357,7 @@ public sealed class CreateOrderHandler(
         long AmountMinor,
         string Currency,
         List<OrderItem> Items,
+        TicketTypeValidationDto? CatalogSnapshot,
         /// <summary>D10a: ghế của từng vé theo đúng thứ tự khách chọn, không sắp xếp id.</summary>
         List<SeatAllocationDraft> SeatAllocations,
         BookingErrorCode? ErrorCode,
@@ -360,7 +377,7 @@ public sealed class CreateOrderHandler(
     /// hạng vé của một show đều cùng event nên cùng currency; đây là lưới an toàn cho
     /// dữ liệu lệch.)</para>
     /// </summary>
-    private async Task<PricedOrder> PriceAsync(Hold hold, CancellationToken ct)
+    private async Task<PricedOrder> PriceAsync(Hold hold, DateTime dbNow, CancellationToken ct)
     {
         var seatIds = hold.Items
             .Where(i => i.InventoryUnitId.HasValue)
@@ -427,12 +444,16 @@ public sealed class CreateOrderHandler(
 
         long amount = 0;
         string? currency = null;
+        TicketTypeValidationDto? catalogSnapshot = null;
         var items = new List<OrderItem>(quantities.Count);
         // Sắp theo TicketTypeId để order_items có thứ tự ổn định giữa các lần chạy.
         foreach (var (ticketTypeId, quantity) in quantities.OrderBy(q => q.Key))
         {
             if (!ticketTypes.TryGetValue(ticketTypeId, out var ticketType) || ticketType.Price < 0)
                 return Fail(BookingErrorCode.TicketTypeNotFound, "Ticket type is not available for pricing.");
+
+            if (!ticketType.IsSellableAt(dbNow))
+                return Fail(BookingErrorCode.TicketTypeNotActive, "Ticket type is no longer on sale.");
 
             if (currency is null) currency = ticketType.Currency;
             else if (!string.Equals(currency, ticketType.Currency, StringComparison.OrdinalIgnoreCase))
@@ -445,6 +466,8 @@ public sealed class CreateOrderHandler(
                     BookingErrorCode.CurrencyMismatch,
                     $"Ticket type currency '{currency}' is not supported.");
 
+            catalogSnapshot ??= ticketType;
+
             var unitPriceMinor = CurrencyCatalog.ToMinor(ticketType.Price, currency);
             amount = checked(amount + checked((long)quantity * unitPriceMinor));
 
@@ -452,6 +475,7 @@ public sealed class CreateOrderHandler(
             {
                 Id = Guid.NewGuid(),
                 TicketTypeId = ticketTypeId,
+                TicketTypeName = ticketType.Name,
                 UnitPriceMinor = unitPriceMinor,
                 Quantity = quantity
             });
@@ -482,9 +506,22 @@ public sealed class CreateOrderHandler(
             }
         }
 
-        return new PricedOrder(amount, currency!, items, seatAllocations, null, null);
+        return new PricedOrder(amount, currency!, items, catalogSnapshot, seatAllocations, null, null);
     }
 
     private static PricedOrder Fail(BookingErrorCode code, string message) =>
-        new(0, string.Empty, [], [], code, message);
+        new(0, string.Empty, [], null, [], code, message);
+
+    private static string? FormatVenueAddress(TicketTypeValidationDto snapshot)
+    {
+        var parts = new[]
+        {
+            snapshot.VenueAddressDetail,
+            snapshot.VenueWard,
+            snapshot.VenueDistrict,
+            snapshot.VenueProvince
+        }.Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value!.Trim());
+        var address = string.Join(", ", parts);
+        return address.Length == 0 ? null : address;
+    }
 }

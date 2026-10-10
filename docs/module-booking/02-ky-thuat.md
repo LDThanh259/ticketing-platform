@@ -229,16 +229,25 @@ yêu cầu phải nêu rõ (thay vì reject phần lẻ). Phép nhân/cộng dù
 ### Ranh giới Payment
 
 `CreateOrderHandler` **không** inject và **không** gọi `IPaymentProvider`/`IPaymentSettlementService`.
-Nó tạo order ở `PendingPayment` và **không** chuyển hold sang `Converted`: transition đó thuộc
-`PaymentSettlementService` (module Payment), vốn khoá `orders` rồi `holds`, gọi `MarkSold` và
-phát vé trong cùng một transaction. Thứ tự khoá của Booking là **hold → units theo Id tăng dần**,
-trùng với `CreateHold` và `PaymentSettlementService` nên không có vòng chờ.
+Nó recheck show và loại vé sau khi khóa hold, tạo order ở `PendingPayment`, và **không** chuyển
+hold sang `Converted`: transition đó thuộc `PaymentSettlementService` (module Payment), vốn khóa
+`payment_attempts → orders → holds → inventory units/buckets` rồi gọi `MarkSold` và phát vé trong
+cùng transaction. `CreateOrderHandler` khóa hold trước khi INSERT order (chưa có row order để
+khóa); unique `orders.HoldId` chặn order thứ hai cho cùng hold.
 
 ### Thứ tự khoá
 
-`hold FOR UPDATE` → `inventory_units`/`inventory_buckets` theo `Id` tăng dần. `CreateOrderHandler`
-và `CancelHoldHandler` đều khoá hold trước, kể cả khi không đụng inventory, để không sinh vòng
-đợi với luồng thanh toán (vốn khoá order trước rồi mới tới hold và không bao giờ đi ngược lại).
+Thứ tự phụ thuộc luồng:
+
+- `PaymentSettlementService`: `payment_attempts → orders → holds → inventory_units/inventory_buckets`.
+- `CancelHoldHandler`: `orders` (nếu đã có) → `holds` → inventory rows theo `Id` tăng dần.
+- `CreateOrderHandler`: `holds` → INSERT `orders`; không khóa một order row đã tồn tại.
+- `OrderExpiryWorker`: khóa từng batch order quá hạn bằng `FOR UPDATE SKIP LOCKED`, chỉ đổi
+  `PendingPayment → Expired`, không khóa hold hay inventory. Settlement coi order đã `Expired`
+  như order quá hạn và đưa thanh toán đến muộn vào nhánh refund, không phát vé.
+
+Mọi luồng sửa cả order và hold phải lấy order trước hold. Luồng tạo order là ngoại lệ an toàn vì
+chỉ khóa hold khi chưa tồn tại order; luồng hết hạn chỉ khóa order, không chờ hold.
 
 ### Buyer snapshot và bằng chứng chấp thuận điều khoản
 

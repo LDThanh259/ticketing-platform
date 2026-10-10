@@ -61,7 +61,12 @@ public sealed class PaymentException
     public string? IdempotencyKey { get; set; }
     public string? Reason { get; set; }
     public long AmountMinor { get; set; }
+    public long? ActualAmountMinor { get; set; }
+    public string? ActualCurrency { get; set; }
+    public string? Provider { get; set; }
     public string ProviderReference { get; set; } = "";
+    public string? ProviderEventKey { get; set; }
+    public string? CreatedBy { get; set; }
     public string? ProviderRefundReference { get; set; }
     public PaymentExceptionStatus Status { get; set; }
     public DateTime CreatedAt { get; set; }
@@ -76,6 +81,9 @@ public sealed class PaymentException
 /// <summary>Exception type constants shared by endpoints, refund flow and reconciliation worker.</summary>
 public static class PaymentExceptionTypes
 {
+    /// <summary>Verified success reported money that differs from the payment attempt.</summary>
+    public const string AmountMismatch = "AmountMismatch";
+
     /// <summary>Verified provider success arrived when the order was no longer payable; refund owed to buyer.</summary>
     public const string LateSuccessRefundPending = "LateSuccessRefundPending";
 

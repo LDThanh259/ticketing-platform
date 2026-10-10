@@ -14,7 +14,11 @@ public sealed record BookingOrderNotificationDto(
     string Currency,
     Guid ShowId,
     IReadOnlyList<BookingOrderLineDto> Lines,
-    string? BuyerEmail = null);
+    string? BuyerEmail = null,
+    string? EventName = null,
+    DateTime? ShowStartAt = null,
+    string? VenueName = null,
+    string? VenueAddress = null);
 
 /// <summary>
 /// Booking → module khác: đọc dữ liệu order phục vụ thông báo.
@@ -25,4 +29,8 @@ public interface IBookingOrderReader
 {
     /// <summary>Order cùng dòng vé, hoặc <c>null</c> khi order không tồn tại.</summary>
     Task<BookingOrderNotificationDto?> GetForNotificationAsync(Guid orderId, CancellationToken cancellationToken = default);
+
+    /// <summary>Paid hoặc PendingPayment orders for the supplied shows, used for cancellation notices.</summary>
+    Task<IReadOnlyList<Guid>> ListNotifiableOrderIdsAsync(
+        IReadOnlyCollection<Guid> showIds, CancellationToken cancellationToken = default);
 }

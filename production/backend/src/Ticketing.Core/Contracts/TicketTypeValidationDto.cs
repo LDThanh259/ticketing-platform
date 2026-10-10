@@ -27,4 +27,17 @@ public sealed record TicketTypeValidationDto(
     /// lúc tạo order nên lúc phát hành không phải tra lại. Đặt cuối và có default để không
     /// phá vỡ nơi gọi cũ.
     /// </summary>
-    Guid? SeatMapSectionId = null);
+    Guid? SeatMapSectionId = null,
+    bool IsOnSale = false,
+    string? EventName = null,
+    DateTime? ShowStartAt = null,
+    string? VenueName = null,
+    string? VenueProvince = null,
+    string? VenueDistrict = null,
+    string? VenueWard = null,
+    string? VenueAddressDetail = null)
+{
+    public bool IsSellableAt(DateTime utcNow) => IsOnSale
+        && (!SalesStartAt.HasValue || utcNow >= SalesStartAt.Value.ToUniversalTime())
+        && (!SalesEndAt.HasValue || utcNow < SalesEndAt.Value.ToUniversalTime());
+}

@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Ticketing.Booking.Domain;
 using Ticketing.Core.Contracts;
 using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Booking.Infrastructure.Workers;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Domain;
 using Ticketing.Inventory.Domain.Enums;
@@ -354,27 +356,64 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
     }
 
     [PostgresFact]
-    public async Task VerifiedSuccess_AmountOrCurrencyMismatch_ChangesNothing()
+    public async Task OrderExpiryWorker_PersistsExpiredStatusForOverdueOrder()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: true);
+        var services = new ServiceCollection();
+        services.AddScoped(_ => fixture.CreateBookingDb());
+        await using var provider = services.BuildServiceProvider();
+        var worker = new OrderExpiryWorker(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            new ConfigurationBuilder().Build(),
+            NullLogger<OrderExpiryWorker>.Instance);
+
+        Assert.Equal(1, await worker.RunCycleAsync(CancellationToken.None));
+
+        var state = await ReadStateAsync(seeded);
+        Assert.Equal(OrderStatus.Expired, state.Order.Status);
+        Assert.Equal(PaymentStatus.Pending, state.Attempt.Status);
+        Assert.Equal(HoldStatus.Active, state.Hold.Status);
+    }
+
+    [PostgresFact]
+    public async Task VerifiedSuccess_AmountOrCurrencyMismatch_ParksMoneyDetailsForReview()
     {
         var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: false);
         var outbox = new RecordingOutbox();
         var inventory = new StubInventoryReservation();
 
+        var amountMismatchEvent = $"paypal:{Guid.NewGuid():N}";
         var badAmount = await SettleAsync(outbox, inventory, seeded,
-            $"paypal:{Guid.NewGuid():N}", amountMinor: AmountMinor + 1);
-        var badCurrency = await SettleAsync(outbox, inventory, seeded,
-            $"paypal:{Guid.NewGuid():N}", currency: "USD");
+            amountMismatchEvent, amountMinor: AmountMinor + 1);
 
         Assert.Equal(PaymentSettlementOutcome.AmountMismatch, badAmount.Outcome);
+
+        var amountException = await ReadSingleExceptionAsync(seeded.AttemptId);
+        Assert.Equal(PaymentExceptionTypes.AmountMismatch, amountException.Type);
+        Assert.Equal(AmountMinor, amountException.AmountMinor);
+        Assert.Equal(AmountMinor + 1, amountException.ActualAmountMinor);
+        Assert.Equal(Currency, amountException.ActualCurrency);
+        Assert.Equal("PayPal", amountException.Provider);
+        Assert.Equal(amountMismatchEvent, amountException.ProviderEventKey);
+        Assert.Equal("test", amountException.CreatedBy);
+
+        var currencySeeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: false);
+        var badCurrency = await SettleAsync(outbox, inventory, currencySeeded,
+            $"paypal:{Guid.NewGuid():N}", currency: "USD");
         Assert.Equal(PaymentSettlementOutcome.AmountMismatch, badCurrency.Outcome);
 
         var state = await ReadStateAsync(seeded);
         Assert.Equal(PaymentStatus.Pending, state.Attempt.Status);
+        Assert.True(state.Attempt.RequiresManualReview);
         Assert.Equal(OrderStatus.PendingPayment, state.Order.Status);
         Assert.Null(state.Order.PaidAt);
         Assert.Equal(0, inventory.MarkSoldCalls);
         Assert.Empty(outbox.EventsOfType("payment.confirmed"));
         Assert.Empty(outbox.EventsOfType("payment.late_success_refund_pending"));
+
+        var currencyException = await ReadSingleExceptionAsync(currencySeeded.AttemptId);
+        Assert.Equal(AmountMinor, currencyException.ActualAmountMinor);
+        Assert.Equal("USD", currencyException.ActualCurrency);
     }
 
     [PostgresFact]

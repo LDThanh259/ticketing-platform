@@ -180,7 +180,7 @@ it('sends the buyer to login when the session expires between selection and hold
   expect(currentSearch).toBe('?redirect=%2Fevent%2Fpublic-event');
 });
 
-it('keeps the CTA disabled while availability failed to load', async () => {
+it('hides the purchase CTA while availability failed to load', async () => {
   stubFetch(async (url) => {
     if (url.endsWith('/availability')) return raw({ error: 'boom' }, 500);
     if (url.includes('/events/')) return raw({ success: true, data: EVENT });
@@ -189,7 +189,21 @@ it('keeps the CTA disabled while availability failed to load', async () => {
   open();
 
   expect(await screen.findByText(/Không tải được tồn vé/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Mua vé ngay' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Mua vé ngay' })).not.toBeInTheDocument();
   await act(async () => { await Promise.resolve(); });
+  expect(holdCalls()).toHaveLength(0);
+});
+
+it('hides the purchase CTA until inventory is provisioned for the ticket type', async () => {
+  stubFetch(async (url) => {
+    if (url.endsWith('/availability')) return raw({ showId: 'show', snapshotVersion: 1, serverTime: '2026-10-01T10:00:00Z', seats: [], buckets: [] });
+    if (url.includes('/events/')) return raw({ success: true, data: EVENT });
+    return raw(null, 404);
+  });
+  open();
+
+  expect((await screen.findAllByText(/Tồn vé đang được chuẩn bị/)).length).toBeGreaterThan(0);
+  expect(screen.queryByRole('button', { name: 'Mua vé ngay' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Giữ chỗ và thanh toán' })).not.toBeInTheDocument();
   expect(holdCalls()).toHaveLength(0);
 });

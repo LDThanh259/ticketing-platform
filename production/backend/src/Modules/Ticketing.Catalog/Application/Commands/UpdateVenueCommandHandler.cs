@@ -48,8 +48,11 @@ public sealed class UpdateVenueCommandHandler
         if (venue.OrganizerId != command.OrganizerId || (command.OrganizationId != default && venue.OrganizationId != command.OrganizationId))
             throw new NotFoundException(BusinessErrorCodes.NotFound, $"Venue {command.Id} không tồn tại.");
 
-        venue.Update(command.Name.Trim(), command.Province, command.District, command.Ward, command.AddressDetail);
-        await _repository.SaveChangesAsync(ct);
+        if (!await _repository.UpdateVenueIfUnpublishedAsync(venue.Id,
+                locked => locked.Update(command.Name.Trim(), command.Province, command.District, command.Ward, command.AddressDetail), ct))
+            throw new ConflictException(
+                BusinessErrorCodes.EventAlreadyPublished,
+                "Venue details cannot be changed after an event has been published.");
 
         _logger.LogInformation("Catalog venue {VenueId} updated.", venue.Id);
         return venue;

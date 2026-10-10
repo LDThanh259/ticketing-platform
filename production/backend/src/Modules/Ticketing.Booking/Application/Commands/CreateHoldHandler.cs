@@ -188,7 +188,7 @@ public sealed class CreateHoldHandler(
                 foreach (var seatId in seatIds)
                 {
                     var ttId = seatTicketTypeIds[seatId];
-                    if (!ticketTypes.TryGetValue(ttId, out var tt) || !tt.IsActive || !WithinSaleWindow(tt, now))
+                    if (!ticketTypes.TryGetValue(ttId, out var tt) || !tt.IsSellableAt(now))
                     {
                         await uow.RollbackAsync(ct);
                         return CreateHoldResult.Fail(BookingErrorCode.TicketTypeNotActive, $"TicketType {ttId} not active");
@@ -207,7 +207,7 @@ public sealed class CreateHoldHandler(
                 {
                     if (!gaTicketTypeIds.TryGetValue(ga.BucketId, out var ttId)
                         || !ticketTypes.TryGetValue(ttId, out var tt)
-                        || !tt.IsActive || !WithinSaleWindow(tt, now))
+                        || !tt.IsSellableAt(now))
                     {
                         await uow.RollbackAsync(ct);
                         return CreateHoldResult.Fail(BookingErrorCode.TicketTypeNotActive, $"TicketType {ttId} not active");
@@ -391,10 +391,6 @@ public sealed class CreateHoldHandler(
         if (!await reader.ReadAsync(ct)) return (0, 0, false);
         return (reader.GetInt32(0), reader.GetInt64(1), reader.GetBoolean(2));
     }
-
-    private static bool WithinSaleWindow(TicketTypeValidationDto tt, DateTime now) =>
-        (!tt.SalesStartAt.HasValue || now >= tt.SalesStartAt.Value.ToUniversalTime())
-        && (!tt.SalesEndAt.HasValue || now < tt.SalesEndAt.Value.ToUniversalTime());
 
     // ------------------------------------------------------------------
     // Helpers

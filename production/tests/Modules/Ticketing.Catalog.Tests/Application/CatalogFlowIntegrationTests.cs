@@ -84,6 +84,9 @@ public class CatalogFlowIntegrationTests
     private static CreateTicketTypeCommandHandler CreateTicketType(CatalogTestHarness h)
         => new(h.Repository, h.MapVersions, h.Media, NullLogger<CreateTicketTypeCommandHandler>.Instance);
 
+    private static UpdateVenueCommandHandler UpdateVenue(CatalogTestHarness h)
+        => new(h.Repository, NullLogger<UpdateVenueCommandHandler>.Instance);
+
     private static UpdateTicketTypeCommandHandler UpdateTicketType(CatalogTestHarness h)
         => new(h.Repository, h.MapVersions, NullLogger<UpdateTicketTypeCommandHandler>.Instance);
 
@@ -315,6 +318,22 @@ public class CatalogFlowIntegrationTests
         Assert.Null(tt.SeatMapSectionId);
         Assert.Equal(TicketTypeStatus.OnSale, tt.Status);
         Assert.Empty(h.Outbox.Written); // TicketTypeCreated khi Draft — không outbox
+    }
+
+    [Fact]
+    public async Task CreateTicketType_VndFractionalPrice_IsRejected()
+    {
+        var h = NewHarness();
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
+            ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => CreateTicketType(h).HandleAsync(
+            NewGaCommand(show.Id, OrganizerA) with { Price = 350.5m }));
+
+        Assert.Equal(BusinessErrorCodes.ValidationError, error.ErrorCode);
+        var aggregate = await h.Repository.GetEventByIdAsync(ev.Id);
+        Assert.Empty(aggregate!.Shows.Single().TicketTypes);
     }
 
     [Fact]
@@ -772,6 +791,19 @@ public class CatalogFlowIntegrationTests
         var versionId = show!.Shows.Single().MapVersionId;
         Assert.Equal(versionId, payload.TicketTypes.Single(t => t.TicketTypeId == gaId).MapVersionId);
         Assert.Equal(versionId, payload.TicketTypes.Single(t => t.TicketTypeId == reservedId).MapVersionId);
+    }
+
+    [Fact]
+    public async Task UpdateVenue_AfterEventPublished_IsRejected()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
+        var error = await Assert.ThrowsAsync<ConflictException>(() => UpdateVenue(h).HandleAsync(
+            new UpdateVenueCommand(
+                VenueA, OrganizerA, "Changed Hall", "Hà Nội", null, null, "Changed address", OrganizationA)));
+
+        Assert.Equal(BusinessErrorCodes.EventAlreadyPublished, error.ErrorCode);
+        Assert.Equal("Test Hall", (await h.Repository.GetVenueByIdAsync(VenueA))!.Name);
     }
 
     [Fact]

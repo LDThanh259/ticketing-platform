@@ -129,8 +129,13 @@ public sealed class PaymentCancellationRefundConsumer : IOutboxMessageConsumer
                 exception.RequiresManualReview = true;
                 exception.ReconciliationNote = "missing_provider_capture_reference";
             }
+
+            var order = await _booking.Orders.SingleOrDefaultAsync(x => x.Id == attempt.OrderId, ct);
+            if (order?.Status == OrderStatus.Paid)
+                order.Status = OrderStatus.RefundPending;
         }
 
+        await _booking.SaveChangesAsync(ct);
         await _payments.SaveChangesAsync(ct);
         _logger.LogInformation(
             "Cancellation {EventType} queued refunds for {Count} paid payment attempt(s); manual review required for unsupported providers or disabled automation.",

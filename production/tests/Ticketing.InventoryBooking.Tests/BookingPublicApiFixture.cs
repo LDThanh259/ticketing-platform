@@ -495,7 +495,13 @@ internal sealed class MutableCatalogTicketTypeReader(BookingPublicApiFixture fix
             1, 10, fixture.SeatIsActive,
             DateTime.UtcNow.AddDays(-1),
             DateTime.UtcNow.AddDays(30),
-            fixture.SeatSectionIdOverride),   // D10a: hạng ghế có section; null thì dừng tạo order
+            fixture.SeatSectionIdOverride,
+            fixture.SeatIsActive,
+            EventName: "Snapshot Event",
+            ShowStartAt: new DateTime(2027, 5, 1, 18, 30, 0, DateTimeKind.Utc),
+            VenueName: "Snapshot Venue",
+            VenueProvince: "Hà Nội",
+            VenueAddressDetail: "1 Test Street"),   // D10a: hạng ghế có section; null thì dừng tạo order
         [Guid.Parse(BookingPublicApiFixture.TtGaId)] = new(
             Guid.Parse(BookingPublicApiFixture.TtGaId),
             Guid.Parse(BookingPublicApiFixture.ShowId),
@@ -504,7 +510,13 @@ internal sealed class MutableCatalogTicketTypeReader(BookingPublicApiFixture fix
             fixture.Currency,
             1, 10, true,
             DateTime.UtcNow.AddDays(-1),
-            DateTime.UtcNow.AddDays(30))
+            DateTime.UtcNow.AddDays(30),
+            IsOnSale: true,
+            EventName: "Snapshot Event",
+            ShowStartAt: new DateTime(2027, 5, 1, 18, 30, 0, DateTimeKind.Utc),
+            VenueName: "Snapshot Venue",
+            VenueProvince: "Hà Nội",
+            VenueAddressDetail: "1 Test Street")
     };
 
     public Task<TicketTypeValidationDto?> GetByIdAsync(Guid ticketTypeId, CancellationToken cancellationToken = default)

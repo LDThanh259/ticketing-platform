@@ -97,9 +97,13 @@ public sealed class BookingQueries(BookingDbContext db)
                     o.Currency,
                     o.ExpiresAt,
                     o.CreatedAt,
+                    o.EventName,
+                    o.ShowStartAt,
+                    o.VenueName,
+                    o.VenueAddress,
                     o.Items
                         .OrderBy(i => i.TicketTypeId)
-                        .Select(i => new OrderItemRow(i.TicketTypeId, i.Quantity, i.UnitPriceMinor))
+                        .Select(i => new OrderItemRow(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName))
                         .ToList()))
                 .ToListAsync(ct);
         }
@@ -133,8 +137,12 @@ public sealed class BookingQueries(BookingDbContext db)
         Utc(row.ExpiresAt),
         Utc(row.CreatedAt),
         row.Items
-            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor))
-            .ToList());
+            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName))
+            .ToList(),
+        row.EventName,
+        row.ShowStartAt is { } showStart ? Utc(showStart) : null,
+        row.VenueName,
+        row.VenueAddress);
 
     private static OrderView ToView(Order order, DateTime dbNow) => new(
         order.Id,
@@ -146,8 +154,12 @@ public sealed class BookingQueries(BookingDbContext db)
         Utc(order.CreatedAt),
         order.Items
             .OrderBy(i => i.TicketTypeId)
-            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor))
-            .ToList());
+            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName))
+            .ToList(),
+        order.EventName,
+        order.ShowStartAt is { } showStart ? Utc(showStart) : null,
+        order.VenueName,
+        order.VenueAddress);
 
     private async Task<DateTime> ReadDbNowAsync(CancellationToken ct)
     {
@@ -176,7 +188,11 @@ public sealed class BookingQueries(BookingDbContext db)
         string Currency,
         DateTime ExpiresAt,
         DateTime CreatedAt,
+        string? EventName,
+        DateTime? ShowStartAt,
+        string? VenueName,
+        string? VenueAddress,
         List<OrderItemRow> Items);
 
-    private sealed record OrderItemRow(Guid TicketTypeId, int Quantity, long UnitPriceMinor);
+    private sealed record OrderItemRow(Guid TicketTypeId, int Quantity, long UnitPriceMinor, string? TicketTypeName);
 }

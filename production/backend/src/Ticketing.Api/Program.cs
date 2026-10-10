@@ -66,6 +66,7 @@ public class Program
                 .AddMeter("Ticketing.Payment.Reconciliation")
                 .AddMeter("Ticketing.Ticketing.Reconciliation")
                 .AddMeter("Ticketing.Inventory")
+                .AddMeter("Ticketing.Booking")
                 .AddOtlpExporter());
 
         builder.Host.UseSerilog((context, services, loggerConfiguration) =>
@@ -132,7 +133,10 @@ public class Program
         builder.Services.AddMediaModule(builder.Configuration);
 
         if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Postgres")))
+        {
             builder.Services.AddHostedService<InventoryBookingReconciliationWorker>();
+            builder.Services.AddHostedService<FinancialOrderReconciliationWorker>();
+        }
 
         // RabbitMQ payment fanout is opt-in until a downstream consumer is deployed.
         // A broker outage must not keep payment/ticketing outbox rows pending after the

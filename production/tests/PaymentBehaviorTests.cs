@@ -1395,6 +1395,29 @@ public sealed class PaymentReconciliationWorkerBehaviorTests : IDisposable
     }
 
     [Fact]
+    public async Task AutomaticRefundCircuit_StopsFurtherSubmissionsAfterConsecutiveFailures()
+    {
+        var firstAttempt = await SeedAttemptAsync(PaymentStatus.UnknownPendingReconciliation);
+        var secondAttempt = await SeedAttemptAsync(PaymentStatus.UnknownPendingReconciliation);
+        await UpdateAttemptAsync(firstAttempt, x => x.ProviderTransactionReference = "CAP-FIRST");
+        await UpdateAttemptAsync(secondAttempt, x => x.ProviderTransactionReference = "CAP-SECOND");
+        await SeedLateSuccessExceptionAsync(firstAttempt);
+        await SeedLateSuccessExceptionAsync(secondAttempt);
+        _provider.RefundFailure = new TimeoutException("provider unavailable");
+        _options.RefundCircuitBreakerFailureThreshold = 1;
+        _options.RefundMinIntervalMilliseconds = 0;
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                ["Payment:Reconciliation:AutoRefundPayPalLateSuccess"] = "true"
+            }).Build();
+
+        await NewWorker(configuration).RunOnceAsync(default);
+
+        Assert.Single(_provider.RefundRequests);
+    }
+
+    [Fact]
     public async Task LateSuccessPayPalRefund_IsParkedWhenAnotherAttemptForOrderIsPaid()
     {
         var orderId = Guid.NewGuid();

@@ -46,6 +46,7 @@ public static class BookingModuleExtensions
             services.AddSingleton(new PostgresBookingRateLimitStore(postgresConnection!));
             services.AddHostedService<BookingIdempotencyCleanupWorker>();
             services.AddHostedService<BookingRateLimitCleanupWorker>();
+            services.AddHostedService<OrderExpiryWorker>();
         }
 
         // Application — command handlers

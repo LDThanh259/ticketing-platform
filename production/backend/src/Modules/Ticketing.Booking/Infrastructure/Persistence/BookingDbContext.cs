@@ -79,6 +79,10 @@ public sealed class BookingDbContext : DbContext
             e.Property(x => x.ExpiresAt).IsRequired();
             e.Property(x => x.PaidAt);
             e.Property(x => x.CreatedAt).IsRequired();
+            e.Property(x => x.EventName).HasMaxLength(300);
+            e.Property(x => x.ShowStartAt);
+            e.Property(x => x.VenueName).HasMaxLength(200);
+            e.Property(x => x.VenueAddress).HasMaxLength(1000);
 
             e.Property(x => x.BuyerFullName).HasMaxLength(200);
             e.Property(x => x.BuyerEmail).HasMaxLength(254);
@@ -97,14 +101,19 @@ public sealed class BookingDbContext : DbContext
             // mang đủ buyer + version + timestamp nhưng consent chưa xác nhận vẫn lọt qua —
             // đúng cái lỗ mà ràng buộc này sinh ra để chặn. "IS TRUE" chỉ trả TRUE khi
             // cột thật sự là TRUE, còn lại trả FALSE => bị chặn.
-            e.ToTable(t => t.HasCheckConstraint(
-                "chk_order_buyer_consent",
-                """
-                (("BuyerFullName" IS NULL) AND ("BuyerEmail" IS NULL) AND ("BuyerPhone" IS NULL)
-                   AND ("TermsAccepted" IS NULL) AND ("TermsVersion" IS NULL) AND ("TermsAcceptedAt" IS NULL))
-                OR (("BuyerFullName" IS NOT NULL) AND ("BuyerEmail" IS NOT NULL) AND ("BuyerPhone" IS NOT NULL)
-                   AND ("TermsVersion" IS NOT NULL) AND ("TermsAcceptedAt" IS NOT NULL) AND ("TermsAccepted" IS TRUE))
-                """));
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("chk_order_amount_nonnegative", "\"AmountMinor\" >= 0");
+                t.HasCheckConstraint("chk_order_status", "\"Status\" IN ('PendingPayment','Paid','Expired','LateSuccessRefundPending','Refunded','RefundPending')");
+                t.HasCheckConstraint(
+                    "chk_order_buyer_consent",
+                    """
+                    (("BuyerFullName" IS NULL) AND ("BuyerEmail" IS NULL) AND ("BuyerPhone" IS NULL)
+                       AND ("TermsAccepted" IS NULL) AND ("TermsVersion" IS NULL) AND ("TermsAcceptedAt" IS NULL))
+                    OR (("BuyerFullName" IS NOT NULL) AND ("BuyerEmail" IS NOT NULL) AND ("BuyerPhone" IS NOT NULL)
+                       AND ("TermsVersion" IS NOT NULL) AND ("TermsAcceptedAt" IS NOT NULL) AND ("TermsAccepted" IS TRUE))
+                    """);
+            });
 
             e.HasIndex(x => x.HoldId).IsUnique();
             e.HasOne(x => x.Hold)
@@ -115,11 +124,16 @@ public sealed class BookingDbContext : DbContext
 
         modelBuilder.Entity<OrderItem>(e =>
         {
-            e.ToTable("order_items");
+            e.ToTable("order_items", t =>
+            {
+                t.HasCheckConstraint("chk_order_item_quantity_positive", "\"Quantity\" > 0");
+                t.HasCheckConstraint("chk_order_item_unit_price_nonnegative", "\"UnitPriceMinor\" >= 0");
+            });
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.OrderId).IsRequired();
             e.Property(x => x.TicketTypeId).IsRequired();
+            e.Property(x => x.TicketTypeName).HasMaxLength(200);
             e.Property(x => x.UnitPriceMinor).IsRequired();
             e.Property(x => x.Quantity).IsRequired();
 

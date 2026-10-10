@@ -13,9 +13,9 @@ namespace Ticketing.Booking.Application.Queries;
 /// biết event nào thuộc tổ chức nào: caller đã kiểm tra sở hữu ở module Catalog rồi truyền
 /// xuống đúng tập <c>showIds</c>. Show id là capability: không có nó thì không có dữ liệu.</para>
 ///
-/// <para><b>Ý nghĩa trạng thái</b> (xem <see cref="OrderStatus"/>): <c>Paid</c> và <c>Refunded</c>
+/// <para><b>Ý nghĩa trạng thái</b> (xem <see cref="OrderStatus"/>): <c>Paid</c>, <c>RefundPending</c> và <c>Refunded</c>
 /// đều là đơn đã từng thu tiền, dùng cho gross và báo cáo vé.
-/// tính là đã bán. <c>PendingPayment</c>/<c>Expired</c>/<c>Cancelled</c> là giỏ chưa thành
+/// tính là đã bán. <c>PendingPayment</c>/<c>Expired</c> là giỏ chưa thành
 /// tiền — không phải vé. <c>LateSuccessRefundPending</c> là tiền ĐÃ thu nhưng còn nợ hoàn;
 /// nó không vào gross (đơn không ở trạng thái Paid) và không vào net.</para>
 /// </summary>
@@ -165,7 +165,7 @@ public sealed class OrganizerOrderQueries(BookingDbContext db)
         if (showIds.Count == 0) return new Totals(0, 0, currency, []);
 
         var paid = InWindow(Scoped(showIds), fromUtc, toUtcExclusive)
-            .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.Refunded);
+            .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.RefundPending || o.Status == OrderStatus.Refunded);
 
         // Gộp ở SQL, sắp xếp ở memory: tối đa một dòng cho mỗi suất, còn `OrderBy` đặt sau
         // `Select` vào một positional record thì không provider nào dịch nổi.
@@ -205,7 +205,7 @@ public sealed class OrganizerOrderQueries(BookingDbContext db)
         // JOIN tường minh với order_items thay vì đi qua navigation `o.Items`: duyệt collection
         // trong phép chiếu sẽ biến thành APPLY/lateral, chỉ provider mới hỗ trợ mới dịch được.
         var paid = InWindow(Scoped(showIds), fromUtc, toUtcExclusive)
-            .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.Refunded);
+            .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.RefundPending || o.Status == OrderStatus.Refunded);
 
         var rows = await paid
             .Join(db.OrderItems.AsNoTracking(), o => o.Id, i => i.OrderId,
@@ -237,7 +237,7 @@ public sealed class OrganizerOrderQueries(BookingDbContext db)
         if (showIds.Count == 0) return [];
 
         return await InWindow(Scoped(showIds), fromUtc, toUtcExclusive)
-            .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.Refunded)
+            .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.RefundPending || o.Status == OrderStatus.Refunded)
             .OrderBy(o => o.Id)
             .Select(o => new PaidOrderRef(o.Id, o.Hold!.ShowId, o.AmountMinor, o.Currency, o.PaidAt!.Value))
             .ToListAsync(ct);

@@ -78,6 +78,8 @@ public sealed class PaymentCancellationRefundConsumerTests
         Assert.Equal(PaymentExceptionTypes.RefundPendingProviderConfirmation, exception.Type);
         Assert.Equal("event_cancelled:Venue unavailable", exception.Reason);
         Assert.False(exception.RequiresManualReview);
+        await using var verifyBooking = new BookingDbContext(bookingOptions);
+        Assert.Equal(OrderStatus.RefundPending, (await verifyBooking.Orders.SingleAsync()).Status);
     }
 
     private sealed class FakeCatalogEventReader(Guid showId) : ICatalogEventReader

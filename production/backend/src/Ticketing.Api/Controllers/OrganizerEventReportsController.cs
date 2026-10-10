@@ -15,6 +15,7 @@ using Ticketing.Ticketing.Application;
 using Ticketing.Ticketing.Domain;
 using Ticketing.Api.Organizer;
 using Ticketing.Identity;
+using Ticketing.Identity.Infrastructure;
 
 namespace Ticketing.Api.Controllers;
 
@@ -47,10 +48,11 @@ public sealed class OrganizerEventReportsController(
     OrganizerRefundQueries refunds,
     OrganizerCheckInQueries checkIns,
     ICurrentUserContext currentUser,
-    IOrgPermissionEvaluator permissions) : ControllerBase
+    IOrgPermissionEvaluator permissions,
+    IAuditLogService auditLog) : ControllerBase
 {
     /// <summary>Quyền mở màn hình người tham dự — cũng là quyền cho phép bộ lọc theo email.</summary>
-    private const string AttendeesReadPermission = "catalog.events.attendees.read";
+    private const string AttendeeEmailReadPermission = "catalog.events.attendees.email.read";
 
     /// <summary>Tổng quan portfolio của tổ chức hiện tại; doanh thu được tách theo tiền tệ.</summary>
     [HttpGet("~/api/catalog/events/mine/overview")]
@@ -210,9 +212,25 @@ public sealed class OrganizerEventReportsController(
     [RequirePermission("catalog.events.attendees.read")]
     public async Task<ActionResult<ApiResponse<OrganizerAttendeePageDto>>> GetAttendees(
         Guid eventId, int page = 1, int pageSize = 20, Guid? showId = null, string? status = null,
+        bool includeEmail = false,
         CancellationToken ct = default)
     {
         var scope = await ResolveAsync(eventId, ct);
+        if (showId is { } requestedShowId && !scope.ShowIds.Contains(requestedShowId))
+            throw new NotFoundException(BusinessErrorCodes.EventNotFound, "Event not found.");
+
+        if (includeEmail && !await permissions.HasPermissionAsync(
+                scope.UserId, AttendeeEmailReadPermission, scope.OrganizationId, ct))
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden,
+                "Full buyer emails require catalog.events.attendees.email.read.");
+
+        await auditLog.WriteAsync(new AuditLogEntry(
+            Guid.NewGuid(), scope.UserId, "catalog.attendees.read", "event_attendees", eventId.ToString("D"),
+            AuditLog.Metadata(("organizationId", scope.OrganizationId), ("showId", showId),
+                ("page", page), ("pageSize", pageSize), ("includeEmail", includeEmail)),
+            HttpContext.Connection.RemoteIpAddress?.ToString(),
+            Request.Headers["User-Agent"].ToString(), DateTime.UtcNow), ct);
+
         var ticketPage = await tickets.ListAsync(
             scope.ShowIds, showId, ParseTicketStatus(status), page, pageSize, ct);
 
@@ -261,7 +279,7 @@ public sealed class OrganizerEventReportsController(
                         ticket.RevokeReason,
                         ticket.CreatedAt,
                         accepted.Contains(ticket.TicketId),
-                        buyer?.BuyerEmail);
+                        includeEmail ? buyer?.BuyerEmail : MaskEmail(buyer?.BuyerEmail));
                 })],
                 ticketPage.TotalCount,
                 ticketPage.PageNumber,
@@ -290,16 +308,16 @@ public sealed class OrganizerEventReportsController(
         // `q` lọc theo email người mua. Response không trả email, nhưng đứng ngoài quyền báo
         // cáo rồi dò email vẫn xác nhận được "email này có đơn ở sự kiện của tôi không" — đủ
         // để lộ PII và đủ để dò đơn của người khác. Nên tìm kiếm là quyền riêng: phải có
-        // catalog.events.attendees.read mới cho dùng.
+        // catalog.events.attendees.email.read mới cho dùng.
         if (!string.IsNullOrWhiteSpace(q))
         {
             var allowed = await permissions.HasPermissionAsync(
-                scope.UserId, AttendeesReadPermission, scope.OrganizationId, ct);
+                scope.UserId, AttendeeEmailReadPermission, scope.OrganizationId, ct);
             if (!allowed)
             {
                 throw new ForbiddenException(
                     BusinessErrorCodes.Forbidden,
-                    "Tìm theo email người mua cần quyền catalog.events.attendees.read.");
+                    "Tìm theo email người mua cần quyền catalog.events.attendees.email.read.");
             }
         }
 
@@ -406,6 +424,13 @@ public sealed class OrganizerEventReportsController(
         "revoked" => TicketStatus.Revoked,
         _ => null,
     };
+
+    private static string? MaskEmail(string? email)
+    {
+        if (string.IsNullOrWhiteSpace(email)) return null;
+        var at = email.IndexOf('@');
+        return at <= 0 || at == email.Length - 1 ? "***" : $"{email[0]}***{email[at..]}";
+    }
 
     private static string ResolveTicketTypeName(IReadOnlyList<ShowDto> shows, Guid showId, Guid ticketTypeId) =>
         shows.FirstOrDefault(s => s.Id == showId)?.TicketTypes.FirstOrDefault(t => t.Id == ticketTypeId)?.Name

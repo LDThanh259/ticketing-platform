@@ -869,11 +869,22 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
         Assert.Equal("PendingPayment", body.RootElement.GetProperty("status").GetString());
         Assert.Equal(expected, body.RootElement.GetProperty("amountMinor").GetInt64());
         Assert.Equal("VND", body.RootElement.GetProperty("currency").GetString());
+        Assert.Equal("Snapshot Event", body.RootElement.GetProperty("eventName").GetString());
+        Assert.Equal(new DateTime(2027, 5, 1, 18, 30, 0, DateTimeKind.Utc),
+            body.RootElement.GetProperty("showStartAt").GetDateTime());
+        Assert.Equal("Snapshot Venue", body.RootElement.GetProperty("venueName").GetString());
+        Assert.Equal("1 Test Street, Hà Nội", body.RootElement.GetProperty("venueAddress").GetString());
         Assert.Equal(2, body.RootElement.GetProperty("items").GetArrayLength());
 
         var items = body.RootElement.GetProperty("items");
         Assert.Equal(BookingPublicApiFixture.SeatPrice, Single(items, "unitPriceMinor", 1));
         Assert.Equal(BookingPublicApiFixture.GaPrice, Single(items, "unitPriceMinor", 2));
+        Assert.Equal("VIP Seat", items.EnumerateArray()
+            .Single(item => item.GetProperty("quantity").GetInt32() == 1)
+            .GetProperty("ticketTypeName").GetString());
+        Assert.Equal("GA", items.EnumerateArray()
+            .Single(item => item.GetProperty("quantity").GetInt32() == 2)
+            .GetProperty("ticketTypeName").GetString());
     }
 
     [Fact]
@@ -933,6 +944,42 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal("HOLD_EXPIRED", (await ReadJsonAsync(response)).RootElement.GetProperty("errorCode").GetString());
 
+        await using var db = fixture.CreateBookingDb();
+        Assert.Equal(0, await db.Orders.CountAsync());
+    }
+
+    [Fact]
+    public async Task CreateOrder_ShowCancelledAfterHold_409_NoOrderCreated()
+    {
+        var (u1, _, _) = await fixture.GetSeedIdsAsync();
+        var holdId = await CreateHoldAsync(u1, null, 0);
+        fixture.ShowIsSubscribable = false;
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+
+        using var response = await client.SendAsync(fixture.OrderRequest(
+            holdId, fixture.ExpectedTotal(1, 0), "order-show-cancelled"));
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("TICKET_TYPE_NOT_ACTIVE",
+            (await ReadJsonAsync(response)).RootElement.GetProperty("errorCode").GetString());
+        await using var db = fixture.CreateBookingDb();
+        Assert.Equal(0, await db.Orders.CountAsync());
+    }
+
+    [Fact]
+    public async Task CreateOrder_TicketTypeClosedAfterHold_409_NoOrderCreated()
+    {
+        var (u1, _, _) = await fixture.GetSeedIdsAsync();
+        var holdId = await CreateHoldAsync(u1, null, 0);
+        fixture.SeatIsActive = false;
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+
+        using var response = await client.SendAsync(fixture.OrderRequest(
+            holdId, fixture.ExpectedTotal(1, 0), "order-ticket-closed"));
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("TICKET_TYPE_NOT_ACTIVE",
+            (await ReadJsonAsync(response)).RootElement.GetProperty("errorCode").GetString());
         await using var db = fixture.CreateBookingDb();
         Assert.Equal(0, await db.Orders.CountAsync());
     }

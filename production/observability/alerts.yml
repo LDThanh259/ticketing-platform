@@ -82,6 +82,15 @@ groups:
           summary: A refund exception is waiting too long
           description: The oldest unverified refund has been pending for more than five minutes.
 
+      - alert: PaymentAmountMismatchTooOld
+        expr: payment_amount_mismatch_oldest_age > 300
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: A verified payment amount mismatch needs review
+          description: Provider-reported payment money differs from the attempt and has not been resolved.
+
       - alert: InventoryExpiryWorkerStale
         expr: time() - max by (worker) (inventory_expiry_worker_last_sweep_timestamp_seconds) > 60
         for: 15s
@@ -135,3 +144,48 @@ groups:
         annotations:
           summary: Inventory reconciliation stopped running
           description: The independent Inventory/Booking invariant scan has not completed in two minutes.
+
+      - alert: BookingFinancialInvariantMismatch
+        expr: booking_reconciliation_anomalies > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Booking and Payment financial records disagree
+          description: "Read-only reconciliation found {{ $value }} row(s) for {{ $labels.status_or_kind }}."
+
+      - alert: BookingFinancialReconciliationStale
+        expr: time() - max(booking_financial_reconciliation_last_run_timestamp_seconds) > 120
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: Financial order reconciliation stopped running
+          description: The read-only order and payment consistency scan has not completed in two minutes.
+
+      - alert: PublishedTicketTypeWithoutInventory
+        expr: booking_reconciliation_anomalies{status_or_kind="published_ticket_type_without_inventory"} > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: A published ticket type has no inventory
+          description: A published ticket type is still missing inventory after the configured grace period.
+
+      - alert: BookingOrderExpiryWorkerStale
+        expr: time() - max(booking_order_expiry_worker_last_run_timestamp_seconds) > 60
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: Order expiry worker stopped running
+          description: Pending orders may remain stored as pending after their payment deadline.
+
+      - alert: BookingOrdersPastExpiry
+        expr: booking_orders_past_expiry > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Pending payment orders are past their expiry time
+          description: The order expiry worker has not yet persisted expiry for all overdue pending orders.

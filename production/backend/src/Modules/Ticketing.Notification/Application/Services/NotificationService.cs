@@ -302,6 +302,7 @@ public class NotificationService : INotificationService
         string Value(string key) => HtmlEncoder.Default.Encode(data.GetValueOrDefault(key)?.ToString() ?? string.Empty);
         return $"<section><h2>Thông tin vé</h2><p>Sự kiện: {Value("EventName")}</p>"
             + $"<p>Suất diễn: {Value("ShowName")}</p><p>Mã order: {Value("OrderCode")}</p>"
+            + $"<p>Địa điểm: {Value("VenueName")} · {Value("VenueAddress")}</p>"
             + $"<p>Số lượng: {Value("Quantity")} vé ({Value("TicketTypeSummary")})</p>"
             + $"<p>Tổng tiền: {Value("TotalAmount")} {Value("Currency")}</p>"
             + ticketListHtml + "</section>";

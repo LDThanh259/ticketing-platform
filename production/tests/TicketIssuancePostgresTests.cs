@@ -183,7 +183,6 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
     [Theory]
     [InlineData(OrderStatus.PendingPayment)]
     [InlineData(OrderStatus.Expired)]
-    [InlineData(OrderStatus.Cancelled)]
     [InlineData(OrderStatus.LateSuccessRefundPending)]
     public async Task OrderNotPaid_IssuesNothing_AndFailsPermanently(OrderStatus status)
     {

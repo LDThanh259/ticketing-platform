@@ -270,6 +270,13 @@ function EventDetail({ eventId }: { eventId: string }) {
   }, [availability, availabilityError, event, eventId, gaQuantities, holding, isAuthenticated, navigate, selectedSeatIds, selectedShow]);
 
   const hasSelection = selectedSeatIds.length > 0 || Object.values(gaQuantities).some((quantity) => quantity > 0);
+  const sellableTicketTypes = selectedShow?.ticketTypes.filter((ticket) => ticket.status !== 3) ?? [];
+  const inventoryReady = Boolean(availability && sellableTicketTypes.length > 0 && sellableTicketTypes.every((ticket) => {
+    if (isGeneralAdmissionTicket(ticket.seatMapSectionId, map)) {
+      return availability.buckets.some((bucket) => bucket.ticketTypeId === ticket.id);
+    }
+    return availability.seats.some((seat) => seat.ticketTypeId === ticket.id);
+  }));
   const checkoutDisabled = holding || !hasSelection || !availability || availabilityError || event?.status !== 2;
 
   if (loading) return <main className="page"><LoadingState label="Đang tải sự kiện..." /></main>;
@@ -325,22 +332,30 @@ function EventDetail({ eventId }: { eventId: string }) {
               </div>
 
               {event.status === 3 && <p className="mt-2 text-sm font-semibold text-muted">Sự kiện đã kết thúc</p>}
-              <button
-                type="button"
-                onClick={() => void startCheckout()}
-                disabled={checkoutDisabled}
-                aria-describedby="checkout-reason"
-                className="mt-4 w-full rounded-lg bg-accent px-6 py-3 text-sm font-bold text-black disabled:opacity-50"
-              >
-                {holding ? 'Đang giữ chỗ...' : 'Mua vé ngay'}
-              </button>
-              <p id="checkout-reason" className="mt-2 text-xs text-muted">
-                {holdError || (!hasSelection
-                  ? 'Chọn ghế hoặc số lượng vé GA ở sơ đồ bên dưới để giữ chỗ.'
-                  : !isAuthenticated
-                    ? 'Bạn sẽ được đưa tới đăng nhập trước khi giữ chỗ.'
-                    : 'Giữ chỗ trước khi thanh toán. Vé được giữ trong 15 phút.')}
-              </p>
+              {inventoryReady ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void startCheckout()}
+                    disabled={checkoutDisabled}
+                    aria-describedby="checkout-reason"
+                    className="mt-4 w-full rounded-lg bg-accent px-6 py-3 text-sm font-bold text-black disabled:opacity-50"
+                  >
+                    {holding ? 'Đang giữ chỗ...' : 'Mua vé ngay'}
+                  </button>
+                  <p id="checkout-reason" className="mt-2 text-xs text-muted">
+                    {holdError || (!hasSelection
+                      ? 'Chọn ghế hoặc số lượng vé GA ở sơ đồ bên dưới để giữ chỗ.'
+                      : !isAuthenticated
+                        ? 'Bạn sẽ được đưa tới đăng nhập trước khi giữ chỗ.'
+                        : 'Giữ chỗ trước khi thanh toán. Vé được giữ trong 15 phút.')}
+                  </p>
+                </>
+              ) : (
+                <p role="status" className="mt-4 text-sm text-muted">
+                  {availabilityError ? 'Chưa thể xác nhận tồn vé. Hãy tải lại tồn kho trước khi mua.' : availability ? 'Tồn vé đang được chuẩn bị cho suất diễn này.' : 'Đang kiểm tra tồn vé…'}
+                </p>
+              )}
             </div>
 
             <div className="relative md:w-[320px]">
@@ -411,14 +426,16 @@ function EventDetail({ eventId }: { eventId: string }) {
               </select>
               <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
             </div>
-            <button
-              type="button"
-              onClick={() => void startCheckout()}
-              disabled={checkoutDisabled}
-              className="rounded-lg bg-accent px-5 py-2.5 text-sm font-bold text-black disabled:opacity-50"
-            >
-              {holding ? 'Đang giữ chỗ...' : 'Giữ chỗ và thanh toán'}
-            </button>
+            {inventoryReady && (
+              <button
+                type="button"
+                onClick={() => void startCheckout()}
+                disabled={checkoutDisabled}
+                className="rounded-lg bg-accent px-5 py-2.5 text-sm font-bold text-black disabled:opacity-50"
+              >
+                {holding ? 'Đang giữ chỗ...' : 'Giữ chỗ và thanh toán'}
+              </button>
+            )}
           </div>
 
           {holdError && (

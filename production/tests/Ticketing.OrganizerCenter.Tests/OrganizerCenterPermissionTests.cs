@@ -9,8 +9,8 @@ namespace Ticketing.OrganizerCenter.Tests;
 /// <para>Hai quyền mới được tách khỏi <c>catalog.events.read.own</c> có chủ đích, và test này
 /// là chốt chặn cho chủ đích đó:</para>
 /// <list type="bullet">
-/// <item><c>catalog.events.attendees.read</c> — trả email người mua. Cấp chung với "được xem
-/// sự kiện của tôi" sẽ khiến mọi vai trò đọc được danh sách PII.</item>
+/// <item><c>catalog.events.attendees.read</c> — đọc người tham dự, email được che mặc định.</item>
+/// <item><c>catalog.events.attendees.email.read</c> — đọc email đầy đủ và tìm theo email.</item>
 /// <item><c>catalog.events.reports.read</c> — trả doanh thu. Không nhạy cảm bằng PII nhưng
 /// vẫn là dữ liệu tài chính nên phải là quyền riêng, không đi theo quyền đọc sự kiện.</item>
 /// </list>
@@ -20,10 +20,12 @@ namespace Ticketing.OrganizerCenter.Tests;
 public sealed class OrganizerCenterPermissionTests
 {
     private const string Attendees = "catalog.events.attendees.read";
+    private const string AttendeeEmails = "catalog.events.attendees.email.read";
     private const string Reports = "catalog.events.reports.read";
 
     [Theory]
     [InlineData(Attendees)]
+    [InlineData(AttendeeEmails)]
     [InlineData(Reports)]
     public void QuyenMoi_ThuocModuleCatalog_vaScopeOrganization(string key)
     {
@@ -39,6 +41,12 @@ public sealed class OrganizerCenterPermissionTests
     public void QuyenMoi_DuocCapChoRoleOrganizer(string key)
     {
         Assert.Contains(key, SeedCatalog.PermissionKeysForRole("organizer"));
+    }
+
+    [Fact]
+    public void Organizer_DoesNotReceiveFullEmailPermissionByDefault()
+    {
+        Assert.DoesNotContain(AttendeeEmails, SeedCatalog.PermissionKeysForRole("organizer"));
     }
 
     [Fact]

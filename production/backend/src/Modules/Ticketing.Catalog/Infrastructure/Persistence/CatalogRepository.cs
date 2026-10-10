@@ -25,6 +25,50 @@ public sealed class CatalogRepository : ICatalogRepository
     public async Task<Venue?> GetVenueByIdAsync(Guid id, CancellationToken ct = default)
         => await _db.Venues.FirstOrDefaultAsync(v => v.Id == id, ct);
 
+    public async Task<bool> UpdateVenueIfUnpublishedAsync(
+        Guid venueId, Action<Venue> update, CancellationToken ct = default)
+    {
+        if (!_db.Database.IsRelational())
+        {
+            if (await HasPublishedEventForVenueAsync(venueId, ct)) return false;
+            var venue = await GetVenueByIdAsync(venueId, ct);
+            if (venue is null) return false;
+            update(venue);
+            await SaveChangesAsync(ct);
+            return true;
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            // Publish and live-map writes also lock venue first. Keep this guard
+            // in the same serialization order so a concurrent publish cannot
+            // pass between the published-event check and the venue update.
+            var lockedVenue = await _db.Venues
+                .FromSqlInterpolated($"SELECT * FROM venues WHERE \"Id\" = {venueId} FOR UPDATE")
+                .SingleOrDefaultAsync(ct);
+            if (lockedVenue is null || await HasPublishedEventForVenueAsync(venueId, ct))
+            {
+                await transaction.RollbackAsync(ct);
+                return false;
+            }
+
+            update(lockedVenue);
+            await SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return true;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(ct);
+            throw;
+        }
+    }
+
+    private Task<bool> HasPublishedEventForVenueAsync(Guid venueId, CancellationToken ct) =>
+        _db.Events.AsNoTracking().AnyAsync(
+            e => e.VenueId == venueId && e.Status == EventStatus.Published, ct);
+
     public async Task AddVenueAsync(Venue venue, CancellationToken ct = default)
     {
         await _db.Venues.AddAsync(venue, ct);
