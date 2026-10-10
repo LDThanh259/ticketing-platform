@@ -253,7 +253,7 @@ public static class BookingPublicEndpoints
         HttpContext http,
         BookingQueries queries,
         ICurrentUserContext currentUser,
-        int? page,
+        long? page,
         int? pageSize,
         CancellationToken ct)
     {
@@ -262,7 +262,13 @@ public static class BookingPublicEndpoints
             return BookingProblem.Unauthorized(http);
         }
 
-        return Results.Ok(await queries.ListOrdersAsync(actor, page, pageSize, ct));
+        if (page is > int.MaxValue)
+        {
+            return Results.BadRequest();
+        }
+
+        var safePage = page is < int.MinValue ? int.MinValue : (int?)page;
+        return Results.Ok(await queries.ListOrdersAsync(actor, safePage, pageSize, ct));
     }
 
     private static async Task<IResult> GetOrderAsync(

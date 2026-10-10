@@ -1,27 +1,86 @@
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Inventory.Infrastructure.Persistence;
+using Ticketing.MapDefinition.Infrastructure.Persistence;
 using Xunit;
 
 namespace Ticketing.InventoryBooking.Tests;
 
-public sealed class DbConstraintViolationTests
+public sealed class DbConstraintViolationTests : IAsyncLifetime
 {
-    private static string GetConnectionString() =>
-        (Environment.GetEnvironmentVariable("TICKETING_TEST_DB")
-        ?? "Host=localhost;Port=5433;Database=ticketing_dev;Username=postgres;Password=postgres")
-        + ";Maximum Pool Size=10";
+    private readonly string _databaseName = $"ticketing_constraints_{Guid.NewGuid():N}";
+    private readonly string _template = Environment.GetEnvironmentVariable("TICKETING_TEST_DB")
+        ?? Environment.GetEnvironmentVariable("TEST_POSTGRES")
+        ?? "Host=localhost;Port=5433;Database=ticketing_dev;Username=postgres;Password=postgres";
 
-    private static bool IsPostgresAvailable()
+    private bool _postgresAvailable;
+
+    private string ConnectionString => new NpgsqlConnectionStringBuilder(_template)
     {
-        try { using var conn = new NpgsqlConnection(GetConnectionString()); conn.Open(); return true; }
-        catch { return false; }
+        Database = _databaseName,
+        Pooling = false
+    }.ConnectionString;
+
+    private string AdminConnectionString => new NpgsqlConnectionStringBuilder(ConnectionString)
+    {
+        Database = "postgres"
+    }.ConnectionString;
+
+    public async Task InitializeAsync()
+    {
+        try
+        {
+            await using var probe = new NpgsqlConnection(AdminConnectionString);
+            await probe.OpenAsync();
+        }
+        catch (NpgsqlException) when (!PostgresRequired)
+        {
+            return;
+        }
+        catch (TimeoutException) when (!PostgresRequired)
+        {
+            return;
+        }
+
+        await using (var admin = new NpgsqlConnection(AdminConnectionString))
+        {
+            await admin.OpenAsync();
+            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_databaseName}\"", admin);
+            await create.ExecuteNonQueryAsync();
+        }
+        _postgresAvailable = true;
+
+        await using (var inventory = new InventoryDbContext(
+            new DbContextOptionsBuilder<InventoryDbContext>().UseNpgsql(ConnectionString).Options))
+            await inventory.Database.MigrateAsync();
+        await using (var booking = new BookingDbContext(
+            new DbContextOptionsBuilder<BookingDbContext>().UseNpgsql(ConnectionString).Options))
+            await booking.Database.MigrateAsync();
+        await using (var mapDefinition = new MapDefinitionDbContext(
+            new DbContextOptionsBuilder<MapDefinitionDbContext>().UseNpgsql(ConnectionString).Options))
+            await mapDefinition.Database.MigrateAsync();
     }
+
+    public async Task DisposeAsync()
+    {
+        if (!_postgresAvailable) return;
+        await using var admin = new NpgsqlConnection(AdminConnectionString);
+        await admin.OpenAsync();
+        await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{_databaseName}\"", admin);
+        await drop.ExecuteNonQueryAsync();
+    }
+
+    private static bool PostgresRequired =>
+        string.Equals(Environment.GetEnvironmentVariable("REQUIRE_TEST_POSTGRES"), "true", StringComparison.OrdinalIgnoreCase)
+        || Environment.GetEnvironmentVariable("REQUIRE_TEST_POSTGRES") == "1";
 
     [Fact]
     public async Task BucketCapacity_ExceedingCapacity_IsRejected()
     {
-        if (!IsPostgresAvailable()) return;
+        if (!_postgresAvailable) return;
         var showId = Guid.NewGuid(); var ticketTypeId = Guid.NewGuid(); var bucketId = Guid.NewGuid();
-        await using var conn = new NpgsqlConnection(GetConnectionString());
+        await using var conn = new NpgsqlConnection(ConnectionString);
         await conn.OpenAsync();
         await using (var cmd = new NpgsqlCommand("""
             INSERT INTO "inventory_buckets" ("Id", "ShowId", "TicketTypeId", "SellableCapacity", "SoldQuantity", "HeldQuantity")
@@ -49,9 +108,9 @@ public sealed class DbConstraintViolationTests
     [Fact]
     public async Task HoldItem_BothTargetsOrNeither_IsRejected()
     {
-        if (!IsPostgresAvailable()) return;
+        if (!_postgresAvailable) return;
         var holdId = Guid.NewGuid(); var showId = Guid.NewGuid();
-        await using var conn = new NpgsqlConnection(GetConnectionString());
+        await using var conn = new NpgsqlConnection(ConnectionString);
         await conn.OpenAsync();
         await using (var cmd = new NpgsqlCommand("""
             INSERT INTO "holds" ("Id", "ShowId", "ActorId", "Status", "ExpiresAt", "CreatedAt")
@@ -81,9 +140,9 @@ public sealed class DbConstraintViolationTests
     [Fact]
     public async Task HoldItem_DuplicateBucketInSameHold_IsRejected()
     {
-        if (!IsPostgresAvailable()) return;
+        if (!_postgresAvailable) return;
         var holdId = Guid.NewGuid(); var showId = Guid.NewGuid(); var bucketId = Guid.NewGuid();
-        await using var conn = new NpgsqlConnection(GetConnectionString());
+        await using var conn = new NpgsqlConnection(ConnectionString);
         await conn.OpenAsync();
         await using (var cmd = new NpgsqlCommand("""
             INSERT INTO "holds" ("Id", "ShowId", "ActorId", "Status", "ExpiresAt", "CreatedAt")
@@ -124,9 +183,9 @@ public sealed class DbConstraintViolationTests
     [Fact]
     public async Task MapSection_GaWithoutCapacity_IsRejected()
     {
-        if (!IsPostgresAvailable()) return;
+        if (!_postgresAvailable) return;
         var sectionId = Guid.NewGuid(); var venueId = Guid.NewGuid();
-        await using var conn = new NpgsqlConnection(GetConnectionString());
+        await using var conn = new NpgsqlConnection(ConnectionString);
         await conn.OpenAsync();
         var ex = await Assert.ThrowsAsync<PostgresException>(async () =>
         {
@@ -144,10 +203,10 @@ public sealed class DbConstraintViolationTests
     [Fact]
     public async Task InventoryUnit_DuplicateSeatPerShow_IsRejected()
     {
-        if (!IsPostgresAvailable()) return;
+        if (!_postgresAvailable) return;
         var showId = Guid.NewGuid(); var seatDefId = Guid.NewGuid(); var ticketTypeId = Guid.NewGuid();
         var unitId1 = Guid.NewGuid(); var unitId2 = Guid.NewGuid();
-        await using var conn = new NpgsqlConnection(GetConnectionString());
+        await using var conn = new NpgsqlConnection(ConnectionString);
         await conn.OpenAsync();
         await using (var cmd = new NpgsqlCommand("""
             INSERT INTO "inventory_units" ("Id", "ShowId", "TicketTypeId", "SeatDefinitionId", "RowLabel", "SeatNumber", "Status", "Version")

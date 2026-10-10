@@ -75,6 +75,10 @@ namespace Ticketing.Payment.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<string>("ProviderRequestId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
                     b.Property<string>("ProviderTransactionReference")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -101,11 +105,6 @@ namespace Ticketing.Payment.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("OrderId")
-                        .IsUnique()
-                        .HasDatabaseName("IX_payment_attempts_OrderId_Pending")
-                        .HasFilter("\"Status\" = 'Pending'");
-
                     b.HasIndex("ProviderReference")
                         .IsUnique();
 
@@ -116,9 +115,21 @@ namespace Ticketing.Payment.Persistence.Migrations
 
                     b.HasIndex("Provider", "Status", "NextReconciliationAt");
 
+                    b.HasIndex(new[] { "OrderId" }, "IX_payment_attempts_OrderId_Paid")
+                        .IsUnique()
+                        .HasDatabaseName("IX_payment_attempts_OrderId_Paid")
+                        .HasFilter("\"Status\" = 'Paid'");
+
+                    b.HasIndex(new[] { "OrderId" }, "IX_payment_attempts_OrderId_Unresolved")
+                        .IsUnique()
+                        .HasDatabaseName("IX_payment_attempts_OrderId_Unresolved")
+                        .HasFilter("\"Status\" IN ('Pending','UnknownPendingReconciliation')");
+
                     b.ToTable("payment_attempts", null, t =>
                         {
-                            t.HasCheckConstraint("chk_payment_attempt_amount_nonnegative", "\"AmountMinor\" >= 0");
+                            t.HasCheckConstraint("chk_payment_attempt_amount_positive", "\"AmountMinor\" > 0");
+
+                            t.HasCheckConstraint("chk_payment_attempt_currency", "\"Currency\" IN ('VND','USD','EUR','GBP')");
 
                             t.HasCheckConstraint("chk_payment_attempt_status", "\"Status\" IN ('Pending','Paid','Expired','Refunded','UnknownPendingReconciliation')");
                         });
@@ -177,6 +188,10 @@ namespace Ticketing.Payment.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<string>("ProviderRequestId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
                     b.Property<string>("Reason")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
@@ -231,6 +246,13 @@ namespace Ticketing.Payment.Persistence.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EventType")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid?>("PaymentAttemptId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("ProviderEventKey")
                         .IsRequired()

@@ -67,6 +67,25 @@ public sealed class PaymentRefundedConsumerTests
     }
 
     [Fact]
+    public async Task ExtraCaptureRefunded_LeavesOrderTicketsActive()
+    {
+        var revoker = new RecordingRevoker();
+        var consumer = new PaymentRefundedConsumer(revoker, NullLogger<PaymentRefundedConsumer>.Instance);
+
+        await consumer.HandleAsync(
+            Message(JsonSerializer.Serialize(new
+            {
+                orderId = Guid.NewGuid(),
+                amountMinor = 12500,
+                currency = "USD",
+                orderRemainsPaid = true
+            })),
+            CancellationToken.None);
+
+        Assert.Empty(revoker.Calls);
+    }
+
+    [Fact]
     public async Task RevokerFailure_Propagates_SoTheOutboxIsNotMarkedProcessed()
     {
         var revoker = new RecordingRevoker { Failure = new OutboxPermanentException("order does not exist") };

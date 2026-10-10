@@ -9,4 +9,5 @@ public class EmailConfiguration
     public string FromEmail { get; set; } = "noreply@localhost";
     public string? FromName { get; set; }
     public bool SandboxMode { get; set; }
+    public int MaxSendsPerSecond { get; set; } = 5;
 }

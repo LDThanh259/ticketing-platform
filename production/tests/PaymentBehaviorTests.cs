@@ -60,6 +60,7 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("ConnectionStrings:Postgres", "");
+            builder.UseSetting("PayPal:WebhookId", "test-webhook-id");
             // Không để hosted worker chạy nền trong test endpoint (tránh nhiễu counter/DB assertions).
             builder.UseSetting("Payment:Reconciliation:Enabled", "false");
             builder.ConfigureServices(services =>
@@ -126,10 +127,100 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
         var response = await PostWebhookAsync(WebhookEnvelope("WH-UNKNOWN"));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("ignored", Status(await ReadJsonAsync(response)));
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Empty(_settlement.PaymentCalls);
         Assert.Empty(_outbox.Events);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var saved = await db.ProviderEvents.SingleAsync();
+        Assert.Equal("PAYMENT.CAPTURE.COMPLETED", saved.EventType);
+        Assert.Null(saved.PaymentAttemptId);
+    }
+
+    [Fact]
+    public async Task PayPalWebhook_UnmatchedDispute_IsPersistedSanitizedAndReturns500()
+    {
+        _provider.WebhookResult = new PaymentProviderWebhookResult(
+            "WH-DISPUTE-UNMATCHED", "PP-ORDER-NOT-FOUND", "CAP-UNKNOWN",
+            PaymentProviderStatus.Pending, AmountMinor, Currency,
+            "{\"email\":\"buyer@example.com\",\"name\":\"Buyer\"}", "CUSTOMER.DISPUTE.CREATED");
+
+        var response = await PostWebhookAsync(WebhookEnvelope("WH-DISPUTE-UNMATCHED", "CUSTOMER.DISPUTE.CREATED"));
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Empty(_settlement.PaymentCalls);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var saved = await db.ProviderEvents.SingleAsync();
+        Assert.Equal("paypal:WH-DISPUTE-UNMATCHED", saved.ProviderEventKey);
+        Assert.Equal("CUSTOMER.DISPUTE.CREATED", saved.EventType);
+        Assert.Null(saved.PaymentAttemptId);
+        Assert.DoesNotContain("buyer@example.com", saved.ResponseJson);
+        Assert.DoesNotContain("Buyer", saved.ResponseJson);
+    }
+
+    [Fact]
+    public async Task PayPalWebhook_MissingHeadersOrOversizedBody_IsRejectedBeforeProviderVerification()
+    {
+        _provider.WebhookResult = VerifiedCapture("WH-INVALID-INPUT", "PP-ORDER-NOT-FOUND");
+
+        var missingHeaders = await PostWebhookAsync(WebhookEnvelope("WH-INVALID-INPUT"), includeHeaders: false);
+        var oversized = await PostWebhookAsync(new string(' ', 64 * 1024 + 1));
+
+        Assert.Equal(HttpStatusCode.BadRequest, missingHeaders.StatusCode);
+        Assert.Equal((HttpStatusCode)413, oversized.StatusCode);
+        Assert.Equal(0, _provider.WebhookVerifyCalls);
+    }
+
+    [Fact]
+    public async Task PayPalWebhook_ApprovedOrder_IsCapturedAndSettledServerSide()
+    {
+        var attemptId = await SeedAttemptAsync(PaymentStatus.Pending, OrderExpiry(TimeSpan.FromMinutes(15)));
+        var providerReference = $"PP-ORDER-{attemptId:N}";
+        _provider.WebhookResult = new PaymentProviderWebhookResult(
+            "WH-APPROVED", providerReference, null, PaymentProviderStatus.Pending,
+            null, null, "{}", "CHECKOUT.ORDER.APPROVED");
+        _provider.CaptureFailure = null;
+        _provider.CaptureResult = new PaymentProviderCaptureResult("CAP-APPROVED", PaymentProviderStatus.Succeeded, "{}");
+        _provider.PaymentQueryResult = new PaymentProviderQueryResult(
+            providerReference, PaymentProviderStatus.Succeeded, "CAP-APPROVED", null, "{}", AmountMinor, Currency);
+
+        var response = await PostWebhookAsync(WebhookEnvelope("WH-APPROVED", "CHECKOUT.ORDER.APPROVED"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("processed", Status(await ReadJsonAsync(response)));
+        Assert.Equal(1, _provider.CaptureCalls);
+        Assert.Equal(1, _provider.PaymentQueryCalls);
+        var settlement = Assert.Single(_settlement.PaymentCalls);
+        Assert.Equal(attemptId, settlement.AttemptId);
+        Assert.Equal(providerReference, settlement.ProviderReference);
+        Assert.Null(settlement.ProviderEventKey);
+        Assert.Equal("CAP-APPROVED", settlement.ProviderTransactionReference);
+        Assert.Equal(AmountMinor, settlement.AmountMinor);
+        Assert.Equal(Currency, settlement.Currency);
+        Assert.Equal("paypal_approved_webhook_capture", settlement.Source);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var saved = await db.ProviderEvents.SingleAsync();
+        Assert.Equal("CHECKOUT.ORDER.APPROVED", saved.EventType);
+        Assert.Equal(attemptId, saved.PaymentAttemptId);
+    }
+
+    [Fact]
+    public async Task PayPalWebhook_LateSuccessForExtraCapture_IsAcknowledgedWithHttp200()
+    {
+        var attemptId = await SeedAttemptAsync(PaymentStatus.UnknownPendingReconciliation,
+            OrderExpiry(TimeSpan.FromMinutes(15)));
+        _provider.WebhookResult = VerifiedCapture("WH-LATE-EXTRA", $"PP-ORDER-{attemptId:N}");
+        _settlement.PaymentOutcome = PaymentSettlementOutcome.LateSuccessRefundPending;
+
+        var response = await PostWebhookAsync(WebhookEnvelope("WH-LATE-EXTRA"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("late_success_refund_pending", Status(await ReadJsonAsync(response)));
+        var call = Assert.Single(_settlement.PaymentCalls);
+        Assert.Equal(attemptId, call.AttemptId);
+        Assert.Equal("paypal:WH-LATE-EXTRA", call.ProviderEventKey);
     }
 
     [Fact]
@@ -138,14 +229,15 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
         var attemptId = await SeedAttemptAsync(PaymentStatus.Pending, OrderExpiry(TimeSpan.FromMinutes(15)));
         _provider.WebhookResult = new PaymentProviderWebhookResult(
             "WH-DENIED", $"PP-ORDER-{attemptId:N}", "CAP-DENIED",
-            PaymentProviderStatus.Failed, AmountMinor, Currency, "{}");
+            PaymentProviderStatus.Failed, AmountMinor, Currency, "{}", "PAYMENT.CAPTURE.DENIED");
 
         var response = await PostWebhookAsync(WebhookEnvelope("WH-DENIED"));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("ignored", Status(await ReadJsonAsync(response)));
+        Assert.Equal("manual_review", Status(await ReadJsonAsync(response)));
         Assert.Empty(_settlement.PaymentCalls);
         Assert.Equal(PaymentStatus.Pending, (await ReadAttemptAsync(attemptId)).Status);
+        Assert.True((await ReadAttemptAsync(attemptId)).RequiresManualReview);
     }
 
     // ------------------------------------------------------------------
@@ -248,12 +340,46 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
         Assert.Single(_provider.RefundRequests);
         Assert.Single(_settlement.RefundCalls);
         Assert.Equal(1, await CountExceptionsAsync(attemptId));
+        Assert.Single(_outbox.EventsOfType("payment.refund_requested"));
 
         // Cùng logical refund → cùng exception id ở lần replay.
         var firstBody = await ReadJsonAsync(first);
         var replayBody = await ReadJsonAsync(replay);
         Assert.Equal(firstBody.GetProperty("exceptionId").GetGuid(),
             replayBody.GetProperty("exceptionId").GetGuid());
+    }
+
+    [Fact]
+    public async Task DailyRefundReport_GroupsConfirmedRefundsAndLabelsFeesExcluded()
+    {
+        var date = DateOnly.FromDateTime(DateTime.UtcNow);
+        var start = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var first = await SeedAttemptAsync(PaymentStatus.Refunded, DateTime.UtcNow);
+        var second = await SeedAttemptAsync(PaymentStatus.Refunded, DateTime.UtcNow);
+        var outsideDay = await SeedAttemptAsync(PaymentStatus.Refunded, DateTime.UtcNow);
+        async Task SetRefundedAtAsync(Guid id, DateTime value)
+        {
+            await using var scope = _factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+            var attempt = await db.PaymentAttempts.SingleAsync(x => x.Id == id);
+            attempt.RefundedAt = value;
+            await db.SaveChangesAsync();
+        }
+        await SetRefundedAtAsync(first, start.AddHours(1));
+        await SetRefundedAtAsync(second, start.AddHours(2));
+        await SetRefundedAtAsync(outsideDay, start.AddDays(-1));
+
+        using var client = await NewAdminClientAsync();
+        var response = await client.GetAsync($"/api/admin/payments/refunds/daily?date={date:yyyy-MM-dd}");
+        var body = await ReadJsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("UTC", body.GetProperty("timeZone").GetString());
+        Assert.False(body.GetProperty("providerFeesIncluded").GetBoolean());
+        var total = Assert.Single(body.GetProperty("totals").EnumerateArray());
+        Assert.Equal("VND", total.GetProperty("currency").GetString());
+        Assert.Equal(2, total.GetProperty("refundCount").GetInt64());
+        Assert.Equal(AmountMinor * 2, total.GetProperty("grossRefundedMinor").GetInt64());
     }
 
     [Fact]
@@ -314,10 +440,15 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         Assert.Equal(1, _provider.RefundCalls);
-        var audit = Assert.Single(_audit.Entries);
-        Assert.Equal("payment.refund.checked_in_override", audit.Action);
-        Assert.Equal(ActorId, audit.ActorUserId);
-        Assert.Equal("Finance approved exception", audit.Metadata!.Values["overrideReason"]);
+        var overrideAudit = Assert.Single(_audit.Entries.Where(x => x.Action == "payment.refund.checked_in_override"));
+        Assert.Equal(ActorId, overrideAudit.ActorUserId);
+        Assert.Equal("Finance approved exception", overrideAudit.Metadata!.Values["overrideReason"]);
+        var refundAudits = _audit.Entries.Where(x => x.Action == "payment.refund").ToArray();
+        Assert.Equal(2, refundAudits.Length);
+        Assert.Contains(refundAudits, x => string.Equals(
+            x.Metadata!.Values["outcome"]?.ToString(), "requested", StringComparison.Ordinal));
+        Assert.Contains(refundAudits, x => string.Equals(
+            x.Metadata!.Values["outcome"]?.ToString(), "refunded", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -341,7 +472,7 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
     }
 
     [Fact]
-    public async Task Refund_ProviderTransientFailure_DoesNotFabricateRefunded()
+    public async Task Refund_ProviderTransientFailure_SchedulesSameKeyForReconciliation()
     {
         var attemptId = await SeedAttemptAsync(PaymentStatus.Paid, OrderExpiry(TimeSpan.FromMinutes(15)),
             providerTransactionReference: "CAP-SEEDED-1");
@@ -352,14 +483,24 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         Assert.Empty(_settlement.RefundCalls);                  // không gọi transition khi chưa xác minh
         var attempt = await ReadAttemptAsync(attemptId);
-        Assert.NotEqual(PaymentStatus.Refunded, attempt.Status);
+        Assert.Equal(PaymentStatus.UnknownPendingReconciliation, attempt.Status);
         Assert.Null(attempt.RefundedAt);
 
         var exception = await ReadSingleExceptionAsync(attemptId);
         Assert.Equal(PaymentExceptionStatus.Pending, exception.Status);
-        Assert.True(exception.RequiresManualReview);            // outcome provider KHÔNG xác định → người xử lý
-        Assert.Equal("provider_refund_unknown:HttpRequestException", exception.ReconciliationNote);
-        Assert.Empty(_outbox.Events);
+        Assert.False(exception.RequiresManualReview);
+        Assert.Equal("provider_refund_outcome_unknown:HttpRequestException", exception.ReconciliationNote);
+        Assert.Equal(_provider.RefundRequests.Single().IdempotencyKey, exception.ProviderRequestId);
+        Assert.True(exception.NextReconciliationAt > DateTime.UtcNow);
+        var refundEvent = Assert.Single(_outbox.Events);
+        Assert.Equal("payment.refund_requested", refundEvent.EventType);
+        using (var payload = JsonDocument.Parse(refundEvent.PayloadJson))
+        {
+            Assert.Equal(attemptId, payload.RootElement.GetProperty("attemptId").GetGuid());
+            Assert.Equal((await ReadJsonAsync(response)).GetProperty("exceptionId").GetGuid(),
+                payload.RootElement.GetProperty("exceptionId").GetGuid());
+            Assert.Equal(AmountMinor, payload.RootElement.GetProperty("amountMinor").GetInt64());
+        }
     }
 
     [Fact]
@@ -382,7 +523,14 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
         Assert.Equal(PaymentExceptionStatus.Pending, exception.Status);
         Assert.Equal("REF-UNCONFIRMED", exception.ProviderRefundReference);
         Assert.False(exception.RequiresManualReview);
-        Assert.Empty(_outbox.Events);
+        var refundEvent = Assert.Single(_outbox.Events);
+        Assert.Equal("payment.refund_requested", refundEvent.EventType);
+        using (var payload = JsonDocument.Parse(refundEvent.PayloadJson))
+        {
+            Assert.Equal(attemptId, payload.RootElement.GetProperty("attemptId").GetGuid());
+            Assert.Equal(exception.Id, payload.RootElement.GetProperty("exceptionId").GetGuid());
+            Assert.Equal(AmountMinor, payload.RootElement.GetProperty("amountMinor").GetInt64());
+        }
     }
 
     [Fact]
@@ -481,7 +629,7 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
     [InlineData("network")]
     [InlineData("timeout")]
     [InlineData("cancelled")]
-    public async Task CheckoutCreationFailure_ExpiresAttemptAndAllowsNewKeyRetry(string failure)
+    public async Task CheckoutCreationFailure_KeepsAttemptAndRetriesWithTheSameProviderKey(string failure)
     {
         var orderId = Guid.NewGuid();
         await using (var scope = _factory.Services.CreateAsyncScope())
@@ -512,24 +660,26 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
             return await client.SendAsync(request);
         }
         Assert.Equal(HttpStatusCode.BadGateway, (await Checkout("first")).StatusCode);
+        string requestId;
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
             var row = await db.PaymentAttempts.SingleAsync(x => x.OrderId == orderId);
-            Assert.Equal(PaymentStatus.Expired, row.Status);
-            Assert.Equal("checkout_creation_failed_no_approval_url", row.ReconciliationNote);
+            Assert.Equal(PaymentStatus.Pending, row.Status);
+            Assert.Equal("checkout_creation_outcome_unknown", row.ReconciliationNote);
+            requestId = Assert.IsType<string>(row.ProviderRequestId);
             Assert.Null(row.NextReconciliationAt);
             Assert.Null(row.PaidAt);
         }
-        Assert.Equal(HttpStatusCode.Conflict, (await Checkout("first")).StatusCode);
         Assert.Equal(1, _provider.CheckoutCalls);
         _provider.CheckoutFailure = null;
-        Assert.Equal(HttpStatusCode.Created, (await Checkout("second")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Checkout("first")).StatusCode);
         Assert.Equal(2, _provider.CheckoutCalls);
+        Assert.Equal(new[] { requestId, requestId }, _provider.CheckoutRequests.Select(x => x.IdempotencyKey));
         await using var finalScope = _factory.Services.CreateAsyncScope();
         var attempts = await finalScope.ServiceProvider.GetRequiredService<PaymentDbContext>()
             .PaymentAttempts.Where(x => x.OrderId == orderId).ToListAsync();
-        Assert.Equal(2, attempts.Count);
+        Assert.Single(attempts);
         Assert.StartsWith("ORDER-", Assert.Single(attempts, x => x.Status == PaymentStatus.Pending).ProviderReference);
         Assert.Empty(_outbox.Events);
     }
@@ -680,11 +830,22 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
     private HttpClient NewClient() =>
         _factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
 
-    private async Task<HttpResponseMessage> PostWebhookAsync(string body)
+    private async Task<HttpResponseMessage> PostWebhookAsync(string body, bool includeHeaders = true)
     {
         var client = NewClient();
-        return await client.PostAsync(PayPalWebhookPath,
-            new StringContent(body, Encoding.UTF8, "application/json"));
+        using var request = new HttpRequestMessage(HttpMethod.Post, PayPalWebhookPath)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+        if (includeHeaders)
+        {
+            request.Headers.TryAddWithoutValidation("PAYPAL-AUTH-ALGO", "SHA256withRSA");
+            request.Headers.TryAddWithoutValidation("PAYPAL-CERT-URL", "https://api-m.sandbox.paypal.com/v1/notifications/certs/CERT-123");
+            request.Headers.TryAddWithoutValidation("PAYPAL-TRANSMISSION-ID", "transmission-1");
+            request.Headers.TryAddWithoutValidation("PAYPAL-TRANSMISSION-SIG", "signature-1");
+            request.Headers.TryAddWithoutValidation("PAYPAL-TRANSMISSION-TIME", DateTimeOffset.UtcNow.ToString("O"));
+        }
+        return await client.SendAsync(request);
     }
 
     private async Task<HttpResponseMessage> PostRefundAsync(
@@ -775,10 +936,10 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
     private static string? Status(JsonElement body) =>
         body.TryGetProperty("status", out var value) ? value.GetString() : null;
 
-    private static string WebhookEnvelope(string eventId) => JsonSerializer.Serialize(new
+    private static string WebhookEnvelope(string eventId, string eventType = "PAYMENT.CAPTURE.COMPLETED") => JsonSerializer.Serialize(new
     {
         id = eventId,
-        event_type = "PAYMENT.CAPTURE.COMPLETED",
+        event_type = eventType,
         resource = new
         {
             id = "CAP-1",
@@ -789,7 +950,7 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
     private static PaymentProviderWebhookResult VerifiedCapture(string eventKey, string providerReference) =>
         new(eventKey, providerReference, "CAP-1",
-            PaymentProviderStatus.Succeeded, AmountMinor, Currency, "{}");
+            PaymentProviderStatus.Succeeded, AmountMinor, Currency, "{}", "PAYMENT.CAPTURE.COMPLETED");
 }
 
 /// <summary>
@@ -1395,6 +1556,25 @@ public sealed class PaymentReconciliationWorkerBehaviorTests : IDisposable
     }
 
     [Fact]
+    public async Task AdminRefundTimeout_RetriesWithPersistedProviderRequestId()
+    {
+        var attemptId = await SeedAttemptAsync(PaymentStatus.Paid);
+        const string providerRequestId = "refund-stable-after-timeout";
+        var exceptionId = await SeedRefundSubmissionWithoutReferenceAsync(attemptId, providerRequestId);
+        _provider.RefundResult = new PaymentProviderRefundResult(
+            "REF-RECOVERED", PaymentProviderStatus.Succeeded, "{}", AmountMinor, Currency);
+
+        var result = await NewWorker().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(1, result.RefundsChecked);
+        Assert.Equal(1, result.RefundsSettled);
+        var request = Assert.Single(_provider.RefundRequests);
+        Assert.Equal(providerRequestId, request.IdempotencyKey);
+        Assert.Equal("CAP-SEEDED", request.ProviderCaptureReference);
+        Assert.Equal(exceptionId, Assert.Single(_settlement.RefundCalls).ExceptionId);
+    }
+
+    [Fact]
     public async Task AutomaticRefundCircuit_StopsFurtherSubmissionsAfterConsecutiveFailures()
     {
         var firstAttempt = await SeedAttemptAsync(PaymentStatus.UnknownPendingReconciliation);
@@ -1418,7 +1598,7 @@ public sealed class PaymentReconciliationWorkerBehaviorTests : IDisposable
     }
 
     [Fact]
-    public async Task LateSuccessPayPalRefund_IsParkedWhenAnotherAttemptForOrderIsPaid()
+    public async Task LateSuccessPayPalRefund_UsesOnlyItsOwnCaptureWhenAnotherAttemptForOrderIsPaid()
     {
         var orderId = Guid.NewGuid();
         var lateAttemptId = await SeedAttemptAsync(
@@ -1434,11 +1614,12 @@ public sealed class PaymentReconciliationWorkerBehaviorTests : IDisposable
 
         await NewWorker(configuration).RunOnceAsync(default);
 
-        Assert.Empty(_provider.RefundRequests);
+        var request = Assert.Single(_provider.RefundRequests);
+        Assert.Equal("CAP-LATE", request.ProviderCaptureReference);
+        Assert.Equal(exceptionId.ToString("N"), request.IdempotencyKey);
         var exception = await ReadExceptionAsync(exceptionId);
-        Assert.Equal(PaymentExceptionTypes.LateSuccessRefundPending, exception.Type);
-        Assert.True(exception.RequiresManualReview);
-        Assert.Equal("order_has_another_paid_attempt", exception.ReconciliationNote);
+        Assert.Equal(PaymentExceptionTypes.RefundPendingProviderConfirmation, exception.Type);
+        Assert.False(exception.RequiresManualReview);
     }
 
     private async Task<Guid> SeedAttemptAsync(
@@ -1475,6 +1656,24 @@ public sealed class PaymentReconciliationWorkerBehaviorTests : IDisposable
             AmountMinor = AmountMinor, ProviderReference = $"PP-ORDER-{attemptId:N}",
             ProviderRefundReference = providerRefundReference,
             Status = PaymentExceptionStatus.Pending, CreatedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+        return exceptionId;
+    }
+
+    private async Task<Guid> SeedRefundSubmissionWithoutReferenceAsync(Guid attemptId, string providerRequestId)
+    {
+        var exceptionId = Guid.NewGuid();
+        await using var scope = _services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        db.PaymentExceptions.Add(new PaymentException
+        {
+            Id = exceptionId, PaymentAttemptId = attemptId,
+            Type = PaymentExceptionTypes.RefundPendingProviderConfirmation,
+            IdempotencyKey = "admin-caller-key", ProviderRequestId = providerRequestId,
+            Reason = "customer request", AmountMinor = AmountMinor,
+            ProviderReference = $"PP-ORDER-{attemptId:N}", Status = PaymentExceptionStatus.Pending,
+            CreatedAt = DateTime.UtcNow.AddMinutes(-10), NextReconciliationAt = DateTime.UtcNow.AddMinutes(-1)
         });
         await db.SaveChangesAsync();
         return exceptionId;
@@ -1569,6 +1768,8 @@ internal sealed class ScriptedPaymentProvider : IPaymentProvider
         new("REFUND-1", PaymentProviderStatus.Succeeded, "{}", 12500, "VND");
     public PaymentProviderQueryResult PaymentQueryResult { get; set; } =
         new("PP-ORDER-UNKNOWN", PaymentProviderStatus.Pending, null, null, "{}");
+    public PaymentProviderCaptureResult CaptureResult { get; set; } =
+        new("CAPTURE-1", PaymentProviderStatus.Succeeded, "{}");
     public PaymentProviderQueryResult RefundQueryResult { get; set; } =
         new("REFUND-1", PaymentProviderStatus.Pending, null, "REFUND-1", "{}");
 
@@ -1579,15 +1780,18 @@ internal sealed class ScriptedPaymentProvider : IPaymentProvider
     public int WebhookVerifyCalls { get; private set; }
     public int RefundCalls { get; private set; }
     public int PaymentQueryCalls { get; private set; }
+    public int CaptureCalls { get; private set; }
     public int RefundQueryCalls { get; private set; }
     public List<PaymentProviderRefundRequest> RefundRequests { get; } = [];
 
     public Exception? CheckoutFailure { get; set; }
+    public Exception? CaptureFailure { get; set; } = new TimeoutException("simulated capture timeout");
     /// <summary>Approval URL trả về cho lần tạo checkout kế tiếp (kịch bản được test đặt).</summary>
     public string CheckoutRedirectUrl { get; set; } = "https://example.invalid/approve";
     /// <summary>Currency provider double nhận được. Test VND đặt false để chặn trước.</summary>
     public bool AcceptsVnd { get; set; } = true;
     public int CheckoutCalls { get; private set; }
+    public List<PaymentProviderCreateRequest> CheckoutRequests { get; } = [];
 
     public bool SupportsCurrency(string currency) =>
         AcceptsVnd || !string.Equals(currency, "VND", StringComparison.OrdinalIgnoreCase);
@@ -1596,6 +1800,7 @@ internal sealed class ScriptedPaymentProvider : IPaymentProvider
         PaymentProviderCreateRequest request, CancellationToken ct)
     {
         CheckoutCalls++;
+        CheckoutRequests.Add(request);
         return CheckoutFailure is not null
             ? Task.FromException<PaymentProviderCheckoutResult>(CheckoutFailure)
             : Task.FromResult(new PaymentProviderCheckoutResult(
@@ -1603,8 +1808,13 @@ internal sealed class ScriptedPaymentProvider : IPaymentProvider
     }
 
     public Task<PaymentProviderCaptureResult> CapturePaymentAsync(
-        string providerReference, CancellationToken ct) =>
-        Task.FromException<PaymentProviderCaptureResult>(new TimeoutException("simulated capture timeout"));
+        string providerReference, CancellationToken ct)
+    {
+        CaptureCalls++;
+        return CaptureFailure is not null
+            ? Task.FromException<PaymentProviderCaptureResult>(CaptureFailure)
+            : Task.FromResult(CaptureResult);
+    }
 
     public Task<PaymentProviderWebhookResult?> VerifyWebhookAsync(
         PaymentProviderWebhookRequest request, CancellationToken ct)

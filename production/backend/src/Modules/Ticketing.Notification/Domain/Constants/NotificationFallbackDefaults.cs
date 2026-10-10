@@ -109,6 +109,14 @@ public static class NotificationFallbackDefaults
             ("Booking không hoàn tất", "Đơn {{BookingCode}} của bạn cho {{EventName}} không hoàn tất. Lý do: {{Reason}}.")
         },
         {
+            NotificationTemplateConstants.RefundRequested,
+            ("Đã ghi nhận yêu cầu hoàn tiền - {{EventName}}", "Chúng tôi đã ghi nhận yêu cầu hoàn {{TotalAmount}} {{Currency}} cho đơn {{BookingCode}} ({{EventName}}). Lý do: {{Reason}}. Chúng tôi sẽ gửi cập nhật khi có kết quả từ cổng thanh toán.")
+        },
+        {
+            NotificationTemplateConstants.RefundCompleted,
+            ("Khoản hoàn tiền đã được xác nhận - {{EventName}}", "Khoản hoàn {{TotalAmount}} {{Currency}} cho đơn {{BookingCode}} ({{EventName}}) đã được cổng thanh toán xác nhận.")
+        },
+        {
             NotificationTemplateConstants.PaymentSucceeded,
             ("Thanh toán thành công", "Thanh toán {{TotalAmount}} {{Currency}} cho {{EventName}} đã hoàn tất. Mã giao dịch: {{TransactionId}}.")
         },

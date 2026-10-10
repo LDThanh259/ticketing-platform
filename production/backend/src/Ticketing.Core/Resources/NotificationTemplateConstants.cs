@@ -28,6 +28,8 @@ public static class NotificationTemplateConstants
     public const string BookingSucceeded = "booking.succeeded";
     public const string BookingCancelled = "booking.event_cancelled";
     public const string BookingFailed = "booking.failed";
+    public const string RefundRequested = "booking.refund_requested";
+    public const string RefundCompleted = "booking.refund_completed";
 
     // Chat
     public const string ChatNewMessage = "ChatNewMessage";

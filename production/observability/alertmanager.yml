@@ -16,7 +16,7 @@ route:
     - matchers: [alertname=~"OutboxMoneyMessageQuarantined|PaidOrderMissingTickets|RefundPendingTooOld"]
       receiver: ops-telegram
       group_wait: 10s
-      repeat_interval: 5m
+      repeat_interval: 1h
 
 receivers:
   - name: ops-telegram

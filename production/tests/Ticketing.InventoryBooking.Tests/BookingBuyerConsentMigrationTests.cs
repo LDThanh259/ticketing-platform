@@ -20,11 +20,13 @@ namespace Ticketing.InventoryBooking.Tests;
 /// </summary>
 public class BookingBuyerConsentMigrationTests(ITestOutputHelper output) : IAsyncLifetime
 {
-    private string ConnectionString { get; } =
-        (Environment.GetEnvironmentVariable("TICKETING_TEST_DB")
-         ?? "Host=localhost;Port=5433;Database=ticketing_test;Username=postgres;Password=postgres")
-            .Replace("Database=ticketing_test", "Database=ticketing_booking_migration_test")
-        + ";Pooling=false";
+    private string ConnectionString { get; } = new NpgsqlConnectionStringBuilder(
+        Environment.GetEnvironmentVariable("TICKETING_TEST_DB")
+        ?? "Host=localhost;Port=5433;Database=ticketing_test;Username=postgres;Password=postgres")
+    {
+        Database = "ticketing_booking_migration_test",
+        Pooling = false
+    }.ConnectionString;
 
     private const string LegacyMigration = "20260823121358_InitialBookingSchema";
 

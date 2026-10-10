@@ -77,6 +77,21 @@ public sealed class NotificationApiGuardTests
     }
 
     [Fact]
+    public void RefundEmailKeys_AreSeededEventTemplatesWithRequiredVariables()
+    {
+        var requested = NotificationKeyCatalog.Find(NotificationTemplateConstants.RefundRequested);
+        var completed = NotificationKeyCatalog.Find(NotificationTemplateConstants.RefundCompleted);
+
+        Assert.NotNull(requested);
+        Assert.NotNull(completed);
+        Assert.Equal(NotificationKeyGroup.Event, requested!.Group);
+        Assert.Equal(NotificationKeyGroup.Event, completed!.Group);
+        Assert.Contains("Reason", requested.Variables);
+        Assert.Contains("TotalAmount", requested.Variables);
+        Assert.Contains("TotalAmount", completed.Variables);
+    }
+
+    [Fact]
     public void EveryCatalogKey_IsRenderableByItsConsumer()
     {
         // Regression: một key nằm trong catalog mà không có nơi nào gửi thì admin cấu hình

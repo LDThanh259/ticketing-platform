@@ -487,7 +487,7 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
             Assert.Equal(1, body.RootElement.GetProperty("totalCount").GetInt32());
         }
 
-        // Vượt khỏi int: bị model binding chặn 400 trước khi vào handler — vẫn không 500.
+        // Vượt khỏi int: endpoint phải trả 400 rõ ràng thay vì lỗi bind thành exception.
         using var tooBig = await client.GetAsync("/api/booking/orders?page=99999999999");
         Assert.True(
             tooBig.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.OK,

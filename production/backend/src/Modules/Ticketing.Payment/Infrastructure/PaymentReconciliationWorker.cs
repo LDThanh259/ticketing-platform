@@ -44,6 +44,8 @@ public sealed class PaymentReconciliationWorker(
     private static double _refundPendingOldestAge;
     private static long _amountMismatchPendingCount;
     private static double _amountMismatchOldestAge;
+    private static long _manualReviewCount;
+    private static double _manualReviewOldestAge;
     private readonly PaymentReconciliationOptions _options = options;
     private readonly SemaphoreSlim _refundSubmitGate = new(1, 1);
     private DateTimeOffset _nextRefundSubmitAt;
@@ -59,6 +61,8 @@ public sealed class PaymentReconciliationWorker(
         configuration.GetValue("Payment:LateSuccessRefundAlertAgeSeconds", 300), 1);
     private readonly int _amountMismatchAlertAgeSeconds = Math.Max(
         configuration.GetValue("Payment:AmountMismatchAlertAgeSeconds", 300), 1);
+    private readonly int _manualReviewAlertAgeSeconds = Math.Max(
+        configuration.GetValue("Payment:ManualReviewAlertAgeSeconds", 300), 1);
 
     static PaymentReconciliationWorker()
     {
@@ -74,6 +78,12 @@ public sealed class PaymentReconciliationWorker(
         Metrics.CreateObservableGauge("payment_amount_mismatch_oldest_age",
             () => Volatile.Read(ref _amountMismatchOldestAge),
             unit: "s", description: "Age of the oldest verified payment amount or currency mismatch");
+        Metrics.CreateObservableGauge("payment_manual_review_count",
+            () => Interlocked.Read(ref _manualReviewCount),
+            unit: "exceptions", description: "Payment attempts and exceptions awaiting manual review");
+        Metrics.CreateObservableGauge("payment_manual_review_oldest_age",
+            () => Volatile.Read(ref _manualReviewOldestAge),
+            unit: "s", description: "Age of the oldest payment item awaiting manual review");
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -130,9 +140,8 @@ public sealed class PaymentReconciliationWorker(
     /// <summary>Chạy đúng một vòng reconciliation (test gọi trực tiếp, không phụ thuộc timer).</summary>
     public async Task<PaymentReconciliationRunResult> RunOnceAsync(CancellationToken ct)
     {
-        // now của worker chỉ dùng cho lịch retry/backoff; mọi quyết định tài chính dùng DB now
-        // bên trong transaction của settlement service.
-        var now = DateTime.UtcNow;
+        // Tất cả deadline/lịch retry trong DB cùng dùng clock của Postgres.
+        var now = await ReadDatabaseNowAsync(ct);
         var providerName = await ReadProviderNameAsync(ct);
 
         int attemptsChecked = 0, attemptsSettled = 0, attemptsExpired = 0, attemptsResolvedLate = 0;
@@ -238,7 +247,7 @@ public sealed class PaymentReconciliationWorker(
                 && x.Status == PaymentExceptionStatus.Pending);
         var count = await pending.LongCountAsync(ct);
         var oldest = await pending.Select(x => (DateTime?)x.CreatedAt).MinAsync(ct);
-        var dbNow = await db.Database.SqlQueryRaw<DateTime>("SELECT NOW() AS \"Value\"").SingleAsync(ct);
+        var dbNow = await ReadDatabaseNowAsync(db, ct);
         var age = oldest is null ? 0 : Math.Max(0, (DateTime.SpecifyKind(dbNow, DateTimeKind.Utc)
             - DateTime.SpecifyKind(oldest.Value, DateTimeKind.Utc)).TotalSeconds);
 
@@ -251,10 +260,26 @@ public sealed class PaymentReconciliationWorker(
             (DateTime.SpecifyKind(dbNow, DateTimeKind.Utc)
              - DateTime.SpecifyKind(mismatchOldest.Value, DateTimeKind.Utc)).TotalSeconds);
 
+        var manualExceptions = db.PaymentExceptions.AsNoTracking()
+            .Where(x => x.Status == PaymentExceptionStatus.Pending && x.RequiresManualReview);
+        var manualAttempts = db.PaymentAttempts.AsNoTracking()
+            .Where(x => x.RequiresManualReview && !manualExceptions.Any(e => e.PaymentAttemptId == x.Id));
+        var manualCount = await manualExceptions.LongCountAsync(ct) + await manualAttempts.LongCountAsync(ct);
+        var manualExceptionOldest = await manualExceptions.Select(x => (DateTime?)x.CreatedAt).MinAsync(ct);
+        var manualAttemptOldest = await manualAttempts.Select(x => (DateTime?)x.CreatedAt).MinAsync(ct);
+        var manualOldest = new[] { manualExceptionOldest, manualAttemptOldest }
+            .Where(value => value.HasValue).Select(value => value!.Value).DefaultIfEmpty().Min();
+        var manualAge = manualExceptionOldest is null && manualAttemptOldest is null
+            ? 0
+            : Math.Max(0, (DateTime.SpecifyKind(dbNow, DateTimeKind.Utc)
+                - DateTime.SpecifyKind(manualOldest, DateTimeKind.Utc)).TotalSeconds);
+
         Interlocked.Exchange(ref _refundPendingCount, count);
         Volatile.Write(ref _refundPendingOldestAge, age);
         Interlocked.Exchange(ref _amountMismatchPendingCount, mismatchCount);
         Volatile.Write(ref _amountMismatchOldestAge, mismatchAge);
+        Interlocked.Exchange(ref _manualReviewCount, manualCount);
+        Volatile.Write(ref _manualReviewOldestAge, manualAge);
         if (age >= _lateSuccessRefundAlertAgeSeconds)
         {
             logger.LogCritical(
@@ -266,6 +291,11 @@ public sealed class PaymentReconciliationWorker(
             logger.LogCritical(
                 "Payment amount mismatch oldest item is {AgeSeconds:F0}s old (alert threshold {ThresholdSeconds}s; pending {Count}).",
                 mismatchAge, _amountMismatchAlertAgeSeconds, mismatchCount);
+
+        if (manualAge >= _manualReviewAlertAgeSeconds)
+            logger.LogCritical(
+                "Payment manual-review oldest item is {AgeSeconds:F0}s old (alert threshold {ThresholdSeconds}s; pending {Count}).",
+                manualAge, _manualReviewAlertAgeSeconds, manualCount);
     }
 
     private async Task<bool> ClaimAttemptAsync(AttemptCandidate candidate, CancellationToken ct)
@@ -273,7 +303,7 @@ public sealed class PaymentReconciliationWorker(
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
         var row = await db.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == candidate.Id, ct);
-        var now = DateTime.UtcNow;
+        var now = await ReadDatabaseNowAsync(db, ct);
         if (row is null || row.Status is PaymentStatus.Paid or PaymentStatus.Refunded
             || row.RequiresManualReview || row.NextReconciliationAt > now
             || row.ReconciliationAttempts != candidate.ReconciliationAttempts) return false;
@@ -281,7 +311,7 @@ public sealed class PaymentReconciliationWorker(
         {
             row.RequiresManualReview = true;
             row.ReconciliationNote = "retry_budget_exhausted_after_interruption";
-            await EnsureManualReviewExceptionAsync(db, row, row.ReconciliationNote, ct);
+            await EnsureManualReviewExceptionAsync(db, row, row.ReconciliationNote, now, ct);
         }
         else
         {
@@ -301,7 +331,7 @@ public sealed class PaymentReconciliationWorker(
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
         var row = await db.PaymentExceptions.SingleOrDefaultAsync(x => x.Id == candidate.ExceptionId, ct);
-        var now = DateTime.UtcNow;
+        var now = await ReadDatabaseNowAsync(db, ct);
         if (row is null || row.Type != candidate.ExceptionType || row.Status != PaymentExceptionStatus.Pending
             || row.RequiresManualReview || row.NextReconciliationAt > now
             || row.ReconciliationAttempts != candidate.ReconciliationAttempts) return false;
@@ -330,13 +360,24 @@ public sealed class PaymentReconciliationWorker(
     private sealed record RefundCandidate(
         Guid ExceptionId, Guid PaymentAttemptId, string ExceptionType, string? Reason, string? ProviderRefundReference,
         long AmountMinor, string Currency, int ReconciliationAttempts,
-        string? ProviderCaptureReference, string? IdempotencyKey, bool AutoSubmit);
+        string? ProviderCaptureReference, string? ProviderRequestId, bool AutoSubmit);
 
     private async Task<string> ReadProviderNameAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         return scope.ServiceProvider.GetRequiredService<IPaymentProvider>().ProviderName;
     }
+
+    private async Task<DateTime> ReadDatabaseNowAsync(CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await ReadDatabaseNowAsync(scope.ServiceProvider.GetRequiredService<PaymentDbContext>(), ct);
+    }
+
+    private static async Task<DateTime> ReadDatabaseNowAsync(PaymentDbContext db, CancellationToken ct) =>
+        db.Database.IsRelational()
+            ? await db.Database.SqlQueryRaw<DateTime>("SELECT clock_timestamp() AS \"Value\"").SingleAsync(ct)
+            : DateTime.UtcNow;
 
     /// <summary>
     /// Provider không hỗ trợ query (ví dụ VNPAY hiện chỉ có IPN): giữ hành vi cũ — expire attempt
@@ -432,7 +473,7 @@ public sealed class PaymentReconciliationWorker(
                       select new RefundCandidate(exception.Id, attempt.Id, exception.Type, exception.Reason,
                           exception.ProviderRefundReference, exception.AmountMinor, attempt.Currency,
                           exception.ReconciliationAttempts, attempt.ProviderTransactionReference,
-                          exception.IdempotencyKey,
+                          exception.ProviderRequestId,
                           exception.Reason == PaymentExceptionTypes.AutomaticLateSuccessRefund
                               || (AutoRefundEventCancellationEnabled && exception.Reason != null
                                   && (exception.Reason.StartsWith(PaymentExceptionTypes.EventCancellationRefundReasonPrefix)
@@ -463,7 +504,7 @@ public sealed class PaymentReconciliationWorker(
                       select new RefundCandidate(exception.Id, attempt.Id, exception.Type, exception.Reason,
                           exception.ProviderRefundReference, exception.AmountMinor, attempt.Currency,
                           exception.ReconciliationAttempts, attempt.ProviderTransactionReference,
-                          exception.IdempotencyKey, false))
+                          exception.ProviderRequestId, false))
             .Take(_options.EffectiveBatchSize)
             .ToListAsync(ct);
     }
@@ -497,20 +538,6 @@ public sealed class PaymentReconciliationWorker(
             await lockOrder.ExecuteScalarAsync(ct);
         }
 
-        if (await db.PaymentAttempts.AnyAsync(x => x.OrderId == orderId
-                && x.Id != candidate.PaymentAttemptId
-                && x.Status == PaymentStatus.Paid, ct))
-        {
-            exception.RequiresManualReview = true;
-            exception.ReconciliationNote = "order_has_another_paid_attempt";
-            await db.SaveChangesAsync(ct);
-            if (transaction is not null) await transaction.CommitAsync(ct);
-            logger.LogWarning(
-                "Late-success exception {ExceptionId} requires manual review because another attempt for order {OrderId} is Paid; no refund was submitted.",
-                exception.Id, orderId);
-            return false;
-        }
-
         if (await db.PaymentExceptions.AnyAsync(x => x.PaymentAttemptId == candidate.PaymentAttemptId
                 && x.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation
                 && x.Status == PaymentExceptionStatus.Pending, ct))
@@ -518,10 +545,13 @@ public sealed class PaymentReconciliationWorker(
 
         exception.Type = PaymentExceptionTypes.RefundPendingProviderConfirmation;
         exception.IdempotencyKey = exception.Id.ToString("N");
+        exception.ProviderRequestId ??= exception.Id.ToString("N");
+        // Candidate.ProviderCaptureReference comes from this exception's own attempt.
+        // If another attempt already paid the order, this safely refunds only the extra capture.
         exception.Reason = PaymentExceptionTypes.AutomaticLateSuccessRefund;
         exception.ReconciliationAttempts = 0;
         exception.NextReconciliationAt = null;
-        exception.LastReconciledAt = DateTime.UtcNow;
+        exception.LastReconciledAt = await ReadDatabaseNowAsync(db, ct);
         exception.ReconciliationNote = null;
         try
         {
@@ -601,7 +631,7 @@ public sealed class PaymentReconciliationWorker(
     {
         if (string.IsNullOrWhiteSpace(candidate.ProviderRefundReference))
         {
-            if (!candidate.AutoSubmit)
+            if (!candidate.AutoSubmit && string.IsNullOrWhiteSpace(candidate.ProviderRequestId))
                 return await ParkRefundForManualReviewAsync(candidate, "missing_provider_refund_reference_after_timeout", ct);
             if (string.IsNullOrWhiteSpace(candidate.ProviderCaptureReference))
                 return await ParkRefundForManualReviewAsync(candidate, "missing_provider_capture_reference", ct);
@@ -615,7 +645,7 @@ public sealed class PaymentReconciliationWorker(
                         candidate.ProviderCaptureReference,
                         candidate.AmountMinor,
                         candidate.Currency,
-                        candidate.IdempotencyKey ?? candidate.ExceptionId.ToString("N"),
+                        candidate.ProviderRequestId ?? candidate.ExceptionId.ToString("N"),
                         ProviderRefundReason(candidate)), token), ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -807,31 +837,32 @@ public sealed class PaymentReconciliationWorker(
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var now = await ReadDatabaseNowAsync(db, ct);
         var attempt = await db.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == attemptId, ct);
         if (attempt is null) return ItemOutcome.Unresolved;
         // Item vừa được webhook/settlement giải quyết: không ghi đè bằng lịch retry hay cờ manual review.
         if (attempt.Status is PaymentStatus.Paid or PaymentStatus.Refunded) return ItemOutcome.Settled;
         if (attempt.ReconciliationAttempts != attempts + 1) return ItemOutcome.Unresolved;
-        if (attempt.Status == PaymentStatus.Pending && attempt.ExpiresAt <= DateTime.UtcNow)
+        if (attempt.Status == PaymentStatus.Pending && attempt.ExpiresAt <= now)
             attempt.Status = PaymentStatus.UnknownPendingReconciliation;
 
         var next = attempts + 1;
         attempt.ReconciliationAttempts = next;
-        attempt.LastReconciledAt = DateTime.UtcNow;
+        attempt.LastReconciledAt = now;
         attempt.ReconciliationNote = Truncate(note, 500);
 
         if (next >= _options.EffectiveMaxAttempts)
         {
             attempt.RequiresManualReview = true;
             attempt.NextReconciliationAt = null;
-            await EnsureManualReviewExceptionAsync(db, attempt, note, ct);
+            await EnsureManualReviewExceptionAsync(db, attempt, note, now, ct);
             await db.SaveChangesAsync(ct);
             logger.LogWarning("Payment attempt {AttemptId} exhausted reconciliation ({Attempts}); parked for manual review: {Note}",
                 attemptId, next, note);
             return ItemOutcome.ManualReview;
         }
 
-        attempt.NextReconciliationAt = DateTime.UtcNow + _options.Backoff(next);
+        attempt.NextReconciliationAt = now + _options.Backoff(next);
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Payment attempt {AttemptId} reconciliation deferred (attempt {Attempts}, next {Next}): {Note}",
             attemptId, next, attempt.NextReconciliationAt, note);
@@ -842,6 +873,7 @@ public sealed class PaymentReconciliationWorker(
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var now = await ReadDatabaseNowAsync(db, ct);
         var exception = await db.PaymentExceptions.SingleOrDefaultAsync(x => x.Id == candidate.ExceptionId, ct);
         if (exception is null) return ItemOutcome.Unresolved;
 
@@ -849,7 +881,7 @@ public sealed class PaymentReconciliationWorker(
         if (exception.ReconciliationAttempts != candidate.ReconciliationAttempts + 1) return ItemOutcome.Unresolved;
         var next = candidate.ReconciliationAttempts + 1;
         exception.ReconciliationAttempts = next;
-        exception.LastReconciledAt = DateTime.UtcNow;
+        exception.LastReconciledAt = now;
         exception.ReconciliationNote = Truncate(note, 500);
         if (next >= _options.EffectiveMaxAttempts)
         {
@@ -861,7 +893,7 @@ public sealed class PaymentReconciliationWorker(
             return ItemOutcome.ManualReview;
         }
 
-        exception.NextReconciliationAt = DateTime.UtcNow + _options.Backoff(next);
+        exception.NextReconciliationAt = now + _options.Backoff(next);
         await db.SaveChangesAsync(ct);
         return ItemOutcome.Unresolved;
     }
@@ -871,13 +903,14 @@ public sealed class PaymentReconciliationWorker(
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var now = await ReadDatabaseNowAsync(db, ct);
         var attempt = await db.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == attemptId, ct);
         if (attempt is null || attempt.Status != PaymentStatus.Pending) return ItemOutcome.Unresolved;
 
         db.Entry(attempt).Property(x => x.Status).OriginalValue = PaymentStatus.Pending;
         attempt.Status = PaymentStatus.Expired;
-        attempt.NextReconciliationAt = DateTime.UtcNow + _options.Interval;
-        attempt.LastReconciledAt = DateTime.UtcNow;
+        attempt.NextReconciliationAt = now + _options.Interval;
+        attempt.LastReconciledAt = now;
         attempt.ReconciliationNote = "provider_reports_no_capture";
         try
         {
@@ -897,13 +930,14 @@ public sealed class PaymentReconciliationWorker(
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var now = await ReadDatabaseNowAsync(db, ct);
         var attempt = await db.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == attemptId, ct);
         if (attempt is null) return ItemOutcome.Unresolved;
         if (attempt.Status is PaymentStatus.Paid or PaymentStatus.Refunded) return ItemOutcome.Settled;
         if (attempt.Status != PaymentStatus.Expired) return ItemOutcome.Unresolved;
 
         attempt.NextReconciliationAt = null;
-        attempt.LastReconciledAt = DateTime.UtcNow;
+        attempt.LastReconciledAt = now;
         attempt.ReconciliationNote = "provider_reports_no_capture_confirmed";
         try
         {
@@ -921,15 +955,16 @@ public sealed class PaymentReconciliationWorker(
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var now = await ReadDatabaseNowAsync(db, ct);
         var attempt = await db.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == attemptId, ct);
         if (attempt is null) return ItemOutcome.Unresolved;
         if (attempt.Status is PaymentStatus.Paid or PaymentStatus.Refunded) return ItemOutcome.Settled;
 
         attempt.RequiresManualReview = true;
         attempt.NextReconciliationAt = null;
-        attempt.LastReconciledAt = DateTime.UtcNow;
+        attempt.LastReconciledAt = now;
         attempt.ReconciliationNote = Truncate(note, 500);
-        await EnsureManualReviewExceptionAsync(db, attempt, note, ct);
+        await EnsureManualReviewExceptionAsync(db, attempt, note, now, ct);
         await db.SaveChangesAsync(ct);
         logger.LogWarning("Payment attempt {AttemptId} requires manual review: {Note}", attemptId, note);
         return ItemOutcome.ManualReview;
@@ -939,12 +974,13 @@ public sealed class PaymentReconciliationWorker(
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var now = await ReadDatabaseNowAsync(db, ct);
         var exception = await db.PaymentExceptions.SingleOrDefaultAsync(x => x.Id == candidate.ExceptionId, ct);
         if (exception is null) return ItemOutcome.Unresolved;
 
         exception.RequiresManualReview = true;
         exception.NextReconciliationAt = null;
-        exception.LastReconciledAt = DateTime.UtcNow;
+        exception.LastReconciledAt = now;
         exception.ReconciliationNote = Truncate(note, 500);
         await db.SaveChangesAsync(ct);
         logger.LogWarning("Refund {ExceptionId} requires manual review: {Note}", candidate.ExceptionId, note);
@@ -953,7 +989,7 @@ public sealed class PaymentReconciliationWorker(
 
     /// <summary>Đưa item vào hàng chờ người xử lý qua model exception sẵn có (admin queue đọc được).</summary>
     private static async Task EnsureManualReviewExceptionAsync(
-        PaymentDbContext db, PaymentAttempt attempt, string note, CancellationToken ct)
+        PaymentDbContext db, PaymentAttempt attempt, string note, DateTime dbNow, CancellationToken ct)
     {
         var exists = await db.PaymentExceptions.AnyAsync(
             x => x.PaymentAttemptId == attempt.Id
@@ -970,7 +1006,7 @@ public sealed class PaymentReconciliationWorker(
             ProviderReference = attempt.ProviderReference,
             Reason = Truncate(note, 1000),
             Status = PaymentExceptionStatus.Pending,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = dbNow
         });
     }
 

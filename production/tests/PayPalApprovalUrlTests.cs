@@ -7,6 +7,8 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Ticketing.Api;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
@@ -17,11 +19,7 @@ using Ticketing.Payment.Contracts;
 using Ticketing.Payment.Domain;
 using Ticketing.Payment.Infrastructure;
 using Ticketing.Payment.Persistence;
-using Ticketing.Payment.Contracts;
-using Ticketing.Payment.Infrastructure;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ticketing.Api.Tests;
@@ -58,11 +56,19 @@ public sealed class PayPalApprovalUrlTests : IDisposable
         {
             builder.UseSetting("ConnectionStrings:Postgres", "");
             builder.UseSetting("Payment:Reconciliation:Enabled", "false");
+            builder.UseSetting("Payment:Vnpay:Enabled", "true");
             builder.ConfigureServices(services =>
             {
                 ReplaceContext<PaymentDbContext>(services, database);
                 ReplaceContext<BookingDbContext>(services, database);
                 ReplaceContext<InventoryDbContext>(services, database);
+                services.RemoveAll<global::Ticketing.Infrastructure.Persistence.ICrossModuleUnitOfWork>();
+                services.AddSingleton<global::Ticketing.Infrastructure.Persistence.ICrossModuleUnitOfWork>(_ =>
+                    new global::Ticketing.Infrastructure.Persistence.CrossModuleUnitOfWork(
+                        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                        {
+                            ["ConnectionStrings:Postgres"] = "Host=localhost;Database=unused;Username=unused;Password=unused"
+                        }).Build()));
                 services.RemoveAll<IPaymentProvider>();
                 services.AddSingleton<IPaymentProvider>(_provider);
                 services.RemoveAll<IPaymentSettlementService>();
@@ -72,6 +78,58 @@ public sealed class PayPalApprovalUrlTests : IDisposable
     }
 
     public void Dispose() => _factory.Dispose();
+
+    [Fact]
+    public async Task VnpayRoutes_AreNotMappedWhenDisabled()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("ConnectionStrings:Postgres", "");
+            builder.UseSetting("Payment:Reconciliation:Enabled", "false");
+            builder.UseSetting("Payment:Vnpay:Enabled", "false");
+        });
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.TryAddWithoutValidation("Cookie", "XSRF-TOKEN=test");
+        client.DefaultRequestHeaders.TryAddWithoutValidation("X-XSRF-TOKEN", "test");
+
+        using var attempt = await client.PostAsync("/api/payments/attempts",
+            new StringContent("{}", Encoding.UTF8, "application/json"));
+        using var ipn = await client.GetAsync("/api/payments/webhooks/vnpay/ipn");
+
+        Assert.Equal(HttpStatusCode.NotFound, attempt.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, ipn.StatusCode);
+    }
+
+    [Fact]
+    public async Task VnpayIpn_InvalidSignatureIsRejected()
+    {
+        using var client = _factory.CreateClient();
+
+        using var response = await client.GetAsync(
+            "/api/payments/webhooks/vnpay/ipn?vnp_SecureHash=invalid");
+        var body = await ReadJsonAsync(response);
+
+        Assert.Equal("97", body.GetProperty("rspCode").GetString());
+    }
+
+    [Fact]
+    public void ProductionStartup_RejectsEnabledVnpayWithoutLiveCredentials()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Deployment:Tier"] = "production",
+            ["Payment:Vnpay:Enabled"] = "true",
+            ["VNPay:TmnCode"] = "merchant",
+            ["VNPay:HashSecret"] = "",
+            ["VNPay:BaseUrl"] = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
+        }).Build();
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            Program.ValidateRuntimeConfiguration(configuration, new ProductionHostEnvironment()));
+
+        Assert.Contains("VNPay:HashSecret must be set to a non-default secret.", error.Message);
+        Assert.Contains("Enabled VNPay cannot use a sandbox URL in Production.", error.Message);
+    }
 
     // ------------------------------------------------------------------
     // 1. Tạo lần đầu trả approval URL và lưu lại để đọc lại được
@@ -284,11 +342,11 @@ public sealed class PayPalApprovalUrlTests : IDisposable
     }
 
     // ------------------------------------------------------------------
-    // 6. Lỗi provider: không trả URL, không đánh Paid, attempt được giải phóng
+    // 6. Lỗi provider: không trả URL hoặc đánh Paid; retry dùng lại request key
     // ------------------------------------------------------------------
 
     [Fact]
-    public async Task ProviderFailure_ExpiresAttempt_Returns502_AndNeverMarksPaid()
+    public async Task ProviderFailure_KeepsAttemptPendingForSameKeyRetry_Returns502()
     {
         var orderId = await SeedOrderAsync();
         _provider.CheckoutFailure = new HttpRequestException("provider unavailable");
@@ -299,7 +357,9 @@ public sealed class PayPalApprovalUrlTests : IDisposable
         Assert.False(response.IsSuccessStatusCode);
         Assert.Equal(1, _provider.CheckoutCalls);
         var attempt = Assert.Single(await ReadAttemptsAsync(orderId));
-        Assert.Equal(PaymentStatus.Expired, attempt.Status);
+        Assert.Equal(PaymentStatus.Pending, attempt.Status);
+        Assert.StartsWith("checkout-", attempt.ProviderRequestId);
+        Assert.Equal("checkout_creation_outcome_unknown", attempt.ReconciliationNote);
         Assert.Null(attempt.ProviderApprovalUrl);
         Assert.Null(attempt.PaidAt);
         var order = await ReadOrderAsync(orderId);
@@ -518,6 +578,20 @@ public sealed class PayPalApprovalUrlTests : IDisposable
     }
 
     [Fact]
+    public async Task ZeroAmountOrder_IsRejectedBeforeCreatingPaymentAttempt()
+    {
+        var orderId = await SeedOrderAsync(currency: "USD", amountMinor: 0);
+
+        var response = await CheckoutAsync(BuyerId, orderId, "zero-amount-key");
+        var body = await ReadJsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("payment_amount_not_positive", body.GetProperty("error").GetString());
+        Assert.Equal(0, _provider.CheckoutCalls);
+        Assert.Equal(0, await CountAttemptsAsync(orderId));
+    }
+
+    [Fact]
     public void PayPalAdapter_DoesNotClaimToSupportVnd()
     {
         // Khoá lại bằng chứng 422 CURRENCY_NOT_SUPPORTED từ sandbox 2026-09-27: danh sách
@@ -620,6 +694,27 @@ public sealed class PayPalApprovalUrlTests : IDisposable
         Assert.Equal(1, await CountAttemptsAsync(orderId));
     }
 
+    [Fact]
+    public async Task UnknownAttempt_BlocksNewAttemptsForBothProviders()
+    {
+        var orderId = await SeedOrderAsync();
+        await SeedAttemptAsync(orderId, BuyerId, "unknown-key",
+            PaymentStatus.UnknownPendingReconciliation, approvalUrl: null,
+            expiresAt: DateTime.UtcNow.AddMinutes(10), provider: "PayPal");
+
+        var paypal = await CheckoutAsync(BuyerId, orderId, "paypal-retry-key");
+        var paypalBody = await ReadJsonAsync(paypal);
+        var vnpay = await VnpayAttemptAsync(BuyerId, orderId, "vnpay-retry-key");
+        var vnpayBody = await ReadJsonAsync(vnpay);
+
+        Assert.Equal(HttpStatusCode.Conflict, paypal.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, vnpay.StatusCode);
+        Assert.Equal("payment_pending_reconciliation", paypalBody.GetProperty("error").GetString());
+        Assert.Equal("payment_pending_reconciliation", vnpayBody.GetProperty("error").GetString());
+        Assert.Equal(0, _provider.CheckoutCalls);
+        Assert.Equal(1, await CountAttemptsAsync(orderId));
+    }
+
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
@@ -683,7 +778,7 @@ public sealed class PayPalApprovalUrlTests : IDisposable
         return Uri.UnescapeDataString(pair["XSRF-TOKEN=".Length..]);
     }
 
-    private async Task<Guid> SeedOrderAsync(Guid actor = default, string currency = "VND")
+    private async Task<Guid> SeedOrderAsync(Guid actor = default, string currency = "VND", long amountMinor = AmountMinor)
     {
         var orderId = Guid.NewGuid();
         await using var scope = _factory.Services.CreateAsyncScope();
@@ -691,7 +786,7 @@ public sealed class PayPalApprovalUrlTests : IDisposable
         booking.Orders.Add(new Order
         {
             Id = orderId, HoldId = Guid.NewGuid(), ActorId = actor == default ? BuyerId : actor,
-            Status = OrderStatus.PendingPayment, AmountMinor = AmountMinor, Currency = currency,
+            Status = OrderStatus.PendingPayment, AmountMinor = amountMinor, Currency = currency,
             CreatedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddMinutes(15)
         });
         await booking.SaveChangesAsync();
@@ -746,5 +841,13 @@ public sealed class PayPalApprovalUrlTests : IDisposable
         return string.IsNullOrWhiteSpace(text)
             ? default
             : JsonDocument.Parse(text).RootElement.Clone();
+    }
+
+    private sealed class ProductionHostEnvironment : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = Environments.Production;
+        public string ApplicationName { get; set; } = "Ticketing.Api.Tests";
+        public string ContentRootPath { get; set; } = Directory.GetCurrentDirectory();
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 }

@@ -23,7 +23,7 @@ public class SeedCatalogTests
     public void Permissions_ContainExpectedKeys()
     {
         var keys = SeedCatalog.Permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(32, keys.Count); // 14 identity + 2 media + 11 catalog + 2 admission + 3 notification
+        Assert.Equal(33, keys.Count); // 14 identity + 2 media + 12 catalog + 2 admission + 3 notification
         foreach (var expected in new[]
                  {
                      "identity.users.read.global", "identity.users.read.org",
@@ -206,8 +206,8 @@ public class IdentitySeederTests
         await seeder.SeedAsync(); // lần 2 phải là no-op
 
         Assert.Equal(7, store.Roles.Count);
-        // 14 identity + 2 media + 11 catalog + 2 admission + 3 notification = 32
-        Assert.Equal(32, store.Permissions.Count);
+        // 14 identity + 2 media + 12 catalog + 2 admission + 3 notification = 33
+        Assert.Equal(33, store.Permissions.Count);
         Assert.Equal(7, store.Roles.Values.Count(r => r.IsSystem));
         // admin 14 + support 3 + organizer 11 + org_owner 8 + org_admin 4 + org_staff 1 = 41
         // (notification: admin nhận 2 mã global, organizer/org_owner nhận 1 mã org-scoped)

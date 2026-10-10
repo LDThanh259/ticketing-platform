@@ -66,6 +66,8 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
         {
             // Tắt migrate lúc khởi động: context ở đây là InMemory, MigrateAsync sẽ ném.
             builder.UseSetting("Migrations:ApplyOnStartup", "false");
+            // A full PostgreSQL test run sets this globally; this suite intentionally uses only InMemory.
+            builder.UseSetting("ConnectionStrings:Postgres", "");
             // Bộ test này kiểm ràng buộc TỔ CHỨC, không kiểm MFA (MFA có test riêng ở Identity).
             builder.UseSetting("Identity:Mfa:Enabled", "false");
 
@@ -85,6 +87,11 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
 
                 services.RemoveAll<ICurrentUserContext>();
                 services.AddSingleton<ICurrentUserContext, StubCurrentUser>();
+
+                // Membership is outside this suite's organization-scope checks. Keep grant
+                // requests deterministic instead of consulting the configured Postgres DB.
+                services.RemoveAll<IOrganizationStaffDirectory>();
+                services.AddSingleton<IOrganizationStaffDirectory, StubOrganizationStaffDirectory>();
 
                 services.RemoveAll<IAuditLogWriter>();
                 services.AddSingleton<IAuditLogWriter, RecordingAuditWriter>();
@@ -664,6 +671,17 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
         // đúng thứ cần chặn tái phát.
         public bool HasPermission(string permission) => false;
         public bool HasRole(string role) => false;
+    }
+
+    private sealed class StubOrganizationStaffDirectory : IOrganizationStaffDirectory
+    {
+        public Task<IReadOnlyList<OrganizationStaffMember>> ListActiveAsync(
+            Guid organizationId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<OrganizationStaffMember>>([]);
+
+        public Task<bool> IsActiveAsync(
+            Guid organizationId, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
     }
 
     /// <summary>Chỉ cho phép trong đúng một tổ chức, mô phỏng membership của Identity.</summary>

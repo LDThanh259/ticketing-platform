@@ -16,7 +16,8 @@ public sealed record PaymentRefundedEvent(
     Guid? OrderId,
     long? AmountMinor,
     string? Currency,
-    string? ProviderRefundReference);
+    string? ProviderRefundReference,
+    bool OrderRemainsPaid = false);
 
 /// <summary>
 /// TICKETING-003 — consumer THẬT cho <c>payment.refunded</c>: thu hồi vé đã phát hành.
@@ -64,6 +65,14 @@ public sealed class PaymentRefundedConsumer(
         if (evt is null || evt.OrderId is not Guid orderId || orderId == Guid.Empty)
             throw new OutboxPermanentException(
                 $"payment.refunded message {message.Id} carries no usable orderId.");
+
+        if (evt.OrderRemainsPaid)
+        {
+            logger.LogInformation(
+                "payment.refunded {MessageId} settled an extra capture for order {OrderId}; the order remains Paid and tickets stay valid.",
+                message.Id, orderId);
+            return;
+        }
 
         var result = await revoker.RevokeOrderForMessageAsync(
             orderId, TicketRevoker.PaymentRefundedReason, message.Id, ct);

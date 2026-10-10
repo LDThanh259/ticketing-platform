@@ -185,6 +185,15 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
             {
                 await PostgresTestDatabase.TruncateAsync(bk);
             }
+
+            // This table is owned by PostgresBookingRateLimitStore, outside BookingDbContext.
+            // Clear it with the rest of the fixture data so earlier API tests do not exhaust
+            // the fixed ActorA/ActorB budgets for later tests.
+            await using var rateLimitConnection = new NpgsqlConnection(ddl);
+            await rateLimitConnection.OpenAsync();
+            await using var clearRateLimits = new NpgsqlCommand(
+                "TRUNCATE TABLE \"booking_rate_limit_counters\"", rateLimitConnection);
+            await clearRateLimits.ExecuteNonQueryAsync();
         }
 
         SeatPriceOverride = null;

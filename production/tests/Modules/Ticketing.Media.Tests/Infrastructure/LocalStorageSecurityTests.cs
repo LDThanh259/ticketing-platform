@@ -244,7 +244,9 @@ public sealed class LocalStorageSecurityTests : IDisposable
     [Fact]
     public async Task HttpRouting_PreservesSignedKey_AndRejectsUnsignedOrEncodedTraversal()
     {
-        var builder = WebApplication.CreateBuilder();
+        // Keep this minimal route host independent of CI's Development environment,
+        // which validates every controller registered by AddControllersAsServices.
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
         builder.Services.AddControllers().AddApplicationPart(typeof(MediaController).Assembly).AddControllersAsServices();
         builder.Services.AddSingleton(_controller);

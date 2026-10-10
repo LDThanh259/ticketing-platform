@@ -1,13 +1,19 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
+using Npgsql;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auditing;
+using Ticketing.Infrastructure.Outbox;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Payment.Application;
 using Ticketing.Payment.Contracts;
@@ -25,17 +31,26 @@ namespace Ticketing.Payment.Api;
 public static class PaymentEndpoints
 {
     private static readonly TimeSpan MinimumAttemptRemaining = TimeSpan.FromMinutes(3);
+    private const int MaxPayPalWebhookBodyBytes = 64 * 1024;
 
-    public static IEndpointRouteBuilder MapPaymentEndpoints(this IEndpointRouteBuilder app)
+    public static IEndpointRouteBuilder MapPaymentEndpoints(
+        this IEndpointRouteBuilder app, IConfiguration configuration)
     {
-        app.MapPost("/api/payments/attempts", CreateAttempt).RequireAuthorization();
+        if (configuration.GetValue<bool>("Payment:Vnpay:Enabled", false))
+        {
+            app.MapPost("/api/payments/attempts", CreateAttempt).RequireAuthorization();
+            app.MapMethods("/api/payments/webhooks/vnpay/ipn", ["GET", "POST"], VnpayIpn);
+        }
         app.MapPost("/api/payments/paypal/attempts", CreatePayPalAttempt).RequireAuthorization();
         app.MapPost("/api/payments/paypal/capture", CapturePayPalPayment).RequireAuthorization();
-        app.MapPost("/api/payments/webhooks/paypal", PayPalWebhook).WithName("PayPalWebhook");
-        app.MapMethods("/api/payments/webhooks/vnpay/ipn", ["GET", "POST"], VnpayIpn);
+        app.MapPost("/api/payments/webhooks/paypal", PayPalWebhook)
+            .WithName("PayPalWebhook")
+            .RequireRateLimiting("paypal-webhook-ip");
         app.MapGet("/api/admin/payment-exceptions", ListExceptions)
             .RequireAuthorization("PrivilegedMfa");
         app.MapPost("/api/admin/payments/{id:guid}/refunds", Refund)
+            .RequireAuthorization("PrivilegedMfa");
+        app.MapGet("/api/admin/payments/refunds/daily", DailyRefundReport)
             .RequireAuthorization("PrivilegedMfa");
         return app;
     }
@@ -91,6 +106,35 @@ public static class PaymentEndpoints
         return Results.Ok(new { items, total, page, pageSize });
     }
 
+    private static async Task<IResult> DailyRefundReport(
+        DateOnly date, PaymentDbContext db, ICurrentUserContext user, CancellationToken ct)
+    {
+        if (!user.IsAuthenticated || !user.HasRole("admin")) return Results.Forbid();
+
+        var start = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var end = start.AddDays(1);
+        var totals = await db.PaymentAttempts.AsNoTracking()
+            .Where(attempt => attempt.Status == PaymentStatus.Refunded
+                && attempt.RefundedAt >= start && attempt.RefundedAt < end)
+            .GroupBy(attempt => attempt.Currency)
+            .Select(group => new
+            {
+                currency = group.Key,
+                refundCount = group.LongCount(),
+                grossRefundedMinor = group.Sum(attempt => attempt.AmountMinor)
+            })
+            .OrderBy(row => row.currency)
+            .ToListAsync(ct);
+
+        return Results.Ok(new
+        {
+            date = date.ToString("yyyy-MM-dd"),
+            timeZone = "UTC",
+            providerFeesIncluded = false,
+            totals
+        });
+    }
+
     private static async Task<IResult> CreateAttempt(
         HttpContext http, PaymentDbContext db, BookingDbContext booking, VnpayAdapter vnpay,
         ICurrentUserContext user, CancellationToken ct)
@@ -113,6 +157,8 @@ public static class PaymentEndpoints
             .FirstOrDefaultAsync(x => x.ActorId == actor && x.OrderId == orderId && x.IdempotencyKey == key, ct);
         if (sameKey is not null)
         {
+            if (sameKey.Status == PaymentStatus.UnknownPendingReconciliation)
+                return PaymentPendingReconciliation();
             if (IsProviderMismatch(sameKey, "VNPay"))
                 return IdempotencyKeyProviderConflict(sameKey.Provider);
             if (!vnpay.SupportsCurrency(sameKey.Currency))
@@ -126,11 +172,15 @@ public static class PaymentEndpoints
 
         var order = await booking.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
         if (order is null || order.ActorId != actor) return Results.NotFound();
+        if (await HasUnknownAttemptAsync(db, orderId, ct))
+            return PaymentPendingReconciliation();
         var now = await DatabaseNowAsync(db, ct);
         if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= now)
             return Results.Conflict(new { error = "order_not_payable" });
         if (order.ExpiresAt - now < MinimumAttemptRemaining)
             return HoldExpiring();
+        if (order.AmountMinor <= 0)
+            return Results.Conflict(new { error = "payment_amount_not_positive" });
 
         // Provider phải hỗ trợ tiền tệ của order, chặn TRƯỚC khi ghi attempt. "Không hỗ
         // trợ" là lỗi CẤU HÌNH tất định — retry không bao giờ thành công, và để tới đó
@@ -180,6 +230,8 @@ public static class PaymentEndpoints
             // thật thay vì trả attempt đó như thể là VNPay.
             var raced = await db.PaymentAttempts.AsNoTracking()
                 .FirstOrDefaultAsync(x => x.OrderId == orderId && x.Status == PaymentStatus.Pending, ct);
+            if (await HasUnknownAttemptAsync(db, orderId, ct))
+                return PaymentPendingReconciliation();
             return Results.Conflict(new { error = "payment_attempt_active", provider = raced?.Provider });
         }
         return Results.Created($"/api/payments/attempts/{attempt.Id}", new
@@ -235,20 +287,24 @@ public static class PaymentEndpoints
         var now = await DatabaseNowAsync(db, ct);
         // Replay chỉ hợp lệ khi cùng (actor, order, key) VÀ cùng provider — lý do xem
         // `IsProviderMismatch`.
-        var sameKey = await db.PaymentAttempts.AsNoTracking()
+        var sameKey = await db.PaymentAttempts
             .FirstOrDefaultAsync(x => x.ActorId == actor && x.OrderId == orderId && x.IdempotencyKey == key, ct);
         if (sameKey is not null)
             return IsProviderMismatch(sameKey, "PayPal")
                 ? IdempotencyKeyProviderConflict(sameKey.Provider)
-                : sameKey.ReconciliationNote == "checkout_creation_failed_no_approval_url"
-                    ? Results.Conflict(new { error = "checkout_creation_failed", retryWithNewIdempotencyKey = true })
-                    : AttemptResponse(sameKey, now);
+                : sameKey.Status == PaymentStatus.UnknownPendingReconciliation
+                    ? PaymentPendingReconciliation()
+                    : await EnsurePayPalCheckoutAsync(http, db, provider, links, logger, sameKey, now, false, ct);
         var order = await booking.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
         if (order is null || order.ActorId != actor) return Results.NotFound();
+        if (await HasUnknownAttemptAsync(db, orderId, ct))
+            return PaymentPendingReconciliation();
         if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= now)
             return Results.Conflict(new { error = "order_not_payable" });
         if (order.ExpiresAt - now < MinimumAttemptRemaining)
             return HoldExpiring();
+        if (order.AmountMinor <= 0)
+            return Results.Conflict(new { error = "payment_amount_not_positive" });
 
         // Provider phải hỗ trợ tiền tệ của order. Không có VND ở PayPal: sandbox trả
         // `422 CURRENCY_NOT_SUPPORTED`, tức lỗi CẤU HÌNH tất định — retry vô ích, và
@@ -257,10 +313,18 @@ public static class PaymentEndpoints
         if (!provider.SupportsCurrency(order.Currency))
             return CurrencyNotSupported(provider.ProviderName, order.Currency);
 
-        // Order đã có attempt Pending (cùng provider để tiếp tục, hoặc provider khác thì
-        // báo rõ) ⇒ không tạo attempt mới, không gọi PayPal tạo checkout mới.
-        if (await PendingAttemptResponseAsync(db, actor, orderId, now, ct) is { } existing)
-            return existing;
+        // Order đã có attempt Pending. Cùng buyer + PayPal thì tiếp tục/khôi phục đúng
+        // checkout đó; provider khác hoặc buyer khác vẫn bị chặn.
+        var pending = await db.PaymentAttempts
+            .FirstOrDefaultAsync(x => x.OrderId == orderId && x.Status == PaymentStatus.Pending, ct);
+        if (pending is not null)
+        {
+            if (pending.ActorId == actor
+                && string.Equals(pending.Provider, "PayPal", StringComparison.OrdinalIgnoreCase)
+                && pending.ExpiresAt > now)
+                return await EnsurePayPalCheckoutAsync(http, db, provider, links, logger, pending, now, false, ct);
+            return Results.Conflict(new { error = "payment_attempt_active", provider = pending.Provider });
+        }
 
         var attempt = new PaymentAttempt
         {
@@ -270,6 +334,7 @@ public static class PaymentEndpoints
             CreatedAt = now
         };
         attempt.Provider = "PayPal";
+        attempt.ProviderRequestId = $"checkout-{attempt.Id:N}";
         db.PaymentAttempts.Add(attempt);
         try
         {
@@ -283,44 +348,71 @@ public static class PaymentEndpoints
             if (concurrent is not null)
                 return IsProviderMismatch(concurrent, "PayPal")
                     ? IdempotencyKeyProviderConflict(concurrent.Provider)
+                    : concurrent.Status == PaymentStatus.UnknownPendingReconciliation
+                        ? PaymentPendingReconciliation()
                     : AttemptResponse(concurrent, now);
-            // INSERT thua cho một attempt Pending đã có sẵn (unique index trên OrderId khi
-            // Status='Pending'). Quyết định lại bằng ĐÚNG quy tắc của nhánh thường — nếu
-            // không, một attempt của provider khác sẽ bị trả như thể là PayPal.
-            if (await PendingAttemptResponseAsync(db, actor, orderId, now, ct) is { } raced) return raced;
+            if (await HasUnknownAttemptAsync(db, orderId, ct))
+                return PaymentPendingReconciliation();
+            // INSERT thua cho một attempt Pending đã có sẵn. Cùng buyer + PayPal được
+            // tiếp tục đúng checkout; provider khác hoặc buyer khác bị chặn rõ ràng.
+            var raced = await db.PaymentAttempts.FirstOrDefaultAsync(
+                x => x.OrderId == orderId && x.Status == PaymentStatus.Pending, ct);
+            if (raced is not null)
+            {
+                if (raced.ActorId == actor
+                    && string.Equals(raced.Provider, "PayPal", StringComparison.OrdinalIgnoreCase)
+                    && raced.ExpiresAt > now)
+                    return await EnsurePayPalCheckoutAsync(http, db, provider, links, logger, raced, now, false, ct);
+                return Results.Conflict(new { error = "payment_attempt_active", provider = raced.Provider });
+            }
             return Results.Conflict(new { error = "payment_attempt_active" });
         }
+        return await EnsurePayPalCheckoutAsync(http, db, provider, links, logger, attempt, now, true, ct);
+    }
+
+    private static async Task<IResult> EnsurePayPalCheckoutAsync(
+        HttpContext http, PaymentDbContext db, IPaymentProvider provider, LinkGenerator links,
+        ILogger logger, PaymentAttempt attempt, DateTime now, bool created, CancellationToken ct)
+    {
+        if (attempt.Status != PaymentStatus.Pending || attempt.ExpiresAt <= now)
+            return AttemptResponse(attempt, now);
+
+        if (!string.IsNullOrWhiteSpace(attempt.ProviderApprovalUrl))
+            return AttemptResponse(attempt, now);
+
+        // ProviderReference is initialized before the first network call and stays stable
+        // until both the remote order ID and approval URL are saved atomically. PayPal uses
+        // it as PayPal-Request-Id, so a retry after a lost response returns the same order.
+        var requestId = attempt.ProviderRequestId;
+        if (string.IsNullOrWhiteSpace(requestId))
+            return Results.Conflict(new
+            {
+                error = "approval_url_unavailable", attemptId = attempt.Id,
+                status = attempt.Status.ToString()
+            });
         var webhookUrl = links.GetUriByName(http, "PayPalWebhook") ?? "/api/payments/webhooks/paypal";
         PaymentProviderCheckoutResult checkout;
         try
         {
             checkout = await provider.CreateCheckoutAsync(new PaymentProviderCreateRequest(
-                attempt.Id, orderId, attempt.ProviderReference, attempt.AmountMinor, attempt.Currency,
-                "", webhookUrl), ct);
+                attempt.Id, attempt.OrderId, requestId, attempt.AmountMinor, attempt.Currency,
+                "", webhookUrl, requestId), ct);
         }
         catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException
             or InvalidOperationException or JsonException)
         {
-            // Không log ProviderApprovalUrl/RedirectUrl: đó là secret của buyer. `ex.Message`
-            // của PayPalAdapter chỉ chứa mã HTTP ("PayPal returned 422.") hoặc tên property
-            // thiếu — không có credential, không có body của provider.
-            logger.LogWarning(
-                ex,
-                "PayPal checkout creation failed for attempt {AttemptId} order {OrderId} buyer {ActorId} " +
-                "amount {AmountMinor} {Currency}: {Reason}",
-                attempt.Id, orderId, actor, order.AmountMinor, order.Currency, ex.Message);
-            // Creation may have reached PayPal, but no approval URL was returned to the buyer.
-            // Retain the local request/reference for audit; release the Pending/order constraint.
-            // Cleanup must survive cancellation of the original HTTP request.
+            logger.LogWarning(ex,
+                "PayPal checkout creation outcome is unknown for attempt {AttemptId} order {OrderId}: {Reason}",
+                attempt.Id, attempt.OrderId, ex.Message);
+            // Keep the Pending row and request ID. The provider may have accepted the POST;
+            // the buyer's next request must replay the same key, not create another order.
             using var cleanupTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             try
             {
                 await db.Entry(attempt).ReloadAsync(cleanupTimeout.Token);
                 if (attempt.Status == PaymentStatus.Pending)
                 {
-                    attempt.Status = PaymentStatus.Expired;
-                    attempt.NextReconciliationAt = null;
-                    attempt.ReconciliationNote = "checkout_creation_failed_no_approval_url";
+                    attempt.ReconciliationNote = "checkout_creation_outcome_unknown";
                     await db.SaveChangesAsync(cleanupTimeout.Token);
                 }
             }
@@ -330,20 +422,26 @@ public static class PaymentEndpoints
             }
             return Results.StatusCode(StatusCodes.Status502BadGateway);
         }
+
         await db.Entry(attempt).ReloadAsync(ct);
-        if (attempt.Status != PaymentStatus.Pending)
-            return Results.Conflict(new { error = "payment_attempt_active" });
+        if (attempt.Status != PaymentStatus.Pending || attempt.ExpiresAt <= now)
+            return AttemptResponse(attempt, now);
+        if (!string.IsNullOrWhiteSpace(attempt.ProviderApprovalUrl))
+            return AttemptResponse(attempt, now);
+
         attempt.ProviderReference = checkout.ProviderReference;
-        // Lưu approval URL cùng lúc với reference: đây là lần DUY NHẤT provider trả nó, và
-        // buyer cần dùng lại đúng URL này khi retry/quay lại checkout.
         attempt.ProviderApprovalUrl = checkout.RedirectUrl;
+        attempt.ReconciliationNote = null;
         await db.SaveChangesAsync(ct);
-        return Results.Created($"/api/payments/paypal/attempts/{attempt.Id}", new
+        var body = new
         {
             attemptId = attempt.Id, provider = provider.ProviderName,
             providerReference = attempt.ProviderReference, status = attempt.Status.ToString(),
             redirectUrl = checkout.RedirectUrl
-        });
+        };
+        return created
+            ? Results.Created($"/api/payments/paypal/attempts/{attempt.Id}", body)
+            : Results.Ok(body);
     }
 
     /// <summary>
@@ -372,6 +470,15 @@ public static class PaymentEndpoints
             retryWithNewIdempotencyKey = true
         });
 
+    private static IResult PaymentPendingReconciliation() => Results.Conflict(new
+    {
+        error = "payment_pending_reconciliation"
+    });
+
+    private static Task<bool> HasUnknownAttemptAsync(PaymentDbContext db, Guid orderId, CancellationToken ct) =>
+        db.PaymentAttempts.AsNoTracking().AnyAsync(
+            x => x.OrderId == orderId && x.Status == PaymentStatus.UnknownPendingReconciliation, ct);
+
     /// <summary>
     /// Quyết định khi order ĐÃ có attempt Pending. Unique index
     /// <c>IX_payment_attempts_OrderId_Pending</c> (UNIQUE trên <c>OrderId</c>, lọc
@@ -390,27 +497,13 @@ public static class PaymentEndpoints
     /// Owner scoping nằm trong điều kiện của <see cref="AttemptResponse"/> path: URL chỉ đi ra
     /// khi chính actor đã được xác nhận là chủ order (đã kiểm ở trên) VÀ là chủ attempt.
     /// </summary>
-    private static async Task<IResult?> PendingAttemptResponseAsync(
-        PaymentDbContext db, Guid actor, Guid orderId, DateTime now, CancellationToken ct)
-    {
-        var pending = await db.PaymentAttempts.AsNoTracking()
-            .FirstOrDefaultAsync(x => x.OrderId == orderId && x.Status == PaymentStatus.Pending, ct);
-        if (pending is null) return null;
-
-        return pending.ActorId == actor
-            && string.Equals(pending.Provider, "PayPal", StringComparison.OrdinalIgnoreCase)
-            && pending.ExpiresAt > now
-            ? AttemptResponse(pending, now)
-            : Results.Conflict(new { error = "payment_attempt_active", provider = pending.Provider });
-    }
-
     /// <summary>
     /// Contract chung cho mọi nhánh "trả lại attempt PayPal đã có" (replay cùng key, key mới
     /// khi còn attempt Pending, và race khi INSERT thua):
     ///   - Attempt còn dùng được + đã lưu approval URL → 200 kèm `redirectUrl` để buyer tiếp tục
     ///     đúng PayPal approval đó. KHÔNG gọi provider, không tạo checkout/attempt mới.
-    ///   - Attempt còn dùng được nhưng KHÔNG có URL (attempt tạo trước khi cột này tồn tại, hoặc
-    ///     tiến trình chết giữa chừng) → 409 `approval_url_unavailable`. Tuyệt đối không bịa URL.
+    ///   - Attempt cũ còn dùng được nhưng không có URL lẫn request key bền vững → 409
+    ///     `approval_url_unavailable`. Tuyệt đối không bịa URL hoặc tạo checkout bằng key khác.
     ///   - Attempt đã hết hạn / đã thanh toán / đã hoàn tiền → 200 với `redirectUrl: null`:
     ///     buyer cần xem trạng thái đơn, không được đẩy lại vào một approval không còn hiệu lực.
     /// </summary>
@@ -442,55 +535,297 @@ public static class PaymentEndpoints
 
     private static async Task<IResult> PayPalWebhook(
         HttpContext http, PaymentDbContext db, IPaymentProvider provider,
-        IPaymentSettlementService settlement, CancellationToken ct)
+        IPaymentSettlementService settlement, IOptions<PayPalOptions> options,
+        ILoggerFactory loggerFactory, CancellationToken ct)
     {
-        using var reader = new StreamReader(http.Request.Body);
-        var rawBody = await reader.ReadToEndAsync(ct);
+        if (http.Request.ContentLength > MaxPayPalWebhookBodyBytes)
+            return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+
+        byte[] body;
+        await using (var buffer = new MemoryStream())
+        {
+            var chunk = new byte[8192];
+            while (true)
+            {
+                var read = await http.Request.Body.ReadAsync(chunk, ct);
+                if (read == 0) break;
+                if (buffer.Length + read > MaxPayPalWebhookBodyBytes)
+                    return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+                await buffer.WriteAsync(chunk.AsMemory(0, read), ct);
+            }
+            body = buffer.ToArray();
+        }
+
+        string rawBody;
+        try { rawBody = new System.Text.UTF8Encoding(false, true).GetString(body); }
+        catch (System.Text.DecoderFallbackException)
+        {
+            return Results.BadRequest(new { error = "invalid_paypal_webhook" });
+        }
+
         var headers = http.Request.Headers.ToDictionary(x => x.Key, x => x.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+        if (!IsValidPayPalWebhookEnvelope(rawBody) || !HasValidPayPalWebhookHeaders(headers, options.Value))
+            return Results.BadRequest(new { error = "invalid_paypal_webhook" });
+        if (!string.Equals(provider.ProviderName, "PayPal", StringComparison.OrdinalIgnoreCase))
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
         PaymentProviderWebhookResult? webhook;
         try
         {
             webhook = await provider.VerifyWebhookAsync(new PaymentProviderWebhookRequest(headers, rawBody), ct);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or JsonException)
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException or FormatException)
         {
-            // JsonException xảy ra khi PayPal gửi body không phải JSON (đường bị đẩy sai,
-            // proxy cắt body, scanner quét nhầm endpoint). Lỗi của phía gửi không được
-            // thành 500 — PayPal coi 5xx là lỗi hạ tầng và sẽ retry vô ích.
             return Results.BadRequest(new { error = "invalid_paypal_webhook" });
         }
 
         if (webhook is null) return Results.BadRequest(new { error = "invalid_paypal_signature" });
+        if (string.IsNullOrWhiteSpace(webhook.ProviderEventKey) || webhook.ProviderEventKey.Length > 255
+            || string.IsNullOrWhiteSpace(webhook.EventType))
+            return Results.BadRequest(new { error = "invalid_paypal_webhook" });
 
-        var attempt = await db.PaymentAttempts.AsNoTracking().SingleOrDefaultAsync(
-            x => x.Provider == "PayPal" && x.ProviderReference == webhook.ProviderReference, ct);
-        if (attempt is null || webhook.Status != PaymentProviderStatus.Succeeded)
-            return Results.Ok(new { status = "ignored" });
-
-        // Dedup + transition + outbox nằm trong một transaction của settlement service: webhook lặp
-        // không double update và không double outbox.
-        var result = await settlement.ApplyVerifiedPaymentSuccessAsync(new VerifiedPaymentSuccess(
-            attempt.Id,
-            webhook.ProviderReference,
-            $"paypal:{webhook.ProviderEventKey}",
-            webhook.TransactionReference,
-            webhook.AmountMinor,
-            webhook.Currency,
-            Source: "paypal_webhook"), ct);
-
-        return result.Outcome switch
+        var logger = loggerFactory.CreateLogger("PayPal.Webhook");
+        var attempt = await FindPayPalAttemptAsync(db, webhook, ct);
+        if (webhook.EventType == "PAYMENT.CAPTURE.COMPLETED")
         {
-            PaymentSettlementOutcome.Settled => Results.Ok(new { status = "processed" }),
-            PaymentSettlementOutcome.LateSuccessRefundPending => Results.Ok(new { status = "late_success_refund_pending" }),
-            PaymentSettlementOutcome.Duplicate => Results.Ok(new { status = "duplicate" }),
-            PaymentSettlementOutcome.AlreadyResolved => Results.Ok(new { status = "acknowledged" }),
-            PaymentSettlementOutcome.AmountMismatch => Results.BadRequest(new { error = "paypal_amount_mismatch" }),
-            PaymentSettlementOutcome.ReferenceMismatch => Results.BadRequest(new { error = "paypal_reference_mismatch" }),
-            // Inventory không còn thuộc hold: trả lỗi để PayPal gửi lại webhook, trạng thái tiền giữ nguyên.
-            PaymentSettlementOutcome.InventoryUnavailable => Results.StatusCode(StatusCodes.Status500InternalServerError),
-            _ => Results.Ok(new { status = "ignored" })
-        };
+            if (attempt is null)
+            {
+                await PersistVerifiedPayPalEventAsync(db, webhook, null, null, ct);
+                logger.LogError("Verified PayPal capture event {EventKey} has no matching payment attempt for provider reference {ProviderReference} and transaction {TransactionReference}.",
+                    webhook.ProviderEventKey, webhook.ProviderReference, webhook.TransactionReference);
+                return Results.StatusCode(StatusCodes.Status500InternalServerError);
+            }
+            if (webhook.Status != PaymentProviderStatus.Succeeded)
+                return Results.BadRequest(new { error = "invalid_paypal_webhook" });
+
+            var result = await settlement.ApplyVerifiedPaymentSuccessAsync(new VerifiedPaymentSuccess(
+                attempt.Id, webhook.ProviderReference, $"paypal:{webhook.ProviderEventKey}",
+                webhook.TransactionReference, webhook.AmountMinor, webhook.Currency,
+                Source: "paypal_webhook", ProviderEventType: webhook.EventType), ct);
+            return PayPalSettlementResponse(result);
+        }
+
+        var reviewType = PayPalReviewType(webhook.EventType);
+        await PersistVerifiedPayPalEventAsync(db, webhook, attempt, reviewType, ct);
+
+        if (webhook.EventType == "CHECKOUT.ORDER.APPROVED")
+        {
+            if (attempt is null)
+            {
+                logger.LogError("Verified PayPal approval event {EventKey} has no matching payment attempt for provider reference {ProviderReference}.",
+                    webhook.ProviderEventKey, webhook.ProviderReference);
+                return Results.StatusCode(StatusCodes.Status500InternalServerError);
+            }
+            return await CaptureApprovedPayPalOrderAsync(db, provider, settlement, attempt, webhook, logger, ct);
+        }
+
+        if (reviewType is not null && attempt is not null)
+            return Results.Ok(new { status = "manual_review" });
+
+        if (attempt is null)
+        {
+            logger.LogError("Verified PayPal webhook event {EventKey} ({EventType}) has no matching payment attempt; it was retained and will be retried.",
+                webhook.ProviderEventKey, webhook.EventType);
+            return Results.StatusCode(StatusCodes.Status500InternalServerError);
+        }
+
+        if (reviewType is null)
+            logger.LogInformation("Verified PayPal event {EventKey} ({EventType}) was retained without a payment state change.",
+                webhook.ProviderEventKey, webhook.EventType);
+        return Results.Ok(new { status = "stored" });
     }
+
+    private static bool IsValidPayPalWebhookEnvelope(string rawBody)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(rawBody);
+            var root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object
+                && !string.IsNullOrWhiteSpace(root.TryGetProperty("id", out var id) ? id.GetString() : null)
+                && !string.IsNullOrWhiteSpace(root.TryGetProperty("event_type", out var type) ? type.GetString() : null)
+                && root.TryGetProperty("resource", out var resource)
+                && resource.ValueKind == JsonValueKind.Object;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    private static bool HasValidPayPalWebhookHeaders(
+        IReadOnlyDictionary<string, string> headers, PayPalOptions options)
+    {
+        if (string.IsNullOrWhiteSpace(options.WebhookId)) return false;
+        foreach (var name in new[]
+        {
+            "PAYPAL-AUTH-ALGO", "PAYPAL-TRANSMISSION-ID", "PAYPAL-TRANSMISSION-SIG",
+            "PAYPAL-TRANSMISSION-TIME", "PAYPAL-CERT-URL"
+        })
+            if (!headers.TryGetValue(name, out var value) || string.IsNullOrWhiteSpace(value)) return false;
+
+        var cert = headers["PAYPAL-CERT-URL"];
+        if (!Uri.TryCreate(cert, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps
+            || !string.IsNullOrEmpty(uri.UserInfo)
+            || !string.IsNullOrEmpty(uri.Query)
+            || !string.IsNullOrEmpty(uri.Fragment)
+            || !(uri.Host.Equals("paypal.com", StringComparison.OrdinalIgnoreCase)
+                || uri.Host.EndsWith(".paypal.com", StringComparison.OrdinalIgnoreCase))
+            || !uri.AbsolutePath.StartsWith("/v1/notifications/certs/", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return DateTimeOffset.TryParse(headers["PAYPAL-TRANSMISSION-TIME"],
+                   System.Globalization.CultureInfo.InvariantCulture,
+                   System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                   out var sentAt)
+            && (DateTimeOffset.UtcNow - sentAt).Duration() <= TimeSpan.FromMinutes(5);
+    }
+
+    private static async Task<PaymentAttempt?> FindPayPalAttemptAsync(
+        PaymentDbContext db, PaymentProviderWebhookResult webhook, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(webhook.ProviderReference))
+        {
+            var byOrder = await db.PaymentAttempts.FirstOrDefaultAsync(
+                x => x.Provider == "PayPal" && x.ProviderReference == webhook.ProviderReference, ct);
+            if (byOrder is not null) return byOrder;
+        }
+        if (string.IsNullOrWhiteSpace(webhook.TransactionReference)) return null;
+        return await db.PaymentAttempts.FirstOrDefaultAsync(
+            x => x.Provider == "PayPal" && x.ProviderTransactionReference == webhook.TransactionReference, ct);
+    }
+
+    private static string? PayPalReviewType(string eventType) => eventType switch
+    {
+        "PAYMENT.CAPTURE.DENIED" => PaymentExceptionTypes.PaymentRequiresManualReview,
+        "PAYMENT.CAPTURE.REVERSED" or "PAYMENT.CAPTURE.REFUNDED"
+            or "CHECKOUT.PAYMENT-APPROVAL.REVERSED" => PaymentExceptionTypes.ProviderReversedOrRefundedExternally,
+        "CUSTOMER.DISPUTE.CREATED" or "CUSTOMER.DISPUTE.UPDATED"
+            or "CUSTOMER.DISPUTE.RESOLVED" => PaymentExceptionTypes.ProviderDispute,
+        _ => null
+    };
+
+    private static async Task<bool> PersistVerifiedPayPalEventAsync(
+        PaymentDbContext db, PaymentProviderWebhookResult webhook, PaymentAttempt? attempt,
+        string? reviewType, CancellationToken ct)
+    {
+        var eventKey = $"paypal:{webhook.ProviderEventKey}";
+        if (await db.ProviderEvents.AnyAsync(x => x.ProviderEventKey == eventKey, ct)) return false;
+
+        db.ProviderEvents.Add(new PaymentProviderEvent
+        {
+            Id = Guid.NewGuid(), ProviderEventKey = eventKey,
+            ProviderReference = webhook.ProviderReference,
+            EventType = webhook.EventType, PaymentAttemptId = attempt?.Id,
+            ResponseJson = JsonSerializer.Serialize(new
+            {
+                eventType = webhook.EventType, providerReference = webhook.ProviderReference,
+                transactionReference = webhook.TransactionReference, amountMinor = webhook.AmountMinor,
+                currency = webhook.Currency, status = webhook.Status.ToString()
+            }),
+            CreatedAt = DateTime.UtcNow
+        });
+
+        if (reviewType is not null && attempt is not null)
+        {
+            var exception = await db.PaymentExceptions.FirstOrDefaultAsync(
+                x => x.PaymentAttemptId == attempt.Id && x.Type == reviewType, ct);
+            if (exception is null)
+            {
+                exception = new PaymentException
+                {
+                    Id = Guid.NewGuid(), PaymentAttemptId = attempt.Id, Type = reviewType,
+                    Provider = "PayPal", ProviderReference = webhook.ProviderReference,
+                    AmountMinor = attempt.AmountMinor, Status = PaymentExceptionStatus.Pending,
+                    CreatedAt = DateTime.UtcNow
+                };
+                db.PaymentExceptions.Add(exception);
+            }
+            exception.ProviderEventKey = eventKey;
+            exception.ActualAmountMinor = webhook.AmountMinor;
+            exception.ActualCurrency = webhook.Currency;
+            exception.Reason = $"provider_event:{webhook.EventType}";
+            exception.RequiresManualReview = true;
+            exception.ReconciliationNote = "provider_event_requires_operator_review";
+            attempt.RequiresManualReview = true;
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            if (await db.ProviderEvents.AnyAsync(x => x.ProviderEventKey == eventKey, ct)) return false;
+            throw;
+        }
+    }
+
+    private static async Task<IResult> CaptureApprovedPayPalOrderAsync(
+        PaymentDbContext db, IPaymentProvider provider, IPaymentSettlementService settlement,
+        PaymentAttempt attempt, PaymentProviderWebhookResult webhook, ILogger logger, CancellationToken ct)
+    {
+        if (attempt.Status == PaymentStatus.Paid)
+            return Results.Ok(new { status = "already_paid" });
+
+        PaymentProviderCaptureResult capture;
+        try { capture = await provider.CapturePaymentAsync(webhook.ProviderReference, ct); }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            await MarkPaymentUnknownAsync(db, attempt.Id, "approved_webhook_capture_outcome_unknown");
+            logger.LogWarning(ex, "PayPal capture outcome is unknown for approved attempt {AttemptId}.", attempt.Id);
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
+        if (capture.Status != PaymentProviderStatus.Succeeded)
+            return Results.Ok(new { status = "capture_pending" });
+
+        PaymentProviderQueryResult query;
+        try { query = await provider.QueryPaymentAsync(webhook.ProviderReference, ct); }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            await MarkPaymentUnknownAsync(db, attempt.Id, "approved_webhook_capture_query_unknown");
+            logger.LogWarning(ex, "PayPal capture was accepted but could not be verified for attempt {AttemptId}.", attempt.Id);
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
+        if (!string.Equals(query.ProviderReference, webhook.ProviderReference, StringComparison.Ordinal))
+        {
+            await MarkPaymentUnknownAsync(db, attempt.Id, "approved_webhook_provider_reference_mismatch");
+            return Results.StatusCode(StatusCodes.Status500InternalServerError);
+        }
+        if (query.Status != PaymentProviderStatus.Succeeded)
+            return Results.Ok(new { status = "capture_pending" });
+
+        var result = await settlement.ApplyVerifiedPaymentSuccessAsync(new VerifiedPaymentSuccess(
+            attempt.Id, query.ProviderReference, null, query.TransactionReference,
+            query.AmountMinor, query.Currency, Source: "paypal_approved_webhook_capture"), ct);
+        return PayPalSettlementResponse(result);
+    }
+
+    private static async Task MarkPaymentUnknownAsync(PaymentDbContext db, Guid attemptId, string note)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var attempt = await db.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == attemptId, timeout.Token);
+        if (attempt is null || attempt.Status != PaymentStatus.Pending) return;
+        attempt.Status = PaymentStatus.UnknownPendingReconciliation;
+        attempt.ReconciliationNote = note;
+        attempt.NextReconciliationAt = DateTime.UtcNow;
+        try { await db.SaveChangesAsync(timeout.Token); }
+        catch (DbUpdateConcurrencyException) { /* Another verified event completed the attempt. */ }
+    }
+
+    private static IResult PayPalSettlementResponse(PaymentSettlementResult result) => result.Outcome switch
+    {
+        PaymentSettlementOutcome.Settled => Results.Ok(new { status = "processed" }),
+        PaymentSettlementOutcome.LateSuccessRefundPending => Results.Ok(new { status = "late_success_refund_pending" }),
+        PaymentSettlementOutcome.Duplicate => Results.Ok(new { status = "duplicate" }),
+        PaymentSettlementOutcome.AlreadyResolved => Results.Ok(new { status = "acknowledged" }),
+        PaymentSettlementOutcome.AmountMismatch => Results.BadRequest(new { error = "paypal_amount_mismatch" }),
+        PaymentSettlementOutcome.ReferenceMismatch => Results.BadRequest(new { error = "paypal_reference_mismatch" }),
+        PaymentSettlementOutcome.InventoryUnavailable => Results.StatusCode(StatusCodes.Status500InternalServerError),
+        _ => Results.Ok(new { status = "ignored" })
+    };
 
     private static async Task<IResult> CapturePayPalPayment(
         PaymentDbContext db, IPaymentProvider provider, ICurrentUserContext user,
@@ -616,8 +951,11 @@ public static class PaymentEndpoints
     private static async Task<IResult> Refund(
         HttpContext http, Guid id, PaymentDbContext db, ICurrentUserContext user,
         IPaymentProvider provider, IPaymentSettlementService settlement,
-        IOrderAcceptedTicketLookup acceptedTickets, IAuditLogWriter audit, CancellationToken ct)
+        IOrderAcceptedTicketLookup acceptedTickets, IAuditLogWriter audit,
+        IOutboxRepository outbox, PaymentReconciliationOptions reconciliationOptions, ILoggerFactory loggerFactory,
+        CancellationToken ct)
     {
+        var logger = loggerFactory.CreateLogger("Payment.Refund");
         if (!user.IsAuthenticated || !user.HasRole("admin")) return Results.Forbid();
         var key = http.Request.Headers["Idempotency-Key"].ToString();
         if (key.Length is < 1 or > 255) return Results.BadRequest(new { error = "invalid_idempotency_key" });
@@ -674,17 +1012,44 @@ public static class PaymentEndpoints
 
         // Unique (PaymentAttemptId, Type) chọn đúng MỘT logical refund cho mỗi payment:
         // caller dùng key khác cũng không tạo refund thứ hai và không gọi provider lần hai.
+        var exceptionId = Guid.NewGuid();
+        var providerRequestId = $"refund-{exceptionId:N}";
         var exception = new PaymentException
         {
-            Id = Guid.NewGuid(), PaymentAttemptId = attempt.Id, Type = PaymentExceptionTypes.RefundPendingProviderConfirmation,
-            IdempotencyKey = key, Reason = reason, AmountMinor = attempt.AmountMinor,
+            Id = exceptionId, PaymentAttemptId = attempt.Id, Type = PaymentExceptionTypes.RefundPendingProviderConfirmation,
+            IdempotencyKey = key, ProviderRequestId = providerRequestId, Reason = reason, AmountMinor = attempt.AmountMinor,
             ProviderReference = attempt.ProviderReference, Status = PaymentExceptionStatus.Pending,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = DateTime.UtcNow, CreatedBy = user.UserId?.ToString()
         };
+        await using var requestTransaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
         db.PaymentExceptions.Add(exception);
         try
         {
             await db.SaveChangesAsync(ct);
+            var refundRequested = new
+            {
+                exceptionId = exception.Id,
+                attemptId = attempt.Id,
+                orderId = attempt.OrderId,
+                amountMinor = attempt.AmountMinor,
+                currency = attempt.Currency,
+                reason
+            };
+            if (requestTransaction is null)
+            {
+                await outbox.WriteAsync("payment", attempt.Id.ToString(), "payment.refund_requested",
+                    refundRequested, ct);
+            }
+            else
+            {
+                await outbox.WriteAsync("payment", attempt.Id.ToString(), "payment.refund_requested",
+                    refundRequested,
+                    (NpgsqlConnection)db.Database.GetDbConnection(),
+                    (NpgsqlTransaction)requestTransaction.GetDbTransaction(), ct);
+                await requestTransaction.CommitAsync(ct);
+            }
         }
         catch (DbUpdateException)
         {
@@ -695,6 +1060,11 @@ public static class PaymentEndpoints
             return RefundAccepted(id, current.Status, winner.Id, winner.RequiresManualReview);
         }
 
+        await WriteRefundAuditAsync(audit, http, user.UserId, attempt, reason,
+            "requested", null, null, ct);
+        logger.LogInformation("Admin {ActorId} requested full refund for payment attempt {AttemptId}, order {OrderId}, amount {AmountMinor} {Currency}.",
+            user.UserId, attempt.Id, attempt.OrderId, attempt.AmountMinor, attempt.Currency);
+
         if (string.IsNullOrWhiteSpace(attempt.ProviderTransactionReference))
         {
             // Không có capture reference: không gọi được refund provider. Không báo "đang hoàn tiền" giả —
@@ -702,18 +1072,19 @@ public static class PaymentEndpoints
             exception.RequiresManualReview = true;
             exception.ReconciliationNote = "missing_provider_capture_reference";
             await db.SaveChangesAsync(ct);
+            await WriteRefundAuditAsync(audit, http, user.UserId, attempt, reason,
+                "manual_review_missing_capture_reference", null, exception.ReconciliationNote, ct);
             return RefundAccepted(id, attempt.Status, exception.Id, requiresManualReview: true);
         }
 
         // Request key bền vững theo logical refund, KHÔNG dùng Idempotency-Key của caller (caller có thể
         // tái sử dụng key cho refund khác). Provider chỉ được gọi một lần cho một refund, ngoài transaction.
-        var providerRequestKey = $"refund-{exception.Id:N}";
         PaymentProviderRefundResult refund;
         try
         {
             refund = await provider.CreateRefundAsync(new PaymentProviderRefundRequest(
                 attempt.ProviderTransactionReference, attempt.AmountMinor, attempt.Currency,
-                providerRequestKey, reason), ct);
+                exception.ProviderRequestId!, reason), ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -722,11 +1093,18 @@ public static class PaymentEndpoints
         catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException
             or InvalidOperationException or JsonException)
         {
-            // Outcome phía provider KHÔNG xác định: tuyệt đối không gửi lại refund và không tự đánh Refunded.
-            exception.RequiresManualReview = true;
-            exception.ReconciliationNote = $"provider_refund_unknown:{ex.GetType().Name}";
+            // Outcome phía provider không xác định: không đánh Refunded. Worker sẽ gửi lại
+            // cùng provider request ID sau khoảng chờ, nên PayPal trả về cùng logical refund.
+            exception.RequiresManualReview = false;
+            exception.ReconciliationNote = $"provider_refund_outcome_unknown:{ex.GetType().Name}";
+            exception.NextReconciliationAt = DateTime.UtcNow + reconciliationOptions.ExpiryGrace;
+            attempt.Status = PaymentStatus.UnknownPendingReconciliation;
             await db.SaveChangesAsync(ct);
-            return RefundAccepted(id, attempt.Status, exception.Id, requiresManualReview: true);
+            await WriteRefundAuditAsync(audit, http, user.UserId, attempt, reason,
+                "provider_outcome_unknown_reconciliation_scheduled", null, exception.ReconciliationNote, ct);
+            logger.LogWarning(ex, "Refund outcome is unknown for attempt {AttemptId}; reconciliation will retry request {ProviderRequestId}.",
+                attempt.Id, exception.ProviderRequestId);
+            return RefundAccepted(id, attempt.Status, exception.Id, requiresManualReview: false);
         }
 
         exception.ProviderRefundReference = refund.ProviderRefundReference;
@@ -740,6 +1118,8 @@ public static class PaymentEndpoints
                 exception.RequiresManualReview = true;
                 exception.ReconciliationNote = "provider_refund_money_unverified";
                 await db.SaveChangesAsync(ct);
+                await WriteRefundAuditAsync(audit, http, user.UserId, attempt, reason,
+                    "manual_review_provider_money_unverified", refund.ProviderRefundReference, exception.ReconciliationNote, ct);
                 return RefundAccepted(id, attempt.Status, exception.Id, requiresManualReview: true);
             }
 
@@ -749,11 +1129,17 @@ public static class PaymentEndpoints
             {
                 case PaymentSettlementOutcome.Settled:
                 case PaymentSettlementOutcome.AlreadyResolved:
+                    await WriteRefundAuditAsync(audit, http, user.UserId, attempt, reason,
+                        "refunded", refund.ProviderRefundReference, applied.Outcome.ToString(), ct);
+                    logger.LogInformation("Refund confirmed for attempt {AttemptId}, order {OrderId}, amount {AmountMinor} {Currency}, provider refund {ProviderRefundReference}.",
+                        attempt.Id, attempt.OrderId, refundedMinor, refund.Currency, refund.ProviderRefundReference);
                     return RefundAccepted(id, PaymentStatus.Refunded, exception.Id, requiresManualReview: false);
                 default:
                     exception.RequiresManualReview = true;
                     exception.ReconciliationNote = applied.Detail ?? applied.Outcome.ToString();
                     await db.SaveChangesAsync(ct);
+                    await WriteRefundAuditAsync(audit, http, user.UserId, attempt, reason,
+                        "manual_review_settlement_failed", refund.ProviderRefundReference, exception.ReconciliationNote, ct);
                     return RefundAccepted(id, attempt.Status, exception.Id, requiresManualReview: true);
             }
         }
@@ -761,9 +1147,32 @@ public static class PaymentEndpoints
         // Provider nhận refund nhưng chưa xác nhận xong: giữ exception Pending + reference để
         // reconciliation worker query lại (không gửi lại refund).
         attempt.Status = PaymentStatus.UnknownPendingReconciliation;
+        exception.RequiresManualReview = false;
+        exception.NextReconciliationAt = DateTime.UtcNow + reconciliationOptions.ExpiryGrace;
         await db.SaveChangesAsync(ct);
+        await WriteRefundAuditAsync(audit, http, user.UserId, attempt, reason,
+            "provider_pending_reconciliation_scheduled", refund.ProviderRefundReference, refund.Status.ToString(), ct);
         return RefundAccepted(id, attempt.Status, exception.Id, requiresManualReview: false);
     }
+
+    private static Task WriteRefundAuditAsync(
+        IAuditLogWriter audit, HttpContext http, Guid? actorId, PaymentAttempt attempt,
+        string reason, string outcome, string? providerRefundReference, string? detail,
+        CancellationToken ct) =>
+        audit.WriteAsync(new AuditLogEntry(
+            Guid.NewGuid(), actorId, "payment.refund", "payment_attempt", attempt.Id.ToString(),
+            AuditMetadata.From(
+                ("orderId", attempt.OrderId.ToString()),
+                ("paymentAttemptId", attempt.Id.ToString()),
+                ("amountMinor", attempt.AmountMinor.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                ("currency", attempt.Currency),
+                ("reason", reason),
+                ("outcome", outcome),
+                ("providerRefundReference", providerRefundReference),
+                ("detail", detail)),
+            http.Connection.RemoteIpAddress?.ToString(),
+            http.Request.Headers.UserAgent.ToString(),
+            DateTimeOffset.UtcNow), ct);
 
     private static IResult RefundAccepted(Guid attemptId, PaymentStatus status, Guid exceptionId, bool requiresManualReview) =>
         Results.Accepted($"/api/admin/payments/{attemptId}/refunds", new

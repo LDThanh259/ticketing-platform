@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Payment.Domain;
+using Ticketing.Core.Money;
 
 namespace Ticketing.Payment.Persistence;
 
@@ -11,17 +12,20 @@ public sealed class PaymentDbContext(DbContextOptions<PaymentDbContext> options)
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        var supportedCurrencies = string.Join(",", CurrencyCatalog.Supported.Select(currency => $"'{currency.Code}'"));
         modelBuilder.Entity<PaymentAttempt>(e =>
         {
             e.ToTable("payment_attempts", t =>
             {
-                t.HasCheckConstraint("chk_payment_attempt_amount_nonnegative", "\"AmountMinor\" >= 0");
+                t.HasCheckConstraint("chk_payment_attempt_amount_positive", "\"AmountMinor\" > 0");
+                t.HasCheckConstraint("chk_payment_attempt_currency", $"\"Currency\" IN ({supportedCurrencies})");
                 t.HasCheckConstraint("chk_payment_attempt_status", "\"Status\" IN ('Pending','Paid','Expired','Refunded','UnknownPendingReconciliation')");
             });
             e.HasKey(x => x.Id); e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.IdempotencyKey).HasMaxLength(255).IsRequired();
             e.Property(x => x.Provider).HasMaxLength(32).IsRequired();
             e.Property(x => x.ProviderReference).HasMaxLength(100).IsRequired();
+            e.Property(x => x.ProviderRequestId).HasMaxLength(255);
             e.Property(x => x.ProviderTransactionReference).HasMaxLength(100);
             // Approval URL của buyer (PayPal `approve` link có token) — chỉ đọc lại qua
             // endpoint owner-scoped, không bao giờ log.
@@ -35,15 +39,20 @@ public sealed class PaymentDbContext(DbContextOptions<PaymentDbContext> options)
             e.HasIndex(x => new { x.OrderId, x.Status });
             // Đường query của reconciliation worker: provider + trạng thái + lịch chạy kế tiếp.
             e.HasIndex(x => new { x.Provider, x.Status, x.NextReconciliationAt });
-            e.HasIndex(x => x.OrderId)
+            e.HasIndex(x => x.OrderId, "IX_payment_attempts_OrderId_Unresolved")
                 .IsUnique()
-                .HasDatabaseName("IX_payment_attempts_OrderId_Pending")
-                .HasFilter("\"Status\" = 'Pending'");
+                .HasDatabaseName("IX_payment_attempts_OrderId_Unresolved")
+                .HasFilter("\"Status\" IN ('Pending','UnknownPendingReconciliation')");
+            e.HasIndex(x => x.OrderId, "IX_payment_attempts_OrderId_Paid")
+                .IsUnique()
+                .HasDatabaseName("IX_payment_attempts_OrderId_Paid")
+                .HasFilter("\"Status\" = 'Paid'");
         });
         modelBuilder.Entity<PaymentProviderEvent>(e =>
         {
             e.ToTable("payment_provider_events"); e.HasKey(x => x.Id);
             e.Property(x => x.ProviderEventKey).HasMaxLength(255).IsRequired();
+            e.Property(x => x.EventType).HasMaxLength(120);
             e.HasIndex(x => x.ProviderEventKey).IsUnique();
         });
         modelBuilder.Entity<PaymentException>(e =>
@@ -57,6 +66,7 @@ public sealed class PaymentDbContext(DbContextOptions<PaymentDbContext> options)
             e.HasKey(x => x.Id);
             e.Property(x => x.Type).HasMaxLength(80).IsRequired();
             e.Property(x => x.IdempotencyKey).HasMaxLength(255);
+            e.Property(x => x.ProviderRequestId).HasMaxLength(255);
             e.Property(x => x.Reason).HasMaxLength(1000);
             e.Property(x => x.ProviderReference).HasMaxLength(100).IsRequired();
             e.Property(x => x.ActualCurrency).HasMaxLength(10);
