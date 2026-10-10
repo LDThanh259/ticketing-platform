@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Ticketing.Notification.Api.Hubs;
 using Ticketing.Notification.Api.Services;
 using Ticketing.Infrastructure.Outbox;
+using Ticketing.Core.Contracts.IntegrationEvents;
 using Ticketing.Notification.Application;
 using Ticketing.Notification.Application.Interfaces;
 using Ticketing.Notification.Application.Services;
@@ -79,6 +80,17 @@ public static class NotificationModuleExtensions
         // nên lỗi gửi không đụng tới trạng thái booking/thanh toán.
         services.AddOutboxConsumer<BookingSucceededNotificationConsumer>("ticket.issued");
         services.AddOutboxConsumer<BookingFailedNotificationConsumer>("payment.late_success_refund_pending");
+        foreach (var eventType in new[] { CatalogEventTypes.EventCancelled, CatalogEventTypes.ShowCancelled })
+        {
+            var cancellationEventType = eventType;
+            services.AddOutboxConsumer(eventType, sp => new EventCancellationNotificationConsumer(
+                cancellationEventType,
+                sp.GetRequiredService<INotificationService>(),
+                sp.GetRequiredService<Ticketing.Core.Contracts.IBookingOrderReader>(),
+                sp.GetRequiredService<Ticketing.Core.Contracts.ICatalogEventReader>(),
+                sp.GetRequiredService<Ticketing.Core.Contracts.ICatalogShowScheduleReader>(),
+                sp.GetRequiredService<ILogger<EventCancellationNotificationConsumer>>()));
+        }
 
         // Background services
         services.AddHostedService<NotificationInitializer>();

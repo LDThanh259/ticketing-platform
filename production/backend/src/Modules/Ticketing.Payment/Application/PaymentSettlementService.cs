@@ -174,7 +174,7 @@ public sealed class PaymentSettlementService(
             var outcome = moneyProblem.StartsWith(MoneyUnverifiedPrefix, StringComparison.Ordinal)
                 ? PaymentSettlementOutcome.MoneyUnverified
                 : PaymentSettlementOutcome.AmountMismatch;
-            return await RejectAsync(providerEvent, attempt, outcome, moneyProblem, ct);
+            return await RejectAsync(providerEvent, attempt, success, outcome, moneyProblem, dbNow, ct);
         }
 
         // PayPal success PHẢI có capture reference: không có capture id thì không thể refund/đối soát
@@ -182,8 +182,8 @@ public sealed class PaymentSettlementService(
         var captureReference = success.ProviderTransactionReference ?? attempt.ProviderTransactionReference;
         if (IsPayPal(attempt) && string.IsNullOrWhiteSpace(captureReference))
         {
-            return await RejectAsync(providerEvent, attempt, PaymentSettlementOutcome.CaptureUnverified,
-                "capture_reference_missing", ct);
+            return await RejectAsync(providerEvent, attempt, success, PaymentSettlementOutcome.CaptureUnverified,
+                "capture_reference_missing", dbNow, ct);
         }
 
         // Recheck sau khi khóa: attempt đã ở trạng thái tài chính cuối thì chỉ ACK,
@@ -468,12 +468,58 @@ public sealed class PaymentSettlementService(
     /// Provider event đã verify chữ ký vẫn được ghi dấu để không mất dấu vết và để dedup lần sau.
     /// </summary>
     private async Task<PaymentSettlementResult> RejectAsync(
-        PaymentProviderEvent? providerEvent, PaymentAttempt attempt,
-        PaymentSettlementOutcome outcome, string detail, CancellationToken ct)
+        PaymentProviderEvent? providerEvent, PaymentAttempt attempt, VerifiedPaymentSuccess success,
+        PaymentSettlementOutcome outcome, string detail, DateTime dbNow, CancellationToken ct)
     {
+        if (outcome == PaymentSettlementOutcome.AmountMismatch)
+        {
+            attempt.RequiresManualReview = true;
+            attempt.NextReconciliationAt = null;
+            attempt.ReconciliationNote = detail.Length <= 500 ? detail : detail[..500];
+
+            var exception = await db.PaymentExceptions.SingleOrDefaultAsync(x =>
+                x.PaymentAttemptId == attempt.Id && x.Type == PaymentExceptionTypes.AmountMismatch, ct);
+            if (exception is null)
+            {
+                exception = new PaymentException
+                {
+                    Id = Guid.NewGuid(),
+                    PaymentAttemptId = attempt.Id,
+                    Type = PaymentExceptionTypes.AmountMismatch,
+                    AmountMinor = attempt.AmountMinor,
+                    ProviderReference = attempt.ProviderReference,
+                    Status = PaymentExceptionStatus.Pending,
+                    CreatedAt = dbNow
+                };
+                db.PaymentExceptions.Add(exception);
+            }
+
+            exception.ActualAmountMinor = success.AmountMinor;
+            exception.ActualCurrency = success.Currency;
+            exception.Provider = attempt.Provider;
+            exception.ProviderEventKey = success.ProviderEventKey;
+            exception.CreatedBy = success.Source;
+            exception.Reason = detail.Length <= 1000 ? detail : detail[..1000];
+            if (exception.Status != PaymentExceptionStatus.Pending)
+                exception.CreatedAt = dbNow;
+            exception.Status = PaymentExceptionStatus.Pending;
+            exception.RequiresManualReview = true;
+            exception.ReconciliationNote = "verified_provider_money_mismatch";
+        }
+
         if (providerEvent is not null)
         {
-            providerEvent.ResponseJson = JsonSerializer.Serialize(new { status = outcome.ToString() }, Json);
+            providerEvent.ResponseJson = JsonSerializer.Serialize(new
+            {
+                status = outcome.ToString(),
+                amountMinor = success.AmountMinor,
+                currency = success.Currency
+            }, Json);
+            await db.SaveChangesAsync(ct);
+            await uow.CommitAsync(ct);
+        }
+        else if (outcome == PaymentSettlementOutcome.AmountMismatch)
+        {
             await db.SaveChangesAsync(ct);
             await uow.CommitAsync(ct);
         }
@@ -498,7 +544,8 @@ public sealed class PaymentSettlementService(
     {
         var stale = await db.PaymentExceptions
             .Where(x => x.PaymentAttemptId == attemptId
-                && x.Type == PaymentExceptionTypes.PaymentRequiresManualReview
+                && (x.Type == PaymentExceptionTypes.PaymentRequiresManualReview
+                    || x.Type == PaymentExceptionTypes.AmountMismatch)
                 && x.Status == PaymentExceptionStatus.Pending)
             .ToListAsync(ct);
         foreach (var item in stale)

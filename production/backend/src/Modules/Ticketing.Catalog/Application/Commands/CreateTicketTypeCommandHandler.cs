@@ -1,6 +1,7 @@
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Core.Exceptions;
+using Ticketing.Core.Money;
 using Ticketing.Core.Resources;
 using Ticketing.MapDefinition.Application.Abstractions;
 using Ticketing.Media.Application.Abstractions;
@@ -99,6 +100,13 @@ public sealed class CreateTicketTypeCommandHandler
                     throw new ConflictException(BusinessErrorCodes.ShowNotEditable, "Ticket types can only be added while the event is Draft.");
                 if (command.Capacity <= 0)
                     throw new ValidationException(BusinessErrorCodes.ValidationError, "Ticket type capacity must be greater than zero.");
+
+                var minorUnitDigits = CurrencyCatalog.MinorUnitDigits(current.Currency);
+                if (command.Price < 0
+                    || decimal.Round(command.Price, minorUnitDigits, MidpointRounding.ToZero) != command.Price)
+                    throw new ValidationException(
+                        BusinessErrorCodes.ValidationError,
+                        $"Ticket price must use no more than {minorUnitDigits} decimal place(s) for {current.Currency}.");
 
                 if (imageToAttach is { } imageMediaId
                     && !await _mediaReader.ExistsImageAsync(

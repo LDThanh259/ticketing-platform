@@ -8,6 +8,7 @@ public class OrderItem
     public Guid Id { get; set; }
     public Guid OrderId { get; set; }
     public Guid TicketTypeId { get; set; }
+    public string? TicketTypeName { get; set; }
     public long UnitPriceMinor { get; set; }
     public int Quantity { get; set; }
 

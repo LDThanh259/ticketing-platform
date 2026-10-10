@@ -13,7 +13,12 @@ public sealed class PaymentDbContext(DbContextOptions<PaymentDbContext> options)
     {
         modelBuilder.Entity<PaymentAttempt>(e =>
         {
-            e.ToTable("payment_attempts"); e.HasKey(x => x.Id); e.Property(x => x.Id).ValueGeneratedNever();
+            e.ToTable("payment_attempts", t =>
+            {
+                t.HasCheckConstraint("chk_payment_attempt_amount_nonnegative", "\"AmountMinor\" >= 0");
+                t.HasCheckConstraint("chk_payment_attempt_status", "\"Status\" IN ('Pending','Paid','Expired','Refunded','UnknownPendingReconciliation')");
+            });
+            e.HasKey(x => x.Id); e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.IdempotencyKey).HasMaxLength(255).IsRequired();
             e.Property(x => x.Provider).HasMaxLength(32).IsRequired();
             e.Property(x => x.ProviderReference).HasMaxLength(100).IsRequired();
@@ -43,17 +48,28 @@ public sealed class PaymentDbContext(DbContextOptions<PaymentDbContext> options)
         });
         modelBuilder.Entity<PaymentException>(e =>
         {
-            e.ToTable("payment_exceptions"); e.HasKey(x => x.Id);
+            e.ToTable("payment_exceptions", t =>
+            {
+                t.HasCheckConstraint("chk_payment_exception_amount_nonnegative", "\"AmountMinor\" >= 0");
+                t.HasCheckConstraint("chk_payment_exception_actual_amount_nonnegative", "\"ActualAmountMinor\" IS NULL OR \"ActualAmountMinor\" >= 0");
+                t.HasCheckConstraint("chk_payment_exception_status", "\"Status\" IN ('Pending','Resolved','Refunded')");
+            });
+            e.HasKey(x => x.Id);
             e.Property(x => x.Type).HasMaxLength(80).IsRequired();
             e.Property(x => x.IdempotencyKey).HasMaxLength(255);
             e.Property(x => x.Reason).HasMaxLength(1000);
             e.Property(x => x.ProviderReference).HasMaxLength(100).IsRequired();
+            e.Property(x => x.ActualCurrency).HasMaxLength(10);
+            e.Property(x => x.Provider).HasMaxLength(32);
+            e.Property(x => x.ProviderEventKey).HasMaxLength(255);
+            e.Property(x => x.CreatedBy).HasMaxLength(100);
             e.Property(x => x.ProviderRefundReference).HasMaxLength(100);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(40).IsConcurrencyToken();
             e.Property(x => x.ReconciliationAttempts).IsConcurrencyToken();
             e.Property(x => x.ReconciliationNote).HasMaxLength(500);
             e.HasIndex(x => new { x.PaymentAttemptId, x.Type }).IsUnique();
             e.HasIndex(x => new { x.PaymentAttemptId, x.Type, x.IdempotencyKey }).IsUnique();
+            e.HasIndex(x => new { x.Type, x.Status, x.CreatedAt });
         });
     }
 }

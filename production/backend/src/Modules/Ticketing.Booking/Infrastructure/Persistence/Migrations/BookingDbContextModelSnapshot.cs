@@ -141,10 +141,10 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ExpiresAt");
+
                     b.HasIndex("Scope", "ActorId", "KeyHash")
                         .IsUnique();
-
-                    b.HasIndex("ExpiresAt");
 
                     b.ToTable("booking_idempotency_records", (string)null);
                 });
@@ -182,6 +182,10 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(10)")
                         .HasDefaultValue("VND");
 
+                    b.Property<string>("EventName")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -189,6 +193,9 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("PaidAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ShowStartAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Status")
@@ -206,6 +213,14 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("VenueAddress")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("VenueName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("HoldId")
@@ -213,7 +228,11 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
 
                     b.ToTable("orders", null, t =>
                         {
-                            t.HasCheckConstraint("chk_order_buyer_consent", "((\"BuyerFullName\" IS NULL) AND (\"BuyerEmail\" IS NULL) AND (\"BuyerPhone\" IS NULL)\r\n   AND (\"TermsAccepted\" IS NULL) AND (\"TermsVersion\" IS NULL) AND (\"TermsAcceptedAt\" IS NULL))\r\nOR ((\"BuyerFullName\" IS NOT NULL) AND (\"BuyerEmail\" IS NOT NULL) AND (\"BuyerPhone\" IS NOT NULL)\r\n   AND (\"TermsVersion\" IS NOT NULL) AND (\"TermsAcceptedAt\" IS NOT NULL) AND (\"TermsAccepted\" IS TRUE))");
+                            t.HasCheckConstraint("chk_order_amount_nonnegative", "\"AmountMinor\" >= 0");
+
+                            t.HasCheckConstraint("chk_order_buyer_consent", "((\"BuyerFullName\" IS NULL) AND (\"BuyerEmail\" IS NULL) AND (\"BuyerPhone\" IS NULL)\n   AND (\"TermsAccepted\" IS NULL) AND (\"TermsVersion\" IS NULL) AND (\"TermsAcceptedAt\" IS NULL))\nOR ((\"BuyerFullName\" IS NOT NULL) AND (\"BuyerEmail\" IS NOT NULL) AND (\"BuyerPhone\" IS NOT NULL)\n   AND (\"TermsVersion\" IS NOT NULL) AND (\"TermsAcceptedAt\" IS NOT NULL) AND (\"TermsAccepted\" IS TRUE))");
+
+                            t.HasCheckConstraint("chk_order_status", "\"Status\" IN ('PendingPayment','Paid','Expired','LateSuccessRefundPending','Refunded','RefundPending')");
                         });
                 });
 
@@ -231,6 +250,10 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("TicketTypeId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("TicketTypeName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<long>("UnitPriceMinor")
                         .HasColumnType("bigint");
 
@@ -238,7 +261,12 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OrderId");
 
-                    b.ToTable("order_items", (string)null);
+                    b.ToTable("order_items", null, t =>
+                        {
+                            t.HasCheckConstraint("chk_order_item_quantity_positive", "\"Quantity\" > 0");
+
+                            t.HasCheckConstraint("chk_order_item_unit_price_nonnegative", "\"UnitPriceMinor\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("Ticketing.Booking.Domain.OrderItemSeatAllocation", b =>

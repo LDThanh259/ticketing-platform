@@ -19,6 +19,7 @@ public static class NotificationFallbackDefaults
             <p style="margin:0 0 12px;font-size:11px;line-height:16px;font-weight:bold;letter-spacing:1.5px;color:#f3c47b;">VÉ ĐIỆN TỬ</p>
             <h1 style="margin:0;font-size:25px;line-height:32px;font-weight:700;color:#ffffff;">{{EventName}}</h1>
             <p style="margin:8px 0 0;font-size:14px;line-height:21px;color:#e3ece8;">{{ShowName}}</p>
+            <p style="margin:4px 0 0;font-size:13px;line-height:20px;color:#e3ece8;">{{VenueName}} · {{VenueAddress}}</p>
           </td>
         </tr>
         <tr>
@@ -98,6 +99,10 @@ public static class NotificationFallbackDefaults
         {
             NotificationTemplateConstants.BookingSucceeded,
             ("Vé điện tử của bạn - {{EventName}}", "Đơn {{OrderCode}} cho {{EventName}} · {{ShowName}} đã thanh toán thành công. {{Quantity}} vé ({{TicketTypeSummary}}) · {{TotalAmount}} {{Currency}}.{{TicketListHtml}}")
+        },
+        {
+            NotificationTemplateConstants.BookingCancelled,
+            ("Thông báo hủy sự kiện - {{EventName}}", "Sự kiện {{EventName}} · {{ShowName}} đã bị hủy. {{Reason}}")
         },
         {
             NotificationTemplateConstants.BookingFailed,

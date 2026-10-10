@@ -26,6 +26,7 @@ public static class NotificationTemplateConstants
 
     // Booking — key ổn định dùng cho thông báo sự kiện.
     public const string BookingSucceeded = "booking.succeeded";
+    public const string BookingCancelled = "booking.event_cancelled";
     public const string BookingFailed = "booking.failed";
 
     // Chat

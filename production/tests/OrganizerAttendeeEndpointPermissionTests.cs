@@ -10,7 +10,8 @@ namespace Ticketing.Api.Tests;
 /// <summary>
 /// Chốt chặn ranh giới quyền của màn hình Thành viên.
 ///
-/// <para>Route <c>/attendees</c> được bảo vệ bằng <c>catalog.events.attendees.read</c>. Màn hình
+/// <para>Route <c>/attendees</c> được bảo vệ bằng <c>catalog.events.attendees.read</c>; email được
+/// che mặc định, quyền <c>catalog.events.attendees.email.read</c> mới cho hiện đủ email. Màn hình
 /// này từng lấy tên sự kiện và danh sách suất diễn từ <c>/overview</c> — vốn đòi
 /// <c>catalog.events.reports.read</c> — nên người được cấp ĐÚNG quyền xem thành viên lại không
 /// mở nổi màn hình thành viên. Metadata đã được đưa vào chính response của <c>/attendees</c>.</para>
@@ -37,6 +38,13 @@ public sealed class OrganizerAttendeeEndpointPermissionTests
             .ToArray();
 
         Assert.Equal([AttendeesRead], required);
+    }
+
+    [Fact]
+    public void GetAttendees_EmailKhongDuocHienNeuKhongDuocYeuCau()
+    {
+        var parameter = GetAttendees().GetParameters().Single(p => p.Name == "includeEmail");
+        Assert.Equal(false, parameter.DefaultValue);
     }
 
     [Fact]

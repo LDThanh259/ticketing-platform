@@ -11,6 +11,7 @@ using Ticketing.Catalog.Infrastructure.Persistence;
 using Ticketing.Catalog.Options;
 using Ticketing.Catalog.Tests.Fakes;
 using Ticketing.Core.Exceptions;
+using Ticketing.Core.Resources;
 using Ticketing.MapDefinition.Api;
 using Ticketing.MapDefinition.Application;
 using Ticketing.MapDefinition.Infrastructure.Persistence;
@@ -90,6 +91,54 @@ public sealed class CatalogPostgresRaceTests
                 .OrderBy(id => id).ToArray();
             Assert.Equal(storedIds, payloadIds);
         }
+    }
+
+    [CatalogPostgresFact]
+    public async Task UpdateVenueAndSubmit_AreSerializedBeforePublishedVenueCanChange()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        var aggregate = await fixture.SeedAsync(includeTicket: true, offline: true);
+        var mapReader = new StubMapVersionReader();
+        var versionId = Guid.NewGuid();
+        mapReader.Seed(versionId, new VenueMapDto(fixture.VenueId, null, 0, null, 1, []));
+        await using (var setupDb = fixture.CreateContext())
+        {
+            await new AssignMapVersionCommandHandler(new CatalogRepository(setupDb), mapReader)
+                .HandleAsync(new AssignMapVersionCommand(
+                    aggregate.Shows.Single().Id, Organizer, versionId, Organization));
+        }
+
+        await using var publishDb = fixture.CreateContext();
+        await using var updateDb = fixture.CreateContext();
+        var outbox = new FakeOutboxRepository();
+        var publishEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePublish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        outbox.BeforeWriteAsync = _ =>
+        {
+            publishEntered.TrySetResult();
+            return releasePublish.Task;
+        };
+        var submit = new SubmitEventCommandHandler(
+            new CatalogRepository(publishDb), outbox, new CatalogOptions { AutoApproveEvents = true },
+            mapReader, NullLogger<SubmitEventCommandHandler>.Instance);
+        var update = new UpdateVenueCommandHandler(
+            new CatalogRepository(updateDb), NullLogger<UpdateVenueCommandHandler>.Instance);
+
+        var publishTask = submit.HandleAsync(new SubmitEventCommand(aggregate.Id, Organizer, Organization));
+        await publishEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var updateTask = update.HandleAsync(new UpdateVenueCommand(
+            fixture.VenueId, Organizer, "Changed Hall", null, null, null, "Changed address", Organization));
+        releasePublish.TrySetResult();
+
+        await publishTask;
+        var conflict = await Assert.ThrowsAsync<ConflictException>(() => updateTask);
+        Assert.Equal(BusinessErrorCodes.EventAlreadyPublished, conflict.ErrorCode);
+
+        await using var verifyDb = fixture.CreateContext();
+        Assert.Equal(EventStatus.Published,
+            (await verifyDb.Events.AsNoTracking().SingleAsync(e => e.Id == aggregate.Id)).Status);
+        Assert.Equal("Race venue",
+            (await verifyDb.Venues.AsNoTracking().SingleAsync(v => v.Id == fixture.VenueId)).Name);
     }
 
     [CatalogPostgresFact]

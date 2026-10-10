@@ -72,7 +72,7 @@ public sealed class CancelHoldHandler(
 
             // A still-payable/paid order owns this hold. A stale PendingPayment row is
             // changed to Expired under its row lock and no longer blocks the effective state.
-            if (order?.Status is OrderStatus.Paid or OrderStatus.LateSuccessRefundPending or OrderStatus.Refunded
+            if (order?.Status is OrderStatus.Paid or OrderStatus.RefundPending or OrderStatus.LateSuccessRefundPending or OrderStatus.Refunded
                 || order?.Status == OrderStatus.PendingPayment)
             {
                 await uow.RollbackAsync(ct);

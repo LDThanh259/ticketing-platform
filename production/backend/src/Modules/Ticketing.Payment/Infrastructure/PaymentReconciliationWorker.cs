@@ -42,7 +42,13 @@ public sealed class PaymentReconciliationWorker(
     private static readonly Meter Metrics = new("Ticketing.Payment.Reconciliation");
     private static long _refundPendingCount;
     private static double _refundPendingOldestAge;
+    private static long _amountMismatchPendingCount;
+    private static double _amountMismatchOldestAge;
     private readonly PaymentReconciliationOptions _options = options;
+    private readonly SemaphoreSlim _refundSubmitGate = new(1, 1);
+    private DateTimeOffset _nextRefundSubmitAt;
+    private long _refundCircuitOpenUntilUtcTicks;
+    private int _consecutiveRefundSubmitFailures;
     private readonly bool _autoRefundPayPalLateSuccessDefault = options.AutoRefundPayPalLateSuccess;
     private readonly bool _autoRefundEventCancellationDefault = options.AutoRefundEventCancellation;
     private bool AutoRefundPayPalLateSuccessEnabled => configuration.GetValue(
@@ -51,6 +57,8 @@ public sealed class PaymentReconciliationWorker(
         "Payment:Reconciliation:AutoRefundEventCancellation", _autoRefundEventCancellationDefault);
     private readonly int _lateSuccessRefundAlertAgeSeconds = Math.Max(
         configuration.GetValue("Payment:LateSuccessRefundAlertAgeSeconds", 300), 1);
+    private readonly int _amountMismatchAlertAgeSeconds = Math.Max(
+        configuration.GetValue("Payment:AmountMismatchAlertAgeSeconds", 300), 1);
 
     static PaymentReconciliationWorker()
     {
@@ -60,6 +68,12 @@ public sealed class PaymentReconciliationWorker(
         Metrics.CreateObservableGauge("payment_refund_pending_oldest_age",
             () => Volatile.Read(ref _refundPendingOldestAge),
             unit: "s", description: "Age of the oldest payment exception still awaiting a verified refund");
+        Metrics.CreateObservableGauge("payment_amount_mismatch_pending_count",
+            () => Interlocked.Read(ref _amountMismatchPendingCount),
+            unit: "exceptions", description: "Verified payment amount or currency mismatches awaiting review");
+        Metrics.CreateObservableGauge("payment_amount_mismatch_oldest_age",
+            () => Volatile.Read(ref _amountMismatchOldestAge),
+            unit: "s", description: "Age of the oldest verified payment amount or currency mismatch");
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -183,6 +197,10 @@ public sealed class PaymentReconciliationWorker(
         foreach (var candidate in await ReadRefundCandidatesAsync(providerName, now, ct))
         {
             ct.ThrowIfCancellationRequested();
+            if (candidate.AutoSubmit
+                && string.IsNullOrWhiteSpace(candidate.ProviderRefundReference)
+                && IsRefundCircuitOpen())
+                continue;
             if (!await ClaimRefundAsync(candidate, ct)) continue;
             refundsChecked++;
             try
@@ -224,14 +242,30 @@ public sealed class PaymentReconciliationWorker(
         var age = oldest is null ? 0 : Math.Max(0, (DateTime.SpecifyKind(dbNow, DateTimeKind.Utc)
             - DateTime.SpecifyKind(oldest.Value, DateTimeKind.Utc)).TotalSeconds);
 
+        var mismatches = db.PaymentExceptions.AsNoTracking()
+            .Where(x => x.Type == PaymentExceptionTypes.AmountMismatch
+                && x.Status == PaymentExceptionStatus.Pending);
+        var mismatchCount = await mismatches.LongCountAsync(ct);
+        var mismatchOldest = await mismatches.Select(x => (DateTime?)x.CreatedAt).MinAsync(ct);
+        var mismatchAge = mismatchOldest is null ? 0 : Math.Max(0,
+            (DateTime.SpecifyKind(dbNow, DateTimeKind.Utc)
+             - DateTime.SpecifyKind(mismatchOldest.Value, DateTimeKind.Utc)).TotalSeconds);
+
         Interlocked.Exchange(ref _refundPendingCount, count);
         Volatile.Write(ref _refundPendingOldestAge, age);
+        Interlocked.Exchange(ref _amountMismatchPendingCount, mismatchCount);
+        Volatile.Write(ref _amountMismatchOldestAge, mismatchAge);
         if (age >= _lateSuccessRefundAlertAgeSeconds)
         {
             logger.LogCritical(
                 "Refund queue oldest item is {AgeSeconds:F0}s old (alert threshold {ThresholdSeconds}s; pending {Count}).",
                 age, _lateSuccessRefundAlertAgeSeconds, count);
         }
+
+        if (mismatchAge >= _amountMismatchAlertAgeSeconds)
+            logger.LogCritical(
+                "Payment amount mismatch oldest item is {AgeSeconds:F0}s old (alert threshold {ThresholdSeconds}s; pending {Count}).",
+                mismatchAge, _amountMismatchAlertAgeSeconds, mismatchCount);
     }
 
     private async Task<bool> ClaimAttemptAsync(AttemptCandidate candidate, CancellationToken ct)
@@ -572,6 +606,7 @@ public sealed class PaymentReconciliationWorker(
             if (string.IsNullOrWhiteSpace(candidate.ProviderCaptureReference))
                 return await ParkRefundForManualReviewAsync(candidate, "missing_provider_capture_reference", ct);
 
+            await ThrottleRefundSubmissionAsync(ct);
             PaymentProviderRefundResult submitted;
             try
             {
@@ -591,13 +626,22 @@ public sealed class PaymentReconciliationWorker(
             {
                 // Retry uses the same exception ID as PayPal-Request-Id. If PayPal accepted
                 // the first request but its response was lost, the retry resolves that same refund.
+                RecordRefundSubmitFailure(ex.GetType().Name);
                 return await DeferRefundAsync(candidate, ProviderFailureNote("provider_refund_submit_failed", ex), ct);
             }
 
             if (string.IsNullOrWhiteSpace(submitted.ProviderRefundReference))
+            {
+                RecordRefundSubmitFailure("provider_refund_reference_missing");
                 return await ParkRefundForManualReviewAsync(candidate, "provider_refund_reference_missing", ct);
+            }
             if (submitted.Status == PaymentProviderStatus.Failed)
+            {
+                RecordRefundSubmitFailure("provider_rejected_automatic_refund");
                 return await ParkRefundForManualReviewAsync(candidate, "provider_rejected_automatic_refund", ct);
+            }
+
+            RecordRefundSubmitSuccess();
 
             if (submitted.Status == PaymentProviderStatus.Succeeded)
                 return await SettleVerifiedRefundAsync(candidate, submitted.ProviderRefundReference,
@@ -646,6 +690,42 @@ public sealed class PaymentReconciliationWorker(
         if (candidate.Reason?.StartsWith(PaymentExceptionTypes.ShowCancellationRefundReasonPrefix, StringComparison.Ordinal) == true)
             return candidate.Reason[PaymentExceptionTypes.ShowCancellationRefundReasonPrefix.Length..];
         return "Late payment after order expiry";
+    }
+
+    private bool IsRefundCircuitOpen() =>
+        Interlocked.Read(ref _refundCircuitOpenUntilUtcTicks) > DateTime.UtcNow.Ticks;
+
+    private async Task ThrottleRefundSubmissionAsync(CancellationToken ct)
+    {
+        await _refundSubmitGate.WaitAsync(ct);
+        try
+        {
+            var delay = _nextRefundSubmitAt - DateTimeOffset.UtcNow;
+            if (delay > TimeSpan.Zero) await Task.Delay(delay, ct);
+            _nextRefundSubmitAt = DateTimeOffset.UtcNow + _options.RefundMinInterval;
+        }
+        finally
+        {
+            _refundSubmitGate.Release();
+        }
+    }
+
+    private void RecordRefundSubmitFailure(string reason)
+    {
+        var failures = Interlocked.Increment(ref _consecutiveRefundSubmitFailures);
+        if (failures < _options.EffectiveRefundCircuitBreakerFailureThreshold) return;
+
+        var openUntil = DateTimeOffset.UtcNow + _options.RefundCircuitBreakerOpenDuration;
+        Interlocked.Exchange(ref _refundCircuitOpenUntilUtcTicks, openUntil.UtcDateTime.Ticks);
+        logger.LogCritical(
+            "Automatic refund circuit opened for {OpenSeconds}s after {FailureCount} consecutive provider submission failures; latest failure {Reason}.",
+            _options.RefundCircuitBreakerOpenDuration.TotalSeconds, failures, reason);
+    }
+
+    private void RecordRefundSubmitSuccess()
+    {
+        Interlocked.Exchange(ref _consecutiveRefundSubmitFailures, 0);
+        Interlocked.Exchange(ref _refundCircuitOpenUntilUtcTicks, 0);
     }
 
     private async Task<ItemOutcome> SettleVerifiedRefundAsync(
@@ -876,7 +956,9 @@ public sealed class PaymentReconciliationWorker(
         PaymentDbContext db, PaymentAttempt attempt, string note, CancellationToken ct)
     {
         var exists = await db.PaymentExceptions.AnyAsync(
-            x => x.PaymentAttemptId == attempt.Id && x.Type == PaymentExceptionTypes.PaymentRequiresManualReview, ct);
+            x => x.PaymentAttemptId == attempt.Id
+                && (x.Type == PaymentExceptionTypes.PaymentRequiresManualReview
+                    || x.Type == PaymentExceptionTypes.AmountMismatch), ct);
         if (exists) return;
 
         db.PaymentExceptions.Add(new PaymentException

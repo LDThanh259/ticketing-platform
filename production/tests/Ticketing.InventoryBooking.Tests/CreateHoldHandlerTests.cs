@@ -37,7 +37,8 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
                 MaxPerOrder: 4,
                 IsActive: true,
                 SalesStartAt: DateTime.UtcNow.AddDays(-1),
-                SalesEndAt: salesEndAt ?? DateTime.UtcNow.AddDays(30)),
+                SalesEndAt: salesEndAt ?? DateTime.UtcNow.AddDays(30),
+                IsOnSale: true),
             new TicketTypeValidationDto(
                 TicketTypeId: Guid.Parse(BookingTestFixture.TtGaId),
                 ShowId: Guid.Parse(BookingTestFixture.ShowId),
@@ -48,7 +49,8 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
                 MaxPerOrder: 5,
                 IsActive: true,
                 SalesStartAt: DateTime.UtcNow.AddDays(-1),
-                SalesEndAt: salesEndAt ?? DateTime.UtcNow.AddDays(30)),
+                SalesEndAt: salesEndAt ?? DateTime.UtcNow.AddDays(30),
+                IsOnSale: true),
         ]);
 
     /// <summary>

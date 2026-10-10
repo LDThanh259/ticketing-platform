@@ -8,9 +8,9 @@ public enum OrderStatus
     PendingPayment = 0,
     Paid = 1,
     Expired = 2,
-    Cancelled = 3,
     LateSuccessRefundPending = 4,
-    Refunded = 5
+    Refunded = 5,
+    RefundPending = 6
 }
 
 public static class OrderStatusRules

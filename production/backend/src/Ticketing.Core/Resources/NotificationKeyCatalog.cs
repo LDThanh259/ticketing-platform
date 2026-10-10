@@ -36,7 +36,9 @@ public static class NotificationKeyCatalog
     [
         // ---------------- Thông báo sự kiện ----------------
         new(NotificationTemplateConstants.BookingSucceeded, "Booking thành công", NotificationKeyGroup.Event,
-            ["BookingCode", "OrderCode", "EventName", "ShowName", "Quantity", "TicketTypeSummary", "TotalAmount", "Currency", "TicketListHtml", "EventBannerUrl"]),
+            ["BookingCode", "OrderCode", "EventName", "ShowName", "VenueName", "VenueAddress", "Quantity", "TicketTypeSummary", "TotalAmount", "Currency", "TicketListHtml", "EventBannerUrl"]),
+        new(NotificationTemplateConstants.BookingCancelled, "Sự kiện bị hủy", NotificationKeyGroup.Event,
+            ["BookingCode", "EventName", "ShowName", "VenueName", "VenueAddress", "Reason"]),
         new(NotificationTemplateConstants.BookingFailed, "Booking thất bại", NotificationKeyGroup.Event,
             ["BookingCode", "EventName", "ShowName", "Reason"]),
         new(NotificationTemplateConstants.PaymentSucceeded, "Thanh toán thành công", NotificationKeyGroup.Event,

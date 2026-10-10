@@ -16,6 +16,12 @@ public class Order
     public DateTime? PaidAt { get; set; }
     public DateTime CreatedAt { get; set; }
 
+    /// <summary>Catalog details captured at checkout for durable order and email history.</summary>
+    public string? EventName { get; set; }
+    public DateTime? ShowStartAt { get; set; }
+    public string? VenueName { get; set; }
+    public string? VenueAddress { get; set; }
+
     // ------------------------------------------------------------------
     // Buyer snapshot + bằng chứng chấp thuận điều khoản.
     //

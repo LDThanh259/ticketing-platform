@@ -22,6 +22,15 @@ public sealed class PaymentReconciliationOptions
     /// <summary>Số item tối đa mỗi vòng cho mỗi loại (attempt/refund); clamp 1..100.</summary>
     public int BatchSize { get; set; } = 20;
 
+    /// <summary>Minimum delay between automatic refund submissions in one worker process.</summary>
+    public int RefundMinIntervalMilliseconds { get; set; } = 250;
+
+    /// <summary>Open the automatic refund circuit after this many consecutive submission failures.</summary>
+    public int RefundCircuitBreakerFailureThreshold { get; set; } = 5;
+
+    /// <summary>Pause new automatic refund submissions for this many seconds after the circuit opens.</summary>
+    public int RefundCircuitBreakerOpenSeconds { get; set; } = 300;
+
     /// <summary>
     /// Age before querying an open Pending attempt; expired attempts are eligible immediately.
     /// </summary>
@@ -38,6 +47,13 @@ public sealed class PaymentReconciliationOptions
     public int BackoffMaxSeconds { get; set; } = 3600;
 
     public int EffectiveBatchSize => Math.Clamp(BatchSize, 1, 100);
+
+    public TimeSpan RefundMinInterval => TimeSpan.FromMilliseconds(Math.Clamp(RefundMinIntervalMilliseconds, 0, 60_000));
+
+    public int EffectiveRefundCircuitBreakerFailureThreshold => Math.Max(RefundCircuitBreakerFailureThreshold, 1);
+
+    public TimeSpan RefundCircuitBreakerOpenDuration =>
+        TimeSpan.FromSeconds(Math.Clamp(RefundCircuitBreakerOpenSeconds, 1, 86_400));
 
     public TimeSpan Interval => TimeSpan.FromSeconds(Math.Clamp(IntervalSeconds, 5, 3600));
 

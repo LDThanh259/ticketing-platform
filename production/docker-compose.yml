@@ -259,6 +259,11 @@ services:
       # Stop switch: automatic late-success refunds stay off until explicitly enabled.
       Payment__Reconciliation__AutoRefundPayPalLateSuccess: ${PAYMENT_AUTO_REFUND_PAYPAL_LATE_SUCCESS:-false}
       Payment__Reconciliation__AutoRefundEventCancellation: ${PAYMENT_AUTO_REFUND_EVENT_CANCELLATION:-true}
+      Payment__Reconciliation__BatchSize: ${PAYMENT_RECONCILIATION_BATCH_SIZE:-20}
+      Payment__Reconciliation__IntervalSeconds: ${PAYMENT_RECONCILIATION_INTERVAL_SECONDS:-60}
+      Payment__Reconciliation__RefundMinIntervalMilliseconds: ${PAYMENT_REFUND_MIN_INTERVAL_MILLISECONDS:-250}
+      Payment__Reconciliation__RefundCircuitBreakerFailureThreshold: ${PAYMENT_REFUND_CIRCUIT_FAILURE_THRESHOLD:-5}
+      Payment__Reconciliation__RefundCircuitBreakerOpenSeconds: ${PAYMENT_REFUND_CIRCUIT_OPEN_SECONDS:-300}
 
       # Media — MinIO là backend object storage duy nhất của compose local/CI.
       Media__StorageProvider: ${MEDIA_STORAGE_PROVIDER:-MinIO}

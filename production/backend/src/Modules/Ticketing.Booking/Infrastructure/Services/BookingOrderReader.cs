@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Contracts;
 
@@ -35,7 +36,11 @@ public sealed class BookingOrderReader(
                 order.AmountMinor,
                 order.Currency,
                 hold.ShowId,
-                order.BuyerEmail
+                order.BuyerEmail,
+                order.EventName,
+                order.ShowStartAt,
+                order.VenueName,
+                order.VenueAddress
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -47,18 +52,21 @@ public sealed class BookingOrderReader(
         var items = await db.OrderItems
             .AsNoTracking()
             .Where(i => i.OrderId == row.Id)
-            .Select(i => new { i.Id, i.TicketTypeId, i.Quantity })
+            .Select(i => new { i.Id, i.TicketTypeId, i.TicketTypeName, i.Quantity })
             .ToListAsync(cancellationToken);
 
-        var ticketTypes = await catalogTicketTypes.GetBatchByIdsAsync(
-            items.Select(i => i.TicketTypeId).Distinct().ToArray(), cancellationToken);
+        var missingTypeIds = items.Where(i => string.IsNullOrWhiteSpace(i.TicketTypeName))
+            .Select(i => i.TicketTypeId).Distinct().ToArray();
+        var ticketTypes = await catalogTicketTypes.GetBatchByIdsAsync(missingTypeIds, cancellationToken);
 
         var lines = items
             .OrderBy(i => i.TicketTypeId)
             .Select(i => new BookingOrderLineDto(
                 i.Id,
                 i.TicketTypeId,
-                ticketTypes.TryGetValue(i.TicketTypeId, out var t) ? t.Name : string.Empty,
+                !string.IsNullOrWhiteSpace(i.TicketTypeName)
+                    ? i.TicketTypeName
+                    : ticketTypes.TryGetValue(i.TicketTypeId, out var t) ? t.Name : string.Empty,
                 i.Quantity))
             .ToList();
 
@@ -69,6 +77,27 @@ public sealed class BookingOrderReader(
             row.Currency,
             row.ShowId,
             lines,
-            row.BuyerEmail);
+            row.BuyerEmail,
+            row.EventName,
+            row.ShowStartAt,
+            row.VenueName,
+            row.VenueAddress);
+    }
+
+    public async Task<IReadOnlyList<Guid>> ListNotifiableOrderIdsAsync(
+        IReadOnlyCollection<Guid> showIds, CancellationToken cancellationToken = default)
+    {
+        if (showIds.Count == 0) return [];
+
+        return await db.Orders.AsNoTracking()
+            .Where(order => (order.Status == OrderStatus.Paid
+                    || order.Status == OrderStatus.RefundPending
+                    || order.Status == OrderStatus.Refunded
+                    || order.Status == OrderStatus.LateSuccessRefundPending
+                    || order.Status == OrderStatus.PendingPayment)
+                && order.Hold != null && showIds.Contains(order.Hold.ShowId))
+            .OrderBy(order => order.Id)
+            .Select(order => order.Id)
+            .ToListAsync(cancellationToken);
     }
 }

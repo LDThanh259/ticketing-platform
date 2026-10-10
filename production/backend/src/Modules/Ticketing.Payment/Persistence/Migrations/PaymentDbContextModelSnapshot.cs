@@ -116,7 +116,12 @@ namespace Ticketing.Payment.Persistence.Migrations
 
                     b.HasIndex("Provider", "Status", "NextReconciliationAt");
 
-                    b.ToTable("payment_attempts", (string)null);
+                    b.ToTable("payment_attempts", null, t =>
+                        {
+                            t.HasCheckConstraint("chk_payment_attempt_amount_nonnegative", "\"AmountMinor\" >= 0");
+
+                            t.HasCheckConstraint("chk_payment_attempt_status", "\"Status\" IN ('Pending','Paid','Expired','Refunded','UnknownPendingReconciliation')");
+                        });
                 });
 
             modelBuilder.Entity("Ticketing.Payment.Domain.PaymentException", b =>
@@ -125,11 +130,22 @@ namespace Ticketing.Payment.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<long?>("ActualAmountMinor")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ActualCurrency")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
                     b.Property<long>("AmountMinor")
                         .HasColumnType("bigint");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("IdempotencyKey")
                         .HasMaxLength(255)
@@ -143,6 +159,14 @@ namespace Ticketing.Payment.Persistence.Migrations
 
                     b.Property<Guid>("PaymentAttemptId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Provider")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ProviderEventKey")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
 
                     b.Property<string>("ProviderReference")
                         .IsRequired()
@@ -187,7 +211,16 @@ namespace Ticketing.Payment.Persistence.Migrations
                     b.HasIndex("PaymentAttemptId", "Type", "IdempotencyKey")
                         .IsUnique();
 
-                    b.ToTable("payment_exceptions", (string)null);
+                    b.HasIndex("Type", "Status", "CreatedAt");
+
+                    b.ToTable("payment_exceptions", null, t =>
+                        {
+                            t.HasCheckConstraint("chk_payment_exception_actual_amount_nonnegative", "\"ActualAmountMinor\" IS NULL OR \"ActualAmountMinor\" >= 0");
+
+                            t.HasCheckConstraint("chk_payment_exception_amount_nonnegative", "\"AmountMinor\" >= 0");
+
+                            t.HasCheckConstraint("chk_payment_exception_status", "\"Status\" IN ('Pending','Resolved','Refunded')");
+                        });
                 });
 
             modelBuilder.Entity("Ticketing.Payment.Domain.PaymentProviderEvent", b =>

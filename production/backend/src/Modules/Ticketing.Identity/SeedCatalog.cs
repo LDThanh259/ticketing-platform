@@ -60,7 +60,9 @@ public static class SeedCatalog
         // (email người mua) để Ban tổ chức liên hệ được. Role đọc event của tổ chức khác
         // không được mặc nhiên kéo theo quyền xem ai đã mua vé.
         new SeedPermission("catalog.events.attendees.read", "catalog", "organization",
-            "Read ticket holders of own events (buyer email shown, no payment data)."),
+            "Read ticket holders of own events; buyer email is masked by default."),
+        new SeedPermission("catalog.events.attendees.email.read", "catalog", "organization",
+            "Read full buyer emails and search attendees by email for own events."),
         new SeedPermission("catalog.events.reports.read", "catalog", "organization",
             "Read revenue/attendance reports of own events."),
         new SeedPermission("catalog.shows.manage", "catalog", "organization", "Create/manage shows of own events."),
