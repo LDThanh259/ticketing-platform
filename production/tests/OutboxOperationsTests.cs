@@ -119,7 +119,12 @@ public sealed class OutboxOperationsTests
 
     private static OutboxController CreateController(IOutboxRepository repository, string actor)
     {
-        var controller = new OutboxController(repository, new ConfigurationBuilder().Build())
+        var controller = new OutboxController(
+            repository,
+            new ConfigurationBuilder().Build(),
+            null,
+            NullLogger<OutboxController>.Instance,
+            null)
         {
             ControllerContext = new ControllerContext
             {

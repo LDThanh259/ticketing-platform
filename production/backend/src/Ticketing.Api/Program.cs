@@ -56,6 +56,8 @@ public class Program
         // Serilog bootstrap: đọc cấu hình từ appsettings (Serilog section)
         // trước khi host được dựng, để log sớm nhất có thể (Program start, DI lỗi...).
         var builder = WebApplication.CreateBuilder(args);
+        builder.Host.ConfigureHostOptions(options => options.ShutdownTimeout = TimeSpan.FromSeconds(75));
+        ValidateRuntimeConfiguration(builder.Configuration, builder.Environment);
 
         builder.Services.AddOpenTelemetry()
             .WithMetrics(metrics => metrics
@@ -153,13 +155,15 @@ public class Program
             sp.GetRequiredService<IOutboxRepository>(),
             sp.GetRequiredService<IOutboxPublisher>(),
             OutboxLane.Money,
-            sp.GetRequiredService<ILogger<OutboxWorker>>()));
+            sp.GetRequiredService<ILogger<OutboxWorker>>(),
+            GetOutboxEventTypes(sp, OutboxLane.Money)));
         builder.Services.AddSingleton<IHostedService>(sp => new OutboxWorker(
             sp.GetRequiredService<IConfiguration>(),
             sp.GetRequiredService<IOutboxRepository>(),
             sp.GetRequiredService<IOutboxPublisher>(),
             OutboxLane.Auxiliary,
-            sp.GetRequiredService<ILogger<OutboxWorker>>()));
+            sp.GetRequiredService<ILogger<OutboxWorker>>(),
+            GetOutboxEventTypes(sp, OutboxLane.Auxiliary)));
         builder.Services.AddHealthChecks().AddCheck<OutboxReadinessCheck>(
             "outbox-worker-ready", tags: ["diagnostic"]);
 
@@ -274,6 +278,17 @@ public class Program
         });
 
         var app = builder.Build();
+        app.Logger.LogInformation("Starting Ticketing API at revision {GitSha}.", app.Configuration["GIT_SHA"] ?? "unknown");
+        if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString("Postgres")))
+                throw new InvalidOperationException("--migrate requires ConnectionStrings:Postgres.");
+            await BootstrapPersistenceAsync(app, force: true);
+            app.Logger.LogInformation("Migration-only run completed; exiting without starting the web host.");
+            await app.DisposeAsync();
+            return;
+        }
+
         var emittedOutboxEventTypes = new[]
         {
             CatalogEventTypes.EventPublished,
@@ -296,7 +311,7 @@ public class Program
             emittedOutboxEventTypes,
             app.Services.GetServices<OutboxConsumerRegistration>()
                 .Select(registration => registration.EventType),
-            app.Environment.IsDevelopment(),
+            IsDevelopmentDeployment(app.Configuration, app.Environment),
             app.Logger);
 
         if (!app.Services.GetRequiredService<global::Ticketing.Identity.MfaOptions>().Enabled)
@@ -405,7 +420,7 @@ public class Program
 
         // Swagger UI — chỉ bật ở môi trường Development bằng mặc định; có thể ép
         // bật qua cấu hình "Swagger:Enabled".
-        var swaggerEnabled = app.Environment.IsDevelopment()
+        var swaggerEnabled = IsDevelopmentDeployment(app.Configuration, app.Environment)
             || app.Configuration.GetValue<bool>("Swagger:Enabled", false);
         if (swaggerEnabled)
         {
@@ -440,9 +455,202 @@ public class Program
         app.Run();
     }
 
-    private static async Task BootstrapPersistenceAsync(WebApplication app)
+    private static void ValidateRuntimeConfiguration(IConfiguration configuration, IHostEnvironment environment)
     {
-        if (!app.Configuration.GetValue<bool>("Migrations:ApplyOnStartup", false))
+        var errors = new List<string>();
+        var tier = configuration["Deployment:Tier"]?.Trim();
+        var isProductionTier = string.Equals(tier, "production", StringComparison.OrdinalIgnoreCase);
+        var isDevelopment = IsDevelopmentDeployment(configuration, environment);
+        if (isDevelopment) return;
+
+        if (environment.IsDevelopment())
+            errors.Add("ASPNETCORE_ENVIRONMENT must not be Development unless Deployment:Tier is development.");
+
+        if (string.IsNullOrWhiteSpace(tier))
+        {
+            errors.Add(environment.IsProduction()
+                ? "Deployment:Tier must be explicitly set to production when ASPNETCORE_ENVIRONMENT is Production."
+                : "Deployment:Tier must be set outside Development.");
+        }
+        else if (environment.IsProduction() && !isProductionTier)
+        {
+            errors.Add("Deployment:Tier must be production when ASPNETCORE_ENVIRONMENT is Production.");
+        }
+        else if (tier.Equals("development", StringComparison.OrdinalIgnoreCase)
+                 && !environment.IsDevelopment())
+        {
+            errors.Add("Deployment:Tier must not be development outside Development.");
+        }
+        else if (!tier.Equals("development", StringComparison.OrdinalIgnoreCase)
+                 && !tier.Equals("staging", StringComparison.OrdinalIgnoreCase)
+                 && !isProductionTier)
+        {
+            errors.Add("Deployment:Tier must be development, staging, or production.");
+        }
+
+        var gitSha = configuration["GIT_SHA"];
+        if (string.IsNullOrWhiteSpace(gitSha)
+            || gitSha.Equals("unknown", StringComparison.OrdinalIgnoreCase)
+            || !(gitSha.Length is 40 or 64)
+            || !gitSha.All(Uri.IsHexDigit))
+            errors.Add("GIT_SHA must contain a known full 40- or 64-character commit SHA.");
+
+        if (!configuration.GetValue<bool>("Identity:Mfa:Enabled", false))
+            errors.Add("Identity:Mfa:Enabled must be true outside Development.");
+        if (configuration.GetValue<bool>("Swagger:Enabled", false))
+            errors.Add("Swagger:Enabled must be false outside Development.");
+        if (configuration.GetValue<bool>("Outbox:DemoEvents:Enabled", false))
+            errors.Add("Outbox:DemoEvents:Enabled must be false outside Development.");
+        if (configuration.GetValue<bool>("Payment:SimulateWebhook:Enabled", false))
+            errors.Add("Payment:SimulateWebhook:Enabled must be false outside Development.");
+
+        // Staging can use provider sandbox endpoints, but still requires traceable builds
+        // and the non-development security defaults above.
+        if (!isProductionTier)
+        {
+            if (errors.Count > 0)
+                throw new InvalidOperationException("Non-Development startup blocked: " + string.Join(" ", errors));
+            return;
+        }
+
+        void RequireSecret(string key, params string[] defaults)
+        {
+            var value = configuration[key];
+            if (string.IsNullOrWhiteSpace(value)
+                || value.Contains('<')
+                || value.Contains('>')
+                || defaults.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase)
+                || value.Equals("changeme", StringComparison.OrdinalIgnoreCase)
+                || value.Equals("change-me", StringComparison.OrdinalIgnoreCase)
+                || value.Equals("replace-me", StringComparison.OrdinalIgnoreCase))
+                errors.Add($"{key} must be set to a non-default secret.");
+        }
+
+        var connectionString = configuration.GetConnectionString("Postgres");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            errors.Add("ConnectionStrings:Postgres is required.");
+        }
+        else
+        {
+            try
+            {
+                var postgres = new NpgsqlConnectionStringBuilder(connectionString);
+                var password = postgres.Password ?? string.Empty;
+                var username = postgres.Username ?? string.Empty;
+                var host = postgres.Host ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(password)
+                    || password.Equals("postgres", StringComparison.OrdinalIgnoreCase)
+                    || password.Equals("ticketing", StringComparison.OrdinalIgnoreCase)
+                    || password.Contains('<')
+                    || password.Contains('>')
+                    || password.Equals("changeme", StringComparison.OrdinalIgnoreCase)
+                    || password.Equals("change-me", StringComparison.OrdinalIgnoreCase)
+                    || username.Equals("postgres", StringComparison.OrdinalIgnoreCase)
+                    || host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                    || host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)
+                    || postgres.IncludeErrorDetail)
+                    errors.Add("ConnectionStrings:Postgres contains development credentials or enables detailed errors.");
+            }
+            catch (Exception ex) when (ex is ArgumentException or FormatException)
+            {
+                errors.Add("ConnectionStrings:Postgres is invalid.");
+            }
+        }
+
+        RequireSecret("AuthServer:MachineClientSecret", "development-only-machine-secret");
+        RequireSecret("Ticketing:Qr:Keys:0:PrivateKeyPem");
+
+        if (string.Equals(configuration["Media:StorageProvider"], "MinIO", StringComparison.OrdinalIgnoreCase))
+        {
+            RequireSecret("Media:MinIO:AccessKey", "minioadmin");
+            RequireSecret("Media:MinIO:SecretKey", "minioadmin");
+        }
+        if (configuration.GetValue<bool>("RabbitMq:Enabled", false))
+        {
+            if (string.Equals(configuration["RabbitMq:UserName"], "ticketing", StringComparison.OrdinalIgnoreCase))
+                errors.Add("RabbitMq:UserName still uses the sample credential.");
+            RequireSecret("RabbitMq:Password", "ticketing");
+        }
+        RequireSecret("Notification:Email:ApiKey");
+        if (!string.IsNullOrWhiteSpace(configuration["VNPay:TmnCode"]))
+            RequireSecret("VNPay:HashSecret");
+        if (!string.IsNullOrWhiteSpace(configuration["PayPal:ClientId"]))
+            RequireSecret("PayPal:ClientSecret");
+        RequireSecret("PayPal:WebhookId");
+        if (configuration.GetValue<bool>("Migrations:ApplyOnStartup", false))
+            errors.Add("Migrations:ApplyOnStartup must be false in production; run migrations as a release step.");
+
+        if (!configuration.GetValue<bool>("Jwt:RequireHttpsMetadata", true))
+            errors.Add("Jwt:RequireHttpsMetadata must be true.");
+        if (configuration.GetValue<bool>("Notification:Email:SandboxMode", false))
+            errors.Add("Notification:Email:SandboxMode must be false.");
+        if (!Uri.TryCreate(configuration["Jwt:Authority"], UriKind.Absolute, out var jwtAuthority)
+            || jwtAuthority.Scheme != Uri.UriSchemeHttps)
+            errors.Add("Jwt:Authority must use HTTPS.");
+        if (!Uri.TryCreate(configuration["AuthServer:Issuer"], UriKind.Absolute, out var authIssuer)
+            || authIssuer.Scheme != Uri.UriSchemeHttps
+            || authIssuer.IsLoopback)
+            errors.Add("AuthServer:Issuer must use a public HTTPS URL.");
+        var authRedirectUris = configuration.GetSection("AuthServer:AllowedRedirectUris").Get<string[]>() ?? [];
+        if (authRedirectUris.Length == 0 || authRedirectUris.Any(value =>
+                !Uri.TryCreate(value, UriKind.Absolute, out var uri)
+                || uri.Scheme != Uri.UriSchemeHttps
+                || uri.IsLoopback
+                || !string.IsNullOrEmpty(uri.UserInfo)
+                || !string.IsNullOrEmpty(uri.Fragment)
+                || value.Contains('*')))
+            errors.Add("AuthServer:AllowedRedirectUris must contain only exact public HTTPS URLs.");
+        var allowedOrigins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+        if (allowedOrigins.Length == 0 || allowedOrigins.Any(origin =>
+                !Uri.TryCreate(origin, UriKind.Absolute, out var uri)
+                || uri.Scheme != Uri.UriSchemeHttps
+                || uri.IsLoopback))
+            errors.Add("Cors:AllowedOrigins must contain only explicit public HTTPS origins.");
+        if (configuration["VNPay:BaseUrl"]?.Contains("sandbox", StringComparison.OrdinalIgnoreCase) == true
+            || configuration["PayPal:BaseUrl"]?.Contains("sandbox", StringComparison.OrdinalIgnoreCase) == true)
+            errors.Add("Payment provider sandbox URLs are not allowed outside Development.");
+
+        // BootstrapAdminService provisions a subject/email identity and has no password setting;
+        // reject the shipped sample principal rather than implying its password can be checked.
+        if (string.Equals(configuration["Identity:BootstrapAdminEmail"], "admin1@example.com", StringComparison.OrdinalIgnoreCase))
+            errors.Add("Identity:BootstrapAdminEmail still uses the sample admin identity.");
+
+        if (errors.Count > 0)
+            throw new InvalidOperationException("Production startup blocked: " + string.Join(" ", errors));
+    }
+
+    private static bool IsDevelopmentDeployment(IConfiguration configuration, IHostEnvironment environment)
+    {
+        var tier = configuration["Deployment:Tier"]?.Trim();
+        return environment.IsDevelopment()
+            && (string.IsNullOrWhiteSpace(tier)
+                || string.Equals(tier, "development", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string[] GetOutboxEventTypes(IServiceProvider services, OutboxLane lane)
+    {
+        var moneyEvents = new HashSet<string>(StringComparer.Ordinal)
+        {
+            PaymentEventOutboxConsumer.PaymentConfirmed,
+            PaymentEventOutboxConsumer.PaymentRefunded
+        };
+        var eventTypes = services.GetServices<OutboxConsumerRegistration>()
+            .Select(registration => registration.EventType)
+            .Where(eventType => lane == OutboxLane.Money
+                ? moneyEvents.Contains(eventType)
+                : !moneyEvents.Contains(eventType))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (lane == OutboxLane.Auxiliary
+            && services.GetRequiredService<IConfiguration>().GetValue<bool>("Outbox:DemoEvents:Enabled", false))
+            return [.. eventTypes, "demo.*"];
+        return eventTypes;
+    }
+
+    private static async Task BootstrapPersistenceAsync(WebApplication app, bool force = false)
+    {
+        if (!force && !app.Configuration.GetValue<bool>("Migrations:ApplyOnStartup", false))
         {
             return;
         }
@@ -515,7 +723,7 @@ public class Program
         var catalogDb = scope.ServiceProvider.GetService<CatalogDbContext>();
         if (catalogDb is not null)
         {
-            var developmentBackfill = app.Environment.IsDevelopment()
+            var developmentBackfill = IsDevelopmentDeployment(app.Configuration, app.Environment)
                 && app.Configuration.GetValue<bool>("Catalog:BackfillPublishedShowMapsOnStartup");
             if (developmentBackfill
                 && (await catalogDb.Database.GetAppliedMigrationsAsync(cancellationToken)).Any())
@@ -723,6 +931,13 @@ public class Program
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
 
+        const string lockSql = "SELECT pg_advisory_lock(hashtext('ticketing.inbox-outbox.ddl')::bigint);";
+        const string unlockSql = "SELECT pg_advisory_unlock(hashtext('ticketing.inbox-outbox.ddl')::bigint);";
+        await using (var lockCommand = new NpgsqlCommand(lockSql, connection))
+            await lockCommand.ExecuteNonQueryAsync(cancellationToken);
+
+        try
+        {
         await using var command = new NpgsqlCommand(
             """
             CREATE TABLE IF NOT EXISTS outbox_messages (
@@ -824,5 +1039,11 @@ public class Program
             connection);
 
         await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        finally
+        {
+            await using var unlockCommand = new NpgsqlCommand(unlockSql, connection);
+            await unlockCommand.ExecuteNonQueryAsync(CancellationToken.None);
+        }
     }
 }

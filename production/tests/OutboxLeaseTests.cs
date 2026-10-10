@@ -55,6 +55,26 @@ public sealed class OutboxLeaseTests
     }
 
     [Fact]
+    public async Task Claim_WithRegisteredEventTypes_DoesNotLeaseUnsupportedMessages()
+    {
+        var outbox = new InMemoryOutboxRepository();
+        await outbox.WriteAsync("demo", "supported", "demo.supported", new { });
+        await outbox.WriteAsync("business", "unsupported", "payment.unsupported", new { });
+        await outbox.WriteAsync("demo", "smoke", "demo.smoke.event", new { });
+
+        var claimed = await outbox.ClaimPendingAsync(
+            10, OutboxLane.All, ["demo.supported", "demo.*"]);
+
+        Assert.Equal(
+            new[] { "demo.smoke.event", "demo.supported" },
+            claimed.Select(message => message.EventType).OrderBy(value => value, StringComparer.Ordinal));
+        var unsupported = Assert.Single(await outbox.ClaimPendingAsync(
+            10, OutboxLane.All, ["payment.unsupported"]));
+        Assert.Equal("payment.unsupported", unsupported.EventType);
+        Assert.Equal(1, unsupported.Attempts);
+    }
+
+    [Fact]
     public async Task TwoWorkersConcurrently_ClaimDistinctMessages()
     {
         var outbox = new InMemoryOutboxRepository();
@@ -249,6 +269,48 @@ public sealed class OutboxLeaseTests
         var remaining = Assert.Single(await repo.ClaimPendingAsync(10));
         Assert.Equal(id2, remaining.Id);
         Assert.Equal(3, remaining.Attempts);
+    }
+
+    [PostgresFact]
+    public async Task Postgres_ClaimOnlyLeasesRegisteredEventTypes()
+    {
+        await using var schema = await CreateIsolatedSchemaAsync();
+        var connectionString = schema.ConnectionString;
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Postgres"] = connectionString,
+                ["Outbox:LeaseSeconds"] = "60"
+            })
+            .Build();
+
+        await using (var connection = new NpgsqlConnection(connectionString))
+        {
+            await connection.OpenAsync();
+            await EnsureOutboxTableAsync(connection);
+            await using var insert = new NpgsqlCommand(
+                """
+                INSERT INTO outbox_messages (id, aggregate_type, aggregate_id, event_type, payload_json)
+                VALUES (@supported, 'demo', 'supported', 'demo.supported', '{}'::jsonb),
+                       (@unsupported, 'business', 'unsupported', 'payment.unsupported', '{}'::jsonb),
+                       (@smoke, 'demo', 'smoke', 'demo.smoke.event', '{}'::jsonb);
+                """, connection);
+            insert.Parameters.AddWithValue("supported", Guid.NewGuid());
+            insert.Parameters.AddWithValue("unsupported", Guid.NewGuid());
+            insert.Parameters.AddWithValue("smoke", Guid.NewGuid());
+            await insert.ExecuteNonQueryAsync();
+        }
+
+        var repository = new PostgresOutboxRepository(configuration);
+        var supported = await repository.ClaimPendingAsync(
+            10, OutboxLane.All, ["demo.supported", "demo.*"]);
+        Assert.Equal(
+            new[] { "demo.smoke.event", "demo.supported" },
+            supported.Select(message => message.EventType).OrderBy(value => value, StringComparer.Ordinal));
+        var unsupported = Assert.Single(await repository.ClaimPendingAsync(
+            10, OutboxLane.All, ["payment.unsupported"]));
+        Assert.Equal("payment.unsupported", unsupported.EventType);
+        Assert.Equal(1, unsupported.Attempts);
     }
 
     [PostgresFact]

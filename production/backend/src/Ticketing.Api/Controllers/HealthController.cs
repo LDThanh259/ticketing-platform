@@ -15,6 +15,12 @@ public sealed class HealthController(
     [HttpGet("live")]
     public IActionResult Live() => FormatJson(ApiResponse<object>.Ok(new { status = "live" }));
 
+    [HttpGet("version")]
+    public IActionResult Version() => FormatJson(ApiResponse<object>.Ok(new
+    {
+        gitSha = config["GIT_SHA"] ?? "unknown"
+    }));
+
     [HttpGet("ready")]
     public async Task<IActionResult> Ready(CancellationToken cancellationToken)
     {
@@ -33,7 +39,10 @@ public sealed class HealthController(
     {
         var report = await healthCheckService.CheckHealthAsync(
             registration => registration.Name == "outbox-worker-ready", cancellationToken);
-        return Ok(ApiResponse<object>.Ok(new
+        var statusCode = report.Status == HealthStatus.Healthy
+            ? StatusCodes.Status200OK
+            : StatusCodes.Status503ServiceUnavailable;
+        return StatusCode(statusCode, ApiResponse<object>.Ok(new
         {
             status = report.Status.ToString().ToLowerInvariant(),
             checks = report.Entries.ToDictionary(

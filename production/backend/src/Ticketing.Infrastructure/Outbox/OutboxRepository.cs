@@ -59,6 +59,12 @@ public interface IOutboxRepository
     Task<IReadOnlyList<OutboxMessage>> ClaimPendingAsync(
         int limit, OutboxLane lane, CancellationToken cancellationToken = default) =>
         ClaimPendingAsync(limit, cancellationToken);
+    Task<IReadOnlyList<OutboxMessage>> ClaimPendingAsync(
+        int limit,
+        OutboxLane lane,
+        IReadOnlyCollection<string> supportedEventTypes,
+        CancellationToken cancellationToken = default) =>
+        ClaimPendingAsync(limit, lane, cancellationToken);
     Task MarkPublishedAsync(Guid id, CancellationToken cancellationToken = default);
     async Task<bool> MarkPublishedAsync(Guid id, int expectedAttempts, CancellationToken cancellationToken = default)
     {
@@ -168,7 +174,23 @@ public sealed class InMemoryOutboxRepository : IOutboxRepository
 
     public async Task<IReadOnlyList<OutboxMessage>> ClaimPendingAsync(
         int limit, OutboxLane lane, CancellationToken cancellationToken = default)
+        => await ClaimPendingCoreAsync(limit, lane, null, cancellationToken);
+
+    public async Task<IReadOnlyList<OutboxMessage>> ClaimPendingAsync(
+        int limit,
+        OutboxLane lane,
+        IReadOnlyCollection<string> supportedEventTypes,
+        CancellationToken cancellationToken = default)
+        => await ClaimPendingCoreAsync(limit, lane, supportedEventTypes, cancellationToken);
+
+    private async Task<IReadOnlyList<OutboxMessage>> ClaimPendingCoreAsync(
+        int limit,
+        OutboxLane lane,
+        IReadOnlyCollection<string>? supportedEventTypes,
+        CancellationToken cancellationToken)
     {
+        if (supportedEventTypes is { Count: 0 }) return [];
+        var supported = supportedEventTypes?.ToHashSet(StringComparer.Ordinal);
         await _gate.WaitAsync(cancellationToken);
         try
         {
@@ -179,6 +201,9 @@ public sealed class InMemoryOutboxRepository : IOutboxRepository
                 if (claimed.Count >= limit) break;
                 var message = _messages[id];
                 if (!MatchesLane(message.EventType, lane)) continue;
+                if (supported is not null
+                    && !supported.Contains(message.EventType)
+                    && !(supported.Contains("demo.*") && message.EventType.StartsWith("demo.", StringComparison.Ordinal))) continue;
                 if (message.PublishedAt is not null || message.QuarantinedAt is not null || message.DismissedAt is not null || message.NextAttemptAt > now) continue;
                 if (message.LeaseUntil is not null && message.LeaseUntil > now) continue;
 
@@ -477,7 +502,22 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
 
     public async Task<IReadOnlyList<OutboxMessage>> ClaimPendingAsync(
         int limit, OutboxLane lane, CancellationToken cancellationToken = default)
+        => await ClaimPendingCoreAsync(limit, lane, null, cancellationToken);
+
+    public async Task<IReadOnlyList<OutboxMessage>> ClaimPendingAsync(
+        int limit,
+        OutboxLane lane,
+        IReadOnlyCollection<string> supportedEventTypes,
+        CancellationToken cancellationToken = default)
+        => await ClaimPendingCoreAsync(limit, lane, supportedEventTypes, cancellationToken);
+
+    private async Task<IReadOnlyList<OutboxMessage>> ClaimPendingCoreAsync(
+        int limit,
+        OutboxLane lane,
+        IReadOnlyCollection<string>? supportedEventTypes,
+        CancellationToken cancellationToken)
     {
+        if (supportedEventTypes is { Count: 0 }) return [];
         await using var connection = await OpenAsync(cancellationToken);
         await using var tx = await connection.BeginTransactionAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(
@@ -495,6 +535,9 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
                     OR (@lane = 'money' AND event_type IN ('payment.confirmed', 'payment.refunded'))
                     OR (@lane = 'auxiliary' AND event_type NOT IN ('payment.confirmed', 'payment.refunded'))
                   )
+                  AND (@filter_event_types = false
+                       OR event_type = ANY(@event_types)
+                       OR ('demo.*' = ANY(@event_types) AND event_type LIKE 'demo.%'))
                 ORDER BY next_attempt_at
                 FOR UPDATE SKIP LOCKED
                 LIMIT @limit
@@ -512,6 +555,8 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
             tx);
         cmd.Parameters.AddWithValue("limit", limit);
         cmd.Parameters.AddWithValue("lane", lane.ToString().ToLowerInvariant());
+        cmd.Parameters.AddWithValue("filter_event_types", supportedEventTypes is not null);
+        cmd.Parameters.AddWithValue("event_types", supportedEventTypes?.ToArray() ?? []);
         cmd.Parameters.AddWithValue("lease_seconds", _leaseSeconds);
 
         var results = new List<OutboxMessage>();
@@ -856,6 +901,41 @@ public static class OutboxMetrics
         foreach (var (group, count) in counts)
         {
             yield return new Measurement<long>(count, new KeyValuePair<string, object?>("group", group));
+        }
+    }
+}
+
+public static class OutboxWorkerMetrics
+{
+    private sealed record WorkerState(bool Enabled, double LastPollTimestamp);
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<OutboxLane, WorkerState> Workers = new();
+
+    public static readonly ObservableGauge<long> Enabled = OutboxMetrics.Meter.CreateObservableGauge(
+        "outbox_worker_enabled",
+        () => Observe(state => state.Enabled ? 1L : 0L),
+        description: "Whether the outbox worker lane is enabled");
+
+    public static readonly ObservableGauge<double> LastPollTimestamp = OutboxMetrics.Meter.CreateObservableGauge(
+        "outbox_worker_last_poll_timestamp_seconds",
+        () => Observe(state => state.LastPollTimestamp),
+        description: "Unix timestamp of the last successful outbox poll or lease heartbeat by lane");
+
+    public static void SetEnabled(OutboxLane lane, bool enabled) =>
+        Workers.AddOrUpdate(lane, new WorkerState(enabled, 0), (_, state) => state with { Enabled = enabled });
+
+    public static void MarkPolled(OutboxLane lane) => Workers.AddOrUpdate(
+        lane,
+        new WorkerState(true, DateTimeOffset.UtcNow.ToUnixTimeSeconds()),
+        (_, state) => state with { LastPollTimestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds() });
+
+    private static IEnumerable<Measurement<T>> Observe<T>(Func<WorkerState, T> select) where T : struct
+    {
+        foreach (var (lane, state) in Workers)
+        {
+            yield return new Measurement<T>(
+                select(state),
+                new KeyValuePair<string, object?>("lane", lane.ToString().ToLowerInvariant()));
         }
     }
 }

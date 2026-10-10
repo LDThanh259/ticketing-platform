@@ -1,6 +1,7 @@
 const baseUrl = (process.env.SMOKE_BASE_URL ?? "http://localhost:8081").replace(/\/$/, "");
 const apiUrl = (process.env.SMOKE_API_URL ?? "http://localhost:8080").replace(/\/$/, "");
 const releaseId = process.env.SMOKE_RELEASE_ID ?? "local";
+const expectedGitSha = process.env.SMOKE_EXPECTED_GIT_SHA;
 const timeoutMs = Number(process.env.SMOKE_TIMEOUT_MS ?? 120000);
 
 function assert(condition, message) {
@@ -64,6 +65,12 @@ async function main() {
   const liveBody = await readJson(live, "backend live");
   assert((liveBody.data?.status ?? liveBody.status) === "live", "backend live returned unexpected payload");
 
+  const versionResponse = await waitForOk(`${apiUrl}/health/version`, "backend version");
+  const versionBody = await readJson(versionResponse, "backend version");
+  const actualGitSha = (versionBody.data ?? versionBody).gitSha;
+  assert(actualGitSha, "backend version is missing gitSha");
+  if (expectedGitSha) assert(actualGitSha === expectedGitSha, `backend SHA ${actualGitSha} does not match expected ${expectedGitSha}`);
+
   const ready = await waitForOk(`${apiUrl}/health/ready`, "backend ready");
   const readyBody = await readJson(ready, "backend ready");
   assert((readyBody.data?.status ?? readyBody.status) === "ready", "backend ready returned unexpected payload");
@@ -89,7 +96,7 @@ async function main() {
       "X-XSRF-TOKEN": csrfHeader,
       Cookie: `XSRF-TOKEN=${csrf}`
     },
-    body: JSON.stringify({ eventType: "smoke.event", aggregateType: "smoke", aggregateId: "smoke-1", payload: { source: "smoke" } })
+    body: JSON.stringify({ eventType: "demo.smoke.event", aggregateType: "smoke", aggregateId: "smoke-1", payload: { source: "smoke" } })
   });
   assert(writeResponse.status === 202, `outbox write returned ${writeResponse.status}`);
 

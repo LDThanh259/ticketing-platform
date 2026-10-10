@@ -7,7 +7,8 @@ public sealed class OutboxWorker(
     IOutboxRepository outboxRepository,
     IOutboxPublisher publisher,
     OutboxLane lane,
-    ILogger<OutboxWorker> logger) : BackgroundService
+    ILogger<OutboxWorker> logger,
+    IReadOnlyCollection<string>? supportedEventTypes = null) : BackgroundService
 {
     public OutboxWorker(
         IConfiguration configuration,
@@ -23,11 +24,13 @@ public sealed class OutboxWorker(
     private readonly int _pollSeconds = Math.Max(configuration.GetValue("Outbox:PollSeconds", 2), 1);
     private readonly int _maxAttempts = Math.Max(configuration.GetValue("Outbox:MaxAttempts", 8), 1);
     private readonly int _messageTimeoutSeconds = Math.Max(configuration.GetValue("Outbox:MessageTimeoutSeconds", 60), 1);
+    private readonly string[]? _supportedEventTypes = supportedEventTypes?.Distinct(StringComparer.Ordinal).ToArray();
     private readonly TimeSpan _leaseRenewInterval = TimeSpan.FromSeconds(
         Math.Max(1, configuration.GetValue("Outbox:LeaseSeconds", 30) / 3));
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        OutboxWorkerMetrics.SetEnabled(lane, _enabled);
         OutboxMetrics.SetBacklogObserver(() => outboxRepository.GetBacklogCountAsync(CancellationToken.None).GetAwaiter().GetResult());
         OutboxMetrics.SetQuarantinedObserver(() => outboxRepository.GetQuarantinedCountAsync(CancellationToken.None).GetAwaiter().GetResult());
         OutboxMetrics.SetQuarantinedGroupObserver(() => outboxRepository
@@ -62,7 +65,10 @@ public sealed class OutboxWorker(
         // the later messages lose their lease before their processing even starts.
         for (var i = 0; i < _batchSize; i++)
         {
-            var pending = await outboxRepository.ClaimPendingAsync(1, lane, stoppingToken);
+            var pending = _supportedEventTypes is null
+                ? await outboxRepository.ClaimPendingAsync(1, lane, stoppingToken)
+                : await outboxRepository.ClaimPendingAsync(1, lane, _supportedEventTypes, stoppingToken);
+            OutboxWorkerMetrics.MarkPolled(lane);
             if (pending.Count == 0) return;
             await ProcessAsync(pending[0], stoppingToken);
         }
@@ -121,7 +127,10 @@ public sealed class OutboxWorker(
             {
                 await Task.Delay(_leaseRenewInterval, processing.Token);
                 if (await outboxRepository.RenewLeaseAsync(message.Id, message.Attempts, processing.Token))
+                {
+                    OutboxWorkerMetrics.MarkPolled(lane);
                     continue;
+                }
 
                 logger.LogWarning("Outbox lease for {MessageId} was lost while processing.", message.Id);
                 processing.Cancel();
