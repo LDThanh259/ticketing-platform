@@ -225,6 +225,12 @@ public sealed class PaymentSettlementService(
 
         await LockAsync(uow, """SELECT "Id" FROM "holds" WHERE "Id" = @id FOR UPDATE""", order.HoldId, ct);
         var hold = await booking.Holds.Include(x => x.Items).SingleAsync(x => x.Id == order.HoldId, ct);
+        if (hold.ActorId != order.ActorId)
+        {
+            return await ParkLateSuccessAsync(attempt, order, providerEvent,
+                "hold_actor_mismatch", dbNow, ct);
+        }
+
         var seatIds = hold.Items.Where(x => x.InventoryUnitId.HasValue).Select(x => x.InventoryUnitId!.Value).ToArray();
         var buckets = hold.Items.Where(x => x.BucketId.HasValue).GroupBy(x => x.BucketId!.Value)
             .ToDictionary(x => x.Key, x => x.Sum(i => i.Quantity));
@@ -254,6 +260,9 @@ public sealed class PaymentSettlementService(
         catch (Exception ex) when (ex is DbUpdateException or NpgsqlException)
         {
             await uow.RollbackAsync(ct);
+            if (PostgresTransactionRetry.IsRetryable(ex))
+                throw;
+
             logger.LogError(ex,
                 "Inventory sell failed for order {OrderId}; attempt {AttemptId} stays Pending for retry/manual review",
                 order.Id, attempt.Id);
