@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using Ticketing.Core.Contracts;
 using Ticketing.Inventory.Application;
+using Ticketing.Inventory.Domain.Enums;
 using Ticketing.Inventory.Infrastructure.Persistence;
 using Ticketing.Inventory.Realtime;
 
@@ -36,6 +37,15 @@ public static class InventoryEndpoints
             if (!await showAccessibility.IsSubscribableAsync(showId, ct))
                 return Results.NotFound();
 
+            var dbNow = await db.Database.SqlQueryRaw<DateTime>("SELECT NOW() AS \"Value\"").SingleAsync(ct);
+
+            var expiredGaHolds = await db.InventoryBucketHolds
+                .AsNoTracking()
+                .Where(h => !h.Released && h.ExpiresAt <= dbNow)
+                .GroupBy(h => h.BucketId)
+                .Select(g => new { BucketId = g.Key, Quantity = g.Sum(h => h.Quantity) })
+                .ToDictionaryAsync(x => x.BucketId, x => x.Quantity, ct);
+
             var seats = await db.InventoryUnits
                 .AsNoTracking()
                 .Where(u => u.ShowId == showId)
@@ -44,7 +54,11 @@ public static class InventoryEndpoints
                     u.Id,
                     u.TicketTypeId,
                     u.SeatDefinitionId,
-                    u.Status,
+                    Status = u.Status == InventoryUnitStatus.Held
+                        && u.HoldExpiresAt != null
+                        && u.HoldExpiresAt <= dbNow
+                            ? InventoryUnitStatus.Available
+                            : u.Status,
                     u.Version,
                     u.RowLabel,
                     u.SeatNumber
@@ -62,16 +76,23 @@ public static class InventoryEndpoints
                     Available = b.SellableCapacity - b.SoldQuantity - b.HeldQuantity
                 })
                 .ToListAsync(ct);
+            var adjustedBuckets = buckets.Select(b => new
+            {
+                b.Id,
+                b.TicketTypeId,
+                b.Version,
+                Available = b.Available + expiredGaHolds.GetValueOrDefault(b.Id)
+            }).ToList();
 
             return Results.Ok(new
             {
                 ShowId = showId,
                 SnapshotVersion = Math.Max(
                     seats.Count == 0 ? 0L : seats.Max(s => (long)s.Version),
-                    buckets.Count == 0 ? 0L : buckets.Max(b => b.Version)),
-                ServerTime = DateTimeOffset.UtcNow,
+                    adjustedBuckets.Count == 0 ? 0L : adjustedBuckets.Max(b => b.Version)),
+                ServerTime = DateTime.SpecifyKind(dbNow, DateTimeKind.Utc),
                 Seats = seats,
-                Buckets = buckets
+                Buckets = adjustedBuckets
             });
         });
 

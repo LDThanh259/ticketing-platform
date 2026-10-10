@@ -81,3 +81,57 @@ groups:
         annotations:
           summary: A refund exception is waiting too long
           description: The oldest unverified refund has been pending for more than five minutes.
+
+      - alert: InventoryExpiryWorkerStale
+        expr: time() - max by (worker) (inventory_expiry_worker_last_sweep_timestamp_seconds) > 60
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: An inventory expiry worker stopped sweeping
+          description: "The {{ $labels.worker }} inventory expiry worker has not completed a cycle for more than one minute."
+
+      - alert: InventoryExpiryWorkerMetricMissing
+        expr: absent(inventory_expiry_worker_last_sweep_timestamp_seconds{worker="seat"}) or absent(inventory_expiry_worker_last_sweep_timestamp_seconds{worker="ga"})
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Inventory expiry worker telemetry is missing
+          description: A seat or GA expiry worker has not exported a successful sweep heartbeat.
+
+      - alert: InventoryExpiredHoldTooOld
+        expr: inventory_expired_hold_oldest_age_seconds > 60
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: An expired inventory reservation has not been released
+          description: The oldest expired seat or GA reservation is more than one minute overdue.
+
+      - alert: InventoryHoldUnavailableRateHigh
+        expr: sum(rate(inventory_hold_unavailable_total[5m])) / clamp_min(sum(rate(inventory_hold_requests_total[5m])), 1e-9) > 0.25
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Inventory hold attempts are frequently failing for lack of stock
+          description: More than 25% of recent hold requests failed because the requested inventory was unavailable.
+
+      - alert: InventoryReconciliationMismatch
+        expr: inventory_reconciliation_mismatches > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Inventory and Booking invariants do not match
+          description: "Reconciliation found {{ $value }} mismatched row(s) for {{ $labels.kind }}; values are reported only and are not repaired automatically."
+
+      - alert: InventoryReconciliationStale
+        expr: time() - max(inventory_reconciliation_last_run_timestamp_seconds) > 120
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: Inventory reconciliation stopped running
+          description: The independent Inventory/Booking invariant scan has not completed in two minutes.

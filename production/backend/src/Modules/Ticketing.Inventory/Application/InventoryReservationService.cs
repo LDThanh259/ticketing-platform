@@ -112,22 +112,39 @@ public sealed class InventoryReservationService : IInventoryReservationService
             return new ReserveGaResult(false, 0);
 
         // Cùng pattern: raw command trên connection/transaction của UoW.
-        // F1-GA fix — ATOMIC PAIRING bằng 1 statement (CTE): UPDATE tăng HeldQuantity và
-        // INSERT row inventory_bucket_holds xảy ra cùng lúc — không thể lệch state giữa
-        // 2 lệnh (crash/timeout), đồng thời chỉ 1 round-trip trên hot row.
-        // Capacity check trong WHERE của UPDATE; CHECK constraint chk_bucket_capacity backstop.
+        // Atomic reclaim + reserve: the counter excludes expired GA holds only when
+        // this transaction can also claim their rows, then pairs that reclaim with
+        // the new reservation. A failed capacity check leaves the expired rows intact.
         await using var cmd = connection.CreateCommand();
         if (transaction is not null)
             cmd.Transaction = transaction;
         cmd.CommandText = """
-            WITH updated AS (
-                UPDATE "inventory_buckets"
-                SET "HeldQuantity" = "HeldQuantity" + @qty,
-                    "Version" = "Version" + 1
-                WHERE "Id" = @bucketId
-                  AND "ShowId" = @showId
-                  AND "SellableCapacity" - "SoldQuantity" - "HeldQuantity" >= @qty
-                RETURNING "Id", "Version", "SellableCapacity" - "SoldQuantity" - "HeldQuantity" AS remaining
+            WITH expired AS MATERIALIZED (
+                SELECT "Id", "Quantity"
+                FROM "inventory_bucket_holds"
+                WHERE "BucketId" = @bucketId
+                  AND "Released" = FALSE
+                  AND "ExpiresAt" <= @dbNow
+                ORDER BY "BucketId", "Id"
+                FOR UPDATE SKIP LOCKED
+            ), expired_total AS (
+                SELECT COALESCE(SUM("Quantity"), 0)::int AS quantity FROM expired
+            ), updated AS (
+                UPDATE "inventory_buckets" b
+                SET "HeldQuantity" = b."HeldQuantity" - expired_total.quantity + @qty,
+                    "Version" = b."Version" + 1
+                FROM expired_total
+                WHERE b."Id" = @bucketId
+                  AND b."ShowId" = @showId
+                  AND b."SellableCapacity" - b."SoldQuantity" - (b."HeldQuantity" - expired_total.quantity) >= @qty
+                RETURNING b."Id", b."Version",
+                          b."SellableCapacity" - b."SoldQuantity" - b."HeldQuantity" AS remaining
+            ), released AS (
+                UPDATE "inventory_bucket_holds" h
+                SET "Released" = TRUE
+                FROM expired e, updated u
+                WHERE h."Id" = e."Id"
+                RETURNING h."Id"
             ), inserted AS (
                 INSERT INTO "inventory_bucket_holds"
                     ("HoldId", "BucketId", "Quantity", "ExpiresAt", "Released", "CreatedAt")
@@ -142,6 +159,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
         cmd.Parameters.Add(new NpgsqlParameter("showId", showId));
         cmd.Parameters.Add(new NpgsqlParameter("holdId", holdId));
         cmd.Parameters.Add(new NpgsqlParameter("expiresAt", expiresAt));
+        cmd.Parameters.Add(new NpgsqlParameter("dbNow", dbNow));
 
         var remaining = 0;
         long version = 0;
@@ -166,22 +184,40 @@ public sealed class InventoryReservationService : IInventoryReservationService
         // Đọc TRÊN CÙNG connection UoW (không mở connection pool mới qua _db context —
         // dưới tải cao 300 contenders giữ pool connections → pool exhaustion → timeout).
         var current = 0;
+        var expiredRowsRemain = false;
         await using (var availCmd = connection.CreateCommand())
         {
             if (transaction is not null)
                 availCmd.Transaction = transaction;
             availCmd.CommandText = """
-                SELECT "SellableCapacity" - "SoldQuantity" - "HeldQuantity"
-                FROM "inventory_buckets"
-                WHERE "Id" = @bucketId AND "ShowId" = @showId
+                SELECT b."SellableCapacity" - b."SoldQuantity" - b."HeldQuantity"
+                       + COALESCE((
+                           SELECT SUM(h."Quantity")
+                           FROM "inventory_bucket_holds" h
+                           WHERE h."BucketId" = b."Id"
+                             AND h."Released" = FALSE
+                             AND h."ExpiresAt" <= @dbNow
+                       ), 0),
+                       EXISTS (
+                           SELECT 1 FROM "inventory_bucket_holds" h
+                           WHERE h."BucketId" = b."Id"
+                             AND h."Released" = FALSE
+                             AND h."ExpiresAt" <= @dbNow
+                       )
+                FROM "inventory_buckets" b
+                WHERE b."Id" = @bucketId AND b."ShowId" = @showId
                 """;
             availCmd.Parameters.Add(new NpgsqlParameter("bucketId", bucketId));
             availCmd.Parameters.Add(new NpgsqlParameter("showId", showId));
-            var result = await availCmd.ExecuteScalarAsync(ct);
-            if (result is not null)
-                current = Convert.ToInt32(result);
+            availCmd.Parameters.Add(new NpgsqlParameter("dbNow", dbNow));
+            await using var reader = await availCmd.ExecuteReaderAsync(ct);
+            if (await reader.ReadAsync(ct))
+            {
+                current = Convert.ToInt32(reader.GetValue(0));
+                expiredRowsRemain = reader.GetBoolean(1);
+            }
         }
-        return new ReserveGaResult(false, current);
+        return new ReserveGaResult(false, current, Retryable: expiredRowsRemain && current >= quantity);
     }
 
     public async Task MarkSoldAsync(
@@ -195,14 +231,14 @@ public sealed class InventoryReservationService : IInventoryReservationService
             ? await _db.Database.BeginTransactionAsync(ct)
             : null;
 
-        var expectedUnitIds = inventoryUnitIds.Distinct().ToArray();
+        var expectedUnitIds = inventoryUnitIds.Distinct().OrderBy(id => id).ToArray();
         var connection = (NpgsqlConnection)_db.Database.GetDbConnection();
         // Lock the expected rows before reading them. A missing/expired unit is
         // a hard failure, never a partial sale.
         await using (var lockCmd = connection.CreateCommand())
         {
             lockCmd.Transaction = (NpgsqlTransaction?)_db.Database.CurrentTransaction?.GetDbTransaction();
-            lockCmd.CommandText = "SELECT \"Id\" FROM \"inventory_units\" WHERE \"Id\" = ANY(@ids) FOR UPDATE";
+            lockCmd.CommandText = "SELECT \"Id\" FROM \"inventory_units\" WHERE \"Id\" = ANY(@ids) ORDER BY \"Id\" FOR UPDATE";
             lockCmd.Parameters.Add(new NpgsqlParameter<Guid[]>("ids", expectedUnitIds));
             await using var locked = await lockCmd.ExecuteReaderAsync(ct);
             var lockedIds = new HashSet<Guid>();
@@ -241,6 +277,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
                 SELECT "BucketId", "Quantity", "ExpiresAt"
                 FROM "inventory_bucket_holds"
                 WHERE "HoldId" = @holdId AND "Released" = FALSE
+                ORDER BY "BucketId", "Id"
                 FOR UPDATE
                 """;
             lockCmd.Parameters.Add(new NpgsqlParameter("holdId", holdId));
@@ -264,7 +301,8 @@ public sealed class InventoryReservationService : IInventoryReservationService
             cmd.CommandText = """
                 WITH sold AS (
                     UPDATE "inventory_bucket_holds"
-                    SET "Released" = TRUE
+                    SET "Released" = TRUE,
+                        "SoldAt" = @dbNow
                     WHERE "Id" IN (
                         SELECT h."Id"
                         FROM "inventory_bucket_holds" h
@@ -280,12 +318,19 @@ public sealed class InventoryReservationService : IInventoryReservationService
                     SELECT "BucketId", SUM("Quantity")::int AS qty
                     FROM sold
                     GROUP BY "BucketId"
+                ), locked_buckets AS MATERIALIZED (
+                    SELECT b."Id"
+                    FROM "inventory_buckets" b
+                    JOIN agg a ON a."BucketId" = b."Id"
+                    ORDER BY b."Id"
+                    FOR UPDATE OF b
                 ), moved AS (
                     UPDATE "inventory_buckets" b
                     SET "HeldQuantity" = b."HeldQuantity" - agg.qty,
                         "SoldQuantity" = b."SoldQuantity" + agg.qty,
                         "Version" = b."Version" + 1
                     FROM agg
+                    JOIN locked_buckets l ON l."Id" = agg."BucketId"
                     WHERE b."Id" = agg."BucketId"
                       AND b."HeldQuantity" >= agg.qty
                     RETURNING b."Id", b."ShowId", b."Version",
@@ -356,7 +401,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
                             FROM "inventory_bucket_holds" AS s
                             WHERE s."Released" = FALSE
                               AND s."ExpiresAt" <= @dbNow
-                            ORDER BY s."ExpiresAt"
+                            ORDER BY s."BucketId", s."Id"
                             LIMIT @batchSize
                             FOR UPDATE SKIP LOCKED
                         )
@@ -365,15 +410,22 @@ public sealed class InventoryReservationService : IInventoryReservationService
                         SELECT r."BucketId", SUM(r."Quantity") AS total_qty
                         FROM released r
                         GROUP BY r."BucketId"
+                    ), locked_buckets AS MATERIALIZED (
+                        SELECT b."Id"
+                        FROM "inventory_buckets" b
+                        JOIN agg a ON a."BucketId" = b."Id"
+                        ORDER BY b."Id"
+                        FOR UPDATE OF b
                     ), decremented AS (
                         UPDATE "inventory_buckets" AS b
                         SET "HeldQuantity" = b."HeldQuantity" - agg.total_qty,
                             "Version" = b."Version" + 1
                         FROM agg
+                        JOIN locked_buckets l ON l."Id" = agg."BucketId"
                         WHERE b."Id" = agg."BucketId"
                         -- RETURNING cua data-modifying statement dung ten cot tran (Postgres).
-                        RETURNING "ShowId", "Id", "Version",
-                                  "SellableCapacity" - "SoldQuantity" - "HeldQuantity" AS remaining
+                        RETURNING b."ShowId", b."Id", b."Version",
+                                  b."SellableCapacity" - b."SoldQuantity" - b."HeldQuantity" AS remaining
                     )
                     SELECT (SELECT COUNT(*) FROM released) AS released_rows,
                            d."ShowId", d."Id", d."remaining", d."Version"
@@ -445,7 +497,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
                         WHERE s."Status" = 'Held'
                           AND s."HoldExpiresAt" IS NOT NULL
                           AND s."HoldExpiresAt" <= @dbNow
-                        ORDER BY s."HoldExpiresAt"
+                        ORDER BY s."Id"
                         LIMIT @batchSize
                         FOR UPDATE SKIP LOCKED
                     )
