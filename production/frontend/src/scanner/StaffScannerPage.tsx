@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera } from 'lucide-react';
+import { BrowserQRCodeReader } from '@zxing/browser';
+import { Camera, ImagePlus, QrCode } from 'lucide-react';
 import {
   createOfflineCheckInBundle,
   getOfflineCheckInStatuses,
@@ -52,6 +53,7 @@ export function StaffScannerPage() {
   const [scope, setScope] = useState(loadScope);
   const [token, setToken] = useState('');
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [readingImage, setReadingImage] = useState(false);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<CheckInOutcome | null>(null);
   const [offlineOutcome, setOfflineOutcome] = useState<ScannerOutcome | null>(null);
@@ -65,6 +67,9 @@ export function StaffScannerPage() {
   const [scopesLoading, setScopesLoading] = useState(true);
   const [scopesError, setScopesError] = useState('');
   const [cameraError, setCameraError] = useState('');
+  const [lastScanWasImage, setLastScanWasImage] = useState(false);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const readingImageRef = useRef(false);
   const inFlightKey = useRef<string | null>(null);
   const inFlightToken = useRef<string | null>(null);
   const statusPollCursor = useRef<string | null>(null);
@@ -319,7 +324,7 @@ export function StaffScannerPage() {
   );
 
   const downloadOfflineBundle = async () => {
-    if (!selectedScope || pendingOfflineCount > 0 || busy) return;
+    if (!selectedScope || pendingOfflineCount > 0 || busy || readingImage) return;
     setOfflineMessage('Đang tải danh sách vé hợp lệ…');
     try {
       const bundle = await createOfflineCheckInBundle(selectedScope.showId, selectedScope.gateId);
@@ -336,7 +341,7 @@ export function StaffScannerPage() {
   };
 
   const syncOfflineQueue = async () => {
-    if (!offlineBundle || pendingOfflineCount === 0 || !isOnline || syncingOffline) return;
+    if (!offlineBundle || pendingOfflineCount === 0 || !isOnline || syncingOffline || readingImage) return;
     setSyncingOffline(true);
     setOfflineMessage('Đang đồng bộ hàng đợi check-in…');
     try {
@@ -406,12 +411,55 @@ export function StaffScannerPage() {
   };
 
   const openCamera = () => {
-    if (busy || outcome?.status === 'unconfirmed') return;
+    if (busy || readingImageRef.current || outcome?.status === 'unconfirmed') return;
     if (!scanScope || (scopesLoading && !offlineScope) || (scopesError && !offlineScope)) return;
     setCameraError('');
     setOutcome(null);
     setOfflineOutcome(null);
+    setLastScanWasImage(false);
     setCameraOpen(true);
+  };
+
+  const scanQrImage = async (file: File) => {
+    if (busyRef.current || readingImageRef.current || outcome?.status === 'unconfirmed') return;
+    setCameraError('');
+    setOutcome(null);
+    setOfflineOutcome(null);
+    setLastScanWasImage(false);
+    if (file.type && !file.type.startsWith('image/')) {
+      setCameraError('Vui lòng chọn tệp ảnh có chứa mã QR.');
+      return;
+    }
+    if (!scanScope) {
+      setCameraError('Hãy chọn suất diễn và cổng trước khi soát vé.');
+      return;
+    }
+
+    readingImageRef.current = true;
+    setReadingImage(true);
+    setCameraOpen(false);
+    let imageUrl: string | null = null;
+    try {
+      imageUrl = URL.createObjectURL(file);
+      const result = await new BrowserQRCodeReader().decodeFromImageUrl(imageUrl);
+      readingImageRef.current = false;
+      setReadingImage(false);
+      setLastScanWasImage(true);
+      await submitToken(result.getText());
+    } catch {
+      setCameraError('Không đọc được mã QR trong ảnh. Hãy chọn ảnh rõ nét, không bị cắt và thử lại.');
+    } finally {
+      if (imageUrl) URL.revokeObjectURL(imageUrl);
+      readingImageRef.current = false;
+      setReadingImage(false);
+    }
+  };
+
+  const returnToScanOptions = () => {
+    setCameraError('');
+    setOutcome(null);
+    setOfflineOutcome(null);
+    setLastScanWasImage(false);
   };
 
   const retry = () => {
@@ -444,7 +492,7 @@ export function StaffScannerPage() {
                 ? { showId: selected.showId, gateId: selected.gateId }
                 : { showId: '', gateId: '' });
             }}
-            disabled={busy || outcome?.status === 'unconfirmed' || scopesLoading || availableScopes.length === 0}
+            disabled={busy || readingImage || outcome?.status === 'unconfirmed' || scopesLoading || availableScopes.length === 0}
           >
             <option value="">
               {offlineScope ? `Gói offline · ${offlineBundle?.showId} · ${offlineBundle?.gateId}` : scopesLoading ? 'Đang tải phân công…' : 'Chọn suất diễn và cổng'}
@@ -472,23 +520,23 @@ export function StaffScannerPage() {
           type="button"
           className="scanner-secondary scanner-scope-refresh"
           onClick={() => void loadScopes()}
-          disabled={scopesLoading || busy || outcome?.status === 'unconfirmed'}
+          disabled={scopesLoading || busy || readingImage || outcome?.status === 'unconfirmed'}
         >
           Tải lại phân công
         </button>
         {selectedScope && isOnline && (
           <button type="button" className="scanner-secondary" onClick={() => void downloadOfflineBundle()}
-            disabled={busy || pendingOfflineCount > 0}>
+            disabled={busy || readingImage || pendingOfflineCount > 0}>
             Tải gói offline · 12 giờ
           </button>
         )}
         {offlineScope && offlineBundle && <>
           <p className="scanner-hint">Gói có {offlineBundle.tickets.length.toLocaleString('vi-VN')} vé · còn hiệu lực đến {formatTime(offlineBundle.expiresAt)}.</p>
-          {pendingOfflineCount === 0 && <button type="button" className="scanner-secondary" onClick={() => void clearOfflineBundle()}>Xóa gói offline khỏi thiết bị</button>}
+          {pendingOfflineCount === 0 && <button type="button" className="scanner-secondary" onClick={() => void clearOfflineBundle()} disabled={busy || readingImage}>Xóa gói offline khỏi thiết bị</button>}
         </>}
         {pendingOfflineCount > 0 && (
           <button type="button" className="scanner-secondary" onClick={() => void syncOfflineQueue()}
-            disabled={!isOnline || syncingOffline}>
+            disabled={!isOnline || syncingOffline || readingImage}>
             {syncingOffline ? 'Đang đồng bộ…' : `Đồng bộ ${pendingOfflineCount} lượt offline`}
           </button>
         )}
@@ -508,27 +556,64 @@ export function StaffScannerPage() {
       <section className="scanner-workspace" aria-label="Quét mã QR vé">
         {cameraOpen ? (
           <QrCamera
-            onCode={(qrToken) => void submitToken(qrToken)}
+            onCode={(qrToken) => {
+              setLastScanWasImage(false);
+              void submitToken(qrToken);
+            }}
             onError={(message) => setCameraError(message)}
             onClose={() => setCameraOpen(false)}
           />
         ) : (
           <div className="scanner-ready">
             <div className="scanner-camera-icon" aria-hidden="true">
-              <Camera size={28} />
+              <QrCode size={28} />
             </div>
             <h2>Sẵn sàng soát vé</h2>
-            <p>{isOnline ? 'Đưa mã QR vào giữa khung hình. Kết quả được xác nhận trực tiếp từ máy chủ.' : 'Đưa mã QR vào giữa khung hình. Vé hợp lệ trong gói offline sẽ được xếp hàng chờ đồng bộ.'}</p>
+            <p>
+              {isOnline
+                ? 'Chọn ảnh chứa mã QR hoặc quét bằng camera. Kết quả được xác nhận trực tiếp từ máy chủ.'
+                : 'Chọn ảnh chứa mã QR hoặc quét bằng camera. Vé hợp lệ trong gói offline sẽ được xếp hàng chờ đồng bộ.'}
+              {' '}Ảnh được đọc trên thiết bị, không tải lên máy chủ.
+            </p>
+            <input
+              ref={imageInputRef}
+              id="scanner-qr-image"
+              className="scanner-file-input"
+              type="file"
+              accept="image/*"
+              aria-label="Chọn ảnh chứa mã QR"
+              disabled={busy || readingImage || outcome?.status === 'unconfirmed'}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) void scanQrImage(file);
+              }}
+            />
             <button
               type="button"
               className="scanner-primary"
+              onClick={() => imageInputRef.current?.click()}
+              aria-controls="scanner-qr-image"
+              disabled={busy || readingImage || outcome?.status === 'unconfirmed' || !scanScope || (scopesLoading && !offlineScope) || (!!scopesError && !offlineScope)}
+            >
+              <ImagePlus size={20} aria-hidden="true" />
+              Tải ảnh QR lên
+            </button>
+            <button
+              type="button"
+              className="scanner-secondary"
               onClick={openCamera}
-              disabled={busy || outcome?.status === 'unconfirmed' || !scanScope || (scopesLoading && !offlineScope) || (!!scopesError && !offlineScope)}
+              disabled={busy || readingImage || outcome?.status === 'unconfirmed' || !scanScope || (scopesLoading && !offlineScope) || (!!scopesError && !offlineScope)}
             >
               <Camera size={20} aria-hidden="true" />
               Mở camera quét vé
             </button>
           </div>
+        )}
+        {readingImage && (
+          <p className="scanner-checking" role="status" aria-live="polite">
+            Đang đọc mã QR trong ảnh…
+          </p>
         )}
         {cameraError && (
           <p className="scanner-camera-error" role="alert">
@@ -545,7 +630,12 @@ export function StaffScannerPage() {
 
       <div aria-live="polite" aria-atomic="true">
         {(outcome || offlineOutcome) && (
-          <ScanResult outcome={offlineOutcome ?? outcome!} busy={busy} onRetry={retry} onNext={openCamera} />
+          <ScanResult
+            outcome={offlineOutcome ?? outcome!}
+            busy={busy}
+            onRetry={retry}
+            onNext={lastScanWasImage ? returnToScanOptions : openCamera}
+          />
         )}
       </div>
 
@@ -560,13 +650,16 @@ export function StaffScannerPage() {
           autoComplete="off"
           spellCheck={false}
           rows={3}
-          disabled={busy || outcome?.status === 'unconfirmed'}
+          disabled={busy || readingImage || outcome?.status === 'unconfirmed'}
         />
         <button
           type="button"
           className="scanner-secondary"
-          onClick={() => void submitToken(token)}
-          disabled={busy || outcome?.status === 'unconfirmed' || token.trim() === ''}
+          onClick={() => {
+            setLastScanWasImage(false);
+            void submitToken(token);
+          }}
+          disabled={busy || readingImage || outcome?.status === 'unconfirmed' || token.trim() === ''}
         >
           Gửi mã để kiểm tra
         </button>
