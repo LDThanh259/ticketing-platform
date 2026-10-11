@@ -28,9 +28,18 @@ jobs:
       - name: Build backend
         run: dotnet build production/Ticketing.sln --configuration Release --no-restore
 
-      - name: Run backend tests
+      - name: Run DB-independent backend suites on Windows
         shell: pwsh
-        run: ./scripts/test.ps1
+        run: |
+          ./scripts/test.ps1 -Project @(
+            'Ticketing.Admission.Tests',
+            'Ticketing.Catalog.Tests',
+            'Ticketing.MapDefinition.Tests',
+            'Ticketing.Media.Tests',
+            'Ticketing.Notification.Tests',
+            'Ticketing.Api.Tests',
+            'Ticketing.OrganizerCenter.Tests'
+          )
 
   backend-full-postgres:
     name: Full backend suite with required PostgreSQL
