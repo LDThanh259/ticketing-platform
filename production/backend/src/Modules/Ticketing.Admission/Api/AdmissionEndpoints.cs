@@ -39,13 +39,25 @@ public static class AdmissionEndpoints
         // ------------------------------------------------------------------
         app.MapPost("/api/admission/check-ins", CheckInAsync)
             .RequireAuthorization()
-            // Hai ngân sách phải vượt cả hai: 120/phút theo staff + 600/phút theo IP (D13).
+            // Staff đã đăng nhập chia theo tài khoản; chỉ request ẩn danh chia ngân sách IP.
             .RequireRateLimiting(AdmissionRateLimitPolicies.CheckIn)
-            .RequireRateLimiting(AdmissionRateLimitPolicies.CheckInIp)
             .WithTags("Admission");
 
         app.MapGet("/api/admission/my-check-in-scopes", ListMyCheckInScopesAsync)
             .RequireAuthorization()
+            .WithTags("Admission");
+
+        app.MapPost("/api/admission/offline-check-in-bundles", CreateOfflineBundleAsync)
+            .RequireAuthorization()
+            .WithTags("Admission");
+
+        app.MapGet("/api/admission/offline-check-in-bundles/{bundleId:guid}/ticket-changes", GetOfflineTicketChangesAsync)
+            .RequireAuthorization()
+            .WithTags("Admission");
+
+        app.MapPost("/api/admission/offline-check-ins/sync", SyncOfflineCheckInsAsync)
+            .RequireAuthorization()
+            .RequireRateLimiting(AdmissionRateLimitPolicies.OfflineSync)
             .WithTags("Admission");
 
         // ------------------------------------------------------------------
@@ -107,6 +119,7 @@ public static class AdmissionEndpoints
         CheckInService service,
         ICurrentUserContext user,
         CheckInMetrics metrics,
+        ScanAttemptAuditService attempts,
         CancellationToken ct)
     {
         // 401 CHỈ dành cho staff auth (D1) — thiếu session thì không nói gì thêm về vé.
@@ -125,10 +138,17 @@ public static class AdmissionEndpoints
         var result = await service.ExecuteAsync(
             request, idempotencyKey, staffId, http.TraceIdentifier, ct);
 
-        // Metric đặt ở endpoint: đo được cả thời gian chờ rate limiter/authorization, và
-        // đếm được cả request bị chặn 429 (request đó không tới service).
+        await attempts.RecordAsync(
+            request, result, staffId,
+            http.Request.Headers["X-Scanner-Device-Id"].FirstOrDefault(),
+            http.Connection.RemoteIpAddress?.ToString(),
+            http.TraceIdentifier, ct);
+
+        // Metric kết quả nghiệp vụ; metric HTTP toàn request được ghi ở middleware ngoài limiter.
         metrics.RecordScan(result.Code);
         metrics.RecordDuration(result.Code, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        if (result.Code is not (CheckInResultCode.ValidationError or CheckInResultCode.Unauthenticated or CheckInResultCode.Forbidden))
+            metrics.RecordScanByGate(result.Code, request.GateId);
 
         // Retry khi request trùng key đang được xử lý: nói rõ chờ bao lâu thay vì bắt client đoán.
         if (result.Code == CheckInResultCode.IdempotencyInProgress)
@@ -153,6 +173,77 @@ public static class AdmissionEndpoints
         return Results.Ok(new { items });
     }
 
+    private static async Task<IResult> CreateOfflineBundleAsync(
+        OfflineCheckInBundleRequest request,
+        ICurrentUserContext user,
+        OfflineCheckInBundleService bundles,
+        CancellationToken ct)
+    {
+        if (user.UserId is not Guid staffId)
+            return Results.Json(new { errorCode = "UNAUTHENTICATED" }, statusCode: StatusCodes.Status401Unauthorized);
+        if (request.ShowId == Guid.Empty || request.GateId == Guid.Empty)
+            return Results.Json(new { errorCode = "VALIDATION_ERROR" }, statusCode: StatusCodes.Status400BadRequest);
+
+        try
+        {
+            var bundle = await bundles.CreateAsync(staffId, request.ShowId, request.GateId, ct);
+            return bundle is null
+                ? Results.Json(new { errorCode = "CHECKIN_FORBIDDEN" }, statusCode: StatusCodes.Status403Forbidden)
+                : Results.Ok(bundle);
+        }
+        catch (TicketQrKeyUnavailableException)
+        {
+            return Results.Json(new { errorCode = "QR_KEYS_UNAVAILABLE" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    private static async Task<IResult> SyncOfflineCheckInsAsync(
+        OfflineCheckInSyncRequest request,
+        HttpContext http,
+        ICurrentUserContext user,
+        OfflineCheckInSyncService sync,
+        CheckInMetrics metrics,
+        CancellationToken ct)
+    {
+        if (user.UserId is not Guid staffId)
+            return Results.Json(new { errorCode = "UNAUTHENTICATED" }, statusCode: StatusCodes.Status401Unauthorized);
+        if (request.BundleId == Guid.Empty || request.Scans is null || request.Scans.Count is 0 or > 100)
+            return Results.Json(new { errorCode = "VALIDATION_ERROR", detail = "scans must contain 1..100 items." },
+                statusCode: StatusCodes.Status400BadRequest);
+
+        var results = await sync.SyncAsync(staffId, request,
+            http.Request.Headers["X-Scanner-Device-Id"].FirstOrDefault(), ct);
+        foreach (var result in results)
+        {
+            var code = result.Outcome switch
+            {
+                "Accepted" => CheckInResultCode.Accepted,
+                "AlreadyUsed" => CheckInResultCode.AlreadyUsed,
+                _ => (CheckInResultCode?)null
+            };
+            if (code is { } value)
+            {
+                metrics.RecordScan(value);
+                if (result.GateId is Guid gateId) metrics.RecordScanByGate(value, gateId);
+            }
+        }
+        return Results.Ok(new { items = results });
+    }
+
+    private static async Task<IResult> GetOfflineTicketChangesAsync(
+        Guid bundleId,
+        ICurrentUserContext user,
+        OfflineCheckInBundleService bundles,
+        CancellationToken ct)
+    {
+        if (user.UserId is not Guid staffId)
+            return Results.Json(new { errorCode = "UNAUTHENTICATED" }, statusCode: StatusCodes.Status401Unauthorized);
+        var changes = await bundles.GetChangesAsync(staffId, bundleId, ct);
+        return changes is null
+            ? Results.NotFound(new { errorCode = "OFFLINE_BUNDLE_NOT_FOUND" })
+            : Results.Ok(new { changes });
+    }
+
     // ------------------------------------------------------------------
     // Assignment provisioning
     // ------------------------------------------------------------------
@@ -167,6 +258,7 @@ public static class AdmissionEndpoints
         ICurrentUserContext user,
         IOrgPermissionEvaluator permissions,
         IShowOrganizationResolver showOrganizations,
+        ICatalogShowScheduleReader showSchedule,
         IAuditLogWriter audit,
         CancellationToken ct)
     {
@@ -207,8 +299,36 @@ public static class AdmissionEndpoints
         var gateLookup = await gates.ResolveAsync(request.ShowId, request.GateId, ct);
         if (gateLookup != GateLookup.Usable) return GateDenied(gateLookup);
 
-        // Thời điểm hiệu lực/DB clock: dùng clock của server, không tin client.
-        var now = DateTime.UtcNow;
+        var schedule = await showSchedule.GetScheduleAsync(request.ShowId, ct);
+        if (schedule is null) return Results.NotFound(new { errorCode = "SHOW_NOT_FOUND" });
+        if (schedule.IsCancelled) return Results.Conflict(new { errorCode = "SHOW_CANCELLED" });
+
+        var now = await ReadDatabaseNowAsync(db, ct);
+        var earliest = AsUtc(schedule.StartAt).AddHours(-4);
+        var latest = AsUtc(schedule.EndAt).AddHours(24);
+        var validFrom = request.ValidFrom == default
+            ? (now > earliest ? now : earliest)
+            : AsUtc(request.ValidFrom);
+        var validUntil = request.ValidUntil is null ? latest : AsUtc(request.ValidUntil.Value);
+        if (validUntil <= validFrom)
+            return BadRequestRequest("validUntil must be later than validFrom.");
+        var outsideScheduleWindow = validFrom < earliest || validUntil > latest;
+        var overrideGranted = false;
+        if (outsideScheduleWindow)
+        {
+            overrideGranted = user.UserId is Guid actor &&
+                await permissions.HasPermissionAsync(actor, AdmissionPermissions.AssignmentScheduleOverride, org, ct);
+            if (!overrideGranted)
+                return Results.Json(new
+                {
+                    errorCode = "ASSIGNMENT_WINDOW_OVERRIDE_REQUIRED",
+                    allowedFrom = earliest,
+                    allowedUntil = latest
+                }, statusCode: StatusCodes.Status403Forbidden);
+            if (string.IsNullOrWhiteSpace(request.OverrideReason) ||
+                request.OverrideReason.Trim().Length is < 10 or > 512)
+                return BadRequestRequest("overrideReason must be 10 to 512 characters and explain the extended window.");
+        }
 
         // Transaction MỞ TRƯỚC khi ghi phân công: store gọi SaveChangesAsync bên trong, có
         // transaction đang mở thì lần save đó chỉ commit khi tx.CommitAsync ở dưới.
@@ -245,7 +365,8 @@ public static class AdmissionEndpoints
                     OrganizationId = org,
                     GrantedBy = grantedBy,
                     Permission = AdmissionPermissions.CheckInExecute,
-                    ValidFrom = request.ValidFrom == default ? now : request.ValidFrom
+                    ValidFrom = validFrom,
+                    ValidUntil = validUntil
                 },
                 now, ct);
 
@@ -270,7 +391,10 @@ public static class AdmissionEndpoints
                 gateId = assignment.GateId,
                 organizationId = assignment.OrganizationId,
                 permission = assignment.Permission,
-                validUntil = assignment.ValidUntil
+                validFrom = assignment.ValidFrom,
+                validUntil = assignment.ValidUntil,
+                scheduleOverride = overrideGranted,
+                overrideReason = overrideGranted ? request.OverrideReason!.Trim() : null
             }, http, ct);
 
             return Results.Ok(new
@@ -401,6 +525,8 @@ public static class AdmissionEndpoints
 
     /// <summary>Body tạo cổng. Mã và tên đều bắt buộc: đây là thứ nhân viên đọc ở cổng.</summary>
     public sealed record CreateGateRequest(string? Code, string? Name);
+
+    public sealed record OfflineCheckInBundleRequest(Guid ShowId, Guid GateId);
 
     private static async Task<IResult> CreateGateAsync(
         Guid showId,
@@ -608,6 +734,21 @@ public static class AdmissionEndpoints
     /// Mở transaction trước khi thay đổi phân công. Trả <c>null</c> với provider không quan hệ
     /// (test in-memory): không có transaction để mượn, đường đó chỉ tồn tại ở test.
     /// </summary>
+    private static async Task<DateTime> ReadDatabaseNowAsync(AdmissionDbContext db, CancellationToken ct)
+    {
+        if (!db.Database.IsRelational()) return DateTime.UtcNow;
+        var values = await db.Database.SqlQueryRaw<DateTime>("SELECT CURRENT_TIMESTAMP AS \"Value\"")
+            .ToListAsync(ct);
+        return values.Count == 0 ? DateTime.UtcNow : DateTime.SpecifyKind(values[0], DateTimeKind.Utc);
+    }
+
+    private static DateTime AsUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+    };
+
     private static async Task<IDbContextTransaction?> BeginAtomicAsync(AdmissionDbContext db, CancellationToken ct) =>
         db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
 

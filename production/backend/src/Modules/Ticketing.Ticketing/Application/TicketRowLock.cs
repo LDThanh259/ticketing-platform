@@ -38,7 +38,8 @@ internal static class TicketRowLock
 
         await using var command = new NpgsqlCommand(
             """
-            SELECT "Id", "ShowId", "Status", "TokenVersion", "SeatLabel", "SectionId"
+            SELECT "Id", "ShowId", "Status", "TokenVersion", "SeatLabel", "SectionId", "RevokedAt",
+                   "EventName", "ShowStartAt", "VenueName"
             FROM "tickets"
             WHERE "Id" = @id
             FOR UPDATE
@@ -57,7 +58,11 @@ internal static class TicketRowLock
             status,
             reader.GetInt32(reader.GetOrdinal("TokenVersion")),
             reader.IsDBNull(reader.GetOrdinal("SeatLabel")) ? null : reader.GetString(reader.GetOrdinal("SeatLabel")),
-            reader.IsDBNull(reader.GetOrdinal("SectionId")) ? null : reader.GetGuid(reader.GetOrdinal("SectionId")));
+            reader.IsDBNull(reader.GetOrdinal("SectionId")) ? null : reader.GetGuid(reader.GetOrdinal("SectionId")),
+            reader.IsDBNull(reader.GetOrdinal("EventName")) ? null : reader.GetString(reader.GetOrdinal("EventName")),
+            reader.IsDBNull(reader.GetOrdinal("ShowStartAt")) ? null : reader.GetDateTime(reader.GetOrdinal("ShowStartAt")),
+            reader.IsDBNull(reader.GetOrdinal("VenueName")) ? null : reader.GetString(reader.GetOrdinal("VenueName")),
+            reader.IsDBNull(reader.GetOrdinal("RevokedAt")) ? null : reader.GetDateTime(reader.GetOrdinal("RevokedAt")));
     }
 }
 

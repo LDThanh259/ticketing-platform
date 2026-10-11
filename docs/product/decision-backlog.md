@@ -1,6 +1,6 @@
 # Product decision backlog
 
-**Cập nhật:** 2026-10-02
+**Cập nhật:** 2026-10-11
 
 ## Quyết định đã chốt
 
@@ -301,11 +301,19 @@ Khi một mục được chốt, ghi thêm một dòng ở đây và đổi tr�
 
 ### PD-011: Offline check-in sau MVP
 
-**Trạng thái:** Backlog, chưa có cam kết phase hoặc ngày triển khai.
+**Trạng thái:** Owner đã chấp nhận triển khai trong phạm vi remediation Cụm 7 ngày 2026-10-11; code hiện ở workspace, chưa triển khai lên môi trường.
 
-`docs/use_case.md` mô tả cache vé trên thiết bị và đồng bộ xung đột; `docs/product/mvp-scope.md` loại offline multi-gate/LAN mesh ra khỏi MVP; sprint archive cũng ghi offline/LAN sync ngoài phạm vi. Chỉ lập kế hoạch lại sau threat model và quyết định owner về xử lý cùng vé được chấp nhận offline trên nhiều scanner. Không dùng `Admission__OfflineWindowMinutes` trong Phase 9.
+Lịch sử Phase 9/MVP bên dưới vẫn đúng với readiness tại thời điểm đó. Amendment này cho phép offline bundle và đồng bộ trong remediation Cụm 7, không tự tạo go-live approval. Owner chấp nhận rằng vé bị thu hồi sau khi scanner tải bundle có thể vẫn được nhận offline cho tới khi thiết bị đồng bộ; cùng một vé được nhận offline ở nhiều cổng vẫn cần đối soát theo `ScannedAt` sớm nhất.
 
 **Liên kết PD-010:** offline/LAN sync không phải mục D1–D15; đây là kết luận readiness đã có căn cứ nằm ngoài Phase 9 và được giữ nguyên ở PD-010.
+
+### Các lựa chọn vận hành Cụm 7 — 2026-10-11
+
+| Người chốt | Lựa chọn | Hiện thực hóa |
+|---|---|---|
+| Owner (đã xác nhận trong phiên làm việc) | Vé là bearer credential: người cầm QR được vào cổng; chuyển tiếp email/ảnh QR được xem là chuyển giao vé, không bắt buộc khớp tài khoản người mua. | Check-in xác minh chữ ký, trạng thái vé và assignment, không ràng buộc danh tính khách; runbook đã ghi rõ. |
+| Owner (đã xác nhận trong phiên làm việc) | Cửa sổ giờ hợp lệ tại cổng tiếp tục lấy từ `ValidFrom`/`ValidUntil` của assignment; không thêm điều kiện theo giờ show. | Giữ nguyên kiểm tra assignment hiện hữu. |
+| Owner (đã xác nhận trong phiên làm việc) | Chấp nhận giới hạn offline: revoke sau thời điểm tải bundle chưa tới thiết bị có thể chưa chặn lượt quét offline. | Sync/đối soát sau khi có mạng; màn hình scanner đánh dấu lượt offline là chờ đồng bộ. |
 
 ### PD-012: Undo check-in
 

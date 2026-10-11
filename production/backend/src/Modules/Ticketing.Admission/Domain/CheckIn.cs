@@ -56,4 +56,23 @@ public sealed class CheckIn
 
     /// <summary>Correlation id của request, để support tra log mà không cần lưu PII.</summary>
     public string? CorrelationId { get; set; }
+
+    /// <summary>Offline queue event that currently wins earliest-scan resolution, if any.</summary>
+    public Guid? SourceEventId { get; set; }
+}
+
+/// <summary>Short lived audit record for each authenticated online scan request.</summary>
+public sealed class ScanAttempt
+{
+    public Guid Id { get; set; }
+    public Guid ShowId { get; set; }
+    public Guid GateId { get; set; }
+    public Guid StaffUserId { get; set; }
+    public Guid? TicketId { get; set; }
+    public string Outcome { get; set; } = "";
+    public string TokenFingerprint { get; set; } = "";
+    public string? DeviceId { get; set; }
+    public string? ClientIp { get; set; }
+    public string? CorrelationId { get; set; }
+    public DateTime AttemptedAt { get; set; }
 }

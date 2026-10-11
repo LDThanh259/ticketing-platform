@@ -24,11 +24,21 @@ public sealed class AdmissionDbContext(DbContextOptions<AdmissionDbContext> opti
 {
     public DbSet<CheckIn> CheckIns => Set<CheckIn>();
 
+    public DbSet<ScanAttempt> ScanAttempts => Set<ScanAttempt>();
+
     public DbSet<CheckInIdempotencyRecord> IdempotencyRecords => Set<CheckInIdempotencyRecord>();
 
     public DbSet<CheckInAssignment> Assignments => Set<CheckInAssignment>();
 
     public DbSet<Gate> Gates => Set<Gate>();
+
+    public DbSet<OfflineCheckInBundle> OfflineCheckInBundles => Set<OfflineCheckInBundle>();
+
+    public DbSet<OfflineCheckInBundleTicket> OfflineCheckInBundleTickets => Set<OfflineCheckInBundleTicket>();
+
+    public DbSet<OfflineCheckInEvent> OfflineCheckInEvents => Set<OfflineCheckInEvent>();
+
+    public DbSet<OfflineRevokedAdmission> OfflineRevokedAdmissions => Set<OfflineRevokedAdmission>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -55,6 +65,7 @@ public sealed class AdmissionDbContext(DbContextOptions<AdmissionDbContext> opti
             e.Property(x => x.Outcome).HasConversion<string>().HasMaxLength(32).IsRequired();
             e.Property(x => x.CheckedInAt).IsRequired();
             e.Property(x => x.CorrelationId).HasMaxLength(64);
+            e.Property(x => x.SourceEventId);
 
             // Hàng rào cuối cùng chống quét hai lần: DÙ có race giữa hai request, nhiều
             // replica hay retry, PostgreSQL chỉ cho phép một dòng Accepted cho mỗi vé.
@@ -102,6 +113,21 @@ public sealed class AdmissionDbContext(DbContextOptions<AdmissionDbContext> opti
             e.HasIndex(x => new { x.Status, x.CompletedAt });
         });
 
+        modelBuilder.Entity<ScanAttempt>(e =>
+        {
+            e.ToTable("scan_attempts");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Outcome).HasMaxLength(40).IsRequired();
+            e.Property(x => x.TokenFingerprint).HasMaxLength(64).IsRequired();
+            e.Property(x => x.DeviceId).HasMaxLength(128);
+            e.Property(x => x.ClientIp).HasMaxLength(64);
+            e.Property(x => x.CorrelationId).HasMaxLength(64);
+            e.Property(x => x.AttemptedAt).IsRequired();
+            e.HasIndex(x => new { x.TicketId, x.AttemptedAt });
+            e.HasIndex(x => x.AttemptedAt);
+        });
+
         modelBuilder.Entity<CheckInAssignment>(e =>
         {
             e.ToTable("check_in_assignments");
@@ -115,7 +141,9 @@ public sealed class AdmissionDbContext(DbContextOptions<AdmissionDbContext> opti
             // Index phục vụ đúng câu hỏi của mỗi request: staff này có được gán ở
             // (show, gate) nào không, còn hiệu lực không.
             e.HasIndex(x => new { x.StaffUserId, x.ShowId, x.GateId })
-                .HasDatabaseName("ix_check_in_assignments_Staff_Show_Gate");
+                .IsUnique()
+                .HasFilter("\"RevokedAt\" IS NULL")
+                .HasDatabaseName("ux_check_in_assignments_active_staff_show_gate");
             e.HasIndex(x => new { x.OrganizationId, x.ShowId });
 
             // Cùng ràng buộc composite với check_ins: phân công cũng không được trỏ tới cổng
@@ -150,6 +178,91 @@ public sealed class AdmissionDbContext(DbContextOptions<AdmissionDbContext> opti
 
             // Liệt kê cổng của một show theo trạng thái (màn hình vận hành cổng).
             e.HasIndex(x => new { x.ShowId, x.Status });
+        });
+
+        modelBuilder.Entity<OfflineCheckInBundle>(e =>
+        {
+            e.ToTable("offline_check_in_bundles");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.StaffUserId).IsRequired();
+            e.Property(x => x.ShowId).IsRequired();
+            e.Property(x => x.GateId).IsRequired();
+            e.Property(x => x.AssignmentValidFrom).IsRequired();
+            e.Property(x => x.IssuedAt).IsRequired();
+            e.Property(x => x.ExpiresAt).IsRequired();
+            e.HasOne<Gate>()
+                .WithMany()
+                .HasForeignKey(x => new { x.GateId, x.ShowId })
+                .HasPrincipalKey(x => new { x.Id, x.ShowId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.StaffUserId, x.ExpiresAt });
+        });
+
+        modelBuilder.Entity<OfflineCheckInBundleTicket>(e =>
+        {
+            e.ToTable("offline_check_in_bundle_tickets");
+            e.HasKey(x => new { x.BundleId, x.TicketId });
+            e.Property(x => x.TokenVersion).IsRequired();
+            e.Property(x => x.SeatLabel).HasMaxLength(32);
+            e.HasOne<OfflineCheckInBundle>()
+                .WithMany()
+                .HasForeignKey(x => x.BundleId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<TicketPrincipal>()
+                .WithMany()
+                .HasForeignKey(x => x.TicketId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.TicketId);
+        });
+
+        modelBuilder.Entity<OfflineCheckInEvent>(e =>
+        {
+            e.ToTable("offline_check_in_events");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Outcome).HasMaxLength(32).IsRequired();
+            e.Property(x => x.ScannedAt).IsRequired();
+            e.Property(x => x.SyncedAt).IsRequired();
+            e.Property(x => x.CheckedInAt);
+            e.Property(x => x.Fingerprint).HasMaxLength(64).IsRequired();
+            e.Property(x => x.DeviceId).HasMaxLength(128);
+            e.Property(x => x.ClockSkewSeconds).IsRequired();
+            e.Property(x => x.AssignmentWindowViolation).IsRequired();
+            e.Property(x => x.TicketRevokedAtSync).IsRequired();
+            e.HasOne<OfflineCheckInBundle>()
+                .WithMany()
+                .HasForeignKey(x => x.BundleId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<TicketPrincipal>()
+                .WithMany()
+                .HasForeignKey(x => x.TicketId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Gate>()
+                .WithMany()
+                .HasForeignKey(x => new { x.GateId, x.ShowId })
+                .HasPrincipalKey(x => new { x.Id, x.ShowId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.TicketId, x.ScannedAt });
+        });
+
+        modelBuilder.Entity<OfflineRevokedAdmission>(e =>
+        {
+            e.ToTable("offline_revoked_admissions");
+            e.HasKey(x => x.OfflineEventId);
+            e.Property(x => x.OfflineEventId).ValueGeneratedNever();
+            e.Property(x => x.TicketId).IsRequired();
+            e.Property(x => x.ShowId).IsRequired();
+            e.Property(x => x.GateId).IsRequired();
+            e.Property(x => x.StaffUserId).IsRequired();
+            e.Property(x => x.ScannedAt).IsRequired();
+            e.Property(x => x.SyncedAt).IsRequired();
+            e.HasOne<OfflineCheckInEvent>()
+                .WithOne()
+                .HasForeignKey<OfflineRevokedAdmission>(x => x.OfflineEventId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.ShowId, x.SyncedAt });
+            e.HasIndex(x => new { x.TicketId, x.SyncedAt });
         });
     }
 }

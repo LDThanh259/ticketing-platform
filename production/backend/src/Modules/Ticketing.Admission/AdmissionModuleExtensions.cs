@@ -30,6 +30,8 @@ public static class AdmissionModuleExtensions
     public static IServiceCollection AddAdmissionModule(
         this IServiceCollection services, IConfiguration configuration)
     {
+        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+
         // Persistence — Postgres khi có connection string, InMemory fallback cho dev/test
         // (đúng cách các module khác làm: Payment thì chỉ chấp nhận Postgres).
         var postgresConnection = configuration.GetConnectionString("Postgres");
@@ -45,11 +47,17 @@ public static class AdmissionModuleExtensions
         services.Configure<AdmissionQrOptions>(configuration.GetSection(AdmissionQrOptions.SectionName));
         services.Configure<Api.AdmissionRateLimitOptions>(
             configuration.GetSection(Api.AdmissionRateLimitOptions.SectionName));
+        services.Configure<Application.IdempotencyRetentionOptions>(
+            configuration.GetSection(Application.IdempotencyRetentionOptions.SectionName));
         services.AddScoped<CheckInAssignmentStore>();
         services.AddScoped<CheckInIdempotencyStore>();
         services.AddScoped<CheckInAuthorizationService>();
         services.AddScoped<GateStore>();
         services.AddScoped<CheckInService>();
+        services.AddScoped<ScanAttemptAuditService>();
+        services.AddScoped<OfflineCheckInBundleService>();
+        services.AddScoped<OfflineCheckInSyncService>();
+        services.AddScoped<OfflineCheckInEventProcessor>();
         // Organizer Center: thống kê đã check-in theo show (chỉ đọc check_ins).
         services.AddScoped<OrganizerCheckInQueries>();
 

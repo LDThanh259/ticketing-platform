@@ -126,7 +126,9 @@ public sealed class QrKeyRing
         var ecdsa = ECDsa.Create();
         try
         {
-            var pem = key.PrivateKeyPem.Trim();
+            var pem = !string.IsNullOrWhiteSpace(key.PrivateKeyFile)
+                ? File.ReadAllText(key.PrivateKeyFile).Trim()
+                : key.PrivateKeyPem.Trim();
             var text = pem.StartsWith("-----", StringComparison.Ordinal)
                 ? pem
                 : System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(pem));
@@ -134,7 +136,7 @@ public sealed class QrKeyRing
             ecdsa.ImportFromPem(text);
             return ecdsa;
         }
-        catch (Exception ex) when (ex is CryptographicException or ArgumentException or FormatException)
+        catch (Exception ex) when (ex is CryptographicException or ArgumentException or FormatException or IOException or UnauthorizedAccessException)
         {
             ecdsa.Dispose();
             throw new QrKeyConfigurationException(

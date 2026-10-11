@@ -30,6 +30,7 @@ public static class TicketingEndpoints
         // Không nhúng token vào danh sách vé để mỗi lần mở danh sách không phát hành token mới.
         app.MapGet("/api/v1/me/tickets/{ticketId:guid}/qr", GetMyTicketQr)
             .RequireAuthorization()
+            .RequireRateLimiting("ticket-qr")
             .WithTags("Tickets");
 
         return app;

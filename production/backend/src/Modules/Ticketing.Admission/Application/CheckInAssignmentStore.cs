@@ -13,7 +13,8 @@ public sealed record AssignmentGrantRequest(
     Guid GrantedBy,
     string Permission,
     DateTime ValidFrom,
-    DateTime? ValidUntil);
+    DateTime? ValidUntil,
+    string? OverrideReason = null);
 
 public sealed record ActiveCheckInScope(
     Guid AssignmentId,

@@ -162,9 +162,9 @@ services:
       OTEL_EXPORTER_OTLP_PROTOCOL: grpc
       OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-10000}
 
-      # Trust only the real frontend/Nginx address or its dedicated subnet so
-      # forwarded client IPs partition the per-IP booking rate budget correctly.
-      ReverseProxy__KnownProxies__0: ${REVERSE_PROXY_KNOWN_PROXY_0:-}
+      # Trust only Nginx's fixed address on admission-proxy. The frontend still uses the
+      # default network for the rest of Compose; unrelated containers are not trusted proxies.
+      ReverseProxy__KnownProxies__0: ${REVERSE_PROXY_KNOWN_PROXY_0:-172.31.254.2}
       ReverseProxy__KnownNetworks__0: ${REVERSE_PROXY_KNOWN_NETWORK_0:-}
 
       # PostgreSQL — migrations apply khi backend start (Migrations__ApplyOnStartup)
@@ -214,15 +214,16 @@ services:
       Identity__Mfa__Enabled: ${IDENTITY_MFA_ENABLED:-false}
       Catalog__BackfillPublishedShowMapsOnStartup: ${CATALOG_BACKFILL_PUBLISHED_SHOW_MAPS:-true}
 
-      # Ký token vé (D5). Private key chỉ nằm ở production/.env (git-ignored) hoặc secret
-      # manager — KHÔNG commit vào repo. Thiếu TICKETING_QR_PRIVATEKEYPEM thì
+      # Ký token vé (D5). Compose mount secret file tại /run/secrets/ticketing_qr_private_key;
+      # ứng dụng đọc private key từ file, không đưa nội dung khóa vào biến môi trường.
+      # Thiếu secret file thì
       # Readiness kiểm tra DB, auth server và cấu hình QR dùng để cấp/quét vé.
       Ticketing__Qr__Issuer: ${TICKETING_QR_ISSUER:-}
       Ticketing__Qr__Audience: ${TICKETING_QR_AUDIENCE:-}
       Ticketing__Qr__ExpiryBuffer: ${TICKETING_QR_EXPIRY_BUFFER:-24:00:00}
       Ticketing__Qr__ClockSkewSeconds: ${TICKETING_QR_CLOCK_SKEW_SECONDS:-60}
       Ticketing__Qr__Keys__0__Kid: ${TICKETING_QR_KID:-}
-      Ticketing__Qr__Keys__0__PrivateKeyPem: ${TICKETING_QR_PRIVATEKEYPEM:-}
+      Ticketing__Qr__Keys__0__PrivateKeyFile: /run/secrets/ticketing_qr_private_key
       Ticketing__Qr__Keys__0__NotBefore: ${TICKETING_QR_NOTBEFORE:-}
       Ticketing__Qr__Keys__0__NotAfter: ${TICKETING_QR_NOTAFTER:-}
       Ticketing__Qr__Keys__0__Status: ${TICKETING_QR_STATUS:-Active}
@@ -275,12 +276,19 @@ services:
       Media__MinIO__BucketName: ${MEDIA_MINIO_BUCKET:-ticketing-media}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    networks:
+      default: {}
+      admission-proxy:
+        aliases:
+          - admission-api-proxy
     ports:
       # Loopback: /internal/* chỉ truy cập từ host (F1b hardening).
       - "127.0.0.1:${BACKEND_HOST_PORT:-5000}:8080"
     volumes:
       - media-data:/app/App_Data/media     # media local sống sót qua restart
       - data-protection-keys:/app/App_Data/keys
+    secrets:
+      - ticketing_qr_private_key
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health/live || exit 1"]
       interval: 10s
@@ -301,6 +309,10 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:${FRONTEND_HOST_PORT:-3000}:80"
+    networks:
+      default: {}
+      admission-proxy:
+        ipv4_address: 172.31.254.2
 
   prometheus:
     image: prom/prometheus:v3.14.0
@@ -341,3 +353,14 @@ volumes:
   minio-data:
   prometheus-data:
   alertmanager-data:
+
+secrets:
+  ticketing_qr_private_key:
+    file: ${TICKETING_QR_PRIVATE_KEY_FILE:?Set TICKETING_QR_PRIVATE_KEY_FILE to a private host key file}
+
+networks:
+  admission-proxy:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.31.254.0/29

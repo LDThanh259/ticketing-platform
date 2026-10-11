@@ -57,7 +57,10 @@ public enum CheckInResultCode
     /// "denied" vào bản ghi idempotency, nếu không một lần cấu hình hỏng sẽ khóa vĩnh viễn
     /// <c>Idempotency-Key</c> của lần quét đó (D6: fail-closed nhưng phải phục hồi được).
     /// </summary>
-    QrKeysUnavailable = 12
+    QrKeysUnavailable = 12,
+
+    /// <summary>Show đã bị huỷ; không cho nhận vé tại cổng.</summary>
+    ShowCancelled = 13
 }
 
 /// <summary>Body response trả về cho scanner khi vé được nhận.</summary>
@@ -75,7 +78,10 @@ public sealed record CheckInResponse(
     string? SeatLabel,
     Guid? SectionId,
     DateTime CheckedInAt,
-    string Result);
+    string Result,
+    string? EventName = null,
+    DateTime? ShowStartAt = null,
+    string? VenueName = null);
 
 /// <summary>Yêu cầu quét vé đúng theo D1: <c>{ showId, qrToken, gateId }</c>.</summary>
 public sealed record CheckInRequest(Guid ShowId, string QrToken, Guid GateId);
@@ -106,6 +112,7 @@ public sealed class CheckInService(
     ICrossModuleUnitOfWork uow,
     ITicketStateGuard ticketGuard,
     ITicketQrKeyProvider keys,
+    ICatalogShowScheduleReader showSchedule,
     IOptions<AdmissionQrOptions> qrOptions,
     CheckInAuthorizationService authorization,
     CheckInIdempotencyStore idempotency,
@@ -165,11 +172,23 @@ public sealed class CheckInService(
             return CheckInOutcomeResult.Forbidden();
         }
 
-        if (await authorization.AuthorizeAsync(request.ShowId, request.GateId, ct)
+        if (await authorization.AuthorizeAsync(request.ShowId, request.GateId, dbNow, ct)
             != CheckInAuthorization.Allowed)
         {
             await unit.RollbackAsync(ct);
             return CheckInOutcomeResult.Forbidden();
+        }
+
+        var schedule = await showSchedule.GetScheduleAsync(request.ShowId, ct);
+        if (schedule is null)
+        {
+            await unit.RollbackAsync(ct);
+            return CheckInOutcomeResult.Forbidden();
+        }
+        if (schedule.IsCancelled)
+        {
+            await unit.RollbackAsync(ct);
+            return CheckInOutcomeResult.ShowCancelled();
         }
 
         // 2) Idempotency (D1) — trong CÙNG transaction với lần ghi check-in.
@@ -240,22 +259,22 @@ public sealed class CheckInService(
         var snapshot = await ticketGuard.LockAsync(unit, ticketId, ct);
         if (snapshot is null)
             return await DenyAsync(unit, reservation.RecordId, staffUserId, request, correlationId, dbNow,
-                CheckInOutcomeResult.InvalidToken(TicketQrVerificationOutcome.Malformed), ct);
+                CheckInOutcomeResult.InvalidToken(TicketQrVerificationOutcome.Malformed) with { VerifiedTicketId = ticketId }, ct);
 
         if (snapshot.ShowId != request.ShowId)
             return await DenyAsync(unit, reservation.RecordId, staffUserId, request, correlationId, dbNow,
-                CheckInOutcomeResult.WrongShow(), ct);
+                CheckInOutcomeResult.WrongShow() with { VerifiedTicketId = ticketId }, ct);
 
         if (snapshot.State == TicketState.Revoked)
             return await DenyAsync(unit, reservation.RecordId, staffUserId, request, correlationId, dbNow,
-                CheckInOutcomeResult.Revoked(), ct);
+                CheckInOutcomeResult.Revoked() with { VerifiedTicketId = ticketId }, ct);
 
         if (snapshot.TokenVersion != payload.TokenVersion)
         {
             // Vé đã bị thu hồi rồi phát hành lại (tokenVersion tăng) nhưng token này là bản cũ:
             // coi như không còn hiệu lực, KHÔNG đoán theo trạng thái hiện tại.
             return await DenyAsync(unit, reservation.RecordId, staffUserId, request, correlationId, dbNow,
-                CheckInOutcomeResult.InvalidToken(TicketQrVerificationOutcome.BadSignature), ct);
+                CheckInOutcomeResult.InvalidToken(TicketQrVerificationOutcome.BadSignature) with { VerifiedTicketId = ticketId }, ct);
         }
 
         // 5) Đã quét chưa — unique(TicketId) vẫn là hàng rào cuối nếu có race.
@@ -268,7 +287,7 @@ public sealed class CheckInService(
         {
             // Khác Idempotency-Key nhưng vé đã vào cổng: AlreadyUsed + mốc thời gian gốc.
             return await DenyAsync(unit, reservation.RecordId, staffUserId, request, correlationId, dbNow,
-                CheckInOutcomeResult.AlreadyUsed(usedAt), ct);
+                CheckInOutcomeResult.AlreadyUsed(usedAt) with { VerifiedTicketId = ticketId }, ct);
         }
 
         var checkIn = new CheckIn
@@ -291,7 +310,8 @@ public sealed class CheckInService(
 
         var accepted = CheckInOutcomeResult.Accepted(new CheckInResponse(
             ticketId, request.ShowId, request.GateId,
-            snapshot.SeatLabel, snapshot.SectionId, dbNow, "accepted"));
+            snapshot.SeatLabel, snapshot.SectionId, dbNow, "accepted",
+            snapshot.EventName, snapshot.ShowStartAt, snapshot.VenueName));
         await CompleteAsync(unit, reservation.RecordId, accepted, dbNow, ct);
         await unit.CommitAsync(ct);
 
@@ -299,7 +319,7 @@ public sealed class CheckInService(
             "AUDIT check-in accepted: ticket={TicketId} show={ShowId} gate={GateId} staff={StaffId} at={At:O} corr={CorrelationId}",
             ticketId, request.ShowId, request.GateId, staffUserId, dbNow, correlationId);
 
-        return accepted;
+        return accepted with { VerifiedTicketId = ticketId };
     }
 
     /// <summary>
@@ -337,6 +357,9 @@ public sealed class CheckInService(
 /// <summary>Kết quả nội bộ của <see cref="CheckInService"/> kèm HTTP status và body.</summary>
 public sealed record CheckInOutcomeResult(CheckInResultCode Code, int Status, object? Body)
 {
+    /// <summary>Ticket identifier only when QR signature verification succeeded.</summary>
+    public Guid? VerifiedTicketId { get; init; }
+
     public static CheckInOutcomeResult Validation(string detail) =>
         new(CheckInResultCode.ValidationError, StatusCodes.Status400BadRequest,
             new { error = "ValidationError", errorCode = "VALIDATION_ERROR", detail });
@@ -364,6 +387,10 @@ public sealed record CheckInOutcomeResult(CheckInResultCode Code, int Status, ob
     public static CheckInOutcomeResult Revoked() =>
         new(CheckInResultCode.Revoked, StatusCodes.Status409Conflict,
             new { error = "Conflict", errorCode = "TICKET_REVOKED" });
+
+    public static CheckInOutcomeResult ShowCancelled() =>
+        new(CheckInResultCode.ShowCancelled, StatusCodes.Status409Conflict,
+            new { error = "Conflict", errorCode = "SHOW_CANCELLED" });
 
     public static CheckInOutcomeResult WrongShow() =>
         new(CheckInResultCode.WrongShow, StatusCodes.Status422UnprocessableEntity,

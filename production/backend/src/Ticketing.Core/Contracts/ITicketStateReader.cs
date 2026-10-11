@@ -40,7 +40,11 @@ public sealed record TicketStateSnapshot(
     TicketState State,
     int TokenVersion,
     string? SeatLabel,
-    Guid? SectionId);
+    Guid? SectionId,
+    string? EventName = null,
+    DateTime? ShowStartAt = null,
+    string? VenueName = null,
+    DateTime? RevokedAt = null);
 
 /// <summary>
 /// Ticketing → Admission: đọc trạng thái vé qua contract công khai.

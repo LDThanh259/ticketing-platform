@@ -123,7 +123,18 @@ export interface OrderView {
   currency: SupportedCurrency;
   expiresAt: string;
   createdAt: string;
+  paidAt?: string | null;
   items: OrderItemView[];
+  eventName?: string | null;
+  showStartAt?: string | null;
+  venueName?: string | null;
+}
+
+export interface OrderPage {
+  items: OrderView[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
 }
 
 // -------------------------------------------------------------------------------------
@@ -161,6 +172,7 @@ export type PaymentErrorName =
   | 'invalid_idempotency_key'
   | 'order_id_required'
   | 'order_not_payable'
+  | 'payment_amount_not_positive'
   | 'payment_pending_reconciliation'
   | 'hold_expiring'
   | 'payment_attempt_active'
@@ -319,6 +331,10 @@ export const bookingApi = {
   /** Nguồn hiển thị trạng thái sau khi quay lại từ provider. */
   getOrder(orderId: string, signal?: AbortSignal) {
     return apiFetch<OrderView>(`${BOOKING}/orders/${encodeURIComponent(orderId)}`, { signal });
+  },
+
+  listOrders(page = 1, pageSize = 100, signal?: AbortSignal) {
+    return apiFetch<OrderPage>(`${BOOKING}/orders?page=${page}&pageSize=${pageSize}`, { signal });
   },
 };
 

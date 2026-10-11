@@ -2,6 +2,13 @@ import { render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from './auth';
 import { ApiError } from './apiTypes';
+import { SESSION_UNAUTHORIZED_EVENT } from './apiClient.v2';
+
+const offlineStorage = vi.hoisted(() => ({
+  getOfflineScanCount: vi.fn(async () => 0),
+  clearOfflineData: vi.fn(async () => {}),
+}));
+vi.mock('../scanner/offlineScanner', () => offlineStorage);
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -16,6 +23,10 @@ beforeEach(() => {
   document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
   sessionStorage.clear();
   localStorage.clear();
+  offlineStorage.getOfflineScanCount.mockReset();
+  offlineStorage.getOfflineScanCount.mockResolvedValue(0);
+  offlineStorage.clearOfflineData.mockReset();
+  offlineStorage.clearOfflineData.mockResolvedValue();
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -167,6 +178,7 @@ describe('AuthProvider (BFF session contract)', () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ success: true, data: { success: true } }));
     const logout = await observed!.logout();
     expect(logout).toBe(true);
+    expect(offlineStorage.clearOfflineData).toHaveBeenCalledTimes(1);
     await vi.waitFor(() => expect(observed?.isAuthenticated).toBe(false));
     expect(observed?.session?.authenticated).toBe(false);
     const forbidden = /(access[_-]?token|refresh[_-]?token|id[_-]?token|authorization|bearer)/i;
@@ -197,6 +209,17 @@ describe('AuthProvider (BFF session contract)', () => {
     await vi.waitFor(() => expect(observed?.isAuthenticated).toBe(false));
     expect(observed?.session?.authenticated).toBe(false);
     expect(observed?.hasPermission('identity.users.read.global')).toBe(false);
+  });
+
+  it('preserves pending offline data when a session is invalidated without an explicit logout', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ success: true, data: VALID }));
+    renderAuth();
+    await vi.waitFor(() => expect(observed?.isAuthenticated).toBe(true));
+
+    window.dispatchEvent(new Event(SESSION_UNAUTHORIZED_EVENT));
+
+    await vi.waitFor(() => expect(observed?.isAuthenticated).toBe(false));
+    expect(offlineStorage.clearOfflineData).not.toHaveBeenCalled();
   });
 
   it('keeps the session and shows the banner when a background refresh is rate limited', async () => {

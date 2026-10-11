@@ -2,6 +2,29 @@ import { ApiError } from './apiTypes';
 import { apiFetch } from './apiClient.v2';
 
 const ADMISSION = '/api/admission';
+const DEVICE_ID_STORAGE_KEY = 'ticketing.scanner.device-id';
+
+function getScannerDeviceId(): string | undefined {
+  try {
+    let id = window.localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+    if (!id) {
+      id = crypto.randomUUID();
+      window.localStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
+    }
+    return id;
+  } catch {
+    return undefined;
+  }
+}
+
+export interface TicketQrPublicKey {
+  kid: string;
+  algorithm: string;
+  publicKeySpkiBase64: string;
+  notBefore: string;
+  notAfter?: string | null;
+  acceptsVerification: boolean;
+}
 
 export interface CheckInRequest {
   showId: string;
@@ -17,6 +40,12 @@ export interface StaffCheckInScope {
   gateName: string;
 }
 
+export interface OfflineTicketChange {
+  ticketId: string;
+  tokenVersion: number;
+  isRevoked: boolean;
+}
+
 export interface CheckInAccepted {
   ticketId: string;
   showId: string;
@@ -26,6 +55,9 @@ export interface CheckInAccepted {
   sectionId?: string | null;
   checkedInAt: string;
   result: 'accepted';
+  eventName?: string | null;
+  showStartAt?: string | null;
+  venueName?: string | null;
 }
 
 /**
@@ -36,6 +68,7 @@ export interface CheckInAccepted {
 export type CheckInErrorCode =
   | 'TICKET_ALREADY_USED'
   | 'TICKET_REVOKED'
+  | 'SHOW_CANCELLED'
   | 'WRONG_SHOW'
   | 'INVALID_TOKEN'
   | 'EXPIRED_TOKEN'
@@ -44,7 +77,8 @@ export type CheckInErrorCode =
   | 'CHECKIN_FORBIDDEN'
   | 'VALIDATION_ERROR'
   | 'QR_KEYS_UNAVAILABLE'
-  | 'RATE_LIMITED';
+  | 'RATE_LIMITED'
+  | 'TICKET_NOT_IN_OFFLINE_SNAPSHOT';
 
 export type CheckInOutcome =
   | { status: 'accepted'; accepted: CheckInAccepted }
@@ -75,6 +109,38 @@ export async function getMyCheckInScopes(signal?: AbortSignal): Promise<StaffChe
   return response.items;
 }
 
+export async function createOfflineCheckInBundle(showId: string, gateId: string, signal?: AbortSignal) {
+  return apiFetch<import('../scanner/offlineScanner').OfflineCheckInBundle>(`${ADMISSION}/offline-check-in-bundles`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ showId, gateId }), signal,
+  });
+}
+
+export async function getOfflineTicketChanges(bundleId: string, signal?: AbortSignal) {
+  return apiFetch<{ changes: OfflineTicketChange[] }>(
+    `${ADMISSION}/offline-check-in-bundles/${encodeURIComponent(bundleId)}/ticket-changes`, { signal }
+  );
+}
+
+export async function syncOfflineCheckIns(
+  bundleId: string,
+  scans: Pick<import('../scanner/offlineScanner').OfflineQueuedScan, 'eventId' | 'qrToken' | 'scannedAt'>[],
+  signal?: AbortSignal
+) {
+  const deviceId = getScannerDeviceId();
+  return apiFetch<{ items: {
+    eventId: string; outcome: string; errorCode?: string; warnings?: string[]; checkedInAt?: string;
+  }[] }>(
+    `${ADMISSION}/offline-check-ins/sync`, {
+      method: 'POST', headers: {
+        'Content-Type': 'application/json',
+        ...(deviceId ? { 'X-Scanner-Device-Id': deviceId } : {}),
+      },
+      body: JSON.stringify({ bundleId, scans }), signal,
+    }
+  );
+}
+
 export function checkInErrorCode(error: unknown): CheckInErrorCode | undefined {
   if (!(error instanceof ApiError)) return undefined;
   const code = (error.problem as { errorCode?: string } | undefined)?.errorCode;
@@ -93,10 +159,15 @@ export async function submitCheckIn(
   idempotencyKey: string,
   signal?: AbortSignal
 ): Promise<CheckInOutcome> {
+  const deviceId = getScannerDeviceId();
   try {
     const accepted = await apiFetch<CheckInAccepted>(`${ADMISSION}/check-ins`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+        ...(deviceId ? { 'X-Scanner-Device-Id': deviceId } : {}),
+      },
       body: JSON.stringify(request),
       signal,
     });

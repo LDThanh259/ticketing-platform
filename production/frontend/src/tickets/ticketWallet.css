@@ -203,6 +203,16 @@
   margin-bottom: 36px;
 }
 
+.ticket-wallet-pending {
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  border: 1px solid rgb(var(--tbx-accent-rgb) / 28%);
+  border-radius: 14px;
+  background: rgb(var(--tbx-accent-rgb) / 8%);
+  color: var(--tbx-ink);
+  line-height: 1.5;
+}
+
 .ticket-wallet-summary-card {
   display: flex;
   min-width: 0;

@@ -11,6 +11,9 @@ public static class AdmissionPermissions
 
     /// <summary>Quyền cấp/thu hồi assignment (Operations provisioning owner).</summary>
     public const string AssignmentManage = "admission.assignment.manage";
+
+    /// <summary>Cho phép cấp assignment ngoài show -4h/+24h mặc định.</summary>
+    public const string AssignmentScheduleOverride = "admission.assignment.schedule.override";
 }
 
 /// <summary>Kết quả kiểm tra quyền quét vé.</summary>
@@ -27,7 +30,7 @@ public enum CheckInAuthorization
 }
 
 /// <summary>
-/// Kiểm tra quyền quét vé cho từng request (D8 Option B — đề xuất của agent, owner chưa chốt).
+/// Kiểm tra quyền quét vé cho từng request theo assignment của staff tại show/cổng.
 ///
 /// <para><b>Vì sao assignment chứ không phải permission là nguồn quyết định.</b> Permission
 /// trả lời "người này có thuộc tổ chức và có quyền quét vé không", nhưng không trả lời được
@@ -52,11 +55,15 @@ public sealed class CheckInAuthorizationService(
 
     public async Task<CheckInAuthorization> AuthorizeAsync(
         Guid showId, Guid gateId, CancellationToken ct)
+        => await AuthorizeAsync(showId, gateId, _time.GetUtcNow().UtcDateTime, ct);
+
+    public async Task<CheckInAuthorization> AuthorizeAsync(
+        Guid showId, Guid gateId, DateTime databaseNow, CancellationToken ct)
     {
         if (currentUser.UserId is not Guid staffId) return CheckInAuthorization.Unauthenticated;
 
         var assigned = await assignments.IsAssignedAsync(
-            staffId, showId, gateId, _time.GetUtcNow().UtcDateTime, ct);
+            staffId, showId, gateId, databaseNow, ct);
 
         return assigned ? CheckInAuthorization.Allowed : CheckInAuthorization.NotAssigned;
     }

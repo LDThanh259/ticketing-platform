@@ -23,7 +23,7 @@ public class SeedCatalogTests
     public void Permissions_ContainExpectedKeys()
     {
         var keys = SeedCatalog.Permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(33, keys.Count); // 14 identity + 2 media + 12 catalog + 2 admission + 3 notification
+        Assert.Equal(34, keys.Count); // 14 identity + 2 media + 12 catalog + 3 admission + 3 notification
         foreach (var expected in new[]
                  {
                      "identity.users.read.global", "identity.users.read.org",
@@ -47,6 +47,7 @@ public class SeedCatalogTests
                      "catalog.events.attendees.read", "catalog.events.reports.read",
                      // Admission module (Phase 9)
                      "admission.checkin.execute", "admission.assignment.manage",
+                     "admission.assignment.schedule.override",
                      // Notification — mỗi phạm vi cấu hình một mã riêng, tách bạch với
                      // Catalog/Users/Audit và không dùng chung quyền admin tổng quát.
                      NotificationPermissions.SystemTemplates,
@@ -139,11 +140,12 @@ public class SeedCatalogTests
     [Fact]
     public void OrgRoles_HaveExpectedOrgPermissions()
     {
-        // org_owner: toàn bộ org-scoped IDENTITY permissions + quyền cấp phân công cổng (D8)
-        // + quyền tải lên media trong tổ chức.
+        // org_owner: org-scoped IDENTITY permissions, quản lý phân công và ngoại lệ giờ diễn,
+        // cùng quyền tải lên media trong tổ chức.
         Assert.Equal(
             new[] { "identity.users.read.org", "identity.users.update.org", "identity.users.lock.org",
                     "identity.roles.manage.org", "identity.audit.read.org", "admission.assignment.manage",
+                    "admission.assignment.schedule.override",
                     "media.assets.upload.org", NotificationPermissions.EventTemplates },
             SeedCatalog.PermissionKeysForRole("org_owner"));
         Assert.Equal(
@@ -206,12 +208,12 @@ public class IdentitySeederTests
         await seeder.SeedAsync(); // lần 2 phải là no-op
 
         Assert.Equal(7, store.Roles.Count);
-        // 14 identity + 2 media + 12 catalog + 2 admission + 3 notification = 33
-        Assert.Equal(33, store.Permissions.Count);
+        // 14 identity + 2 media + 12 catalog + 3 admission + 3 notification = 34
+        Assert.Equal(34, store.Permissions.Count);
         Assert.Equal(7, store.Roles.Values.Count(r => r.IsSystem));
-        // admin 14 + support 3 + organizer 11 + org_owner 8 + org_admin 4 + org_staff 1 = 41
+        // admin 14 + support 3 + organizer 11 + org_owner 9 + org_admin 4 + org_staff 1 = 42
         // (notification: admin nhận 2 mã global, organizer/org_owner nhận 1 mã org-scoped)
-        Assert.Equal(41, store.RolePermissions.Values.Sum(set => set.Count));
+        Assert.Equal(42, store.RolePermissions.Values.Sum(set => set.Count));
     }
 }
 

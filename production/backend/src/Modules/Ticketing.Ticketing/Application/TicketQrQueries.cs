@@ -1,5 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
+using Npgsql;
+using NpgsqlTypes;
 using Ticketing.Core.Contracts;
 using Ticketing.Ticketing.Application.Qr;
 using Ticketing.Ticketing.Domain;
@@ -95,10 +98,65 @@ public sealed class TicketQrQueries(
         var expiresAt = new DateTimeOffset(
             DateTime.SpecifyKind(show.EndAt, DateTimeKind.Utc)).Add(_options.ExpiryBuffer);
 
-        var signed = signer.Sign(ticket.Id, ticket.ShowId, ticket.TokenVersion, expiresAt);
+        int tokenVersion;
+        DateTime issuedAt;
+        if (db.Database.IsRelational())
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await using var command = new NpgsqlCommand(
+                """
+                UPDATE "tickets"
+                SET "TokenVersion" = "TokenVersion" + 1,
+                    "QrIssueCount" = "QrIssueCount" + 1,
+                    "LastQrIssuedAt" = CURRENT_TIMESTAMP
+                WHERE "Id" = @ticket_id AND "ActorId" = @actor_id AND "Status" = 'Issued'
+                RETURNING "TokenVersion", "LastQrIssuedAt"
+                """, (NpgsqlConnection)db.Database.GetDbConnection(),
+                (NpgsqlTransaction)transaction.GetDbTransaction());
+            command.Parameters.Add(new NpgsqlParameter("ticket_id", NpgsqlDbType.Uuid) { Value = ticket.Id });
+            command.Parameters.Add(new NpgsqlParameter("actor_id", NpgsqlDbType.Uuid) { Value = actorId });
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct))
+            {
+                await reader.DisposeAsync();
+                await transaction.RollbackAsync(ct);
+                return (QrIssueOutcome.Revoked, null);
+            }
+            tokenVersion = reader.GetInt32(0);
+            issuedAt = DateTime.SpecifyKind(reader.GetDateTime(1), DateTimeKind.Utc);
+            await reader.DisposeAsync();
 
+            var signed = signer.Sign(ticket.Id, ticket.ShowId, tokenVersion, expiresAt);
+            db.TicketQrIssueAudits.Add(new TicketQrIssueAudit
+            {
+                Id = Guid.NewGuid(), TicketId = ticket.Id, ActorId = actorId,
+                TokenVersion = tokenVersion, IssuedAt = issuedAt
+            });
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return (QrIssueOutcome.Ok, new TicketQrView(
+                ticket.Id, ticket.ShowId, signed.Token, signed.Kid, signed.ExpiresAt,
+                ticket.SeatLabel, ticket.SectionId));
+        }
+
+        // InMemory is used by local tests only; keep the same version invalidation semantics.
+        var current = await db.Tickets.SingleOrDefaultAsync(
+            t => t.Id == ticket.Id && t.ActorId == actorId && t.Status == TicketStatus.Issued, ct);
+        if (current is null) return (QrIssueOutcome.Revoked, null);
+        current.TokenVersion++;
+        current.QrIssueCount++;
+        current.LastQrIssuedAt = DateTime.UtcNow;
+        tokenVersion = current.TokenVersion;
+        issuedAt = current.LastQrIssuedAt.Value;
+        var memorySigned = signer.Sign(ticket.Id, ticket.ShowId, tokenVersion, expiresAt);
+        db.TicketQrIssueAudits.Add(new TicketQrIssueAudit
+        {
+            Id = Guid.NewGuid(), TicketId = ticket.Id, ActorId = actorId,
+            TokenVersion = tokenVersion, IssuedAt = issuedAt
+        });
+        await db.SaveChangesAsync(ct);
         return (QrIssueOutcome.Ok, new TicketQrView(
-            ticket.Id, ticket.ShowId, signed.Token, signed.Kid, signed.ExpiresAt,
+            ticket.Id, ticket.ShowId, memorySigned.Token, memorySigned.Kid, memorySigned.ExpiresAt,
             ticket.SeatLabel, ticket.SectionId));
     }
 }

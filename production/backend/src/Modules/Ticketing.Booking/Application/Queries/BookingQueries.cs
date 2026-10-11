@@ -97,6 +97,7 @@ public sealed class BookingQueries(BookingDbContext db)
                     o.Currency,
                     o.ExpiresAt,
                     o.CreatedAt,
+                    o.PaidAt,
                     o.EventName,
                     o.ShowStartAt,
                     o.VenueName,
@@ -142,7 +143,8 @@ public sealed class BookingQueries(BookingDbContext db)
         row.EventName,
         row.ShowStartAt is { } showStart ? Utc(showStart) : null,
         row.VenueName,
-        row.VenueAddress);
+        row.VenueAddress,
+        row.PaidAt is { } paidAt ? Utc(paidAt) : null);
 
     private static OrderView ToView(Order order, DateTime dbNow) => new(
         order.Id,
@@ -159,7 +161,8 @@ public sealed class BookingQueries(BookingDbContext db)
         order.EventName,
         order.ShowStartAt is { } showStart ? Utc(showStart) : null,
         order.VenueName,
-        order.VenueAddress);
+        order.VenueAddress,
+        order.PaidAt is { } paidAt ? Utc(paidAt) : null);
 
     private async Task<DateTime> ReadDbNowAsync(CancellationToken ct)
     {
@@ -188,6 +191,7 @@ public sealed class BookingQueries(BookingDbContext db)
         string Currency,
         DateTime ExpiresAt,
         DateTime CreatedAt,
+        DateTime? PaidAt,
         string? EventName,
         DateTime? ShowStartAt,
         string? VenueName,

@@ -33,6 +33,7 @@ vi.mock('../shared/auth', async (importOriginal) => {
     ...actual,
     useAuth: () => ({
       isAuthenticated: true,
+      hasPermission: () => true,
       user: { id: 'org-user-1', name: 'Test Organizer' },
       login: vi.fn(),
       logout: vi.fn(),

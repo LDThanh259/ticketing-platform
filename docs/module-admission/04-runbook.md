@@ -1,9 +1,94 @@
 # Admission — Runbook vận hành soát vé (Phase 9)
 
-> Phạm vi: luồng check-in online và cấp/thu hồi phân công cổng.
-> Mọi ngưỡng, retention và quy tắc SLA trong tài liệu này là **đề xuất của agent**, owner chưa
-> chốt (xem `docs/product/decision-backlog.md`). Chỉ sửa ở `appsettings.json`/biến môi trường,
-> không sửa trong code.
+> Phạm vi: luồng check-in online/offline và cấp/thu hồi phân công cổng.
+> Các ngưỡng cấu hình bên dưới là giá trị mặc định; event lead phải điền đầu mối trực thật trước
+> khi mở cổng.
+
+## Trước giờ mở cổng
+
+Điền người thật và số điện thoại cho từng show; không mở cổng khi còn dòng `[điền trước sự kiện]`.
+
+| Vai trò | Người trực | Điện thoại | Dự phòng |
+|---|---|---|---|
+| Trưởng cổng | [điền trước sự kiện] | [điền trước sự kiện] | [điền trước sự kiện] |
+| On-call API/Operations | [điền trước sự kiện] | [điền trước sự kiện] | [điền trước sự kiện] |
+| Điều phối sự kiện | [điền trước sự kiện] | [điền trước sự kiện] | [điền trước sự kiện] |
+
+### Đơn Paid chưa phát hành đủ vé
+
+Worker tự thử lại tối đa 10 lần (`Ticketing:PaidTicketReconciliation:MaxAttempts`). Sau lần thứ
+10, order bị dừng tự động, metric `ticketing_ticket_issuance_failed_orders` bật alert
+`PaidOrderTicketIssuanceParked`, còn ví khách chuyển sang hướng dẫn liên hệ hỗ trợ sau 10 phút
+kèm mã order. Admin/on-call lấy danh sách xử lý từ database Ticketing:
+
+```sql
+SELECT "OrderId", "AttemptCount", "LastErrorCode", "LastFailedAt"
+FROM ticket_issuance_failures
+WHERE "AttemptCount" >= 10
+ORDER BY "LastFailedAt" DESC;
+```
+
+Điều tra lỗi theo mã order và `LastErrorCode`, sửa nguyên nhân trước khi mở lại retry. Nếu cấu hình
+`MaxAttempts` thấp hơn 10, dùng chính ngưỡng cấu hình đó trong truy vấn. Không xóa bản ghi thất bại
+khi chưa xác nhận order đang `Paid` và số vé hiện có so với `order_items.Quantity`;
+đối soát lại bằng các alert `IssuedTicketForNonPaidOrder` và `PaidOrderTicketQuantityMismatch`.
+
+### Mạng/API mất kết nối
+
+Trước giờ mở cổng, mỗi staff mở `/scanner` khi còn mạng và chọn **Tải gói offline** cho đúng
+show/cổng. Gói chỉ được cấp khi staff đang có assignment; mỗi tải tạo một audit row trong
+`offline_check_in_bundles`. Gói chỉ chứa ticket ID, token version, ghế/section và public keys;
+không chứa tên, email, điện thoại, QR hay private key. Gói dùng tối đa 12 giờ và đồng bộ tối đa
+7 ngày sau hết hạn. Mở scanner online trước sự kiện ít nhất một lần để cache ứng dụng.
+
+Khi mất mạng, scanner xác minh chữ ký QR bằng public key đã tải, đối chiếu snapshot vé và lưu
+event ID + QR token trong IndexedDB. AES-GCM ở đây chỉ là bảo vệ sơ bộ: khóa nằm cùng origin trong
+IndexedDB nên không chống được mã độc/XSS hoặc người có quyền chạy code cùng origin. Màn hình ghi
+rõ **chờ đồng bộ**, chưa phải kết quả cuối của server. Khi có mạng, scanner tải delta ticket
+version/trạng thái mỗi phút và staff có thể bấm **Đồng bộ**. Server xác minh lại chữ ký bằng key
+ring gồm cả key `Retired`, ID vé, show và trạng thái hiện tại; claim thời gian được kiểm theo giờ
+server lúc phát bundle. Nếu hai thiết bị cùng nhận một vé, lần đến server trước thắng; bản sau
+được lưu `Conflict`, không ghi đè check-in. Giờ thiết bị và giờ server nhận đều được lưu; lệch
+trên 5 phút hoặc giờ thiết bị ngoài cửa sổ assignment sẽ phát cảnh báo. Device ID chỉ là gợi ý
+điều tra.
+
+QR của vé đã bị thu hồi sau lúc tải gói vẫn có thể được nhận offline theo chính sách đã chấp nhận.
+Server ghi thêm `offline_revoked_admissions` và cảnh báo `AdmissionRevokedTicketAdmittedOffline`
+để Operations kiểm tra khoản hoàn tiền. Vé đã thu hồi trước khi tải gói không nằm trong snapshot.
+Người cầm QR được phép
+sử dụng vé; chuyển tiếp email hoặc ảnh QR được xem là chuyển giao quyền vào cổng. Cổng không
+đối chiếu tên/email với giấy tờ. Các event offline được lưu riêng để đối soát; QR không được lưu
+trong database. Đăng xuất sẽ xóa bundle, queue và khóa IndexedDB; nếu còn lượt chưa đồng bộ,
+scanner yêu cầu xác nhận vì hàng đợi trên thiết bị sẽ bị xóa.
+
+Nếu scanner/device không dùng được, Operations xuất danh sách đối chiếu từ PostgreSQL cho từng
+show, mã hóa file, giới hạn quyền đọc cho trưởng cổng và xóa file sau sự kiện. **Không xuất QR
+đã ký, private key hoặc token.** Nếu list bị lộ, thu hồi file và tạo lại trước khi mở cổng.
+
+```sql
+SELECT left(replace(t."Id"::text, '-', ''), 12) AS ticket_code,
+       t."Id" AS ticket_id,
+       t."ShowId" AS show_id,
+       t."SectionId" AS section_id,
+       t."SeatLabel" AS seat,
+       t."Status" AS status,
+       (ci."TicketId" IS NOT NULL) AS checked_in,
+       ci."CheckedInAt" AS checked_in_at
+FROM tickets t
+LEFT JOIN check_ins ci ON ci."TicketId" = t."Id"
+WHERE t."ShowId" = :'show_id'::uuid
+  AND t."Status" = 'Issued'
+ORDER BY t."Id";
+```
+
+`ticket_code` là 12 ký tự đầu của UUID bỏ dấu gạch ngang. Trước khi dùng, kiểm tra mã trùng
+trong file xuất; nếu có, đối chiếu bằng `ticket_id` đầy đủ. File giữ cả trạng thái check-in để
+nhân viên không nhận vé đã dùng. Đây là snapshot: nếu có refund/thu hồi vé sau giờ xuất, xuất lại
+file trước khi mở cổng; khi không thể truy vấn trạng thái hiện tại, báo trưởng cổng để đối soát
+với Operations. Khi API/mạng gián đoạn, trưởng cổng ghi vé đã cho vào sổ giấy
+theo mã vé, cổng, giờ và staff; gọi on-call để báo tình hình. Khi kết nối lại, quét lại qua API
+theo thứ tự ghi nhận và đối chiếu các vé trùng trước khi kết thúc ca. Không tự sửa DB để nhập
+lịch sử thủ công.
 
 ---
 
@@ -44,15 +129,26 @@ liệu nghiệp vụ. Quy trình hỗ trợ:
 |---|---|---|
 | Mọi vé trả `INVALID_TOKEN` | `Admission:Qr` còn khớp `Ticketing:Qr`? Health `ticketing:admission-qr` | Sửa cấu hình, rollout lại |
 | Mọi vé trả `EXPIRED_TOKEN` | Đồng hồ server lệch; key đã quá hạn? | Kiểm tra NTP; kiểm tra `NotAfter` của key |
-| Scanner trả 429 liên tục | Đã vượt 120/phút theo staff, hoặc 600/phút theo IP/NAT? | Nâng ngưỡng tạm thời qua config nếu tải thật |
+| Scanner đã đăng nhập trả 429 | Staff đó đã vượt 30 lần quét/phút? | Kiểm tra retry loop; nếu tải thật cao, tăng `Admission:RateLimit:CheckInPerStaff` |
+| Đồng bộ offline trả 429 | Staff đó đã vượt 30 request đồng bộ/phút? | Mỗi request nhận tối đa 100 sự kiện; kiểm tra retry loop rồi tăng `Admission:RateLimit:OfflineSyncPerStaff` nếu cần |
+| Request ẩn danh trả 429 | IP đã vượt 600/phút? | Kiểm tra IP/proxy và traffic; ngưỡng là `Admission:RateLimit:CheckInPerIp` |
 | Scanner không gửi `X-XSRF-TOKEN` | Cookie `XSRF-TOKEN` còn không? | Đăng nhập lại; nếu SPA dùng domain khác thì phải sửa CORS/CSRF, không tắt CSRF |
 | Một vé quét lúc nào cũng `ALREADY_USED` | Đúng một dòng `check_ins` cho vé đó | Xem `first_checked_in_at`; nếu là quét nhầm đi mục 1 |
-| Scanner offline | Mạng cổng | Check-in **không có** chế độ offline: vé chưa quét được là chưa vào cổng |
+| Scanner offline | Gói offline còn hạn? | Dùng gói đã tải; ghi cục bộ là **chờ đồng bộ**, đối soát sau khi có mạng |
 | Mọi vé trả `QR_KEYS_UNAVAILABLE` (503) | Health `ticketing:qr-signing` / `ticketing:admission-qr` | Lỗi cấu hình khóa, KHÔNG phải lỗi vé — xem mục 4 |
 
-> Check-in không có chế độ offline có bộ đệm. Một máy quét rớt mạng vài giây thì không sao, nhưng
-> nếu thiết kế offline buffer thì phải có cơ chế chống chấp nhận trùng khi kết nối lại — đó là
-> thay đổi kiến trúc, cần owner duyệt riêng.
+> Check-in offline chỉ dùng được với gói vé đã tải trước; không có gói hợp lệ thì dừng nhận vé
+> và chuyển sang danh sách/sổ giấy ở phần trên. Kết quả nghiệp vụ scan online được ghi vào
+> `scan_attempts` (fingerprint SHA-256, không lưu QR thô), cùng gate/staff/device/IP/correlation.
+> Alert `AdmissionTicketSeenAtMultipleGates` báo vé hợp lệ đã được chấp nhận ở cổng khác trong
+> 5 phút; tra chi tiết:
+
+```sql
+SELECT "AttemptedAt", "TicketId", "Outcome", "GateId", "StaffUserId", "DeviceId", "ClientIp", "CorrelationId"
+FROM scan_attempts
+WHERE "TicketId" = :'ticket_id'::uuid
+ORDER BY "AttemptedAt" DESC;
+```
 
 ---
 
@@ -189,9 +285,69 @@ gates that no longer exist, so the roll-forward would fail on data this rollback
 
 ---
 
+## 5c. Preflight migration trên bản sao dữ liệu production
+
+Restore bản sao gần nhất của production vào môi trường scratch và chạy các truy vấn dưới đây
+trước khi áp migration Admission/Ticketing. Không chạy migration lần đầu trên DB đang phục vụ.
+
+```sql
+-- Unique index chỉ cho một assignment chưa thu hồi trên mỗi staff/show/gate.
+SELECT "StaffUserId", "ShowId", "GateId", COUNT(*) AS duplicates
+FROM check_in_assignments
+WHERE "RevokedAt" IS NULL
+GROUP BY "StaffUserId", "ShowId", "GateId"
+HAVING COUNT(*) > 1;
+
+-- Các dòng trả về phải được xử lý trước khi VALIDATE constraint.
+SELECT "Id", "Status" FROM tickets WHERE "Status" NOT IN ('Issued', 'Revoked');
+SELECT "Id", "TokenVersion" FROM tickets WHERE "TokenVersion" < 1;
+
+-- Kiểm tra dữ liệu assignment/check-in có trỏ tới đúng show của gate.
+SELECT ci."Id", ci."GateId", ci."ShowId"
+FROM check_ins ci JOIN gates g ON g."Id" = ci."GateId"
+WHERE g."ShowId" <> ci."ShowId";
+SELECT a."Id", a."GateId", a."ShowId"
+FROM check_in_assignments a JOIN gates g ON g."Id" = a."GateId"
+WHERE g."ShowId" <> a."ShowId";
+```
+
+Sau khi xử lý mọi dòng trả về, chạy `has-pending-model-changes` cho cả hai context từ đúng
+checkout sẽ deploy. Đặt connection string trỏ vào bản sao/scratch database:
+
+```powershell
+$env:ADMISSION_DB = '<scratch Admission connection string>'
+dotnet ef migrations has-pending-model-changes --project production/backend/src/Modules/Ticketing.Admission/Ticketing.Admission.csproj --startup-project production/backend/src/Ticketing.Api/Ticketing.Api.csproj --context AdmissionDbContext
+
+$env:TICKETING_DB = '<scratch Ticketing connection string>'
+dotnet ef migrations has-pending-model-changes --project production/backend/src/Modules/Ticketing.Ticketing/Ticketing.Ticketing.csproj --startup-project production/backend/src/Ticketing.Api/Ticketing.Api.csproj --context TicketingDbContext
+```
+
+`tickets` check constraints được tạo `NOT VALID` rồi `VALIDATE`; unique assignment không hỗ trợ
+`NOT VALID` nên migration chủ động dừng nếu truy vấn duplicate phía trên còn dòng. Chưa có bản
+sao dữ liệu production được cung cấp trong workspace, vì vậy preflight trên dữ liệu thật vẫn là
+bước chưa kiểm chứng.
+
+---
+
 ## 4. Xoay vòng / thu hồi khóa ký QR (D5/D6)
 
 Quy trình (chưa có tool tự động — làm tay theo cấu hình, mỗi lần đổi khóa cần rollout):
+
+Private key được đọc từ file secret, không đặt nội dung PEM trong biến môi trường. Với Compose,
+đặt `TICKETING_QR_PRIVATE_KEY_FILE` trong `production/.env` thành đường dẫn file trên host (mặc
+định `./secrets/ticketing_qr_private_key`); Compose mount file read-only vào
+`/run/secrets/ticketing_qr_private_key`. Image chạy API bằng UID 1654 (`app`). Trên Linux host,
+tạo file ngoài Git rồi giới hạn quyền cho đúng tiến trình API:
+
+```bash
+sudo chown 1654:1654 "$TICKETING_QR_PRIVATE_KEY_FILE"
+sudo chmod 0400 "$TICKETING_QR_PRIVATE_KEY_FILE"
+```
+
+Compose bind-mount với nguồn `file` giữ quyền của file host; `uid/gid/mode` trong Compose bị bỏ
+qua, nên cần xác minh quyền đọc trong container trước khi rollout. Production startup guard thoát
+nếu file thiếu, rỗng hoặc PEM không đọc được. File secret manager ngoài Compose chưa được tích hợp
+hay kiểm chứng.
 
 1. **Thêm** key mới với `Status = Active`, giữ **key cũ ở trạng thái `Retired`** — đây là bước
    quan trọng nhất: key cũ phải còn verify được trong suốt thời gian vé đã phát hành còn hiệu
@@ -233,12 +389,18 @@ Meter: `Ticketing.Admission`.
 | Metric | Nhãn | Ý nghĩa |
 |---|---|---|
 | `ticketing.admission.check_in.scans` | `result` | Số lần quét theo kết quả |
+| `ticketing.admission.check_in.scans_by_gate` | `gate_id`, `result` | Số lần quét theo cổng và kết quả sau khi assignment đã được xác nhận |
 | `ticketing.admission.check_in.duration` | `result` | Độ trễ (ms) theo kết quả |
+| `ticketing.admission.check_in.http.responses` | `status_code` | HTTP response của toàn endpoint, gồm 429 |
+| `ticketing.admission.check_in.http.duration` | `status_code` | Độ trễ HTTP toàn request (ms), gồm thời gian trong limiter |
+| `ticketing.admission.offline.anomalies` | `type` | Đồng hồ lệch, cửa sổ assignment/bundle sai, vé thu hồi sau khi tải bundle |
 
-Không có nhãn id (ticket/show/gate/staff) — có id trong nhãn là chỉ số sẽ nổ và làm hỏng hệ
-thống giám sát. Tra chi tiết từ `check_ins`, không từ metric.
+Không có nhãn ticket/show/staff/token. `gate_id` chỉ được gắn sau khi xác thực assignment và
+được dùng cho dashboard ngày diễn; số cổng là tập nhỏ, hữu hạn theo show. Tra chi tiết từ
+`check_ins` và `offline_check_in_events`, không từ metric.
 
-Cảnh báo **đề xuất**, ngưỡng do Ops chốt:
+Cảnh báo mặc định được cấu hình trong `production/observability/alerts.yml`; Operations điều chỉnh
+ngưỡng sau khi có baseline tải thật:
 
 | Tín hiệu | Gợi ý |
 |---|---|
@@ -251,6 +413,35 @@ Cảnh báo **đề xuất**, ngưỡng do Ops chốt:
 | Health `ticketing:admission-qr` fail | Thiếu `Issuer`/`Audience` |
 | Tần suất lỗi ghi `audit_logs` tăng | Audit đang hỏng (xem mục 6) |
 
+Trong giờ diễn, import `production/observability/dashboards/admission-day-of.json` vào Grafana và
+chọn data source Prometheus đang scrape OTel Collector.
+Nó hiển thị kết quả scan, tỉ lệ HTTP 429/5xx và p95 toàn request. Chi tiết theo cổng tra bằng
+`check_ins` (chỉ các lần được nhận); các lượt thất bại sẽ có theo dõi riêng khi `scan_attempts`
+được triển khai.
+
+Import JSON vào Grafana và chọn data source Prometheus đang scrape OTel Collector. Với bài tải,
+dùng staging đã seed một vé hợp lệ và một cổng, cùng 25 bearer token của 25 staff được phân công
+đúng show/cổng. Lưu token dưới dạng JSON array trong file chỉ người chạy đọc được, rồi chạy từ
+thư mục repo:
+
+```powershell
+$env:BASE_URL = 'https://staging.example.com'
+$env:SHOW_ID = '<show-guid>'
+$env:GATE_ID = '<gate-guid>'
+$env:QR_TOKEN = '<valid-signed-qr-token>'
+$env:TOKEN_FILE = 'C:\secure\admission-staff-tokens.json'
+k6 run --summary-export admission-k6-summary.json production/load-tests/admission-check-in.k6.js
+```
+
+Mặc định bài tải chạy 50 request/giây trong 30 giây, chia vòng qua 25 staff. Kết quả đạt khi
+p95 dưới 200 ms, không có 429, response ngoài `200`/`TICKET_ALREADY_USED` và iteration bị rơi.
+Không commit token hoặc summary có dữ liệu staging. Local Compose lấy proxy CIDR từ
+`REVERSE_PROXY_KNOWN_PROXY_0` mặc định là `172.31.254.2`, địa chỉ tĩnh của Nginx trên network
+`ticketing-platform_admission-proxy`. Nếu cần khai báo CIDR thay thế, lấy subnet bằng
+`docker network inspect ticketing-platform_admission-proxy` và không dùng CIDR rộng hơn cần thiết.
+Với Production, cấu hình `ReverseProxy:KnownProxies` hoặc `ReverseProxy:KnownNetworks` theo địa
+chỉ thực của ingress; startup đã fail nếu không có mục hợp lệ.
+
 ---
 
 ## 6. Retention và bảo trì
@@ -258,8 +449,15 @@ Cảnh báo **đề xuất**, ngưỡng do Ops chốt:
 - **Bản ghi idempotency**: giữ **7 ngày** (`Admission:IdempotencyRetention:RetentionDays`), job
   quét mỗi 60 phút, xoá theo lô 500. Chỉ xoá bản ghi **ĐÃ HOÀN TẤT**; bản ghi `InProgress` không
   bao giờ bị xoá. Đặt `RetentionDays = 0` để tắt hẳn (không phải "xoá tất cả").
+- **Snapshot gói offline**: giữ danh sách vé tới 7 ngày sau khi gói hết hạn
+  (`Admission:IdempotencyRetention:OfflineBundleRetentionDays`), đúng cửa sổ đồng bộ. Bundle
+  metadata có event được giữ để FK lịch sử không đứt; event offline được giữ cùng thời hạn đối
+  soát với `check_ins`, không chứa QR.
+- **Bảng `scan_attempts`**: giữ 30 ngày (`Admission:IdempotencyRetention:ScanAttemptRetentionDays`),
+  job dọn theo lô. Mã thiết bị là ID ngẫu nhiên của scanner; token gốc không được lưu.
 - **Bảng `check_ins`**: **không tự động xoá**. Đây là dữ liệu đối soát cổng; thời hạn lưu giữ
-  do chính sách dữ liệu của sản phẩm quyết định (chưa chốt — xem decision backlog).
+  không có chu kỳ xóa tự động vì bản ghi cũng là chốt chống check-in lần hai. Chỉ archive theo
+  quy trình có giữ lại consumed marker duy nhất cho mỗi ticket.
 - **Bảng `check_in_assignments`**: giữ nguyên lịch sử (cần cho audit và hỗ trợ).
 - **Ghi audit hỏng**: lỗi ghi `audit_logs` **không** chặn thao tác provisioning (thiệt hại của việc
   mất lịch sử nhỏ hơn thiệt hại của việc không cấp được quyền), nhưng **phải có cảnh báo** — nếu

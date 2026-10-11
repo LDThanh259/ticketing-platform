@@ -77,6 +77,8 @@ public static class SeedCatalog
             "Execute ticket check-in (still requires a staff/show/gate assignment)."),
         new SeedPermission("admission.assignment.manage", "admission", "organization",
             "Grant and revoke staff check-in assignments (Operations provisioning owner)."),
+        new SeedPermission("admission.assignment.schedule.override", "admission", "organization",
+            "Grant assignments outside the normal show time window; requires a reason and audit record."),
 
         // ============ Notification module ============
         // Tách 3 quyền riêng, KHÔNG dùng quyền Catalog/Users/Audit hay admin tổng quét
@@ -148,6 +150,7 @@ public static class SeedCatalog
                 "identity.roles.manage.org",
                 "identity.audit.read.org",
                 "admission.assignment.manage",
+                "admission.assignment.schedule.override",
                 "media.assets.upload.org",
                 "notification.templates.event.manage"
             ],
