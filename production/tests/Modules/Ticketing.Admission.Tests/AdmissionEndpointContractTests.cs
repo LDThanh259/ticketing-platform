@@ -151,6 +151,7 @@ public sealed class AdmissionEndpointContractTests
                 "POST /api/admission/internal/gates/{gateId:guid}/deactivate",
                 "POST /api/admission/internal/shows/{showId:guid}/gates",
                 "POST /api/admission/offline-check-in-bundles",
+                "POST /api/admission/offline-check-ins/status",
                 "POST /api/admission/offline-check-ins/sync"
             },
             routes);

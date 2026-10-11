@@ -481,6 +481,7 @@ public sealed class OrganizerSalesQueryTests
             Ordinal = 1,
             ShowId = showId,
             ActorId = Guid.NewGuid(),
+            TokenVersion = 1,
             Status = status,
             CreatedAt = Now,
             RevokedAt = status == TicketStatus.Revoked ? Now : null,

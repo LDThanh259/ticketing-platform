@@ -141,7 +141,7 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
 {    private const string Currency = "VND";
     private const long AmountMinor = 12500;
 
-    public Task InitializeAsync() => fixture.ResetAsync();
+    public Task InitializeAsync() => fixture.Available ? fixture.ResetAsync() : Task.CompletedTask;
 
     public Task DisposeAsync() => Task.CompletedTask;
 
@@ -180,7 +180,7 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
         Assert.Equal(2, tickets.Select(t => t.OrderItemId).Distinct().Count());
     }
 
-    [Theory]
+    [PostgresTheory]
     [InlineData(OrderStatus.PendingPayment)]
     [InlineData(OrderStatus.Expired)]
     [InlineData(OrderStatus.LateSuccessRefundPending)]

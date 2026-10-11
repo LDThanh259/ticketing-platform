@@ -281,7 +281,7 @@ public sealed class AdmissionPersistenceTests(AdmissionPostgresFixture fixture)
         Assert.Null(await store.RevokeAsync(first.Id, Guid.NewGuid(), now, CancellationToken.None));
     }
 
-    [Fact]
+    [AdmissionPostgresFact]
     public async Task Assignment_Grant_RefusesToMoveAnAssignmentBetweenOrganizations()
     {
         // Grant tìm dòng hiện có theo (staff, show, gate) KHÔNG lọc tổ chức — nếu lọc thì hai

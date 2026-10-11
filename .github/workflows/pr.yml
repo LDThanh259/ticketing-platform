@@ -8,8 +8,29 @@ jobs:
   build-backend:
     name: Build & Test Backend
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ticketing
+          POSTGRES_PASSWORD: ticketing
+          POSTGRES_DB: ticketing
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ticketing -d ticketing"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
-      ConnectionStrings__Postgres: ""
+      TEST_POSTGRES: Host=localhost;Port=5432;Database=ticketing_api_tests;Username=ticketing;Password=ticketing
+      ConnectionStrings__Postgres: Host=localhost;Port=5432;Database=ticketing_api_tests;Username=ticketing;Password=ticketing
+      TICKETING_TEST_DB: Host=localhost;Port=5432;Database=ticketing_booking_tests;Username=ticketing;Password=ticketing
+      TICKETING_INV_TEST_DB: Host=localhost;Port=5432;Database=ticketing_inventory_tests;Username=ticketing;Password=ticketing
+      TICKETING_MAP_TEST_DB: Host=localhost;Port=5432;Database=ticketing_map_tests;Username=ticketing;Password=ticketing
+      TICKETING_BOOKING_API_TEST_DB: Host=localhost;Port=5432;Database=ticketing_booking_api_tests;Username=ticketing;Password=ticketing
+      TICKETING_CONFIRM_TEST_DB: Host=localhost;Port=5432;Database=ticketing_confirm_tests;Username=ticketing;Password=ticketing
+      REQUIRE_TEST_POSTGRES: "true"
       ASPNETCORE_ENVIRONMENT: Development
       Deployment__Tier: development
       Migrations__ApplyOnStartup: "false"
@@ -25,10 +46,21 @@ jobs:
       - name: Restore
         run: dotnet restore production/Ticketing.sln
 
+      - name: Create isolated PostgreSQL test databases
+        env:
+          PGPASSWORD: ticketing
+        run: |
+          psql --host=localhost --port=5432 --username=ticketing --dbname=postgres --command='CREATE DATABASE ticketing_api_tests'
+          psql --host=localhost --port=5432 --username=ticketing --dbname=postgres --command='CREATE DATABASE ticketing_booking_tests'
+          psql --host=localhost --port=5432 --username=ticketing --dbname=postgres --command='CREATE DATABASE ticketing_inventory_tests'
+          psql --host=localhost --port=5432 --username=ticketing --dbname=postgres --command='CREATE DATABASE ticketing_map_tests'
+          psql --host=localhost --port=5432 --username=ticketing --dbname=postgres --command='CREATE DATABASE ticketing_booking_api_tests'
+          psql --host=localhost --port=5432 --username=ticketing --dbname=postgres --command='CREATE DATABASE ticketing_confirm_tests'
+
       - name: Build
         run: dotnet build production/Ticketing.sln --no-restore --configuration Debug
 
-      - name: Run unit tests
+      - name: Run backend tests
         shell: pwsh
         run: ./scripts/test.ps1
 
