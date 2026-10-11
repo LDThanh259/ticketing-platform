@@ -17,15 +17,16 @@ namespace Ticketing.Notification.Tests.Postgres;
 
 public sealed class NotificationPostgresDatabaseFixture : IAsyncLifetime
 {
+    private static readonly Lazy<bool> Probe = new(CanConnect);
     private readonly string _database = $"ticketing_notification_test_{Guid.NewGuid():N}";
     private string _adminConnection = null!;
     private string _connection = null!;
 
     public async Task InitializeAsync()
     {
-        var source = new NpgsqlConnectionStringBuilder(
-            Environment.GetEnvironmentVariable("TEST_POSTGRES")
-            ?? "Host=localhost;Port=5433;Database=postgres;Username=postgres;Password=postgres");
+        if (!Available) return;
+
+        var source = new NpgsqlConnectionStringBuilder(ResolveConnectionString());
         _adminConnection = new NpgsqlConnectionStringBuilder(source.ConnectionString)
         {
             Database = "postgres",
@@ -50,6 +51,8 @@ public sealed class NotificationPostgresDatabaseFixture : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        if (!Available) return;
+
         NpgsqlConnection.ClearAllPools();
         await using var admin = new NpgsqlConnection(_adminConnection);
         await admin.OpenAsync();
@@ -61,6 +64,42 @@ public sealed class NotificationPostgresDatabaseFixture : IAsyncLifetime
         new DbContextOptionsBuilder<NotificationDbContext>()
             .UseNpgsql(_connection)
             .Options);
+
+    public bool Available => Probe.Value;
+
+    public static string ResolveConnectionString() =>
+        Environment.GetEnvironmentVariable("TEST_POSTGRES")
+        ?? "Host=localhost;Port=5433;Database=postgres;Username=postgres;Password=postgres";
+
+    private static bool CanConnect()
+    {
+        try
+        {
+            using var connection = new NpgsqlConnection(ResolveConnectionString());
+            connection.Open();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static string? UnavailableReason()
+    {
+        if (Probe.Value) return null;
+
+        if (string.Equals(Environment.GetEnvironmentVariable("REQUIRE_TEST_POSTGRES"), "true", StringComparison.OrdinalIgnoreCase)
+            || Environment.GetEnvironmentVariable("REQUIRE_TEST_POSTGRES") == "1")
+            throw new InvalidOperationException("Notification PostgreSQL integration tests are required, but PostgreSQL is unavailable.");
+
+        return "PostgreSQL is unavailable; this is not production evidence.";
+    }
+}
+
+public sealed class NotificationPostgresFactAttribute : FactAttribute
+{
+    public NotificationPostgresFactAttribute() => Skip = NotificationPostgresDatabaseFixture.UnavailableReason();
 }
 
 public sealed class NotificationPostgresIntegrationTests(
@@ -68,7 +107,7 @@ public sealed class NotificationPostgresIntegrationTests(
     : IClassFixture<NotificationPostgresDatabaseFixture>
 {
 
-    [Fact]
+    [NotificationPostgresFact]
     public async Task ConcurrentWorkers_OnlyOneCanClaimPendingSchedule()
     {
         var now = DateTime.UtcNow;
@@ -100,7 +139,7 @@ public sealed class NotificationPostgresIntegrationTests(
             (await verify.ScheduledNotifications.SingleAsync(s => s.Id == scheduled.Id)).Status);
     }
 
-    [Fact]
+    [NotificationPostgresFact]
     public async Task ScheduledData_RoundTripsThroughPostgresJsonb()
     {
         var now = DateTime.UtcNow;
@@ -131,7 +170,7 @@ public sealed class NotificationPostgresIntegrationTests(
         Assert.Contains("bookingId", restored.Data[ScheduledNotification.KeyPayload].ToString());
     }
 
-    [Fact]
+    [NotificationPostgresFact]
     public async Task AddTemplateVersion_LocksMappedPostgresTableAndCreatesVersion()
     {
         await using var db = fixture.CreateContext();
@@ -153,7 +192,7 @@ public sealed class NotificationPostgresIntegrationTests(
         Assert.Equal(1, (await db.NotificationTemplates.SingleAsync(t => t.Id == template.Id)).CurrentVersion);
     }
 
-    [Fact]
+    [NotificationPostgresFact]
     public async Task CancelScheduledNotification_UsesPendingStatusAsAtomicClaimCondition()
     {
         await using var db = fixture.CreateContext();
@@ -185,7 +224,7 @@ public sealed class NotificationPostgresIntegrationTests(
                 .Select(s => s.Status).SingleAsync());
     }
 
-    [Fact]
+    [NotificationPostgresFact]
     public async Task IdentityProfileOutboxEvents_UpsertAndEnableEmailDelivery()
     {
         await using var db = fixture.CreateContext();

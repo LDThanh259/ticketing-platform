@@ -175,6 +175,25 @@ public sealed class PostgresFactAttribute : FactAttribute
     }
 }
 
+public sealed class PostgresTheoryAttribute : TheoryAttribute
+{
+    public PostgresTheoryAttribute()
+    {
+        if (!PaymentPostgresFixture.ProbeAvailable())
+        {
+            if (string.Equals(Environment.GetEnvironmentVariable("REQUIRE_TEST_POSTGRES"), "true", StringComparison.OrdinalIgnoreCase)
+                || Environment.GetEnvironmentVariable("REQUIRE_TEST_POSTGRES") == "1")
+            {
+                throw new InvalidOperationException(
+                    "PostgreSQL-backed tests are required in this job, but TEST_POSTGRES/TICKETING_TEST_DB is unavailable.");
+            }
+
+            Skip = "SKIPPED: PostgreSQL không khả dụng — set TEST_POSTGRES/TICKETING_TEST_DB hoặc bật Docker "
+                + "để chạy các integration tests cần PostgreSQL thật (không tính là evidence khi skip).";
+        }
+    }
+}
+
 /// <summary>
 /// Dùng CHUNG collection với các suite PostgreSQL khác của assembly (TicketingPostgres).
 ///

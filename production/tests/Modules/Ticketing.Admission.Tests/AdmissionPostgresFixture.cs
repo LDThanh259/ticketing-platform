@@ -150,6 +150,8 @@ public sealed class AdmissionPostgresFixture : IAsyncLifetime
     /// <summary>Xoá dữ liệu test, FK-safe; mỗi test tự seed lại từ đầu.</summary>
     public async Task ResetAsync()
     {
+        if (!Available) return;
+
         await using var connection = new NpgsqlConnection(TestConnectionString);
         await connection.OpenAsync();
         // gates đứng trước vì cả check_ins và check_in_assignments đang có FK composite
