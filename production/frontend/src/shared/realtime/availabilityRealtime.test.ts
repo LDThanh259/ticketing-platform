@@ -1,7 +1,21 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { AvailabilitySignalRClient, type AvailabilitySnapshot } from './availabilityRealtime';
 
-const fake = vi.hoisted(() => ({ connections: [] as Array<Record<string, any>>, order: [] as string[], startPending: false, resolveStart: undefined as (() => void) | undefined }));
+type FakeConnection = {
+  state: number;
+  handlers: Record<string, (...args: unknown[]) => void>;
+  start: ReturnType<typeof vi.fn>;
+  invoke: ReturnType<typeof vi.fn>;
+  stop: ReturnType<typeof vi.fn>;
+  on: ReturnType<typeof vi.fn>;
+  onreconnecting: ReturnType<typeof vi.fn>;
+  onreconnected: ReturnType<typeof vi.fn>;
+  onclose: ReturnType<typeof vi.fn>;
+  reconnecting: (...args: unknown[]) => void;
+  reconnected: (...args: unknown[]) => Promise<void>;
+};
+
+const fake = vi.hoisted(() => ({ connections: [] as FakeConnection[], order: [] as string[], startPending: false, resolveStart: undefined as (() => void) | undefined }));
 
 vi.mock('@microsoft/signalr', () => ({
   LogLevel: { Warning: 2 },
@@ -11,9 +25,11 @@ vi.mock('@microsoft/signalr', () => ({
     withAutomaticReconnect() { return this; }
     configureLogging() { return this; }
     build() {
-      const connection: Record<string, any> = {
+      const connection: FakeConnection = {
         state: 1,
         handlers: {},
+        reconnecting: () => {},
+        reconnected: async () => {},
         start: vi.fn(() => {
           fake.order.push('connect');
           return fake.startPending ? new Promise<void>((resolve) => { fake.resolveStart = resolve; }) : Promise.resolve();

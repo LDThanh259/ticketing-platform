@@ -216,8 +216,7 @@ export function useOrganizerEvents({
     window.addEventListener('ticketing:organization-changed', onOrganizationChanged);
     return () => window.removeEventListener('ticketing:organization-changed', onOrganizationChanged);
     // pageSize chỉ dùng để dựng placeholder rỗng; đổi nó đã đi qua load().
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [pageSize]);
 
   useEffect(() => {
     mountedRef.current = true;
