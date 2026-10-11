@@ -55,6 +55,8 @@ public sealed class UploadSessionCleanupWorker : BackgroundService
         {
             try
             {
+                if (!await sessions.TryClaimExpiredSessionAsync(session.Id, DateTime.UtcNow, cancellationToken))
+                    continue;
                 if (chunked is not null)
                 {
                     var asset = await assets.GetByIdAsync(session.MediaAssetId, cancellationToken);
@@ -64,8 +66,6 @@ public sealed class UploadSessionCleanupWorker : BackgroundService
                     }
                 }
 
-                session.MarkExpired();
-                await sessions.UpdateSessionAsync(session, cancellationToken);
                 _logger.LogInformation("Expired upload session {SessionId} cleaned up.", session.Id);
             }
             catch (Exception ex)

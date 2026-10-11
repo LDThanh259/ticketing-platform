@@ -5,8 +5,10 @@ using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Application.Queries;
+using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Identity;
+using Ticketing.Identity.Infrastructure;
 
 namespace Ticketing.Catalog.Api.Controllers;
 
@@ -41,9 +43,12 @@ public class VenuesController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
 
         var venue = await handler.HandleAsync(new CreateVenueCommand(
-            request.Name, request.Province, request.District, request.Ward, request.AddressDetail), ct);
+            request.Name, request.Province, request.District, request.Ward, request.AddressDetail,
+            userId.Value, organizationId.Value, request.ClientId), ct);
         return Ok(ApiResponse<VenueDto>.Ok(venue.ToDto(), "Venue created."));
     }
 
@@ -62,9 +67,11 @@ public class VenuesController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
 
         var venue = await handler.HandleAsync(new UpdateVenueCommand(
-            id, request.Name, request.Province, request.District, request.Ward, request.AddressDetail), ct);
+            id, userId.Value, request.Name, request.Province, request.District, request.Ward, request.AddressDetail, organizationId.Value), ct);
         return Ok(ApiResponse<VenueDto>.Ok(venue.ToDto(), "Venue updated."));
     }
 

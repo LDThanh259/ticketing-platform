@@ -20,8 +20,8 @@ public class OrgAuthorizationServiceTests
         _permissions = new InMemoryPermissionService(_store);
         _userRoles = new InMemoryUserRoleService(_store, new Lazy<IPermissionCache>(() => _cache!));
         _userPermissions = new InMemoryUserPermissionService(_store, new Lazy<IPermissionCache>(() => _cache!));
-        _cache = new TwoLayerPermissionCache(_roles, _userRoles, _userPermissions, new IdentityOptions());
-        _decisions = new AuthorizationDecisionService(_cache, _orgAuth, new IdentityOptions());
+        _cache = new TwoLayerPermissionCache(_roles, _userRoles, _userPermissions, new TicketingIdentityOptions());
+        _decisions = new AuthorizationDecisionService(_cache, _orgAuth, new TicketingIdentityOptions());
     }
 
     [Fact]
@@ -80,6 +80,7 @@ public class OrgAuthorizationServiceTests
         var user = Guid.NewGuid();
         _store.KnownUsers[user] = 1;
         var org = Guid.NewGuid();
+        _store.Organizations[org] = ("Org", "org", "active");
         _store.AddOrgMember(org, user, "active");
         var role = await _roles.CreateAsync(new CreateRoleRequest("org_admin", null, "organization"));
         var perm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.lock.org", "identity", "organization"));
@@ -110,6 +111,7 @@ public class OrgAuthorizationServiceTests
         var user = Guid.NewGuid();
         _store.KnownUsers[user] = 1;
         var org = Guid.NewGuid();
+        _store.Organizations[org] = ("Org", "org", "active");
         var role = await _roles.CreateAsync(new CreateRoleRequest("org_admin", null, "organization"));
         var perm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.lock.org", "identity", "organization"));
         await _roles.AddPermissionAsync(role.Id, perm.Id);

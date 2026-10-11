@@ -77,20 +77,23 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | CHƯA TRIỂN KHAI |
-| HTTP/event/job | Consumer order.paid, không có public POST phát vé |
-| Auth | Đề xuất: authenticated và owner/tenant scope trừ khi đặc tả nghiệp vụ nói public. |
-| Điểm vào | [TicketingModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Ticketing/TicketingModuleExtensions.cs:1) — `Task<IReadOnlyList<TicketView>> IssueTicketsAsync(Guid orderId, string messageId, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất) |
-| Chữ ký | `Task<IReadOnlyList<TicketView>> IssueTicketsAsync(Guid orderId, string messageId, CancellationToken ct)` — đề xuất |
-| Schema liên quan | Không có DTO C# nhận diện tự động; xem bảng input/output cụ thể. |
+| Trạng thái | TRIỂN KHAI — evidence LOCAL 2026-09-27, chưa staging |
+| HTTP/event/job | Outbox consumer `payment.confirmed` (`ticketing:payment-confirmed`); **không** có public POST phát vé. Read-only: `GET /api/v1/me/tickets` |
+| Auth | Endpoint đọc vé `RequireAuthorization`, owner resolve từ session — **không** nhận `actorId` từ client |
+| Điểm vào | [PaymentConfirmedConsumer.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Ticketing/Application/PaymentConfirmedConsumer.cs:1) + [TicketIssuer.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Ticketing/Application/TicketIssuer.cs:1) |
+| Chữ ký | `Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct)` (thực tế, thay chữ ký đề xuất `IssueTicketsAsync`) |
+| Schema liên quan | `tickets` (migration `20260927103809_InitialTicketingSchema`): FK → `order_items` ON DELETE RESTRICT, CHECK `Ordinal>0`, UNIQUE `(OrderItemId, Ordinal)` |
+| Snapshot ghế (D9/D10a) | 4 cột nullable `InventoryUnitId`/`SeatLabel`/`SectionId`/`MapVersionId` (migration `20260930163229_AddTicketSeatSnapshot`), UNIQUE `(ShowId, InventoryUnitId)`. Issuer **không** tự tra Inventory/Catalog: đọc allocation qua contract Booking `IOrderSeatAllocationReader` rồi chép; dòng có allocation là vé reserved và số allocation phải bằng số vé, lệch thì dừng issuance (`OutboxPermanentException`). Vé GA giữ cả bốn cột NULL. |
 
 ### Request
 
-orderId uuid, messageId unique; chỉ từ outbox verified Paid.
+Payload `payment.confirmed` do `PaymentSettlementService` ghi **cùng transaction** với transition `order → Paid`: `new { attemptId, orderId }` (camelCase — consumer deserialize `PropertyNameCaseInsensitive`). Consumer chỉ lấy `orderId`; **mọi** dữ liệu còn lại đọc từ DB (order, hold, order_items), không tin payload/frontend/provider.
 
 ### Response
 
-TicketView {id,orderItemId,ordinal,showId,status:'Issued'}; lỗi ORDER_NOT_PAID, INVENTORY_NOT_SOLD.
+`TicketIssuanceResult(int Created, int AlreadyIssued)` — nội bộ, không lộ ra HTTP. Vé lưu: `{id, orderItemId, ordinal, showId, actorId, status:'Issued', tokenVersion, createdAt}` với `id` = UUIDv5-SHA256 ổn định từ `(orderItemId, ordinal)`.
+
+Lỗi: order không tồn tại / `Status != Paid || PaidAt == null` / thiếu hold / thiếu order item / `Quantity <= 0` → `OutboxPermanentException` (**quarantine**, không retry vô ích). Lỗi hạ tầng → nổi lên để `OutboxWorker` backoff-retry. Idempotency: khoá `SELECT ... FOR UPDATE` trên `orders` + UNIQUE `(OrderItemId, Ordinal)` ở DB.
 
 Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; response thành công dùng envelope hoặc hình dạng đã nêu; response lỗi dùng `application/problem+json` với `code`, `status`, `traceId`. Không dùng ví dụ này làm dữ liệu seed.
 

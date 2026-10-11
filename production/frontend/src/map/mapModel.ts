@@ -1,4 +1,14 @@
-import type { MapSectionDto, MapSeatDto, SaveVenueMapRequest } from '../shared/mapApi';
+import type {
+  MapSectionDto,
+  MapSeatDto,
+  MapSectionTypeNumber,
+  SaveVenueMapRequest,
+  SeatRequestDto,
+  VenueMapDto,
+} from '../shared/mapApi';
+
+export const MAP_EXPORT_FORMAT = 'ticketing.map-editor' as const;
+export const MAP_EXPORT_SCHEMA_VERSION = 1 as const;
 
 // ============================================================
 // Editor-side zone model
@@ -6,12 +16,17 @@ import type { MapSectionDto, MapSeatDto, SaveVenueMapRequest } from '../shared/m
 
 /** Một ghế trong layout chi tiết của hàng (chế độ chỉnh tay). */
 export interface EditorSeat {
+  /** ID server được giữ để round-trip/export; không gửi ID lạ khi save
+   * (MapDefinition match ổn định theo SeatNumber). */
+  id?: string;
   /** Số ghế — duy nhất trong hàng */
   n: string;
   x: number;
   y: number;
   /** false = ghế bị tắt (không bán, không tính capacity) */
   active: boolean;
+  /** false = DTO không có tọa độ; không được tự gán 0,0 khi preview/lưu. */
+  positioned?: boolean;
 }
 
 export interface EditorZoneRow {
@@ -42,8 +57,6 @@ export interface EditorZone {
   gaCapacity: number;
   rows: EditorZoneRow[];
 }
-
-type MapSectionTypeNumber = 0 | 1;
 
 export const PRESET_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
 
@@ -82,8 +95,6 @@ export function polygonBBox(points: number[]): BBox {
 /**
  * Sinh vị trí ghế dạng lưới bên trong bounding box của polygon:
  * mỗi hàng là một đường ngang, ghế chia đều theo chiều rộng.
- * Sau đó LỌC point-in-polygon (ray casting) để loại các ghế nằm NGOÀI
- * polygon thực tế (polygon chéo/không đều) — không để lưới tràn ra ngoài.
  * Đây chỉ là tọa độ hiển thị (PositionX/Y trong SeatDefinition).
  */
 export function generateSeatPositions(
@@ -103,41 +114,9 @@ export function generateSeatPositions(
     const seats = Array.from({ length: row.seatCount }, (_, seatIndex) => ({
       x: row.seatCount === 1 ? bbox.minX + width / 2 : bbox.minX + insetX + (usableWidth * seatIndex) / (row.seatCount - 1),
       y,
-    })).filter((s) => isPointInPolygon(s.x, s.y, points));
+    }));
     return { rowLabel: row.label, seats };
   });
-}
-
-/**
- * Point-in-polygon (ray casting) — chuẩn, hoạt động với polygon lồi/lõm bất kỳ.
- * Trả true nếu điểm (x, y) nằm TRONG hoặc TRÊN biên polygon [x1,y1,x2,y2,...].
- */
-export function isPointInPolygon(x: number, y: number, points: number[]): boolean {
-  if (points.length < 6) return false;
-  let inside = false;
-  for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2) {
-    const xi = points[i];
-    const yi = points[i + 1];
-    const xj = points[j];
-    const yj = points[j + 1];
-    const intersect =
-      yi > y !== yj > y &&
-      x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
-
-/** Số ghế thực tế có thể đặt trong polygon (lưới sau lọc) — để cảnh báo khi bị lọc mất. */
-export function countSeatsInsidePolygon(
-  points: number[],
-  rows: { label: string; seatCount: number }[],
-): { label: string; expected: number; actual: number }[] {
-  return generateSeatPositions(points, rows).map((r) => ({
-    label: r.rowLabel,
-    expected: rows.find((x) => x.label === r.rowLabel)?.seatCount ?? 0,
-    actual: r.seats.length,
-  }));
 }
 
 /**
@@ -149,17 +128,16 @@ export function displaySeatRows(zone: EditorZone): { label: string; seats: Edito
   const grid = new Map(
     generateSeatPositions(zone.points, zone.rows).map((r) => [r.rowLabel, r.seats] as const),
   );
-  return zone.rows.map((row, rowIndex) => {
-    if (row.seats && row.seats.length >= 0) {
+  return zone.rows.map((row) => {
+    if (row.seats) {
       return { label: row.label, seats: row.seats, generated: false };
     }
     const pts = grid.get(row.label)
       ?? generateSeatPositions(zone.points, [{ label: row.label, seatCount: row.seatCount }])[0]?.seats
       ?? [];
-    void rowIndex;
     return {
       label: row.label,
-      seats: pts.map((p, i) => ({ n: String(i + 1), x: p.x, y: p.y, active: true })),
+      seats: pts.map((p, i) => ({ n: String(i + 1), x: p.x, y: p.y, active: true, positioned: true })),
       generated: true,
     };
   });
@@ -223,7 +201,7 @@ export function defaultRowLabel(index: number): string {
 
 export function sectionToEditorZone(section: MapSectionDto): EditorZone {
   return {
-    id: section.id,
+    id: section.id || undefined,
     clientId: nextClientId(),
     name: section.name,
     type: section.type,
@@ -237,11 +215,16 @@ export function sectionToEditorZone(section: MapSectionDto): EditorZone {
             label: r.rowLabel,
             seatCount: r.seatCount,
             // Khôi phục layout tay (ghế tắt/thêm ngoài lưới) nếu backend trả về
-            seats: (r.seats ?? []).map(
+            // Backend uses null positions for generated grid rows. Do not turn
+            // that into a detailed layout: the grid is regenerated on preview
+            // and on the next save, so reload remains byte-for-byte equivalent.
+            seats: r.isGenerated === true || isGeneratedRow(r.seats) ? undefined : r.seats?.map(
               (s: MapSeatDto): EditorSeat => ({
+                id: s.id,
                 n: s.seatNumber,
                 x: s.positionX ?? 0,
                 y: s.positionY ?? 0,
+                positioned: s.positionX != null && s.positionY != null,
                 active: s.isActive,
               }),
             ),
@@ -250,22 +233,31 @@ export function sectionToEditorZone(section: MapSectionDto): EditorZone {
   };
 }
 
-/** Làm tròn toạ độ tới 2 số thập phân để payload gọn và khớp decimal(18,4). */
-function roundPoints(points: number[]): number[] {
-  return points.map((v) => Math.round(v * 100) / 100);
+function isGeneratedRow(seats: MapSeatDto[] | undefined): boolean {
+  if (seats == null || seats.length === 0) return true;
+  return seats.every((seat, index) =>
+    seat.isActive
+    && seat.positionX == null
+    && seat.positionY == null
+    && seat.seatNumber === String(index + 1),
+  );
 }
 
 /** Xoay danh sách ghế một bước 90° CW trong khung cao H — dùng khi xoay ảnh nền. */
 export function rotateSeatsOnce(seats: EditorSeat[], frameHeight: number): EditorSeat[] {
-  return seats.map((s) => ({ ...s, x: frameHeight - s.y, y: s.x }));
+  return seats.map((s) => (
+    s.positioned === false
+      ? { ...s }
+      : { ...s, x: frameHeight - s.y, y: s.x, positioned: true }
+  ));
 }
 
 export function editorZoneToRequest(zone: EditorZone): SaveVenueMapRequest['sections'][number] {
   const base: SaveVenueMapRequest['sections'][number] = {
-    id: zone.id,
+    id: zone.id || undefined,
     name: zone.name.trim(),
     type: zone.type,
-    points: zone.points.length >= 6 ? roundPoints(zone.points) : undefined,
+    points: zone.points.length >= 6 ? [...zone.points] : undefined,
     color: zone.color,
   };
 
@@ -291,13 +283,55 @@ export function editorZoneToRequest(zone: EditorZone): SaveVenueMapRequest['sect
           ...shared,
           seats: row.seats.map((s) => ({
             seatNumber: s.n,
-            positionX: Math.round(s.x * 100) / 100,
-            positionY: Math.round(s.y * 100) / 100,
+            // Keep the exact client coordinate. Rounding here made preview,
+            // save and JSON round-trip disagree for legitimate decimal seats.
+            positionX: s.positioned === false ? null : s.x,
+            positionY: s.positioned === false ? null : s.y,
             isActive: s.active,
           })),
         };
       }
       return shared;
+    }),
+  };
+}
+
+/** Build the DTO used by preview from the same request conversion as save.
+ * Detailed seats, inactive flags, and positions are never collapsed to row counts. */
+export function editorZonesToVenueMap(
+  venueId: string,
+  mapImageUrl: string | undefined,
+  mapImageRotation: number,
+  zones: EditorZone[],
+): VenueMapDto {
+  return {
+    venueId,
+    mapImageUrl,
+    mapImageRotation,
+    sections: zones.map((zone) => {
+      const request = editorZoneToRequest(zone);
+      return {
+        id: request.id ?? zone.clientId,
+        name: request.name,
+        type: request.type,
+        points: request.points,
+        color: request.color,
+        gaCapacity: request.gaCapacity,
+        seatCount: request.type === 0 ? 0 : zoneSeatCapacity(zone),
+        rows: (request.rows ?? []).map((row, rowIndex) => ({
+          id: row.id ?? zone.rows[rowIndex]?.id ?? `preview-row-${rowIndex}`,
+          rowLabel: row.rowLabel,
+          displayOrder: row.displayOrder,
+          seatCount: row.seatCount,
+          seats: row.seats?.map((seat, seatIndex) => ({
+            id: zone.rows[rowIndex]?.seats?.[seatIndex]?.id ?? `preview-seat-${rowIndex}-${seatIndex}`,
+            seatNumber: seat.seatNumber,
+            positionX: seat.positionX ?? null,
+            positionY: seat.positionY ?? null,
+            isActive: seat.isActive !== false,
+          })),
+        })),
+      };
     }),
   };
 }
@@ -337,24 +371,72 @@ export function rotatedSize(
 // Export/import JSON (giống PoC MapEditor)
 // ============================================================
 
+export interface MapExportSeat extends SeatRequestDto {
+  /** Export-only identity; MapDefinition still matches the save payload by SeatNumber. */
+  id?: string;
+}
+
+export interface MapExportRow {
+  id?: string;
+  rowLabel: string;
+  displayOrder: number;
+  seatCount: number;
+  seats?: MapExportSeat[];
+}
+
+export interface MapExportSection {
+  id?: string;
+  name: string;
+  type: MapSectionTypeNumber;
+  points?: number[];
+  color?: string;
+  gaCapacity?: number;
+  rows?: MapExportRow[];
+}
+
 export interface MapExportFile {
-  schemaVersion: 1;
+  /** Deliberately explicit so old files are not silently treated as the current schema. */
+  format: typeof MAP_EXPORT_FORMAT;
+  schemaVersion: typeof MAP_EXPORT_SCHEMA_VERSION;
+  venueId?: string;
+  /** Live venue revision captured when the file was exported. */
+  sourceVersion?: string | number;
   exportedAt: string;
   mapImageUrl?: string;
   mapImageRotation?: number;
-  sections: SaveVenueMapRequest['sections'];
+  sections: MapExportSection[];
 }
 
 export function buildExportPayload(
   mapImageUrl: string | undefined,
   mapImageRotation: number,
   zones: EditorZone[],
+  venueId?: string,
+  exportedAt = new Date().toISOString(),
+  sourceVersion?: string | number,
 ): MapExportFile {
   return {
-    schemaVersion: 1,
-    exportedAt: new Date().toISOString(),
+    format: MAP_EXPORT_FORMAT,
+    schemaVersion: MAP_EXPORT_SCHEMA_VERSION,
+    venueId,
+    sourceVersion,
+    exportedAt,
     mapImageUrl,
     mapImageRotation,
-    sections: zones.map(editorZoneToRequest),
+    sections: zones.map((zone) => {
+      const request = editorZoneToRequest(zone);
+      return {
+        ...request,
+        id: zone.id || undefined,
+        rows: request.rows?.map((row, rowIndex) => ({
+          ...row,
+          id: zone.rows[rowIndex]?.id || undefined,
+          seats: row.seats?.map((seat, seatIndex) => ({
+            ...seat,
+            id: zone.rows[rowIndex]?.seats?.[seatIndex]?.id || undefined,
+          })),
+        })),
+      };
+    }),
   };
 }

@@ -16,6 +16,7 @@ public static class BusinessErrorCodes
     public const int RateLimited = 1429;
     public const int InternalError = 1500;
     public const int BadGateway = 1502;
+    public const int DependencyUnavailable = 1503;
 
     // ==========================================
     // 2000 - 2999: Identity & Authentication Module
@@ -27,6 +28,10 @@ public static class BusinessErrorCodes
     public const int CsrfInvalid = 2005;
     public const int UserLocked = 2006;
     public const int UserBlocked = 2007;
+    public const int AccountActionAccepted = 2008;
+    public const int AccountConfirmationInvalid = 2009;
+    public const int PasswordResetInvalid = 2010;
+    public const int LoginFailed = 2011;
 
     // ==========================================
     // 3000 - 3999: Catalog Module
@@ -49,18 +54,32 @@ public static class BusinessErrorCodes
     public const int EventNotOwned = 3016;         // Organizer không sở hữu Event
     public const int EventAlreadyPublished = 3017;
     public const int InvalidEventStatusTransition = 3018;
+    public const int EventCurrencyNotSupported = 3019;  // currency không có trong CurrencyCatalog
+    public const int EventCurrencyChangeLocked = 3020; // đã có order/payment → không đổi currency
 
     // ==========================================
     // 4000 - 4999: Inventory & MapDefinition Module
     // ==========================================
     public const int SeatAlreadyLocked = 4001;
     public const int SeatNotAvailable = 4002;
+    public const int MapImmutable = 4003;
+    public const int MapVersionConflict = 4004;
 
     // ==========================================
     // 5000 - 5999: Booking Module
     // ==========================================
     public const int TicketSoldOut = 5001;
     public const int InventoryHoldExpired = 5002;
+    public const int PriceChanged = 5003;
+    public const int InventoryUnavailable = 5004;
+    public const int IdempotencyKeyReused = 5005;
+    public const int ConcurrentModification = 5006;
+    public const int DuplicateSeatInRequest = 5007;
+    public const int OrderQuantityOutOfRange = 5008;
+    public const int TicketTypeNotActive = 5009;
+    public const int OrderAlreadyCreated = 5010;
+    public const int HoldNotActive = 5011;
+    public const int ActiveHoldExists = 5012;
 
     // ==========================================
     // 6000 - 6999: Payment Module
@@ -73,6 +92,13 @@ public static class BusinessErrorCodes
     // ==========================================
     public const int TicketAlreadyScanned = 7001;
     public const int InvalidQrCode = 7002;
+    public const int TicketRevoked = 7003;             // vé đã thu hồi (TICKETING-003)
+    public const int CheckInWrongShow = 7004;           // vé thuộc show khác (D1 WrongShow)
+    public const int CheckInKeyReused = 7005;           // Idempotency-Key dùng lại với payload khác
+    public const int CheckInShowNotFound = 7006;
+    public const int CheckInForbidden = 7007;           // thiếu permission hoặc ngoài phạm vi assignment
+    public const int CheckInIdempotencyInProgress = 7008;
+    public const int QrSigningNotConfigured = 7009;     // thiếu key ký vé (D5)
 
     // ==========================================
     // 8000 - 8999: Notification Module
@@ -81,6 +107,10 @@ public static class BusinessErrorCodes
     public const int TemplateNotFound = 8002;
     public const int NotificationNotFound = 8003;
     public const int ScheduledTimeInPast = 8004;
+    public const int NotificationSuppressed = 8005;   // cấu hình chủ động tắt key này
+    public const int NotificationKeyUnknown = 8006;   // key không có trong NotificationKeyCatalog
+    public const int NotificationTemplateVariableInvalid = 8007;
+    public const int NotificationSendFailed = 8008;      // ít nhất một kênh gửi hỏng (retry được)
 
     // ==========================================
     // 9000 - 9999: Media Module

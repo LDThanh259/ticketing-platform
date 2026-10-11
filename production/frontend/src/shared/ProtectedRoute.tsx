@@ -1,36 +1,58 @@
+import type { ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from './auth';
+import { safeLocalPath } from '../auth/accountApi';
 import { LoadingState } from '../components/ui/LoadingState';
 import type { AuthRedirectContext } from '../auth/types';
+import { ErrorState } from './ErrorState';
+import { ForbiddenPage } from './RouteStates';
 
 interface ProtectedRouteProps {
-  area: AuthRedirectContext;
-  /** where to send the user after a successful auth (default: current path) */
+  area?: AuthRedirectContext;
+  permissionKey?: string;
+  /** Mở khi có bất kỳ mã nào; bỏ trống thì chỉ xét `permissionKey`. */
+  permissionKeys?: string[];
+  roleName?: string;
   redirectTo?: string;
+  children?: ReactNode;
 }
 
-/**
- * Route guard: renders <Outlet /> when authenticated, otherwise redirects to
- * /auth?redirect=<current-url> so the Keycloak returnUrl flow lands the user
- * back exactly where they were.
- */
-export function ProtectedRoute({ redirectTo }: ProtectedRouteProps) {
-  const { isAuthenticated, isLoading } = useAuth();
+export function ProtectedRoute({
+  area,
+  permissionKey,
+  permissionKeys,
+  roleName,
+  redirectTo,
+  children,
+}: ProtectedRouteProps) {
+  const { isAuthenticated, isLoading, sessionError, reloadSession, hasPermission, hasRole, session } = useAuth();
   const location = useLocation();
 
-  if (isLoading) {
-    return (
-      <main className="page">
-        <LoadingState label="Đang kiểm tra phiên..." />
-      </main>
-    );
+  if (isLoading && !session?.authenticated) {
+    return <main className="page"><LoadingState label="Đang kiểm tra phiên..." /></main>;
   }
-
+  if (sessionError != null && !isAuthenticated) {
+    return <main className="page"><ErrorState title="Không thể kiểm tra phiên" onRetry={() => { void reloadSession(); }} /></main>;
+  }
   if (!isAuthenticated) {
-    // Keep the URL as-is: /auth/login?returnUrl=<current> will bounce back here.
-    const target = redirectTo ?? `${location.pathname}${location.search}`;
+    const target = safeLocalPath(redirectTo ?? `${location.pathname}${location.search}${location.hash}`);
     return <Navigate to={`/auth?redirect=${encodeURIComponent(target)}`} replace />;
   }
 
-  return <Outlet />;
+  // Route permissions mirror backend controllers; the server still enforces resource scope.
+  const areaAllowed = area === 'admin'
+    ? hasRole('admin') || ((session?.permissions?.length ?? 0) > 0)
+    : area === 'my-events' && !permissionKey
+      ? true
+      : true;
+  // Không khai báo quyền nào thì route mở cho mọi phiên đã đăng nhập — giữ đúng hành vi cũ.
+  const requiredKeys = permissionKey ? [permissionKey] : (permissionKeys ?? []);
+  const hasRequiredPermission =
+    requiredKeys.length === 0 || requiredKeys.some((key) => hasPermission(key));
+
+  if (!areaAllowed || !hasRequiredPermission || (roleName && !hasRole(roleName))) {
+    return <ForbiddenPage />;
+  }
+
+  return children !== undefined ? <>{children}</> : <Outlet />;
 }

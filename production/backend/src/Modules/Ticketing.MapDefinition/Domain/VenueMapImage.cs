@@ -22,10 +22,5 @@ public class VenueMapImage
     /// </summary>
     public int Rotation { get; set; }
 
-    /// <summary>
-    /// Phiên bản để kiểm soát optimistic concurrency. Thay đổi sẽ increment version.
-    /// </summary>
-    public string Version { get; set; } = default!;
-
     public DateTime CreatedAt { get; set; }
 }

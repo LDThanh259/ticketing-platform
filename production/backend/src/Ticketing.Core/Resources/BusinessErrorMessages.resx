@@ -74,6 +74,9 @@
   <data name="ERR_1502" xml:space="preserve">
     <value>Bad gateway or upstream connection failure.</value>
   </data>
+  <data name="ERR_1503" xml:space="preserve">
+    <value>A required service is temporarily unavailable.</value>
+  </data>
 
   <!-- 2000 - 2999: Identity Module -->
   <data name="ERR_2001" xml:space="preserve">
@@ -104,6 +107,33 @@
   </data>
   <data name="ERR_5002" xml:space="preserve">
     <value>Inventory hold reservation has expired.</value>
+  </data>
+  <data name="ERR_5003" xml:space="preserve">
+    <value>The price changed. Review the new total before confirming.</value>
+  </data>
+  <data name="ERR_5004" xml:space="preserve">
+    <value>The selected seats or tickets are no longer available.</value>
+  </data>
+  <data name="ERR_5005" xml:space="preserve">
+    <value>This idempotency key was already used with a different request.</value>
+  </data>
+  <data name="ERR_5006" xml:space="preserve">
+    <value>A request with this idempotency key is still being processed. Retry with the same key.</value>
+  </data>
+  <data name="ERR_5007" xml:space="preserve">
+    <value>The same seat was selected more than once.</value>
+  </data>
+  <data name="ERR_5008" xml:space="preserve">
+    <value>The requested quantity is outside the allowed range for this ticket type.</value>
+  </data>
+  <data name="ERR_5009" xml:space="preserve">
+    <value>This ticket type is not on sale.</value>
+  </data>
+  <data name="ERR_5010" xml:space="preserve">
+    <value>An order already exists for this hold.</value>
+  </data>
+  <data name="ERR_5011" xml:space="preserve">
+    <value>The hold is no longer active.</value>
   </data>
   <data name="ERR_8001" xml:space="preserve">
     <value>Email sending failed.</value>

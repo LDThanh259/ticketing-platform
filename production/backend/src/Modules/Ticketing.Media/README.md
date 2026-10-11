@@ -34,6 +34,7 @@ Options/            MediaOptions, MediaModuleOptions
 | POST | `/api/media/{id}/confirm` | Xác nhận presigned upload hoàn tất |
 | GET | `/api/media/{id}` | Thông tin asset |
 | GET | `/api/media/{id}/download` | Download (redirect presigned hoặc stream) |
+| GET | `/api/media/{id}/thumbnail` | Thumbnail public cho ảnh Catalog |
 | DELETE | `/api/media/{id}` | Soft delete |
 | PUT | `/api/media/internal-upload/{**key}` | Internal upload cho Local provider (raw bytes, ≤100MB) |
 | GET | `/api/media/internal-download/{**key}` | Internal download cho Local provider |

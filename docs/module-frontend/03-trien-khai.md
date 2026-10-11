@@ -1,6 +1,6 @@
 # Frontend — triển khai và nghiệm thu
 
-> Phạm vi là artefact production. Các lệnh dưới đây là runbook cần chạy trong CI/staging; audit này không thực thi build, migration, seed hay deploy.
+> Phạm vi là artefact production. Acceptance local ngày 2026-09-19 đã chạy; chưa có migration/seed/deploy hoặc runtime/staging evidence.
 
 ## Điều kiện và cấu hình
 
@@ -50,9 +50,9 @@ Smoke bắt buộc: login, route public/admin/organizer, create/edit event, map 
 | ID | Smoke tối thiểu | Gate trước go-live | Rollback chức năng |
 |---|---|---|---|
 | <a id="FRONTEND-001"></a>[FRONTEND-001](02-ky-thuat.md#FRONTEND-001) | Routing và bảo vệ trang: happy path, auth, validation, retry/concurrency | Acceptance và regression luồng phụ thuộc pass | phục hồi bundle/nginx image trước; cache-bust asset; API phải tương thích contract cũ |
-| <a id="FRONTEND-002"></a>[FRONTEND-002](02-ky-thuat.md#FRONTEND-002) | Trang chủ và phân nhóm sự kiện: happy path, auth, validation, retry/concurrency | Acceptance và regression luồng phụ thuộc pass | phục hồi bundle/nginx image trước; cache-bust asset; API phải tương thích contract cũ |
-| <a id="FRONTEND-003"></a>[FRONTEND-003](02-ky-thuat.md#FRONTEND-003) | Tìm kiếm và lọc danh mục: happy path, auth, validation, retry/concurrency | Acceptance và regression luồng phụ thuộc pass | phục hồi bundle/nginx image trước; cache-bust asset; API phải tương thích contract cũ |
-| <a id="FRONTEND-004"></a>[FRONTEND-004](02-ky-thuat.md#FRONTEND-004) | Chi tiết sự kiện và rich text: happy path, auth, validation, retry/concurrency | Đóng thiếu sót P0; test integration PostgreSQL và security pass | phục hồi bundle/nginx image trước; cache-bust asset; API phải tương thích contract cũ |
+| <a id="FRONTEND-002"></a>[FRONTEND-002](02-ky-thuat.md#FRONTEND-002) | Trang chủ và phân nhóm sự kiện: API-only, nhóm category, loading/error/empty/retry | Local frontend build/test pass; còn staging smoke và regression luồng phụ thuộc | phục hồi bundle/nginx image trước; cache-bust asset; API phải tương thích contract cũ |
+| <a id="FRONTEND-003"></a>[FRONTEND-003](02-ky-thuat.md#FRONTEND-003) | Tìm kiếm/lọc/phân trang server-side với URL state và UTC date contract | Local frontend + Catalog tests pass; còn staging contract/performance smoke | phục hồi bundle/nginx image trước; cache-bust asset; API phải tương thích contract cũ |
+| <a id="FRONTEND-004"></a>[FRONTEND-004](02-ky-thuat.md#FRONTEND-004) | Public detail, 404 distinction, sanitizer, public-image policy, optional map/media | Local frontend + Catalog + Media tests pass; còn staging/reverse-proxy smoke và checkout gate | phục hồi bundle/nginx image trước; cache-bust asset; API phải tương thích contract cũ |
 | <a id="FRONTEND-005"></a>[FRONTEND-005](02-ky-thuat.md#FRONTEND-005) | Tạo sự kiện qua wizard: happy path, auth, validation, retry/concurrency | Acceptance và regression luồng phụ thuộc pass | phục hồi bundle/nginx image trước; cache-bust asset; API phải tương thích contract cũ |
 | <a id="FRONTEND-006"></a>[FRONTEND-006](02-ky-thuat.md#FRONTEND-006) | Sửa lịch và hạng vé trong wizard: happy path, auth, validation, retry/concurrency | Acceptance và regression luồng phụ thuộc pass | phục hồi bundle/nginx image trước; cache-bust asset; API phải tương thích contract cũ |
 | <a id="FRONTEND-007"></a>[FRONTEND-007](02-ky-thuat.md#FRONTEND-007) | Danh sách sự kiện của organizer: happy path, auth, validation, retry/concurrency | Smoke và contract check pass | phục hồi bundle/nginx image trước; cache-bust asset; API phải tương thích contract cũ |
@@ -75,6 +75,13 @@ Smoke bắt buộc: login, route public/admin/organizer, create/edit event, map 
 | <a id="FRONTEND-024"></a>[FRONTEND-024](02-ky-thuat.md#FRONTEND-024) | Quản lý thiết bị trên SPA: happy path, auth, validation, retry/concurrency | Smoke và contract check pass | phục hồi bundle/nginx image trước; cache-bust asset; API phải tương thích contract cũ |
 | <a id="FRONTEND-025"></a>[FRONTEND-025](02-ky-thuat.md#FRONTEND-025) | GET /api/organizer/events/{id}/report: happy path, auth, validation, retry/concurrency | Acceptance và regression luồng phụ thuộc pass | Giữ feature flag/route tắt; không tạo dữ liệu mới |
 | <a id="FRONTEND-026"></a>[FRONTEND-026](02-ky-thuat.md#FRONTEND-026) | Trang theme mẫu và template nguồn: happy path, auth, validation, retry/concurrency | Smoke và contract check pass | phục hồi bundle/nginx image trước; cache-bust asset; API phải tương thích contract cũ |
+
+### Open gates FRONTEND-002/003/004
+
+- Chưa có runtime/staging evidence: anonymous smoke qua reverse proxy, response/status thực tế, asset delivery, correlation ID và dữ liệu đối chiếu.
+- FRONTEND-003 cần kiểm tra query plan/index và giới hạn hiệu năng trên dữ liệu staging; local InMemory tests không thay thế PostgreSQL integration.
+- FRONTEND-004 cần API/integration test sanitizer qua HTTP và xử lý description cũ nếu database đã có dữ liệu trước sanitizer.
+- Checkout/hold và mapping seat definition → inventory unit chưa có contract; CTA phải tiếp tục disabled.
 
 ## Rollback và go-live
 

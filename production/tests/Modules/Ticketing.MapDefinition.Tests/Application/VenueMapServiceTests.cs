@@ -1,11 +1,22 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Primitives;
+using Ticketing.Core.Abstractions;
+using Ticketing.Identity.Infrastructure;
+using Ticketing.Infrastructure.Auth;
 using Ticketing.MapDefinition.Api;
+using Ticketing.MapDefinition.Api.Controllers;
 using Ticketing.MapDefinition.Application;
 using Ticketing.MapDefinition.Application.Abstractions;
 using Ticketing.MapDefinition.Domain;
 using Ticketing.MapDefinition.Infrastructure.Persistence;
 using Ticketing.MapDefinition.Infrastructure.Services;
+using Ticketing.Core.Exceptions;
+using Ticketing.Core.Resources;
+using Ticketing.Media.Application.Abstractions;
 using Xunit;
 
 namespace Ticketing.MapDefinition.Tests.Application;
@@ -16,12 +27,12 @@ namespace Ticketing.MapDefinition.Tests.Application;
 ///   2. Save lại giữ STABLE ID (section id, row id, seat id tái sử dụng).
 ///   3. Replace-all: section không có trong payload bị xóa.
 ///   4. Validation: trùng tên / GA thiếu capacity / polygon lỗi.
-///   5. Concurrency: version lệch → chặn; đúng → lưu được.
-///   6. Guard Inventory: ghế có hold/order → chặn xóa; không → cho xóa.
 /// Dùng EF InMemory provider (không cần Postgres) — cùng provider với dev fallback.
 /// </summary>
 public sealed class VenueMapServiceTests : IDisposable
 {
+    private static readonly Guid TestOwner = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static readonly Guid TestOrganization = Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
     private readonly MapDefinitionDbContext _db;
     private readonly VenueMapService _service;
 
@@ -31,14 +42,8 @@ public sealed class VenueMapServiceTests : IDisposable
             new DbContextOptionsBuilder<MapDefinitionDbContext>()
                 .UseInMemoryDatabase($"mapdef-tests-{Guid.NewGuid():N}")
                 .Options);
-        // No-Op guard (Inventory chưa có bảng seat-level)
-        var noOpLookup = new NoOpInventoryLookupPort(NullLogger<NoOpInventoryLookupPort>.Instance);
-        _service = new VenueMapService(_db, noOpLookup);
+        _service = new VenueMapService(_db, new FakeVenueScope(TestOwner), new DbMapVersionReader(_db), new FakeMediaReader());
     }
-
-    /// <summary>Service với IInventoryLookupPort giả trả về đúng danh sách ghế bị chặn.</summary>
-    private VenueMapService ServiceWithGuard(Func<IEnumerable<Guid>, IReadOnlyCollection<Guid>> block)
-        => new(_db, new FakeInventoryLookupPort(block));
 
     public void Dispose() => _db.Dispose();
 
@@ -69,11 +74,17 @@ public sealed class VenueMapServiceTests : IDisposable
                 Rows: null),
         ]);
 
+    private static Task<SaveVenueMapResult> SaveMap(
+        VenueMapService service, Guid venueId, SaveVenueMapRequest request)
+        => service.SaveVenueMapAsync(venueId, request, TestOwner, TestOrganization);
+
+    private Task<VenueMapDto?> ReadMap(Guid venueId)
+        => _service.GetVenueMapAsync(venueId, TestOwner, TestOrganization);
     [Fact]
     public async Task Save_NewMap_PersistsSectionsRowsSeats()
     {
         var venueId = Guid.NewGuid();
-        var result = await _service.SaveVenueMapAsync(venueId, SampleRequest());
+        var result = await SaveMap(_service, venueId, SampleRequest());
 
         Assert.Equal(2, result.Sections.Count);
 
@@ -88,7 +99,7 @@ public sealed class VenueMapServiceTests : IDisposable
         Assert.Empty(ga.Rows);
 
         // GET đọc lại đúng trạng thái
-        var map = await _service.GetVenueMapAsync(venueId);
+        var map = await ReadMap(venueId);
         Assert.NotNull(map);
         Assert.Equal(2, map!.Sections.Count);
         Assert.Equal(seated.Id, map.Sections.Single(s => s.Type == 1).Id);
@@ -98,9 +109,15 @@ public sealed class VenueMapServiceTests : IDisposable
     public async Task Save_AgainWithSameIds_ReusesStableIds()
     {
         var venueId = Guid.NewGuid();
-        var first = await _service.SaveVenueMapAsync(venueId, SampleRequest());
+        var first = await SaveMap(_service, venueId, SampleRequest());
         var seatedBefore = first.Sections.Single(s => s.Type == 1);
         var rowABefore = seatedBefore.Rows.Single(r => r.RowLabel == "A");
+        var rowBBefore = seatedBefore.Rows.Single(r => r.RowLabel == "B");
+        var seatBIdsBefore = await _db.SeatDefinitions
+            .Where(s => s.RowId == rowBBefore.Id)
+            .OrderBy(s => s.SeatNumber)
+            .Select(s => s.Id)
+            .ToListAsync();
 
         // Lưu lại: giảm row A xuống 3 ghế, tăng row B lên 4 ghế
         var ga = first.Sections.Single(s => s.Type == 0);
@@ -123,7 +140,7 @@ public sealed class VenueMapServiceTests : IDisposable
                 // giữ nguyên GA để không bị replace-all xóa mất
                 new SectionRequest(ga.Id, ga.Name, ga.Type, ga.Points, ga.Color, ga.GaCapacity, null),
             ]);
-        var second = await _service.SaveVenueMapAsync(venueId, request);
+        var second = await SaveMap(_service, venueId, request);
 
         var seatedAfter = second.Sections.Single(s => s.Type == 1);
         Assert.Equal(seatedBefore.Id, seatedAfter.Id); // section id giữ nguyên
@@ -132,20 +149,29 @@ public sealed class VenueMapServiceTests : IDisposable
         Assert.Equal(3, rowAAfter.SeatCount);
         Assert.Equal(7, seatedAfter.SeatCount);        // 3 + 4
 
-        // Seat id của row B được tái sử dụng (row B trước đó 3 ghế → giờ 4,
-        // 3 ghế đầu giữ id cũ)
-        var seatsAfter = await _db.SeatDefinitions
+        var rowBAfter = seatedAfter.Rows.Single(r => r.RowLabel == "B");
+        Assert.Equal(rowBBefore.Id, rowBAfter.Id);     // match theo RowLabel, không tạo row mới
+        var seatBIdsAfter = await _db.SeatDefinitions
+            .Where(s => s.RowId == rowBAfter.Id)
+            .OrderBy(s => s.SeatNumber)
+            .Select(s => s.Id)
+            .ToListAsync();
+        Assert.Equal(4, seatBIdsAfter.Count);
+        Assert.Equal(seatBIdsBefore, seatBIdsAfter.Take(seatBIdsBefore.Count));
+        Assert.DoesNotContain(seatBIdsAfter[^1], seatBIdsBefore);
+
+        var rowASeatsAfter = await _db.SeatDefinitions
             .Where(s => s.RowId == rowAAfter.Id)
             .OrderBy(s => s.SeatNumber)
             .ToListAsync();
-        Assert.Equal(3, seatsAfter.Count); // row A chỉ còn 3 ghế active
+        Assert.Equal(3, rowASeatsAfter.Count); // row A chỉ còn 3 ghế active
     }
 
     [Fact]
     public async Task Save_MissingSectionInPayload_DeletesIt()
     {
         var venueId = Guid.NewGuid();
-        var first = await _service.SaveVenueMapAsync(venueId, SampleRequest());
+        var first = await SaveMap(_service, venueId, SampleRequest());
 
         // Payload chỉ còn GA → seated phải bị xóa
         var gaOnly = new SaveVenueMapRequest(
@@ -162,9 +188,9 @@ public sealed class VenueMapServiceTests : IDisposable
                     GaCapacity: 100,
                     Rows: null),
             ]);
-        await _service.SaveVenueMapAsync(venueId, gaOnly);
+        await SaveMap(_service, venueId, gaOnly);
 
-        var map = await _service.GetVenueMapAsync(venueId);
+        var map = await ReadMap(venueId);
         Assert.NotNull(map);
         Assert.Single(map!.Sections);
         Assert.Equal("Fanpit GA", map.Sections[0].Name);
@@ -185,7 +211,26 @@ public sealed class VenueMapServiceTests : IDisposable
         ]);
 
         await Assert.ThrowsAsync<VenueMapValidationException>(
-            () => _service.SaveVenueMapAsync(venueId, request));
+            () => SaveMap(_service, venueId, request));
+    }
+
+    [Fact]
+    public async Task Save_RejectsEmptyOrUnknownSuppliedSectionAndRowIds()
+    {
+        var section = SampleRequest().Sections[0];
+        var row = section.Rows![0];
+        var requests = new[]
+        {
+            SampleRequest() with { Sections = [section with { Id = Guid.Empty }] },
+            SampleRequest() with { Sections = [section with { Rows = [row with { Id = Guid.Empty }] }] },
+            SampleRequest() with { Sections = [section with { Rows = [row with { Id = Guid.NewGuid() }] }] }
+        };
+
+        foreach (var request in requests)
+        {
+            await Assert.ThrowsAsync<VenueMapValidationException>(() =>
+                SaveMap(_service, Guid.NewGuid(), request));
+        }
     }
 
     [Theory]
@@ -200,7 +245,7 @@ public sealed class VenueMapServiceTests : IDisposable
         ]);
 
         await Assert.ThrowsAsync<VenueMapValidationException>(
-            () => _service.SaveVenueMapAsync(venueId, request));
+            () => SaveMap(_service, venueId, request));
     }
 
     [Fact]
@@ -214,13 +259,77 @@ public sealed class VenueMapServiceTests : IDisposable
         ]);
 
         await Assert.ThrowsAsync<VenueMapValidationException>(
-            () => _service.SaveVenueMapAsync(venueId, request));
+            () => SaveMap(_service, venueId, request));
+    }
+
+    [Fact]
+    public async Task Save_TooManyPolygonVertices_ThrowsValidation()
+    {
+        var request = new SaveVenueMapRequest(null, null,
+        [
+            new SectionRequest(null, "Zone Too Large", 0, new double[4_002], null, 10, null),
+        ]);
+
+        await Assert.ThrowsAsync<VenueMapValidationException>(() => SaveMap(_service, Guid.NewGuid(), request));
+    }
+
+    [Fact]
+    public async Task Save_AggregateRowLimit_ThrowsValidation()
+    {
+        var sections = new List<SectionRequest>();
+        var remaining = MapDefinitionLimits.MaxTotalRows + 1;
+        for (var sectionIndex = 0; remaining > 0; sectionIndex++)
+        {
+            var rowCount = Math.Min(MapDefinitionLimits.MaxRowsPerSection, remaining);
+            sections.Add(new SectionRequest(
+                null,
+                $"Zone {sectionIndex}",
+                1,
+                null,
+                "#fff",
+                null,
+                Enumerable.Range(0, rowCount)
+                    .Select(rowIndex => new RowRequest(null, $"R{sectionIndex}-{rowIndex}", rowIndex, 0))
+                    .ToList()));
+            remaining -= rowCount;
+        }
+
+        await Assert.ThrowsAsync<VenueMapValidationException>(() => SaveMap(
+            _service, Guid.NewGuid(), new SaveVenueMapRequest(null, null, sections)));
+    }
+
+    [Fact]
+    public async Task Save_AggregateSeatLimit_ThrowsValidation()
+    {
+        var rows = new List<RowRequest>();
+        var remaining = MapDefinitionLimits.MaxTotalSeats + 1;
+        for (var rowIndex = 0; remaining > 0; rowIndex++)
+        {
+            var seatCount = Math.Min(MapDefinitionLimits.MaxSeatsPerRow, remaining);
+            rows.Add(new RowRequest(null, $"R{rowIndex}", rowIndex, seatCount));
+            remaining -= seatCount;
+        }
+
+        var sections = rows
+            .Chunk(MapDefinitionLimits.MaxRowsPerSection)
+            .Select((sectionRows, sectionIndex) => new SectionRequest(
+                null,
+                $"Zone {sectionIndex}",
+                1,
+                null,
+                "#fff",
+                null,
+                sectionRows.ToList()))
+            .ToList();
+
+        await Assert.ThrowsAsync<VenueMapValidationException>(() => SaveMap(
+            _service, Guid.NewGuid(), new SaveVenueMapRequest(null, null, sections)));
     }
 
     [Fact]
     public async Task GetVenueMap_EmptyVenue_ReturnsNull()
     {
-        var map = await _service.GetVenueMapAsync(Guid.NewGuid());
+        var map = await ReadMap(Guid.NewGuid());
         Assert.Null(map);
     }
 
@@ -238,9 +347,9 @@ public sealed class VenueMapServiceTests : IDisposable
     {
         var venueId = Guid.NewGuid();
         var request = SampleRequest() with { MapImageRotation = input };
-        await _service.SaveVenueMapAsync(venueId, request);
+        await SaveMap(_service, venueId, request);
 
-        var map = await _service.GetVenueMapAsync(venueId);
+        var map = await ReadMap(venueId);
         Assert.NotNull(map);
         Assert.Equal(expected, map!.MapImageRotation);
     }
@@ -249,12 +358,12 @@ public sealed class VenueMapServiceTests : IDisposable
     public async Task Save_RotationOnlyUpdate_KeepsImageUrlAndUpdatesRotation()
     {
         var venueId = Guid.NewGuid();
-        await _service.SaveVenueMapAsync(venueId, SampleRequest());
+        await SaveMap(_service, venueId, SampleRequest());
 
         // Payload KHÔNG có mapImageUrl — chỉ đổi rotation
-        await _service.SaveVenueMapAsync(venueId, SampleRequest() with { MapImageUrl = null, MapImageRotation = 90 });
+        await SaveMap(_service, venueId, SampleRequest() with { MapImageUrl = null, MapImageRotation = 90 });
 
-        var map = await _service.GetVenueMapAsync(venueId);
+        var map = await ReadMap(venueId);
         Assert.NotNull(map);
         Assert.Equal("/api/media/00000000-0000-0000-0000-000000000001/download", map!.MapImageUrl);
         Assert.Equal(90, map.MapImageRotation);
@@ -264,14 +373,89 @@ public sealed class VenueMapServiceTests : IDisposable
     public async Task Save_WithoutRotation_KeepsExistingRotation()
     {
         var venueId = Guid.NewGuid();
-        await _service.SaveVenueMapAsync(venueId, SampleRequest() with { MapImageRotation = 180 });
+        await SaveMap(_service, venueId, SampleRequest() with { MapImageRotation = 180 });
 
         // Lưu lại không gửi rotation → giữ nguyên 180 (không reset về 0)
-        await _service.SaveVenueMapAsync(venueId, SampleRequest());
+        await SaveMap(_service, venueId, SampleRequest());
 
-        var map = await _service.GetVenueMapAsync(venueId);
+        var map = await ReadMap(venueId);
         Assert.NotNull(map);
         Assert.Equal(180, map!.MapImageRotation);
+    }
+
+    [Fact]
+    public async Task GetAndSave_ResolveSameImageWhenCreatedAtTies()
+    {
+        var venueId = Guid.NewGuid();
+        var lowId = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        var highId = Guid.Parse("00000000-0000-0000-0000-000000000003");
+        var createdAt = DateTime.UtcNow.AddMinutes(-1);
+        _db.VenueMapImages.AddRange(
+            new VenueMapImage
+            {
+                Id = lowId,
+                CatalogVenueId = venueId,
+                MapImageUrl = "/api/media/00000000-0000-0000-0000-000000000002/download",
+                Rotation = 270,
+                CreatedAt = createdAt,
+            },
+            new VenueMapImage
+            {
+                Id = highId,
+                CatalogVenueId = venueId,
+                MapImageUrl = "/api/media/00000000-0000-0000-0000-000000000001/download",
+                Rotation = 270,
+                CreatedAt = createdAt,
+            });
+        await _db.SaveChangesAsync();
+
+        var map = await ReadMap(venueId);
+        Assert.NotNull(map);
+        Assert.Equal("/api/media/00000000-0000-0000-0000-000000000001/download", map!.MapImageUrl);
+
+        await SaveMap(_service, venueId, SampleRequest() with { MapImageUrl = null, MapImageRotation = 90 });
+
+        var updated = await ReadMap(venueId);
+        Assert.Equal("/api/media/00000000-0000-0000-0000-000000000001/download", updated!.MapImageUrl);
+        Assert.Equal(90, updated.MapImageRotation);
+        Assert.Equal(270, (await _db.VenueMapImages.SingleAsync(i => i.Id == lowId)).Rotation);
+        Assert.Equal(90, (await _db.VenueMapImages.SingleAsync(i => i.Id == highId)).Rotation);
+    }
+
+    [Theory]
+    [InlineData("https://cdn.example/map.png")]
+    [InlineData("data:image/png;base64,AAAA")]
+    [InlineData("/api/media/not-a-guid/download")]
+    [InlineData("/api/media/00000000-0000-0000-0000-000000000001/download?token=foreign")]
+    public async Task Save_RejectsUnapprovedMapImageUrl(string imageUrl)
+    {
+        var venueId = Guid.NewGuid();
+
+        await Assert.ThrowsAsync<VenueMapValidationException>(() => SaveMap(
+            _service, venueId, SampleRequest() with { MapImageUrl = imageUrl }));
+
+        Assert.Empty(await _db.VenueMapImages.Where(i => i.CatalogVenueId == venueId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Save_RequiresReadyMediaForVenueAndAttachesOwner()
+    {
+        var media = new FakeMediaReader();
+        var service = new VenueMapService(
+            _db, new FakeVenueScope(TestOwner), new DbMapVersionReader(_db), media);
+        var venueId = Guid.NewGuid();
+        media.Ready = false;
+        await Assert.ThrowsAsync<VenueMapValidationException>(() => service.SaveVenueMapAsync(
+            venueId, SampleRequest(), TestOwner, TestOrganization));
+
+        media.Ready = true;
+        media.AllowedMediaId = Guid.NewGuid();
+        await Assert.ThrowsAsync<VenueMapValidationException>(() => service.SaveVenueMapAsync(
+            venueId, SampleRequest(), TestOwner, TestOrganization));
+
+        media.AllowedMediaId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        await service.SaveVenueMapAsync(venueId, SampleRequest(), TestOwner, TestOrganization);
+        Assert.Equal(venueId, media.AttachedOwnerEntityId);
     }
 
     // ============================================================
@@ -313,9 +497,9 @@ public sealed class VenueMapServiceTests : IDisposable
     public async Task Save_DetailedSeats_PersistsActiveToggleAndExtraSeat()
     {
         var venueId = Guid.NewGuid();
-        await _service.SaveVenueMapAsync(venueId, DetailedSeatsRequest());
+        await SaveMap(_service, venueId, DetailedSeatsRequest());
 
-        var map = await _service.GetVenueMapAsync(venueId);
+        var map = await ReadMap(venueId);
         Assert.NotNull(map);
         var row = map!.Sections.Single().Rows.Single(r => r.RowLabel == "A");
 
@@ -335,8 +519,8 @@ public sealed class VenueMapServiceTests : IDisposable
     public async Task Save_DetailedSeatsAgain_ReusesIdsAndAppliesChanges()
     {
         var venueId = Guid.NewGuid();
-        await _service.SaveVenueMapAsync(venueId, DetailedSeatsRequest());
-        var firstSection = (await _service.GetVenueMapAsync(venueId))!.Sections.Single();
+        await SaveMap(_service, venueId, DetailedSeatsRequest());
+        var firstSection = (await ReadMap(venueId))!.Sections.Single();
         var firstRow = firstSection.Rows.Single();
 
         // Lần 2: bật lại ghế 3, xóa ghế "5A"
@@ -368,9 +552,9 @@ public sealed class VenueMapServiceTests : IDisposable
                     ]),
             ],
         };
-        await _service.SaveVenueMapAsync(venueId, second);
+        await SaveMap(_service, venueId, second);
 
-        var map = await _service.GetVenueMapAsync(venueId);
+        var map = await ReadMap(venueId);
         Assert.NotNull(map);
         var row = map!.Sections.Single().Rows.Single();
         Assert.Equal(4, row.Seats.Count);   // "5A" đã bị xóa
@@ -394,196 +578,807 @@ public sealed class VenueMapServiceTests : IDisposable
         ]);
 
         await Assert.ThrowsAsync<VenueMapValidationException>(
-            () => _service.SaveVenueMapAsync(venueId, request));
-    }
-
-    // ============================================================
-    // Concurrency control (mapVersion / optimistic concurrency)
-    // ============================================================
-
-    [Fact]
-    public async Task Save_WithStaleVersion_ThrowsValidation()
-    {
-        var venueId = Guid.NewGuid();
-        await _service.SaveVenueMapAsync(venueId, SampleRequest());
-        var map = await _service.GetVenueMapAsync(venueId);
-        Assert.NotNull(map);
-        Assert.False(string.IsNullOrWhiteSpace(map!.MapVersion));
-
-        // Gửi version SAI (cũ) → chặn, không ghi đè
-        var stale = SampleRequest() with { MapImageVersion = "stale-version" };
-        var ex = await Assert.ThrowsAsync<VenueMapVersionConflictException>(
-            () => _service.SaveVenueMapAsync(venueId, stale));
-        Assert.Contains("Phiên bản sơ đồ đã thay đổi", ex.Message);
-
-        // Dữ liệu hiện tại không bị đổi
-        var after = await _service.GetVenueMapAsync(venueId);
-        Assert.Equal(map.MapVersion, after!.MapVersion);
+            () => SaveMap(_service, venueId, request));
     }
 
     [Fact]
-    public async Task Save_WithCurrentVersion_AppliesChanges()
+    public async Task Save_ActiveDetailedSeatWithoutCoordinates_ThrowsValidation()
     {
-        var venueId = Guid.NewGuid();
-        await _service.SaveVenueMapAsync(venueId, SampleRequest());
-        var map = await _service.GetVenueMapAsync(venueId);
-        Assert.NotNull(map);
-
-        // Gửi đúng version → lưu thành công, version mới được trả về
-        var updated = SampleRequest() with { MapImageVersion = map!.MapVersion };
-        var result = await _service.SaveVenueMapAsync(venueId, updated);
-
-        var after = await _service.GetVenueMapAsync(venueId);
-        Assert.NotNull(after);
-        Assert.True(!string.IsNullOrWhiteSpace(after!.MapVersion));
-        Assert.NotEqual(map.MapVersion, after.MapVersion); // version đã bump
-    }
-
-    [Fact]
-    public async Task Save_WithoutVersion_BackwardCompatible()
-    {
-        var venueId = Guid.NewGuid();
-        await _service.SaveVenueMapAsync(venueId, SampleRequest());
-
-        // Client cũ không gửi version → vẫn lưu được (bỏ qua kiểm tra)
-        await _service.SaveVenueMapAsync(venueId, SampleRequest());
-        var map = await _service.GetVenueMapAsync(venueId);
-        Assert.NotNull(map);
-        Assert.Equal(2, map!.Sections.Count);
-    }
-
-    // ============================================================
-    // Guard Inventory (chặn xóa/tắt ghế có giao dịch)
-    // ============================================================
-
-    [Fact]
-    public async Task Save_DeletingReservedSeat_ThrowsValidation()
-    {
-        var venueId = Guid.NewGuid();
-        // Lưu lần đầu với layout chi tiết
-        await _service.SaveVenueMapAsync(venueId, DetailedSeatsRequest());
-        var first = (await _service.GetVenueMapAsync(venueId))!;
-        var section = first.Sections.Single();
-        var row = section.Rows.Single(r => r.RowLabel == "A");
-
-        // Ghế "5A" bị Inventory giữ → chặn khi payload lần 2 xóa nó
-        var seat5A = row.Seats.Single(s => s.SeatNumber == "5A");
-        var guarded = ServiceWithGuard(ids =>
-            ids.Contains(seat5A.Id) ? new List<Guid> { seat5A.Id } : Array.Empty<Guid>());
-
-        var second = DetailedSeatsRequest() with
-        {
-            Sections =
-            [
-                new SectionRequest(
-                    Id: section.Id,
-                    Name: "Khán đài A",
-                    Type: 1,
-                    Points: [10, 10, 210, 10, 210, 110, 10, 110],
-                    Color: "#3b82f6",
-                    GaCapacity: null,
-                    Rows:
-                    [
-                        new RowRequest(
-                            Id: row.Id,
-                            RowLabel: "A",
-                            DisplayOrder: 0,
-                            SeatCount: 0,
-                            Seats:
-                            [
-                                new SeatRequest("1", 100, 100),
-                                new SeatRequest("2", 120, 100),
-                                new SeatRequest("3", 140, 100, IsActive: false),
-                                new SeatRequest("4", 160, 100),
-                                // "5A" không còn trong payload → sẽ bị xóa → bị guard chặn
-                            ]),
-                    ]),
-            ],
-        };
-
-        var ex = await Assert.ThrowsAsync<VenueMapValidationException>(
-            () => guarded.SaveVenueMapAsync(venueId, second));
-        Assert.Contains("5A", ex.Message);
-        Assert.Contains("đơn hàng/giữ chỗ", ex.Message);
-    }
-
-    [Fact]
-    public async Task Save_DeletingSeatWithoutReservation_Succeeds()
-    {
-        var venueId = Guid.NewGuid();
-        await _service.SaveVenueMapAsync(venueId, DetailedSeatsRequest());
-        var first = (await _service.GetVenueMapAsync(venueId))!;
-        var section = first.Sections.Single();
-        var row = section.Rows.Single(r => r.RowLabel == "A");
-
-        // Guard trả rỗng (không ghế nào bị giữ) → xóa "5A" thành công
-        var guarded = ServiceWithGuard(_ => Array.Empty<Guid>());
-
-        var second = DetailedSeatsRequest() with
-        {
-            Sections =
-            [
-                new SectionRequest(
-                    Id: section.Id,
-                    Name: "Khán đài A",
-                    Type: 1,
-                    Points: [10, 10, 210, 10, 210, 110, 10, 110],
-                    Color: "#3b82f6",
-                    GaCapacity: null,
-                    Rows:
-                    [
-                        new RowRequest(
-                            Id: row.Id,
-                            RowLabel: "A",
-                            DisplayOrder: 0,
-                            SeatCount: 0,
-                            Seats:
-                            [
-                                new SeatRequest("1", 100, 100),
-                                new SeatRequest("2", 120, 100),
-                                new SeatRequest("3", 140, 100, IsActive: false),
-                                new SeatRequest("4", 160, 100),
-                            ]),
-                    ]),
-            ],
-        };
-        await guarded.SaveVenueMapAsync(venueId, second);
-
-        var map = await _service.GetVenueMapAsync(venueId);
-        var rowAfter = map!.Sections.Single().Rows.Single();
-        Assert.Equal(4, rowAfter.Seats.Count);
-        Assert.DoesNotContain(rowAfter.Seats, s => s.SeatNumber == "5A");
-    }
-
-    [Fact]
-    public async Task Save_DeletingSectionWithReservedSeats_ThrowsValidation()
-    {
-        var venueId = Guid.NewGuid();
-        await _service.SaveVenueMapAsync(venueId, DetailedSeatsRequest());
-        var first = (await _service.GetVenueMapAsync(venueId))!;
-        var section = first.Sections.Single();
-        var reservedSeatId = section.Rows.SelectMany(r => r.Seats).First().Id;
-
-        var guarded = ServiceWithGuard(ids =>
-            ids.Contains(reservedSeatId) ? new List<Guid> { reservedSeatId } : Array.Empty<Guid>());
-
-        // Replace-all: payload chỉ còn 1 GA khác → section seated bị xóa → guard
-        // chặn vì có ghế bị Inventory giữ.
-        var payload = new SaveVenueMapRequest(null, null,
+        var request = new SaveVenueMapRequest(null, null,
         [
-            new SectionRequest(null, "Fanpit GA", 0, null, null, 50, null),
+            new SectionRequest(null, "Z", 1, [0, 0, 50, 0, 25, 40], "#fff", null,
+            [
+                new RowRequest(null, "A", 0, 1,
+                [
+                    new SeatRequest("1", null, null, IsActive: true),
+                ]),
+            ]),
         ]);
-        var ex = await Assert.ThrowsAsync<VenueMapValidationException>(
-            () => guarded.SaveVenueMapAsync(venueId, payload));
-        Assert.Contains("đơn hàng/giữ chỗ", ex.Message);
+
+        var error = await Assert.ThrowsAsync<VenueMapValidationException>(
+            () => SaveMap(_service, Guid.NewGuid(), request));
+        Assert.Contains("tọa độ", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Fake IInventoryLookupPort cho test — block theo predicate.</summary>
-    private sealed class FakeInventoryLookupPort(
-        Func<IEnumerable<Guid>, IReadOnlyCollection<Guid>> block) : IInventoryLookupPort
+    [Fact]
+    public async Task Save_DuplicateSectionIdOrRowLabel_ThrowsValidation()
     {
-        public Task<IReadOnlyCollection<Guid>> GetSeatIdsWithActiveHoldsOrOrdersAsync(
-            IEnumerable<Guid> seatDefinitionIds, CancellationToken cancellationToken = default)
-            => Task.FromResult(block(seatDefinitionIds));
+        var request = new SaveVenueMapRequest(null, null,
+        [
+            new SectionRequest(Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), "A", 0, null, null, 1, null),
+            new SectionRequest(Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), "B", 1, null, null, null,
+                [new RowRequest(null, "R", 0, 1), new RowRequest(null, "r", 1, 1)])
+        ]);
+
+        await Assert.ThrowsAsync<VenueMapValidationException>(() =>
+            SaveMap(_service, Guid.NewGuid(), request));
+    }
+
+    [Fact]
+    public async Task Save_UnknownSectionId_RejectsWithoutReplacingExistingMap()
+    {
+        var venueId = Guid.NewGuid();
+        await SaveMap(_service, venueId, SampleRequest());
+        var request = SampleRequest(Guid.NewGuid());
+
+        await Assert.ThrowsAsync<VenueMapValidationException>(() => SaveMap(_service, venueId, request));
+        Assert.Equal(2, (await ReadMap(venueId))!.Sections.Count);
+    }
+
+    [Fact]
+    public async Task Save_ScopeRejectsForeignOwnerAndPublishedVenue()
+    {
+        var venueId = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        var scope = new FakeVenueScope(owner);
+        var service = new VenueMapService(_db, scope, new DbMapVersionReader(_db), new FakeMediaReader());
+
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            service.SaveVenueMapAsync(venueId, SampleRequest(), Guid.NewGuid(), TestOrganization));
+
+        scope.Published = true;
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.SaveVenueMapAsync(venueId, SampleRequest(), owner, TestOrganization));
+    }
+
+    [Fact]
+    public async Task Save_RechecksPublishedStatusInsideVenueWriteLock()
+    {
+        var venueId = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        var scope = new FakeVenueScope(owner);
+        scope.BeforeExecute = () =>
+        {
+            scope.Published = true;
+            return Task.CompletedTask;
+        };
+        var service = new VenueMapService(_db, scope, new DbMapVersionReader(_db), new FakeMediaReader());
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
+            service.SaveVenueMapAsync(venueId, SampleRequest(), owner, TestOrganization));
+
+        Assert.Equal(BusinessErrorCodes.MapImmutable, ex.ErrorCode);
+        Assert.Empty(await _db.Sections.Where(s => s.CatalogVenueId == venueId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Save_ImportWithoutSectionId_RetainsStableId()
+    {
+        var venueId = Guid.NewGuid();
+        var first = await SaveMap(_service, venueId, SampleRequest());
+        var seated = first.Sections.Single(s => s.Type == 1);
+        var imported = SampleRequest() with
+        {
+            Sections = SampleRequest().Sections.Select(s => s with { Id = null }).ToList()
+        };
+
+        var second = await SaveMap(_service, venueId, imported);
+
+        Assert.Equal(seated.Id, second.Sections.Single(s => s.Type == 1).Id);
+    }
+
+    [Fact]
+    public async Task Save_CannotDeleteSectionReferencedByTicketType()
+    {
+        var venueId = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        var scope = new FakeVenueScope(owner);
+        var service = new VenueMapService(_db, scope, new DbMapVersionReader(_db), new FakeMediaReader());
+        var first = await service.SaveVenueMapAsync(venueId, SampleRequest(), owner, TestOrganization);
+        var sectionId = first.Sections.Single(s => s.Type == 1).Id;
+        scope.ReferencedSections.Add(sectionId);
+        var ga = first.Sections.Single(s => s.Type == 0);
+
+        var request = new SaveVenueMapRequest(null, null,
+            [new SectionRequest(ga.Id, ga.Name, ga.Type, ga.Points, ga.Color, ga.GaCapacity, null)]);
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.SaveVenueMapAsync(venueId, request, owner, TestOrganization));
+    }
+
+    [Fact]
+    public async Task Save_FirstRevision_ConcurrentContexts_OnlyOneWinner()
+    {
+        var databaseName = $"mapdef-first-save-race-{Guid.NewGuid():N}";
+        var options = new DbContextOptionsBuilder<MapDefinitionDbContext>()
+            .UseInMemoryDatabase(databaseName)
+            .Options;
+        await using var firstDb = new MapDefinitionDbContext(options);
+        await using var secondDb = new MapDefinitionDbContext(options);
+        var scope = new FakeVenueScope(TestOwner)
+        {
+            WriteLock = new SemaphoreSlim(1, 1)
+        };
+        var firstService = new VenueMapService(firstDb, scope, new DbMapVersionReader(firstDb), new FakeMediaReader());
+        var secondService = new VenueMapService(secondDb, scope, new DbMapVersionReader(secondDb), new FakeMediaReader());
+        var venueId = Guid.NewGuid();
+        var request = SampleRequest() with { ExpectedVersion = 0 };
+
+        var results = await Task.WhenAll(
+            CaptureAsync(() => firstService.SaveVenueMapAsync(venueId, request, TestOwner, TestOrganization)),
+            CaptureAsync(() => secondService.SaveVenueMapAsync(venueId, request, TestOwner, TestOrganization)));
+
+        Assert.Equal(1, results.Count(result => result is null));
+        var conflict = Assert.Single(results.OfType<ConflictException>());
+        Assert.Equal(BusinessErrorCodes.MapVersionConflict, conflict.ErrorCode);
+    }
+
+    private static async Task<Exception?> CaptureAsync(Func<Task<SaveVenueMapResult>> action)
+    {
+        try
+        {
+            await action();
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex;
+        }
+    }
+
+    [Fact]
+    public async Task GetVenueMap_KeepsOrganizerPath_AndGatesAnonymousReads()
+    {
+        var venueId = Guid.NewGuid();
+        var scope = new FakeVenueScope(TestOwner);
+        var service = new VenueMapService(_db, scope, new DbMapVersionReader(_db), new FakeMediaReader());
+        await service.SaveVenueMapAsync(venueId, SampleRequest(), TestOwner, TestOrganization);
+        var version = await service.CreateMapVersionAsync(
+            venueId, TestOwner, Guid.NewGuid(), TestOrganization);
+
+        var organizerContext = new DefaultHttpContext();
+        organizerContext.Request.Headers[OrganizationContext.HeaderName] = TestOrganization.ToString();
+        var organizer = new VenueMapsController(
+            new FakeControllerUser(), NullLogger<VenueMapsController>.Instance, new FakeAuthorization())
+        {
+            ControllerContext = new ControllerContext { HttpContext = organizerContext }
+        };
+        var organizerResult = await organizer.GetVenueMap(venueId, service, CancellationToken.None);
+        Assert.IsType<OkObjectResult>(organizerResult.Result);
+
+        var anonymous = new VenueMapsController(
+            new FakeControllerUser { UserId = null, IsAuthenticated = false, Permissions = [] },
+            NullLogger<VenueMapsController>.Instance, new FakeAuthorization())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        var hidden = await anonymous.GetVenueMap(venueId, service, CancellationToken.None);
+        Assert.IsType<NotFoundObjectResult>(hidden.Result);
+        var hiddenVersion = await anonymous.GetMapVersion(version.VersionId, service, CancellationToken.None);
+        Assert.IsType<NotFoundObjectResult>(hiddenVersion.Result);
+
+        scope.PublicVenue = true;
+        scope.PublicVersionIds.Add(version.VersionId);
+        var visible = await anonymous.GetVenueMap(venueId, service, CancellationToken.None);
+        Assert.IsType<NotFoundObjectResult>(visible.Result);
+        var visibleVersion = await anonymous.GetMapVersion(version.VersionId, service, CancellationToken.None);
+        Assert.IsType<OkObjectResult>(visibleVersion.Result);
+    }
+
+    [Fact]
+    public async Task SaveVenueMapController_RequiresIfMatch_AndReconcilesBody()
+    {
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Headers[OrganizationContext.HeaderName] = TestOrganization.ToString();
+        var controller = new VenueMapsController(
+            new FakeControllerUser(),
+            NullLogger<VenueMapsController>.Instance, new FakeAuthorization())
+        {
+            ControllerContext = new ControllerContext { HttpContext = httpContext }
+        };
+        var venueId = Guid.NewGuid();
+
+        var missing = await controller.SaveVenueMap(
+            venueId, SampleRequest(), _service, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status428PreconditionRequired,
+            Assert.IsType<ObjectResult>(missing.Result).StatusCode);
+
+        var bodyOnly = await controller.SaveVenueMap(
+            venueId, SampleRequest() with { ExpectedVersion = 0 }, _service, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status428PreconditionRequired,
+            Assert.IsType<ObjectResult>(bodyOnly.Result).StatusCode);
+
+        httpContext.Request.Headers.IfMatch = "invalid";
+        var invalid = await controller.SaveVenueMap(
+            venueId, SampleRequest(), _service, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status400BadRequest,
+            Assert.IsType<BadRequestObjectResult>(invalid.Result).StatusCode);
+
+        httpContext.Request.Headers.IfMatch = "*";
+        var wildcard = await controller.SaveVenueMap(
+            venueId, SampleRequest(), _service, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status400BadRequest,
+            Assert.IsType<BadRequestObjectResult>(wildcard.Result).StatusCode);
+
+        httpContext.Request.Headers.IfMatch = "W/\"0\"";
+        var weak = await controller.SaveVenueMap(
+            venueId, SampleRequest(), _service, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status400BadRequest,
+            Assert.IsType<BadRequestObjectResult>(weak.Result).StatusCode);
+
+        httpContext.Request.Headers.IfMatch = new StringValues(new[] { "0", "1" });
+        var multiple = await controller.SaveVenueMap(
+            venueId, SampleRequest(), _service, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status400BadRequest,
+            Assert.IsType<BadRequestObjectResult>(multiple.Result).StatusCode);
+
+        httpContext.Request.Headers.IfMatch = "0";
+        var accepted = await controller.SaveVenueMap(
+            venueId, SampleRequest(), _service, CancellationToken.None);
+        Assert.IsType<OkObjectResult>(accepted.Result);
+
+        var mismatch = await controller.SaveVenueMap(
+            venueId, SampleRequest() with { ExpectedVersion = 1 }, _service, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status400BadRequest,
+            Assert.IsType<BadRequestObjectResult>(mismatch.Result).StatusCode);
+    }
+
+    private sealed class FakeControllerUser : ICurrentUserContext
+    {
+        public Guid? UserId { get; init; } = TestOwner;
+        public string? UserEmail => "test@example.com";
+        public string? AuthStrength => "oidc";
+        public bool IsAuthenticated { get; init; } = true;
+        public IReadOnlyList<string> Roles => [];
+        public IReadOnlyList<string> Permissions { get; init; } = ["catalog.events.update"];
+        public bool HasPermission(string permission) => Permissions.Contains(permission);
+        public bool HasRole(string role) => false;
+    }
+
+    private sealed class FakeAuthorization : IAuthorizationDecisionService
+    {
+        public Task<bool> HasPermissionAsync(
+            Guid userId, string permissionKey, Guid? orgId, CancellationToken cancellationToken = default)
+            => Task.FromResult(true);
+
+        public Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> CollectPermissionEffectsAsync(
+            Guid userId, Guid? orgId, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>(
+                new Dictionary<string, IReadOnlyList<string>>());
+    }
+
+    private sealed class FakeMediaReader : IMediaReader
+    {
+        private static readonly Guid DefaultMediaId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        public bool Ready { get; set; } = true;
+        public Guid AllowedMediaId { get; set; } = DefaultMediaId;
+        public bool FailNextMark { get; set; }
+        public Guid? AttachedOwnerEntityId { get; private set; }
+
+        public Task<bool> ExistsAsync(
+            Guid mediaId, string ownerModule, Guid actorId, Guid organizationId, Guid? ownerEntityId,
+            CancellationToken cancellationToken = default)
+            => ExistsImageAsync(mediaId, ownerModule, actorId, organizationId, ownerEntityId, cancellationToken);
+
+        public Task<bool> ExistsImageAsync(
+            Guid mediaId, string ownerModule, Guid actorId, Guid organizationId, Guid? ownerEntityId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(Ready
+                && mediaId == AllowedMediaId
+                && ownerModule == "MapDefinition"
+                && ownerEntityId != Guid.Empty);
+
+        public Task AttachOwnerAsync(
+            Guid mediaId, string ownerModule, Guid ownerEntityId, Guid actorId, Guid organizationId,
+            CancellationToken cancellationToken = default)
+        {
+            AttachedOwnerEntityId = ownerEntityId;
+            return Task.CompletedTask;
+        }
+
+        public Task MarkPublicMapImageAsync(
+            Guid mediaId, Guid mapVersionId, Guid venueId, Guid actorId, Guid organizationId,
+            CancellationToken cancellationToken = default)
+        {
+            if (FailNextMark)
+            {
+                FailNextMark = false;
+                throw new InvalidOperationException("Simulated Media publication failure.");
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FakeVenueScope(Guid owner) : IMapDefinitionVenueScope
+    {
+        public bool Published { get; set; }
+        public bool PublicVenue { get; set; }
+        public HashSet<Guid> PublicVersionIds { get; } = [];
+        public Dictionary<Guid, Guid> LegacyPublicShowVenues { get; } = [];
+        public Func<Task>? BeforeExecute { get; set; }
+        public HashSet<Guid> ReferencedSections { get; } = [];
+        public Dictionary<Guid, int> MaxCapacities { get; } = [];
+        public SemaphoreSlim? WriteLock { get; set; }
+        public Task<Guid?> GetVenueOwnerIdAsync(Guid venueId, CancellationToken ct = default)
+            => Task.FromResult<Guid?>(owner);
+        public Task<Guid?> GetVenueOrganizationIdAsync(Guid venueId, CancellationToken ct = default)
+            => Task.FromResult<Guid?>(Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc"));
+        public Task<bool> HasPublishedEventAsync(Guid venueId, CancellationToken ct = default)
+            => Task.FromResult(Published);
+        public Task<bool> HasTicketTypeReferenceAsync(Guid sectionId, CancellationToken ct = default)
+            => Task.FromResult(ReferencedSections.Contains(sectionId));
+        public Task<bool> IsVenuePublicAsync(Guid venueId, CancellationToken ct = default)
+            => Task.FromResult(PublicVenue);
+        public Task<bool> IsVersionAssignedToPublicShowAsync(Guid versionId, CancellationToken ct = default)
+            => Task.FromResult(PublicVersionIds.Contains(versionId));
+        public Task<bool> IsLegacyPublicShowAsync(Guid showId, Guid venueId, CancellationToken ct = default)
+            => Task.FromResult(LegacyPublicShowVenues.TryGetValue(showId, out var mappedVenueId)
+                && mappedVenueId == venueId);
+        public Task<int?> GetMaxTicketTypeCapacityAsync(Guid sectionId, CancellationToken ct = default)
+            => Task.FromResult(MaxCapacities.TryGetValue(sectionId, out var capacity) ? capacity : (int?)null);
+        public async Task<T> ExecuteWithVenueWriteLockAsync<T>(Guid venueId, Func<Task<T>> action, CancellationToken ct = default)
+        {
+            if (WriteLock is not null)
+            {
+                await WriteLock.WaitAsync(ct);
+                try
+                {
+                    if (BeforeExecute is not null) await BeforeExecute();
+                    return await action();
+                }
+                finally
+                {
+                    WriteLock.Release();
+                }
+            }
+            if (BeforeExecute is not null) await BeforeExecute();
+            return await action();
+        }
+    }
+
+    [Fact]
+    public async Task Save_CannotReduceCapacityBelowReferencedTicketType()
+    {
+        var venueId = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        var scope = new FakeVenueScope(owner);
+        var service = new VenueMapService(_db, scope, new DbMapVersionReader(_db), new FakeMediaReader());
+        var first = await service.SaveVenueMapAsync(venueId, SampleRequest(), owner, TestOrganization);
+        var seated = first.Sections.Single(s => s.Type == 1);
+        scope.MaxCapacities[seated.Id] = seated.SeatCount;
+
+        var reduced = SampleRequest(seated.Id) with
+        {
+            Sections = [SampleRequest(seated.Id).Sections[0] with
+            {
+                Rows = [new RowRequest(null, "A", 0, 1)]
+            }]
+        };
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.SaveVenueMapAsync(venueId, reduced, owner, TestOrganization));
+    }
+
+    [Fact]
+    public async Task CreateMapVersion_SnapshotsCurrentMap()
+    {
+        var venueId = Guid.NewGuid();
+        await SaveMap(_service, venueId, SampleRequest());
+
+        var version = await _service.CreateMapVersionAsync(venueId, TestOwner, Guid.NewGuid(), TestOrganization);
+
+        Assert.Equal(1, await new DbMapVersionReader(_db).GetLiveRevisionAsync(venueId));
+        Assert.Equal(venueId, version.VenueId);
+        Assert.Equal(1, version.VersionNumber);
+        Assert.Equal(1, version.SchemaVersion);
+        var snapshotJson = (await _db.MapVersions.SingleAsync(v => v.Id == version.VersionId)).SnapshotJson;
+        Assert.Contains(venueId.ToString(), snapshotJson, StringComparison.OrdinalIgnoreCase);
+
+        var snapshot = JsonSerializer.Deserialize<VenueMapDto>(snapshotJson)!;
+        var seated = snapshot.Sections.Single(s => s.Type == (int)SectionType.Seated);
+        Assert.All(seated.Rows, row =>
+        {
+            Assert.True(row.IsGenerated);
+            Assert.Equal(row.SeatCount, row.Seats.Count);
+            Assert.All(row.Seats, seat =>
+            {
+                Assert.NotEqual(Guid.Empty, seat.Id);
+                Assert.False(string.IsNullOrWhiteSpace(seat.SeatNumber));
+            });
+        });
+
+        var loaded = await new DbMapVersionReader(_db).GetMapAsync(version.VersionId);
+        Assert.NotNull(loaded);
+        Assert.Equal(
+            seated.Rows.SelectMany(row => row.Seats.Select(seat => seat.Id)).Order(),
+            loaded!.GetSectionLayout(seated.Id)!.Seats.Select(seat => seat.SeatDefinitionId).Order());
+    }
+
+    [Fact]
+    public async Task CreateMapVersion_MarkFailure_LeavesDurableVersionAndReplayRepairs()
+    {
+        var venueId = Guid.NewGuid();
+        await SaveMap(_service, venueId, SampleRequest());
+        var resourceId = Guid.NewGuid();
+        var failingMedia = new FakeMediaReader { FailNextMark = true };
+        var service = new VenueMapService(_db, new FakeVenueScope(TestOwner), new DbMapVersionReader(_db), failingMedia);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.CreateMapVersionAsync(venueId, TestOwner, resourceId, TestOrganization));
+
+        var durable = await _db.MapVersions.AsNoTracking().SingleAsync(v => v.Id == resourceId);
+        var replay = await _service.CreateMapVersionAsync(venueId, TestOwner, resourceId, TestOrganization);
+
+        Assert.Equal(durable.Id, replay.VersionId);
+        Assert.Single(await _db.MapVersions.Where(v => v.CatalogVenueId == venueId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task CreateMapVersion_RejectsStaleLiveRevision()
+    {
+        var venueId = Guid.NewGuid();
+        await SaveMap(_service, venueId, SampleRequest());
+
+        var error = await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.CreateMapVersionAsync(venueId, TestOwner, Guid.NewGuid(), TestOrganization, 0));
+
+        Assert.Equal(BusinessErrorCodes.MapVersionConflict, error.ErrorCode);
+        Assert.Empty(await _db.MapVersions.Where(v => v.CatalogVenueId == venueId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task CreateMapVersion_RejectsReplayAfterLiveRevisionChanges()
+    {
+        var venueId = Guid.NewGuid();
+        var resourceId = Guid.NewGuid();
+        var first = await SaveMap(_service, venueId, SampleRequest());
+        await _service.CreateMapVersionAsync(venueId, TestOwner, resourceId, TestOrganization, first.Version);
+        var second = await SaveMap(_service, venueId, SampleRequest() with { ExpectedVersion = first.Version });
+
+        var error = await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.CreateMapVersionAsync(venueId, TestOwner, resourceId, TestOrganization, second.Version));
+
+        Assert.Equal(BusinessErrorCodes.MapVersionConflict, error.ErrorCode);
+        Assert.Single(await _db.MapVersions.Where(v => v.CatalogVenueId == venueId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task PublicReads_RequireTheirNarrowScopes()
+    {
+        var venueId = Guid.NewGuid();
+        var showId = Guid.NewGuid();
+        var scope = new FakeVenueScope(TestOwner);
+        var service = new VenueMapService(_db, scope, new DbMapVersionReader(_db), new FakeMediaReader());
+        await service.SaveVenueMapAsync(venueId, SampleRequest(), TestOwner, TestOrganization);
+        var version = await service.CreateMapVersionAsync(
+            venueId, TestOwner, Guid.NewGuid(), TestOrganization);
+
+        Assert.Null(await service.GetPublicVenueMapAsync(venueId));
+        Assert.Null(await service.GetPublicMapVersionAsync(version.VersionId));
+        Assert.Null(await service.GetPublicLegacyShowMapAsync(showId, venueId));
+
+        scope.LegacyPublicShowVenues[showId] = venueId;
+        scope.PublicVenue = true;
+        scope.PublicVersionIds.Add(version.VersionId);
+        scope.LegacyPublicShowVenues[showId] = venueId;
+
+        Assert.Null(await service.GetPublicVenueMapAsync(venueId));
+        Assert.NotNull(await service.GetPublicMapVersionAsync(version.VersionId));
+        Assert.Null(await service.GetPublicLegacyShowMapAsync(showId, Guid.NewGuid()));
+        Assert.NotNull(await service.GetPublicLegacyShowMapAsync(showId, venueId));
+    }
+
+    [Fact]
+    public async Task OrganizerReads_RequireVenueScope()
+    {
+        var venueId = Guid.NewGuid();
+        await SaveMap(_service, venueId, SampleRequest());
+        var version = await _service.CreateMapVersionAsync(venueId, TestOwner, Guid.NewGuid(), TestOrganization);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            _service.GetVenueMapAsync(venueId, Guid.NewGuid(), TestOrganization));
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            _service.GetMapVersionAsync(version.VersionId, Guid.NewGuid(), TestOrganization));
+    }
+
+    [Fact]
+    public async Task CreateMapVersion_ForPublishedVenue_CreatesImmutableSnapshot()
+    {
+        var venueId = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        var organizationId = Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
+        var scope = new FakeVenueScope(owner);
+        var service = new VenueMapService(_db, scope, new DbMapVersionReader(_db), new FakeMediaReader());
+        await service.SaveVenueMapAsync(venueId, SampleRequest(), owner, organizationId);
+        scope.Published = true;
+
+        var version = await service.CreateMapVersionAsync(
+            venueId, owner, Guid.NewGuid(), organizationId);
+
+        Assert.Equal(venueId, version.VenueId);
+        Assert.Equal(1, version.VersionNumber);
+    }
+    [Fact]
+    public async Task CreateMapVersion_SameResourceId_IsIdempotent()
+    {
+        var venueId = Guid.NewGuid();
+        var resourceId = Guid.NewGuid();
+        await SaveMap(_service, venueId, SampleRequest());
+
+        var first = await _service.CreateMapVersionAsync(venueId, TestOwner, resourceId, TestOrganization);
+        _db.Sections.RemoveRange(_db.Sections.Where(s => s.CatalogVenueId == venueId));
+        _db.VenueMapImages.RemoveRange(_db.VenueMapImages.Where(i => i.CatalogVenueId == venueId));
+        await _db.SaveChangesAsync();
+
+        // A retry is a replay of the first request, not a request to read the
+        // current (now missing) live map.
+        var second = await _service.CreateMapVersionAsync(venueId, TestOwner, resourceId, TestOrganization);
+
+        Assert.Equal(first.VersionId, second.VersionId);
+        Assert.Single(await _db.MapVersions.Where(v => v.CatalogVenueId == venueId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Save_StaleExpectedVersion_ReturnsStructuredConflict()
+    {
+        var venueId = Guid.NewGuid();
+        await SaveMap(_service, venueId, SampleRequest());
+
+        var error = await Assert.ThrowsAsync<ConflictException>(() => SaveMap(
+            _service, venueId, SampleRequest() with { ExpectedVersion = 0 }));
+
+        Assert.Equal(BusinessErrorCodes.MapVersionConflict, error.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Save_RemoveMapImage_IsExplicitAndRevisionAdvances()
+    {
+        var venueId = Guid.NewGuid();
+        var first = await SaveMap(_service, venueId, SampleRequest());
+        var second = await SaveMap(_service, venueId, SampleRequest() with
+        {
+            MapImageUrl = null,
+            RemoveMapImage = true,
+            ExpectedVersion = first.Version,
+        });
+
+        Assert.Equal(first.Version + 1, second.Version);
+        Assert.Null((await ReadMap(venueId))!.MapImageUrl);
+    }
+
+    [Fact]
+    public async Task SnapshotReader_UsesActiveSeats_AndRejectsInvalidSections()
+    {
+        var venueId = Guid.NewGuid();
+        var sectionId = Guid.NewGuid();
+        var rowId = Guid.NewGuid();
+        var activeSeatId = Guid.NewGuid();
+        var inactiveSeatId = Guid.NewGuid();
+        var versionId = Guid.NewGuid();
+        var snapshot = new VenueMapDto(
+            venueId, null, 0, null, 1,
+            [new MapSectionDto(
+                sectionId, "Section A", (int)SectionType.Seated,
+                [0, 0, 10, 0, 10, 10, 0, 10], null, null, 1,
+                [new MapRowDto(
+                    rowId, "A", 0, 1,
+                    [new MapSeatDto(activeSeatId, "1", null, null, true),
+                     new MapSeatDto(inactiveSeatId, "2", null, null, false)], true)])]);
+        _db.MapVersions.Add(MapVersion.Create(
+            versionId,
+            venueId,
+            1,
+            1,
+            JsonSerializer.Serialize(snapshot),
+            DateTime.UtcNow));
+        await _db.SaveChangesAsync();
+
+        var reader = new DbMapVersionReader(_db);
+        var loaded = await reader.GetMapAsync(versionId);
+
+        Assert.NotNull(loaded);
+        Assert.Equal(1, loaded!.GetSectionCapacity(sectionId));
+        Assert.Single(loaded.GetSectionLayout(sectionId)!.Seats);
+
+        var mismatchedSectionVersionId = Guid.NewGuid();
+        _db.MapVersions.Add(MapVersion.Create(
+            mismatchedSectionVersionId,
+            venueId,
+            2,
+            1,
+            JsonSerializer.Serialize(snapshot with
+            {
+                Sections = [snapshot.Sections[0] with { SeatCount = 2 }],
+            }),
+            DateTime.UtcNow));
+        var mismatchedRowVersionId = Guid.NewGuid();
+        _db.MapVersions.Add(MapVersion.Create(
+            mismatchedRowVersionId,
+            venueId,
+            3,
+            1,
+            JsonSerializer.Serialize(snapshot with
+            {
+                Sections = [snapshot.Sections[0] with
+                {
+                    Rows = [snapshot.Sections[0].Rows[0] with { SeatCount = 2 }],
+                }],
+            }),
+            DateTime.UtcNow));
+        await _db.SaveChangesAsync();
+
+        Assert.Null(await reader.GetMapAsync(mismatchedSectionVersionId));
+        Assert.Null(await reader.GetMapAsync(mismatchedRowVersionId));
+
+        var invalidVersionId = Guid.NewGuid();
+        _db.MapVersions.Add(MapVersion.Create(
+            invalidVersionId,
+            venueId,
+            4,
+            1,
+            JsonSerializer.Serialize(snapshot with
+            {
+                Sections = [snapshot.Sections[0] with { Type = 99 }],
+            }),
+            DateTime.UtcNow));
+        await _db.SaveChangesAsync();
+
+        Assert.Null(await reader.GetMapAsync(invalidVersionId));
+    }
+
+    [Fact]
+    public async Task SnapshotReader_MalformedJson_ReturnsNull()
+    {
+        var venueId = Guid.NewGuid();
+        var sectionId = Guid.NewGuid();
+        var malformed = new[]
+        {
+            "{",
+            $"{{\"venueId\":\"{venueId}\",\"mapImageUrl\":null,\"mapImageRotation\":0,\"updatedAt\":\"not-a-date\",\"version\":1,\"sections\":[]}}",
+            $"{{\"venueId\":\"{venueId}\",\"sections\":[{{\"id\":\"{sectionId}\",\"type\":\"not-a-number\"}}]}}",
+            $"{{\"venueId\":\"{venueId}\",\"sections\":[{{\"id\":\"{sectionId}\",\"rows\":[{{\"seatCount\":1e999}}]}}]}}",
+        };
+
+        for (var i = 0; i < malformed.Length; i++)
+        {
+            var versionId = Guid.NewGuid();
+            _db.MapVersions.Add(MapVersion.Create(
+                versionId, venueId, i + 1, 1, malformed[i], DateTime.UtcNow));
+            await _db.SaveChangesAsync();
+            Assert.Null(await new DbMapVersionReader(_db).GetMapAsync(versionId));
+        }
+    }
+
+    [Fact]
+    public async Task SnapshotReader_RejectsDuplicateIdsNullCollectionsAndInvalidCapacities()
+    {
+        var venueId = Guid.NewGuid();
+        var sectionId = Guid.NewGuid();
+        var rowId = Guid.NewGuid();
+        var seatId = Guid.NewGuid();
+        var seat = new MapSeatDto(seatId, "1", null, null, true);
+        var row = new MapRowDto(rowId, "A", 0, 1, [seat], false);
+        var section = new MapSectionDto(
+            sectionId, "Section A", (int)SectionType.Seated,
+            [0, 0, 10, 0, 5, 5], null, null, 1, [row]);
+        var valid = new VenueMapDto(venueId, null, 0, null, 1, [section]);
+
+        var invalidSnapshots = new[]
+        {
+            valid with
+            {
+                Sections = [section with { Name = "Section B" }, section],
+            },
+            valid with
+            {
+                Sections = [section with
+                {
+                    Rows = [row, row with { RowLabel = "B", SeatCount = 0, Seats = [] }],
+                }],
+            },
+            valid with
+            {
+                Sections = [section with
+                {
+                    SeatCount = 2,
+                    Rows = [row with
+                    {
+                        SeatCount = 2,
+                        Seats = [seat, seat with { SeatNumber = "2" }],
+                    }],
+                }],
+            },
+            valid with { Sections = null! },
+            valid with { Sections = [section with { Rows = null! }] },
+            valid with { Sections = [section with { Rows = [null!] }] },
+            valid with { Sections = [section with { Rows = [row with { Seats = [null!] }] }] },
+            valid with { Sections = [section with { Type = 99 }] },
+            valid with { Sections = [section with { Type = (int)SectionType.Ga, GaCapacity = -1, SeatCount = 0, Rows = [] }] },
+            valid with { Sections = [section with { SeatCount = -1 }] },
+            valid with
+            {
+                Sections = [section with
+                {
+                    SeatCount = 2,
+                    Rows = [row with
+                    {
+                        SeatCount = 2,
+                        Seats = [seat, new MapSeatDto(Guid.NewGuid(), "1", null, null, true)],
+                    }],
+                }],
+            },
+        };
+
+        for (var i = 0; i < invalidSnapshots.Length; i++)
+        {
+            var versionId = Guid.NewGuid();
+            _db.MapVersions.Add(MapVersion.Create(
+                versionId, venueId, i + 1, 1,
+                JsonSerializer.Serialize(invalidSnapshots[i]), DateTime.UtcNow));
+        }
+        await _db.SaveChangesAsync();
+
+        var reader = new DbMapVersionReader(_db);
+        foreach (var snapshot in _db.MapVersions.Where(v => v.CatalogVenueId == venueId).ToList())
+            Assert.Null(await reader.GetMapAsync(snapshot.Id));
+    }
+
+    [Fact]
+    public async Task SnapshotReader_RejectsNonFinitePolygonPoints()
+    {
+        var venueId = Guid.NewGuid();
+        var sectionId = Guid.NewGuid();
+        var snapshotJson = $"{{\"venueId\":\"{venueId}\",\"mapImageUrl\":null,\"mapImageRotation\":0,\"updatedAt\":null,\"version\":1,\"sections\":[{{\"id\":\"{sectionId}\",\"name\":\"Section A\",\"type\":0,\"points\":[NaN,0,10,0,5,5],\"gaCapacity\":10,\"seatCount\":0,\"rows\":[]}}]}}";
+        var versionId = Guid.NewGuid();
+        _db.MapVersions.Add(MapVersion.Create(
+            versionId, venueId, 1, 1, snapshotJson, DateTime.UtcNow));
+        await _db.SaveChangesAsync();
+
+        Assert.Null(await new DbMapVersionReader(_db).GetMapAsync(versionId));
+    }
+
+    [Fact]
+    public async Task SnapshotReader_RejectsAggregateSeatOverflow()
+    {
+        var venueId = Guid.NewGuid();
+        var sectionId = Guid.NewGuid();
+        var rowId = Guid.NewGuid();
+        var seats = Enumerable.Range(0, MapDefinitionLimits.MaxTotalSeats + 1)
+            .Select(index => new MapSeatDto(Guid.NewGuid(), index.ToString(), null, null, true))
+            .ToList();
+        var snapshot = new VenueMapDto(
+            venueId, null, 0, null, 1,
+            [new MapSectionDto(
+                sectionId, "Section A", (int)SectionType.Seated, null, null, null,
+                seats.Count,
+                [new MapRowDto(rowId, "A", 0, seats.Count, seats, false)])]);
+        var versionId = Guid.NewGuid();
+        _db.MapVersions.Add(MapVersion.Create(
+            versionId,
+            venueId,
+            1,
+            1,
+            JsonSerializer.Serialize(snapshot),
+            DateTime.UtcNow));
+        await _db.SaveChangesAsync();
+
+        Assert.Null(await new DbMapVersionReader(_db).GetMapAsync(versionId));
+    }
+
+    [Fact]
+    public async Task CreateMapVersion_EmptyResourceId_IsValidationError()
+    {
+        await Assert.ThrowsAsync<VenueMapValidationException>(() =>
+            _service.CreateMapVersionAsync(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, TestOrganization));
     }
 }

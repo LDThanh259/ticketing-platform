@@ -2,7 +2,15 @@ openapi: 3.1.0
 info:
   title: Event Ticketing Platform API
   version: 1.0.0-draft
-  description: MVP contract baseline. Protected APIs require a JWT bearer access token issued by Keycloak; a same-origin BFF may hold and forward tokens for the browser.
+  description: >-
+    MVP contract baseline. Authentication is declared PER OPERATION, not by one
+    global rule: `bearerAuth` for organizer/service calls, `sessionCookie` (the
+    same-origin BFF session cookie, paired with `X-XSRF-TOKEN` on unsafe methods)
+    for browser/BFF calls, and `security: []` for anonymous public reads. The
+    document-level `security` entry is only the fallback for operations that do
+    not declare their own. Runtime routes are authoritative for base paths: the
+    global server `/api/v1` covers only real v1 routes, while `/api/...` routes
+    override `servers` per operation.
 servers:
   - url: /api/v1
 security:
@@ -11,8 +19,10 @@ tags:
   - name: Session
   - name: Catalog
   - name: Booking
+  - name: Payments
   - name: Tickets
   - name: Admission
+  - name: MapDefinition
 paths:
   /session:
     get:
@@ -55,57 +65,588 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OutboxBacklog' }
-  /events:
-    get:
+  # D12 (2026-09-30): runtime route is GET /api/catalog/events. The former
+  # GET /events under the global /api/v1 server resolved to a URL that no
+  # controller serves and duplicated this operation, so it was removed here.
+  /catalog/events:
+    servers: [{ url: /api }]
+    post:
       tags: [Catalog]
-      operationId: listEvents
-      security: []
-      parameters:
-        - { $ref: '#/components/parameters/Limit' }
-        - { $ref: '#/components/parameters/Cursor' }
-        - name: query
-          in: query
-          schema: { type: string, maxLength: 200 }
-        - name: city
-          in: query
-          schema: { type: string, maxLength: 100 }
+      operationId: createCatalogEvent
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateEventRequest' }
       responses:
-        '200':
-          description: Published events
+        '201':
+          description: Event created
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/EventPage' }
-  /events/{eventId}:
+              schema: { $ref: '#/components/schemas/EventDto' }
     get:
       tags: [Catalog]
-      operationId: getEvent
+      operationId: listCatalogEvents
+      description: >-
+        Public: only Published and Completed events. Paging is server-side
+        (page >= 1, pageSize <= 100); filtering and counting run in the database,
+        so the response is a PagedResult of the public projection, never the
+        organizer EventDto. When uncategorized=true, category and categories are
+        ignored.
+      security: []
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: category
+          in: query
+          description: Canonical category slug to match.
+          schema: { type: string, example: live-music }
+        - name: categories
+          in: query
+          description: Comma-separated canonical category slugs; matches any supplied category.
+          schema: { type: string, example: live-music,stage-art }
+        - name: categorySlug
+          in: query
+          deprecated: true
+          description: Legacy alias for category.
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: featured
+          in: query
+          description: Return featured events. Until a curated flag exists, uses StartAt ascending as a stable proxy.
+          schema: { type: boolean, default: false }
+        - name: uncategorized
+          in: query
+          description: Return events without a category assignment. When true, category and categories are ignored.
+          schema: { type: boolean, default: false }
+        - name: sort
+          in: query
+          description: Sort mode. trending prioritizes events with tickets currently on sale, then StartAt and Id as a proxy.
+          schema: { type: string, enum: [trending] }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Published and completed events
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicEventPageResponse' }
+  /catalog/events/{eventId}:
+    servers: [{ url: /api }]
+    get:
+      tags: [Catalog]
+      operationId: getCatalogEvent
+      description: >-
+        Public detail. Only Published and Completed events are readable; the id
+        resolves to the runtime route GET /api/catalog/events/{id}. Anything else
+        answers 404 and reveals nothing about other organizations' events.
       security: []
       parameters: [{ $ref: '#/components/parameters/EventId' }]
       responses:
         '200':
-          description: Published event detail
-          headers:
-            ETag: { schema: { type: string } }
+          description: Published event detail in the standard API response envelope
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/EventDetail' }
+              schema: { $ref: '#/components/schemas/PublicEventResponse' }
         '404': { $ref: '#/components/responses/NotFound' }
-  /shows/{showId}/map:
+    put:
+      tags: [Catalog]
+      operationId: updateCatalogEvent
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/EventId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateEventRequest' }
+      responses:
+        '200':
+          description: Event updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventDto' }
+  /catalog/events/mine:
+    servers: [{ url: /api }]
+    get:
+      tags: [Catalog]
+      operationId: listMyEvents
+      description: >-
+        Organizer Center list. Filtering, counting and paging all run in the database,
+        so the response is a PagedResult and the client never downloads every event
+        just to filter them. The actor and the organization come from the session and
+        the X-Organization-Id header — this operation accepts no organizerId/orgId
+        parameter, because a caller that could name the organization could also name
+        one it has no rights in.
+
+        status semantics (EventStatus plus a UTC instant pinned once per request):
+        `all` (default, includes cancelled) | `upcoming` (Published and EndAt >= now) |
+        `past` (Completed, or Published with EndAt < now) | `pending` (PendingReview) |
+        `draft` (Draft) | `cancelled` (Cancelled). Cancelled is deliberately NOT part of
+        `past`: a cancelled event did not happen.
+
+        q matches the title, case-insensitively. An unknown status falls back to `all`
+        rather than failing the request.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/OrganizationId' }
+        - name: q
+          in: query
+          description: Case-insensitive title filter.
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [all, upcoming, past, pending, draft, cancelled], default: all }
+        - name: sort
+          in: query
+          description: Stable sort; Id is always the final tiebreaker.
+          schema: { type: string, enum: [start_asc, start_desc, title_asc] }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Page of organizer events
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizerEventPageResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /catalog/events/mine/{eventId}/overview:
+    servers: [{ url: /api }]
+    get:
+      tags: [Catalog]
+      operationId: getMyEventOverview
+      description: >-
+        Organizer Center dashboard for ONE event. Each KPI is read from the module that
+        owns the data, and none of them is derived from ticket-type capacity or from
+        client state: ticketsIssued/ticketsRevoked from Ticketing (`tickets` rows, which
+        exist only after payment was verified), paidOrders/grossRevenueMinor from
+        Booking (`orders` in status Paid, windowed on paidAt), refundedRevenueMinor from
+        Payment (attempts in status Refunded, i.e. money already confirmed back to the
+        buyer), checkedIn from Admission (`check_ins`). from/to are UTC; `to` means the
+        end of that day, so the window is [from, to+1day).
+
+        Requires catalog.events.reports.read in the caller's current organization; the
+        event must belong to that organizer. An event owned by someone else answers 404,
+        not 403, so nothing leaks about its existence.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+        - { $ref: '#/components/parameters/OrganizationId' }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Event overview with KPI and breakdowns
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizerEnvelope' }
+              examples:
+                overview:
+                  $ref: '#/components/examples/OrganizerEventOverview'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /catalog/events/mine/{eventId}/attendees:
+    servers: [{ url: /api }]
+    get:
+      tags: [Catalog]
+      operationId: listMyEventAttendees
+      description: >-
+        Attendees of ONE event, one row per ISSUED TICKET — a buyer of 4 tickets appears
+        4 times, matching the unit the gate counts. This is the event's attendee list;
+        organization members are a different resource (Identity's
+        /api/v1/orgs/{orgId}/members) and are never mixed in here.
+
+        Minimal PII by design: buyerEmail only. No name, no phone number, and no payment
+        data of any kind. The internal actorId is not returned either. Requires
+        catalog.events.attendees.read in the current organization.
+
+        There is deliberately no `q` parameter: the rows are owned by Ticketing while the
+        buyer email is owned by Booking, and paging across both sources would make
+        totalCount disagree with the returned rows.
+
+        The response carries `event` and `shows` so this screen needs only
+        catalog.events.attendees.read — it must NOT have to call /overview (which requires
+        catalog.events.reports.read) just to show the event title and the show filter.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+        - { $ref: '#/components/parameters/OrganizationId' }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - name: showId
+          in: query
+          description: Restrict to one show of this event; ignored when it is not one of them.
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          description: Ticket status filter.
+          schema: { type: string, enum: [issued, revoked] }
+      responses:
+        '200':
+          description: Attendees of ONE event, one page, plus the event header and the shows offered as filter options.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizerAttendeePageResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /catalog/events/mine/{eventId}/reports/revenue:
+    servers: [{ url: /api }]
+    get:
+      tags: [Catalog]
+      operationId: getMyEventRevenueReport
+      description: >-
+        Revenue/performance report for ONE event: summary + per-show breakdown + a
+        server-paged order table. It reads exactly the same sources as the overview
+        operation, so the two screens cannot disagree.
+
+        Money is in minor units of the event's single currency. grossRevenueMinor counts
+        only Paid orders in the window; refundedRevenueMinor counts only payment
+        attempts already confirmed as Refunded; netRevenueMinor is their difference.
+        Holds and pending/expired/cancelled orders are never counted as revenue.
+        Refunds are whole-attempt: there is no partial refund, so an attempt's full
+        amount moves to refunded.
+        netRevenueMinor is NOT net of fees - the product has no fee, commission or
+        payout model in any module. When one is added, expose feeMinor and redefine net;
+        do not reuse this field name for the other meaning.
+        `currency` is always the EVENT's currency, even when the window contains no Paid
+        order - an empty window must not render "0 VND" for a USD event.
+
+        `from`/`to` are calendar dates and are interpreted as UTC. A value with no offset
+        is treated as UTC midnight, never as the server's local time.
+
+        Requires catalog.events.reports.read in the current organization. Supplying `q`
+        additionally requires catalog.events.attendees.read - see the parameter.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+        - { $ref: '#/components/parameters/OrganizationId' }
+        - name: from
+          in: query
+          description: Inclusive start of the window, UTC. A date without an offset means UTC midnight.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: >-
+            Inclusive END DATE, UTC - the window closes at 00:00 of the following day.
+            A date without an offset means UTC midnight of that day.
+          schema: { type: string, format: date-time }
+        - name: q
+          in: query
+          description: >-
+            Case-insensitive buyer-email filter for the order table. REQUIRES
+            `catalog.events.attendees.read` in addition to `catalog.events.reports.read`;
+            returns 403 otherwise. Even though the response never echoes an email, a
+            reports-only reader could otherwise probe candidate emails and confirm that an
+            order exists. Omit `q` for a plain revenue report.
+          schema: { type: string }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200':
+          description: Revenue report
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizerEnvelope' }
+              examples:
+                report:
+                  $ref: '#/components/examples/OrganizerRevenueReport'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /catalog/events/{eventId}/shows:
+    servers: [{ url: /api }]
+    post:
+      tags: [Catalog]
+      operationId: createCatalogShow
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/EventId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateShowRequest' }
+      responses:
+        '201':
+          description: Show created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShowResponse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /catalog/shows/{showId}/map-version:
+    servers: [{ url: /api }]
+    post:
+      tags: [Catalog]
+      operationId: assignCatalogMapVersion
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/ShowId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssignMapVersionRequest' }
+      responses:
+        '200':
+          description: Show assigned to the immutable map snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShowResponse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /catalog/shows/{showId}/ticket-types:
+    servers: [{ url: /api }]
+    post:
+      tags: [Catalog]
+      operationId: createCatalogTicketType
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/ShowId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTicketTypeRequest' }
+      responses:
+        '201':
+          description: Ticket type created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TicketTypeResponse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /catalog/ticket-types/{ticketTypeId}:
+    servers: [{ url: /api }]
+    put:
+      tags: [Catalog]
+      operationId: updateCatalogTicketType
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/TicketTypeId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateTicketTypeRequest' }
+      responses:
+        '200':
+          description: Ticket type updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TicketTypeResponse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /catalog/shows/{showId}/map:
     get:
       tags: [Catalog]
       operationId: getShowMap
+      servers:
+        - url: /api
       security: []
       parameters: [{ $ref: '#/components/parameters/ShowId' }]
       responses:
         '200':
-          description: Immutable published map revision
-          headers:
-            ETag: { schema: { type: string } }
+          description: Immutable published map revision in the standard API response envelope
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/MapSnapshot' }
-        '404': { $ref: '#/components/responses/NotFound' }
+              schema: { $ref: '#/components/schemas/MapResponse' }
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapResponse' }
+  /catalog/shows/{showId}/legacy-map:
+    get:
+      tags: [Catalog]
+      operationId: getLegacyShowMap
+      description: >-
+        Explicit mutable legacy/unassigned compatibility read for a public offline,
+        non-cancelled show with MapVersionId == null (no age cutoff). This is the current
+        venue live map, not an immutable show snapshot, and returns 404 for assigned,
+        cancelled, online, missing, or non-public shows.
+      servers:
+        - url: /api
+      security: []
+      parameters: [{ $ref: '#/components/parameters/ShowId' }]
+      responses:
+        '200':
+          description: Current mutable venue map for an eligible legacy/unassigned show
+          headers:
+            Cache-Control:
+              schema: { type: string, example: 'no-store' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapResponse' }
+        '404':
+          description: Resource not found or hidden by scope
+          headers:
+            Cache-Control:
+              schema: { type: string, example: 'no-store' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /map/venues/{venueId}:
+    get:
+      tags: [MapDefinition]
+      operationId: getVenueMap
+      servers:
+        - url: /api
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/VenueId' }]
+      responses:
+        '200':
+          description: Authenticated organizer live map; anonymous venue-wide live-map reads are disabled
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapResponse' }
+    put:
+      tags: [MapDefinition]
+      operationId: saveVenueMap
+      servers:
+        - url: /api
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/VenueId' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveVenueMapRequest' }
+      responses:
+        '200':
+          description: Saved live map and its new revision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveVenueMapResponse' }
+        '400':
+          description: Invalid request or If-Match
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveVenueMapResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Venue not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveVenueMapResponse' }
+        '409':
+          description: Revision, idempotency, or referenced-section conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveVenueMapResponse' }
+        '422':
+          description: Semantic map validation failed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveVenueMapResponse' }
+        '428':
+          description: Exactly one concrete If-Match revision token is required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveVenueMapResponse' }
+  /map/versions/{versionId}:
+    get:
+      tags: [MapDefinition]
+      operationId: getMapVersion
+      servers:
+        - url: /api
+      security:
+        - {}
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/MapVersionId' }]
+      responses:
+        '200':
+          description: Immutable map snapshot in the standard API response envelope
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapResponse' }
+  /map/venues/{venueId}/versions:
+    post:
+      tags: [MapDefinition]
+      operationId: createMapVersion
+      servers:
+        - url: /api
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/VenueId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateMapVersionRequest' }
+      responses:
+        '201':
+          description: Created immutable map snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapVersionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Venue not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapVersionResponse' }
+        '409':
+          description: Snapshot source revision or resource-id conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapVersionResponse' }
+        '422':
+          description: Invalid snapshot request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapVersionResponse' }
+  # D12 (2026-09-30): Inventory mounts this read at /api/inventory, so the
+  # server is overridden here instead of resolving under the global /api/v1.
   /shows/{showId}/availability:
+    servers: [{ url: /api/inventory }]
     get:
       tags: [Catalog]
       operationId: getAvailability
@@ -120,10 +661,37 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AvailabilitySnapshot' }
-  /holds:
+  # ---------------------------------------------------------------------------
+  # Public Booking API — mounted at /api/booking/* (NOT under the /api/v1
+  # baseline server). Mirrors production/backend/src/Modules/Ticketing.Booking/
+  # Api/BookingPublicEndpoints.cs. Authoritative prose: docs/module-booking/02-ky-thuat.md
+  # section "Public Booking API — contract đã mount".
+  #
+  # RATE LIMIT: mọi route dưới đây bị giới hạn trong tiến trình bằng Booking:RateLimit.
+  # Route ghi (POST/DELETE) dùng ngân sách "write", route đọc dùng "read". Mỗi ngân sách
+  # bị TRẤN HAI LẦN — một theo actor đã xác thực, một theo IP client — và request phải
+  # vượt cả hai. Vượt ngưỡng là 429 ngay, không xếp hàng. IP lấy từ RemoteIpAddress:
+  # chỉ phản ánh X-Forwarded-For khi reverse proxy nằm trong
+  # ReverseProxy:KnownProxies / KnownNetworks; nếu không thì dùng IP socket và client
+  # tự gửi X-Forwarded-For không đổi được bucket. Bộ đếm nằm trong tiến trình: N replica
+  # là ngưỡng thực tế nhân N cho tới khi dùng store dùng chung (Redis).
+  # ---------------------------------------------------------------------------
+  /api/booking/holds:
+    servers: [{ url: / }]
     post:
       tags: [Booking]
       operationId: createHold
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Reserve seats and/or GA quota for the current actor. The actor comes from the
+        session only; any actor/user field in the body is ignored. `Idempotency-Key`
+        is scoped to operation `holds:create` and the authenticated actor; the
+        server canonicalizes the payload and hashes it, it never trusts a client
+        fingerprint string. Same key plus an equivalent selection returns the same
+        hold identity and the hold's real expiresAt with 200 instead of 201. Same
+        key with a different selection is 409 IDEMPOTENCY_KEY_REUSED. An earlier
+        attempt with the same key still running is retryable 409
+        CONCURRENT_MODIFICATION with `Retry-After` — retry with the SAME key.
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/CsrfToken' }
@@ -132,41 +700,92 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/CreateHoldRequest' }
+            examples:
+              seatsAndGa:
+                value:
+                  showId: 11111111-1111-1111-1111-111111111111
+                  seats:
+                    - { inventoryUnitId: 22222222-2222-2222-2222-222222222222 }
+                    - { inventoryUnitId: 33333333-3333-3333-3333-333333333333 }
+                  gaItems:
+                    - { bucketId: 44444444-4444-4444-4444-444444444444, quantity: 2 }
       responses:
         '201':
           description: Inventory held atomically
+          headers:
+            Location: { schema: { type: string }, description: '/api/booking/holds/{holdId}' }
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Hold' }
+              schema: { $ref: '#/components/schemas/CreateHoldResponse' }
+        '200':
+          description: Idempotent replay of a completed create — same holdId, same expiresAt, fresh serverTime
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreateHoldResponse' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
-        '409': { $ref: '#/components/responses/Conflict' }
+        '409': { $ref: '#/components/responses/BookingConflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
-  /holds/{holdId}:
+  /api/booking/holds/{holdId}:
+    servers: [{ url: / }]
     get:
       tags: [Booking]
       operationId: getHold
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Owner-only read. A hold that does not exist and a hold owned by another actor
+        return an identical 404 body. This call never extends the hold.
       parameters: [{ $ref: '#/components/parameters/HoldId' }]
       responses:
         '200':
-          description: Hold owned by current actor/session
+          description: Hold state, effective state, and server clock
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Hold' }
+              schema: { $ref: '#/components/schemas/HoldResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
     delete:
       tags: [Booking]
       operationId: releaseHold
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Idempotent cancel. Already-cancelled returns 200 Cancelled without releasing
+        again. Past-deadline returns 200 Expired without releasing — the inventory
+        expiry workers own that release. A hold that already has a live order, or is
+        Converted, returns 409 ORDER_ALREADY_CREATED.
       parameters:
         - { $ref: '#/components/parameters/HoldId' }
         - { $ref: '#/components/parameters/CsrfToken' }
       responses:
-        '204': { description: Released or already terminal }
+        '200':
+          description: Hold is Cancelled or Expired (idempotent, no second release)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CancelHoldResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
-  /orders:
+        '409': { $ref: '#/components/responses/BookingConflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/booking/orders:
+    servers: [{ url: / }]
     post:
       tags: [Booking]
       operationId: createOrder
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Turn an active hold into a PendingPayment order. Price and amountMinor are
+        recomputed server-side from Catalog; acceptedTotal is only compared, never
+        trusted. Does NOT call a payment gateway and does NOT flip the hold to
+        Converted — PaymentSettlementService owns that transition.
+
+        `Idempotency-Key` is scoped to operation `orders:create` and the
+        authenticated actor — deliberately a different scope from `holds:create`, so
+        the same key that created a hold cannot create an order. The server hashes
+        the canonicalized payload. Same key and equivalent payload replays the
+        original orderId with 200; same key with a different payload is 409
+        IDEMPOTENCY_KEY_REUSED; an earlier attempt with the same key still running
+        is retryable 409 CONCURRENT_MODIFICATION with `Retry-After`.
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/CsrfToken' }
@@ -177,43 +796,224 @@ paths:
             schema: { $ref: '#/components/schemas/CreateOrderRequest' }
       responses:
         '201':
-          description: Pending-payment order with server price snapshot
+          description: Order created from the hold
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Order' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '422': { $ref: '#/components/responses/ValidationError' }
-  /orders/{orderId}:
+              schema: { $ref: '#/components/schemas/OrderView' }
+        '200':
+          description: Idempotent replay — same orderId as the original create
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderView' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/BookingConflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    get:
+      tags: [Booking]
+      operationId: listOrders
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Orders of the current actor only. The owner filter is applied inside the query
+        before counting, so totalCount never leaks system-wide volume. Sorted by
+        createdAt desc then id desc.
+      parameters:
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1, default: 1 }, description: 'Values below 1 are clamped to 1.' }
+        - { name: pageSize, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 }, description: 'Values below 1 become 20; values above 100 are clamped to 100.' }
+      responses:
+        '200':
+          description: Flat page envelope — not wrapped in ApiResponse
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderPageResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/booking/orders/{orderId}:
+    servers: [{ url: / }]
     get:
       tags: [Booking]
       operationId: getOrder
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Owner-only read. Unknown and foreign orders return an identical 404 body, so
+        this endpoint cannot be used to probe for the existence of other people's orders.
       parameters: [{ $ref: '#/components/parameters/OrderId' }]
       responses:
         '200':
-          description: Order visible to owner or authorized operator
+          description: Order visible to its owner
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Order' }
+              schema: { $ref: '#/components/schemas/OrderView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
-  /orders/{orderId}/payment-attempts:
+  # REMOVED: /orders/{orderId}/payment-attempts did not exist in the backend and is
+  # deliberately not part of Booking. Payment initiation is owned by the Payments
+  # module and is mounted at POST /api/payments/attempts (and the PayPal
+  # variants); Booking never calls a gateway.
+  /api/payments/attempts:
+    servers: [{ url: / }]
     post:
-      tags: [Booking]
-      operationId: createPaymentAttempt
+      tags: [Payments]
+      operationId: createVnpayPaymentAttempt
+      security: [{ sessionCookie: [] }]
+      summary: Start (or resume) a VNPay payment for one order
+      description: >-
+        Owner-only. The buyer comes from the session; no `actorId` is accepted from the
+        client. `Idempotency-Key` is scoped to (actor, order) — the same key replays the
+        SAME attempt. Amount and currency always come from the stored order.
+
+        VNPay settles in VND only, and its contract multiplies the amount by 100, so a
+        2-decimal currency would be sent 100× off. The currency is therefore checked
+        BEFORE any attempt row is written, exactly like the PayPal route, and the failure
+        uses the same stable `currency_not_supported` code.
       parameters:
-        - { $ref: '#/components/parameters/OrderId' }
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePaymentAttemptRequest' }
       responses:
         '201':
-          description: Provider handoff information
+          description: A new VNPay checkout URL was created for this order
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/PaymentHandoff' }
-        '409': { $ref: '#/components/responses/Conflict' }
+              schema: { $ref: '#/components/schemas/VnpayAttemptResult' }
+        '200':
+          description: >-
+            Existing attempt for the same key. No new attempt row, no new provider call.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VnpayAttemptResult' }
+        '400':
+          description: '`{ error: invalid_idempotency_key | order_id_required }` (plain JSON, not problem+json)'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: 'No such order, or the order is not owned by the caller (both answer identically)'
+        '409':
+          description: >-
+            Plain JSON `{ error }`, not problem+json. `currency_not_supported` with
+            `provider` and `currency` — VNPay settles VND only, so an order priced in
+            another currency cannot be started here. No attempt row is created, no
+            idempotency key is burnt and VNPay is never called; retrying cannot help.
+            `order_not_payable` — the order is no longer awaiting payment.
+            `payment_pending_reconciliation` — an earlier provider request may have charged
+            the buyer; do not create another attempt. Poll the order status until resolved.
+            `payment_attempt_active` with `provider` — the order already has a pending
+            attempt that this call must not resume. `idempotency_key_provider_mismatch`
+            with `provider` — this key already created an attempt through the other
+            provider. `hold_expiring` with `retryWithNewHold: true` — fewer than three
+            minutes remain; create a new hold and order before starting a payment attempt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentError' }
+  /api/payments/paypal/attempts:
+    servers: [{ url: / }]
+    post:
+      tags: [Payments]
+      operationId: createPaypalPaymentAttempt
+      security: [{ sessionCookie: [] }]
+      summary: Start (or resume) a PayPal approval for one order
+      description: >-
+        Owner-only. The server resolves the buyer from the session; no `actorId` is ever
+        accepted from the client. `Idempotency-Key` is scoped to (actor, order) — the same key
+        replays the SAME attempt.
+
+        A replay NEVER creates a second attempt and never calls PayPal again: the response is
+        the stored approval URL of the existing attempt, so a buyer who retries the request or
+        comes back to checkout with a fresh key continues the SAME PayPal approval. Amount is
+        always the server-side order amount and is never taken from the request.
+
+        `redirectUrl` is `null` when the attempt is no longer usable (expired, already paid,
+        already refunded) — read the order status instead. A Pending attempt with no stored
+        approval URL yields 409 `approval_url_unavailable`; the client must never invent a URL
+        and this never marks the order paid.
+
+        The approval URL carries a buyer secret: it is returned only to the attempt's owner
+        and is never logged.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePaymentAttemptRequest' }
+      responses:
+        '201':
+          description: A new PayPal checkout was created for this order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaypalAttemptResult' }
+        '200':
+          description: >-
+            Existing attempt for the same key, or the order's still-active attempt when a
+            different key was used. No new attempt, no new provider checkout.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaypalAttemptResult' }
+        '400':
+          description: '`{ error: invalid_idempotency_key | order_id_required }` (plain JSON, not problem+json)'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: 'No such order, or the order is not owned by the caller (both answer identically)'
+        '409':
+          description: >-
+            Plain JSON `{ error }`, not problem+json. `order_not_payable` — the order is no
+            longer awaiting payment. `checkout_creation_failed` with
+            `retryWithNewIdempotencyKey: true` — checkout creation failed for this key; the
+            client must send a NEW key to retry. `idempotency_key_provider_mismatch` with
+            `provider` and `retryWithNewIdempotencyKey: true` — this key already created an
+            attempt through the other provider, and the uniqueness of
+            (actor, order, key) is not per provider, so the foreign attempt is never
+            rendered as a PayPal one. `approval_url_unavailable` — this caller's
+            own PayPal attempt is still active but has no stored approval URL (created before
+            the column existed, or the process died between provider checkout and the save).
+            `payment_attempt_active` with `provider` — the order already has a pending
+            attempt that this call must not resume: another provider (e.g. a live VNPay
+            session), an expired attempt still holding the one-pending-per-order unique slot,
+            or an attempt whose actor differs. The provider name is returned so the UI can
+            name it; a foreign provider's attempt is never reported as a PayPal approval.
+            `currency_not_supported` with `provider` and `currency` — the provider cannot
+            handle the order's currency at all (PayPal does NOT support VND; the sandbox
+            answers `422 CURRENCY_NOT_SUPPORTED`). This is a permanent configuration limit,
+            not a transient failure: no attempt row is created, no idempotency key is burnt,
+            and the provider is never called. The client should not offer this provider for
+            this currency — retrying with a new key cannot help, so no
+            `retryWithNewIdempotencyKey` is sent. `hold_expiring` with
+            `retryWithNewHold: true` — fewer than three minutes remain; create a new hold
+            and order before starting a payment attempt.
+            `payment_pending_reconciliation` — an earlier provider request may have charged
+            the buyer; do not create another attempt. Poll the order status until resolved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentError' }
+        '502':
+          description: >-
+            The provider was reached but returned no usable approval URL. Money state is
+            unchanged. A 4xx from the provider (e.g. PayPal `422 CURRENCY_NOT_SUPPORTED`
+            reaching this path before the currency guard existed) lands here; the backend logs
+            the attempt id, amount, currency and the provider's status code. The body is
+            empty and is rendered by the global status-code page as the generic code 1502
+            envelope, so read `correlationId` from it when chasing logs.
+        '503': { description: The configured provider is not PayPal }
   /me/tickets:
     get:
       tags: [Tickets]
       operationId: listMyTickets
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Owner-only, keyset-paginated. The buyer is resolved from the session; no `actorId` is
+        accepted. Tickets exist only after a `payment.confirmed` event issued them for an order
+        the backend had already marked Paid — there is no endpoint that issues a ticket.
+        `nextCursor` is null on the last page. The cursor is opaque and is only valid for the
+        owner: a cursor that is unknown or belongs to someone else yields an empty page, never
+        a 404 that would confirm its existence.
+
+        QR tokens and ticket codes are NOT included — see TICKETING-002. Seat snapshot
+        (D9) IS included so a buyer can see their seat without opening the QR.
       parameters:
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/Cursor' }
@@ -222,17 +1022,75 @@ paths:
           description: Tickets owned by current customer
           content:
             application/json:
-              schema:
-                type: object
-                required: [items, hasMore]
-                properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/Ticket' } }
-                  nextCursor: { type: [string, 'null'] }
-                  hasMore: { type: boolean }
-  /check-ins:
+              schema: { $ref: '#/components/schemas/TicketPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /me/tickets/{ticketId}/qr:
+    get:
+      tags: [Tickets]
+      operationId: getMyTicketQr
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Phát token QR cho MỘT vé của chính chủ vé (TICKETING-002, phương án D7 đề xuất).
+        Token sinh theo yêu cầu: không lưu DB, không trong danh sách vé, response kèm
+        `Cache-Control: no-store` để proxy/CDN không giữ token.
+
+        Owner scope nằm trong điều kiện SQL: vé của người khác và vé không tồn tại cùng trả
+        `NOT_FOUND`, không phân biệt để không lộ sự tồn tại. Vé đã thu hồi không được cấp token
+        mới; token cũ cũng hỏng vì `tokenVersion` đã tăng khi thu hồi.
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Token QR ký cho vé này
+          headers:
+            Cache-Control:
+              description: 'Luôn `no-store`: token vé không được proxy giữ lại.'
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TicketQr' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: Vé không tồn tại hoặc không thuộc chủ phiên (cùng một câu trả lời).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/TicketQrError' }
+        '409':
+          description: 'Vé đã thu hồi (`TICKET_REVOKED`), show không còn khả dụng (`TICKET_SHOW_UNAVAILABLE`) hoặc show đã huỷ (`SHOW_CANCELLED`).'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/TicketQrError' }
+        '503':
+          description: 'Chưa cấu hình khóa ký QR (`QR_NOT_CONFIGURED`) — lỗi cấu hình, không phải lỗi người dùng.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/TicketQrError' }
+  /api/admission/check-ins:
+    servers: [{ url: / }]
     post:
       tags: [Admission]
       operationId: checkInTicket
+      summary: Quét vé tại cổng (ADMISSION-002)
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      description: >-
+        Route và body đúng theo D1/D12 đã chốt: `POST /api/admission/check-ins`,
+        body `{ showId, qrToken, gateId }`, header `Idempotency-Key` bắt buộc.
+        Chỉ staff đã được phân công cho (show, gate) mới quét được; quyền được tra lại ở mỗi
+        request, không tin claim. 401 CHỈ dành cho staff auth. Rate limit 120/phút theo staff;
+        600/phút theo IP chỉ áp cho request chưa xác thực (D13). Phản hồi trả kèm snapshot ghế/section để scanner hiển thị
+        (D9); ghế KHÔNG nằm trong token QR.
+
+        `gateId` KHÔNG được tin chỉ vì nó là UUID hợp lệ: server tra bảng `gates` và yêu cầu
+        cổng tồn tại, đang hoạt động, và thuộc đúng `showId` trong request. Cổng không tồn
+        tại / thuộc show khác / đã vô hiệu hoá đều trả cùng một mã đã công bố là
+        `CHECKIN_FORBIDDEN` (403) — không sinh mã lỗi mới, và không lộ ra cổng nào tồn tại.
+        Vì không ghi bản ghi idempotency cho lỗi này, client thử lại cùng `Idempotency-Key`
+        sau khi cấu hình cổng được sửa sẽ xử lý bình thường.
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/CsrfToken' }
@@ -240,20 +1098,586 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [token, eventId, deviceId]
-              properties:
-                token: { type: string, minLength: 16, maxLength: 2048 }
-                eventId: { type: string }
-                gateId: { type: [string, 'null'] }
-                deviceId: { type: string }
+            schema: { $ref: '#/components/schemas/CheckInRequest' }
       responses:
         '200':
-          description: Deterministic admission decision
+          description: >-
+            Vé hợp lệ, hoặc replay của một request trùng `Idempotency-Key` (cùng payload).
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/CheckInResult' }
+              schema: { $ref: '#/components/schemas/CheckInAccepted' }
+        '400':
+          description: Thiếu trường bắt buộc hoặc thiếu/sai `Idempotency-Key`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Staff chưa được phân công cho show/cổng này.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '409':
+          description: >-
+            Vé đã quét (`TICKET_ALREADY_USED`, kèm `firstCheckedInAt`), vé đã thu hồi
+            (`TICKET_REVOKED`), show đã huỷ (`SHOW_CANCELLED`), key bị dùng lại cho payload khác (`IDEMPOTENCY_KEY_REUSED`)
+            hoặc cùng key đang xử lý (`IDEMPOTENCY_IN_PROGRESS`, kèm `Retry-After`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '422':
+          description: >-
+            Token QR không hợp lệ/hết hạn (`INVALID_TOKEN`, `EXPIRED_TOKEN`) hoặc vé không thuộc
+            show trong request (`WRONG_SHOW`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '429':
+          description: Vượt ngưỡng rate limit D13.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '503':
+          description: >-
+            Dịch vụ chưa xác minh được chữ ký QR (`QR_KEYS_UNAVAILABLE`) — khóa công cố chưa
+            dùng được. Đây KHÔNG phải kết luận về vé: bản ghi idempotency được rollback nên client
+            thử lại cùng `Idempotency-Key` sau khi cấu hình được sửa sẽ xử lý bình thường.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+  /api/admission/my-check-in-scopes:
+    servers: [{ url: / }]
+    get:
+      tags: [Admission]
+      operationId: listMyCheckInScopes
+      summary: Liệt kê show/cổng được phân công cho staff hiện tại
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Các scope còn hiệu lực của staff hiện tại.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/CheckInScope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/admission/offline-check-in-bundles:
+    servers: [{ url: / }]
+    post:
+      tags: [Admission]
+      operationId: createOfflineCheckInBundle
+      summary: Tải snapshot vé và public key cho check-in offline
+      description: >-
+        Chỉ staff đang được phân công cho đúng show/cổng mới tải được. Gói sống tối đa 12 giờ,
+        chỉ chứa vé đang Issued và chưa check-in tại thời điểm tải; không chứa QR, private key hay PII. Nếu một
+        vé bị thu hồi sau lúc tải gói, thiết bị offline vẫn có thể nhận vé đó; khi đồng bộ,
+        máy chủ xác minh chữ ký bằng key ring (kể cả key Retired) và ghi riêng trường hợp vé đã bị thu hồi.
+        Yêu cầu lặp lại cùng staff/show/cổng/assignment sẽ trả lại bundle còn hiệu lực nếu ticket snapshot vẫn hiện hành.
+        Nếu vé được cấp mới, cấp lại QR, hoặc đã check-in kể từ snapshot, máy chủ tạo bundle mới và giữ bundle cũ
+        để thiết bị đã tải trước đó vẫn đồng bộ được các scan đang chờ.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfflineCheckInBundleRequest' }
+      responses:
+        '200':
+          description: Snapshot vé Issued và public key để xác minh QR cục bộ.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfflineCheckInBundle' }
+        '400': { description: Thiếu showId hoặc gateId. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Staff không có assignment hiện hành cho show/cổng. }
+        '503': { description: Không lấy được khóa công khai để xác minh QR. }
+  /api/admission/offline-check-in-bundles/{bundleId}/ticket-changes:
+    servers: [{ url: / }]
+    get:
+      tags: [Admission]
+      operationId: getOfflineTicketChanges
+      summary: Lấy delta vé đã thu hồi hoặc cấp lại QR kể từ lúc tải bundle
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: bundleId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Chỉ gồm ID vé và version mới; không có PII.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changes]
+                properties:
+                  changes:
+                    type: array
+                    items:
+                      type: object
+                      required: [ticketId, tokenVersion, isRevoked]
+                      properties:
+                        ticketId: { type: string, format: uuid }
+                        tokenVersion: { type: integer }
+                        isRevoked: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: Bundle không tồn tại, hết hạn, hoặc không thuộc staff hiện tại. }
+  /api/admission/offline-check-ins/sync:
+    servers: [{ url: / }]
+    post:
+      tags: [Admission]
+      operationId: syncOfflineCheckIns
+      summary: Đồng bộ lượt scan offline theo lô
+      description: >-
+        Mỗi scan có EventId idempotent và thời điểm scan trên thiết bị. Mỗi lô nhận 1–100 lượt.
+        Máy chủ xác minh lại chữ ký (gồm key Retired), ID vé, show và trạng thái hiện tại. Đồng hồ
+        thiết bị được kiểm tra để cảnh báo lệch giờ. Timestamp phải nằm trong cửa sổ bundle và assignment;
+        timestamp ngoài cửa sổ bị Rejected và không tham gia chọn winner. Với nhiều scan offline cho cùng vé,
+        ScannedAt sớm nhất hợp lệ thắng kể cả khi đồng bộ sau; đây là thời điểm do client báo cáo,
+        không được máy chủ xác minh và winner rule chỉ là best-effort. Đồng hồ bị chỉnh trong cửa sổ
+        được phép vẫn có thể đổi winner và gate/staff attribution. Các event đã đồng bộ được cập nhật.
+        Một check-in online đã được nhận không bị thay thế bởi scan offline. Mỗi mục độc lập, EventId
+        idempotent; Response 200 có thể trả Conflict hoặc Rejected theo từng mục.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfflineCheckInSyncRequest' }
+      responses:
+        '200':
+          description: Kết quả đồng bộ cho từng scan, gồm các lượt được nhận hoặc từ chối.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfflineCheckInSyncResponse' }
+        '400': { description: Lô rỗng, quá 100 lượt, hoặc thiếu BundleId. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/admission/offline-check-ins/status:
+    servers: [{ url: / }]
+    post:
+      tags: [Admission]
+      operationId: getOfflineCheckInStatuses
+      summary: Đọc lại trạng thái hiện tại của các scan offline đã nhận
+      description: >-
+        Staff có thể tra lại tối đa 100 event ID thuộc chính tài khoản của mình. Dùng để nhận biết
+        khi một scan Accepted trước đó được đối soát lại thành Conflict do một thiết bị khác gửi
+        scan có ScannedAt sớm hơn. ScannedAt do client báo cáo và không được máy chủ xác minh; clock
+        rollback trong cửa sổ hợp lệ có thể đổi winner và gate/staff attribution, nên đây chỉ là
+        best-effort. ID không thuộc staff hiện tại sẽ bị bỏ qua.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfflineCheckInStatusRequest' }
+      responses:
+        '200':
+          description: Trạng thái hiện thời của từng event thuộc staff hiện tại.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfflineCheckInStatusResponse' }
+        '400': { description: Danh sách rỗng hoặc có quá 100 event ID. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/admission/internal/assignments:
+    post:
+      tags: [Admission]
+      operationId: grantCheckInAssignment
+      summary: Cấp phân công quét vé cho staff (D8) — nội bộ Operations
+      description: >-
+        Thao tác nâng quyền: yêu cầu policy `PrivilegedMfa` + permission
+        `admission.assignment.manage`. Không có FE quản trị trong Phase 9. Ghi audit với
+        actor/scope/thời điểm.
+
+        Tổ chức lấy từ header `X-Organization-Id`; nếu body gửi kèm `organizationId` khác
+        header thì trả 400 thay vì bỏ qua. Show phải thuộc đúng tổ chức đó (tra qua
+        `IShowOrganizationResolver`), và `gateId` phải là cổng đang hoạt động của CHÍNH show
+        đó — xem `/api/admission/internal/shows/{showId}/gates`. Không đặt được FK (StaffUserId,
+        ShowId, GateId) thì tổ chức đã cấp quyền quét vé sẽ không truy vết được, vì Admission
+        cố tình không nhân bản `OrganizationId` xuống cổng.
+      parameters:
+        - { $ref: '#/components/parameters/OrganizationId' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [staffUserId, showId, gateId, organizationId]
+              properties:
+                staffUserId: { type: string, format: uuid }
+                showId: { type: string, format: uuid }
+                gateId:
+                  type: string
+                  format: uuid
+                  description: >-
+                    Cổng thật của `showId` (xem `/api/admission/internal/shows/{showId}/gates`).
+                    Mã UUID không tồn tại không phải cổng hợp lệ.
+                organizationId: { type: string, format: uuid }
+                validFrom: { type: [string, 'null'], format: date-time }
+                validUntil: { type: [string, 'null'], format: date-time }
+                overrideReason: { type: string, maxLength: 512 }
+      responses:
+        '200':
+          description: Phân công đã cấp (idempotent).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInAssignment' }
+        '400':
+          description: Thiếu trường bắt buộc, hoặc `organizationId` trong body lệch header.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: >-
+            Show không truy vết được tổ chức (`SHOW_NOT_FOUND`) hoặc cổng không tồn tại
+            (`GATE_NOT_FOUND`). 403 cho show của tổ chức khác (`SHOW_OUTSIDE_ORGANIZATION`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '409':
+          description: >-
+            Cổng đã vô hiệu hoá (`GATE_INACTIVE`), phân công đã có nhưng thuộc tổ chức khác
+            (`ASSIGNMENT_OWNED_BY_ANOTHER_ORGANIZATION`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '422':
+          description: Cổng tồn tại nhưng thuộc show khác (`GATE_BELONGS_TO_ANOTHER_SHOW`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+  /api/admission/internal/assignments/{assignmentId}/revoke:
+    post:
+      tags: [Admission]
+      operationId: revokeCheckInAssignment
+      summary: Thu hồi phân công quét vé (D8) — hiệu lực ngay ở request kế tiếp
+      parameters:
+        - name: assignmentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        '200':
+          description: Phân công đã thu hồi (idempotent).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInAssignment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Không tìm thấy phân công (không phân biệt với ngoài phạm vi được phép).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+  /api/admission/internal/shows/{showId}/gates:
+    post:
+      tags: [Admission]
+      operationId: createShowGate
+      summary: Tạo cổng cho một show — nội bộ Operations
+      description: >-
+        Cổng thuộc **đúng một show**, không thuộc venue (một venue phục vụ nhiều tổ chức nên
+        venue không suy ra được tổ chức của cổng) và không thuộc event. Tổ chức của cổng suy ra
+        bằng đường cổng → show → event → organization, nên bảng `gates` cố tình KHÔNG có cột
+        `OrganizationId`: thêm cột đó là tạo hai nguồn sự thật cho cùng một câu hỏi.
+
+        Cùng pattern provisioning như D8: policy `PrivilegedMfa` + permission
+        `admission.assignment.manage`, tổ chức từ header `X-Organization-Id`, show phải thuộc
+        đúng tổ chức. `code` được chuẩn hoá (cắt khoảng trắng, VIẾT HOA) và **trùng mã trong
+        cùng một show** bị từ chối — cùng mã ở hai show khác nhau thì hợp lệ, vì mỗi suất diễn
+        có bố trí cổng riêng. Ghi audit `admission.gate.created`.
+
+        Không có endpoint xoá cổng: cổng đã có lịch sử check-in là dữ liệu đối soát cửa,
+        nên cách ngừng dùng là vô hiệu hoá (`/deactivate`).
+      parameters:
+        - { $ref: '#/components/parameters/ShowIdPath' }
+        - { $ref: '#/components/parameters/OrganizationId' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name]
+              properties:
+                code: { type: string, maxLength: 64, example: A }
+                name: { type: string, maxLength: 128, example: Cổng A }
+      responses:
+        '200':
+          description: Cổng đã tạo, trạng thái `Active`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdmissionGate' }
+        '400':
+          description: Thiếu `code`/`name`, hoặc vượt độ dài cho phép.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Show không truy vết được tổ chức.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '409':
+          description: Mã cổng đã dùng trong show này (`GATE_CODE_DUPLICATE`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+    get:
+      tags: [Admission]
+      operationId: listShowGates
+      summary: Liệt kê cổng của một show — nội bộ Operations
+      description: >-
+        Chỉ trả về cổng của chính `showId`, kể cả khi tổ chức còn sở hữu show khác. Dùng cho màn
+        hình vận hành cổng; cần policy `PrivilegedMfa` + `admission.assignment.manage`.
+      parameters:
+        - { $ref: '#/components/parameters/ShowIdPath' }
+        - { $ref: '#/components/parameters/OrganizationId' }
+      responses:
+        '200':
+          description: Danh sách cổng, sắp theo mã.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AdmissionGate' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Show không truy vết được tổ chức.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+  /api/admission/internal/gates/{gateId}/deactivate:
+    post:
+      tags: [Admission]
+      operationId: deactivateShowGate
+      summary: Vô hiệu hoá cổng (thay cho xoá) — nội bộ Operations
+      description: >-
+        Cổng ngừng dùng: mọi lần quét và cấp phân công mới vào cổng này bị từ chối, nhưng lịch
+        sử check-in cũ vẫn đọc được để đối soát cửa. Idempotent. Bật lại bằng `/activate`.
+        Ghi audit `admission.gate.deactivated`.
+      parameters:
+        - { $ref: '#/components/parameters/GateId' }
+        - { $ref: '#/components/parameters/OrganizationId' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        '200':
+          description: Cổng đã ở trạng thái `Inactive`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdmissionGate' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: >-
+            Không tìm thấy cổng, **hoặc cổng thuộc show của tổ chức khác** — cả hai cùng trả
+            404 để không lộ ra sự tồn tại của cổng ngoài phạm vi.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+  /api/admission/internal/gates/{gateId}/activate:
+    post:
+      tags: [Admission]
+      operationId: activateShowGate
+      summary: Bật lại cổng đã vô hiệu hoá — nội bộ Operations
+      description: >-
+        Idempotent. Ghi audit `admission.gate.activated`. Không khôi phục phân công cũ đã cấp
+        khi cổng còn hoạt động — phân công phải được cấp lại nếu đã bị thu hồi.
+      parameters:
+        - { $ref: '#/components/parameters/GateId' }
+        - { $ref: '#/components/parameters/OrganizationId' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        '200':
+          description: Cổng đã ở trạng thái `Active`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdmissionGate' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Không tìm thấy cổng, hoặc cổng thuộc show của tổ chức khác.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+  # ============================================================
+  # Cấu hình thông báo theo phạm vi (system / event-default / event-specific).
+  #
+  # Quyền — mỗi phạm vi MỘT mã riêng, backend kiểm tra trước khi đọc/ghi:
+  #   scope=System       → notification.templates.system.manage        (global)
+  #   scope=EventDefault → notification.templates.event-defaults.manage (global)
+  #   scope=EventSpecific→ notification.templates.event.manage         (organization)
+  # Ban tổ chức KHÔNG đọc được scope System/EventDefault, và chỉ đọc được event thuộc
+  # đúng tổ chức sở hữu (header `X-Organization-Id` phải khớp tổ chức của event) — lệch
+  # là 403. Ẩn nút ở giao diện KHÔNG thay thế được kiểm tra này.
+  # ============================================================
+  /api/notification-config/keys:
+    get:
+      tags: [Notification]
+      operationId: listNotificationKeys
+      summary: Danh sách notification key theo nhóm, kèm tập biến hợp lệ và quyền của người gọi
+      description: >-
+        `groups[].group` là `event` hoặc `system`. Mỗi key có `variables` — tập biến hợp lệ,
+        dùng cho preview và để backend từ chối template dùng biến chưa khai báo.
+        Chỉ cần MỘT trong ba quyền thông báo để đọc danh sách.
+      responses:
+        '200':
+          description: Danh sách key + quyền theo từng phạm vi.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationKeysEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/notification-config/events:
+    get:
+      tags: [Notification]
+      operationId: listNotificationConfigEvents
+      summary: Event mà người gọi được phép cấu hình thông báo
+      parameters: [{ $ref: '#/components/parameters/OrganizationId' }]
+      responses:
+        '200':
+          description: Event của tổ chức trong header.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/NotificationConfigEvent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/notification-config/config:
+    get:
+      tags: [Notification]
+      operationId: getNotificationConfig
+      summary: Cấu hình của một key trong phạm vi đang chọn, kèm nguồn đang có hiệu lực
+      parameters:
+        - name: key
+          in: query
+          required: true
+          schema: { type: string }
+          description: Notification key ổn định, ví dụ `booking.succeeded`.
+        - name: scope
+          in: query
+          required: true
+          schema: { type: integer, enum: [0, 1, 2] }
+          description: '0=System, 1=EventDefault, 2=EventSpecific.'
+        - name: eventId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+          description: Bắt buộc khi `scope` = 2 (EventSpecific).
+        - { $ref: '#/components/parameters/OrganizationId' }
+      responses:
+        '200':
+          description: >-
+            Cấu hình riêng của phạm vi (`config` là null khi chưa có) và nguồn đang có
+            hiệu lực. `inheritedFrom` nêu tầng đang kế thừa khi `config` là null.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationConfigEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Key không có trong danh mục, hoặc event không thuộc phạm vi được cấp.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+    put:
+      tags: [Notification]
+      operationId: saveNotificationConfig
+      summary: Lưu cấu hình cho (key, phạm vi, event)
+      description: >-
+        Upsert theo bộ ba (key, scope, eventId) — uniqueness được enforce ở DB bằng hai
+        partial unique index. `enabled: false` là quyết định CÓ CHỦ Ý: hệ thống sẽ không
+        gửi key đó và KHÔNG rơi xuống template mặc định của tầng dưới. Backend từ chối
+        (400) nội dung dùng biến chưa khai báo hoặc cú pháp `{{...}}` hỏng.
+      parameters: [{ $ref: '#/components/parameters/CsrfToken' }, { $ref: '#/components/parameters/OrganizationId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveNotificationConfig' }
+      responses:
+        '200':
+          description: Cấu hình sau khi lưu.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationConfigEnvelope' }
+        '400':
+          description: Key chưa biết, phạm vi không khớp nhóm của key, hoặc biến chưa khai báo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/notification-config/config/preview:
+    post:
+      tags: [Notification]
+      operationId: previewNotificationConfig
+      summary: Xem trước nội dung sẽ gửi, render từ tập biến hợp lệ của key
+      description: >-
+        `data` chỉ nhận biến đã khai báo của key; biến lạ bị bỏ và biến thiếu được điền
+        bằng giá trị mẫu. Khi không có cấu hình nào ở phạm vi này và các tầng dưới, preview
+        trả về nội dung fallback sẽ dùng lúc gửi.
+      parameters: [{ $ref: '#/components/parameters/CsrfToken' }, { $ref: '#/components/parameters/OrganizationId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, scope]
+              properties:
+                key: { type: string }
+                scope: { type: integer, enum: [0, 1, 2] }
+                eventId: { type: [string, 'null'], format: uuid }
+                data:
+                  type: [object, 'null']
+                  additionalProperties: { type: string }
+      responses:
+        '200':
+          description: Nội dung đã render theo từng kênh.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean }
+                  data: { $ref: '#/components/schemas/NotificationConfigPreview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 components:
   securitySchemes:
@@ -267,6 +1691,98 @@ components:
       in: cookie
       name: ticketing_session
       description: Browser-to-BFF HttpOnly session cookie used by the SPA foundation.
+  examples:
+    # Ví dụ tối thiểu cho hai màn hình Ban tổ chức. Giá trị là số liệu MINOR UNIT của VND
+    # (VND không có minor unit nên 1 đồng = 1 minor) và mốc thời gian UTC.
+    OrganizerEventOverview:
+      value:
+        success: true
+        timestamp: '2026-10-05T09:00:00Z'
+        data:
+          event:
+            id: 11111111-1111-1111-1111-111111111111
+            title: Đêm nhạc acoustic
+            status: 2
+            currency: VND
+            startAt: '2026-11-20T10:00:00Z'
+            endAt: '2026-11-20T13:00:00Z'
+            showCount: 2
+          window:
+            from: null
+            toExclusive: null
+            timeZone: UTC
+          ticketsIssued: 320
+          ticketsRevoked: 12
+          paidOrders: 210
+          grossRevenueMinor: 96000000
+          refundedRevenueMinor: 1200000
+          checkedIn: 288
+          currency: VND
+          netRevenueMinor: 94800000
+          byShow:
+            - showId: 22222222-2222-2222-2222-222222222222
+              startAt: '2026-11-20T10:00:00Z'
+              endAt: '2026-11-20T11:30:00Z'
+              status: 0
+              ticketsIssued: 200
+              ticketsRevoked: 8
+              checkedIn: 184
+              firstCheckedInAt: '2026-11-20T09:52:00Z'
+              lastCheckedInAt: '2026-11-20T11:28:00Z'
+              paidOrders: 140
+              grossRevenueMinor: 64000000
+              refundedRevenueMinor: 800000
+              netRevenueMinor: 63200000
+          byTicketType:
+            - ticketTypeId: 33333333-3333-3333-3333-333333333333
+              showId: 22222222-2222-2222-2222-222222222222
+              ticketTypeName: Vé thường
+              ticketsIssued: 150
+              revenueMinor: 30000000
+    OrganizerRevenueReport:
+      value:
+        success: true
+        timestamp: '2026-10-05T09:00:00Z'
+        data:
+          event:
+            id: 11111111-1111-1111-1111-111111111111
+            title: Đêm nhạc acoustic
+            status: 2
+            currency: VND
+            startAt: '2026-11-20T10:00:00Z'
+            endAt: '2026-11-20T13:00:00Z'
+            showCount: 2
+          window:
+            from: '2026-09-01T00:00:00Z'
+            toExclusive: '2026-10-01T00:00:00Z'
+            timeZone: UTC
+          currency: VND
+          summary:
+            paidOrders: 210
+            ticketsIssued: 320
+            ticketsRevoked: 12
+            checkedIn: 288
+            grossRevenueMinor: 96000000
+            refundedRevenueMinor: 1200000
+            netRevenueMinor: 94800000
+          byShow: []
+          orders:
+            items:
+              - orderId: 44444444-4444-4444-4444-444444444444
+                showId: 22222222-2222-2222-2222-222222222222
+                status: Paid
+                amountMinor: 400000
+                currency: VND
+                ticketQuantity: 2
+                createdAt: '2026-09-12T08:15:00Z'
+                paidAt: '2026-09-12T08:16:02Z'
+                refundedAmountMinor: 0
+            totalCount: 210
+            pageNumber: 1
+            pageSize: 20
+            totalPages: 11
+            hasNext: true
+            hasPrevious: false
   parameters:
     Limit:
       name: limit
@@ -277,37 +1793,520 @@ components:
       in: query
       schema: { type: string }
     EventId: { name: eventId, in: path, required: true, schema: { type: string } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    PageSize: { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
     ShowId: { name: showId, in: path, required: true, schema: { type: string } }
-    HoldId: { name: holdId, in: path, required: true, schema: { type: string } }
-    OrderId: { name: orderId, in: path, required: true, schema: { type: string } }
+    TicketTypeId: { name: ticketTypeId, in: path, required: true, schema: { type: string, format: uuid } }
+    VenueId: { name: venueId, in: path, required: true, schema: { type: string, format: uuid } }
+    MapVersionId: { name: versionId, in: path, required: true, schema: { type: string, format: uuid } }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Exactly one concrete numeric revision token; wildcard and weak ETag values are rejected.
+      schema: { type: string }
+      examples:
+        currentRevision: { value: '4' }
+    HoldId: { name: holdId, in: path, required: true, schema: { type: string, format: uuid } }
+    OrderId: { name: orderId, in: path, required: true, schema: { type: string, format: uuid } }
     IdempotencyKey:
       name: Idempotency-Key
       in: header
       required: true
-      schema: { type: string, minLength: 16, maxLength: 128 }
+      description: >-
+        Shared header contract only: name, transport and validation (1..255
+        characters). The scope and the replay semantics are decided per operation
+        and written in that operation's description — this component is not their
+        source of truth. Booking scopes the key per operation and actor
+        (`holds:create` and `orders:create` are separate scopes); Payments scopes
+        it to (actor, order). The Admission check-in key is still undecided
+        (PD-010 D1) and must not inherit the Booking or Payments semantics.
+      schema: { type: string, minLength: 1, maxLength: 255 }
     CsrfToken:
       name: X-XSRF-TOKEN
       in: header
       required: true
       schema: { type: string, minLength: 16 }
+    OrganizationId:
+      name: X-Organization-Id
+      in: header
+      required: true
+      description: >-
+        Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các
+        route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực
+        sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác
+        nhận show có thuộc tổ chức đó hay không.
+      schema: { type: string, format: uuid }
+    ShowIdPath:
+      name: showId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    GateId:
+      name: gateId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
   responses:
     Unauthorized: { description: Authentication required, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     Forbidden: { description: Insufficient permission or scope, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     NotFound: { description: Resource not found or hidden by scope, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     Conflict: { description: State, availability, concurrency, or idempotency conflict, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    BookingConflict:
+      description: >-
+        Booking conflict. The stable discriminator is the `errorCode` extension member;
+        `code` stays a numeric BusinessErrorCodes value. INVENTORY_UNAVAILABLE,
+        HOLD_EXPIRED, and PRICE_CHANGED are definitive failures (nothing was created).
+        CONCURRENT_MODIFICATION is a retryable "result unknown yet" — retry the SAME
+        Idempotency-Key after the indicated Retry-After. HOLD_NOT_ACTIVE and
+        ORDER_ALREADY_CREATED mean the hold is no longer usable as-is.
+      headers:
+        Retry-After: { schema: { type: integer }, description: 'Present only for CONCURRENT_MODIFICATION.' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          examples:
+            inventoryUnavailable:
+              value: { type: 'https://httpstatuses.com/409', title: Conflict, status: 409, code: 5004, errorCode: INVENTORY_UNAVAILABLE, message: 'One or more requested seats or GA quotas are no longer available.', correlationId: '0f2c...' }
+            priceChanged:
+              value: { type: 'https://httpstatuses.com/409', title: Conflict, status: 409, code: 5003, errorCode: PRICE_CHANGED, message: 'The order total changed.', amountMinor: 1200000, currency: VND, correlationId: '0f2c...' }
+            concurrentModification:
+              value: { type: 'https://httpstatuses.com/409', title: Conflict, status: 409, code: 5006, errorCode: CONCURRENT_MODIFICATION, message: 'A request with the same Idempotency-Key is still in progress.', correlationId: '0f2c...' }
     ValidationError: { description: Request validation or semantic rule failed, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
-    RateLimited: { description: Rate limit exceeded, headers: { Retry-After: { schema: { type: integer } } }, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    RateLimited:
+      description: >-
+        Rate limit exceeded (Booking:RateLimit, or an Identity limiter). Emitted before
+        the endpoint handler runs, so the body is identical whether or not the target
+        resource exists — 429 cannot be used to probe for hold/order ids. `Retry-After`
+        carries the seconds until the current fixed window resets. Over-budget requests
+        are rejected immediately and never queued.
+      headers:
+        Retry-After: { schema: { type: integer, minimum: 1 }, description: 'Seconds to wait before retrying.' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          examples:
+            bookingWrite:
+              value: { type: 'https://httpstatuses.com/429', title: Too Many Requests, status: 429, code: 1429, message: 'Too many requests. Please try again later.', correlationId: '0f2c...' }
   schemas:
-    Problem:
+    # ============================================================
+    # Cấu hình thông báo theo phạm vi.
+    # ============================================================
+    NotificationKey:
       type: object
-      required: [title, status, code, correlationId]
+      required: [key, displayName, group, variables]
       properties:
-        type: { type: string, format: uri }
+        key:
+          type: string
+          description: >-
+            Notification key ổn định, dùng làm `NotificationTemplate.Code`. KHÔNG phải tên
+            hiển thị — đổi tên hiển thị không được làm hỏng template đã lưu.
+        displayName: { type: string }
+        group:
+          type: integer
+          enum: [0, 1]
+          description: '0 = System, 1 = Event.'
+        variables:
+          type: array
+          items: { type: string }
+          description: Tập biến hợp lệ — preview dùng danh sách này, lưu thì validate theo nó.
+    NotificationKeyGroup:
+      type: object
+      required: [group, keys]
+      properties:
+        group: { type: string, enum: [event, system] }
+        keys:
+          type: array
+          items: { $ref: '#/components/schemas/NotificationKey' }
+    NotificationConfigCapabilities:
+      type: object
+      description: Quyền người gọi đang có trên từng phạm vi.
+      required: [canManageSystem, canManageEventDefaults, canManageEvent]
+      properties:
+        canManageSystem: { type: boolean }
+        canManageEventDefaults: { type: boolean }
+        canManageEvent: { type: boolean }
+    NotificationKeysEnvelope:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean }
+        data:
+          type: object
+          required: [groups, capabilities]
+          properties:
+            groups:
+              type: array
+              items: { $ref: '#/components/schemas/NotificationKeyGroup' }
+            capabilities: { $ref: '#/components/schemas/NotificationConfigCapabilities' }
+    NotificationConfigEvent:
+      type: object
+      required: [eventId, title]
+      properties:
+        eventId: { type: string, format: uuid }
+        title: { type: string }
+    NotificationScopeConfig:
+      type: object
+      description: Cấu hình riêng của phạm vi — một dòng `NotificationTemplate`.
+      required: [enabled, language, pushEnabled, emailEnabled, smsEnabled, variables, version]
+      properties:
+        enabled:
+          type: boolean
+          description: >-
+            false = chủ động tắt gửi. Ở phạm vi EventSpecific, hệ thống KHÔNG gửi key này và
+            KHÔNG dùng template mặc định.
+        language: { type: string }
+        pushEnabled: { type: boolean }
+        emailEnabled: { type: boolean }
+        smsEnabled: { type: boolean }
+        pushTitle: { type: [string, 'null'] }
+        pushContent: { type: [string, 'null'] }
+        pushImageUrl: { type: [string, 'null'] }
+        emailSubject: { type: [string, 'null'] }
+        emailHtmlContent: { type: [string, 'null'] }
+        emailInlineImageUrl: { type: [string, 'null'] }
+        smsTextContent: { type: [string, 'null'] }
+        variables:
+          type: array
+          items: { type: string }
+        version: { type: integer }
+        updatedAt: { type: [string, 'null'], format: date-time }
+    NotificationConfigPreview:
+      type: object
+      properties:
+        pushTitle: { type: [string, 'null'] }
+        pushContent: { type: [string, 'null'] }
+        emailSubject: { type: [string, 'null'] }
+        emailBody: { type: [string, 'null'] }
+        smsContent: { type: [string, 'null'] }
+    NotificationConfig:
+      type: object
+      required: [key, displayName, group, scope, canManage, variables, effectiveSuppressed]
+      properties:
+        key: { type: string }
+        displayName: { type: string }
+        group: { type: integer, enum: [0, 1] }
+        scope: { type: integer, enum: [0, 1, 2] }
+        eventId: { type: [string, 'null'], format: uuid }
+        canManage: { type: boolean }
+        variables:
+          type: array
+          items: { type: string }
+        config:
+          type: [object, 'null']
+          description: null = phạm vi này chưa có cấu hình riêng.
+          allOf: [{ $ref: '#/components/schemas/NotificationScopeConfig' }]
+        effectiveSource:
+          type: [string, 'null']
+          enum: [eventspecific, eventdefault, system, null]
+          description: Tầng cấu hình đang có hiệu lực khi gửi.
+        inheritedFrom:
+          type: [string, 'null']
+          enum: [eventspecific, eventdefault, system, null]
+          description: Tầng đang được kế thừa, chỉ có giá trị khi `config` là null.
+        effectiveSuppressed:
+          type: boolean
+          description: Cấu hình đã tắt chủ động — không gửi và không fallback.
+        preview:
+          type: [object, 'null']
+          allOf: [{ $ref: '#/components/schemas/NotificationConfigPreview' }]
+    NotificationConfigEnvelope:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/NotificationConfig' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+    SaveNotificationConfig:
+      type: object
+      required: [key, scope, enabled]
+      properties:
+        key: { type: string }
+        scope: { type: integer, enum: [0, 1, 2] }
+        eventId: { type: [string, 'null'], format: uuid }
+        enabled: { type: boolean }
+        language: { type: string, default: vi }
+        pushEnabled: { type: boolean }
+        emailEnabled: { type: boolean }
+        smsEnabled: { type: boolean }
+        pushTitle: { type: [string, 'null'] }
+        pushContent: { type: [string, 'null'] }
+        pushImageUrl: { type: [string, 'null'] }
+        emailSubject: { type: [string, 'null'] }
+        emailHtmlContent: { type: [string, 'null'] }
+        emailInlineImageUrl: { type: [string, 'null'] }
+        smsTextContent: { type: [string, 'null'] }
+    # ============================================================
+    # Organizer Center (Tổng quan / Thành viên / Báo cáo).
+    #
+    # Đây là contract read-only read-only của Ban tổ chức. Quy ước áp dụng cho MỌI
+    # trường bên dưới:
+    #   * mọi mốc thời gian là UTC;
+    #   * mọi số tiền là MINOR UNIT của đúng một currency của sự kiện;
+    #   * không có chỉ số nào suy từ capacity hay từ trạng thái client — mỗi chỉ số ghi
+    #     rõ module sở hữu dữ liệu trong `description`.
+    # ============================================================
+    OrganizerEnvelope:
+      type: object
+      description: Standard ApiResponse envelope (see PublicEventPageResponse for the same shape).
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/OrganizerEventOverview' }
+            - { $ref: '#/components/schemas/OrganizerRevenueReport' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    OrganizerEventPageResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/OrganizerEventPage' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    OrganizerAttendeePageResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/OrganizerAttendeePage' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    OrganizerEventPage:
+      type: object
+      required: [items, totalCount, pageNumber, pageSize, totalPages, hasNext, hasPrevious]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/EventDto' }
+        totalCount: { type: integer, format: int64 }
+        pageNumber: { type: integer }
+        pageSize: { type: integer }
+        totalPages: { type: integer }
+        hasNext: { type: boolean }
+        hasPrevious: { type: boolean }
+    OrganizerEventHeader:
+      type: object
+      required: [id, title, status, currency, startAt, endAt, showCount]
+      properties:
+        id: { type: string, format: uuid }
         title: { type: string }
         status: { type: integer }
-        code: { type: string }
+        currency: { $ref: '#/components/schemas/Currency' }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        showCount: { type: integer }
+    OrganizerWindow:
+      description: Closed-open UTC window [from, toExclusive). `toExclusive` is null when unbounded.
+      type: object
+      required: [timeZone]
+      properties:
+        from: { type: [string, 'null'], format: date-time }
+        toExclusive: { type: [string, 'null'], format: date-time }
+        timeZone: { type: string, enum: [UTC] }
+    OrganizerShowTotal:
+      description: >-
+        Per-show totals. ticketsIssued/ticketsRevoked come from Ticketing, checkedIn from
+        Admission, paidOrders/grossRevenueMinor from Booking, refundedRevenueMinor from
+        Payment. Absent shows report zeros rather than being omitted.
+      type: object
+      required:
+        [showId, startAt, endAt, status, ticketsIssued, ticketsRevoked, checkedIn, paidOrders, grossRevenueMinor, refundedRevenueMinor, netRevenueMinor]
+      properties:
+        showId: { type: string, format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        status: { type: integer }
+        ticketsIssued: { type: integer }
+        ticketsRevoked: { type: integer }
+        checkedIn: { type: integer }
+        firstCheckedInAt: { type: [string, 'null'], format: date-time }
+        lastCheckedInAt: { type: [string, 'null'], format: date-time }
+        paidOrders: { type: integer }
+        grossRevenueMinor: { type: integer, format: int64 }
+        refundedRevenueMinor: { type: integer, format: int64 }
+        netRevenueMinor: { type: integer, format: int64 }
+    OrganizerTicketTypeTotal:
+      description: >-
+        Sold tickets per ticket type, taken from `order_items` of Paid orders inside the
+        window — the same source as gross revenue, so ticket counts and money always agree.
+      type: object
+      required: [ticketTypeId, showId, ticketTypeName, ticketsIssued, revenueMinor]
+      properties:
+        ticketTypeId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        ticketTypeName: { type: string }
+        ticketsIssued: { type: integer }
+        revenueMinor: { type: integer, format: int64 }
+    OrganizerEventOverview:
+      type: object
+      required:
+        [event, window, ticketsIssued, ticketsRevoked, paidOrders, grossRevenueMinor, refundedRevenueMinor, checkedIn, currency, netRevenueMinor, byShow, byTicketType]
+      properties:
+        event: { $ref: '#/components/schemas/OrganizerEventHeader' }
+        window: { $ref: '#/components/schemas/OrganizerWindow' }
+        ticketsIssued: { type: integer }
+        ticketsRevoked: { type: integer }
+        paidOrders: { type: integer }
+        grossRevenueMinor: { type: integer, format: int64 }
+        refundedRevenueMinor: { type: integer, format: int64 }
+        checkedIn: { type: integer }
+        currency: { $ref: '#/components/schemas/Currency' }
+        netRevenueMinor:
+          type: integer
+          format: int64
+          description: >-
+            Gross minus confirmed refunds. NOT net of fees - the product has no fee
+            or commission model. Source: Payment `payment_attempts` where
+            `Status = Refunded`, mapped back to shows through Booking.
+        byShow:
+          type: array
+          items: { $ref: '#/components/schemas/OrganizerShowTotal' }
+        byTicketType:
+          type: array
+          items: { $ref: '#/components/schemas/OrganizerTicketTypeTotal' }
+    OrganizerAttendee:
+      description: >-
+        One issued ticket = one attendee. `buyerEmail` is the only PII returned; there is
+        no name, phone number or payment data. The internal `actorId` is deliberately NOT
+        returned - this screen does not use it, and a stable internal id would let rows be
+        correlated across events.
+      type: object
+      required: [ticketId, showId, status, issuedAt, checkedIn]
+      properties:
+        ticketId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        orderId: { type: [string, 'null'], format: uuid }
+        seatLabel: { type: [string, 'null'] }
+        status: { type: integer, enum: [0, 1], description: '0=Issued, 1=Revoked' }
+        revokeReason: { type: [string, 'null'] }
+        issuedAt: { type: string, format: date-time }
+        checkedIn: { type: boolean }
+        buyerEmail: { type: [string, 'null'], format: email }
+    OrganizerAttendeePage:
+      description: >-
+        One page of attendees PLUS the metadata needed to render the screen (event header
+        and the shows offered as filters).
+
+        `event` and `shows` belong here on purpose: they are the domain of this very filter
+        ("which show do I list?"), and they are not sensitive. Returning them keeps the
+        attendees screen on `catalog.events.attendees.read` alone — a client must not have
+        to call `/overview` (which requires `catalog.events.reports.read`) just to learn
+        the event title.
+      type: object
+      required: [event, shows, attendees]
+      properties:
+        event: { $ref: '#/components/schemas/OrganizerEventHeader' }
+        shows:
+          description: Shows of this event, ascending by startAt — the options of the show filter. Timing only, no sales figures.
+          type: array
+          items: { $ref: '#/components/schemas/OrganizerShowRef' }
+        attendees: { $ref: '#/components/schemas/OrganizerAttendeeResultPage' }
+    OrganizerAttendeeResultPage:
+      type: object
+      required: [items, totalCount, pageNumber, pageSize, totalPages, hasNext, hasPrevious]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OrganizerAttendee' }
+        totalCount: { type: integer, format: int64 }
+        pageNumber: { type: integer }
+        pageSize: { type: integer }
+        totalPages: { type: integer }
+        hasNext: { type: boolean }
+        hasPrevious: { type: boolean }
+    OrganizerShowRef:
+      description: A show offered as a filter value — timing only, no sales or attendee counts.
+      type: object
+      required: [showId, startAt, endAt, status]
+      properties:
+        showId: { type: string, format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        status: { type: integer, description: 'ShowStatus — 0 Scheduled, 1 Ongoing, 2 Completed, 3 Cancelled.' }
+    OrganizerRevenueSummary:
+      type: object
+      required: [paidOrders, ticketsIssued, ticketsRevoked, checkedIn, grossRevenueMinor, refundedRevenueMinor, netRevenueMinor]
+      properties:
+        paidOrders: { type: integer }
+        ticketsIssued: { type: integer }
+        ticketsRevoked: { type: integer }
+        checkedIn: { type: integer }
+        grossRevenueMinor: { type: integer, format: int64 }
+        refundedRevenueMinor: { type: integer, format: int64 }
+        netRevenueMinor: { type: integer, format: int64 }
+    OrganizerOrderRow:
+      description: >-
+        One buyer order. Carries no buyer identity — the order table is the money view; the
+        attendee view (`/attendees`) is where buyer contact is exposed.
+      type: object
+      required: [orderId, showId, status, amountMinor, currency, ticketQuantity, createdAt, refundedAmountMinor]
+      properties:
+        orderId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        status: { type: string, description: 'PendingPayment | Paid | Expired | Cancelled | LateSuccessRefundPending' }
+        amountMinor: { type: integer, format: int64 }
+        currency: { $ref: '#/components/schemas/Currency' }
+        ticketQuantity: { type: integer }
+        createdAt: { type: string, format: date-time }
+        paidAt: { type: [string, 'null'], format: date-time }
+        refundedAmountMinor: { type: integer, format: int64 }
+    OrganizerOrderPage:
+      type: object
+      required: [items, totalCount, pageNumber, pageSize, totalPages, hasNext, hasPrevious]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OrganizerOrderRow' }
+        totalCount: { type: integer, format: int64 }
+        pageNumber: { type: integer }
+        pageSize: { type: integer }
+        totalPages: { type: integer }
+        hasNext: { type: boolean }
+        hasPrevious: { type: boolean }
+    OrganizerRevenueReport:
+      type: object
+      required: [event, window, currency, summary, byShow, orders]
+      properties:
+        event: { $ref: '#/components/schemas/OrganizerEventHeader' }
+        window: { $ref: '#/components/schemas/OrganizerWindow' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        summary: { $ref: '#/components/schemas/OrganizerRevenueSummary' }
+        byShow:
+          type: array
+          items: { $ref: '#/components/schemas/OrganizerShowTotal' }
+        orders: { $ref: '#/components/schemas/OrganizerOrderPage' }
+    Problem:
+      type: object
+      required: [type, title, status, code, message, correlationId]
+      description: >-
+        Emitted by Ticketing.Infrastructure/Middleware/ApiProblem.cs. `code` is a
+        numeric BusinessErrorCodes value (NOT a string) — ProblemDetailsAssert in the
+        test suite enforces this repo-wide. Booking additionally sets the string
+        extension member `errorCode` (SCREAMING_SNAKE) so clients have a stable
+        discriminator without parsing numbers. `type` is always
+        `https://httpstatuses.com/{status}`.
+      properties:
+        type: { type: string, format: uri, pattern: '^https://httpstatuses\.com/\d+$' }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: integer, description: 'BusinessErrorCodes value. Booking: 1001 validation, 1002 auth, 1004 not found, 5002 hold expired, 5003 price changed, 5004 inventory unavailable, 5005 idempotency key reused, 5006 concurrent modification, 5007 duplicate seat, 5008 quantity out of range, 5009 ticket type not active, 5010 order already created, 5011 hold not active.' }
+        message: { type: string }
         detail: { type: string }
         correlationId: { type: string }
+        errorCode: { type: string, description: 'Booking-only stable extension, e.g. INVENTORY_UNAVAILABLE, PRICE_CHANGED, CONCURRENT_MODIFICATION.' }
         errors:
           type: array
           items:
@@ -316,12 +2315,8 @@ components:
             properties:
               field: { type: string }
               code: { type: string }
-    Money:
-      type: object
-      required: [amountMinor, currency]
-      properties:
-        amountMinor: { type: integer, format: int64 }
-        currency: { type: string, pattern: '^[A-Z]{3}$' }
+    # Money was removed: OrderView flattens amountMinor/currency instead of nesting
+    # a Money object, and it was the only reference.
     Session:
       type: object
       required: [authenticated, authStrength]
@@ -330,6 +2325,7 @@ components:
         authStrength: { type: string, enum: [guest, oidc, password, mfa, federated] }
         subject: { type: [string, 'null'] }
         userName: { type: [string, 'null'] }
+        email: { type: [string, 'null'] }
         roles:
           type: array
           items: { type: string }
@@ -345,37 +2341,484 @@ components:
       required: [backlog]
       properties:
         backlog: { type: integer, format: int64 }
-    EventSummary:
+    # D12 (2026-09-30): EventSummary / EventDetail / EventPage were only used by
+    # GET /events and GET /events/{eventId}. Both operations were replaced by the
+    # public Catalog reads above, so these schemas are removed with them. Public
+    # event reads are modelled by PublicEvent / PublicShow / PublicTicketType.
+    EventCategory:
       type: object
-      required: [eventId, name, slug, status]
+      required: [slug, name]
       properties:
-        eventId: { type: string }
-        name: { type: string }
-        slug: { type: string }
-        status: { type: string, enum: [published, salesPaused, cancelled, completed] }
-    EventDetail:
+        slug:
+          type: string
+          description: Stable canonical identifier used by API filters and URLs.
+          example: live-music
+        name:
+          type: string
+          description: Localized display name.
+          example: Nhạc sống
+    CreateEventRequest:
+      type: object
+      required: [title, mode, startAt, endAt]
+      properties:
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        categorySlugs:
+          type: array
+          description: Canonical category slugs. Unknown or inactive slugs are rejected.
+          items: { type: string, example: live-music }
+          uniqueItems: true
+        categorySlug:
+          type: string
+          deprecated: true
+          description: Legacy single-slug input. Prefer categorySlugs.
+        category:
+          type: string
+          deprecated: true
+          description: Legacy display-name input accepted only for backward compatibility.
+        mode: { type: integer, enum: [0, 1] }
+        venueId: { type: [string, 'null'], format: uuid }
+        bannerMediaId: { type: [string, 'null'], format: uuid }
+        bannerMobileMediaId: { type: [string, 'null'], format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        currency:
+          $ref: '#/components/schemas/Currency'
+    UpdateEventRequest:
       allOf:
-        - { $ref: '#/components/schemas/EventSummary' }
-        - type: object
-          properties:
-            description: { type: string }
-            timezone: { type: string }
-            shows: { type: array, items: { type: object, additionalProperties: true } }
-    EventPage:
+        - { $ref: '#/components/schemas/CreateEventRequest' }
+    Currency:
+      type: string
+      description: >-
+        ISO 4217 code of the event's single ticket-pricing currency. One event
+        prices every ticket type in one currency. Omit on create to get the
+        default VND; on update, omit or send the current value to keep it.
+        An unknown code is rejected with error code 3019
+        (EventCurrencyNotSupported) and is never silently replaced by VND.
+        Once the event has orders or payments, changing it is rejected with
+        error code 3020 (EventCurrencyChangeLocked) because orders captured
+        their currency at checkout. There is no FX conversion: the code is the
+        unit, not a rate.
+      enum: [VND, USD, EUR, GBP]
+      default: VND
+      example: VND
+    EventDto:
       type: object
-      required: [items, hasMore]
       properties:
-        items: { type: array, items: { $ref: '#/components/schemas/EventSummary' } }
-        nextCursor: { type: [string, 'null'] }
-        hasMore: { type: boolean }
-    MapSnapshot:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        mode: { type: integer, enum: [0, 1] }
+        venueId: { type: [string, 'null'], format: uuid }
+        bannerMediaId: { type: [string, 'null'], format: uuid }
+        bannerMobileMediaId: { type: [string, 'null'], format: uuid }
+        deliveryMode: { type: [string, 'null'] }
+        refundPolicy: { type: [string, 'null'] }
+        supportContactName: { type: [string, 'null'] }
+        supportContactPhone: { type: [string, 'null'] }
+        seoKeywords: { type: [string, 'null'] }
+        bankName: { type: [string, 'null'] }
+        bankAccountNumber: { type: [string, 'null'] }
+        bankAccountHolder: { type: [string, 'null'] }
+        bankBranch: { type: [string, 'null'] }
+        organizerName: { type: [string, 'null'] }
+        organizerInfo: { type: [string, 'null'] }
+        organizerLogoMediaId: { type: [string, 'null'], format: uuid }
+        organizerId: { type: string, format: uuid }
+        currency: { $ref: '#/components/schemas/Currency' }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        status: { type: integer }
+        isFeatured:
+          type: boolean
+          description: Whether the event is included by featured=true.
+        approvedAt: { type: [string, 'null'], format: date-time }
+        cancelReason: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        categorySlugs:
+          type: array
+          items: { type: string }
+        categoryNames:
+          type: array
+          description: Display names corresponding to categorySlugs.
+          items: { type: string }
+        categories:
+          type: array
+          items: { $ref: '#/components/schemas/EventCategory' }
+        shows:
+          type: array
+          items: { $ref: '#/components/schemas/ShowDto' }
+    CreateShowRequest:
       type: object
-      required: [mapVersionId, schemaVersion, canvas, zones]
+      required: [startAt, endAt]
       properties:
-        mapVersionId: { type: string }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        clientId: { type: [string, 'null'], format: uuid }
+    AssignMapVersionRequest:
+      type: object
+      required: [mapVersionId]
+      properties:
+        mapVersionId: { type: string, format: uuid }
+    CreateTicketTypeRequest:
+      type: object
+      required: [name, price, capacity, saleStartAt, saleEndAt]
+      properties:
+        seatMapSectionId: { type: [string, 'null'], format: uuid }
+        name: { type: string }
+        price: { type: number, format: decimal }
+        capacity: { type: integer, minimum: 1 }
+        minPerOrder: { type: integer, minimum: 1, default: 1 }
+        maxPerOrder: { type: integer, minimum: 1, default: 10 }
+        description: { type: [string, 'null'] }
+        imageMediaId: { type: [string, 'null'], format: uuid }
+        saleStartAt: { type: string, format: date-time }
+        saleEndAt: { type: string, format: date-time }
+        clientId: { type: [string, 'null'], format: uuid }
+    UpdateTicketTypeRequest:
+      type: object
+      required: [expectedRevision]
+      properties:
+        seatMapSectionId: { type: [string, 'null'], format: uuid }
+        seatMapSectionSpecified: { type: boolean, default: false }
+        capacity: { type: [integer, 'null'], minimum: 1 }
+        expectedRevision: { type: integer, minimum: 1 }
+    ShowDto:
+      type: object
+      required: [id, eventId, startAt, endAt, status, ticketTypes]
+      properties:
+        id: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        status: { type: integer }
+        mapVersionId: { type: [string, 'null'], format: uuid }
+        createdAt: { type: string, format: date-time }
+        ticketTypes: { type: array, items: { $ref: '#/components/schemas/TicketTypeDto' } }
+    TicketTypeDto:
+      type: object
+      required: [id, showId, name, price, capacity, minPerOrder, maxPerOrder, status, revision]
+      properties:
+        id: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        seatMapSectionId: { type: [string, 'null'], format: uuid }
+        name: { type: string }
+        price:
+          type: number
+          format: decimal
+          description: >-
+            Unit price in the owning event's `currency`; meaningless without
+            it, which is why ticket types carry it on every response.
+        currency: { $ref: '#/components/schemas/Currency' }
+        capacity: { type: integer, minimum: 1 }
+        minPerOrder: { type: integer, minimum: 1 }
+        maxPerOrder: { type: integer, minimum: 1 }
+        description: { type: [string, 'null'] }
+        imageMediaId: { type: [string, 'null'], format: uuid }
+        saleStartAt: { type: string, format: date-time }
+        saleEndAt: { type: string, format: date-time }
+        status: { type: integer }
+        createdAt: { type: string, format: date-time }
+        revision: { type: integer, minimum: 1 }
+    ShowResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/ShowDto' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    TicketTypeResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/TicketTypeDto' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    PublicEventPage:
+      type: object
+      required: [items, totalCount, pageNumber, pageSize, totalPages, hasNext, hasPrevious]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PublicEvent' }
+        totalCount: { type: integer }
+        pageNumber: { type: integer }
+        pageSize: { type: integer }
+        totalPages: { type: integer }
+        hasNext: { type: boolean }
+        hasPrevious: { type: boolean }
+    PublicEvent:
+      description: >-
+        Public projection of a Catalog event (backend PublicEventDto). It is NOT
+        the organizer EventDto: bank details, SEO keywords, approval timestamps,
+        cancellation reasons and organizer ids are never returned on public reads.
+        `mode`, `status` and nested show/ticket-type statuses are numeric enum
+        values because the API serializes enums as numbers.
+      type: object
+      required:
+        [id, title, categorySlugs, categoryNames, categories, mode, venueId, bannerMediaId, bannerMobileMediaId, deliveryMode, refundPolicy, supportContactName, supportContactPhone, organizerName, organizerInfo, organizerLogoMediaId, startAt, endAt, status, isFeatured, currency, shows]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        categorySlugs: { type: array, items: { type: string } }
+        categoryNames: { type: array, items: { type: string } }
+        categories: { type: array, items: { $ref: '#/components/schemas/EventCategory' } }
+        categorySlug:
+          type: [string, 'null']
+          deprecated: true
+          description: Legacy single category slug. Prefer categorySlugs.
+        categoryName:
+          type: [string, 'null']
+          deprecated: true
+          description: Legacy display-name category. Do not use for filtering.
+        mode: { type: integer, enum: [0, 1] }
+        venueId: { type: [string, 'null'], format: uuid }
+        bannerMediaId: { type: [string, 'null'], format: uuid }
+        bannerMobileMediaId: { type: [string, 'null'], format: uuid }
+        deliveryMode: { type: [string, 'null'] }
+        refundPolicy: { type: [string, 'null'] }
+        supportContactName: { type: [string, 'null'] }
+        supportContactPhone: { type: [string, 'null'] }
+        organizerName: { type: [string, 'null'] }
+        organizerInfo: { type: [string, 'null'] }
+        organizerLogoMediaId: { type: [string, 'null'], format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        status: { type: integer }
+        isFeatured: { type: boolean }
+        currency: { $ref: '#/components/schemas/Currency' }
+        shows: { type: array, items: { $ref: '#/components/schemas/PublicShow' } }
+    PublicShow:
+      description: Public projection of a show (backend PublicShowDto).
+      type: object
+      required: [id, startAt, endAt, status, ticketTypes]
+      properties:
+        id: { type: string, format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        status: { type: integer }
+        ticketTypes: { type: array, items: { $ref: '#/components/schemas/PublicTicketType' } }
+    PublicTicketType:
+      description: Public projection of a ticket type (backend PublicTicketTypeDto).
+      type: object
+      required: [id, seatMapSectionId, name, price, currency, capacity, minPerOrder, maxPerOrder, description, imageMediaId, saleStartAt, saleEndAt, status]
+      properties:
+        id: { type: string, format: uuid }
+        seatMapSectionId: { type: [string, 'null'], format: uuid }
+        name: { type: string }
+        price:
+          type: number
+          format: decimal
+          description: Unit price in the owning event's `currency`; meaningless without it.
+        currency: { $ref: '#/components/schemas/Currency' }
+        capacity: { type: integer, minimum: 1 }
+        minPerOrder: { type: integer, minimum: 1 }
+        maxPerOrder: { type: integer, minimum: 1 }
+        description: { type: [string, 'null'] }
+        imageMediaId: { type: [string, 'null'], format: uuid }
+        saleStartAt: { type: string, format: date-time }
+        saleEndAt: { type: string, format: date-time }
+        status: { type: integer }
+    PublicEventResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/PublicEvent' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    PublicEventPageResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/PublicEventPage' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    SaveVenueMapRequest:
+      type: object
+      required: [sections]
+      properties:
+        mapImageUrl: { type: [string, 'null'] }
+        mapImageRotation:
+          oneOf:
+            - { type: integer, enum: [0, 90, 180, 270] }
+            - { type: 'null' }
+        removeMapImage: { type: boolean, default: false }
+        expectedVersion:
+          description: Numeric JSON token; the If-Match header must carry the same revision.
+          oneOf:
+            - { type: integer, format: int64 }
+            - { type: string, pattern: '^[0-9]+$' }
+            - { type: 'null' }
+        sections:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/MapSectionRequest' }
+    MapSectionRequest:
+      type: object
+      required: [name, type]
+      properties:
+        id: { type: [string, 'null'], format: uuid }
+        name: { type: string }
+        type: { type: integer, enum: [0, 1] }
+        points: { type: [array, 'null'], items: { type: number, format: double } }
+        color: { type: [string, 'null'] }
+        gaCapacity: { type: [integer, 'null'] }
+        rows: { type: [array, 'null'], items: { $ref: '#/components/schemas/MapRowRequest' } }
+    MapRowRequest:
+      type: object
+      required: [rowLabel, displayOrder, seatCount]
+      properties:
+        id: { type: [string, 'null'], format: uuid }
+        rowLabel: { type: string }
+        displayOrder: { type: integer }
+        seatCount: { type: integer, minimum: 0 }
+        seats: { type: [array, 'null'], items: { $ref: '#/components/schemas/MapSeatRequest' } }
+    MapSeatRequest:
+      type: object
+      required: [seatNumber]
+      properties:
+        seatNumber: { type: string }
+        positionX: { type: [number, 'null'], format: double }
+        positionY: { type: [number, 'null'], format: double }
+        isActive: { type: boolean, default: true }
+    SaveVenueMapResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/SaveVenueMapResult' }
+            - { type: 'null' }
+        errorCode: { type: [integer, 'null'] }
+        message: { type: [string, 'null'] }
+        timestamp: { type: string, format: date-time }
+    SaveVenueMapResult:
+      type: object
+      required: [venueId, version, sections]
+      properties:
+        venueId: { type: string, format: uuid }
+        version: { type: integer, format: int64 }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/MapSection' }
+    CreateMapVersionRequest:
+      type: object
+      required: [resourceId]
+      properties:
+        resourceId: { type: string, format: uuid }
+        expectedVersion:
+          description: Optional source revision token for a new or replayed snapshot request.
+          oneOf:
+            - { type: integer, format: int64 }
+            - { type: string, pattern: '^[0-9]+$' }
+            - { type: 'null' }
+    MapVersionResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/MapVersion' }
+            - { type: 'null' }
+        errorCode: { type: [integer, 'null'] }
+        message: { type: [string, 'null'] }
+        timestamp: { type: string, format: date-time }
+    MapVersion:
+      type: object
+      required: [versionId, venueId, versionNumber, schemaVersion, createdAt]
+      properties:
+        versionId: { type: string, format: uuid }
+        venueId: { type: string, format: uuid }
+        versionNumber: { type: integer }
         schemaVersion: { type: integer }
-        canvas: { type: object, additionalProperties: true }
-        zones: { type: array, items: { type: object, additionalProperties: true } }
+        createdAt: { type: string, format: date-time }
+    MapResponse:
+      description: Standard API response envelope returned by the runtime controllers.
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/MapSnapshot' }
+            - { type: 'null' }
+        errorCode: { type: [integer, 'null'] }
+        message: { type: [string, 'null'] }
+        timestamp: { type: string, format: date-time }
+    MapSnapshot:
+      description: >-
+        VenueMapDto payload. It is immutable for getShowMap; the legacy/unassigned
+        getLegacyShowMap compatibility read returns the current mutable venue map.
+      type: object
+      required: [venueId, mapImageRotation, version, sections]
+      properties:
+        venueId: { type: string, format: uuid }
+        mapImageUrl: { type: [string, 'null'] }
+        mapImageRotation: { type: integer, enum: [0, 90, 180, 270] }
+        updatedAt: { type: [string, 'null'], format: date-time }
+        version: { type: integer, format: int64 }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/MapSection' }
+    MapSection:
+      type: object
+      required: [id, name, type, seatCount, rows]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        type: { type: integer, enum: [0, 1] }
+        points: { type: [array, 'null'], items: { type: number, format: double } }
+        color: { type: [string, 'null'] }
+        gaCapacity: { type: [integer, 'null'] }
+        seatCount: { type: integer, minimum: 0 }
+        rows:
+          type: array
+          items: { $ref: '#/components/schemas/MapRow' }
+    MapRow:
+      type: object
+      required: [id, rowLabel, displayOrder, seatCount, seats, isGenerated]
+      properties:
+        id: { type: string, format: uuid }
+        rowLabel: { type: string }
+        displayOrder: { type: integer }
+        seatCount: { type: integer, minimum: 0 }
+        isGenerated: { type: boolean }
+        seats:
+          type: array
+          items: { $ref: '#/components/schemas/MapSeat' }
+    MapSeat:
+      type: object
+      required: [id, seatNumber, isActive]
+      properties:
+        id: { type: string, format: uuid }
+        seatNumber: { type: string }
+        positionX: { type: [number, 'null'], format: double }
+        positionY: { type: [number, 'null'], format: double }
+        isActive: { type: boolean }
     AvailabilitySnapshot:
       type: object
       required: [showId, resourceVersion, generatedAt, units]
@@ -384,85 +2827,540 @@ components:
         resourceVersion: { type: integer, format: int64 }
         generatedAt: { type: string, format: date-time }
         units: { type: array, items: { type: object, additionalProperties: true } }
+    # --- Public Booking API schemas (see /api/booking/*) -------------------------
+    # Note: there is no `selection` object and no `mode` discriminator. The real
+    # handler (CreateHoldHandler) takes showId + seats + gaItems, so a client
+    # sending `selection` would be silently ignored and get an empty cart.
     CreateHoldRequest:
       type: object
-      required: [showId, selection]
+      required: [showId]
+      description: >-
+        Seats and GA items may be combined. At least one of `seats`/`gaItems` must be
+        present. Duplicate seat ids are rejected; GA entries for the same bucket are
+        summed. Actor is never read from this body.
       properties:
-        showId: { type: string }
-        selection:
-          oneOf:
-            - type: object
-              required: [mode, inventoryUnitIds]
-              properties:
-                mode: { const: reservedSeating }
-                inventoryUnitIds: { type: array, minItems: 1, maxItems: 10, uniqueItems: true, items: { type: string } }
-            - type: object
-              required: [mode, items]
-              properties:
-                mode: { const: generalAdmission }
-                items:
-                  type: array
-                  minItems: 1
-                  items:
-                    type: object
-                    required: [ticketTypeId, quantity]
-                    properties:
-                      ticketTypeId: { type: string }
-                      quantity: { type: integer, minimum: 1, maximum: 10 }
-    Hold:
+        showId: { type: string, format: uuid }
+        seats:
+          type: array
+          uniqueItems: true
+          items:
+            type: object
+            required: [inventoryUnitId]
+            properties:
+              inventoryUnitId: { type: string, format: uuid, not: { const: '00000000-0000-0000-0000-000000000000' } }
+        gaItems:
+          type: array
+          items:
+            type: object
+            required: [bucketId, quantity]
+            properties:
+              bucketId: { type: string, format: uuid, not: { const: '00000000-0000-0000-0000-000000000000' } }
+              quantity: { type: integer, minimum: 1 }
+    CreateHoldResponse:
       type: object
-      required: [holdId, showId, status, expiresAt, items]
+      required: [holdId, expiresAt, serverTime]
+      description: >-
+        Identical shape for 201 (created) and 200 (idempotent replay). `serverTime` is
+        the database clock read while serving this request, so the client can render a
+        countdown without trusting its own clock.
       properties:
-        holdId: { type: string }
-        showId: { type: string }
-        status: { type: string, enum: [active, converted, released, expired, cancelled] }
+        holdId: { type: string, format: uuid }
         expiresAt: { type: string, format: date-time }
-        items: { type: array, items: { type: object, additionalProperties: true } }
+        serverTime: { type: string, format: date-time }
+    HoldResponse:
+      type: object
+      required: [id, showId, status, effectiveStatus, expiresAt, serverTime, items]
+      description: >-
+        Owner-only. `status` is the persisted state; `effectiveStatus` additionally
+        reports `Expired` when an Active hold is past its deadline. Never contains
+        buyer or payment data. A GET does not extend the hold.
+      properties:
+        id: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/HoldStatus' }
+        effectiveStatus: { $ref: '#/components/schemas/HoldStatus' }
+        expiresAt: { type: string, format: date-time }
+        serverTime: { type: string, format: date-time }
+        items:
+          type: array
+          items:
+            type: object
+            required: [quantity]
+            properties:
+              inventoryUnitId: { type: [string, 'null'], format: uuid }
+              bucketId: { type: [string, 'null'], format: uuid }
+              quantity: { type: integer, minimum: 1 }
+    HoldStatus:
+      type: string
+      enum: [Active, Converted, Expired, Cancelled]
+    CancelHoldResponse:
+      type: object
+      required: [holdId, status]
+      description: >-
+        `status` is Cancelled for an active hold that was just released or for a
+        repeat cancel, and Expired when the deadline had already passed. The Expired
+        case deliberately does NOT release inventory — the expiry workers do.
+      properties:
+        holdId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/HoldStatus' }
     CreateOrderRequest:
       type: object
-      required: [holdId, buyer, termsVersion]
+      required: [holdId, buyer, termsAccepted, termsVersion, acceptedTotal]
+      description: >-
+        `acceptedTotal` is the total the buyer agreed to, used only to detect a price
+        change. The server always recomputes the price from Catalog; a mismatch is
+        reported as 409 PRICE_CHANGED with the new amountMinor. `acceptedCurrency` is
+        the optional same-idea companion for the currency.
+
+        `buyer` and `termsAccepted`/`termsVersion` are INPUT ONLY. They are validated,
+        then written to `orders` as an immutable snapshot in the same transaction that
+        creates the order and its items, together with a server/DB-stamped
+        `termsAcceptedAt` (UTC). `termsAccepted` must be true — a request with false or
+        missing buyer/consent is rejected 400 and no order row is written. None of these
+        values are ever echoed back: see `OrderView` for what clients may read. Replaying
+        the same Idempotency-Key returns the original order and never overwrites the
+        snapshot with retry data (a different payload under the same key is 409
+        IDEMPOTENCY_KEY_REUSED).
       properties:
-        holdId: { type: string }
+        holdId: { type: string, format: uuid }
         buyer:
           type: object
           required: [fullName, email, phone]
+          description: 'Persisted as PII for internal reconciliation/tax purposes only. Not returned by any public Booking endpoint.'
           properties:
             fullName: { type: string, minLength: 1, maxLength: 200 }
-            email: { type: string, format: email, maxLength: 320 }
-            phone: { type: string, minLength: 8, maxLength: 32 }
-        termsVersion: { type: string, maxLength: 50 }
-    Order:
+            email: { type: string, format: email, minLength: 3, maxLength: 254 }
+            phone: { type: string, minLength: 8, maxLength: 20 }
+        termsAccepted: { type: boolean, const: true, description: 'Must be true; the order is not created otherwise.' }
+        termsVersion: { type: string, minLength: 1, maxLength: 64, description: 'Version of the terms the buyer accepted. Recorded as evidence of consent.' }
+        acceptedTotal: { type: integer, format: int64, minimum: 0 }
+        acceptedCurrency:
+          allOf: [{ $ref: '#/components/schemas/Currency' }]
+          description: >-
+            Optional. Currency the buyer confirmed. When present and different
+            from the server price, the checkout is rejected 409 PRICE_CHANGED
+            exactly like a mismatched `acceptedTotal`. The stored order currency
+            always comes from the server regardless of this field.
+    OrderView:
       type: object
-      required: [orderId, orderCode, status, total, items]
+      required: [orderId, holdId, status, amountMinor, currency, expiresAt, createdAt, items]
+      description: >-
+        One shape shared by POST /orders, GET /orders/{id}, and each element of
+        GET /orders. `amountMinor` is an integer in the minor units of `currency`
+        (VND has 0 decimals, so 1 đồng = 1 minor unit; a 2-decimal currency stores
+        cents). Both values are captured server-side from the event's currency
+        and are never taken from the request.
+
+        Deliberately ABSENT and must not be added without a contract revision: buyer
+        name/email/phone, `termsAccepted`/`termsVersion`/`termsAcceptedAt`, the actor
+        id, the idempotency key, and any payment instrument or gateway secret/token/
+        signature. The buyer snapshot and consent evidence exist in the database for
+        internal reconciliation and are readable by no public Booking endpoint; this
+        task intentionally opens no endpoint that returns them.
       properties:
-        orderId: { type: string }
-        orderCode: { type: string }
-        status: { type: string, enum: [pendingPayment, paid, paymentFailed, expired, cancelled, refunded] }
-        total: { $ref: '#/components/schemas/Money' }
-        expiresAt: { type: [string, 'null'], format: date-time }
-        items: { type: array, items: { type: object, additionalProperties: true } }
-    PaymentHandoff:
+        orderId: { type: string, format: uuid }
+        holdId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        amountMinor: { type: integer, format: int64, minimum: 0, description: 'Server-computed total in the minor units of `currency`.' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        expiresAt: { type: string, format: date-time, description: 'Inherited from the hold; checkout does not extend the TTL.' }
+        createdAt: { type: string, format: date-time }
+        items:
+          type: array
+          items:
+            type: object
+            required: [ticketTypeId, quantity, unitPriceMinor]
+            properties:
+              ticketTypeId: { type: string, format: uuid }
+              quantity: { type: integer, minimum: 1 }
+              unitPriceMinor: { type: integer, format: int64, minimum: 0 }
+    OrderPageResponse:
       type: object
-      required: [paymentAttemptId, method, expiresAt]
+      required: [items, totalCount, page, pageSize]
+      description: >-
+        Flat envelope, NOT wrapped in ApiResponse and NOT the Ticketing.Core
+        PagedResult (which names the field pageNumber). `totalCount` counts only the
+        requesting actor's orders.
       properties:
-        paymentAttemptId: { type: string }
-        method: { type: string, enum: [redirect, qr, embedded] }
+        items: { type: array, items: { $ref: '#/components/schemas/OrderView' } }
+        totalCount: { type: integer, format: int64, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+    OrderStatus:
+      type: string
+      enum: [PendingPayment, Paid, Expired, Cancelled, LateSuccessRefundPending]
+    # ---------------------------------------------------------------------------
+    # PaymentHandoff was removed with the non-existent /orders/{orderId}/payment-attempts
+    # path. The Payments module contract is documented above under
+    # /api/payments/paypal/attempts.
+    # ---------------------------------------------------------------------------
+    CreatePaymentAttemptRequest:
+      type: object
+      required: [orderId]
+      description: >-
+        `orderId` is the only field. Amount, currency and the buyer are taken from the order
+        the server already holds — a client can never influence what is charged.
+      properties:
+        orderId: { type: string, format: uuid }
+    PaypalAttemptResult:
+      type: object
+      required: [attemptId, provider, providerReference, status, redirectUrl]
+      description: >-
+        Identical shape for 201 (new checkout) and 200 (replay / resume), so the client
+        handles one contract. `redirectUrl` is a real approval URL ONLY when it is non-null
+        and the attempt is still Pending and unexpired; `null` means "read the order status
+        instead". Treat the URL as a buyer secret: never log it, never show it to anyone but
+        the signed-in owner.
+      properties:
+        attemptId: { type: string, format: uuid }
+        provider: { type: string, examples: [PayPal] }
+        providerReference:
+          type: string
+          description: >-
+            Provider-side order id. This is the same value PayPal returns as the `token` query
+            parameter on the return URL, and what POST /api/payments/paypal/capture takes as
+            `orderToken`.
+        status: { $ref: '#/components/schemas/PaymentAttemptStatus' }
         redirectUrl: { type: [string, 'null'], format: uri }
-        expiresAt: { type: string, format: date-time }
+    VnpayAttemptResult:
+      type: object
+      required: [attemptId, redirectUrl]
+      description: >-
+        Same shape for 201 (new checkout) and 200 (replay). The URL is signed by the
+        merchant and is rebuilt from the STORED attempt amount and currency, never from
+        request data. Amount and currency are not echoed — read them from the order.
+      properties:
+        attemptId: { type: string, format: uuid }
+        redirectUrl: { type: string, format: uri }
+    PaymentAttemptStatus:
+      type: string
+      enum: [Pending, Paid, Expired, Refunded, UnknownPendingReconciliation]
+    PaymentError:
+      type: object
+      required: [error]
+      description: >-
+        Payments module conflicts are plain JSON, not problem+json, so the discriminator is
+        the `error` string. `retryWithNewIdempotencyKey`, when true, means the same key will
+        keep failing: the client must send a NEW key.
+      properties:
+        error:
+          type: string
+          enum:
+            [
+              order_not_payable,
+              payment_pending_reconciliation,
+              payment_attempt_active,
+              checkout_creation_failed,
+              approval_url_unavailable,
+              idempotency_key_provider_mismatch,
+              currency_not_supported,
+              hold_expiring,
+            ]
+        retryWithNewIdempotencyKey: { type: boolean }
+        retryWithNewHold:
+          type: boolean
+          description: >-
+            Present with `hold_expiring`; the current hold is too close to its deadline
+            to start a payment attempt. Create a new hold and order, then retry checkout.
+        provider:
+          type: string
+          description: >-
+            The provider the server is refusing to cross: with `payment_attempt_active` it
+            owns the pending attempt blocking this request; with `idempotency_key_provider_mismatch`
+            it already consumed this idempotency key; with `currency_not_supported` it cannot
+            handle the order's currency. Lets the UI say "a VNPay payment is already in
+            progress" or "this key belongs to VNPay" instead of a generic error.
+          examples: [VNPay, PayPal]
+        currency:
+          type: string
+          description: >-
+            The order's currency. Only present with `currency_not_supported`.
+          examples: [VND]
     Ticket:
       type: object
-      required: [ticketId, ticketCode, eventId, showId, status]
+      required: [ticketId, orderId, orderItemId, ordinal, showId, status, tokenVersion, createdAt]
+      description: >-
+        One issued ticket. `ticketId` is deterministic from (orderItemId, ordinal), so a
+        replayed `payment.confirmed` returns the same id instead of minting a second ticket.
+
+        `eventId` and `ticketCode` are deliberately ABSENT: neither has a column in the
+        `tickets` table, and both belong to TICKETING-002 (QR signer with key rotation) —
+        inventing them here would describe a contract the backend does not implement. Adding
+        them is a contract revision, not a quiet addition.
+
+        `seatLabel`/`sectionId` là snapshot D9 chụp lúc phát hành vé: có với vé reserved, `null`
+        với vé GA. `null` KHÔNG phải tín hiệu "vé hỏng" và client không được suy ra loại vé từ nó.
       properties:
-        ticketId: { type: string }
-        ticketCode: { type: string }
-        eventId: { type: string }
-        showId: { type: string }
-        status: { type: string, enum: [active, checkedIn, revoked, refunded] }
-    CheckInResult:
+        ticketId: { type: string, format: uuid }
+        orderId: { type: string, format: uuid }
+        orderItemId: { type: string, format: uuid }
+        ordinal: { type: integer, minimum: 1, description: 'Position within the order item; unique per (orderItemId, ordinal).' }
+        showId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/TicketStatus' }
+        tokenVersion: { type: integer, minimum: 1, description: 'Bumped when a token must stop validating (TICKETING-003).' }
+        seatLabel:
+          type: [string, 'null']
+          description: 'Snapshot nhãn ghế lúc phát hành (D9). null = vé GA hoặc chưa gán ghế.'
+        sectionId: { type: [string, 'null'], format: uuid }
+        createdAt: { type: string, format: date-time }
+    TicketQr:
       type: object
-      required: [decision, reasonCode, occurredAt]
+      description: >-
+        Token QR ký cho một vé (TICKETING-002, D7 đề xuất). `token` là bí mật của chủ vé:
+        client không được đưa vào URL, log, analytics hay storage bền vững.
+      required: [ticketId, showId, token, kid, expiresAt]
       properties:
-        decision: { type: string, enum: [accepted, rejected] }
-        reasonCode: { type: string, enum: [valid, alreadyUsed, wrongEvent, notActive, invalidToken] }
-        ticketId: { type: [string, 'null'] }
-        occurredAt: { type: string, format: date-time }
+        ticketId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        token:
+          type: string
+          description: 'Token đã ký (ES256). Chứa ticketId/showId/tokenVersion/kid/iss/aud/iat/exp; KHÔNG chứa ghế, PII hay mã đơn.'
+        kid: { type: string, description: 'Id của khóa đã ký; verifier cần PUBLIC key tương ứng.' }
+        expiresAt: { type: string, format: date-time, description: 'Hết hạn = hết show + 24h (D5).' }
+        seatLabel: { type: [string, 'null'], description: 'Snapshot ghế (D9); null = vé GA.' }
+        sectionId: { type: [string, 'null'], format: uuid }
+    TicketQrError:
+      type: object
+      description: 'Problem Details của endpoint phát QR, luôn kèm `errorCode` ổn định.'
+      properties:
+        code: { type: integer }
+        errorCode:
+          type: string
+          enum:
+            - NOT_FOUND
+            - TICKET_REVOKED
+            - TICKET_SHOW_UNAVAILABLE
+            - SHOW_CANCELLED
+            - QR_NOT_CONFIGURED
+            - INTERNAL_ERROR
+        detail: { type: [string, 'null'] }
+    TicketStatus:
+      type: string
+      description: >-
+        `Issued` và `Revoked` tồn tại (Phase 9). `Revoked` do TICKETING-003 đặt khi vé bị hoàn
+        hoặc thu hồi thủ công; enum chỉ mở rộng theo chiều thêm, không đổi giá trị cũ.
+      enum: [Issued, Revoked]
+    TicketPage:
+      type: object
+      required: [items, hasMore]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Ticket' } }
+        nextCursor: { type: [string, 'null'] }
+        hasMore: { type: boolean }
+    CheckInRequest:
+      type: object
+      required: [showId, qrToken, gateId]
+      properties:
+        showId: { type: string, format: uuid }
+        qrToken:
+          type: string
+          minLength: 16
+          maxLength: 2048
+          description: >-
+            Token QR do chính hệ thống ký (TICKETING-002). Không chứa ghế, không chứa PII, không
+            chứa mã đơn. Chỉ PUBLIC key được dùng để verify ở phía Admission.
+        gateId: { type: string, format: uuid }
+    CheckInAccepted:
+      type: object
+      required: [ticketId, showId, gateId, checkedInAt, result]
+      properties:
+        ticketId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        gateId: { type: string, format: uuid }
+        seatLabel:
+          type: [string, 'null']
+          description: >-
+            Snapshot ghế tại thời điểm quét (D9). `null` nghĩa là vé KHÔNG có snapshot — không
+            được suy ra là vé GA. Client tuyệt đối không suy diễn loại vé từ trường này.
+        sectionId: { type: [string, 'null'], format: uuid }
+        checkedInAt: { type: string, format: date-time, description: 'Lấy từ clock của database.' }
+        result: { type: string, enum: [accepted] }
+    CheckInError:
+      type: object
+      required: [error, errorCode]
+      properties:
+        error: { type: string, enum: [ValidationError, Conflict, Forbidden, ServiceUnavailable] }
+        errorCode:
+          type: string
+          enum:
+            - VALIDATION_ERROR
+            - UNAUTHENTICATED
+            - CHECKIN_FORBIDDEN
+            - TICKET_ALREADY_USED
+            - TICKET_REVOKED
+            - WRONG_SHOW
+            - INVALID_TOKEN
+            - EXPIRED_TOKEN
+            - SHOW_CANCELLED
+            - IDEMPOTENCY_KEY_REUSED
+            - IDEMPOTENCY_IN_PROGRESS
+            - QR_KEYS_UNAVAILABLE
+            - RATE_LIMITED
+        detail: { type: [string, 'null'] }
+        firstCheckedInAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            Chỉ có khi `TICKET_ALREADY_USED`. KHÔNG kèm dữ liệu cá nhân của người quét trước.
+    CheckInScope:
+      type: object
+      required: [assignmentId, showId, gateId, gateCode, gateName]
+      properties:
+        assignmentId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        gateId: { type: string, format: uuid }
+        gateCode: { type: string }
+        gateName: { type: string }
+    OfflineCheckInBundleRequest:
+      type: object
+      required: [showId, gateId]
+      properties:
+        showId: { type: string, format: uuid }
+        gateId: { type: string, format: uuid }
+    OfflineCheckInBundle:
+      type: object
+      required: [bundleId, staffUserId, showId, gateId, assignmentValidFrom, issuedAt, expiresAt, issuer, audience, publicKeys, tickets]
+      properties:
+        bundleId: { type: string, format: uuid }
+        staffUserId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        gateId: { type: string, format: uuid }
+        assignmentValidFrom: { type: string, format: date-time }
+        issuedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        issuer: { type: string }
+        audience: { type: string }
+        publicKeys:
+          type: array
+          items: { $ref: '#/components/schemas/TicketQrVerificationKey' }
+        tickets:
+          type: array
+          items: { $ref: '#/components/schemas/OfflineBundleTicket' }
+    TicketQrVerificationKey:
+      type: object
+      required: [kid, algorithm, publicKeySpkiBase64, notBefore, acceptsVerification]
+      properties:
+        kid: { type: string }
+        algorithm: { type: string, enum: [ES256] }
+        publicKeySpkiBase64: { type: string, contentEncoding: base64 }
+        notBefore: { type: string, format: date-time }
+        notAfter: { type: [string, 'null'], format: date-time }
+        acceptsVerification: { type: boolean }
+    OfflineBundleTicket:
+      type: object
+      required: [ticketId, tokenVersion]
+      properties:
+        ticketId: { type: string, format: uuid }
+        tokenVersion: { type: integer, minimum: 1 }
+        seatLabel: { type: [string, 'null'] }
+        sectionId: { type: [string, 'null'], format: uuid }
+    OfflineCheckInSyncRequest:
+      type: object
+      required: [bundleId, scans]
+      properties:
+        bundleId: { type: string, format: uuid }
+        scans:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: '#/components/schemas/OfflineQueuedScan' }
+    OfflineQueuedScan:
+      type: object
+      required: [eventId, qrToken, scannedAt]
+      properties:
+        eventId: { type: string, format: uuid, description: Idempotency key per offline scan event. }
+        qrToken: { type: string, maxLength: 4096 }
+        scannedAt:
+          type: string
+          format: date-time
+          description: >-
+            Client-reported device time. It is checked against bundle/assignment windows but is not
+            server-verifiable; earliest-time winner resolution is best-effort.
+    OfflineCheckInSyncResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OfflineCheckInSyncResult' }
+    OfflineCheckInSyncResult:
+      type: object
+      required: [eventId, outcome]
+      properties:
+        eventId: { type: string, format: uuid }
+        outcome: { type: string, enum: [Accepted, Conflict, Rejected] }
+        checkedInAt: { type: [string, 'null'], format: date-time }
+        errorCode:
+          type: [string, 'null']
+          description: >-
+            SCAN_TIME_OUTSIDE_BUNDLE and SCAN_TIME_OUTSIDE_ASSIGNMENT are terminal rejections;
+            those scans are not recorded or considered when resolving a ticket winner.
+        gateId: { type: [string, 'null'], format: uuid }
+        warnings:
+          type: [array, 'null']
+          description: >-
+            SCANNED_AT_UNVERIFIED is returned for processed scans because ScannedAt is client-supplied;
+            earliest-time conflict resolution is best-effort and is not a trusted timestamp guarantee.
+          items: { type: string }
+    OfflineCheckInStatusRequest:
+      type: object
+      required: [eventIds]
+      properties:
+        eventIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { type: string, format: uuid }
+    OfflineCheckInStatusResponse:
+      type: object
+      required: [items, serverNow]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OfflineCheckInEventStatus' }
+        serverNow: { type: string, format: date-time, description: Server time for local result retention. }
+    OfflineCheckInEventStatus:
+      type: object
+      required: [eventId, ticketId, outcome]
+      properties:
+        eventId: { type: string, format: uuid }
+        ticketId: { type: string, format: uuid }
+        outcome: { type: string, enum: [Accepted, Conflict] }
+        checkedInAt: { type: [string, 'null'], format: date-time }
+        conflictWithEventId: { type: [string, 'null'], format: uuid }
+    CheckInAssignment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        staffUserId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        gateId: { type: string, format: uuid }
+        organizationId: { type: string, format: uuid }
+        permission: { type: string, enum: [admission.checkin.execute] }
+        validFrom: { type: string, format: date-time }
+        validUntil: { type: [string, 'null'], format: date-time }
+    AdmissionGate:
+      type: object
+      description: >-
+        Cổng của MỘT show. Không có `organizationId`: tổ chức suy ra theo đường show → event →
+        organization, và nhân bản nó xuống đây sẽ tạo hai nguồn sự thật cho cùng một câu hỏi.
+        Danh tính của một cổng là cặp `(showId, code)` — cùng mã ở hai show khác nhau là hai
+        cổng khác nhau.
+      properties:
+        id: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        code:
+          type: string
+          maxLength: 64
+          description: Mã hiển thị trên biển cổng; đã chuẩn hoá (cắt khoảng trắng, viết hoa).
+        name: { type: string, maxLength: 128 }
+        status:
+          type: string
+          enum: [Active, Inactive]
+          description: >-
+            `Inactive` = cổng đã đóng: không cấp phân công mới, không quét vé mới, nhưng lịch sử
+            check-in cũ vẫn đọc được. KHÔNG có trạng thái xoá — cổng có lịch sử không xoá được
+            (FK `Restrict`), cách ngừng dùng duy nhất là vô hiệu hoá.
+        revokedAt: { type: [string, 'null'], format: date-time }
+        grantedBy: { type: string, format: uuid }
+        revokedBy: { type: string, format: uuid }

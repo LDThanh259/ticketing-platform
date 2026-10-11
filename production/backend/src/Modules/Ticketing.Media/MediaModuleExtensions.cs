@@ -1,4 +1,8 @@
 using Minio;
+using Microsoft.AspNetCore.DataProtection;
+using Ticketing.Core.Contracts;
+using Ticketing.Infrastructure.Outbox;
+using Ticketing.Media.Application;
 using Ticketing.Media.Application.Abstractions;
 using Ticketing.Media.Application.Services;
 using Ticketing.Media.Infrastructure.Persistence;
@@ -24,6 +28,15 @@ public static class MediaModuleExtensions
     {
         // Options
         services.AddMediaOptions(configuration);
+        var dataProtection = services.AddDataProtection()
+            .SetApplicationName("ticketing-platform");
+        var keyPath = configuration["DataProtection:KeyPath"]
+            ?? configuration["AuthServer:DataProtectionKeyPath"];
+        if (!string.IsNullOrWhiteSpace(keyPath))
+        {
+            dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keyPath));
+        }
+        services.AddSingleton<LocalStorageUrlSigner>();
 
         // Persistence — Postgres khi có connection string, InMemory fallback cho dev/test
         var postgresConnection = configuration.GetConnectionString("Postgres");
@@ -77,6 +90,9 @@ public static class MediaModuleExtensions
 
         // Cross-module contracts
         services.AddScoped<IMediaReader, MediaReader>();
+        services.AddScoped<IEventBannerUrlReader, MediaEventBannerUrlReader>();
+        services.AddOutboxConsumer<MediaReadyConsumer>("media.ready");
+        services.AddOutboxConsumer<MediaDeletedConsumer>("media.deleted");
 
         // Background workers
         services.AddHostedService<VideoTranscodeWorker>();

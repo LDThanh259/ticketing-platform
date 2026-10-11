@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Abstractions;
+using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Infrastructure.Persistence;
@@ -26,6 +27,8 @@ namespace Ticketing.Booking.Api;
 ///     /internal/*; compose bind backend port vào loopback; production ingress phải
 ///     chặn /internal/* từ bên ngoài VPC — không dựa hoàn toàn vào auth ở code.
 ///   - Idempotent tự nhiên: hold không ở trạng thái Active -> 409, không double-sell.
+///   - Chặn chốt sau khi hủy: hold còn hạn nhưng suất đã đóng/hủy -> 409
+///     (IShowAccessibilityChecker, cùng cổng chặn mà CreateHold dùng).
 ///   - Chuyển Held→Sold và Hold Active→Converted trong CÙNG transaction
 ///     xuyên module (ADR-006) — fail một nửa là rollback cả hai phía.
 /// </summary>
@@ -40,6 +43,7 @@ public static class BookingInternalEndpoints
             BookingDbContext bookingDb,
             InventoryDbContext inventoryDb,
             IInventoryReservationService inventory,
+            IShowAccessibilityChecker showAccessibility,
             ICurrentUserContext currentUser,
             ILogger<BookingInternalLog> logger,
             CancellationToken ct) =>
@@ -95,10 +99,31 @@ public static class BookingInternalEndpoints
                         statusCode: StatusCodes.Status409Conflict);
                 }
 
+                // Hold tạo trước khi hủy không được chốt sau khi suất đóng/hủy —
+                // cùng contract mà CreateHold dùng, đọc ngoài transaction Booking
+                // (như đã chấp nhận ở luồng tạo hold).
+                if (!await showAccessibility.IsSubscribableAsync(hold.ShowId, ct))
+                {
+                    await uow.RollbackAsync(ct);
+                    logger.LogWarning(
+                        "AUDIT hold-confirm: result=show_unavailable hold={HoldId} actor={ActorId} ip={SourceIp} show={ShowId}",
+                        holdId, actor, sourceIp, hold.ShowId);
+                    return Results.Json(new { error = "show_unavailable", holdId, showId = hold.ShowId },
+                        statusCode: StatusCodes.Status409Conflict);
+                }
+
                 // Held→Sold trên inventory (notify đi kèm — NOTIFY transactional nên
                 // chỉ deliver khi transaction này commit). Bucket_hold tương ứng cũng
                 // được đánh dấu Released trong cùng SaveChanges (F1-GA fix).
-                await inventory.MarkSoldAsync(holdId, dbNow, ct);
+                var seatIds = hold.Items
+                    .Where(i => i.InventoryUnitId.HasValue)
+                    .Select(i => i.InventoryUnitId!.Value)
+                    .ToArray();
+                var bucketQuantities = hold.Items
+                    .Where(i => i.BucketId.HasValue)
+                    .GroupBy(i => i.BucketId!.Value)
+                    .ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
+                await inventory.MarkSoldAsync(holdId, dbNow, seatIds, bucketQuantities, ct);
 
                 hold.Status = HoldStatus.Converted;
                 await bookingDb.SaveChangesAsync(ct);
@@ -110,6 +135,16 @@ public static class BookingInternalEndpoints
                     holdId, actor, sourceIp, hold.Items.Count, dbNow);
 
                 return Results.Ok(new { holdId, status = HoldStatus.Converted.ToString(), confirmedAt = dbNow });
+            }
+            catch (InvalidOperationException ex)
+            {
+                await uow.RollbackAsync(ct);
+                logger.LogWarning(
+                    ex,
+                    "AUDIT hold-confirm: result=inventory_conflict hold={HoldId} actor={ActorId} ip={SourceIp}",
+                    holdId, actor, sourceIp);
+                return Results.Json(new { error = "hold_inventory_conflict", holdId },
+                    statusCode: StatusCodes.Status409Conflict);
             }
             catch
             {

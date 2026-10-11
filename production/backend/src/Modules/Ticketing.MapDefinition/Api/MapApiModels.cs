@@ -16,12 +16,10 @@ public sealed record SaveVenueMapRequest(
     /// <summary>Góc xoay ảnh nền (0|90|180|270) — client đã xoay sẵn tọa độ polygon.</summary>
     [property: JsonPropertyName("mapImageRotation")] int? MapImageRotation,
     [property: JsonPropertyName("sections")] IReadOnlyList<SectionRequest> Sections,
-    /// <summary>
-    /// Phiên bản của sơ đồ mà client đang chỉnh sửa (trả từ GET/đợt save trước).
-    /// Lệch với version hiện tại → 409 chống ghi đè lẫn nhau. null = client cũ
-    /// không gửi → bỏ qua kiểm tra (tương thích ngược).
-    /// </summary>
-    [property: JsonPropertyName("mapImageVersion")] string? MapImageVersion = null);
+    [property: JsonPropertyName("removeMapImage")] bool RemoveMapImage = false,
+    [property: JsonPropertyName("expectedVersion")]
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    long? ExpectedVersion = null);
 
 public sealed record SectionRequest(
     [property: JsonPropertyName("id")] Guid? Id,
@@ -59,9 +57,8 @@ public sealed record VenueMapDto(
     [property: JsonPropertyName("mapImageUrl")] string? MapImageUrl,
     /// <summary>Góc xoay ảnh nền (0|90|180|270) — viewer vẽ ảnh với góc này.</summary>
     [property: JsonPropertyName("mapImageRotation")] int MapImageRotation,
-    /// <summary>Phiên bản hiện tại của sơ đồ — client gửi lại khi lưu để chống ghi đè.</summary>
-    [property: JsonPropertyName("mapVersion")] string? MapVersion,
     [property: JsonPropertyName("updatedAt")] DateTime? UpdatedAt,
+    [property: JsonPropertyName("version")] long Version,
     [property: JsonPropertyName("sections")] IReadOnlyList<MapSectionDto> Sections);
 
 public sealed record MapSectionDto(
@@ -82,7 +79,9 @@ public sealed record MapRowDto(
     /// <summary>Tổng ghế ACTIVE của hàng (ghế bị tắt không tính).</summary>
     [property: JsonPropertyName("seatCount")] int SeatCount,
     /// <summary>Layout ghế chi tiết — editor dùng để khôi phục ghế tắt/thêm ngoài lưới.</summary>
-    [property: JsonPropertyName("seats")] IReadOnlyList<MapSeatDto> Seats);
+    [property: JsonPropertyName("seats")] IReadOnlyList<MapSeatDto> Seats,
+    /// <summary>True when seats are the backend-generated sequential grid.</summary>
+    [property: JsonPropertyName("isGenerated")] bool IsGenerated = false);
 
 public sealed record MapSeatDto(
     [property: JsonPropertyName("id")] Guid Id,
@@ -97,6 +96,11 @@ public sealed record MapSeatDto(
 /// </summary>
 public sealed record SaveVenueMapResult(
     [property: JsonPropertyName("venueId")] Guid VenueId,
-    /// <summary>Phiên bản mới sau save — client lưu lại để dùng cho lần save kế tiếp.</summary>
-    [property: JsonPropertyName("mapVersion")] string? MapVersion,
+    [property: JsonPropertyName("version")] long Version,
     [property: JsonPropertyName("sections")] IReadOnlyList<MapSectionDto> Sections);
+
+public sealed record CreateMapVersionRequest(
+    [property: JsonPropertyName("resourceId")] Guid ResourceId,
+    [property: JsonPropertyName("expectedVersion")]
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    long? ExpectedVersion = null);

@@ -27,7 +27,7 @@ public class SessionLifecycleTests : IClassFixture<WebApplicationFactory<Program
         var status = factory.Services.GetRequiredService<IUserStatusService>();
         ((InMemoryUserStatusService)status).Seed(userId, "disabled");
 
-        client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}");
+        AddSessionAndCsrf(client, secret);
         var res = await client.PostAsync("/api/v1/session/refresh", null);
 
         Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
@@ -46,7 +46,7 @@ public class SessionLifecycleTests : IClassFixture<WebApplicationFactory<Program
         var status = factory.Services.GetRequiredService<IUserStatusService>();
         ((InMemoryUserStatusService)status).Seed(userId, "banned");
 
-        client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}");
+        AddSessionAndCsrf(client, secret);
         var refresh = await client.PostAsync("/api/v1/session/refresh", null);
         Assert.Equal(HttpStatusCode.Unauthorized, refresh.StatusCode);
 
@@ -69,6 +69,13 @@ public class SessionLifecycleTests : IClassFixture<WebApplicationFactory<Program
             ExpiresAt = DateTimeOffset.UtcNow.AddHours(1)
         });
         return (secret, userId);
+    }
+
+    private static void AddSessionAndCsrf(HttpClient client, string secret)
+    {
+        const string csrf = "test-csrf";
+        client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}; XSRF-TOKEN={csrf}");
+        client.DefaultRequestHeaders.Add("X-XSRF-TOKEN", csrf);
     }
 
     private static string BuildIdToken(Guid sub)

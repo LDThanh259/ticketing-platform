@@ -12,6 +12,8 @@ namespace Ticketing.Media.Domain.Entities;
 /// </summary>
 public class MediaAsset
 {
+    public const string PublicMapImageVisibility = "PublicMapVersion";
+
     public Guid Id { get; private set; }
     public string OwnerModule { get; private set; } = null!;
     public Guid? OwnerEntityId { get; private set; }
@@ -23,8 +25,11 @@ public class MediaAsset
     public string StorageProvider { get; private set; } = null!;
     public string StorageKey { get; private set; } = null!;
     public MediaStatus Status { get; private set; }
-    public string? Visibility { get; private set; } = "Public";
+    public string? Visibility { get; private set; } = "Private";
+    /// <summary>Marker that this asset was explicitly published as a map image.</summary>
+    public Guid? PublicMapVersionId { get; private set; }
     public Guid? CreatedBy { get; private set; }
+    public Guid? CreatedOrganizationId { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime? DeletedAt { get; private set; }
 
@@ -41,7 +46,8 @@ public class MediaAsset
         MediaKind kind,
         string storageProvider,
         string storageKey,
-        Guid? createdBy = null)
+        Guid? createdBy = null,
+        Guid? createdOrganizationId = null)
     {
         var now = DateTime.UtcNow;
         return new MediaAsset
@@ -56,8 +62,13 @@ public class MediaAsset
             StorageProvider = storageProvider,
             StorageKey = storageKey,
             Status = MediaStatus.Pending,
-            Visibility = "Public",
+            // Catalog assets are eligible for their existing event-scoped public
+            // read path. Other owner modules must explicitly publish an asset.
+            Visibility = string.Equals(ownerModule, "Catalog", StringComparison.OrdinalIgnoreCase)
+                ? "Public"
+                : "Private",
             CreatedBy = createdBy,
+            CreatedOrganizationId = createdOrganizationId,
             CreatedAt = now
         };
     }
@@ -74,13 +85,29 @@ public class MediaAsset
     /// </summary>
     public void AttachOwner(string ownerModule, Guid ownerEntityId)
     {
-        OwnerModule = ownerModule;
+        if (!string.Equals(OwnerModule, ownerModule, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Media asset module does not match the requested owner module.");
+        if (OwnerEntityId.HasValue && OwnerEntityId.Value != ownerEntityId)
+            throw new InvalidOperationException("Media asset is already attached to another owner.");
         OwnerEntityId = ownerEntityId;
     }
 
     public void MarkReady()
     {
         Status = MediaStatus.Ready;
+    }
+
+    /// <summary>Explicitly marks a ready map asset public after its immutable version reference is established.</summary>
+    public void MarkPublicMapImage(Guid mapVersionId)
+    {
+        if (Status != MediaStatus.Ready)
+            throw new InvalidOperationException("Only ready media assets can be published.");
+        if (!string.Equals(OwnerModule, "MapDefinition", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Only MapDefinition assets can be published as map images.");
+        if (mapVersionId == Guid.Empty)
+            throw new ArgumentException("Map version id is required.", nameof(mapVersionId));
+        Visibility = PublicMapImageVisibility;
+        PublicMapVersionId = mapVersionId;
     }
 
     public void MarkFailed()

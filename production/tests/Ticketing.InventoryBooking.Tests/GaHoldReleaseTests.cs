@@ -38,6 +38,13 @@ public class GaHoldReleaseTests(InventoryTestFixture db, ITestOutputHelper outpu
         return (await verify.InventoryBuckets.FirstAsync(b => b.Id == bucketId)).HeldQuantity;
     }
 
+    private async Task<(int Held, int Sold)> BucketCountersAsync(Guid bucketId)
+    {
+        await using var verify = db.CreateDb();
+        var bucket = await verify.InventoryBuckets.FirstAsync(b => b.Id == bucketId);
+        return (bucket.HeldQuantity, bucket.SoldQuantity);
+    }
+
     private async Task<List<(Guid HoldId, int Quantity, bool Released)>> ActiveRowsAsync()
     {
         await using var verify = db.CreateDb();
@@ -91,18 +98,19 @@ public class GaHoldReleaseTests(InventoryTestFixture db, ITestOutputHelper outpu
 
         // Chốt bán TRƯỚC khi hết hạn (GA-only hold: MarkSold không có unit nào)
         var service = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
-        await service.MarkSoldAsync(holdId, DateTime.UtcNow, CancellationToken.None);
+        await service.MarkSoldAsync(
+            holdId, DateTime.UtcNow, [], new Dictionary<Guid, int> { [bucketId] = 2 }, CancellationToken.None);
 
         // bucket_hold phải được đánh dấu Released NGAY trong MarkSold
         var rows = await ActiveRowsAsync();
         var row = Assert.Single(rows);
         Assert.True(row.Released);
-        Assert.Equal(2, await HeldQuantityAsync(bucketId)); // Sold sẽ chuyển sang SoldQuantity ở luồng payment — KHÔNG trừ ở đây
+        Assert.Equal((0, 2), await BucketCountersAsync(bucketId));
 
         // Sweep chạy SAU đó (thậm chí với dbNow tương lai) — không còn row active để quét
         var released = await service.ReleaseExpiredGaBatchAsync(500, expiresAt.AddMinutes(5), CancellationToken.None);
         Assert.Equal(0, released);
-        Assert.Equal(2, await HeldQuantityAsync(bucketId)); // KHÔNG bị decrement nhầm
+        Assert.Equal((0, 2), await BucketCountersAsync(bucketId));
     }
 
     [Fact]
@@ -114,7 +122,9 @@ public class GaHoldReleaseTests(InventoryTestFixture db, ITestOutputHelper outpu
 
         for (var i = 0; i < holdCount; i++)
         {
-            var r = await HoldGaAsync(bucketId, qtyPerHold, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-1));
+            // Keep the rows live while seeding: expired rows are now reclaimed inline
+            // by the next GA reservation, so they cannot build up for the sweeper test.
+            var r = await HoldGaAsync(bucketId, qtyPerHold, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(1));
             Assert.True(r.Success);
         }
         Assert.Equal(holdCount * qtyPerHold, await HeldQuantityAsync(bucketId));
@@ -122,7 +132,7 @@ public class GaHoldReleaseTests(InventoryTestFixture db, ITestOutputHelper outpu
         // 2 "replica" sweep cùng lúc trên cùng backlog
         var s1 = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
         var s2 = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
-        var sweepNow = DateTime.UtcNow.AddSeconds(1);
+        var sweepNow = DateTime.UtcNow.AddMinutes(2);
         var tasks = new[]
         {
             Task.Run(() => s1.ReleaseExpiredGaBatchAsync(500, sweepNow, CancellationToken.None)),
@@ -156,5 +166,29 @@ public class GaHoldReleaseTests(InventoryTestFixture db, ITestOutputHelper outpu
 
         var rows = await ActiveRowsAsync();
         Assert.Single(rows); // chỉ có pairing của hold thành công
+    }
+
+    [Fact]
+    public async Task MarkSold_CounterMismatch_RollsBackAllocation()
+    {
+        var bucketId = await db.GetBucketIdAsync();
+        var holdId = Guid.NewGuid();
+        var hold = await HoldGaAsync(bucketId, 2, holdId, DateTime.UtcNow.AddMinutes(15));
+        Assert.True(hold.Success);
+
+        await using (var corrupt = db.CreateDb())
+        {
+            await corrupt.Database.ExecuteSqlRawAsync(
+                "UPDATE inventory_buckets SET \"HeldQuantity\" = 0 WHERE \"Id\" = {0}", bucketId);
+        }
+
+        var service = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.MarkSoldAsync(
+            holdId, DateTime.UtcNow, [], new Dictionary<Guid, int> { [bucketId] = 2 }, CancellationToken.None));
+
+        var rows = await ActiveRowsAsync();
+        var row = Assert.Single(rows);
+        Assert.False(row.Released);
+        Assert.Equal((0, 0), await BucketCountersAsync(bucketId));
     }
 }

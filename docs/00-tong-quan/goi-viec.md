@@ -2,6 +2,12 @@
 
 > Một gói cho mỗi chức năng trong [báo cáo tổng hợp](bao-cao-ra-soat-tong-hop.md). Độ phức tạp tương đối: S ≤ 1 ngày kỹ sư, M 2–3 ngày, L 4–7 ngày, XL cần tách lát dọc hoặc nhiều module; đây là ước lượng sơ bộ, chưa phải cam kết lịch.
 
+## Prerequisite — OPENAPI-BASEPATH-001
+
+- **Trạng thái:** Chưa triển khai; prerequisite riêng trước khi regenerate client hoặc triển khai API Admission.
+- **Phạm vi:** Đối chiếu từng path/server của `docs/api/openapi.yaml` với route thực tế. Giữ `servers: /api/v1` cho các operation thực sự mount dưới `/api/v1`; các operation root `/api/...` phải override `servers: /` theo pattern Booking/Payment. Quyết định và danh sách mismatch hiện tại nằm trong [report readiness Phase 9](../reports/2026-09-30-phase-9-admission-readiness.md).
+- **Hoàn thành khi:** spec route mapping được review đối chiếu runtime; `check:api` pass và các call site bị ảnh hưởng được cập nhật có chủ đích. Không regenerate `api.generated.ts` trước gate này.
+
 <a id="wp-admission-001"></a>
 ## WP-ADMISSION-001 — Xác minh QR trước check-in
 
@@ -211,6 +217,16 @@
   3. Bổ sung kiểm thử auth/ownership, validation, lỗi, retry và concurrency phù hợp.
   4. Cập nhật OpenAPI/runbook; gắn bằng chứng CI/staging và đóng gate go-live.
 - **Hoàn thành khi:** code review pass; migration/rollback được review nếu có; test phù hợp chạy trên PostgreSQL/dependency thật; không còn P0 trong phạm vi; liên kết log/bằng chứng staging vào IDENTITY-042.
+
+<a id="wp-identity-mig"></a>
+## WP-IDENTITY-MIG — Migration Keycloak sang ASP.NET Identity + OpenIddict
+
+- **Module:** Identity + Frontend + Operations.
+- **Ưu tiên / độ phức tạp:** P0 / XL, bắt buộc chia task.
+- **Phạm vi:** [kiến trúc](../module-identity/04-migrate-keycloak-to-aspnet-identity-openiddict.md), [16 work packages](../module-identity/05-migration-work-packages.md), [runbook](../module-identity/06-migration-deployment-runbook.md), [prompt/bàn giao agent](../module-identity/07-migration-agent-prompts-and-handoff.md).
+- **Kết quả cần đạt:** Custom register/login/reset-password/TOTP UI; OpenIddict issuer/JWKS/token; giữ BFF session/RBAC/user ID; import + forced reset; canary/rollback; hết runtime dependency Keycloak sau grace window.
+- **Công việc:** Thực hiện tuần tự `IDENTITY-MIG-001..016` theo dependency graph; mỗi ID là một branch/agent/report riêng, không giao toàn bộ WP cho một agent.
+- **Hoàn thành khi:** chỉ sau `IDENTITY-MIG-016`; production single issuer OpenIddict, regression/security/reconciliation pass, rollback đã diễn tập và Keycloak secret/runtime đã thu hồi theo retention.
 
 <a id="wp-inventory-005"></a>
 ## WP-INVENTORY-005 — Chốt bán inventory
@@ -1793,6 +1809,30 @@
   3. Bổ sung kiểm thử auth/ownership, validation, lỗi, retry và concurrency phù hợp.
   4. Cập nhật OpenAPI/runbook; gắn bằng chứng CI/staging và đóng gate go-live.
 - **Hoàn thành khi:** code review pass; migration/rollback được review nếu có; test phù hợp chạy trên PostgreSQL/dependency thật; không còn P0 trong phạm vi; liên kết log/bằng chứng staging vào FRONTEND-026.
+
+## Đề xuất Phase 11 — frontend sau API Admission/Ticketing
+
+Các mã dưới đây là work package đề xuất, chưa được owner duyệt. Không triển khai chúng trong Phase 9; dependency và acceptance phải được xác nhận sau khi API/auth contract được chốt.
+
+### WP-FRONTEND-027 — Ví vé của tôi và QR
+
+- **Module:** Frontend; **Phase:** 11; **trạng thái:** đề xuất.
+- **Phụ thuộc:** TICKETING-002 (API vé/QR), session/auth cho attendee, OpenAPI base-path prerequisite.
+- **Phạm vi đề xuất:** danh sách/chi tiết vé của actor hiện tại, hiển thị QR và trạng thái; không nhận actor ID từ client; xử lý vé revoked/đã dùng; không lưu QR vào cache/log.
+- **Acceptance cần owner duyệt:** customer thấy đúng các vé đã phát hành sau Paid; quyền sở hữu và hành vi khi QR hết hạn/revoke được kiểm chứng.
+
+### WP-FRONTEND-028 — Staff scanner và check-in
+
+- **Module:** Frontend; **Phase:** 11; **trạng thái:** đề xuất.
+- **Phụ thuộc:** ADMISSION-001/002, auth và staff assignment được owner chốt, scanner API online.
+- **Phạm vi đề xuất:** nhập/quét QR, chọn show/gate theo quyền, hiển thị accepted/already-used/wrong-show/revoked; retry giữ nguyên Idempotency-Key.
+- **Ngoài phạm vi:** offline queue/LAN sync; offline được ghi tại PD-011.
+
+### WP-FRONTEND-029 — Gate stats
+
+- **Module:** Frontend; **Phase:** 11; **trạng thái:** đề xuất.
+- **Phụ thuộc:** ADMISSION-003 API, scope xem dữ liệu và định nghĩa aggregate/refresh được owner duyệt.
+- **Phạm vi đề xuất:** tổng check-in theo show/gate trong phạm vi quyền; không hiển thị PII.
 
 <a id="wp-identity-001"></a>
 ## WP-IDENTITY-001 — Lấy hoặc tạo phiên khách

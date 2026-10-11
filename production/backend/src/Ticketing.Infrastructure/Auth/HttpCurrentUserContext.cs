@@ -41,15 +41,6 @@ public sealed class HttpCurrentUserContext : ICurrentUserContext
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList() ?? (IReadOnlyList<string>)Array.Empty<string>();
 
-    public IReadOnlyList<string> Permissions =>
-        _httpContextAccessor.HttpContext?.User?.FindAll("permissions")
-            .Select(c => c.Value)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList() ?? (IReadOnlyList<string>)Array.Empty<string>();
-
-    public bool HasPermission(string permission) =>
-        Permissions.Contains(permission, StringComparer.OrdinalIgnoreCase);
-
     public bool HasRole(string role) =>
         Roles.Contains(role, StringComparer.OrdinalIgnoreCase);
 }

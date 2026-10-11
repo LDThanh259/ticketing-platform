@@ -38,10 +38,13 @@ public class LargeMediaUploadController : ControllerBase
     public async Task<ActionResult<ApiResponse<InitChunkedUploadResponse>>> InitChunked(
         [FromBody] InitChunkedUploadRequest request)
     {
+        var organizationId = ReadOrganizationId(HttpContext);
+        if (organizationId is null) return Forbid();
         var command = new InitChunkedUploadCommand
         {
             OwnerModule = request.OwnerModule,
             OwnerEntityId = request.OwnerEntityId,
+            OrganizationId = organizationId,
             FileName = request.FileName,
             ContentType = request.ContentType,
             SizeBytes = request.SizeBytes
@@ -59,7 +62,7 @@ public class LargeMediaUploadController : ControllerBase
     }
 
     /// <summary>
-    /// PUT /api/media/large-upload/{sessionId}/parts/{partNumber} — upload 1 part (chỉ Local).
+    /// PUT /api/media/large-upload/{sessionId}/parts/{partNumber} — upload 1 part.
     /// </summary>
     [HttpPut("{sessionId:guid}/parts/{partNumber:int}")]
     [RequestSizeLimit(100 * 1024 * 1024)] // 100MB per part
@@ -70,23 +73,26 @@ public class LargeMediaUploadController : ControllerBase
         var chunked = _storageProvider as IChunkedStorageProvider
             ?? throw new InvalidOperationException("Configured storage provider does not support chunked upload.");
 
-        var session = await _sessionRepository.GetSessionByIdAsync(sessionId, HttpContext.RequestAborted);
-        if (session is null)
-        {
-            return NotFound(ApiProblem.Result(HttpContext, 404, BusinessErrorCodes.NotFound));
-        }
-
-        var asset = await _mediaRepository.GetByIdAsync(session.MediaAssetId, HttpContext.RequestAborted);
-        if (asset is null)
-        {
-            return NotFound(ApiProblem.Result(HttpContext, 404, BusinessErrorCodes.NotFound));
-        }
+        MediaUploadSession session;
+        try { session = await _mediaService.GetUploadSessionAsync(sessionId, HttpContext.RequestAborted); }
+        catch (NotFoundException) { return ApiProblem.Result(HttpContext, 404, BusinessErrorCodes.NotFound); }
+        if (session.Status != UploadSessionStatus.InProgress || session.ExpiresAt <= DateTime.UtcNow)
+            return ApiProblem.Result(HttpContext, 409, BusinessErrorCodes.Conflict);
+        if (partNumber < 1 || partNumber > session.TotalParts)
+            return ApiProblem.Result(HttpContext, 400, BusinessErrorCodes.ValidationError);
+        var asset = await _mediaRepository.GetByIdAsync(session.MediaAssetId, HttpContext.RequestAborted)
+            ?? throw new InvalidOperationException("Upload asset disappeared.");
+        if (!Request.ContentLength.HasValue || Request.ContentLength.Value <= 0 ||
+            Request.ContentLength.Value > session.ChunkSizeBytes ||
+            (partNumber < session.TotalParts && Request.ContentLength.Value != session.ChunkSizeBytes))
+            return ApiProblem.Result(HttpContext, 400, BusinessErrorCodes.ValidationError);
 
         await using var stream = Request.Body;
-        var etag = await chunked.UploadPartAsync(asset.StorageKey, session.UploadId, partNumber, stream, HttpContext.RequestAborted);
+        var sizeBytes = Request.ContentLength.Value;
+        var etag = await chunked.UploadPartAsync(asset.StorageKey, session.UploadId, partNumber, stream, sizeBytes, HttpContext.RequestAborted);
 
         // Lưu thông tin part vào DB
-        var part = MediaUploadPart.New(sessionId, partNumber, etag, Request.ContentLength ?? 0);
+        var part = MediaUploadPart.New(sessionId, partNumber, etag, sizeBytes);
         await _sessionRepository.AddPartAsync(part, HttpContext.RequestAborted);
 
         return Ok(ApiResponse<UploadedPartDto>.Ok(new UploadedPartDto
@@ -102,7 +108,12 @@ public class LargeMediaUploadController : ControllerBase
     [HttpGet("{sessionId:guid}/parts")]
     public async Task<ActionResult<ApiResponse<List<UploadedPartDto>>>> ListParts(Guid sessionId)
     {
-        var parts = await _sessionRepository.GetPartsAsync(sessionId, HttpContext.RequestAborted);
+        MediaUploadSession session;
+        try { session = await _mediaService.GetUploadSessionAsync(sessionId, HttpContext.RequestAborted); }
+        catch (NotFoundException) { return ApiProblem.Result(HttpContext, 404, BusinessErrorCodes.NotFound); }
+        if (session.Status != UploadSessionStatus.InProgress)
+            return ApiProblem.Result(HttpContext, 409, BusinessErrorCodes.Conflict);
+        var parts = await _sessionRepository.GetPartsAsync(session.Id, HttpContext.RequestAborted);
         var dtos = parts.Select(p => new UploadedPartDto
         {
             PartNumber = p.PartNumber,
@@ -118,11 +129,13 @@ public class LargeMediaUploadController : ControllerBase
     public async Task<ActionResult<ApiResponse<CompleteUploadResponse>>> Complete(Guid sessionId)
     {
         var session = await _mediaService.CompleteChunkedUploadAsync(sessionId, HttpContext.RequestAborted);
+        var asset = await _mediaService.GetAssetAsync(session.MediaAssetId, HttpContext.RequestAborted)
+            ?? throw new InvalidOperationException("Upload asset disappeared.");
         return Ok(ApiResponse<CompleteUploadResponse>.Ok(new CompleteUploadResponse
         {
             SessionId = session.Id,
             MediaId = session.MediaAssetId,
-            Status = MediaStatus.Ready
+            Status = asset.Status
         }));
     }
 
@@ -134,5 +147,13 @@ public class LargeMediaUploadController : ControllerBase
     {
         await _mediaService.AbortChunkedUploadAsync(sessionId, HttpContext.RequestAborted);
         return Ok(ApiResponse<bool>.Ok(true));
+    }
+
+    private static Guid? ReadOrganizationId(HttpContext context)
+    {
+        var value = context.Request.Headers["X-Organization-Id"].FirstOrDefault();
+        return Guid.TryParse(value, out var organizationId) && organizationId != Guid.Empty
+            ? organizationId
+            : null;
     }
 }

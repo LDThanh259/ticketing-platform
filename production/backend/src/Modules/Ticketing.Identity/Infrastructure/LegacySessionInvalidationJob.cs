@@ -16,7 +16,7 @@ public interface ILegacySessionInvalidationJob
 public sealed class PostgresLegacySessionInvalidationJob(
     IConfiguration configuration,
     ICutoverStateStore cutoverState,
-    IdentityOptions options) : ILegacySessionInvalidationJob
+    TicketingIdentityOptions options) : ILegacySessionInvalidationJob
 {
     public const string CutoverKey = "legacy_session_invalidation";
 
@@ -49,7 +49,7 @@ public sealed class PostgresLegacySessionInvalidationJob(
 public sealed class InMemoryLegacySessionInvalidationJob(
     InMemorySessionStore sessions,
     ICutoverStateStore cutoverState,
-    IdentityOptions options) : ILegacySessionInvalidationJob
+    TicketingIdentityOptions options) : ILegacySessionInvalidationJob
 {
     public const string CutoverKey = "legacy_session_invalidation";
 

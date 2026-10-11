@@ -35,5 +35,15 @@ public class NotificationAttachment
             FileSize = fileSize,
             CreatedAt = DateTime.UtcNow
         };
+
+    /// <summary>
+    /// Dựng lại attachment từ bản ghi JSON đã lưu trong <c>ScheduledNotification.Data</c>.
+    /// <c>NotificationId</c> để <c>Guid.Empty</c> — <see cref="NotificationEntity.Create"/>
+    /// gán lại sau khi có Id thật của thông báo.
+    /// </summary>
+    public static NotificationAttachment Restore(
+        string? fileName, string? filePath, string? contentType, long fileSize)
+        => Create(Guid.Empty, fileName ?? string.Empty, filePath ?? string.Empty,
+            contentType ?? string.Empty, fileSize);
 }
 

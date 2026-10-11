@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Ticketing.Core.Resources;
+using Ticketing.Identity;
 using Ticketing.Notification.Application.Interfaces;
 using Ticketing.Notification.Domain.Entities;
 
@@ -8,9 +10,19 @@ namespace Ticketing.Notification.Api.Controllers;
 
 /// <summary>
 /// Quản lý template thông báo (admin).
+///
+/// <para><b>Đây là CRUD template phạm vi HỆ THỐNG.</b> Các template tạo ở đây có
+/// <c>Scope = System</c> và không gắn event. Ban tổ chức không được đọc hay sửa: quyền
+/// cấu hình thông báo sự kiện nằm ở <see cref="NotificationConfigController"/> với
+/// phạm vi event riêng.</para>
+///
+/// <para>Trước đây endpoint này chỉ có <c>[Authorize]</c> — bất kỳ tài khoản đã đăng nhập
+/// nào cũng tạo/sửa được template. <c>[RequirePermission]</c> bắt buộc backend mới là nơi
+/// kiểm soát; ẩn nút ở frontend không thay thế được.</para>
 /// </summary>
 [ApiController]
-[Authorize]
+[Authorize(Policy = "RequirePermission")]
+[RequirePermission(NotificationPermissions.SystemTemplates)]
 [Route("api/notification-templates")]
 public class TemplatesController : ControllerBase
 {
@@ -24,13 +36,14 @@ public class TemplatesController : ControllerBase
     }
 
     /// <summary>
-    /// Danh sách tất cả template (không kèm versions).
+    /// Danh sách template hệ thống (không kèm versions).
     /// </summary>
     [HttpGet]
     public async Task<ActionResult<ApiResponse<List<TemplateDto>>>> GetAll(CancellationToken ct)
     {
         var templates = await _context.NotificationTemplates
             .AsNoTracking()
+            .Where(t => t.Scope == NotificationTemplateScope.System && t.EventId == null)
             .OrderBy(t => t.Code)
             .Select(t => new TemplateDto
             {
@@ -57,7 +70,8 @@ public class TemplatesController : ControllerBase
         var template = await _context.NotificationTemplates
             .AsNoTracking()
             .Include(t => t.Versions)
-            .FirstOrDefaultAsync(t => t.Id == id, ct);
+            .FirstOrDefaultAsync(
+                t => t.Id == id && t.Scope == NotificationTemplateScope.System && t.EventId == null, ct);
 
         if (template == null)
         {
@@ -76,7 +90,8 @@ public class TemplatesController : ControllerBase
         var template = await _context.NotificationTemplates
             .AsNoTracking()
             .Include(t => t.Versions)
-            .FirstOrDefaultAsync(t => t.Code == code, ct);
+            .FirstOrDefaultAsync(
+                t => t.Code == code && t.Scope == NotificationTemplateScope.System && t.EventId == null, ct);
 
         if (template == null)
         {
@@ -93,7 +108,12 @@ public class TemplatesController : ControllerBase
     public async Task<ActionResult<ApiResponse<TemplateDto>>> Create(
         [FromBody] CreateTemplateRequest request, CancellationToken ct)
     {
-        if (await _context.NotificationTemplates.AnyAsync(t => t.Code == request.Code, ct))
+        // Unique theo phạm vi: cùng một key vẫn có thể tồn tại ở EventDefault/EventSpecific,
+// nên phải khoanh đúng phạm vi System — nếu không sẽ trùng unique index và 409 sai lý do.
+        if (await _context.NotificationTemplates.AnyAsync(
+                t => t.Code == request.Code
+                     && t.Scope == NotificationTemplateScope.System
+                     && t.EventId == null, ct))
         {
             return Conflict();
         }
@@ -129,7 +149,8 @@ public class TemplatesController : ControllerBase
     public async Task<ActionResult<ApiResponse<bool>>> Update(
         Guid id, [FromBody] UpdateTemplateRequest request, CancellationToken ct)
     {
-        var template = await _context.NotificationTemplates.FindAsync(new object[] { id }, ct);
+        var template = await _context.NotificationTemplates.FirstOrDefaultAsync(
+            t => t.Id == id && t.Scope == NotificationTemplateScope.System && t.EventId == null, ct);
         if (template == null)
         {
             return NotFound();
@@ -147,6 +168,11 @@ public class TemplatesController : ControllerBase
     [HttpGet("{id:guid}/versions")]
     public async Task<ActionResult<ApiResponse<List<TemplateVersionDto>>>> GetVersions(Guid id, CancellationToken ct)
     {
+        var isSystemTemplate = await _context.NotificationTemplates
+            .AsNoTracking()
+            .AnyAsync(t => t.Id == id && t.Scope == NotificationTemplateScope.System && t.EventId == null, ct);
+        if (!isSystemTemplate) return NotFound();
+
         var versions = await _context.NotificationTemplateVersions
             .AsNoTracking()
             .Where(v => v.TemplateId == id)
@@ -166,7 +192,10 @@ public class TemplatesController : ControllerBase
     {
         var version = await _context.NotificationTemplateVersions
             .AsNoTracking()
-            .FirstOrDefaultAsync(v => v.TemplateId == id && v.Id == versionId, ct);
+            .Where(v => v.TemplateId == id && v.Id == versionId)
+            .Where(v => _context.NotificationTemplates.Any(t =>
+                t.Id == id && t.Scope == NotificationTemplateScope.System && t.EventId == null))
+            .FirstOrDefaultAsync(ct);
 
         if (version == null)
         {
@@ -178,6 +207,12 @@ public class TemplatesController : ControllerBase
 
     /// <summary>
     /// Thêm version mới (tự động tăng số version).
+    ///
+    /// <para><b>Vì sao phải khoá.</b> Trước đây đọc <c>maxVersion</c> rồi insert là hai
+    /// thao tác rời nhau không khoá. Hai request đồng thời cùng đọc max = 3 sẽ cùng tạo
+    /// version 4, và <c>CurrentVersion</c> được cập nhật ở một lần ghi riêng — để lại trạng
+    /// thái version không nhất quán. Nay toàn bộ thao tác nằm trong một transaction và giữ
+    /// khoá hàng của template, nên request thứ hai phải chờ rồi mới đọc max đúng.</para>
     /// </summary>
     [HttpPost("{id:guid}/versions")]
     public async Task<ActionResult<ApiResponse<TemplateVersionDto>>> AddVersion(
@@ -185,11 +220,24 @@ public class TemplatesController : ControllerBase
     {
         var exists = await _context.NotificationTemplates
             .AsNoTracking()
-            .AnyAsync(t => t.Id == id, ct);
+            .AnyAsync(t => t.Id == id && t.Scope == NotificationTemplateScope.System && t.EventId == null, ct);
 
         if (!exists)
         {
             return NotFound();
+        }
+
+        var isRelational = _context.Database.IsRelational();
+        await using var transaction = isRelational
+            ? await _context.Database.BeginTransactionAsync(ct)
+            : null;
+
+        // Row-level lock trên chính template: chặn hai request thêm version chạy song song
+        // trên cùng một template. Các template khác không bị chặn.
+        if (isRelational)
+        {
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT \"Id\" FROM \"NotificationTemplates\" WHERE \"Id\" = {id} FOR UPDATE", ct);
         }
 
         var maxVersion = await _context.NotificationTemplateVersions
@@ -212,10 +260,17 @@ public class TemplatesController : ControllerBase
         _context.NotificationTemplateVersions.Add(newVersion);
         await _context.SaveChangesAsync(ct);
 
-        // Cập nhật CurrentVersion bằng ExecuteUpdateAsync (tránh concurrency check trên parent).
+        // Cập nhật CurrentVersion trong cùng transaction bằng ExecuteUpdateAsync (tránh
+        // concurrency check trên parent). Cùng transaction với insert nên không còn trạng
+        // thái "có version nhưng CurrentVersion chưa trỏ tới".
         await _context.NotificationTemplates
             .Where(t => t.Id == id)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.CurrentVersion, nextVersion), ct);
+
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
 
         _logger.LogInformation("Added version {Version} to template {Id}", nextVersion, id);
 

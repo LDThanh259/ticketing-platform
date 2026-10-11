@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Ticketing.Booking.Application.Commands;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Contracts;
+using Ticketing.Core.Money;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Domain.Enums;
@@ -23,40 +25,55 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
     public async Task InitializeAsync() => await db.ResetAsync();
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private static FakeCatalogTicketTypeReader CreateReader() =>
+    private static FakeCatalogTicketTypeReader CreateReader(DateTime? salesEndAt = null) =>
         new([
             new TicketTypeValidationDto(
                 TicketTypeId: Guid.Parse(BookingTestFixture.TtSeatId),
                 ShowId: Guid.Parse(BookingTestFixture.ShowId),
                 Name: "VIP Seat",
                 Price: 500_000,
+                Currency: CurrencyCatalog.DefaultCode,
                 MinPerOrder: 1,
                 MaxPerOrder: 4,
                 IsActive: true,
                 SalesStartAt: DateTime.UtcNow.AddDays(-1),
-                SalesEndAt: DateTime.UtcNow.AddDays(30)),
+                SalesEndAt: salesEndAt ?? DateTime.UtcNow.AddDays(30),
+                IsOnSale: true),
             new TicketTypeValidationDto(
                 TicketTypeId: Guid.Parse(BookingTestFixture.TtGaId),
                 ShowId: Guid.Parse(BookingTestFixture.ShowId),
                 Name: "GA",
                 Price: 200_000,
+                Currency: CurrencyCatalog.DefaultCode,
                 MinPerOrder: 2,
                 MaxPerOrder: 5,
                 IsActive: true,
                 SalesStartAt: DateTime.UtcNow.AddDays(-1),
-                SalesEndAt: DateTime.UtcNow.AddDays(30)),
+                SalesEndAt: salesEndAt ?? DateTime.UtcNow.AddDays(30),
+                IsOnSale: true),
         ]);
 
-    /// <summary>Tạo handler dùng CHUNG 1 InventoryDbContext cho service + handler (mirror DI Scoped).</summary>
+    /// <summary>
+    /// Tạo handler dùng CHUNG 1 InventoryDbContext cho service + handler (mirror DI Scoped).
+    /// Handler và BookingIdempotencyStore phải dùng CHUNG đúng một ICrossModuleUnitOfWork —
+    /// nếu tách, store sẽ chạy advisory lock trên connection/transaction khác với transaction
+    /// ghi Hold và idempotency sẽ không cùng commit với resource.
+    /// </summary>
     private CreateHoldHandler CreateHandlerSharedContext(
         Ticketing.Inventory.Infrastructure.Persistence.InventoryDbContext inv,
-        Ticketing.Booking.Infrastructure.Persistence.BookingDbContext bk) =>
-        new(
-            db.CreateUow(),
+        Ticketing.Booking.Infrastructure.Persistence.BookingDbContext bk)
+    {
+        var uow = db.CreateUow();
+        return new CreateHoldHandler(
+            uow,
             new InventoryReservationService(inv, new NullAvailabilityNotifier()),
             CreateReader(),
+            new FakeShowAccessibilityChecker(),
             bk,
-            inv);
+            inv,
+            new BookingIdempotencyStore(uow),
+            NullLogger<CreateHoldHandler>.Instance);
+    }
 
     [Fact]
     public async Task CreateHold_SeatsAndGa_Succeeds()
@@ -144,6 +161,75 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
     }
 
     [Fact]
+    public async Task CreateHold_AfterSaleEnd_RejectedBeforeInventoryHold()
+    {
+        var (u1, _, bucketId) = await db.GetSeedIdsAsync();
+
+        await using var inv = db.CreateInventoryDb();
+        await using var bk = db.CreateBookingDb();
+        var uow = db.CreateUow();
+        var handler = new CreateHoldHandler(
+            uow,
+            new InventoryReservationService(inv, new NullAvailabilityNotifier()),
+            CreateReader(DateTime.UtcNow.AddMinutes(-1)),
+            new FakeShowAccessibilityChecker(),
+            bk,
+            inv,
+            new BookingIdempotencyStore(uow),
+            NullLogger<CreateHoldHandler>.Instance);
+
+        var result = await handler.HandleAsync(
+            new CreateHoldRequest(
+                Guid.Parse(BookingTestFixture.ShowId),
+                Seats: [new SeatHoldRequest(u1)],
+                GaItems: [new GaHoldRequest(bucketId, 2)]),
+            actorId: Guid.NewGuid(),
+            CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal(BookingErrorCode.TicketTypeNotActive, result.ErrorCode);
+
+        await using var verifyInv = db.CreateInventoryDb();
+        Assert.Equal(InventoryUnitStatus.Available, await verifyInv.InventoryUnits.Where(u => u.Id == u1).Select(u => u.Status).FirstAsync());
+        Assert.Equal(0, await verifyInv.InventoryBuckets.Where(b => b.Id == bucketId).Select(b => b.HeldQuantity).FirstAsync());
+    }
+
+    [Fact]
+    public async Task CreateHold_ClosedShow_RejectedBeforeInventoryHold()
+    {
+        var (u1, _, bucketId) = await db.GetSeedIdsAsync();
+
+        await using var inv = db.CreateInventoryDb();
+        await using var bk = db.CreateBookingDb();
+        var uow = db.CreateUow();
+        var handler = new CreateHoldHandler(
+            uow,
+            new InventoryReservationService(inv, new NullAvailabilityNotifier()),
+            CreateReader(),
+            new FakeShowAccessibilityChecker(false),
+            bk,
+            inv,
+            new BookingIdempotencyStore(uow),
+            NullLogger<CreateHoldHandler>.Instance);
+
+        var result = await handler.HandleAsync(
+            new CreateHoldRequest(
+                Guid.Parse(BookingTestFixture.ShowId),
+                Seats: [new SeatHoldRequest(u1)],
+                GaItems: [new GaHoldRequest(bucketId, 2)]),
+            actorId: Guid.NewGuid(),
+            CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal(BookingErrorCode.TicketTypeNotActive, result.ErrorCode);
+        await using var verifyInv = db.CreateInventoryDb();
+        Assert.Equal(InventoryUnitStatus.Available, await verifyInv.InventoryUnits
+            .Where(u => u.Id == u1).Select(u => u.Status).FirstAsync());
+        Assert.Equal(0, await verifyInv.InventoryBuckets
+            .Where(b => b.Id == bucketId).Select(b => b.HeldQuantity).FirstAsync());
+    }
+
+    [Fact]
     public async Task CreateHold_ConcurrentSameSeat_OnlyOneSucceeds()
     {
         var (u1, _, _) = await db.GetSeedIdsAsync();
@@ -177,6 +263,66 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
             h.Status == HoldStatus.Active
             && h.Items.Any(i => i.InventoryUnitId == u1));
         Assert.Equal(1, activeHolds);
+    }
+
+    [Fact]
+    public async Task CreateHold_EnforcesOneLiveHoldAndTenTotalTicketsPerActorPerShow()
+    {
+        var actorId = Guid.NewGuid();
+        Guid[] seats;
+        Guid bucketId;
+        await using (var inv = db.CreateInventoryDb())
+        {
+            seats = await inv.InventoryUnits.Where(u => u.ShowId == Guid.Parse(BookingTestFixture.ShowId))
+                .OrderBy(u => u.SeatNumber).Select(u => u.Id).Take(6).ToArrayAsync();
+            bucketId = await inv.InventoryBuckets.Where(b => b.ShowId == Guid.Parse(BookingTestFixture.ShowId))
+                .Select(b => b.Id).SingleAsync();
+        }
+
+        async Task<CreateHoldResult> CreateAsync(Guid[] selectedSeats, int gaQuantity = 0)
+        {
+            await using var inv = db.CreateInventoryDb();
+            await using var bk = db.CreateBookingDb();
+            return await CreateHandlerSharedContext(inv, bk).HandleAsync(
+                new CreateHoldRequest(Guid.Parse(BookingTestFixture.ShowId),
+                    selectedSeats.Select(id => new SeatHoldRequest(id)).ToArray(),
+                    gaQuantity == 0 ? [] : [new GaHoldRequest(bucketId, gaQuantity)]),
+                actorId, CancellationToken.None);
+        }
+
+        async Task MarkPaidAsync(Guid holdId)
+        {
+            await using var bk = db.CreateBookingDb();
+            var hold = await bk.Holds.SingleAsync(h => h.Id == holdId);
+            hold.Status = HoldStatus.Converted;
+            bk.Orders.Add(new Order
+            {
+                Id = Guid.NewGuid(), HoldId = holdId, ActorId = actorId,
+                Status = OrderStatus.Paid, AmountMinor = 1, Currency = "VND",
+                ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow
+            });
+            await bk.SaveChangesAsync();
+        }
+
+        var first = await CreateAsync(seats[..4], gaQuantity: 5);
+        Assert.True(first.Success, first.ErrorMessage);
+        var secondWhileActive = await CreateAsync([seats[4]]);
+        Assert.Equal(BookingErrorCode.ActiveHoldExists, secondWhileActive.ErrorCode);
+        await MarkPaidAsync(first.HoldId!.Value);
+
+        var second = await CreateAsync([seats[4]]);
+        Assert.True(second.Success, second.ErrorMessage); // 9 paid + 1 held = the 10 ticket per-show limit.
+        await MarkPaidAsync(second.HoldId!.Value);
+
+        var overLimit = await CreateAsync([seats[5]]);
+        Assert.Equal(BookingErrorCode.OrderQuantityOutOfRange, overLimit.ErrorCode);
+
+        await using (var bk = db.CreateBookingDb())
+        {
+            await bk.Orders.ExecuteUpdateAsync(setters => setters.SetProperty(order => order.Status, OrderStatus.Refunded));
+        }
+        var afterRefund = await CreateAsync([], gaQuantity: 5);
+        Assert.True(afterRefund.Success); // Refunded tickets no longer consume the per-show limit.
     }
 
     [Fact]

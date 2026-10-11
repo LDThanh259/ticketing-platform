@@ -20,25 +20,34 @@ public sealed class InventoryTestFixture : IAsyncLifetime
 
     public string ConnectionString { get; private set; } =
         (Environment.GetEnvironmentVariable("TICKETING_INV_TEST_DB")
-        ?? "Host=localhost;Port=5432;Database=ticketing_inv_test;Username=postgres;Password=postgres")
+        ?? "Host=localhost;Port=5433;Database=ticketing_inv_test;Username=postgres;Password=postgres")
         + ";Maximum Pool Size=50;Connection Idle Lifetime=60";
+
+    private bool _schemaInitialized;
 
     public async Task InitializeAsync() => await ResetAsync();
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    /// <summary>Xoá schema, tạo lại, seed dữ liệu sạch.</summary>
+    /// <summary>Xoá dữ liệu, tạo schema một lần, rồi seed dữ liệu sạch.</summary>
     public async Task ResetAsync()
     {
-        await EnsureDatabaseExistsAsync();
-
         var options = new DbContextOptionsBuilder<InventoryDbContext>()
             .UseNpgsql(ConnectionString)
             .Options;
 
         await using var db = new InventoryDbContext(options);
-        await db.Database.EnsureDeletedAsync();
-        await db.Database.EnsureCreatedAsync();
+        if (!_schemaInitialized)
+        {
+            await EnsureDatabaseExistsAsync();
+            await db.Database.EnsureDeletedAsync();
+            await db.Database.EnsureCreatedAsync();
+            _schemaInitialized = true;
+        }
+        else
+        {
+            await PostgresTestDatabase.TruncateAsync(db);
+        }
 
         // Seed: 10 inventory units cho show, 1 bucket VIP capacity=100
         var showId = Guid.Parse(ShowId);

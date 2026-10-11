@@ -1,10 +1,13 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Circle, Image as KonvaImage, Layer, Line, Stage, Text as KonvaText } from 'react-konva';
+import { Circle, Image as KonvaImage, Layer, Line, Stage } from 'react-konva';
 import type Konva from 'konva';
 import { MapPin, ZoomIn, ZoomOut, Maximize } from 'lucide-react';
-import { resolveMapImageUrl, type VenueMapDto, type MapSectionDto } from '../shared/mapApi';
+import { resolveMapImageUrl, type VenueMapDto, type MapSectionDto, type MapSeatDto } from '../shared/mapApi';
+import { mediaIdFromDownloadUrl, useScopedMediaResource } from '../shared/ScopedMediaImage';
 import { formatCurrency } from '../catalog/catalogUtils';
-import { rotatedSize } from './mapModel';
+import { type SupportedCurrency } from '../shared/money';
+import { generateSeatPositions, rotatedSize } from './mapModel';
+import type { AvailabilitySnapshot } from '../shared/inventoryApi';
 
 // ============================================================
 // Types
@@ -12,10 +15,12 @@ import { rotatedSize } from './mapModel';
 
 /** Thông tin giá vé hiển thị cho 1 section (từ ticket types tham chiếu section). */
 export interface SectionTicketInfo {
+  id: string;
   name: string;
   price: number;
   /** TicketTypeStatus: 0=Scheduled 1=OnSale 2=SoldOut 3=Closed */
   status?: number;
+  maxPerOrder: number;
 }
 
 export interface VenueSeatingMapViewProps {
@@ -25,12 +30,19 @@ export interface VenueSeatingMapViewProps {
   height?: number;
   selectedSectionId?: string | null;
   onSelectSection?: (sectionId: string | null) => void;
+  availability?: AvailabilitySnapshot;
+  selectedInventoryUnitIds?: string[];
+  onSelectionChange?: (inventoryUnitIds: string[]) => void;
+  /** Tiền tệ của sự kiện để gắn nhãn giá trên sơ đồ; thiếu = VND. */
+  currency?: SupportedCurrency;
 }
 
 interface TooltipState {
   section: MapSectionDto;
   x: number;
   y: number;
+  seat?: string;
+  seatStatus?: string;
 }
 
 const ZOOM_MIN = 0.15;
@@ -39,6 +51,24 @@ const ZOOM_MAX = 6;
 // ============================================================
 // Component
 // ============================================================
+
+function generatedSeats(section: MapSectionDto, row: MapSectionDto['rows'][number]): MapSeatDto[] {
+  const looksGenerated = row.isGenerated === true || !row.seats || row.seats.length === 0
+    || row.seats.every((seat, index) => seat.isActive
+      && seat.positionX == null && seat.positionY == null && seat.seatNumber === String(index + 1));
+  if (!looksGenerated) return row.seats ?? [];
+  const generated = generateSeatPositions(
+    section.points ?? [],
+    section.rows.map((candidate) => ({ label: candidate.rowLabel, seatCount: candidate.seatCount })),
+  ).find((candidate) => candidate.rowLabel === row.rowLabel)?.seats ?? [];
+  return generated.map((seat, index) => ({
+    id: `generated-${section.id}-${row.id}-${index}`,
+    seatNumber: String(index + 1),
+    positionX: seat.x,
+    positionY: seat.y,
+    isActive: true,
+  }));
+}
 
 /**
  * Viewer sơ đồ chỗ ngồi (customer-facing): vẽ ảnh nền + các polygon section
@@ -52,14 +82,24 @@ export default function VenueSeatingMapView({
   height = 420,
   selectedSectionId = null,
   onSelectSection,
+  availability,
+  selectedInventoryUnitIds = [],
+  onSelectionChange,
+  currency,
 }: VenueSeatingMapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(800);
   const [bgImage, setBgImage] = useState<HTMLImageElement | null>(null);
+  const [imageError, setImageError] = useState<string | null>(null);
   const [scale, setScale] = useState(1);
   const [stagePos, setStagePos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const stageRef = useRef<Konva.Stage>(null);
+  const mediaId = mediaIdFromDownloadUrl(map.mapImageUrl);
+  const scopedMedia = useScopedMediaResource(mediaId);
+  const resolvedImageUrl = mediaId
+    ? scopedMedia.url ?? (scopedMedia.status === 'idle' ? resolveMapImageUrl(map.mapImageUrl) : undefined)
+    : resolveMapImageUrl(map.mapImageUrl);
 
   // ── Đo container để fit-to-width ──
   useLayoutEffect(() => {
@@ -77,26 +117,30 @@ export default function VenueSeatingMapView({
 
   // ── Load ảnh nền ──
   useEffect(() => {
-    const url = resolveMapImageUrl(map.mapImageUrl);
-    if (!url) {
+    if (!resolvedImageUrl) {
       setBgImage(null);
+      setImageError(mediaId && scopedMedia.status === 'error' ? scopedMedia.error ?? null : null);
       return;
     }
     let cancelled = false;
+    setImageError(null);
     const img = new window.Image();
     // Không đặt crossOrigin: ảnh chỉ được vẽ lên canvas (không đọc pixel),
     // để tránh fail khi media endpoint không trả CORS header.
-    img.src = url;
+    img.src = resolvedImageUrl;
     img.onload = () => {
       if (!cancelled) setBgImage(img);
     };
     img.onerror = () => {
-      if (!cancelled) setBgImage(null);
+      if (!cancelled) {
+        setBgImage(null);
+        setImageError('Ảnh nền không tải được hoặc asset đã hết hạn (404).');
+      }
     };
     return () => {
       cancelled = true;
     };
-  }, [map.mapImageUrl]);
+  }, [mediaId, resolvedImageUrl, scopedMedia.status, scopedMedia.error]);
 
   const bgRotation = ((Math.round((map.mapImageRotation ?? 0) / 90) * 90) % 360 + 360) % 360;
 
@@ -244,7 +288,23 @@ export default function VenueSeatingMapView({
                 (ticketsBySection[section.id]?.every((t) => t.status === 2) ?? false) &&
                 (ticketsBySection[section.id]?.length ?? 0) > 0;
               const baseFill = hexToRgba(section.color ?? '#3b82f6', isSelected ? 0.62 : 0.38);
+              const ticket = ticketsBySection[section.id]?.[0];
+              const positions = generateSeatPositions(section.points ?? [], section.rows.map((row) => ({ label: row.rowLabel, seatCount: row.seatCount })));
+              const seats = section.rows.flatMap((row) => {
+                const fallback = positions.find((position) => position.rowLabel === row.rowLabel)?.seats ?? [];
+                const rowSeats: MapSeatDto[] = row.seats ?? Array.from({ length: row.seatCount }, (_, index) => ({ id: '', seatNumber: String(index + 1), isActive: true }));
+                return rowSeats
+                  .filter((seat) => seat.isActive)
+                  .map((seat, index) => {
+                    const unit = availability?.seats.find((item) => item.seatDefinitionId === seat.id)
+                      ?? availability?.seats.find((item) => item.ticketTypeId === ticket?.id && item.rowLabel === row.rowLabel && item.seatNumber === seat.seatNumber);
+                    const x = seat.positionX ?? fallback[index]?.x;
+                    const y = seat.positionY ?? fallback[index]?.y;
+                    return x != null && y != null ? { unit, x, y, rowLabel: row.rowLabel, seatNumber: seat.seatNumber, key: `${section.id}:${row.rowLabel}:${seat.seatNumber}` } : null;
+                  }).filter((seat): seat is NonNullable<typeof seat> => seat !== null);
+              });
               return (
+                <Fragment key={section.id}>
                 <Line
                   key={section.id}
                   points={section.points}
@@ -279,48 +339,67 @@ export default function VenueSeatingMapView({
                     setTooltip(null);
                   }}
                 />
+                {seats.map(({ unit, x, y, rowLabel, seatNumber, key }) => {
+                  const matchingTicket = unit?.ticketTypeId === ticket?.id;
+                  const selected = !!unit && unit.status === 0 && ticket?.status === 1 && selectedInventoryUnitIds.includes(unit.id);
+                  const countForTicket = selectedInventoryUnitIds.filter((id) => availability?.seats.find((seat) => seat.id === id)?.ticketTypeId === ticket?.id).length;
+                  const canSelect = !!unit && matchingTicket && unit.status === 0 && ticket?.status === 1 && (selected || countForTicket < ticket.maxPerOrder);
+                  const reason = !unit ? 'Không có inventory cho ghế này ở suất diễn' : !matchingTicket ? 'Ghế không thuộc hạng vé của khu vực' : unit.status === 1 ? 'Đang được giữ' : unit.status === 2 ? 'Đã bán' : unit.status === 3 ? 'Bị chặn' : unit.status !== 0 ? 'Không khả dụng' : ticket?.status !== 1 ? 'Hạng vé chưa mở bán hoặc đã đóng' : 'Đã đủ giới hạn vé mỗi đơn';
+                  return <Circle key={key} x={x} y={y} radius={Math.max(4, 7 / scale)} fill={selected ? '#fbbf24' : unit && matchingTicket && unit.status === 0 ? '#22c55e' : '#64748b'} stroke={selected ? '#fff' : '#0f172a'} strokeWidth={1 / scale} onClick={(event) => {
+                    event.cancelBubble = true;
+                    if (!canSelect || !unit) return;
+                    onSelectionChange?.(selected ? selectedInventoryUnitIds.filter((id) => id !== unit.id) : [...selectedInventoryUnitIds, unit.id]);
+                  }} onTap={(event) => {
+                    event.cancelBubble = true;
+                    if (canSelect && unit) onSelectionChange?.(selected ? selectedInventoryUnitIds.filter((id) => id !== unit.id) : [...selectedInventoryUnitIds, unit.id]);
+                    else { const pos = event.target.getStage()?.getPointerPosition(); if (pos) setTooltip({ section, x: pos.x, y: pos.y, seat: `${rowLabel}${seatNumber}`, seatStatus: reason }); }
+                  }} onMouseEnter={(event) => {
+                    const stage = event.target.getStage();
+                    if (stage) stage.container().style.cursor = canSelect ? 'pointer' : 'not-allowed';
+                    const pos = stage?.getPointerPosition();
+                    if (pos) setTooltip({ section, x: pos.x, y: pos.y, seat: `${rowLabel}${seatNumber}`, seatStatus: selected ? 'Đã chọn' : unit && matchingTicket && unit.status === 0 ? 'Còn trống' : reason });
+                  }} />;
+                })}
+                </Fragment>
               );
             })}
-
-            {/* ===== Lớp ghế cho khu vực Seated đang được chọn (B.3 — xem trước
-                hình dạng/vị trí ghế, KHÔNG phản ánh trạng thái bán thời gian thực).
-                Vẽ thẳng trong cùng Layer (sau các polygon) — Konva yêu cầu Layer
-                là con trực tiếp của Stage. ===== */}
-            {selectedSectionId &&
-              sectionsWithGeometry.map((section) => {
-                if (section.id !== selectedSectionId || section.type !== 1) return null;
-                const seats = section.rows.flatMap((r) => r.seats ?? []);
-                if (seats.length === 0) return null;
-                return (
-                  <Fragment key={`seats-${section.id}`}>
-                    {seats.map((seat) => (
-                      <Circle
-                        key={`${section.id}:${seat.seatNumber}`}
-                        x={seat.positionX ?? 0}
-                        y={seat.positionY ?? 0}
-                        radius={2.6}
-                        fill={seat.isActive ? '#ffffff' : '#64748b'}
-                        opacity={seat.isActive ? 0.85 : 0.35}
-                        listening={false}
-                      />
-                    ))}
-                    <KonvaText
-                      x={section.points?.[0] ?? 0}
-                      y={(section.points?.[1] ?? 0) - 6}
-                      text={`Sơ đồ minh họa vị trí ghế (${seats.length} ghế) — số ghế còn trống xác nhận ở bước thanh toán`}
-                      fontSize={10}
-                      fill="#94a3b8"
-                      listening={false}
-                    />
-                  </Fragment>
-                );
-              })}
+          </Layer>
+          {/* Detailed seats are part of the same DTO used for save. Disabled
+              seats stay visible in a muted color instead of being collapsed
+              into row counts. */}
+          <Layer listening={false}>
+            {sectionsWithGeometry.flatMap((section) => section.rows.flatMap((row) =>
+              generatedSeats(section, row)
+                .filter((seat) => seat.positionX != null && seat.positionY != null)
+                .map((seat) => (
+                  <Circle
+                    key={`${section.id}:${row.id}:${seat.id}`}
+                    x={seat.positionX ?? 0}
+                    y={seat.positionY ?? 0}
+                    radius={3.1}
+                    fill={seat.isActive ? (section.color ?? '#e2e8f0') : '#64748b'}
+                    opacity={seat.isActive ? 0.95 : 0.55}
+                  />
+                )),
+            ))}
           </Layer>
         </Stage>
 
         {/* Tooltip */}
+        {imageError && (
+          <p role="alert" className="pointer-events-none absolute left-3 right-3 top-3 rounded-lg border border-red-500/40 bg-black/85 px-3 py-2 text-center text-xs text-red-200">
+            {imageError}
+          </p>
+        )}
+
         {tooltip && (
-          <TooltipCard tooltip={tooltip} tickets={ticketsBySection[tooltip.section.id]} />
+          <TooltipCard
+            tooltip={tooltip}
+            tickets={ticketsBySection[tooltip.section.id]}
+            containerWidth={containerWidth}
+            containerHeight={height}
+            currency={currency}
+          />
         )}
 
         {map.sections.length === 0 && (
@@ -356,7 +435,7 @@ export default function VenueSeatingMapView({
                 />
                 {section.name}
                 <span className="font-normal opacity-75">
-                  {minPrice !== null ? `· ${formatCurrency(minPrice)}` : ''}
+                  {minPrice !== null ? `· ${formatCurrency(minPrice, currency)}` : ''}
                   {soldOut ? ' · Hết vé' : ''}
                 </span>
               </button>
@@ -364,11 +443,24 @@ export default function VenueSeatingMapView({
           })}
         </div>
       )}
+      {availability && <p className="border-t border-border px-4 py-2 text-xs text-muted">Ghế còn trống màu xanh; đang giữ/đã bán/bị chặn màu xám; ghế đã chọn màu vàng. {selectedInventoryUnitIds.length} ghế đã chọn.</p>}
     </div>
   );
 }
 
-function TooltipCard({ tooltip, tickets }: { tooltip: TooltipState; tickets?: SectionTicketInfo[] }) {
+function TooltipCard({
+  tooltip,
+  tickets,
+  containerWidth,
+  containerHeight,
+  currency,
+}: {
+  tooltip: TooltipState;
+  tickets?: SectionTicketInfo[];
+  containerWidth: number;
+  containerHeight: number;
+  currency?: SupportedCurrency;
+}) {
   const capacity = tooltip.section.type === 0 ? tooltip.section.gaCapacity : tooltip.section.seatCount;
   const minPrice = tickets && tickets.length > 0 ? Math.min(...tickets.map((t) => t.price)) : null;
   const soldOut = tickets && tickets.length > 0 && tickets.every((t) => t.status === 2);
@@ -376,20 +468,23 @@ function TooltipCard({ tooltip, tickets }: { tooltip: TooltipState; tickets?: Se
   return (
     <div
       role="status"
-      className="pointer-events-none absolute z-10 max-w-[220px] rounded-lg border border-border bg-black/90 px-3 py-2 shadow-xl"
+      className="pointer-events-none absolute z-10 max-w-[220px] overflow-hidden rounded-lg border border-border bg-black/90 px-3 py-2 shadow-xl"
       style={{
-        left: Math.min(tooltip.x + 12, (tooltip.x + 240)),
-        top: Math.max(tooltip.y - 60, 8),
+        left: Math.max(8, Math.min(tooltip.x + 12, Math.max(8, containerWidth - 228))),
+        top: Math.max(8, Math.min(tooltip.y - 60, Math.max(8, containerHeight - 100))),
+        maxWidth: 'calc(100% - 16px)',
+        maxHeight: 'calc(100% - 16px)',
       }}
     >
       <p className="text-xs font-bold text-white">{tooltip.section.name}</p>
       <p className="mt-0.5 text-[11px] text-gray-300">
+        {tooltip.seat && <><span>{tooltip.seat}: {tooltip.seatStatus}</span><br /></>}
         {tooltip.section.type === 0 ? 'Khu vực tự do' : 'Ghế cố định'}
         {capacity != null ? ` · ${capacity.toLocaleString('vi-VN')} chỗ` : ''}
       </p>
       {minPrice !== null && (
         <p className={`mt-0.5 text-[11px] font-bold ${soldOut ? 'text-red-400' : 'text-emerald-400'}`}>
-          {soldOut ? 'Hết vé' : `Từ ${formatCurrency(minPrice)}`}
+          {soldOut ? 'Hết vé' : `Từ ${formatCurrency(minPrice, currency)}`}
         </p>
       )}
     </div>

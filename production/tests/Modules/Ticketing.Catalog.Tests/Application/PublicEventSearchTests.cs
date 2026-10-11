@@ -1,0 +1,658 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Ticketing.Catalog.Application.Commands;
+using Ticketing.Catalog.Application.Queries;
+using Ticketing.Catalog.Application;
+using Ticketing.Catalog.Domain.Enums;
+using Ticketing.Catalog.Domain;
+using Ticketing.Catalog.Domain.Entities;
+using Ticketing.Catalog.Infrastructure.Persistence;
+using Ticketing.Catalog.Infrastructure.Services;
+using Ticketing.Catalog.Tests.Fakes;
+using Ticketing.Core.Exceptions;
+using Ticketing.Core.Resources;
+using Ticketing.MapDefinition.Api;
+using Ticketing.MapDefinition.Application;
+using Ticketing.MapDefinition.Infrastructure.Persistence;
+using Xunit;
+
+namespace Ticketing.Catalog.Tests.Application;
+
+/// <summary>
+/// Server-side paging/filter cho GET /api/catalog/events — chống unbounded response.
+/// Seed theo flow chuẩn: create → show → ticket type → submit (auto-approve → Published).
+/// </summary>
+public sealed class PublicEventSearchTests
+{
+    private static readonly Guid Organizer = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static readonly Guid Organization = Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
+    private static readonly DateTime BaseDate = new(2030, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public async Task Create_WithCategories_CanMapResponseBeforeReloadingAggregate()
+    {
+        var (db, repository, media, _) = NewHarness();
+        var created = await new CreateEventCommandHandler(repository, media, NullLogger<CreateEventCommandHandler>.Instance)
+            .HandleAsync(new CreateEventCommand(
+                Title: "Categorized event", Description: null, CategorySlugs: ["live-music"], Mode: EventMode.Online,
+                VenueId: null, BannerMediaId: media.AddReadyBanner(), BannerMobileMediaId: null, DeliveryMode: null,
+                RefundPolicy: null, SupportContactName: null, SupportContactPhone: null, SeoKeywords: null,
+                BankName: null, BankAccountNumber: null, BankAccountHolder: null, BankBranch: null,
+                OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null, OrganizerId: Organizer,
+                StartAt: BaseDate, EndAt: BaseDate.AddDays(1), OrganizationId: Organization));
+
+        var dto = created.ToDto();
+
+        Assert.Equal(["live-music"], dto.CategorySlugs);
+        Assert.Equal(["Nhạc sống"], dto.CategoryNames);
+    }
+
+    private static (CatalogDbContext Db, CatalogRepository Repository, StubMediaReader Media, FakeOutboxRepository Outbox) NewHarness()
+    {
+        var db = new CatalogDbContext(new DbContextOptionsBuilder<CatalogDbContext>()
+            .UseInMemoryDatabase($"catalog-search-{Guid.NewGuid():N}").Options);
+        db.EventCategories.AddRange(CategoryCatalog.All.Select((category, index) =>
+            EventCategory.Create(category.Slug, category.Name, index + 1)));
+        db.SaveChanges();
+        return (db, new CatalogRepository(db), new StubMediaReader(), new FakeOutboxRepository());
+    }
+
+    /// <summary>Creates a real live-map service backed by the Catalog EF scope.</summary>
+    private static async Task<(VenueMapService Service, MapDefinitionDbContext Db, Guid SectionId)> CreateLiveMapAsync(
+        CatalogDbContext catalogDb, Guid venueId)
+    {
+        var mapDb = new MapDefinitionDbContext(new DbContextOptionsBuilder<MapDefinitionDbContext>()
+            .UseInMemoryDatabase($"catalog-mapdef-{Guid.NewGuid():N}").Options);
+        var service = new VenueMapService(
+            mapDb,
+            new CatalogMapDefinitionVenueScope(catalogDb),
+            new StubMapVersionReader(),
+            new StubMediaReader());
+        var saved = await service.SaveVenueMapAsync(
+            venueId,
+            LiveMapRequest(null, 20),
+            Organizer,
+            Organization);
+        return (service, mapDb, saved.Sections.Single().Id);
+    }
+
+    private static SaveVenueMapRequest LiveMapRequest(Guid? sectionId, int capacity, long? expectedVersion = null)
+        => new(null, 0, [
+            new SectionRequest(sectionId, "Shared section", 0, [0, 0, 10, 0, 10, 10], "#3b82f6", capacity, null)
+        ], ExpectedVersion: expectedVersion);
+
+    private static Event NewCapacityEvent(
+        Guid venueId, int showCount, Guid? bannerMediaId = null, EventMode mode = EventMode.Offline)
+    {
+        var ev = Event.Create(
+            title: "Capacity event", description: null, category: null, mode: mode,
+            venueId: venueId, bannerMediaId: bannerMediaId, bannerMobileMediaId: null, deliveryMode: null,
+            refundPolicy: null, supportContactName: null, supportContactPhone: null, seoKeywords: null,
+            bankName: null, bankAccountNumber: null, bankAccountHolder: null, bankBranch: null,
+            organizerName: null, organizerInfo: null, organizerLogoMediaId: null, organizerId: Organizer,
+            startAt: BaseDate, endAt: BaseDate.AddDays(2), organizationId: Organization);
+        for (var i = 0; i < showCount; i++)
+            ev.AddShow(BaseDate.AddHours(1 + i * 3), BaseDate.AddHours(2 + i * 3));
+        return ev;
+    }
+
+    /// <summary>Publish 1 event theo flow chuẩn; trả về start date đã seed.</summary>
+    private static async Task PublishEventAsync(
+        CatalogRepository repository, StubMediaReader media, FakeOutboxRepository outbox,
+        string title, IReadOnlyList<string> categories, DateTime startAt, bool isFeatured = false)
+    {
+        var ev = await new CreateEventCommandHandler(repository, media, NullLogger<CreateEventCommandHandler>.Instance)            .HandleAsync(new CreateEventCommand(
+                Title: title, Description: null, CategorySlugs: categories, Mode: EventMode.Online, VenueId: null,
+                BannerMediaId: media.AddReadyBanner(), BannerMobileMediaId: null, DeliveryMode: null, RefundPolicy: null,
+                SupportContactName: null, SupportContactPhone: null, SeoKeywords: null, BankName: null,
+                BankAccountNumber: null, BankAccountHolder: null, BankBranch: null,
+                OrganizerName: null, OrganizerInfo: null, OrganizerLogoMediaId: null,
+                OrganizerId: Organizer, StartAt: startAt, EndAt: startAt.AddDays(2), IsFeatured: isFeatured, OrganizationId: Organization));
+        var show = await new CreateShowCommandHandler(repository, NullLogger<CreateShowCommandHandler>.Instance)
+            .HandleAsync(new CreateShowCommand(ev.Id, Organizer, startAt.AddDays(1), startAt.AddDays(2), OrganizationId: Organization));
+        await new CreateTicketTypeCommandHandler(repository, new StubMapVersionReader(), media, NullLogger<CreateTicketTypeCommandHandler>.Instance)
+            .HandleAsync(new CreateTicketTypeCommand(
+                ShowId: show.Id, OrganizerId: Organizer, SeatMapSectionId: null, Name: "GA",
+                Price: 100m, Capacity: 50, MinPerOrder: 1, MaxPerOrder: 4,
+                Description: null, ImageMediaId: null,
+                SaleStartAt: startAt.AddDays(-1), SaleEndAt: startAt.AddDays(2), OrganizationId: Organization));
+        await new SubmitEventCommandHandler(repository, outbox, new Ticketing.Catalog.Options.CatalogOptions(),
+            new StubMapVersionReader(), NullLogger<SubmitEventCommandHandler>.Instance)
+            .HandleAsync(new SubmitEventCommand(ev.Id, Organizer, Organization));
+    }
+
+    [Fact]
+    public async Task Search_ReturnsRequestedPage_WithTotalCount()
+    {
+        var (db, repository, media, outbox) = NewHarness();
+        for (var i = 0; i < 5; i++)
+        {
+            await PublishEventAsync(repository, media, outbox, $"Rock Fest {i}", ["live-music"], BaseDate.AddDays(i));
+        }
+
+        var page2 = await repository.SearchPublicEventsAsync(new PublicEventFilter { Page = 2, PageSize = 2 });
+
+        Assert.Equal(5, page2.TotalCount);
+        Assert.Equal(2, page2.Items.Count);
+        Assert.Equal(3, page2.TotalPages);
+        Assert.True(page2.HasNext);
+        Assert.True(page2.HasPrevious);
+    }
+
+    [Fact]
+    public async Task Search_FiltersByTitleAndCategory()
+    {
+        var (db, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Rock Concert", ["live-music"], BaseDate);
+        await PublishEventAsync(repository, media, outbox, "Jazz Night", ["live-music"], BaseDate.AddDays(1));
+        await PublishEventAsync(repository, media, outbox, "Rock Fest", ["sport"], BaseDate.AddDays(2));
+        await PublishEventAsync(repository, media, outbox, "Rock Uncategorized", [], BaseDate.AddDays(3));
+
+        var byTitle = await repository.SearchPublicEventsAsync(new PublicEventFilter { Q = "rock", PageSize = 50 });
+        Assert.Equal(3, byTitle.TotalCount);
+        Assert.All(byTitle.Items, e => Assert.Contains("Rock", e.Title));
+
+        var byCategory = await repository.SearchPublicEventsAsync(new PublicEventFilter { CategorySlugs = ["sport"], PageSize = 50 });
+        Assert.Equal(1, byCategory.TotalCount);
+        Assert.Equal("Rock Fest", byCategory.Items[0].Title);
+    }
+
+    [Fact]
+    public async Task Search_CategoryExcludesUncategorizedEvents()
+    {
+        var (_, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Live Music", ["live-music"], BaseDate);
+        await PublishEventAsync(repository, media, outbox, "Uncategorized", [], BaseDate.AddDays(1));
+
+        var result = await repository.SearchPublicEventsAsync(new PublicEventFilter
+        {
+            CategorySlugs = ["live-music"],
+            PageSize = 50
+        });
+
+        Assert.Single(result.Items);
+        Assert.Equal("Live Music", result.Items[0].Title);
+    }
+
+    [Fact]
+    public async Task Search_FiltersByDateRange()
+    {
+        var (db, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Early Event", ["live-music"], BaseDate);
+        await PublishEventAsync(repository, media, outbox, "Late Event", ["live-music"], BaseDate.AddDays(10));
+
+        var window = await repository.SearchPublicEventsAsync(new PublicEventFilter
+        {
+            From = BaseDate.AddDays(5),
+            To = BaseDate.AddDays(20),
+            PageSize = 50
+        });
+
+        Assert.Equal(1, window.TotalCount);
+        Assert.Equal("Late Event", window.Items[0].Title);
+    }
+
+    [Fact]
+    public async Task Search_ToIncludesTheEntireUtcDay()
+    {
+        var (db, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Boundary Event", ["live-music"], BaseDate.AddDays(10));
+
+        var result = await repository.SearchPublicEventsAsync(new PublicEventFilter
+        {
+            To = BaseDate.AddDays(10),
+            PageSize = 50
+        });
+
+        Assert.Equal(1, result.TotalCount);
+        Assert.Equal("Boundary Event", result.Items[0].Title);
+    }
+
+    [Fact]
+    public async Task Search_UncategorizedIgnoresCategoryFilter()
+    {
+        var (_, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Categorized", ["sport"], BaseDate);
+        await PublishEventAsync(repository, media, outbox, "Uncategorized", [], BaseDate.AddDays(1));
+
+        var result = await new PublicEventQueries(repository).SearchPublicEventsAsync(new PublicEventFilter
+        {
+            CategorySlugs = ["sport"],
+            Uncategorized = true,
+            PageSize = 50
+        });
+
+        Assert.Single(result.Items);
+        Assert.Equal("Uncategorized", result.Items[0].Title);
+    }
+
+    [Fact]
+    public async Task Search_FeaturedReturnsOnlyFeaturedEvents()
+    {
+        var (_, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Featured", ["sport"], BaseDate, isFeatured: true);
+        await PublishEventAsync(repository, media, outbox, "Regular", ["sport"], BaseDate.AddDays(1));
+
+        var result = await repository.SearchPublicEventsAsync(new PublicEventFilter
+        {
+            Featured = true,
+            PageSize = 50
+        });
+
+        Assert.Single(result.Items);
+        Assert.Equal("Featured", result.Items[0].Title);
+    }
+
+    [Fact]
+    public async Task Search_SupportsQueryWithFeaturedAndDateRange()
+    {
+        var (_, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Weekend Featured", ["live-music"], BaseDate.AddDays(5), true);
+        await PublishEventAsync(repository, media, outbox, "Weekend Regular", ["live-music"], BaseDate.AddDays(6));
+        await PublishEventAsync(repository, media, outbox, "Outside Featured", ["live-music"], BaseDate.AddDays(10), true);
+
+        var result = await repository.SearchPublicEventsAsync(new PublicEventFilter
+        {
+            Q = "weekend",
+            Featured = true,
+            From = BaseDate.AddDays(5),
+            To = BaseDate.AddDays(6),
+            PageSize = 50
+        });
+
+        Assert.Single(result.Items);
+        Assert.Equal("Weekend Featured", result.Items[0].Title);
+    }
+
+    [Fact]
+    public async Task Search_SupportsQueryWithCategory()
+    {
+        var (_, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Rock Live", ["live-music"], BaseDate);
+        await PublishEventAsync(repository, media, outbox, "Rock Sport", ["sport"], BaseDate.AddDays(1));
+
+        var result = await repository.SearchPublicEventsAsync(new PublicEventFilter
+        {
+            Q = "rock",
+            CategorySlugs = ["live-music"],
+            PageSize = 50
+        });
+
+        Assert.Single(result.Items);
+        Assert.Equal("Rock Live", result.Items[0].Title);
+    }
+
+    [Fact]
+    public async Task Search_TrendingOrderingIsDeterministic()
+    {
+        var (_, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Later", ["sport"], BaseDate.AddDays(2));
+        await PublishEventAsync(repository, media, outbox, "Earlier", ["sport"], BaseDate);
+
+        var filter = new PublicEventFilter { Sort = "trending", PageSize = 50 };
+        var first = await repository.SearchPublicEventsAsync(filter);
+        var second = await repository.SearchPublicEventsAsync(filter);
+
+        Assert.Equal(["Earlier", "Later"], first.Items.Select(item => item.Title));
+        Assert.Equal(first.Items.Select(item => item.Id), second.Items.Select(item => item.Id));
+    }
+
+    [Fact]
+    public async Task Query_ClampsOversizedPageSize()
+    {
+        var (db, repository, media, outbox) = NewHarness();
+        var queries = new PublicEventQueries(repository);
+
+        var page = await queries.SearchPublicEventsAsync(new PublicEventFilter { Page = 0, PageSize = 10_000 });
+
+        Assert.Equal(1, page.PageNumber);
+        Assert.Equal(PublicEventQueries.MaxPageSize, page.PageSize);
+    }
+
+    [Fact]
+    public async Task Search_FiltersByAnyRequestedCategoryWithoutDuplicates()
+    {
+        var (_, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Both", ["live-music", "stage-art"], BaseDate);
+        await PublishEventAsync(repository, media, outbox, "Sport", ["sport"], BaseDate.AddDays(1));
+        await PublishEventAsync(repository, media, outbox, "Food", ["food"], BaseDate.AddDays(2));
+
+        var result = await repository.SearchPublicEventsAsync(new PublicEventFilter
+        {
+            CategorySlugs = ["live-music", "sport"],
+            PageSize = 50
+        });
+
+        Assert.Equal(2, result.TotalCount);
+        Assert.Equal(2, result.Items.Select(item => item.Id).Distinct().Count());
+        Assert.Equal(["Sport", "Both"], result.Items.Select(item => item.Title));
+    }
+
+    [Fact]
+    public async Task Search_UnknownCategoryReturnsEmpty()
+    {
+        var (_, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Known", ["live-music"], BaseDate);
+
+        var result = await repository.SearchPublicEventsAsync(new PublicEventFilter
+        {
+            CategorySlugs = ["does-not-exist"],
+            PageSize = 50
+        });
+
+        Assert.Empty(result.Items);
+        Assert.Equal(0, result.TotalCount);
+    }
+
+    [Fact]
+    public async Task Search_CategoryPagingIsStable()
+    {
+        var (_, repository, media, outbox) = NewHarness();
+        for (var i = 0; i < 5; i++)
+            await PublishEventAsync(repository, media, outbox, $"Event {i}", ["live-music"], BaseDate.AddDays(i));
+
+        var first = await repository.SearchPublicEventsAsync(new PublicEventFilter { CategorySlugs = ["live-music"], Page = 1, PageSize = 2 });
+        var second = await repository.SearchPublicEventsAsync(new PublicEventFilter { CategorySlugs = ["live-music"], Page = 2, PageSize = 2 });
+
+        Assert.Equal(["Event 4", "Event 3"], first.Items.Select(item => item.Title));
+        Assert.Equal(["Event 2", "Event 1"], second.Items.Select(item => item.Title));
+    }
+
+    [Fact]
+    public async Task Search_ReturnsOnlyPublicStatuses()
+    {
+        var (db, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Published", ["live-music"], BaseDate);
+        var draft = await new CreateEventCommandHandler(repository, media, NullLogger<CreateEventCommandHandler>.Instance)
+            .HandleAsync(new CreateEventCommand("Draft", null, ["live-music"], EventMode.Online, null,
+                media.AddReadyBanner(), null, null, null, null, null, null, null, null, null, null, null, null,
+                null, Organizer, BaseDate.AddDays(10), BaseDate.AddDays(12), OrganizationId: Organization));
+
+        var result = await repository.SearchPublicEventsAsync(new PublicEventFilter { CategorySlugs = ["live-music"], PageSize = 50 });
+
+        Assert.Single(result.Items);
+        Assert.Equal("Published", result.Items[0].Title);
+        Assert.Equal(EventStatus.Draft, db.Events.Single(eventEntity => eventEntity.Id == draft.Id).Status);
+    }
+
+    [Fact]
+    public async Task PublicDto_ExcludesCancelledShowsButKeepsCompleted()
+    {
+        var (_, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Live event", ["live-music"], BaseDate);
+        var eventAggregate = Event.Create(
+            title: "Mixed shows", description: null, category: null, mode: EventMode.Online,
+            venueId: null, bannerMediaId: media.AddReadyBanner(), bannerMobileMediaId: null,
+            deliveryMode: null, refundPolicy: null, supportContactName: null, supportContactPhone: null,
+            seoKeywords: null, bankName: null, bankAccountNumber: null, bankAccountHolder: null,
+            bankBranch: null, organizerName: null, organizerInfo: null, organizerLogoMediaId: null,
+            organizerId: Organizer, startAt: BaseDate, endAt: BaseDate.AddDays(2), organizationId: Organization);
+        var scheduled = eventAggregate.AddShow(BaseDate.AddHours(1), BaseDate.AddHours(2));
+        var cancelled = eventAggregate.AddShow(BaseDate.AddHours(3), BaseDate.AddHours(4));
+        var completed = eventAggregate.AddShow(BaseDate.AddHours(5), BaseDate.AddHours(6));
+        foreach (var show in new[] { scheduled, cancelled, completed })
+        {
+            show.AddTicketType(null, "GA", 100m, 10, 1, 4, null, null,
+                BaseDate.AddDays(-1), BaseDate.AddDays(2));
+        }
+        cancelled.Cancel(BaseDate.AddDays(-1));
+        completed.MarkOngoing();
+        completed.MarkCompleted();
+        eventAggregate.SubmitForReview(autoApprove: true, now: BaseDate);
+
+        var dto = eventAggregate.ToPublicDto();
+
+        Assert.Equal([scheduled.Id, completed.Id], dto.Shows!.Select(show => show.Id).ToArray());
+        Assert.DoesNotContain(dto.Shows!, show => show.Id == cancelled.Id);
+    }
+
+    [Fact]
+    public async Task PublicShowMap_UsesAssignedSnapshotOnlyForPublicEvents()
+    {
+        var (db, repository, media, _) = NewHarness();
+        var venueId = Guid.NewGuid();
+        var versionId = Guid.NewGuid();
+        var sectionId = Guid.NewGuid();
+        var eventAggregate = Event.Create(
+            title: "Seated show", description: null, category: null, mode: EventMode.Offline,
+            venueId: venueId, bannerMediaId: media.AddReadyBanner(), bannerMobileMediaId: null,
+            deliveryMode: null, refundPolicy: null, supportContactName: null, supportContactPhone: null,
+            seoKeywords: null, bankName: null, bankAccountNumber: null, bankAccountHolder: null,
+            bankBranch: null, organizerName: null, organizerInfo: null, organizerLogoMediaId: null,
+            organizerId: Organizer, startAt: BaseDate, endAt: BaseDate.AddDays(2), organizationId: Organization);
+        var show = eventAggregate.AddShow(BaseDate.AddHours(1), BaseDate.AddHours(2));
+        show.AddTicketType(null, "GA", 100m, 10, 1, 4, null, null,
+            BaseDate.AddDays(-1), BaseDate.AddDays(2));
+        show.AssignMapVersion(versionId);
+        eventAggregate.SubmitForReview(autoApprove: true, now: BaseDate);
+        db.Events.Add(eventAggregate);
+        await db.SaveChangesAsync();
+
+        var maps = new StubMapVersionReader();
+        var expected = new VenueMapDto(
+            venueId, null, 0, null, 1,
+            [new MapSectionDto(sectionId, "A", 0, [], null, 10, 0, [])]);
+        maps.Seed(versionId, expected);
+        var queries = new PublicEventQueries(repository);
+
+        var result = await queries.GetPublicShowMapAsync(show.Id, maps);
+        Assert.Same(expected, result);
+
+        var foreignVersionId = Guid.NewGuid();
+        maps.Seed(foreignVersionId, expected with { VenueId = Guid.NewGuid() });
+        show.AssignMapVersion(foreignVersionId);
+        await db.SaveChangesAsync();
+        Assert.Null(await queries.GetPublicShowMapAsync(show.Id, maps));
+
+        show.AssignMapVersion(versionId);
+        await db.SaveChangesAsync();
+        show.Cancel(BaseDate.AddHours(2));
+        await db.SaveChangesAsync();
+        Assert.Null(await queries.GetPublicShowMapAsync(show.Id, maps));
+
+        eventAggregate.Cancel("test", BaseDate.AddDays(2));
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<NotFoundException>(() => queries.GetPublicShowMapAsync(show.Id, maps));
+    }
+
+    [Fact]
+    public async Task PublicMapImageReader_AllowsImageReusedByAnotherPublicVersion()
+    {
+        var (db, repository, media, _) = NewHarness();
+        var venueId = Guid.NewGuid();
+        var mediaId = Guid.NewGuid();
+        var firstVersionId = Guid.NewGuid();
+        var secondVersionId = Guid.NewGuid();
+        var eventAggregate = Event.Create(
+            title: "Shared map", description: null, category: null, mode: EventMode.Offline,
+            venueId: venueId, bannerMediaId: media.AddReadyBanner(), bannerMobileMediaId: null,
+            deliveryMode: null, refundPolicy: null, supportContactName: null, supportContactPhone: null,
+            seoKeywords: null, bankName: null, bankAccountNumber: null, bankAccountHolder: null,
+            bankBranch: null, organizerName: null, organizerInfo: null, organizerLogoMediaId: null,
+            organizerId: Organizer, startAt: BaseDate, endAt: BaseDate.AddDays(2), organizationId: Organization);
+        var firstShow = eventAggregate.AddShow(BaseDate.AddHours(1), BaseDate.AddHours(2));
+        var secondShow = eventAggregate.AddShow(BaseDate.AddDays(1), BaseDate.AddDays(1).AddHours(1));
+        firstShow.AddTicketType(null, "GA 1", 10m, 1, 1, 10, null, null,
+            BaseDate.AddDays(-1), BaseDate.AddDays(2));
+        secondShow.AddTicketType(null, "GA 2", 10m, 1, 1, 10, null, null,
+            BaseDate.AddDays(-1), BaseDate.AddDays(2));
+        firstShow.AssignMapVersion(firstVersionId);
+        secondShow.AssignMapVersion(secondVersionId);
+        eventAggregate.SubmitForReview(autoApprove: true, now: BaseDate);
+        db.Events.Add(eventAggregate);
+        await db.SaveChangesAsync();
+
+        var maps = new StubMapVersionReader();
+        var map = new VenueMapDto(venueId, $"/api/media/{mediaId}/download", 0, null, 1, []);
+        maps.Seed(firstVersionId, map);
+        maps.Seed(secondVersionId, map);
+        var reader = new PublicCatalogEventReader(repository, maps);
+
+        Assert.True(await reader.IsPublicMapImageAsync(mediaId, venueId));
+    }
+
+    [Fact]
+    public async Task PublicLegacyShowMap_ReturnsLiveMapOnlyForUnassignedPublicShow()
+    {
+        var (db, repository, media, _) = NewHarness();
+        var venueId = Guid.NewGuid();
+        db.Venues.Add(Venue.Create("Legacy Map Hall", null, null, null, null, Organizer, Organization, venueId));
+        await db.SaveChangesAsync();
+        var (venueMaps, _, sectionId) = await CreateLiveMapAsync(db, venueId);
+        var compatibilityVersion = await venueMaps.CreateMapVersionAsync(
+            venueId, Organizer, Guid.NewGuid(), Organization);
+
+        var eventAggregate = NewCapacityEvent(venueId, 1, media.AddReadyBanner());
+        var show = eventAggregate.Shows[0];
+        show.AddTicketType(sectionId, "Legacy GA", 100m, 20, 1, 4, null, null,
+            BaseDate.AddDays(-1), BaseDate.AddDays(2));
+        show.AssignMapVersion(compatibilityVersion.VersionId);
+        eventAggregate.SubmitForReview(autoApprove: true, now: BaseDate);
+        db.Events.Add(eventAggregate);
+        await db.SaveChangesAsync();
+
+        // Exercise the legacy/unassigned compatibility predicate with a published public show.
+        show.ClearMapVersion();
+        await db.SaveChangesAsync();
+
+        var scope = new CatalogMapDefinitionVenueScope(db);
+        var queries = new PublicEventQueries(repository);
+        Assert.Null(await queries.GetPublicShowMapAsync(show.Id, new StubMapVersionReader()));
+        Assert.False(await scope.IsVenuePublicAsync(venueId));
+        Assert.True(await scope.IsLegacyPublicShowAsync(show.Id, venueId));
+        Assert.False(await scope.IsLegacyPublicShowAsync(show.Id, Guid.NewGuid()));
+        var result = await queries.GetPublicLegacyShowMapAsync(show.Id, venueMaps);
+        var map = Assert.IsType<VenueMapDto>(result);
+        Assert.Equal(venueId, map.VenueId);
+        Assert.Equal(sectionId, Assert.Single(map.Sections).Id);
+
+        show.AssignMapVersion(compatibilityVersion.VersionId);
+        await db.SaveChangesAsync();
+        Assert.False(await scope.IsLegacyPublicShowAsync(show.Id, venueId));
+        Assert.Null(await queries.GetPublicLegacyShowMapAsync(show.Id, venueMaps));
+
+        show.ClearMapVersion();
+        show.Cancel(BaseDate.AddHours(2));
+        await db.SaveChangesAsync();
+        Assert.False(await scope.IsLegacyPublicShowAsync(show.Id, venueId));
+        Assert.Null(await queries.GetPublicLegacyShowMapAsync(show.Id, venueMaps));
+
+        var online = NewCapacityEvent(venueId, 1, media.AddReadyBanner(), EventMode.Online);
+        online.Shows[0].AddTicketType(null, "Online GA", 100m, 20, 1, 4, null, null,
+            BaseDate.AddDays(-1), BaseDate.AddDays(2));
+        online.SubmitForReview(autoApprove: true, now: BaseDate);
+        db.Events.Add(online);
+        await db.SaveChangesAsync();
+        Assert.False(await scope.IsLegacyPublicShowAsync(online.Shows[0].Id, venueId));
+        Assert.Null(await queries.GetPublicLegacyShowMapAsync(online.Shows[0].Id, venueMaps));
+
+        var draft = NewCapacityEvent(venueId, 1);
+        db.Events.Add(draft);
+        await db.SaveChangesAsync();
+        Assert.False(await scope.IsLegacyPublicShowAsync(draft.Shows[0].Id, venueId));
+        Assert.Null(await queries.GetPublicLegacyShowMapAsync(draft.Shows[0].Id, venueMaps));
+    }
+
+    [Fact]
+    public async Task PublicMapPredicates_RequireAssignedActiveOfflineShow()
+    {
+        var (db, _, media, _) = NewHarness();
+        var venueId = Guid.NewGuid();
+        var versionId = Guid.NewGuid();
+        db.Venues.Add(Venue.Create("Map Hall", null, null, null, null, Organizer, Organization, venueId));
+
+        var eventAggregate = Event.Create(
+            title: "Public map event", description: null, category: null, mode: EventMode.Offline,
+            venueId: venueId, bannerMediaId: media.AddReadyBanner(), bannerMobileMediaId: null,
+            deliveryMode: null, refundPolicy: null, supportContactName: null, supportContactPhone: null,
+            seoKeywords: null, bankName: null, bankAccountNumber: null, bankAccountHolder: null,
+            bankBranch: null, organizerName: null, organizerInfo: null, organizerLogoMediaId: null,
+            organizerId: Organizer, startAt: BaseDate, endAt: BaseDate.AddDays(2), organizationId: Organization);
+        var show = eventAggregate.AddShow(BaseDate.AddHours(1), BaseDate.AddHours(2));
+        show.AssignMapVersion(versionId);
+        show.AddTicketType(null, "GA", 100m, 10, 1, 4, null, null,
+            BaseDate.AddDays(-1), BaseDate.AddDays(2));
+        eventAggregate.SubmitForReview(autoApprove: true, now: BaseDate);
+        db.Events.Add(eventAggregate);
+        await db.SaveChangesAsync();
+
+        var scope = new CatalogMapDefinitionVenueScope(db);
+        var publicReader = new PublicCatalogEventReader(new CatalogRepository(db), new StubMapVersionReader());
+        Assert.True(await scope.IsVenuePublicAsync(venueId));
+        Assert.True(await scope.IsVersionAssignedToPublicShowAsync(versionId));
+        Assert.True(await publicReader.IsPublicVenueAsync(venueId));
+        Assert.False(await scope.IsVersionAssignedToPublicShowAsync(Guid.NewGuid()));
+
+        show.Cancel(BaseDate.AddHours(2));
+        await db.SaveChangesAsync();
+        Assert.False(await scope.IsVenuePublicAsync(venueId));
+        Assert.False(await scope.IsVersionAssignedToPublicShowAsync(versionId));
+        Assert.False(await publicReader.IsPublicVenueAsync(venueId));
+    }
+
+    [Fact]
+    public async Task MapScope_TwoShowsUsePerShowCapacity_AndIgnoreUnreferencedSection()
+    {
+        var (db, _, _, _) = NewHarness();
+        var venueId = Guid.NewGuid();
+        db.Venues.Add(Venue.Create("Capacity hall", null, null, null, null, Organizer, Organization, venueId));
+        await db.SaveChangesAsync();
+
+        var (service, _, sectionId) = await CreateLiveMapAsync(db, venueId);
+        var ev = NewCapacityEvent(venueId, 2);
+        ev.Shows[0].AddTicketType(sectionId, "Show A", 100m, 6, 1, 4, null, null,
+            BaseDate.AddDays(-1), BaseDate.AddDays(2));
+        ev.Shows[1].AddTicketType(sectionId, "Show B", 100m, 6, 1, 4, null, null,
+            BaseDate.AddDays(-1), BaseDate.AddDays(2));
+        db.Events.Add(ev);
+        await db.SaveChangesAsync();
+
+        var scope = new CatalogMapDefinitionVenueScope(db);
+        Assert.Equal(6, await scope.GetMaxTicketTypeCapacityAsync(sectionId));
+        Assert.Null(await scope.GetMaxTicketTypeCapacityAsync(Guid.NewGuid()));
+
+        var accepted = await service.SaveVenueMapAsync(
+            venueId, LiveMapRequest(sectionId, 6, expectedVersion: 1), Organizer, Organization);
+        var error = await Assert.ThrowsAsync<ConflictException>(() => service.SaveVenueMapAsync(
+            venueId, LiveMapRequest(sectionId, 5, accepted.Version), Organizer, Organization));
+        Assert.Equal(BusinessErrorCodes.Conflict, error.ErrorCode);
+    }
+
+    [Fact]
+    public async Task MapScope_LegacySameShowTicketsAreSummed()
+    {
+        var (db, _, _, _) = NewHarness();
+        var venueId = Guid.NewGuid();
+        db.Venues.Add(Venue.Create("Legacy capacity hall", null, null, null, null, Organizer, Organization, venueId));
+        await db.SaveChangesAsync();
+
+        var (service, _, sectionId) = await CreateLiveMapAsync(db, venueId);
+        var ev = NewCapacityEvent(venueId, 1);
+        ev.Shows[0].AddTicketType(sectionId, "Legacy A", 100m, 6, 1, 4, null, null,
+            BaseDate.AddDays(-1), BaseDate.AddDays(2));
+        ev.Shows[0].AddTicketType(sectionId, "Legacy B", 100m, 6, 1, 4, null, null,
+            BaseDate.AddDays(-1), BaseDate.AddDays(2));
+        db.Events.Add(ev);
+        await db.SaveChangesAsync();
+
+        var scope = new CatalogMapDefinitionVenueScope(db);
+        Assert.Equal(12, await scope.GetMaxTicketTypeCapacityAsync(sectionId));
+
+        var accepted = await service.SaveVenueMapAsync(
+            venueId, LiveMapRequest(sectionId, 12, expectedVersion: 1), Organizer, Organization);
+        var error = await Assert.ThrowsAsync<ConflictException>(() => service.SaveVenueMapAsync(
+            venueId, LiveMapRequest(sectionId, 11, accepted.Version), Organizer, Organization));
+        Assert.Equal(BusinessErrorCodes.Conflict, error.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("Music", "live-music")]
+    [InlineData("Nhạc sống", "live-music")]
+    [InlineData("Art", "stage-art")]
+    [InlineData("Hội thảo", "workshop")]
+    public void LegacyCategoryAliasMapsToCanonicalSlug(string legacy, string expected)
+    {
+        Assert.True(CategoryCatalog.TryResolveSlug(legacy, out var category));
+        Assert.Equal(expected, category.Slug);
+    }
+}

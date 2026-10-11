@@ -100,6 +100,7 @@ Entity `Event`; nguồn [CatalogDbContextModelSnapshot.cs](F:/Learn/ticketing-pl
 | CancelReason | character varying(1000) | Không | max 1000 |
 | Category | character varying(100) | Không | max 100 |
 | CreatedAt | timestamp with time zone | Có | — |
+| Currency | character varying(10) | Có | max 10, default 'VND' |
 | DeliveryMode | character varying(32) | Không | max 32 |
 | Description | character varying(4000) | Không | max 4000 |
 | EndAt | timestamp with time zone | Có | — |
@@ -159,11 +160,12 @@ Entity `TicketType`; nguồn [CatalogDbContextModelSnapshot.cs](F:/Learn/ticketi
 <a id="table-venues"></a>
 ### venues
 
-Entity `Venue`; nguồn [CatalogDbContextModelSnapshot.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Infrastructure/Persistence/Migrations/CatalogDbContextModelSnapshot.cs). PK: `Id`. Index: không khai báo thêm. Check: không khai báo. FK: không nhận diện FK trong snapshot hoặc quan hệ liên module dùng ID mềm.
+Entity `Venue`; nguồn [CatalogDbContextModelSnapshot.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Catalog/Infrastructure/Persistence/Migrations/CatalogDbContextModelSnapshot.cs). PK: `Id`. Index: `OrganizerId`. Check: không khai báo. FK: event/venue và quan hệ liên module dùng ID mềm; owner scope được kiểm tra ở application layer.
 
 | Cột | Kiểu DB | Bắt buộc | Giới hạn/default |
 |---|---|---|---|
 | Id | uuid | Có | — |
+| OrganizerId | uuid | Không | owner scope; backfill từ event ownership khi có thể |
 | AddressDetail | character varying(500) | Không | max 500 |
 | CreatedAt | timestamp with time zone | Có | — |
 | District | character varying(100) | Không | max 100 |
@@ -696,5 +698,4 @@ Entity `UserNotificationPreference`; nguồn [NotificationDbContextModelSnapshot
 | NotificationType | text | Có | — |
 | UpdatedAt | timestamp with time zone | Không | — |
 | UserId | uuid | Có | — |
-
 

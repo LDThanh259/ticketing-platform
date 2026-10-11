@@ -43,5 +43,6 @@ public class FcmMulticastResult
     public int SuccessCount { get; set; }
     public int FailureCount { get; set; }
     public List<FcmResult> Results { get; set; } = new();
+    public List<string> SuccessfulTokens { get; set; } = new();
     public List<string> InvalidTokens { get; set; } = new();
 }

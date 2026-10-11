@@ -52,14 +52,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/events": {
+    "/catalog/events": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["listEvents"];
+        /** @description Public: only Published and Completed events. Paging is server-side (page >= 1, pageSize <= 100); filtering and counting run in the database, so the response is a PagedResult of the public projection, never the organizer EventDto. When uncategorized=true, category and categories are ignored. */
+        get: operations["listCatalogEvents"];
+        put?: never;
+        post: operations["createCatalogEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/events/{eventId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Public detail. Only Published and Completed events are readable; the id resolves to the runtime route GET /api/catalog/events/{id}. Anything else answers 404 and reveals nothing about other organizations' events. */
+        get: operations["getCatalogEvent"];
+        put: operations["updateCatalogEvent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/events/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Organizer Center list. Filtering, counting and paging all run in the database, so the response is a PagedResult and the client never downloads every event just to filter them. The actor and the organization come from the session and the X-Organization-Id header — this operation accepts no organizerId/orgId parameter, because a caller that could name the organization could also name one it has no rights in.
+         *     status semantics (EventStatus plus a UTC instant pinned once per request): `all` (default, includes cancelled) | `upcoming` (Published and EndAt >= now) | `past` (Completed, or Published with EndAt < now) | `pending` (PendingReview) | `draft` (Draft) | `cancelled` (Cancelled). Cancelled is deliberately NOT part of `past`: a cancelled event did not happen.
+         *     q matches the title, case-insensitively. An unknown status falls back to `all` rather than failing the request.
+         */
+        get: operations["listMyEvents"];
         put?: never;
         post?: never;
         delete?: never;
@@ -68,14 +107,18 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/events/{eventId}": {
+    "/catalog/events/mine/{eventId}/overview": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["getEvent"];
+        /**
+         * @description Organizer Center dashboard for ONE event. Each KPI is read from the module that owns the data, and none of them is derived from ticket-type capacity or from client state: ticketsIssued/ticketsRevoked from Ticketing (`tickets` rows, which exist only after payment was verified), paidOrders/grossRevenueMinor from Booking (`orders` in status Paid, windowed on paidAt), refundedRevenueMinor from Payment (attempts in status Refunded, i.e. money already confirmed back to the buyer), checkedIn from Admission (`check_ins`). from/to are UTC; `to` means the end of that day, so the window is [from, to+1day).
+         *     Requires catalog.events.reports.read in the caller's current organization; the event must belong to that organizer. An event owned by someone else answers 404, not 403, so nothing leaks about its existence.
+         */
+        get: operations["getMyEventOverview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -84,7 +127,115 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/shows/{showId}/map": {
+    "/catalog/events/mine/{eventId}/attendees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Attendees of ONE event, one row per ISSUED TICKET — a buyer of 4 tickets appears 4 times, matching the unit the gate counts. This is the event's attendee list; organization members are a different resource (Identity's /api/v1/orgs/{orgId}/members) and are never mixed in here.
+         *     Minimal PII by design: buyerEmail only. No name, no phone number, and no payment data of any kind. The internal actorId is not returned either. Requires catalog.events.attendees.read in the current organization.
+         *     There is deliberately no `q` parameter: the rows are owned by Ticketing while the buyer email is owned by Booking, and paging across both sources would make totalCount disagree with the returned rows.
+         *     The response carries `event` and `shows` so this screen needs only catalog.events.attendees.read — it must NOT have to call /overview (which requires catalog.events.reports.read) just to show the event title and the show filter.
+         */
+        get: operations["listMyEventAttendees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/events/mine/{eventId}/reports/revenue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Revenue/performance report for ONE event: summary + per-show breakdown + a server-paged order table. It reads exactly the same sources as the overview operation, so the two screens cannot disagree.
+         *     Money is in minor units of the event's single currency. grossRevenueMinor counts only Paid orders in the window; refundedRevenueMinor counts only payment attempts already confirmed as Refunded; netRevenueMinor is their difference. Holds and pending/expired/cancelled orders are never counted as revenue. Refunds are whole-attempt: there is no partial refund, so an attempt's full amount moves to refunded. netRevenueMinor is NOT net of fees - the product has no fee, commission or payout model in any module. When one is added, expose feeMinor and redefine net; do not reuse this field name for the other meaning. `currency` is always the EVENT's currency, even when the window contains no Paid order - an empty window must not render "0 VND" for a USD event.
+         *     `from`/`to` are calendar dates and are interpreted as UTC. A value with no offset is treated as UTC midnight, never as the server's local time.
+         *     Requires catalog.events.reports.read in the current organization. Supplying `q` additionally requires catalog.events.attendees.read - see the parameter.
+         */
+        get: operations["getMyEventRevenueReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/events/{eventId}/shows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createCatalogShow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/shows/{showId}/map-version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["assignCatalogMapVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/shows/{showId}/ticket-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createCatalogTicketType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/ticket-types/{ticketTypeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateCatalogTicketType"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/shows/{showId}/map": {
         parameters: {
             query?: never;
             header?: never;
@@ -94,6 +245,71 @@ export interface paths {
         get: operations["getShowMap"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/shows/{showId}/legacy-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Explicit mutable legacy/unassigned compatibility read for a public offline, non-cancelled show with MapVersionId == null (no age cutoff). This is the current venue live map, not an immutable show snapshot, and returns 404 for assigned, cancelled, online, missing, or non-public shows. */
+        get: operations["getLegacyShowMap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/map/venues/{venueId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getVenueMap"];
+        put: operations["saveVenueMap"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/map/versions/{versionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMapVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/map/venues/{venueId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createMapVersion"];
         delete?: never;
         options?: never;
         head?: never;
@@ -116,7 +332,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/holds": {
+    "/api/booking/holds": {
         parameters: {
             query?: never;
             header?: never;
@@ -125,6 +341,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description Reserve seats and/or GA quota for the current actor. The actor comes from the session only; any actor/user field in the body is ignored. `Idempotency-Key` is scoped to operation `holds:create` and the authenticated actor; the server canonicalizes the payload and hashes it, it never trusts a client fingerprint string. Same key plus an equivalent selection returns the same hold identity and the hold's real expiresAt with 200 instead of 201. Same key with a different selection is 409 IDEMPOTENCY_KEY_REUSED. An earlier attempt with the same key still running is retryable 409 CONCURRENT_MODIFICATION with `Retry-After` — retry with the SAME key. */
         post: operations["createHold"];
         delete?: never;
         options?: never;
@@ -132,31 +349,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/holds/{holdId}": {
+    "/api/booking/holds/{holdId}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
+        /** @description Owner-only read. A hold that does not exist and a hold owned by another actor return an identical 404 body. This call never extends the hold. */
         get: operations["getHold"];
         put?: never;
         post?: never;
+        /** @description Idempotent cancel. Already-cancelled returns 200 Cancelled without releasing again. Past-deadline returns 200 Expired without releasing — the inventory expiry workers own that release. A hold that already has a live order, or is Converted, returns 409 ORDER_ALREADY_CREATED. */
         delete: operations["releaseHold"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/orders": {
+    "/api/booking/orders": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** @description Orders of the current actor only. The owner filter is applied inside the query before counting, so totalCount never leaks system-wide volume. Sorted by createdAt desc then id desc. */
+        get: operations["listOrders"];
         put?: never;
+        /**
+         * @description Turn an active hold into a PendingPayment order. Price and amountMinor are recomputed server-side from Catalog; acceptedTotal is only compared, never trusted. Does NOT call a payment gateway and does NOT flip the hold to Converted — PaymentSettlementService owns that transition.
+         *     `Idempotency-Key` is scoped to operation `orders:create` and the authenticated actor — deliberately a different scope from `holds:create`, so the same key that created a hold cannot create an order. The server hashes the canonicalized payload. Same key and equivalent payload replays the original orderId with 200; same key with a different payload is 409 IDEMPOTENCY_KEY_REUSED; an earlier attempt with the same key still running is retryable 409 CONCURRENT_MODIFICATION with `Retry-After`.
+         */
         post: operations["createOrder"];
         delete?: never;
         options?: never;
@@ -164,13 +388,14 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/orders/{orderId}": {
+    "/api/booking/orders/{orderId}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
+        /** @description Owner-only read. Unknown and foreign orders return an identical 404 body, so this endpoint cannot be used to probe for the existence of other people's orders. */
         get: operations["getOrder"];
         put?: never;
         post?: never;
@@ -180,7 +405,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/orders/{orderId}/payment-attempts": {
+    "/api/payments/attempts": {
         parameters: {
             query?: never;
             header?: never;
@@ -189,7 +414,35 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["createPaymentAttempt"];
+        /**
+         * Start (or resume) a VNPay payment for one order
+         * @description Owner-only. The buyer comes from the session; no `actorId` is accepted from the client. `Idempotency-Key` is scoped to (actor, order) — the same key replays the SAME attempt. Amount and currency always come from the stored order.
+         *     VNPay settles in VND only, and its contract multiplies the amount by 100, so a 2-decimal currency would be sent 100× off. The currency is therefore checked BEFORE any attempt row is written, exactly like the PayPal route, and the failure uses the same stable `currency_not_supported` code.
+         */
+        post: operations["createVnpayPaymentAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payments/paypal/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start (or resume) a PayPal approval for one order
+         * @description Owner-only. The server resolves the buyer from the session; no `actorId` is ever accepted from the client. `Idempotency-Key` is scoped to (actor, order) — the same key replays the SAME attempt.
+         *     A replay NEVER creates a second attempt and never calls PayPal again: the response is the stored approval URL of the existing attempt, so a buyer who retries the request or comes back to checkout with a fresh key continues the SAME PayPal approval. Amount is always the server-side order amount and is never taken from the request.
+         *     `redirectUrl` is `null` when the attempt is no longer usable (expired, already paid, already refunded) — read the order status instead. A Pending attempt with no stored approval URL yields 409 `approval_url_unavailable`; the client must never invent a URL and this never marks the order paid.
+         *     The approval URL carries a buyer secret: it is returned only to the attempt's owner and is never logged.
+         */
+        post: operations["createPaypalPaymentAttempt"];
         delete?: never;
         options?: never;
         head?: never;
@@ -203,6 +456,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description Owner-only, keyset-paginated. The buyer is resolved from the session; no `actorId` is accepted. Tickets exist only after a `payment.confirmed` event issued them for an order the backend had already marked Paid — there is no endpoint that issues a ticket. `nextCursor` is null on the last page. The cursor is opaque and is only valid for the owner: a cursor that is unknown or belongs to someone else yields an empty page, never a 404 that would confirm its existence.
+         *     QR tokens and ticket codes are NOT included — see TICKETING-002. Seat snapshot (D9) IS included so a buyer can see their seat without opening the QR.
+         */
         get: operations["listMyTickets"];
         put?: never;
         post?: never;
@@ -212,7 +469,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/check-ins": {
+    "/me/tickets/{ticketId}/qr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Phát token QR cho MỘT vé của chính chủ vé (TICKETING-002, phương án D7 đề xuất). Token sinh theo yêu cầu: không lưu DB, không trong danh sách vé, response kèm `Cache-Control: no-store` để proxy/CDN không giữ token.
+         *     Owner scope nằm trong điều kiện SQL: vé của người khác và vé không tồn tại cùng trả `NOT_FOUND`, không phân biệt để không lộ sự tồn tại. Vé đã thu hồi không được cấp token mới; token cũ cũng hỏng vì `tokenVersion` đã tăng khi thu hồi.
+         */
+        get: operations["getMyTicketQr"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/check-ins": {
         parameters: {
             query?: never;
             header?: never;
@@ -221,7 +498,288 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Quét vé tại cổng (ADMISSION-002)
+         * @description Route và body đúng theo D1/D12 đã chốt: `POST /api/admission/check-ins`, body `{ showId, qrToken, gateId }`, header `Idempotency-Key` bắt buộc. Chỉ staff đã được phân công cho (show, gate) mới quét được; quyền được tra lại ở mỗi request, không tin claim. 401 CHỈ dành cho staff auth. Rate limit 120/phút theo staff; 600/phút theo IP chỉ áp cho request chưa xác thực (D13). Phản hồi trả kèm snapshot ghế/section để scanner hiển thị (D9); ghế KHÔNG nằm trong token QR.
+         *     `gateId` KHÔNG được tin chỉ vì nó là UUID hợp lệ: server tra bảng `gates` và yêu cầu cổng tồn tại, đang hoạt động, và thuộc đúng `showId` trong request. Cổng không tồn tại / thuộc show khác / đã vô hiệu hoá đều trả cùng một mã đã công bố là `CHECKIN_FORBIDDEN` (403) — không sinh mã lỗi mới, và không lộ ra cổng nào tồn tại. Vì không ghi bản ghi idempotency cho lỗi này, client thử lại cùng `Idempotency-Key` sau khi cấu hình cổng được sửa sẽ xử lý bình thường.
+         */
         post: operations["checkInTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/my-check-in-scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Liệt kê show/cổng được phân công cho staff hiện tại */
+        get: operations["listMyCheckInScopes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/offline-check-in-bundles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tải snapshot vé và public key cho check-in offline
+         * @description Chỉ staff đang được phân công cho đúng show/cổng mới tải được. Gói sống tối đa 12 giờ, chỉ chứa vé đang Issued và chưa check-in tại thời điểm tải; không chứa QR, private key hay PII. Nếu một vé bị thu hồi sau lúc tải gói, thiết bị offline vẫn có thể nhận vé đó; khi đồng bộ, máy chủ xác minh chữ ký bằng key ring (kể cả key Retired) và ghi riêng trường hợp vé đã bị thu hồi. Yêu cầu lặp lại cùng staff/show/cổng/assignment sẽ trả lại bundle còn hiệu lực nếu ticket snapshot vẫn hiện hành. Nếu vé được cấp mới, cấp lại QR, hoặc đã check-in kể từ snapshot, máy chủ tạo bundle mới và giữ bundle cũ để thiết bị đã tải trước đó vẫn đồng bộ được các scan đang chờ.
+         */
+        post: operations["createOfflineCheckInBundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/offline-check-in-bundles/{bundleId}/ticket-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lấy delta vé đã thu hồi hoặc cấp lại QR kể từ lúc tải bundle */
+        get: operations["getOfflineTicketChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/offline-check-ins/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Đồng bộ lượt scan offline theo lô
+         * @description Mỗi scan có EventId idempotent và thời điểm scan trên thiết bị. Mỗi lô nhận 1–100 lượt. Máy chủ xác minh lại chữ ký (gồm key Retired), ID vé, show và trạng thái hiện tại. Đồng hồ thiết bị được kiểm tra để cảnh báo lệch giờ. Timestamp phải nằm trong cửa sổ bundle và assignment; timestamp ngoài cửa sổ bị Rejected và không tham gia chọn winner. Với nhiều scan offline cho cùng vé, ScannedAt sớm nhất hợp lệ thắng kể cả khi đồng bộ sau; đây là thời điểm do client báo cáo, không được máy chủ xác minh và winner rule chỉ là best-effort. Đồng hồ bị chỉnh trong cửa sổ được phép vẫn có thể đổi winner và gate/staff attribution. Các event đã đồng bộ được cập nhật. Một check-in online đã được nhận không bị thay thế bởi scan offline. Mỗi mục độc lập, EventId idempotent; Response 200 có thể trả Conflict hoặc Rejected theo từng mục.
+         */
+        post: operations["syncOfflineCheckIns"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/offline-check-ins/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Đọc lại trạng thái hiện tại của các scan offline đã nhận
+         * @description Staff có thể tra lại tối đa 100 event ID thuộc chính tài khoản của mình. Dùng để nhận biết khi một scan Accepted trước đó được đối soát lại thành Conflict do một thiết bị khác gửi scan có ScannedAt sớm hơn. ScannedAt do client báo cáo và không được máy chủ xác minh; clock rollback trong cửa sổ hợp lệ có thể đổi winner và gate/staff attribution, nên đây chỉ là best-effort. ID không thuộc staff hiện tại sẽ bị bỏ qua.
+         */
+        post: operations["getOfflineCheckInStatuses"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/internal/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cấp phân công quét vé cho staff (D8) — nội bộ Operations
+         * @description Thao tác nâng quyền: yêu cầu policy `PrivilegedMfa` + permission `admission.assignment.manage`. Không có FE quản trị trong Phase 9. Ghi audit với actor/scope/thời điểm.
+         *     Tổ chức lấy từ header `X-Organization-Id`; nếu body gửi kèm `organizationId` khác header thì trả 400 thay vì bỏ qua. Show phải thuộc đúng tổ chức đó (tra qua `IShowOrganizationResolver`), và `gateId` phải là cổng đang hoạt động của CHÍNH show đó — xem `/api/admission/internal/shows/{showId}/gates`. Không đặt được FK (StaffUserId, ShowId, GateId) thì tổ chức đã cấp quyền quét vé sẽ không truy vết được, vì Admission cố tình không nhân bản `OrganizationId` xuống cổng.
+         */
+        post: operations["grantCheckInAssignment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/internal/assignments/{assignmentId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Thu hồi phân công quét vé (D8) — hiệu lực ngay ở request kế tiếp */
+        post: operations["revokeCheckInAssignment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/internal/shows/{showId}/gates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Liệt kê cổng của một show — nội bộ Operations
+         * @description Chỉ trả về cổng của chính `showId`, kể cả khi tổ chức còn sở hữu show khác. Dùng cho màn hình vận hành cổng; cần policy `PrivilegedMfa` + `admission.assignment.manage`.
+         */
+        get: operations["listShowGates"];
+        put?: never;
+        /**
+         * Tạo cổng cho một show — nội bộ Operations
+         * @description Cổng thuộc **đúng một show**, không thuộc venue (một venue phục vụ nhiều tổ chức nên venue không suy ra được tổ chức của cổng) và không thuộc event. Tổ chức của cổng suy ra bằng đường cổng → show → event → organization, nên bảng `gates` cố tình KHÔNG có cột `OrganizationId`: thêm cột đó là tạo hai nguồn sự thật cho cùng một câu hỏi.
+         *     Cùng pattern provisioning như D8: policy `PrivilegedMfa` + permission `admission.assignment.manage`, tổ chức từ header `X-Organization-Id`, show phải thuộc đúng tổ chức. `code` được chuẩn hoá (cắt khoảng trắng, VIẾT HOA) và **trùng mã trong cùng một show** bị từ chối — cùng mã ở hai show khác nhau thì hợp lệ, vì mỗi suất diễn có bố trí cổng riêng. Ghi audit `admission.gate.created`.
+         *     Không có endpoint xoá cổng: cổng đã có lịch sử check-in là dữ liệu đối soát cửa, nên cách ngừng dùng là vô hiệu hoá (`/deactivate`).
+         */
+        post: operations["createShowGate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/internal/gates/{gateId}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Vô hiệu hoá cổng (thay cho xoá) — nội bộ Operations
+         * @description Cổng ngừng dùng: mọi lần quét và cấp phân công mới vào cổng này bị từ chối, nhưng lịch sử check-in cũ vẫn đọc được để đối soát cửa. Idempotent. Bật lại bằng `/activate`. Ghi audit `admission.gate.deactivated`.
+         */
+        post: operations["deactivateShowGate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/internal/gates/{gateId}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bật lại cổng đã vô hiệu hoá — nội bộ Operations
+         * @description Idempotent. Ghi audit `admission.gate.activated`. Không khôi phục phân công cũ đã cấp khi cổng còn hoạt động — phân công phải được cấp lại nếu đã bị thu hồi.
+         */
+        post: operations["activateShowGate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notification-config/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Danh sách notification key theo nhóm, kèm tập biến hợp lệ và quyền của người gọi
+         * @description `groups[].group` là `event` hoặc `system`. Mỗi key có `variables` — tập biến hợp lệ, dùng cho preview và để backend từ chối template dùng biến chưa khai báo. Chỉ cần MỘT trong ba quyền thông báo để đọc danh sách.
+         */
+        get: operations["listNotificationKeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notification-config/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Event mà người gọi được phép cấu hình thông báo */
+        get: operations["listNotificationConfigEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notification-config/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cấu hình của một key trong phạm vi đang chọn, kèm nguồn đang có hiệu lực */
+        get: operations["getNotificationConfig"];
+        /**
+         * Lưu cấu hình cho (key, phạm vi, event)
+         * @description Upsert theo bộ ba (key, scope, eventId) — uniqueness được enforce ở DB bằng hai partial unique index. `enabled: false` là quyết định CÓ CHỦ Ý: hệ thống sẽ không gửi key đó và KHÔNG rơi xuống template mặc định của tầng dưới. Backend từ chối (400) nội dung dùng biến chưa khai báo hoặc cú pháp `{{...}}` hỏng.
+         */
+        put: operations["saveNotificationConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notification-config/config/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Xem trước nội dung sẽ gửi, render từ tập biến hợp lệ của key
+         * @description `data` chỉ nhận biến đã khai báo của key; biến lạ bị bỏ và biến thiếu được điền bằng giá trị mẫu. Khi không có cấu hình nào ở phạm vi này và các tầng dưới, preview trả về nội dung fallback sẽ dùng lúc gửi.
+         */
+        post: operations["previewNotificationConfig"];
         delete?: never;
         options?: never;
         head?: never;
@@ -232,23 +790,350 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        Problem: {
-            /** Format: uri */
-            type?: string;
+        NotificationKey: {
+            /** @description Notification key ổn định, dùng làm `NotificationTemplate.Code`. KHÔNG phải tên hiển thị — đổi tên hiển thị không được làm hỏng template đã lưu. */
+            key: string;
+            displayName: string;
+            /**
+             * @description 0 = System, 1 = Event.
+             * @enum {integer}
+             */
+            group: 0 | 1;
+            /** @description Tập biến hợp lệ — preview dùng danh sách này, lưu thì validate theo nó. */
+            variables: string[];
+        };
+        NotificationKeyGroup: {
+            /** @enum {string} */
+            group: "event" | "system";
+            keys: components["schemas"]["NotificationKey"][];
+        };
+        /** @description Quyền người gọi đang có trên từng phạm vi. */
+        NotificationConfigCapabilities: {
+            canManageSystem: boolean;
+            canManageEventDefaults: boolean;
+            canManageEvent: boolean;
+        };
+        NotificationKeysEnvelope: {
+            success: boolean;
+            data: {
+                groups: components["schemas"]["NotificationKeyGroup"][];
+                capabilities: components["schemas"]["NotificationConfigCapabilities"];
+            };
+        };
+        NotificationConfigEvent: {
+            /** Format: uuid */
+            eventId: string;
+            title: string;
+        };
+        /** @description Cấu hình riêng của phạm vi — một dòng `NotificationTemplate`. */
+        NotificationScopeConfig: {
+            /** @description false = chủ động tắt gửi. Ở phạm vi EventSpecific, hệ thống KHÔNG gửi key này và KHÔNG dùng template mặc định. */
+            enabled: boolean;
+            language: string;
+            pushEnabled: boolean;
+            emailEnabled: boolean;
+            smsEnabled: boolean;
+            pushTitle?: string | null;
+            pushContent?: string | null;
+            pushImageUrl?: string | null;
+            emailSubject?: string | null;
+            emailHtmlContent?: string | null;
+            emailInlineImageUrl?: string | null;
+            smsTextContent?: string | null;
+            variables: string[];
+            version: number;
+            /** Format: date-time */
+            updatedAt?: string | null;
+        };
+        NotificationConfigPreview: {
+            pushTitle?: string | null;
+            pushContent?: string | null;
+            emailSubject?: string | null;
+            emailBody?: string | null;
+            smsContent?: string | null;
+        };
+        NotificationConfig: {
+            key: string;
+            displayName: string;
+            /** @enum {integer} */
+            group: 0 | 1;
+            /** @enum {integer} */
+            scope: 0 | 1 | 2;
+            /** Format: uuid */
+            eventId?: string | null;
+            canManage: boolean;
+            variables: string[];
+            /** @description null = phạm vi này chưa có cấu hình riêng. */
+            config?: (components["schemas"]["NotificationScopeConfig"] | null) & components["schemas"]["NotificationScopeConfig"];
+            /**
+             * @description Tầng cấu hình đang có hiệu lực khi gửi.
+             * @enum {string|null}
+             */
+            effectiveSource?: "eventspecific" | "eventdefault" | "system" | null;
+            /**
+             * @description Tầng đang được kế thừa, chỉ có giá trị khi `config` là null.
+             * @enum {string|null}
+             */
+            inheritedFrom?: "eventspecific" | "eventdefault" | "system" | null;
+            /** @description Cấu hình đã tắt chủ động — không gửi và không fallback. */
+            effectiveSuppressed: boolean;
+            preview?: (components["schemas"]["NotificationConfigPreview"] | null) & components["schemas"]["NotificationConfigPreview"];
+        };
+        NotificationConfigEnvelope: {
+            success: boolean;
+            data: components["schemas"]["NotificationConfig"];
+            message?: string | null;
+            errorCode?: number | null;
+        };
+        SaveNotificationConfig: {
+            key: string;
+            /** @enum {integer} */
+            scope: 0 | 1 | 2;
+            /** Format: uuid */
+            eventId?: string | null;
+            enabled: boolean;
+            /** @default vi */
+            language: string;
+            pushEnabled?: boolean;
+            emailEnabled?: boolean;
+            smsEnabled?: boolean;
+            pushTitle?: string | null;
+            pushContent?: string | null;
+            pushImageUrl?: string | null;
+            emailSubject?: string | null;
+            emailHtmlContent?: string | null;
+            emailInlineImageUrl?: string | null;
+            smsTextContent?: string | null;
+        };
+        /** @description Standard ApiResponse envelope (see PublicEventPageResponse for the same shape). */
+        OrganizerEnvelope: {
+            success: boolean;
+            data: components["schemas"]["OrganizerEventOverview"] | components["schemas"]["OrganizerRevenueReport"];
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        OrganizerEventPageResponse: {
+            success: boolean;
+            data: components["schemas"]["OrganizerEventPage"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        OrganizerAttendeePageResponse: {
+            success: boolean;
+            data: components["schemas"]["OrganizerAttendeePage"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        OrganizerEventPage: {
+            items: components["schemas"]["EventDto"][];
+            /** Format: int64 */
+            totalCount: number;
+            pageNumber: number;
+            pageSize: number;
+            totalPages: number;
+            hasNext: boolean;
+            hasPrevious: boolean;
+        };
+        OrganizerEventHeader: {
+            /** Format: uuid */
+            id: string;
             title: string;
             status: number;
-            code: string;
+            currency: components["schemas"]["Currency"];
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            showCount: number;
+        };
+        /** @description Closed-open UTC window [from, toExclusive). `toExclusive` is null when unbounded. */
+        OrganizerWindow: {
+            /** Format: date-time */
+            from?: string | null;
+            /** Format: date-time */
+            toExclusive?: string | null;
+            /** @enum {string} */
+            timeZone: "UTC";
+        };
+        /** @description Per-show totals. ticketsIssued/ticketsRevoked come from Ticketing, checkedIn from Admission, paidOrders/grossRevenueMinor from Booking, refundedRevenueMinor from Payment. Absent shows report zeros rather than being omitted. */
+        OrganizerShowTotal: {
+            /** Format: uuid */
+            showId: string;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            status: number;
+            ticketsIssued: number;
+            ticketsRevoked: number;
+            checkedIn: number;
+            /** Format: date-time */
+            firstCheckedInAt?: string | null;
+            /** Format: date-time */
+            lastCheckedInAt?: string | null;
+            paidOrders: number;
+            /** Format: int64 */
+            grossRevenueMinor: number;
+            /** Format: int64 */
+            refundedRevenueMinor: number;
+            /** Format: int64 */
+            netRevenueMinor: number;
+        };
+        /** @description Sold tickets per ticket type, taken from `order_items` of Paid orders inside the window — the same source as gross revenue, so ticket counts and money always agree. */
+        OrganizerTicketTypeTotal: {
+            /** Format: uuid */
+            ticketTypeId: string;
+            /** Format: uuid */
+            showId: string;
+            ticketTypeName: string;
+            ticketsIssued: number;
+            /** Format: int64 */
+            revenueMinor: number;
+        };
+        OrganizerEventOverview: {
+            event: components["schemas"]["OrganizerEventHeader"];
+            window: components["schemas"]["OrganizerWindow"];
+            ticketsIssued: number;
+            ticketsRevoked: number;
+            paidOrders: number;
+            /** Format: int64 */
+            grossRevenueMinor: number;
+            /** Format: int64 */
+            refundedRevenueMinor: number;
+            checkedIn: number;
+            currency: components["schemas"]["Currency"];
+            /**
+             * Format: int64
+             * @description Gross minus confirmed refunds. NOT net of fees - the product has no fee or commission model. Source: Payment `payment_attempts` where `Status = Refunded`, mapped back to shows through Booking.
+             */
+            netRevenueMinor: number;
+            byShow: components["schemas"]["OrganizerShowTotal"][];
+            byTicketType: components["schemas"]["OrganizerTicketTypeTotal"][];
+        };
+        /** @description One issued ticket = one attendee. `buyerEmail` is the only PII returned; there is no name, phone number or payment data. The internal `actorId` is deliberately NOT returned - this screen does not use it, and a stable internal id would let rows be correlated across events. */
+        OrganizerAttendee: {
+            /** Format: uuid */
+            ticketId: string;
+            /** Format: uuid */
+            showId: string;
+            /** Format: uuid */
+            orderId?: string | null;
+            seatLabel?: string | null;
+            /**
+             * @description 0=Issued, 1=Revoked
+             * @enum {integer}
+             */
+            status: 0 | 1;
+            revokeReason?: string | null;
+            /** Format: date-time */
+            issuedAt: string;
+            checkedIn: boolean;
+            /** Format: email */
+            buyerEmail?: string | null;
+        };
+        /**
+         * @description One page of attendees PLUS the metadata needed to render the screen (event header and the shows offered as filters).
+         *     `event` and `shows` belong here on purpose: they are the domain of this very filter ("which show do I list?"), and they are not sensitive. Returning them keeps the attendees screen on `catalog.events.attendees.read` alone — a client must not have to call `/overview` (which requires `catalog.events.reports.read`) just to learn the event title.
+         */
+        OrganizerAttendeePage: {
+            event: components["schemas"]["OrganizerEventHeader"];
+            /** @description Shows of this event, ascending by startAt — the options of the show filter. Timing only, no sales figures. */
+            shows: components["schemas"]["OrganizerShowRef"][];
+            attendees: components["schemas"]["OrganizerAttendeeResultPage"];
+        };
+        OrganizerAttendeeResultPage: {
+            items: components["schemas"]["OrganizerAttendee"][];
+            /** Format: int64 */
+            totalCount: number;
+            pageNumber: number;
+            pageSize: number;
+            totalPages: number;
+            hasNext: boolean;
+            hasPrevious: boolean;
+        };
+        /** @description A show offered as a filter value — timing only, no sales or attendee counts. */
+        OrganizerShowRef: {
+            /** Format: uuid */
+            showId: string;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            /** @description ShowStatus — 0 Scheduled, 1 Ongoing, 2 Completed, 3 Cancelled. */
+            status: number;
+        };
+        OrganizerRevenueSummary: {
+            paidOrders: number;
+            ticketsIssued: number;
+            ticketsRevoked: number;
+            checkedIn: number;
+            /** Format: int64 */
+            grossRevenueMinor: number;
+            /** Format: int64 */
+            refundedRevenueMinor: number;
+            /** Format: int64 */
+            netRevenueMinor: number;
+        };
+        /** @description One buyer order. Carries no buyer identity — the order table is the money view; the attendee view (`/attendees`) is where buyer contact is exposed. */
+        OrganizerOrderRow: {
+            /** Format: uuid */
+            orderId: string;
+            /** Format: uuid */
+            showId: string;
+            /** @description PendingPayment | Paid | Expired | Cancelled | LateSuccessRefundPending */
+            status: string;
+            /** Format: int64 */
+            amountMinor: number;
+            currency: components["schemas"]["Currency"];
+            ticketQuantity: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            paidAt?: string | null;
+            /** Format: int64 */
+            refundedAmountMinor: number;
+        };
+        OrganizerOrderPage: {
+            items: components["schemas"]["OrganizerOrderRow"][];
+            /** Format: int64 */
+            totalCount: number;
+            pageNumber: number;
+            pageSize: number;
+            totalPages: number;
+            hasNext: boolean;
+            hasPrevious: boolean;
+        };
+        OrganizerRevenueReport: {
+            event: components["schemas"]["OrganizerEventHeader"];
+            window: components["schemas"]["OrganizerWindow"];
+            currency: components["schemas"]["Currency"];
+            summary: components["schemas"]["OrganizerRevenueSummary"];
+            byShow: components["schemas"]["OrganizerShowTotal"][];
+            orders: components["schemas"]["OrganizerOrderPage"];
+        };
+        /** @description Emitted by Ticketing.Infrastructure/Middleware/ApiProblem.cs. `code` is a numeric BusinessErrorCodes value (NOT a string) — ProblemDetailsAssert in the test suite enforces this repo-wide. Booking additionally sets the string extension member `errorCode` (SCREAMING_SNAKE) so clients have a stable discriminator without parsing numbers. `type` is always `https://httpstatuses.com/{status}`. */
+        Problem: {
+            /** Format: uri */
+            type: string;
+            title: string;
+            status: number;
+            /** @description BusinessErrorCodes value. Booking: 1001 validation, 1002 auth, 1004 not found, 5002 hold expired, 5003 price changed, 5004 inventory unavailable, 5005 idempotency key reused, 5006 concurrent modification, 5007 duplicate seat, 5008 quantity out of range, 5009 ticket type not active, 5010 order already created, 5011 hold not active. */
+            code: number;
+            message: string;
             detail?: string;
             correlationId: string;
+            /** @description Booking-only stable extension, e.g. INVENTORY_UNAVAILABLE, PRICE_CHANGED, CONCURRENT_MODIFICATION. */
+            errorCode?: string;
             errors?: {
                 field?: string;
                 code: string;
             }[];
-        };
-        Money: {
-            /** Format: int64 */
-            amountMinor: number;
-            currency: string;
         };
         Session: {
             authenticated: boolean;
@@ -256,6 +1141,7 @@ export interface components {
             authStrength: "guest" | "oidc" | "password" | "mfa" | "federated";
             subject?: string | null;
             userName?: string | null;
+            email?: string | null;
             roles?: string[];
             /** Format: date-time */
             expiresAt?: string;
@@ -269,34 +1155,439 @@ export interface components {
             /** Format: int64 */
             backlog: number;
         };
-        EventSummary: {
-            eventId: string;
-            name: string;
+        EventCategory: {
+            /**
+             * @description Stable canonical identifier used by API filters and URLs.
+             * @example live-music
+             */
             slug: string;
-            /** @enum {string} */
-            status: "published" | "salesPaused" | "cancelled" | "completed";
+            /**
+             * @description Localized display name.
+             * @example Nhạc sống
+             */
+            name: string;
         };
-        EventDetail: components["schemas"]["EventSummary"] & {
-            description?: string;
-            timezone?: string;
-            shows?: {
-                [key: string]: unknown;
-            }[];
+        CreateEventRequest: {
+            title: string;
+            description?: string | null;
+            /** @description Canonical category slugs. Unknown or inactive slugs are rejected. */
+            categorySlugs?: string[];
+            /**
+             * @deprecated
+             * @description Legacy single-slug input. Prefer categorySlugs.
+             */
+            categorySlug?: string;
+            /**
+             * @deprecated
+             * @description Legacy display-name input accepted only for backward compatibility.
+             */
+            category?: string;
+            /** @enum {integer} */
+            mode: 0 | 1;
+            /** Format: uuid */
+            venueId?: string | null;
+            /** Format: uuid */
+            bannerMediaId?: string | null;
+            /** Format: uuid */
+            bannerMobileMediaId?: string | null;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            currency?: components["schemas"]["Currency"];
         };
-        EventPage: {
-            items: components["schemas"]["EventSummary"][];
-            nextCursor?: string | null;
-            hasMore: boolean;
+        UpdateEventRequest: components["schemas"]["CreateEventRequest"];
+        /**
+         * @description ISO 4217 code of the event's single ticket-pricing currency. One event prices every ticket type in one currency. Omit on create to get the default VND; on update, omit or send the current value to keep it. An unknown code is rejected with error code 3019 (EventCurrencyNotSupported) and is never silently replaced by VND. Once the event has orders or payments, changing it is rejected with error code 3020 (EventCurrencyChangeLocked) because orders captured their currency at checkout. There is no FX conversion: the code is the unit, not a rate.
+         * @default VND
+         * @example VND
+         * @enum {string}
+         */
+        Currency: "VND" | "USD" | "EUR" | "GBP";
+        EventDto: {
+            /** Format: uuid */
+            id?: string;
+            title?: string;
+            description?: string | null;
+            /** @enum {integer} */
+            mode?: 0 | 1;
+            /** Format: uuid */
+            venueId?: string | null;
+            /** Format: uuid */
+            bannerMediaId?: string | null;
+            /** Format: uuid */
+            bannerMobileMediaId?: string | null;
+            deliveryMode?: string | null;
+            refundPolicy?: string | null;
+            supportContactName?: string | null;
+            supportContactPhone?: string | null;
+            seoKeywords?: string | null;
+            bankName?: string | null;
+            bankAccountNumber?: string | null;
+            bankAccountHolder?: string | null;
+            bankBranch?: string | null;
+            organizerName?: string | null;
+            organizerInfo?: string | null;
+            /** Format: uuid */
+            organizerLogoMediaId?: string | null;
+            /** Format: uuid */
+            organizerId?: string;
+            currency?: components["schemas"]["Currency"];
+            /** Format: date-time */
+            startAt?: string;
+            /** Format: date-time */
+            endAt?: string;
+            status?: number;
+            /** @description Whether the event is included by featured=true. */
+            isFeatured?: boolean;
+            /** Format: date-time */
+            approvedAt?: string | null;
+            cancelReason?: string | null;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+            categorySlugs?: string[];
+            /** @description Display names corresponding to categorySlugs. */
+            categoryNames?: string[];
+            categories?: components["schemas"]["EventCategory"][];
+            shows?: components["schemas"]["ShowDto"][];
         };
-        MapSnapshot: {
+        CreateShowRequest: {
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            /** Format: uuid */
+            clientId?: string | null;
+        };
+        AssignMapVersionRequest: {
+            /** Format: uuid */
             mapVersionId: string;
+        };
+        CreateTicketTypeRequest: {
+            /** Format: uuid */
+            seatMapSectionId?: string | null;
+            name: string;
+            /** Format: decimal */
+            price: number;
+            capacity: number;
+            /** @default 1 */
+            minPerOrder: number;
+            /** @default 10 */
+            maxPerOrder: number;
+            description?: string | null;
+            /** Format: uuid */
+            imageMediaId?: string | null;
+            /** Format: date-time */
+            saleStartAt: string;
+            /** Format: date-time */
+            saleEndAt: string;
+            /** Format: uuid */
+            clientId?: string | null;
+        };
+        UpdateTicketTypeRequest: {
+            /** Format: uuid */
+            seatMapSectionId?: string | null;
+            /** @default false */
+            seatMapSectionSpecified: boolean;
+            capacity?: number | null;
+            expectedRevision: number;
+        };
+        ShowDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            eventId: string;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            status: number;
+            /** Format: uuid */
+            mapVersionId?: string | null;
+            /** Format: date-time */
+            createdAt?: string;
+            ticketTypes: components["schemas"]["TicketTypeDto"][];
+        };
+        TicketTypeDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            showId: string;
+            /** Format: uuid */
+            seatMapSectionId?: string | null;
+            name: string;
+            /**
+             * Format: decimal
+             * @description Unit price in the owning event's `currency`; meaningless without it, which is why ticket types carry it on every response.
+             */
+            price: number;
+            currency?: components["schemas"]["Currency"];
+            capacity: number;
+            minPerOrder: number;
+            maxPerOrder: number;
+            description?: string | null;
+            /** Format: uuid */
+            imageMediaId?: string | null;
+            /** Format: date-time */
+            saleStartAt?: string;
+            /** Format: date-time */
+            saleEndAt?: string;
+            status: number;
+            /** Format: date-time */
+            createdAt?: string;
+            revision: number;
+        };
+        ShowResponse: {
+            success: boolean;
+            data: components["schemas"]["ShowDto"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        TicketTypeResponse: {
+            success: boolean;
+            data: components["schemas"]["TicketTypeDto"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        PublicEventPage: {
+            items: components["schemas"]["PublicEvent"][];
+            totalCount: number;
+            pageNumber: number;
+            pageSize: number;
+            totalPages: number;
+            hasNext: boolean;
+            hasPrevious: boolean;
+        };
+        /** @description Public projection of a Catalog event (backend PublicEventDto). It is NOT the organizer EventDto: bank details, SEO keywords, approval timestamps, cancellation reasons and organizer ids are never returned on public reads. `mode`, `status` and nested show/ticket-type statuses are numeric enum values because the API serializes enums as numbers. */
+        PublicEvent: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            description?: string | null;
+            categorySlugs: string[];
+            categoryNames: string[];
+            categories: components["schemas"]["EventCategory"][];
+            /**
+             * @deprecated
+             * @description Legacy single category slug. Prefer categorySlugs.
+             */
+            categorySlug?: string | null;
+            /**
+             * @deprecated
+             * @description Legacy display-name category. Do not use for filtering.
+             */
+            categoryName?: string | null;
+            /** @enum {integer} */
+            mode: 0 | 1;
+            /** Format: uuid */
+            venueId: string | null;
+            /** Format: uuid */
+            bannerMediaId: string | null;
+            /** Format: uuid */
+            bannerMobileMediaId: string | null;
+            deliveryMode: string | null;
+            refundPolicy: string | null;
+            supportContactName: string | null;
+            supportContactPhone: string | null;
+            organizerName: string | null;
+            organizerInfo: string | null;
+            /** Format: uuid */
+            organizerLogoMediaId: string | null;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            status: number;
+            isFeatured: boolean;
+            currency: components["schemas"]["Currency"];
+            shows: components["schemas"]["PublicShow"][];
+        };
+        /** @description Public projection of a show (backend PublicShowDto). */
+        PublicShow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            status: number;
+            ticketTypes: components["schemas"]["PublicTicketType"][];
+        };
+        /** @description Public projection of a ticket type (backend PublicTicketTypeDto). */
+        PublicTicketType: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            seatMapSectionId: string | null;
+            name: string;
+            /**
+             * Format: decimal
+             * @description Unit price in the owning event's `currency`; meaningless without it.
+             */
+            price: number;
+            currency: components["schemas"]["Currency"];
+            capacity: number;
+            minPerOrder: number;
+            maxPerOrder: number;
+            description: string | null;
+            /** Format: uuid */
+            imageMediaId: string | null;
+            /** Format: date-time */
+            saleStartAt: string;
+            /** Format: date-time */
+            saleEndAt: string;
+            status: number;
+        };
+        PublicEventResponse: {
+            success: boolean;
+            data: components["schemas"]["PublicEvent"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        PublicEventPageResponse: {
+            success: boolean;
+            data: components["schemas"]["PublicEventPage"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        SaveVenueMapRequest: {
+            mapImageUrl?: string | null;
+            mapImageRotation?: (0 | 90 | 180 | 270) | null;
+            /** @default false */
+            removeMapImage: boolean;
+            /** @description Numeric JSON token; the If-Match header must carry the same revision. */
+            expectedVersion?: number | string | null;
+            sections: components["schemas"]["MapSectionRequest"][];
+        };
+        MapSectionRequest: {
+            /** Format: uuid */
+            id?: string | null;
+            name: string;
+            /** @enum {integer} */
+            type: 0 | 1;
+            points?: number[] | null;
+            color?: string | null;
+            gaCapacity?: number | null;
+            rows?: components["schemas"]["MapRowRequest"][] | null;
+        };
+        MapRowRequest: {
+            /** Format: uuid */
+            id?: string | null;
+            rowLabel: string;
+            displayOrder: number;
+            seatCount: number;
+            seats?: components["schemas"]["MapSeatRequest"][] | null;
+        };
+        MapSeatRequest: {
+            seatNumber: string;
+            /** Format: double */
+            positionX?: number | null;
+            /** Format: double */
+            positionY?: number | null;
+            /** @default true */
+            isActive: boolean;
+        };
+        SaveVenueMapResponse: {
+            success: boolean;
+            data: components["schemas"]["SaveVenueMapResult"] | null;
+            errorCode?: number | null;
+            message?: string | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        SaveVenueMapResult: {
+            /** Format: uuid */
+            venueId: string;
+            /** Format: int64 */
+            version: number;
+            sections: components["schemas"]["MapSection"][];
+        };
+        CreateMapVersionRequest: {
+            /** Format: uuid */
+            resourceId: string;
+            /** @description Optional source revision token for a new or replayed snapshot request. */
+            expectedVersion?: number | string | null;
+        };
+        MapVersionResponse: {
+            success: boolean;
+            data: components["schemas"]["MapVersion"] | null;
+            errorCode?: number | null;
+            message?: string | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        MapVersion: {
+            /** Format: uuid */
+            versionId: string;
+            /** Format: uuid */
+            venueId: string;
+            versionNumber: number;
             schemaVersion: number;
-            canvas: {
-                [key: string]: unknown;
-            };
-            zones: {
-                [key: string]: unknown;
-            }[];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @description Standard API response envelope returned by the runtime controllers. */
+        MapResponse: {
+            success: boolean;
+            data: components["schemas"]["MapSnapshot"] | null;
+            errorCode?: number | null;
+            message?: string | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        /** @description VenueMapDto payload. It is immutable for getShowMap; the legacy/unassigned getLegacyShowMap compatibility read returns the current mutable venue map. */
+        MapSnapshot: {
+            /** Format: uuid */
+            venueId: string;
+            mapImageUrl?: string | null;
+            /** @enum {integer} */
+            mapImageRotation: 0 | 90 | 180 | 270;
+            /** Format: date-time */
+            updatedAt?: string | null;
+            /** Format: int64 */
+            version: number;
+            sections: components["schemas"]["MapSection"][];
+        };
+        MapSection: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @enum {integer} */
+            type: 0 | 1;
+            points?: number[] | null;
+            color?: string | null;
+            gaCapacity?: number | null;
+            seatCount: number;
+            rows: components["schemas"]["MapRow"][];
+        };
+        MapRow: {
+            /** Format: uuid */
+            id: string;
+            rowLabel: string;
+            displayOrder: number;
+            seatCount: number;
+            isGenerated: boolean;
+            seats: components["schemas"]["MapSeat"][];
+        };
+        MapSeat: {
+            /** Format: uuid */
+            id: string;
+            seatNumber: string;
+            /** Format: double */
+            positionX?: number | null;
+            /** Format: double */
+            positionY?: number | null;
+            isActive: boolean;
         };
         AvailabilitySnapshot: {
             showId: string;
@@ -308,79 +1599,422 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /** @description Seats and GA items may be combined. At least one of `seats`/`gaItems` must be present. Duplicate seat ids are rejected; GA entries for the same bucket are summed. Actor is never read from this body. */
         CreateHoldRequest: {
+            /** Format: uuid */
             showId: string;
-            selection: {
-                /** @constant */
-                mode: "reservedSeating";
-                inventoryUnitIds: string[];
-            } | {
-                /** @constant */
-                mode: "generalAdmission";
-                items: {
-                    ticketTypeId: string;
-                    quantity: number;
-                }[];
-            };
-        };
-        Hold: {
-            holdId: string;
-            showId: string;
-            /** @enum {string} */
-            status: "active" | "converted" | "released" | "expired" | "cancelled";
-            /** Format: date-time */
-            expiresAt: string;
-            items: {
-                [key: string]: unknown;
+            seats?: {
+                /** Format: uuid */
+                inventoryUnitId: string;
+            }[];
+            gaItems?: {
+                /** Format: uuid */
+                bucketId: string;
+                quantity: number;
             }[];
         };
-        CreateOrderRequest: {
+        /** @description Identical shape for 201 (created) and 200 (idempotent replay). `serverTime` is the database clock read while serving this request, so the client can render a countdown without trusting its own clock. */
+        CreateHoldResponse: {
+            /** Format: uuid */
             holdId: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            serverTime: string;
+        };
+        /** @description Owner-only. `status` is the persisted state; `effectiveStatus` additionally reports `Expired` when an Active hold is past its deadline. Never contains buyer or payment data. A GET does not extend the hold. */
+        HoldResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            showId: string;
+            status: components["schemas"]["HoldStatus"];
+            effectiveStatus: components["schemas"]["HoldStatus"];
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            serverTime: string;
+            items: {
+                /** Format: uuid */
+                inventoryUnitId?: string | null;
+                /** Format: uuid */
+                bucketId?: string | null;
+                quantity: number;
+            }[];
+        };
+        /** @enum {string} */
+        HoldStatus: "Active" | "Converted" | "Expired" | "Cancelled";
+        /** @description `status` is Cancelled for an active hold that was just released or for a repeat cancel, and Expired when the deadline had already passed. The Expired case deliberately does NOT release inventory — the expiry workers do. */
+        CancelHoldResponse: {
+            /** Format: uuid */
+            holdId: string;
+            status: components["schemas"]["HoldStatus"];
+        };
+        /**
+         * @description `acceptedTotal` is the total the buyer agreed to, used only to detect a price change. The server always recomputes the price from Catalog; a mismatch is reported as 409 PRICE_CHANGED with the new amountMinor. `acceptedCurrency` is the optional same-idea companion for the currency.
+         *     `buyer` and `termsAccepted`/`termsVersion` are INPUT ONLY. They are validated, then written to `orders` as an immutable snapshot in the same transaction that creates the order and its items, together with a server/DB-stamped `termsAcceptedAt` (UTC). `termsAccepted` must be true — a request with false or missing buyer/consent is rejected 400 and no order row is written. None of these values are ever echoed back: see `OrderView` for what clients may read. Replaying the same Idempotency-Key returns the original order and never overwrites the snapshot with retry data (a different payload under the same key is 409 IDEMPOTENCY_KEY_REUSED).
+         */
+        CreateOrderRequest: {
+            /** Format: uuid */
+            holdId: string;
+            /** @description Persisted as PII for internal reconciliation/tax purposes only. Not returned by any public Booking endpoint. */
             buyer: {
                 fullName: string;
                 /** Format: email */
                 email: string;
                 phone: string;
             };
+            /**
+             * @description Must be true; the order is not created otherwise.
+             * @constant
+             */
+            termsAccepted: true;
+            /** @description Version of the terms the buyer accepted. Recorded as evidence of consent. */
             termsVersion: string;
+            /** Format: int64 */
+            acceptedTotal: number;
+            /** @description Optional. Currency the buyer confirmed. When present and different from the server price, the checkout is rejected 409 PRICE_CHANGED exactly like a mismatched `acceptedTotal`. The stored order currency always comes from the server regardless of this field. */
+            acceptedCurrency?: components["schemas"]["Currency"];
         };
-        Order: {
+        /**
+         * @description One shape shared by POST /orders, GET /orders/{id}, and each element of GET /orders. `amountMinor` is an integer in the minor units of `currency` (VND has 0 decimals, so 1 đồng = 1 minor unit; a 2-decimal currency stores cents). Both values are captured server-side from the event's currency and are never taken from the request.
+         *     Deliberately ABSENT and must not be added without a contract revision: buyer name/email/phone, `termsAccepted`/`termsVersion`/`termsAcceptedAt`, the actor id, the idempotency key, and any payment instrument or gateway secret/token/ signature. The buyer snapshot and consent evidence exist in the database for internal reconciliation and are readable by no public Booking endpoint; this task intentionally opens no endpoint that returns them.
+         */
+        OrderView: {
+            /** Format: uuid */
             orderId: string;
-            orderCode: string;
-            /** @enum {string} */
-            status: "pendingPayment" | "paid" | "paymentFailed" | "expired" | "cancelled" | "refunded";
-            total: components["schemas"]["Money"];
+            /** Format: uuid */
+            holdId: string;
+            status: components["schemas"]["OrderStatus"];
+            /**
+             * Format: int64
+             * @description Server-computed total in the minor units of `currency`.
+             */
+            amountMinor: number;
+            currency: components["schemas"]["Currency"];
+            /**
+             * Format: date-time
+             * @description Inherited from the hold; checkout does not extend the TTL.
+             */
+            expiresAt: string;
             /** Format: date-time */
-            expiresAt?: string | null;
+            createdAt: string;
             items: {
-                [key: string]: unknown;
+                /** Format: uuid */
+                ticketTypeId: string;
+                quantity: number;
+                /** Format: int64 */
+                unitPriceMinor: number;
             }[];
         };
-        PaymentHandoff: {
-            paymentAttemptId: string;
-            /** @enum {string} */
-            method: "redirect" | "qr" | "embedded";
+        /** @description Flat envelope, NOT wrapped in ApiResponse and NOT the Ticketing.Core PagedResult (which names the field pageNumber). `totalCount` counts only the requesting actor's orders. */
+        OrderPageResponse: {
+            items: components["schemas"]["OrderView"][];
+            /** Format: int64 */
+            totalCount: number;
+            page: number;
+            pageSize: number;
+        };
+        /** @enum {string} */
+        OrderStatus: "PendingPayment" | "Paid" | "Expired" | "Cancelled" | "LateSuccessRefundPending";
+        /** @description `orderId` is the only field. Amount, currency and the buyer are taken from the order the server already holds — a client can never influence what is charged. */
+        CreatePaymentAttemptRequest: {
+            /** Format: uuid */
+            orderId: string;
+        };
+        /** @description Identical shape for 201 (new checkout) and 200 (replay / resume), so the client handles one contract. `redirectUrl` is a real approval URL ONLY when it is non-null and the attempt is still Pending and unexpired; `null` means "read the order status instead". Treat the URL as a buyer secret: never log it, never show it to anyone but the signed-in owner. */
+        PaypalAttemptResult: {
+            /** Format: uuid */
+            attemptId: string;
+            /** @example PayPal */
+            provider: string;
+            /** @description Provider-side order id. This is the same value PayPal returns as the `token` query parameter on the return URL, and what POST /api/payments/paypal/capture takes as `orderToken`. */
+            providerReference: string;
+            status: components["schemas"]["PaymentAttemptStatus"];
             /** Format: uri */
-            redirectUrl?: string | null;
+            redirectUrl: string | null;
+        };
+        /** @description Same shape for 201 (new checkout) and 200 (replay). The URL is signed by the merchant and is rebuilt from the STORED attempt amount and currency, never from request data. Amount and currency are not echoed — read them from the order. */
+        VnpayAttemptResult: {
+            /** Format: uuid */
+            attemptId: string;
+            /** Format: uri */
+            redirectUrl: string;
+        };
+        /** @enum {string} */
+        PaymentAttemptStatus: "Pending" | "Paid" | "Expired" | "Refunded" | "UnknownPendingReconciliation";
+        /** @description Payments module conflicts are plain JSON, not problem+json, so the discriminator is the `error` string. `retryWithNewIdempotencyKey`, when true, means the same key will keep failing: the client must send a NEW key. */
+        PaymentError: {
+            /** @enum {string} */
+            error: "order_not_payable" | "payment_pending_reconciliation" | "payment_attempt_active" | "checkout_creation_failed" | "approval_url_unavailable" | "idempotency_key_provider_mismatch" | "currency_not_supported" | "hold_expiring";
+            retryWithNewIdempotencyKey?: boolean;
+            /** @description Present with `hold_expiring`; the current hold is too close to its deadline to start a payment attempt. Create a new hold and order, then retry checkout. */
+            retryWithNewHold?: boolean;
+            /**
+             * @description The provider the server is refusing to cross: with `payment_attempt_active` it owns the pending attempt blocking this request; with `idempotency_key_provider_mismatch` it already consumed this idempotency key; with `currency_not_supported` it cannot handle the order's currency. Lets the UI say "a VNPay payment is already in progress" or "this key belongs to VNPay" instead of a generic error.
+             * @example VNPay
+             * @example PayPal
+             */
+            provider?: string;
+            /**
+             * @description The order's currency. Only present with `currency_not_supported`.
+             * @example VND
+             */
+            currency?: string;
+        };
+        /**
+         * @description One issued ticket. `ticketId` is deterministic from (orderItemId, ordinal), so a replayed `payment.confirmed` returns the same id instead of minting a second ticket.
+         *     `eventId` and `ticketCode` are deliberately ABSENT: neither has a column in the `tickets` table, and both belong to TICKETING-002 (QR signer with key rotation) — inventing them here would describe a contract the backend does not implement. Adding them is a contract revision, not a quiet addition.
+         *     `seatLabel`/`sectionId` là snapshot D9 chụp lúc phát hành vé: có với vé reserved, `null` với vé GA. `null` KHÔNG phải tín hiệu "vé hỏng" và client không được suy ra loại vé từ nó.
+         */
+        Ticket: {
+            /** Format: uuid */
+            ticketId: string;
+            /** Format: uuid */
+            orderId: string;
+            /** Format: uuid */
+            orderItemId: string;
+            /** @description Position within the order item; unique per (orderItemId, ordinal). */
+            ordinal: number;
+            /** Format: uuid */
+            showId: string;
+            status: components["schemas"]["TicketStatus"];
+            /** @description Bumped when a token must stop validating (TICKETING-003). */
+            tokenVersion: number;
+            /** @description Snapshot nhãn ghế lúc phát hành (D9). null = vé GA hoặc chưa gán ghế. */
+            seatLabel?: string | null;
+            /** Format: uuid */
+            sectionId?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @description Token QR ký cho một vé (TICKETING-002, D7 đề xuất). `token` là bí mật của chủ vé: client không được đưa vào URL, log, analytics hay storage bền vững. */
+        TicketQr: {
+            /** Format: uuid */
+            ticketId: string;
+            /** Format: uuid */
+            showId: string;
+            /** @description Token đã ký (ES256). Chứa ticketId/showId/tokenVersion/kid/iss/aud/iat/exp; KHÔNG chứa ghế, PII hay mã đơn. */
+            token: string;
+            /** @description Id của khóa đã ký; verifier cần PUBLIC key tương ứng. */
+            kid: string;
+            /**
+             * Format: date-time
+             * @description Hết hạn = hết show + 24h (D5).
+             */
+            expiresAt: string;
+            /** @description Snapshot ghế (D9); null = vé GA. */
+            seatLabel?: string | null;
+            /** Format: uuid */
+            sectionId?: string | null;
+        };
+        /** @description Problem Details của endpoint phát QR, luôn kèm `errorCode` ổn định. */
+        TicketQrError: {
+            code?: number;
+            /** @enum {string} */
+            errorCode?: "NOT_FOUND" | "TICKET_REVOKED" | "TICKET_SHOW_UNAVAILABLE" | "SHOW_CANCELLED" | "QR_NOT_CONFIGURED" | "INTERNAL_ERROR";
+            detail?: string | null;
+        };
+        /**
+         * @description `Issued` và `Revoked` tồn tại (Phase 9). `Revoked` do TICKETING-003 đặt khi vé bị hoàn hoặc thu hồi thủ công; enum chỉ mở rộng theo chiều thêm, không đổi giá trị cũ.
+         * @enum {string}
+         */
+        TicketStatus: "Issued" | "Revoked";
+        TicketPage: {
+            items: components["schemas"]["Ticket"][];
+            nextCursor?: string | null;
+            hasMore: boolean;
+        };
+        CheckInRequest: {
+            /** Format: uuid */
+            showId: string;
+            /** @description Token QR do chính hệ thống ký (TICKETING-002). Không chứa ghế, không chứa PII, không chứa mã đơn. Chỉ PUBLIC key được dùng để verify ở phía Admission. */
+            qrToken: string;
+            /** Format: uuid */
+            gateId: string;
+        };
+        CheckInAccepted: {
+            /** Format: uuid */
+            ticketId: string;
+            /** Format: uuid */
+            showId: string;
+            /** Format: uuid */
+            gateId: string;
+            /** @description Snapshot ghế tại thời điểm quét (D9). `null` nghĩa là vé KHÔNG có snapshot — không được suy ra là vé GA. Client tuyệt đối không suy diễn loại vé từ trường này. */
+            seatLabel?: string | null;
+            /** Format: uuid */
+            sectionId?: string | null;
+            /**
+             * Format: date-time
+             * @description Lấy từ clock của database.
+             */
+            checkedInAt: string;
+            /** @enum {string} */
+            result: "accepted";
+        };
+        CheckInError: {
+            /** @enum {string} */
+            error: "ValidationError" | "Conflict" | "Forbidden" | "ServiceUnavailable";
+            /** @enum {string} */
+            errorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "CHECKIN_FORBIDDEN" | "TICKET_ALREADY_USED" | "TICKET_REVOKED" | "WRONG_SHOW" | "INVALID_TOKEN" | "EXPIRED_TOKEN" | "SHOW_CANCELLED" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_IN_PROGRESS" | "QR_KEYS_UNAVAILABLE" | "RATE_LIMITED";
+            detail?: string | null;
+            /**
+             * Format: date-time
+             * @description Chỉ có khi `TICKET_ALREADY_USED`. KHÔNG kèm dữ liệu cá nhân của người quét trước.
+             */
+            firstCheckedInAt?: string | null;
+        };
+        CheckInScope: {
+            /** Format: uuid */
+            assignmentId: string;
+            /** Format: uuid */
+            showId: string;
+            /** Format: uuid */
+            gateId: string;
+            gateCode: string;
+            gateName: string;
+        };
+        OfflineCheckInBundleRequest: {
+            /** Format: uuid */
+            showId: string;
+            /** Format: uuid */
+            gateId: string;
+        };
+        OfflineCheckInBundle: {
+            /** Format: uuid */
+            bundleId: string;
+            /** Format: uuid */
+            staffUserId: string;
+            /** Format: uuid */
+            showId: string;
+            /** Format: uuid */
+            gateId: string;
+            /** Format: date-time */
+            assignmentValidFrom: string;
+            /** Format: date-time */
+            issuedAt: string;
             /** Format: date-time */
             expiresAt: string;
+            issuer: string;
+            audience: string;
+            publicKeys: components["schemas"]["TicketQrVerificationKey"][];
+            tickets: components["schemas"]["OfflineBundleTicket"][];
         };
-        Ticket: {
-            ticketId: string;
-            ticketCode: string;
-            eventId: string;
-            showId: string;
+        TicketQrVerificationKey: {
+            kid: string;
             /** @enum {string} */
-            status: "active" | "checkedIn" | "revoked" | "refunded";
-        };
-        CheckInResult: {
-            /** @enum {string} */
-            decision: "accepted" | "rejected";
-            /** @enum {string} */
-            reasonCode: "valid" | "alreadyUsed" | "wrongEvent" | "notActive" | "invalidToken";
-            ticketId?: string | null;
+            algorithm: "ES256";
+            publicKeySpkiBase64: string;
             /** Format: date-time */
-            occurredAt: string;
+            notBefore: string;
+            /** Format: date-time */
+            notAfter?: string | null;
+            acceptsVerification: boolean;
+        };
+        OfflineBundleTicket: {
+            /** Format: uuid */
+            ticketId: string;
+            tokenVersion: number;
+            seatLabel?: string | null;
+            /** Format: uuid */
+            sectionId?: string | null;
+        };
+        OfflineCheckInSyncRequest: {
+            /** Format: uuid */
+            bundleId: string;
+            scans: components["schemas"]["OfflineQueuedScan"][];
+        };
+        OfflineQueuedScan: {
+            /**
+             * Format: uuid
+             * @description Idempotency key per offline scan event.
+             */
+            eventId: string;
+            qrToken: string;
+            /**
+             * Format: date-time
+             * @description Client-reported device time. It is checked against bundle/assignment windows but is not server-verifiable; earliest-time winner resolution is best-effort.
+             */
+            scannedAt: string;
+        };
+        OfflineCheckInSyncResponse: {
+            items: components["schemas"]["OfflineCheckInSyncResult"][];
+        };
+        OfflineCheckInSyncResult: {
+            /** Format: uuid */
+            eventId: string;
+            /** @enum {string} */
+            outcome: "Accepted" | "Conflict" | "Rejected";
+            /** Format: date-time */
+            checkedInAt?: string | null;
+            /** @description SCAN_TIME_OUTSIDE_BUNDLE and SCAN_TIME_OUTSIDE_ASSIGNMENT are terminal rejections; those scans are not recorded or considered when resolving a ticket winner. */
+            errorCode?: string | null;
+            /** Format: uuid */
+            gateId?: string | null;
+            /** @description SCANNED_AT_UNVERIFIED is returned for processed scans because ScannedAt is client-supplied; earliest-time conflict resolution is best-effort and is not a trusted timestamp guarantee. */
+            warnings?: string[] | null;
+        };
+        OfflineCheckInStatusRequest: {
+            eventIds: string[];
+        };
+        OfflineCheckInStatusResponse: {
+            items: components["schemas"]["OfflineCheckInEventStatus"][];
+            /**
+             * Format: date-time
+             * @description Server time for local result retention.
+             */
+            serverNow: string;
+        };
+        OfflineCheckInEventStatus: {
+            /** Format: uuid */
+            eventId: string;
+            /** Format: uuid */
+            ticketId: string;
+            /** @enum {string} */
+            outcome: "Accepted" | "Conflict";
+            /** Format: date-time */
+            checkedInAt?: string | null;
+            /** Format: uuid */
+            conflictWithEventId?: string | null;
+        };
+        CheckInAssignment: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            staffUserId?: string;
+            /** Format: uuid */
+            showId?: string;
+            /** Format: uuid */
+            gateId?: string;
+            /** Format: uuid */
+            organizationId?: string;
+            /** @enum {string} */
+            permission?: "admission.checkin.execute";
+            /** Format: date-time */
+            validFrom?: string;
+            /** Format: date-time */
+            validUntil?: string | null;
+        };
+        /** @description Cổng của MỘT show. Không có `organizationId`: tổ chức suy ra theo đường show → event → organization, và nhân bản nó xuống đây sẽ tạo hai nguồn sự thật cho cùng một câu hỏi. Danh tính của một cổng là cặp `(showId, code)` — cùng mã ở hai show khác nhau là hai cổng khác nhau. */
+        AdmissionGate: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            showId?: string;
+            /** @description Mã hiển thị trên biển cổng; đã chuẩn hoá (cắt khoảng trắng, viết hoa). */
+            code?: string;
+            name?: string;
+            /**
+             * @description `Inactive` = cổng đã đóng: không cấp phân công mới, không quét vé mới, nhưng lịch sử check-in cũ vẫn đọc được. KHÔNG có trạng thái xoá — cổng có lịch sử không xoá được (FK `Restrict`), cách ngừng dùng duy nhất là vô hiệu hoá.
+             * @enum {string}
+             */
+            status?: "Active" | "Inactive";
+            /** Format: date-time */
+            revokedAt?: string | null;
+            /** Format: uuid */
+            grantedBy?: string;
+            /** Format: uuid */
+            revokedBy?: string;
         };
     };
     responses: {
@@ -420,6 +2054,17 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Booking conflict. The stable discriminator is the `errorCode` extension member; `code` stays a numeric BusinessErrorCodes value. INVENTORY_UNAVAILABLE, HOLD_EXPIRED, and PRICE_CHANGED are definitive failures (nothing was created). CONCURRENT_MODIFICATION is a retryable "result unknown yet" — retry the SAME Idempotency-Key after the indicated Retry-After. HOLD_NOT_ACTIVE and ORDER_ALREADY_CREATED mean the hold is no longer usable as-is. */
+        BookingConflict: {
+            headers: {
+                /** @description Present only for CONCURRENT_MODIFICATION. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Request validation or semantic rule failed */
         ValidationError: {
             headers: {
@@ -429,9 +2074,10 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Rate limit exceeded */
+        /** @description Rate limit exceeded (Booking:RateLimit, or an Identity limiter). Emitted before the endpoint handler runs, so the body is identical whether or not the target resource exists — 429 cannot be used to probe for hold/order ids. `Retry-After` carries the seconds until the current fixed window resets. Over-budget requests are rejected immediately and never queued. */
         RateLimited: {
             headers: {
+                /** @description Seconds to wait before retrying. */
                 "Retry-After"?: number;
                 [name: string]: unknown;
             };
@@ -444,11 +2090,23 @@ export interface components {
         Limit: number;
         Cursor: string;
         EventId: string;
+        Page: number;
+        PageSize: number;
         ShowId: string;
+        TicketTypeId: string;
+        VenueId: string;
+        MapVersionId: string;
+        /** @description Exactly one concrete numeric revision token; wildcard and weak ETag values are rejected. */
+        IfMatch: string;
         HoldId: string;
         OrderId: string;
+        /** @description Shared header contract only: name, transport and validation (1..255 characters). The scope and the replay semantics are decided per operation and written in that operation's description — this component is not their source of truth. Booking scopes the key per operation and actor (`holds:create` and `orders:create` are separate scopes); Payments scopes it to (actor, order). The Admission check-in key is still undecided (PD-010 D1) and must not inherit the Booking or Payments semantics. */
         IdempotencyKey: string;
         CsrfToken: string;
+        /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+        OrganizationId: string;
+        ShowIdPath: string;
+        GateId: string;
     };
     requestBodies: never;
     headers: never;
@@ -524,13 +2182,29 @@ export interface operations {
             };
         };
     };
-    listEvents: {
+    listCatalogEvents: {
         parameters: {
             query?: {
-                limit?: components["parameters"]["Limit"];
-                cursor?: components["parameters"]["Cursor"];
-                query?: string;
-                city?: string;
+                q?: string;
+                /** @description Canonical category slug to match. */
+                category?: string;
+                /** @description Comma-separated canonical category slugs; matches any supplied category. */
+                categories?: string;
+                /**
+                 * @deprecated
+                 * @description Legacy alias for category.
+                 */
+                categorySlug?: string;
+                from?: string;
+                to?: string;
+                /** @description Return featured events. Until a curated flag exists, uses StartAt ascending as a stable proxy. */
+                featured?: boolean;
+                /** @description Return events without a category assignment. When true, category and categories are ignored. */
+                uncategorized?: boolean;
+                /** @description Sort mode. trending prioritizes events with tickets currently on sale, then StartAt and Id as a proxy. */
+                sort?: "trending";
+                page?: number;
+                pageSize?: number;
             };
             header?: never;
             path?: never;
@@ -538,18 +2212,42 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Published events */
+            /** @description Published and completed events */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EventPage"];
+                    "application/json": components["schemas"]["PublicEventPageResponse"];
                 };
             };
         };
     };
-    getEvent: {
+    createCatalogEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateEventRequest"];
+            };
+        };
+        responses: {
+            /** @description Event created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDto"];
+                };
+            };
+        };
+    };
+    getCatalogEvent: {
         parameters: {
             query?: never;
             header?: never;
@@ -560,17 +2258,289 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Published event detail */
+            /** @description Published event detail in the standard API response envelope */
             200: {
                 headers: {
-                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EventDetail"];
+                    "application/json": components["schemas"]["PublicEventResponse"];
                 };
             };
             404: components["responses"]["NotFound"];
+        };
+    };
+    updateCatalogEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateEventRequest"];
+            };
+        };
+        responses: {
+            /** @description Event updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDto"];
+                };
+            };
+        };
+    };
+    listMyEvents: {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive title filter. */
+                q?: string;
+                status?: "all" | "upcoming" | "past" | "pending" | "draft" | "cancelled";
+                /** @description Stable sort; Id is always the final tiebreaker. */
+                sort?: "start_asc" | "start_desc" | "title_asc";
+                page?: number;
+                pageSize?: number;
+            };
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of organizer events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerEventPageResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getMyEventOverview: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event overview with KPI and breakdowns */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listMyEventAttendees: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                /** @description Restrict to one show of this event; ignored when it is not one of them. */
+                showId?: string;
+                /** @description Ticket status filter. */
+                status?: "issued" | "revoked";
+            };
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Attendees of ONE event, one page, plus the event header and the shows offered as filter options. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerAttendeePageResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getMyEventRevenueReport: {
+        parameters: {
+            query?: {
+                /** @description Inclusive start of the window, UTC. A date without an offset means UTC midnight. */
+                from?: string;
+                /** @description Inclusive END DATE, UTC - the window closes at 00:00 of the following day. A date without an offset means UTC midnight of that day. */
+                to?: string;
+                /** @description Case-insensitive buyer-email filter for the order table. REQUIRES `catalog.events.attendees.read` in addition to `catalog.events.reports.read`; returns 403 otherwise. Even though the response never echoes an email, a reports-only reader could otherwise probe candidate emails and confirm that an order exists. Omit `q` for a plain revenue report. */
+                q?: string;
+                page?: components["parameters"]["Page"];
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revenue report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizerEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createCatalogShow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateShowRequest"];
+            };
+        };
+        responses: {
+            /** @description Show created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowResponse"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+        };
+    };
+    assignCatalogMapVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignMapVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Show assigned to the immutable map snapshot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowResponse"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    createCatalogTicketType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTicketTypeRequest"];
+            };
+        };
+        responses: {
+            /** @description Ticket type created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketTypeResponse"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    updateCatalogTicketType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticketTypeId: components["parameters"]["TicketTypeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTicketTypeRequest"];
+            };
+        };
+        responses: {
+            /** @description Ticket type updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketTypeResponse"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
         };
     };
     getShowMap: {
@@ -584,17 +2554,254 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Immutable published map revision */
+            /** @description Immutable published map revision in the standard API response envelope */
             200: {
                 headers: {
-                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MapSnapshot"];
+                    "application/json": components["schemas"]["MapResponse"];
                 };
             };
-            404: components["responses"]["NotFound"];
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapResponse"];
+                };
+            };
+        };
+    };
+    getLegacyShowMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current mutable venue map for an eligible legacy/unassigned show */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapResponse"];
+                };
+            };
+            /** @description Resource not found or hidden by scope */
+            404: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getVenueMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                venueId: components["parameters"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authenticated organizer live map; anonymous venue-wide live-map reads are disabled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapResponse"];
+                };
+            };
+        };
+    };
+    saveVenueMap: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Exactly one concrete numeric revision token; wildcard and weak ETag values are rejected. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                venueId: components["parameters"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveVenueMapRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved live map and its new revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveVenueMapResponse"];
+                };
+            };
+            /** @description Invalid request or If-Match */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveVenueMapResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Venue not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveVenueMapResponse"];
+                };
+            };
+            /** @description Revision, idempotency, or referenced-section conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveVenueMapResponse"];
+                };
+            };
+            /** @description Semantic map validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveVenueMapResponse"];
+                };
+            };
+            /** @description Exactly one concrete If-Match revision token is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveVenueMapResponse"];
+                };
+            };
+        };
+    };
+    getMapVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                versionId: components["parameters"]["MapVersionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Immutable map snapshot in the standard API response envelope */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapResponse"];
+                };
+            };
+        };
+    };
+    createMapVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                venueId: components["parameters"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMapVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Created immutable map snapshot */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapVersionResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Venue not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapVersionResponse"];
+                };
+            };
+            /** @description Snapshot source revision or resource-id conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapVersionResponse"];
+                };
+            };
+            /** @description Invalid snapshot request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapVersionResponse"];
+                };
+            };
         };
     };
     getAvailability: {
@@ -624,6 +2831,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Shared header contract only: name, transport and validation (1..255 characters). The scope and the replay semantics are decided per operation and written in that operation's description — this component is not their source of truth. Booking scopes the key per operation and actor (`holds:create` and `orders:create` are separate scopes); Payments scopes it to (actor, order). The Admission check-in key is still undecided (PD-010 D1) and must not inherit the Booking or Payments semantics. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
             };
@@ -636,18 +2844,29 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Inventory held atomically */
-            201: {
+            /** @description Idempotent replay of a completed create — same holdId, same expiresAt, fresh serverTime */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Hold"];
+                    "application/json": components["schemas"]["CreateHoldResponse"];
+                };
+            };
+            /** @description Inventory held atomically */
+            201: {
+                headers: {
+                    /** @description /api/booking/holds/{holdId} */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateHoldResponse"];
                 };
             };
             400: components["responses"]["ValidationError"];
             401: components["responses"]["Unauthorized"];
-            409: components["responses"]["Conflict"];
+            409: components["responses"]["BookingConflict"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -662,16 +2881,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Hold owned by current actor/session */
+            /** @description Hold state, effective state, and server clock */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Hold"];
+                    "application/json": components["schemas"]["HoldResponse"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
     releaseHold: {
@@ -687,20 +2908,53 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Released or already terminal */
-            204: {
+            /** @description Hold is Cancelled or Expired (idempotent, no second release) */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CancelHoldResponse"];
+                };
             };
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["BookingConflict"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listOrders: {
+        parameters: {
+            query?: {
+                /** @description Values below 1 are clamped to 1. */
+                page?: number;
+                /** @description Values below 1 become 20; values above 100 are clamped to 100. */
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Flat page envelope — not wrapped in ApiResponse */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPageResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
         };
     };
     createOrder: {
         parameters: {
             query?: never;
             header: {
+                /** @description Shared header contract only: name, transport and validation (1..255 characters). The scope and the replay semantics are decided per operation and written in that operation's description — this component is not their source of truth. Booking scopes the key per operation and actor (`holds:create` and `orders:create` are separate scopes); Payments scopes it to (actor, order). The Admission check-in key is still undecided (PD-010 D1) and must not inherit the Booking or Payments semantics. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
             };
@@ -713,17 +2967,29 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Pending-payment order with server price snapshot */
+            /** @description Idempotent replay — same orderId as the original create */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderView"];
+                };
+            };
+            /** @description Order created from the hold */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Order"];
+                    "application/json": components["schemas"]["OrderView"];
                 };
             };
-            409: components["responses"]["Conflict"];
-            422: components["responses"]["ValidationError"];
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BookingConflict"];
+            429: components["responses"]["RateLimited"];
         };
     };
     getOrder: {
@@ -737,42 +3003,153 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Order visible to owner or authorized operator */
+            /** @description Order visible to its owner */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Order"];
+                    "application/json": components["schemas"]["OrderView"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
         };
     };
-    createPaymentAttempt: {
+    createVnpayPaymentAttempt: {
         parameters: {
             query?: never;
             header: {
+                /** @description Shared header contract only: name, transport and validation (1..255 characters). The scope and the replay semantics are decided per operation and written in that operation's description — this component is not their source of truth. Booking scopes the key per operation and actor (`holds:create` and `orders:create` are separate scopes); Payments scopes it to (actor, order). The Admission check-in key is still undecided (PD-010 D1) and must not inherit the Booking or Payments semantics. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
             };
-            path: {
-                orderId: components["parameters"]["OrderId"];
-            };
+            path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePaymentAttemptRequest"];
+            };
+        };
         responses: {
-            /** @description Provider handoff information */
+            /** @description Existing attempt for the same key. No new attempt row, no new provider call. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VnpayAttemptResult"];
+                };
+            };
+            /** @description A new VNPay checkout URL was created for this order */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PaymentHandoff"];
+                    "application/json": components["schemas"]["VnpayAttemptResult"];
                 };
             };
-            409: components["responses"]["Conflict"];
+            /** @description `{ error: invalid_idempotency_key | order_id_required }` (plain JSON, not problem+json) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description No such order, or the order is not owned by the caller (both answer identically) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Plain JSON `{ error }`, not problem+json. `currency_not_supported` with `provider` and `currency` — VNPay settles VND only, so an order priced in another currency cannot be started here. No attempt row is created, no idempotency key is burnt and VNPay is never called; retrying cannot help. `order_not_payable` — the order is no longer awaiting payment. `payment_pending_reconciliation` — an earlier provider request may have charged the buyer; do not create another attempt. Poll the order status until resolved. `payment_attempt_active` with `provider` — the order already has a pending attempt that this call must not resume. `idempotency_key_provider_mismatch` with `provider` — this key already created an attempt through the other provider. `hold_expiring` with `retryWithNewHold: true` — fewer than three minutes remain; create a new hold and order before starting a payment attempt. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentError"];
+                };
+            };
+        };
+    };
+    createPaypalPaymentAttempt: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Shared header contract only: name, transport and validation (1..255 characters). The scope and the replay semantics are decided per operation and written in that operation's description — this component is not their source of truth. Booking scopes the key per operation and actor (`holds:create` and `orders:create` are separate scopes); Payments scopes it to (actor, order). The Admission check-in key is still undecided (PD-010 D1) and must not inherit the Booking or Payments semantics. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePaymentAttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Existing attempt for the same key, or the order's still-active attempt when a different key was used. No new attempt, no new provider checkout. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaypalAttemptResult"];
+                };
+            };
+            /** @description A new PayPal checkout was created for this order */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaypalAttemptResult"];
+                };
+            };
+            /** @description `{ error: invalid_idempotency_key | order_id_required }` (plain JSON, not problem+json) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description No such order, or the order is not owned by the caller (both answer identically) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Plain JSON `{ error }`, not problem+json. `order_not_payable` — the order is no longer awaiting payment. `checkout_creation_failed` with `retryWithNewIdempotencyKey: true` — checkout creation failed for this key; the client must send a NEW key to retry. `idempotency_key_provider_mismatch` with `provider` and `retryWithNewIdempotencyKey: true` — this key already created an attempt through the other provider, and the uniqueness of (actor, order, key) is not per provider, so the foreign attempt is never rendered as a PayPal one. `approval_url_unavailable` — this caller's own PayPal attempt is still active but has no stored approval URL (created before the column existed, or the process died between provider checkout and the save). `payment_attempt_active` with `provider` — the order already has a pending attempt that this call must not resume: another provider (e.g. a live VNPay session), an expired attempt still holding the one-pending-per-order unique slot, or an attempt whose actor differs. The provider name is returned so the UI can name it; a foreign provider's attempt is never reported as a PayPal approval. `currency_not_supported` with `provider` and `currency` — the provider cannot handle the order's currency at all (PayPal does NOT support VND; the sandbox answers `422 CURRENCY_NOT_SUPPORTED`). This is a permanent configuration limit, not a transient failure: no attempt row is created, no idempotency key is burnt, and the provider is never called. The client should not offer this provider for this currency — retrying with a new key cannot help, so no `retryWithNewIdempotencyKey` is sent. `hold_expiring` with `retryWithNewHold: true` — fewer than three minutes remain; create a new hold and order before starting a payment attempt. `payment_pending_reconciliation` — an earlier provider request may have charged the buyer; do not create another attempt. Poll the order status until resolved. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentError"];
+                };
+            };
+            /** @description The provider was reached but returned no usable approval URL. Money state is unchanged. A 4xx from the provider (e.g. PayPal `422 CURRENCY_NOT_SUPPORTED` reaching this path before the currency guard existed) lands here; the backend logs the attempt id, amount, currency and the provider's status code. The body is empty and is rendered by the global status-code page as the generic code 1502 envelope, so read `correlationId` from it when chasing logs. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The configured provider is not PayPal */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     listMyTickets: {
@@ -793,11 +3170,60 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: components["schemas"]["Ticket"][];
-                        nextCursor?: string | null;
-                        hasMore: boolean;
-                    };
+                    "application/json": components["schemas"]["TicketPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getMyTicketQr: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Token QR ký cho vé này */
+            200: {
+                headers: {
+                    /** @description Luôn `no-store`: token vé không được proxy giữ lại. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketQr"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Vé không tồn tại hoặc không thuộc chủ phiên (cùng một câu trả lời). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["TicketQrError"];
+                };
+            };
+            /** @description Vé đã thu hồi (`TICKET_REVOKED`), show không còn khả dụng (`TICKET_SHOW_UNAVAILABLE`) hoặc show đã huỷ (`SHOW_CANCELLED`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["TicketQrError"];
+                };
+            };
+            /** @description Chưa cấu hình khóa ký QR (`QR_NOT_CONFIGURED`) — lỗi cấu hình, không phải lỗi người dùng. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["TicketQrError"];
                 };
             };
         };
@@ -806,6 +3232,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Shared header contract only: name, transport and validation (1..255 characters). The scope and the replay semantics are decided per operation and written in that operation's description — this component is not their source of truth. Booking scopes the key per operation and actor (`holds:create` and `orders:create` are separate scopes); Payments scopes it to (actor, order). The Admission check-in key is still undecided (PD-010 D1) and must not inherit the Booking or Payments semantics. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
             };
@@ -814,24 +3241,713 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    token: string;
-                    eventId: string;
-                    gateId?: string | null;
-                    deviceId: string;
-                };
+                "application/json": components["schemas"]["CheckInRequest"];
             };
         };
         responses: {
-            /** @description Deterministic admission decision */
+            /** @description Vé hợp lệ, hoặc replay của một request trùng `Idempotency-Key` (cùng payload). */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CheckInResult"];
+                    "application/json": components["schemas"]["CheckInAccepted"];
                 };
             };
+            /** @description Thiếu trường bắt buộc hoặc thiếu/sai `Idempotency-Key`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Staff chưa được phân công cho show/cổng này. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            /** @description Vé đã quét (`TICKET_ALREADY_USED`, kèm `firstCheckedInAt`), vé đã thu hồi (`TICKET_REVOKED`), show đã huỷ (`SHOW_CANCELLED`), key bị dùng lại cho payload khác (`IDEMPOTENCY_KEY_REUSED`) hoặc cùng key đang xử lý (`IDEMPOTENCY_IN_PROGRESS`, kèm `Retry-After`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            /** @description Token QR không hợp lệ/hết hạn (`INVALID_TOKEN`, `EXPIRED_TOKEN`) hoặc vé không thuộc show trong request (`WRONG_SHOW`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            /** @description Vượt ngưỡng rate limit D13. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            /** @description Dịch vụ chưa xác minh được chữ ký QR (`QR_KEYS_UNAVAILABLE`) — khóa công cố chưa dùng được. Đây KHÔNG phải kết luận về vé: bản ghi idempotency được rollback nên client thử lại cùng `Idempotency-Key` sau khi cấu hình được sửa sẽ xử lý bình thường. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+        };
+    };
+    listMyCheckInScopes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Các scope còn hiệu lực của staff hiện tại. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["CheckInScope"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createOfflineCheckInBundle: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfflineCheckInBundleRequest"];
+            };
+        };
+        responses: {
+            /** @description Snapshot vé Issued và public key để xác minh QR cục bộ. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfflineCheckInBundle"];
+                };
+            };
+            /** @description Thiếu showId hoặc gateId. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Staff không có assignment hiện hành cho show/cổng. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Không lấy được khóa công khai để xác minh QR. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getOfflineTicketChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bundleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Chỉ gồm ID vé và version mới; không có PII. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        changes: {
+                            /** Format: uuid */
+                            ticketId: string;
+                            tokenVersion: number;
+                            isRevoked: boolean;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Bundle không tồn tại */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    syncOfflineCheckIns: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfflineCheckInSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Kết quả đồng bộ cho từng scan, gồm các lượt được nhận hoặc từ chối. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfflineCheckInSyncResponse"];
+                };
+            };
+            /** @description Lô rỗng */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getOfflineCheckInStatuses: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfflineCheckInStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description Trạng thái hiện thời của từng event thuộc staff hiện tại. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfflineCheckInStatusResponse"];
+                };
+            };
+            /** @description Danh sách rỗng hoặc có quá 100 event ID. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    grantCheckInAssignment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    staffUserId: string;
+                    /** Format: uuid */
+                    showId: string;
+                    /**
+                     * Format: uuid
+                     * @description Cổng thật của `showId` (xem `/api/admission/internal/shows/{showId}/gates`). Mã UUID không tồn tại không phải cổng hợp lệ.
+                     */
+                    gateId: string;
+                    /** Format: uuid */
+                    organizationId: string;
+                    /** Format: date-time */
+                    validFrom?: string | null;
+                    /** Format: date-time */
+                    validUntil?: string | null;
+                    overrideReason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Phân công đã cấp (idempotent). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInAssignment"];
+                };
+            };
+            /** @description Thiếu trường bắt buộc, hoặc `organizationId` trong body lệch header. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Show không truy vết được tổ chức (`SHOW_NOT_FOUND`) hoặc cổng không tồn tại (`GATE_NOT_FOUND`). 403 cho show của tổ chức khác (`SHOW_OUTSIDE_ORGANIZATION`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            /** @description Cổng đã vô hiệu hoá (`GATE_INACTIVE`), phân công đã có nhưng thuộc tổ chức khác (`ASSIGNMENT_OWNED_BY_ANOTHER_ORGANIZATION`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            /** @description Cổng tồn tại nhưng thuộc show khác (`GATE_BELONGS_TO_ANOTHER_SHOW`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+        };
+    };
+    revokeCheckInAssignment: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                assignmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Phân công đã thu hồi (idempotent). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInAssignment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Không tìm thấy phân công (không phân biệt với ngoài phạm vi được phép). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+        };
+    };
+    listShowGates: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path: {
+                showId: components["parameters"]["ShowIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Danh sách cổng, sắp theo mã. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionGate"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Show không truy vết được tổ chức. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+        };
+    };
+    createShowGate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                showId: components["parameters"]["ShowIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example A */
+                    code: string;
+                    /** @example Cổng A */
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Cổng đã tạo, trạng thái `Active`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionGate"];
+                };
+            };
+            /** @description Thiếu `code`/`name`, hoặc vượt độ dài cho phép. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Show không truy vết được tổ chức. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            /** @description Mã cổng đã dùng trong show này (`GATE_CODE_DUPLICATE`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+        };
+    };
+    deactivateShowGate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                gateId: components["parameters"]["GateId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cổng đã ở trạng thái `Inactive`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionGate"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Không tìm thấy cổng, **hoặc cổng thuộc show của tổ chức khác** — cả hai cùng trả 404 để không lộ ra sự tồn tại của cổng ngoài phạm vi. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+        };
+    };
+    activateShowGate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                gateId: components["parameters"]["GateId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cổng đã ở trạng thái `Active`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionGate"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Không tìm thấy cổng, hoặc cổng thuộc show của tổ chức khác. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+        };
+    };
+    listNotificationKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Danh sách key + quyền theo từng phạm vi. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationKeysEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listNotificationConfigEvents: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event của tổ chức trong header. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["NotificationConfigEvent"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getNotificationConfig: {
+        parameters: {
+            query: {
+                /** @description Notification key ổn định, ví dụ `booking.succeeded`. */
+                key: string;
+                /** @description 0=System, 1=EventDefault, 2=EventSpecific. */
+                scope: 0 | 1 | 2;
+                /** @description Bắt buộc khi `scope` = 2 (EventSpecific). */
+                eventId?: string;
+            };
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cấu hình riêng của phạm vi (`config` là null khi chưa có) và nguồn đang có hiệu lực. `inheritedFrom` nêu tầng đang kế thừa khi `config` là null. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationConfigEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Key không có trong danh mục, hoặc event không thuộc phạm vi được cấp. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+        };
+    };
+    saveNotificationConfig: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveNotificationConfig"];
+            };
+        };
+        responses: {
+            /** @description Cấu hình sau khi lưu. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationConfigEnvelope"];
+                };
+            };
+            /** @description Key chưa biết, phạm vi không khớp nhóm của key, hoặc biến chưa khai báo. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInError"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    previewNotificationConfig: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    key: string;
+                    /** @enum {integer} */
+                    scope: 0 | 1 | 2;
+                    /** Format: uuid */
+                    eventId?: string | null;
+                    data?: {
+                        [key: string]: string;
+                    } | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Nội dung đã render theo từng kênh. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["NotificationConfigPreview"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };
     };

@@ -1,31 +1,40 @@
+using Amazon.Runtime;
+using Amazon.S3;
+using Amazon.S3.Model;
 using Minio;
 using Minio.DataModel.Args;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Ticketing.Media.Options;
 using Ticketing.Media.Application.Abstractions;
-using Ticketing.Media.Infrastructure.Storage.Local;
+using MediaPartETag = Ticketing.Media.Application.Abstractions.PartETag;
+using S3PartETag = Amazon.S3.Model.PartETag;
 
 namespace Ticketing.Media.Infrastructure.Storage.Minio;
 
 /// <summary>
 /// Minio (S3-compatible) storage.
 /// Direct &amp; Presigned: dùng PutObjectAsync / PresignedPutObjectAsync (public API).
-/// Chunked: Minio SDK 6.0.0 không expose multipart args public → phải nhận part từ API,
-///         merge local rồi PutObjectAsync object cuối. Đây là giải pháp pragmatik cho phiên bản
-///         SDK hiện tại (nâng cấp lên 6.0.3+ sẽ dùng native S3 Multipart).
+/// Chunked: dùng native S3 multipart qua Minio SDK.
 /// </summary>
 public sealed class MinioStorageProvider : IStorageProvider, IChunkedStorageProvider
 {
     private readonly IMinioClient _client;
+    private readonly IAmazonS3 _s3;
     private readonly MinioOptions _options;
-    private readonly LocalStorageProvider _localFallback;
 
     public MinioStorageProvider(IMinioClient client, IOptions<MediaModuleOptions> options)
     {
         _client = client;
         _options = options.Value.MinIO;
-        _localFallback = new LocalStorageProvider(options, NullLogger<LocalStorageProvider>.Instance);
+        _s3 = new AmazonS3Client(
+            new BasicAWSCredentials(_options.AccessKey, _options.SecretKey),
+            new AmazonS3Config
+            {
+                ServiceURL = BuildServiceUrl(_options),
+                ForcePathStyle = true,
+                UseHttp = !_options.UseSsl,
+                AuthenticationRegion = "us-east-1"
+            });
     }
 
     public bool SupportsPresignedUrl => true;
@@ -80,31 +89,71 @@ public sealed class MinioStorageProvider : IStorageProvider, IChunkedStorageProv
             .WithExpiry((int)expiry.TotalSeconds));
     }
 
-    // ---- Chunked: dùng local temp + final PutObjectAsync ----
+    // ---- Chunked: native S3 multipart ----
 
-    public Task<string> InitiateMultipartUploadAsync(string key, string contentType, CancellationToken ct)
-        => _localFallback.InitiateMultipartUploadAsync(key, contentType, ct);
-
-    public Task<PartUploadInfo> GetPartUploadUrlAsync(string key, string uploadId, int partNumber, CancellationToken ct)
-        => _localFallback.GetPartUploadUrlAsync(key, uploadId, partNumber, ct);
-
-    public Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, CancellationToken ct)
-        => _localFallback.UploadPartAsync(key, uploadId, partNumber, content, ct);
-
-    public async Task<string> CompleteMultipartUploadAsync(string key, string uploadId, List<PartETag> parts, CancellationToken ct)
+    public async Task<string> InitiateMultipartUploadAsync(string key, string contentType, CancellationToken ct)
     {
-        // Merge parts local → upload final object lên MinIO.
-        var mergedStream = await _localFallback.MergePartsAsync(key, uploadId, parts, ct);
-        var result = await SaveAsync(key, mergedStream, "application/octet-stream", ct);
-        await _localFallback.AbortMultipartUploadAsync(key, uploadId, ct);
-        return result;
+        await EnsureBucketAsync(ct);
+        var response = await _s3.InitiateMultipartUploadAsync(new InitiateMultipartUploadRequest
+        {
+            BucketName = _options.BucketName,
+            Key = key,
+            ContentType = contentType
+        }, ct);
+        return response.UploadId;
+    }
+
+    public Task<PartUploadInfo> GetPartUploadUrlAsync(string key, string uploadId, int partNumber, Guid sessionId, CancellationToken ct)
+        => Task.FromResult(new PartUploadInfo
+        {
+            UploadId = uploadId,
+            PartNumber = partNumber,
+            UploadUrl = $"/api/media/large-upload/{sessionId}/parts/{partNumber}"
+        });
+
+    public async Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, long sizeBytes, CancellationToken ct)
+    {
+        await using var buffered = content.CanSeek ? null : await BufferPartAsync(content, sizeBytes, ct);
+        var uploadStream = buffered ?? content;
+        if (uploadStream.CanSeek)
+        {
+            uploadStream.Position = 0;
+        }
+
+        var response = await _s3.UploadPartAsync(new UploadPartRequest
+        {
+            BucketName = _options.BucketName,
+            Key = key,
+            UploadId = uploadId,
+            PartNumber = partNumber,
+            InputStream = uploadStream,
+            PartSize = sizeBytes
+        }, ct);
+        return response.ETag;
+    }
+
+    public async Task<string> CompleteMultipartUploadAsync(string key, string uploadId, List<MediaPartETag> parts, CancellationToken ct)
+    {
+        await _s3.CompleteMultipartUploadAsync(new CompleteMultipartUploadRequest
+        {
+            BucketName = _options.BucketName,
+            Key = key,
+            UploadId = uploadId,
+            PartETags = parts.Select(p => new S3PartETag(p.PartNumber, p.ETag)).ToList()
+        }, ct);
+        return key;
     }
 
     public Task AbortMultipartUploadAsync(string key, string uploadId, CancellationToken ct)
-        => _localFallback.AbortMultipartUploadAsync(key, uploadId, ct);
+        => _s3.AbortMultipartUploadAsync(new AbortMultipartUploadRequest
+        {
+            BucketName = _options.BucketName,
+            Key = key,
+            UploadId = uploadId
+        }, ct);
 
     public Task<List<PartInfo>> ListUploadedPartsAsync(string key, string uploadId, CancellationToken ct)
-        => _localFallback.ListUploadedPartsAsync(key, uploadId, ct);
+        => Task.FromResult(new List<PartInfo>());
 
     private async Task EnsureBucketAsync(CancellationToken ct)
     {
@@ -117,5 +166,34 @@ public sealed class MinioStorageProvider : IStorageProvider, IChunkedStorageProv
 
         await _client.MakeBucketAsync(new MakeBucketArgs()
             .WithBucket(_options.BucketName), ct);
+    }
+
+    private static string BuildServiceUrl(MinioOptions options)
+    {
+        if (options.Endpoint.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            options.Endpoint.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            return options.Endpoint;
+        }
+
+        return $"{(options.UseSsl ? "https" : "http")}://{options.Endpoint}";
+    }
+
+    private static async Task<MemoryStream> BufferPartAsync(Stream content, long sizeBytes, CancellationToken ct)
+    {
+        if (sizeBytes > int.MaxValue)
+        {
+            throw new InvalidOperationException("Multipart part is too large to buffer.");
+        }
+
+        var buffer = new MemoryStream((int)sizeBytes);
+        await content.CopyToAsync(buffer, ct);
+        if (buffer.Length != sizeBytes)
+        {
+            throw new InvalidOperationException($"Multipart part size mismatch. Expected {sizeBytes} bytes, got {buffer.Length}.");
+        }
+
+        buffer.Position = 0;
+        return buffer;
     }
 }

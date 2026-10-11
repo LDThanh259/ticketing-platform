@@ -17,6 +17,17 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Ticketing.Core\Ticketing.Core.csproj" />
     <ProjectReference Include="..\..\Ticketing.Infrastructure\Ticketing.Infrastructure.csproj" />
+    </ItemGroup>
+
+  <ItemGroup>
+    <!-- ADMISSION-001..003: check_ins + idempotency + assignment. Cùng bộ package với
+         Ticketing.Ticketing để migration và test dùng chung cách cấu hình. -->
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.3" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="9.0.3" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.3">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
   </ItemGroup>
 
 </Project>

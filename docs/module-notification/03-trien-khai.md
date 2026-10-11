@@ -26,6 +26,8 @@
 
 Lệnh migration staging/production phải chạy qua job riêng, sau khi review SQL: `dotnet ef database update --project production/backend/src/Modules/Ticketing.Notification/Ticketing.Notification.csproj --startup-project production/backend/src/Ticketing.Api/Ticketing.Api.csproj --context NotificationDbContext`. Không chạy đồng thời trên nhiều API instance.
 
+RabbitMQ rollout: `notification.generic-request` now declares a dead-letter route to `notification.generic-request.dlq`. If the main queue already exists without those arguments, RabbitMQ rejects redeclaration as inequivalent; drain or migrate the existing queue before deploying the updated publisher/worker. Keep publishers paused until the queue declaration is consistent.
+
 ## Local, staging và production
 
 1. Local: tạo file environment riêng đã bị ignore, khởi động dependency bằng compose, migrate database phát triển, chạy API/frontend và smoke các ID của module.
@@ -46,7 +48,7 @@ Pipeline phải build artefact production, chạy test phù hợp, kiểm tra mi
 
 ## Smoke và quan sát
 
-Smoke bắt buộc: in-app, email, push, template version, scheduled claim, preference và SignalR authorization. Mỗi lần chạy phải lưu thời gian, commit/image digest, environment, request đã che dữ liệu nhạy cảm, status/response, correlation ID và kết quả DB/event có thể đối chiếu. Theo dõi error rate, latency, DB locks, worker lag, queue depth và log authorization trong thời gian canary.
+Smoke bắt buộc: Identity profile sync (kể cả replay cho user cũ), email xác thực/đặt lại mật khẩu/cảnh báo đổi mật khẩu theo template, in-app, push (khi FCM được bật), template version đồng thời, scheduled claim/retry sau lỗi, generic queue redelivery/DLQ, preference, phân trang và SignalR authorization. Mỗi lần chạy phải lưu thời gian, commit/image digest, environment, request đã che dữ liệu nhạy cảm, status/response, correlation ID và kết quả DB/event có thể đối chiếu. Theo dõi error rate, latency, DB locks, worker lag, queue depth và log authorization trong thời gian canary.
 
 ## Ma trận nghiệm thu theo chức năng
 

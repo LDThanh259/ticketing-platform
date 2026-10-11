@@ -94,7 +94,7 @@ Smoke bắt buộc: đăng nhập PKCE, callback, /auth/session, quyền admin v
 | <a id="IDENTITY-039"></a>[IDENTITY-039](02-ky-thuat.md#IDENTITY-039) | DELETE /api/v1/orgs/{orgId:guid}/members/{userId:guid}/permissions/{permissionId:guid}: happy path, auth, validation, retry/concurrency | Smoke và contract check pass | rollback ứng dụng trước; chỉ hạ migration Identity khi migration có Down an toàn và không mất phiên/audit |
 | <a id="IDENTITY-040"></a>[IDENTITY-040](02-ky-thuat.md#IDENTITY-040) | POST /api/v1/orgs; POST /api/v1/orgs/{id}/review: happy path, auth, validation, retry/concurrency | Acceptance và regression luồng phụ thuộc pass | Giữ feature flag/route tắt; không tạo dữ liệu mới |
 | <a id="IDENTITY-041"></a>[IDENTITY-041](02-ky-thuat.md#IDENTITY-041) | Kiểm tra quyền effective và cache invalidation: happy path, auth, validation, retry/concurrency | Acceptance và regression luồng phụ thuộc pass | rollback ứng dụng trước; chỉ hạ migration Identity khi migration có Down an toàn và không mất phiên/audit |
-| <a id="IDENTITY-042"></a>[IDENTITY-042](02-ky-thuat.md#IDENTITY-042) | Authorization policy trên admin/review/refund: happy path, auth, validation, retry/concurrency | Đóng thiếu sót P0; test integration PostgreSQL và security pass | Giữ feature flag/route tắt; không tạo dữ liệu mới |
+| <a id="IDENTITY-042"></a>[IDENTITY-042](02-ky-thuat.md#IDENTITY-042) | Authorization policy trên admin/review/refund: happy path, auth, validation, retry/concurrency | Code policy + local security regression pass; PostgreSQL/staging smoke còn cần chạy | Giữ feature flag/route tắt; không tạo dữ liệu mới |
 
 ## Rollback và go-live
 

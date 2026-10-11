@@ -8,7 +8,7 @@ namespace Ticketing.Catalog.Application.Commands;
 
 /// <summary>
 /// Hủy Event — hợp lệ từ Draft | PendingReview | Published.
-/// Ghi EventCancelledIntegrationEvent vào Outbox (Booking/Inventory/Notification phản ứng).
+/// Ghi EventCancelledIntegrationEvent vào Outbox; Payment tạo refund exception cho các order Paid.
 /// </summary>
 public sealed class CancelEventCommandHandler
 {
@@ -28,29 +28,51 @@ public sealed class CancelEventCommandHandler
 
     public async Task<Event> HandleAsync(CancelEventCommand command, CancellationToken ct = default)
     {
-        var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, command.OrganizerId, ct)
+        if (command.OrganizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+        var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, command.OrganizerId, command.OrganizationId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
 
-        try
-        {
-            eventAggregate.Cancel(command.Reason);
-        }
-        catch (InvalidOperationException ex)
-        {
-            throw new ConflictException(BusinessErrorCodes.InvalidEventStatusTransition, ex.Message);
-        }
-
-        await _repository.SaveChangesAsync(ct);
-
-        await _outbox.WriteAsync(
-            "event",
-            eventAggregate.Id.ToString(),
-            CatalogEventTypes.EventCancelled,
-            new EventCancelledIntegrationEvent(eventAggregate.Id, command.Reason, DateTimeOffset.UtcNow),
+        Event? cancelled = null;
+        await _repository.CommitEventAsync(
+            eventAggregate.Id,
+            eventAggregate.VenueId,
+            current =>
+            {
+                if (current is null)
+                    throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {eventAggregate.Id} not found.");
+                if (current.OrganizerId != command.OrganizerId || current.OrganizationId != command.OrganizationId)
+                    throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Event is outside the actor scope.");
+                try
+                {
+                    current.Cancel(command.Reason);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    throw new ConflictException(BusinessErrorCodes.InvalidEventStatusTransition, ex.Message);
+                }
+                cancelled = current;
+                return Task.CompletedTask;
+            },
+            (_, connection, transaction) => connection is null
+                ? _outbox.WriteAsync(
+                    "event",
+                    eventAggregate.Id.ToString(),
+                    CatalogEventTypes.EventCancelled,
+                    new EventCancelledIntegrationEvent(eventAggregate.Id, command.Reason, DateTimeOffset.UtcNow),
+                    ct)
+                : _outbox.WriteAsync(
+                    "event",
+                    eventAggregate.Id.ToString(),
+                    CatalogEventTypes.EventCancelled,
+                    new EventCancelledIntegrationEvent(eventAggregate.Id, command.Reason, DateTimeOffset.UtcNow),
+                    connection, transaction, ct),
             ct);
+
+        var result = cancelled ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {eventAggregate.Id} not found.");
 
         _logger.LogInformation("Catalog event {EventId} cancelled by organizer {OrganizerId}.",
             eventAggregate.Id, command.OrganizerId);
-        return eventAggregate;
+        return result;
     }
 }

@@ -25,6 +25,8 @@ Mẫu chỉ minh họa cấu trúc. Số code phải lấy bảng BusinessErrorC
 
 Giả định bàn giao MVP: VND lưu số nguyên đồng, amountMinor:int64>=0 và không có fraction; đơn giá Catalog hiện decimal nên phải reject phần lẻ hoặc có quyết định chuyển đổi rõ ràng. Không tự nhân100 trong domain. Chỉ adapter provider chuyển sang đơn vị mà hợp đồng VNPAY yêu cầu, có fixture sandbox xác nhận.
 
+Tiền tệ đã mở rộng thành danh mục có kiểm soát, nhưng **không có tỷ giá quy đổi**: mỗi sự kiện mang đúng một `events.Currency` (varchar(10), NOT NULL, default `'VND'`), áp cho MỌI loại vé của sự kiện đó; `TicketType` cố tình không lưu currency nên trạng thái "vé khác tiền tệ trong cùng sự kiện" không biểu diễn được chứ không chỉ là bị validate. Danh mục hợp lệ do [CurrencyCatalog.cs](F:/Learn/ticketing-platform/production/backend/src/Ticketing.Core/Money/CurrencyCatalog.cs) khai báo: VND (0 chữ số, mặc định), USD, EUR, GBP (2 chữ số). `TicketType.Price` vẫn là decimal(18,2) ở đơn vị lớn; `amountMinor` là số nguyên đơn vị nhỏ của currency sự kiện (VND ×1, loại 2 chữ số ×100, làm tròn half-away-from-zero), nên dữ liệu VND sẵn có đọc/ghi y hệt. Client gửi `acceptedCurrency` chỉ để so sánh, không bao giờ được ghi vào order; order, payment attempt, webhook/capture và refund đều giữ amount+currency do server tính. Đổi currency sau khi sự kiện đã có đơn trả `EventCurrencyChangeLocked` (3020); currency không hợp lệ trả `EventCurrencyNotSupported` (3019). Cổng thanh toán phải từ chối trước khi gọi provider nếu không hỗ trợ currency của order (`currency_not_supported`): VNPay chỉ nhận VND, PayPal adapter chỉ qua được loại 2 chữ số vì nó format/parse cứng ×100.
+
 Tổng order = tổng quantity × unitPriceMinor bằng phép toán kiểm tra overflow. Phí/discount mặc định0 cho MVP đến khi có requirement được chấp nhận; không tạo promotion engine. Giá do server đọc; client acceptedTotal chỉ để phát hiện giá đổi.
 
 Timestamp UTC. TTL hold15phút từ DB `NOW()`, không từ browser. Hết hạn tại expiresAt<=dbNow. Không gia hạn hold ở MVP. Payment success tới muộn → LateSuccessRefundPending, không chiếm lại inventory. Refund không tự mở bán lại inventory.
@@ -45,12 +47,16 @@ Các bảng sau là schema đề xuất, chưa phải migration đã tồn tại
 | payment_provider_events | id uuid, attempt_id uuid, provider_event_key varchar(255), payload_json jsonb, received_at timestamptz, result varchar(64) | PK id; FK attempt; unique provider_event_key theo provider; index attempt_id |
 | payment_exceptions | id uuid, attempt_id uuid, type varchar(64), amount_minor bigint, status varchar(32), created_at timestamptz | PK id; FK attempt; unique attempt/type; index status/created_at |
 | refunds | id uuid, attempt_id uuid, amount_minor bigint, currency varchar(3), status varchar(32), reason varchar(1000), provider_ref varchar(128) nullable, created_by uuid, created_at timestamptz | PK id; FK attempt; một full refund active/succeeded cho attempt; idempotency key unique theo scope |
-| tickets | id uuid, order_item_id uuid, ordinal int, show_id uuid, actor_id uuid, status varchar(32), token_version int, created_at timestamptz | PK id; FK order_item; unique(order_item_id,ordinal); index(actor_id,created_at),show_id |
+| tickets | id uuid, order_item_id uuid, ordinal int, show_id uuid, actor_id uuid, status varchar(32), token_version int, created_at timestamptz, inventory_unit_id uuid nullable, seat_label text nullable, section_id uuid nullable, map_version_id uuid nullable (D9) | PK id; FK order_item; unique(order_item_id,ordinal); unique(show_id,inventory_unit_id) chỉ khi inventory_unit_id IS NOT NULL; index(actor_id,created_at),show_id |
 | check_ins | id uuid, ticket_id uuid, show_id uuid, staff_id uuid, gate_id varchar(64), checked_in_at timestamptz | PK id; FK ticket; unique ticket_id; index(show_id,checked_in_at) |
 | map_versions | id uuid, venue_id uuid, schema_version int, version int, snapshot_json jsonb, published_at timestamptz | PK id; unique(venue_id,version); immutable sau published |
 | notification_delivery_jobs | id uuid, notification_id uuid, channel varchar(32), state varchar(32), attempt int, next_attempt_at timestamptz, lease_until timestamptz nullable, provider_ref text nullable | PK id; FK notification; unique(notification_id,channel); index(state,next_attempt_at) |
 
 Order/OrderItem hiện có nhưng cần buyer/acceptance fields và khả năng truy ngược từng unit: không phát vé chỉ bằng hạng vé/quantity nếu không biết seat nào đã Sold. FK xuyên module là quyết định migration explicit; không suy có FK chỉ vì cùng GUID.
+
+Bốn cột ghế của `tickets` (D9) nullable: vé GA giữ NULL, vé reserved được `TicketIssuer` chép từ allocation của Booking. Migration additive, không có dữ liệu vé cũ phải ghi lại.
+
+Liên kết ghế–vé (D10a, chốt 2026-09-30) nằm ở Booking: `hold_items.SelectionOrdinal` (thứ tự khách chọn ghế, dòng GA để NULL) và bảng `order_item_seat_allocations(id, order_item_id, ticket_ordinal, inventory_unit_id)` — CHECK `ticket_ordinal > 0`, UNIQUE `(order_item_id, ticket_ordinal)`, UNIQUE `inventory_unit_id`, FK `order_item_id` cascade. Ghi trong cùng transaction tạo order và sống sót sau khi hold bị reclaim. Dòng GA không có allocation. Metadata (`SeatLabel`, `SectionId`, `MapVersionId`) chụp lúc tạo order qua contract `IInventoryItemMetadataReader` / `ICatalogShowMapReader`; thiếu section hoặc map version thì dừng tạo order. `TicketIssuer` đọc allocation qua contract Booking `IOrderSeatAllocationReader`, đối chiếu số allocation với số vé rồi chép snapshot — không tra `Show.MapVersionId` hiện tại. Đưa ghế vào read/check-in contract theo D1 (đã chốt) nhưng phần đọc ở check-in chưa có; ghế không nằm trong QR (D5).
 
 Provider ACK/signature fields và key rotation phải được chốt bằng tài liệu merchant được phép dùng; repo production chưa có đủ fixture/hợp đồng để điền chính xác mọi mã gateway. Gói Payment ghi domain contract đầy đủ nhưng adapter vẫn có dependency bắt buộc này.
 
@@ -93,6 +99,8 @@ Nguồn authoritative: [production/backend/src/Ticketing.Core/Resources/Business
 | EventNotOwned | 3016 |
 | EventAlreadyPublished | 3017 |
 | InvalidEventStatusTransition | 3018 |
+| EventCurrencyNotSupported | 3019 |
+| EventCurrencyChangeLocked | 3020 |
 | SeatAlreadyLocked | 4001 |
 | SeatNotAvailable | 4002 |
 | TicketSoldOut | 5001 |

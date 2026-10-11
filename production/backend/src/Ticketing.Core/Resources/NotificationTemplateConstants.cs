@@ -17,9 +17,19 @@ public static class NotificationTemplateConstants
     public const string ListingApproved = "ListingApproved";
     public const string ListingRejected = "ListingRejected";
 
-    // Payment
+    // Payment — key ổn định dùng cho thông báo sự kiện. PaymentCompleted/PaymentFailed
+    // bên dưới là template đã seed từ trước, GIỮ NGUYÊN để không mất dữ liệu cũ.
+    public const string PaymentSucceeded = "payment.succeeded";
+    public const string PaymentFailedEvent = "payment.failed";
     public const string PaymentCompleted = "PaymentCompleted";
     public const string PaymentFailed = "PaymentFailed";
+
+    // Booking — key ổn định dùng cho thông báo sự kiện.
+    public const string BookingSucceeded = "booking.succeeded";
+    public const string BookingCancelled = "booking.event_cancelled";
+    public const string BookingFailed = "booking.failed";
+    public const string RefundRequested = "booking.refund_requested";
+    public const string RefundCompleted = "booking.refund_completed";
 
     // Chat
     public const string ChatNewMessage = "ChatNewMessage";

@@ -92,6 +92,8 @@ public class AuthorizationDecisionServiceTests
         var user = NewUser();
         var orgA = Guid.NewGuid();
         var orgB = Guid.NewGuid();
+        _store.Organizations[orgA] = ("Org A", "org-a", "active");
+        _store.Organizations[orgB] = ("Org B", "org-b", "active");
         _orgAuth.ActiveOrgs.Add(orgA);
         var role = await _roles.CreateAsync(new CreateRoleRequest("org_admin", null, "organization"));
         var perm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.lock.org", "identity", "organization"));
@@ -108,6 +110,7 @@ public class AuthorizationDecisionServiceTests
     {
         var user = NewUser();
         var orgA = Guid.NewGuid();
+        _store.Organizations[orgA] = ("Org A", "org-a", "active");
         _orgAuth.ActiveOrgs.Add(orgA);
         var role = await _roles.CreateAsync(new CreateRoleRequest("support", null, "global"));
         var perm = await _permissions.CreateAsync(new CreatePermissionRequest("events.manage", "events", "both"));
@@ -117,8 +120,10 @@ public class AuthorizationDecisionServiceTests
         Assert.True(await _decisions.HasPermissionAsync(user, "events.manage", null));
         Assert.False(await _decisions.HasPermissionAsync(user, "events.manage", orgA));
 
-        // Org-scoped assignment riêng mới có hiệu lực trong org đó.
-        await _userRoles.AssignAsync(user, role.Id, orgA, null);
+        // Org-scoped role riêng mới có hiệu lực trong org đó.
+        var orgRole = await _roles.CreateAsync(new CreateRoleRequest("support_org", null, "organization"));
+        await _roles.AddPermissionAsync(orgRole.Id, perm.Id);
+        await _userRoles.AssignAsync(user, orgRole.Id, orgA, null);
         Assert.True(await _decisions.HasPermissionAsync(user, "events.manage", orgA));
     }
 
@@ -127,6 +132,7 @@ public class AuthorizationDecisionServiceTests
     {
         var user = NewUser();
         var orgA = Guid.NewGuid();
+        _store.Organizations[orgA] = ("Org A", "org-a", "active");
         _orgAuth.ActiveOrgs.Add(orgA);
         var role = await _roles.CreateAsync(new CreateRoleRequest("admin", null, "global"));
         var perm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.lock.global", "identity", "global"));
@@ -157,6 +163,7 @@ public class AuthorizationDecisionServiceTests
     {
         var user = NewUser();
         var orgA = Guid.NewGuid();
+        _store.Organizations[orgA] = ("Org A", "org-a", "active");
         // orgA không nằm trong ActiveOrgs → coi như suspended/left.
         var role = await _roles.CreateAsync(new CreateRoleRequest("org_admin", null, "organization"));
         var perm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.lock.org", "identity", "organization"));
@@ -174,9 +181,10 @@ public class AuthorizationDecisionServiceTests
     }
 
     private AuthorizationDecisionService NewDecisions(params string[] overrides) => new(
-        new TwoLayerPermissionCache(_roles, _userRoles, _userPermissions, new IdentityOptions()),
+        new TwoLayerPermissionCache(_roles, _userRoles, _userPermissions, new TicketingIdentityOptions()),
         _orgAuth,
-        new IdentityOptions { GlobalPermissionOverrides = overrides });
+        _permissions,
+        new TicketingIdentityOptions { GlobalPermissionOverrides = overrides });
 
     private sealed class FakeOrgAuth : IOrgAuthorizationService
     {

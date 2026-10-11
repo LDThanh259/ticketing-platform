@@ -21,6 +21,25 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
         _factory = factory;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Roles_UseCamelCaseEnvelopeAndDto(bool manualJson)
+    {
+        using var factory = IsolatedFactory().WithWebHostBuilder(b => b.UseSetting("ManualJsonFormatting", manualJson.ToString()));
+        await SeedAdminActorAsync(factory, "identity.roles.manage.global");
+        using var client = await NewAdminClientAsync(factory);
+        using var response = await client.GetAsync("/api/v1/identity/roles");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.True(json.RootElement.GetProperty("success").GetBoolean());
+        Assert.False(json.RootElement.TryGetProperty("Data", out _));
+        var role = json.RootElement.GetProperty("data")[0];
+        Assert.True(role.TryGetProperty("id", out _));
+        Assert.True(role.TryGetProperty("name", out _));
+        Assert.False(role.TryGetProperty("Name", out _));
+    }
+
     [Fact]
     public async Task Unauthenticated_UsersEndpoint_Returns401()
     {
@@ -265,6 +284,39 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
         Assert.Contains(targetRole.Id, await userRoles.GetRoleIdsAsync(target, orgId));
     }
 
+    [Fact]
+    public async Task OrgMemberAssignment_HeaderCannotAuthorizeDifferentRouteOrganization()
+    {
+        var factory = IsolatedFactory();
+        var authorizedOrgId = Guid.NewGuid();
+        var targetOrgId = Guid.NewGuid();
+        var store = factory.Services.GetRequiredService<InMemoryRbacStore>();
+        var userStore = factory.Services.GetRequiredService<InMemoryUserStore>();
+        userStore.Seed(ActorId, "active", externalSubject: "11111111-1111-1111-1111-111111111111");
+        store.AddOrgMember(authorizedOrgId, ActorId);
+        store.AddOrgMember(targetOrgId, Guid.NewGuid());
+        var target = Guid.NewGuid();
+        userStore.Seed(target, "active", externalSubject: target.ToString("N"));
+        var permissions = factory.Services.GetRequiredService<IPermissionService>();
+        var roles = factory.Services.GetRequiredService<IRoleService>();
+        var userRoles = factory.Services.GetRequiredService<IUserRoleService>();
+
+        var manageOrg = await permissions.GetByKeyAsync("identity.roles.manage.org")
+            ?? await permissions.CreateAsync(new CreatePermissionRequest("identity.roles.manage.org", "identity", "organization"));
+        var adminRole = await roles.CreateAsync(new CreateRoleRequest($"org-admin-{Guid.NewGuid():N}", null, "organization"));
+        await roles.AddPermissionAsync(adminRole.Id, manageOrg.Id);
+        await userRoles.AssignAsync(ActorId, adminRole.Id, authorizedOrgId, null);
+        var targetRole = await roles.CreateAsync(new CreateRoleRequest($"target-org-role-{Guid.NewGuid():N}", null, "organization"));
+        var client = await NewAdminClientAsync(factory);
+        client.DefaultRequestHeaders.Add("X-Organization-Id", authorizedOrgId.ToString());
+
+        var res = await client.PostAsJsonAsync($"/api/v1/orgs/{targetOrgId}/members/{target}/roles",
+            new { roleId = targetRole.Id });
+
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        Assert.DoesNotContain(targetRole.Id, await userRoles.GetRoleIdsAsync(target, targetOrgId));
+    }
+
     private WebApplicationFactory<Program> IsolatedFactory() =>
         _factory.UseInMemoryIdentity();
 
@@ -300,7 +352,9 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
         // Session phải dùng đúng ActorId mà SeedAdminActorAsync đã gán permission,
         // vì principal `sub` = session.UserId được dùng để lookup permission.
-        var secret = await TestSessionFactory.CreateOidcSessionAsync(factory, ActorId);
+        // IDENTITY-042: endpoint admin yêu cầu MFA → session phải có bằng chứng
+        // acr/amr (id_token do server lưu, ở đây giả lập claim như token Keycloak).
+        var secret = await TestSessionFactory.CreateMfaOidcSessionAsync(factory, ActorId, roles: ["admin"]);
         var xsrf = await FetchXsrfTokenAsync(client);
         client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}; XSRF-TOKEN={xsrf}");
         client.DefaultRequestHeaders.Add("X-XSRF-TOKEN", xsrf);
@@ -331,7 +385,9 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
         var json = await res.Content.ReadAsStringAsync();
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
-        return root.TryGetProperty("Data", out var data) ? data.Clone() : root.GetProperty("data").Clone();
+        Assert.True(root.GetProperty("success").GetBoolean());
+        Assert.False(root.TryGetProperty("Data", out _));
+        return root.GetProperty("data").Clone();
     }
 
     private static JsonElement GetProperty(JsonElement element, string name)

@@ -17,22 +17,46 @@ namespace Ticketing.Identity.Api;
 /// </summary>
 [ApiController]
 [Authorize(Policy = "RequirePermission")]
+[Authorize(Policy = "PrivilegedMfa")]
 [Route("/api/v1/orgs/{orgId:guid}/members")]
 public class AdminOrgsController : ControllerBase
 {
     private readonly IUserRoleService _userRoles;
     private readonly IUserPermissionService _userPermissions;
+    private readonly IOrganizationMembershipService _memberships;
     private readonly bool _manualJson;
 
     public AdminOrgsController(
         IUserRoleService userRoles,
         IUserPermissionService userPermissions,
+        IOrganizationMembershipService memberships,
         IConfiguration config)
     {
         _userRoles = userRoles;
         _userPermissions = userPermissions;
+        _memberships = memberships;
         _manualJson = config.GetValue<bool>("ManualJsonFormatting", false);
     }
+
+    [HttpGet]
+    [RequirePermission("identity.roles.manage.org")]
+    public async Task<IActionResult> ListMembers(Guid orgId) => OkResponse(ApiResponse<IReadOnlyList<OrganizationMemberDto>>.Ok(await _memberships.ListMembersAsync(orgId, HttpContext.RequestAborted)));
+
+    [HttpGet("candidates")]
+    [RequirePermission("identity.roles.manage.org")]
+    public async Task<IActionResult> ListCandidates(Guid orgId) => OkResponse(ApiResponse<IReadOnlyList<OrganizationUserCandidateDto>>.Ok(await _memberships.ListUserCandidatesAsync(orgId, HttpContext.RequestAborted)));
+
+    [HttpPost]
+    [RequirePermission("identity.roles.manage.org")]
+    public async Task<IActionResult> AddMember(Guid orgId, [FromBody] AddOrganizationMemberRequest request) => OkResponse(ApiResponse<OrganizationMemberDto>.Ok(await _memberships.AddMemberAsync(orgId, request, HttpContext.RequestAborted)));
+
+    [HttpPatch("{userId:guid}")]
+    [RequirePermission("identity.roles.manage.org")]
+    public async Task<IActionResult> UpdateMember(Guid orgId, Guid userId, [FromBody] UpdateOrganizationMemberRequest request) => OkResponse(ApiResponse<OrganizationMemberDto>.Ok(await _memberships.UpdateMemberAsync(orgId, userId, request, HttpContext.RequestAborted)));
+
+    [HttpDelete("{userId:guid}")]
+    [RequirePermission("identity.roles.manage.org")]
+    public async Task<IActionResult> DeleteMember(Guid orgId, Guid userId, [FromQuery] int rowVersion) { await _memberships.RemoveMemberAsync(orgId, userId, rowVersion, HttpContext.RequestAborted); return NoContent(); }
 
     [HttpGet("{userId:guid}/roles")]
     [RequirePermission("identity.roles.manage.org")]
@@ -96,6 +120,6 @@ public class AdminOrgsController : ControllerBase
 
     private IActionResult OkResponse<T>(ApiResponse<T> response) =>
         _manualJson
-            ? Content(System.Text.Json.JsonSerializer.Serialize(response), "application/json")
+            ? new JsonResult(response)
             : Ok(response);
 }

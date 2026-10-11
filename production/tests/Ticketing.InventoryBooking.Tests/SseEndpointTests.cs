@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using System.Text.Json;
+using Ticketing.Core.Contracts;
 using Ticketing.Inventory.Api;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Domain;
@@ -13,6 +14,7 @@ using Ticketing.Inventory.Domain.Enums;
 using Ticketing.Inventory.Infrastructure.Persistence;
 using Ticketing.Inventory.Realtime;
 using Xunit;
+using static Ticketing.InventoryBooking.Tests.AvailabilityRealtimeTestFakes;
 
 namespace Ticketing.InventoryBooking.Tests;
 
@@ -20,12 +22,14 @@ namespace Ticketing.InventoryBooking.Tests;
 /// Phase 5 — test SSE endpoint response format.
 /// Dùng TestHost (minimal, không cần Program.cs) để verify SSE response headers + body format.
 /// </summary>
-public class SseEndpointTests
+[Collection("InventoryDb")]
+public class SseEndpointTests(InventoryTestFixture fixture) : IAsyncLifetime
 {
-    private static string ConnectionString =>
-        (Environment.GetEnvironmentVariable("TICKETING_INV_TEST_DB")
-        ?? "Host=localhost;Port=5432;Database=ticketing_inv_test;Username=postgres;Password=postgres")
-        + ";Maximum Pool Size=20;Connection Idle Lifetime=60";
+    private string ConnectionString => fixture.ConnectionString;
+
+    public Task InitializeAsync() => fixture.ResetAsync();
+
+    public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
     public async Task SseStream_ReturnsCorrectHeadersAndFormat()
@@ -42,6 +46,7 @@ public class SseEndpointTests
                     {
                         services.AddRouting();
                         services.AddSingleton<IAvailabilityBroadcaster>(broadcaster);
+                        services.AddSingleton<IShowAccessibilityChecker>(new FixedShowAccessibility(true));
                         services.AddDbContext<InventoryDbContext>(o => o.UseNpgsql(ConnectionString));
                     })
                     .Configure(app =>
@@ -113,6 +118,7 @@ public class SseEndpointTests
                     {
                         services.AddRouting();
                         services.AddSingleton<IAvailabilityBroadcaster>(broadcaster);
+                        services.AddSingleton<IShowAccessibilityChecker>(new FixedShowAccessibility(true));
                         services.AddDbContext<InventoryDbContext>(o => o.UseNpgsql(ConnectionString));
                     })
                     .Configure(app =>
@@ -191,6 +197,7 @@ public class SseEndpointTests
                     {
                         services.AddRouting();
                         services.AddSingleton<IAvailabilityBroadcaster>(broadcaster);
+                        services.AddSingleton<IShowAccessibilityChecker>(new FixedShowAccessibility(true));
                         services.AddDbContext<InventoryDbContext>(o => o.UseNpgsql(ConnectionString));
                     })
                     .Configure(app =>

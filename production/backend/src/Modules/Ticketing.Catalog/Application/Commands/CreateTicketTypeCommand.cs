@@ -12,4 +12,6 @@ public sealed record CreateTicketTypeCommand(
     string? Description,
     Guid? ImageMediaId,
     DateTime SaleStartAt,
-    DateTime SaleEndAt);
+    DateTime SaleEndAt,
+    Guid OrganizationId = default,
+    Guid? ClientId = null);

@@ -1,0 +1,161 @@
+import { Suspense, lazy } from 'react';
+import {
+  Link,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from 'react-router-dom';
+import Header from './components/layout/Header';
+import Footer from './components/layout/Footer';
+import { LoadingState } from './components/ui/LoadingState';
+import { HomePage } from './home/HomePage';
+import CatalogPage from './catalog/CatalogPage';
+import EventDetailPage from './catalog/EventDetailPage';
+import CreateEventPage from './createEvent/CreateEventPage';
+import MyEventsPage from './organizer/MyEventsPage';
+import OrganizerPortfolioOverviewPage from './organizer/OrganizerPortfolioOverviewPage';
+import EventOverviewPage from './organizer/EventOverviewPage';
+import EventAttendeesPage from './organizer/EventAttendeesPage';
+  import EventReportsPage from './organizer/EventReportsPage';
+  import OrganizerGatesPage from './organizer/OrganizerGatesPage';
+import { AdminLayout } from './layouts/admin';
+import { adminRoutes } from './routes';
+import { AuthPage } from './auth/AuthPage';
+import { ConfirmEmailPage, ForgotPasswordPage, ResendConfirmationPage, ResetPasswordPage } from './auth/AccountFlows';
+import { AccountSecurityPage } from './auth/AccountSecurityPage';
+import { safeLocalPath } from './auth/accountApi';
+import { useAuth } from './shared/auth';
+import { ProtectedRoute } from './shared/ProtectedRoute';
+import { EventWorkspaceLayout } from './organizer/EventWorkspace';
+import { RouteErrorBoundary } from './shared/ErrorBoundary';
+import { ForbiddenPage, NotFoundPage } from './shared/RouteStates';
+import { PaymentTestPage } from './payment/PaymentTestPage';
+import { PaymentReturnPage } from './payment/PaymentReturnPage';
+import { PayPalPaymentTestPage } from './payment/PayPalPaymentTestPage';
+import { PayPalReturnPage } from './payment/PayPalReturnPage';
+import { CheckoutPage } from './checkout/CheckoutPage';
+import { TicketWalletPage } from './tickets/TicketWalletPage';
+
+const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
+const MapEditorPage = lazy(() => import('./map/MapEditorPage'));
+const StaffScannerPage = lazy(() =>
+  import('./scanner/StaffScannerPage').then(({ StaffScannerPage }) => ({ default: StaffScannerPage }))
+);
+
+function PublicLayout() {
+  const { pathname } = useLocation();
+  if (pathname.startsWith('/auth')) {
+    return (
+      <>
+        <header className="auth-site-header">
+          <Link to="/" className="auth-site-brand">ticketbox</Link>
+          <Link to="/" className="auth-site-home">Về trang chủ</Link>
+        </header>
+        <Outlet />
+      </>
+    );
+  }
+  return <><Header /><Outlet /><Footer /></>;
+}
+
+function AuthPageWithRedirect() {
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const target = safeLocalPath(searchParams.get('redirect'));
+  return <AuthPage onContinue={() => navigate(target, { replace: true })} />;
+}
+
+function AdminIndex() {
+  const { hasPermission, hasRole } = useAuth();
+  const first = adminRoutes.find((route) =>
+    (!route.permissionKey || hasPermission(route.permissionKey)) &&
+    (!route.roleName || hasRole(route.roleName)));
+  return first ? <Navigate to={first.path} replace /> : <ForbiddenPage />;
+}
+
+/** Route matching owns pages; layouts only own chrome. */
+export function App() {
+  return (
+    <RouteErrorBoundary>
+      <Suspense fallback={<main className="page"><LoadingState /></main>}>
+        <Routes>
+          <Route element={<PublicLayout />}>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/catalog" element={<CatalogPage />} />
+            <Route path="/event/:id" element={<EventDetailPage />} />
+            <Route path="/auth" element={<AuthPageWithRedirect />} />
+            <Route path="/auth/confirm-email" element={<ConfirmEmailPage />} />
+            <Route path="/auth/resend-confirmation" element={<ResendConfirmationPage />} />
+            <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
+            {/* Buyer account pages require a session, not an organizer/admin role. */}
+            <Route element={<ProtectedRoute />}>
+              <Route path="/account/security" element={<AccountSecurityPage />} />
+              {/* FRONTEND-027: ví vé — dữ liệu owner-scoped nên cần phiên, không cần role nào. */}
+              <Route path="/my-tickets" element={<TicketWalletPage />} />
+            </Route>
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+
+          {/* Checkout và các trang quay lại từ provider đều đọc tài nguyên owner-scoped
+              nên cần phiên. ProtectedRoute đưa buyer qua /auth rồi quay lại đúng URL;
+              sessionStorage giữ mã đơn/hold (chỉ resource id) xuyên suốt. */}
+          <Route element={<ProtectedRoute />}>
+            <Route path="/checkout/:holdId" element={<CheckoutPage />} />
+            <Route path="/payment/return" element={<PaymentReturnPage />} />
+            <Route path="/payment/paypal/return" element={<PayPalReturnPage />} />
+            <Route path="/payment/paypal/cancel" element={<PayPalReturnPage />} />
+          </Route>
+
+          <Route element={<ProtectedRoute />}>
+            <Route path="/payment/test" element={<PaymentTestPage />} />
+            <Route path="/payment/paypal" element={<PayPalPaymentTestPage />} />
+            <Route path="/map" element={<SeatingMapPage />} />
+          </Route>
+
+          {/* The shell can reopen from service-worker cache; online APIs still require staff auth. */}
+          <Route path="/scanner" element={<StaffScannerPage />} />
+
+          <Route path="/admin" element={<ProtectedRoute area="admin" />}>
+            <Route element={<AdminLayout />}>
+              <Route index element={<AdminIndex />} />
+              {adminRoutes.map(({ path, component: Page, permissionKey, permissionKeys, roleName }) => (
+                <Route key={path} path={path} element={
+                  <ProtectedRoute permissionKey={permissionKey} permissionKeys={permissionKeys} roleName={roleName}><Page /></ProtectedRoute>
+                } />
+              ))}
+            </Route>
+          </Route>
+
+          {/* Organizer pages keep their existing shell and URLs. */}
+          <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.read.own" />}>
+            <Route path="/my-events" element={<MyEventsPage />} />
+          </Route>
+          <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.create" />}>
+            <Route path="/create" element={<CreateEventPage />} />
+          </Route>
+          <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.update" />}>
+            <Route path="/edit/:id" element={<CreateEventPage />} />
+            <Route path="/my-events/:eventId/map" element={<MapEditorPage />} />
+          </Route>
+          {/* Organizer Center — các màn hình gắn với MỘT sự kiện. Quyền khớp với
+              endpoint phía sau: đọc tổng quan/báo cáo và xem người tham dự là hai quyền
+              khác nhau vì báo cáo có dữ liệu tài chính còn danh sách tham dự có PII. */}
+          <Route element={<ProtectedRoute area="my-events" />}>
+            <Route path="/my-events/overview" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><OrganizerPortfolioOverviewPage /></ProtectedRoute>} />
+            <Route path="/my-events/:eventId" element={<EventWorkspaceLayout />}>
+              <Route index element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventOverviewPage /></ProtectedRoute>} />
+              <Route path="reports" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventReportsPage /></ProtectedRoute>} />
+              <Route path="attendees" element={<ProtectedRoute permissionKey="catalog.events.attendees.read"><EventAttendeesPage /></ProtectedRoute>} />
+              <Route path="gates" element={<ProtectedRoute permissionKey="admission.assignment.manage"><OrganizerGatesPage /></ProtectedRoute>} />
+            </Route>
+          </Route>
+        </Routes>
+      </Suspense>
+    </RouteErrorBoundary>
+  );
+}

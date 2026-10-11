@@ -7,7 +7,10 @@ public sealed record CreateEventRequest
 {
     public required string Title { get; init; }
     public string? Description { get; init; }
+    public List<string> CategorySlugs { get; init; } = new();
+    /// <summary>Deprecated. Use categorySlugs.</summary>
     public string? Category { get; init; }
+    public string? CategorySlug { get; init; }
     public EventMode Mode { get; init; } = EventMode.Offline;
     public Guid? VenueId { get; init; }
     public Guid? BannerMediaId { get; init; }
@@ -26,14 +29,24 @@ public sealed record CreateEventRequest
     public Guid? OrganizerLogoMediaId { get; init; }
     public DateTime StartAt { get; init; }
     public DateTime EndAt { get; init; }
-}
 
-/// <summary>PUT /api/catalog/events/{id}</summary>
+    /// <summary>
+    /// ISO 4217 của toàn bộ giá vé sự kiện. Bỏ trống = VND.
+    /// Server là nguồn chuẩn: mã không hợp lệ bị từ chối, KHÔNG bị thay bằng VND.
+    /// </summary>
+    public string? Currency { get; init; }
+
+    /// <summary>Stable client key; retries reuse the same entity id.</summary>
+    public Guid? ClientId { get; init; }
+}
 public sealed record UpdateEventRequest
 {
     public required string Title { get; init; }
     public string? Description { get; init; }
+    public List<string> CategorySlugs { get; init; } = new();
+    /// <summary>Deprecated. Use categorySlugs.</summary>
     public string? Category { get; init; }
+    public string? CategorySlug { get; init; }
     public EventMode Mode { get; init; } = EventMode.Offline;
     public Guid? VenueId { get; init; }
     public Guid? BannerMediaId { get; init; }
@@ -52,6 +65,12 @@ public sealed record UpdateEventRequest
     public Guid? OrganizerLogoMediaId { get; init; }
     public DateTime StartAt { get; init; }
     public DateTime EndAt { get; init; }
+
+    /// <summary>
+    /// Đổi currency của sự kiện. null/blank = giữ nguyên. Bị từ chối khi sự kiện đã có
+    /// order/payment, vì order đã chụp currency tại thời điểm checkout.
+    /// </summary>
+    public string? Currency { get; init; }
 }
 
 /// <summary>POST /api/catalog/events/{id}/submit</summary>
@@ -71,12 +90,18 @@ public sealed record CreateShowRequest
 {
     public DateTime StartAt { get; init; }
     public DateTime EndAt { get; init; }
+    public Guid? ClientId { get; init; }
 }
 
 /// <summary>POST /api/catalog/shows/{showId}/cancel</summary>
 public sealed record CancelShowRequest
 {
     public required string Reason { get; init; }
+}
+
+public sealed record AssignMapVersionRequest
+{
+    public Guid MapVersionId { get; init; }
 }
 
 /// <summary>POST /api/catalog/shows/{showId}/ticket-types</summary>
@@ -92,6 +117,7 @@ public sealed record CreateTicketTypeRequest
     public Guid? ImageMediaId { get; init; }
     public DateTime SaleStartAt { get; init; }
     public DateTime SaleEndAt { get; init; }
+    public Guid? ClientId { get; init; }
 }
 
 /// <summary>
@@ -107,6 +133,8 @@ public sealed record UpdateTicketTypeRequest
     public bool SeatMapSectionSpecified { get; init; }
 
     public int? Capacity { get; init; }
+    /// <summary>Revision returned by the last ticket read; stale writes fail closed.</summary>
+    public int? ExpectedRevision { get; init; }
 }
 
 /// <summary>POST /api/catalog/venues</summary>
@@ -117,6 +145,7 @@ public sealed record CreateVenueRequest
     public string? District { get; init; }
     public string? Ward { get; init; }
     public string? AddressDetail { get; init; }
+    public Guid? ClientId { get; init; }
 }
 
 /// <summary>PUT /api/catalog/venues/{id}</summary>
@@ -128,3 +157,5 @@ public sealed record UpdateVenueRequest
     public string? Ward { get; init; }
     public string? AddressDetail { get; init; }
 }
+
+public sealed record ReviewEventRequest(bool Approve, string? Reason, DateTime? ExpectedUpdatedAt = null);

@@ -35,7 +35,11 @@ public interface IInventoryReservationService
     /// <summary>
     /// Đánh dấu ghế đã bán (khi payment thành công).
     /// </summary>
-    Task MarkSoldAsync(Guid holdId, DateTime dbNow, CancellationToken ct);
+    Task MarkSoldAsync(
+        Guid holdId, DateTime dbNow,
+        IReadOnlyCollection<Guid> inventoryUnitIds,
+        IReadOnlyDictionary<Guid, int> bucketQuantities,
+        CancellationToken ct);
 
     /// <summary>
     /// Giải phóng hold hết hạn theo batch (ghế — single-statement UPDATE + SKIP LOCKED).

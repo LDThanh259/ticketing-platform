@@ -1,5 +1,7 @@
 # Admission — kỹ thuật
 
+> **Chốt phạm vi theo đối chiếu ngày 2026-09-30:** Admission online-only thuộc Phase 9. QR tĩnh có chữ ký là baseline MVP cần triển khai sau khi owner chốt contract key/payload; offline/LAN sync và QR động nằm ngoài Phase 9. Contract, auth, undo, assignment và quyền sở hữu schema còn các câu hỏi owner trong [báo cáo readiness Phase 9](../reports/2026-09-30-phase-9-admission-readiness.md). Các ví dụ bên dưới là đề xuất cũ, không tự động trở thành contract được duyệt.
+
 > Đây là đặc tả kỹ thuật và kết quả audit tĩnh cho mã nguồn `production/`. Chữ ký có nhãn “đề xuất” chưa tồn tại. Các ví dụ là contract mục tiêu, không phải log runtime đã thu thập.
 
 ## Kiến trúc module
@@ -29,7 +31,7 @@ Module không có EF model snapshot hiện hữu trong production. Schema đề 
 ### Dependency và cấu hình
 
 - Thư viện/service/module: Đề xuất: Ticketing, Identity và PostgreSQL; báo cáo đọc check-in.
-- Biến môi trường/cấu hình: ConnectionStrings__Default, Admission__OfflineWindowMinutes (đề xuất).
+- Biến môi trường/cấu hình: ConnectionStrings__Default. Không có cấu hình offline Phase 9.
 - Secret phải đến từ secret manager hoặc environment tại runtime, không ghi trong repo/log.
 
 
@@ -275,6 +277,79 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Việc cần làm cụ thể
 
 Query chỉ tenant được phép; index showId/checkedInAt; tránh lộ customer PII cho mọi staff; bắt đầu bằng DB aggregate không tạo hệ thống analytics riêng.
+
+## Cổng (gate) — mô hình dữ liệu và quy tắc sở hữu
+
+Đóng khoảng trống đã ghi ở mục 12.1 của [báo cáo Phase 9](../reports/2026-10-02-phase-9-ticketing-admission-implementation.md):
+trước đây `gateId` chỉ là một `Guid` do client gửi lên, không có nơi nào hỏi "cổng này có thật
+không, của show nào, của tổ chức nào".
+
+### Vì sao cổng thuộc show, không thuộc venue và không thuộc event
+
+- **Không thuộc venue.** Một venue phục vụ nhiều tổ chức. Gắn cổng vào venue không suy ra được tổ
+  chức của cổng — đó là lý do ban đầu `gateId` không truy vết được về đâu.
+- **Không thuộc event.** Gắn vào event sẽ cho phép một cổng dùng chung cho nhiều suất diễn, tức
+  cùng một `gateId` mang nhiều tổ chức theo thời điểm. Khi đó `(showId, gateId)` trong lịch sử
+  check-in không còn xác định được chủ sở hữu.
+- **Thuộc đúng một show.** Mỗi suất diễn có bố trí cổng riêng; suất tối nay và suất mai là hai
+  bố trí khác nhau. Đây là giả định mà bài toán Phase 9 chốt theo D8: scope phân công tối thiểu
+  là `show + gate`.
+
+### Tại sao bảng `gates` không có `OrganizationId`
+
+Tổ chức suy ra theo đường **cổng → show → event → organization**, và Admission hỏi qua
+`IShowOrganizationResolver` (contract ở `Ticketing.Core`, Catalog hiện thực — Admission không
+tham chiếu DbContext của Catalog hay Identity). Nhân bản `OrganizationId` xuống bảng `gates`
+sẽ tạo ra hai nguồn sự thật cho cùng một câu hỏi, và phải tự chịu trách nhiệm giữ chúng đồng
+bộ. FK composite với show đã đảm bảo tính đúng đắn mà không cần cột thừa.
+
+### Schema
+
+| Cột | Kiểu | Ghi chú |
+|---|---|---|
+| `Id` | uuid | PK |
+| `ShowId` | uuid | FK logic; cùng nằm trong unique key phụ |
+| `Code` | varchar(64) | Chuẩn hoá: `Trim()` + `ToUpperInvariant()` |
+| `Name` | varchar(128) | Tên hiển thị |
+| `Status` | varchar(32) | `Active` / `Inactive` |
+| `CreatedBy`, `CreatedAt`, `UpdatedAt` | | Theo quy ước của module |
+
+Ràng buộc toàn vẹn:
+
+- `PK_gates (Id)` và unique key phụ `AK_gates_Id_ShowId (Id, ShowId)` — principal key cho FK
+  composite.
+- `ux_gates_ShowId_Code (ShowId, Code)` — **mã trùng trong cùng một show bị từ chối**; cùng mã ở
+  hai show khác nhau thì hợp lệ.
+- `FK_check_ins_gates_GateId_ShowId (GateId, ShowId) → gates (Id, ShowId)`, `Restrict`.
+- `FK_check_in_assignments_gates_GateId_ShowId (GateId, ShowId) → gates (Id, ShowId)`, `Restrict`.
+
+FK **composite**, không phải FK đơn lẻ trên `GateId`: một dòng lịch sử chỉ được trỏ tới cổng
+của đúng show của nó. FK đơn lẻ sẽ cho phép cặp `(show A, gate của show B)` và mở lại đúng lỗ
+hổng đang đóng.
+
+### Vòng đời: không xoá, chỉ vô hiệu hoá
+
+Không có endpoint xoá, `GateStore` không có hàm xoá, và FK `Restrict` chặn cả xoá cứng bằng
+script. Cổng đã có lịch sử check-in là dữ liệu đối soát cửa; cách ngừng dùng là
+`POST /api/admission/internal/gates/{gateId}/deactivate`. Cổng `Inactive` từ chối quét mới và
+từ chối cấp phân công mới, nhưng lịch sử cũ vẫn đọc được.
+
+### Hai luồng đều tra cổng
+
+| Luồng | Kiểm tra | Kết quả khi cổng không dùng được |
+|---|---|---|
+| Cấp phân công (`POST /internal/assignments`) | Cổng tồn tại, thuộc đúng show, đang hoạt động | 404 `GATE_NOT_FOUND` / 422 `GATE_BELONGS_TO_ANOTHER_SHOW` / 409 `GATE_INACTIVE` |
+| Quét vé (`POST /check-ins`) | Như trên, kiểm **trước** cả kiểm phân công | 403 `CHECKIN_FORBIDDEN` — mã **đã công bố** của D1, tái dùng, không sinh mã mới |
+
+Không phân biệt "không tồn tại" với "thuộc show khác" ở luồng quét vé: cùng một kết luận là
+không dùng được, và không lộ ra cổng nào tồn tại.
+
+### Quyền quản lý cổng
+
+Dùng lại permission đã có của D8: `admission.assignment.manage`, org-scoped qua
+`IOrgPermissionEvaluator`, cộng policy `PrivilegedMfa`, cộng audit
+(`admission.gate.created|activated|deactivated`). **Chưa tạo permission hay role mới** — xem
+phần "Quyết định còn mở" trong báo cáo Phase 9.
 
 ## Phụ lục schema DTO/model
 

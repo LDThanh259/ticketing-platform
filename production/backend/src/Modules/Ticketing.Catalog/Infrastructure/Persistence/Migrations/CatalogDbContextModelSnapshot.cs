@@ -63,6 +63,13 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("VND");
+
                     b.Property<string>("DeliveryMode")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
@@ -74,10 +81,18 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("EndAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("IsFeatured")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("Mode")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid>("OrganizerId")
                         .HasColumnType("uuid");
@@ -130,11 +145,67 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("OrganizationId");
+
                     b.HasIndex("OrganizerId");
 
                     b.HasIndex("Status", "StartAt");
 
+                    b.HasIndex("Status", "IsFeatured", "StartAt");
+
                     b.ToTable("events", (string)null);
+                });
+
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.EventCategory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.HasIndex("IsActive", "SortOrder");
+
+                    b.ToTable("event_categories", (string)null);
+                });
+
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.EventCategoryAssignment", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("EventId", "CategoryId");
+
+                    b.HasIndex("CategoryId");
+
+                    b.ToTable("event_category_assignments", (string)null);
                 });
 
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.Show", b =>
@@ -151,6 +222,9 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("EventId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("MapVersionId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("StartAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -165,6 +239,8 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("EventId");
+
+                    b.HasIndex("MapVersionId");
 
                     b.HasIndex("EventId", "StartAt");
 
@@ -204,6 +280,10 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
                     b.Property<DateTime>("SaleEndAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -230,6 +310,10 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ShowId");
 
+                    b.HasIndex("ShowId", "SeatMapSectionId")
+                        .IsUnique()
+                        .HasFilter("\"SeatMapSectionId\" IS NOT NULL");
+
                     b.ToTable("ticket_types", (string)null);
                 });
 
@@ -254,6 +338,12 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OrganizerId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Province")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -267,7 +357,28 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("OrganizerId");
+
                     b.ToTable("venues", (string)null);
+                });
+
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.EventCategoryAssignment", b =>
+                {
+                    b.HasOne("Ticketing.Catalog.Domain.Entities.EventCategory", "Category")
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Ticketing.Catalog.Domain.Entities.Event", "Event")
+                        .WithMany("CategoryAssignments")
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Category");
+
+                    b.Navigation("Event");
                 });
 
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.Show", b =>
@@ -290,6 +401,8 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.Event", b =>
                 {
+                    b.Navigation("CategoryAssignments");
+
                     b.Navigation("Shows");
                 });
 

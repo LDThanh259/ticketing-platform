@@ -1,26 +1,28 @@
 import React from 'react';
+import { useLocation } from 'react-router-dom';
+import { ErrorState } from './ErrorState';
 
-interface ErrorBoundaryState {
-  error: Error | null;
-}
+export class ErrorBoundary extends React.Component<React.PropsWithChildren, { failed: boolean }> {
+  state = { failed: false };
 
-export class ErrorBoundary extends React.Component<React.PropsWithChildren, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { error: null };
-
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { error };
+  static getDerivedStateFromError() {
+    return { failed: true };
   }
 
   render() {
-    if (this.state.error) {
+    if (this.state.failed) {
       return (
-        <main className="page" role="alert">
-          <h1>Co loi xay ra</h1>
-          <p>{this.state.error.message}</p>
+        <main className="page">
+          <ErrorState title="Không thể hiển thị trang" onRetry={() => this.setState({ failed: false })} />
         </main>
       );
     }
-
     return this.props.children;
   }
+}
+
+/** Changing history entries clears a failed page without exposing its exception. */
+export function RouteErrorBoundary({ children }: React.PropsWithChildren) {
+  const location = useLocation();
+  return <ErrorBoundary key={location.key}>{children}</ErrorBoundary>;
 }

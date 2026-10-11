@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { TextStyle } from '@tiptap/extension-text-style';
@@ -6,6 +6,9 @@ import { Color } from '@tiptap/extension-color';
 import Underline from '@tiptap/extension-underline';
 import TextAlign from '@tiptap/extension-text-align';
 import { ImagePositionModal } from './ImagePositionModal';
+import { EVENT_CATEGORIES } from '../shared/eventCategories';
+import { CURRENCY_OPTIONS, type SupportedCurrency } from '../shared/money';
+import ScopedMediaImage from '../shared/ScopedMediaImage';
 
 import {
   Loader2,
@@ -45,6 +48,8 @@ export interface BasicInfoData {
   bannerMobilePreview?: string;
   organizerLogoMediaId?: string;
   organizerLogoPreview?: string;
+  /** Tiền tệ của MỌI giá vé sự kiện. Mặc định VND — khớp `events.Currency` phía server. */
+  currency: SupportedCurrency;
 }
 
 interface StepBasicInfoProps {
@@ -52,13 +57,8 @@ interface StepBasicInfoProps {
   onChange: (patch: Partial<BasicInfoData>) => void;
   onUpload: (file: File, type: 'pc' | 'mobile' | 'logo') => Promise<void>;
   uploadingType: 'pc' | 'mobile' | 'logo' | null;
+  readOnly?: boolean;
 }
-
-const CATEGORIES = [
-  'Nhạc sống', 'Sân khấu & Nghệ thuật', 'Thể thao', 'Lễ hội & Hội chợ',
-  'Triển lãm', 'Ẩm thực', 'Gia đình & Thiếu nhi', 'Hội thảo & Workshop',
-  'Tham quan & Trải nghiệm',
-];
 
 const LOCATION_DATA: Record<string, { districts: Record<string, string[]> }> = {
   'TP. Hồ Chí Minh': {
@@ -78,15 +78,16 @@ const LOCATION_DATA: Record<string, { districts: Record<string, string[]> }> = {
 
 const COLOR_OPTIONS = ['#ffffff', '#00b156', '#ef4444', '#eab308'];
 
-export default function StepBasicInfo({ data, onChange, onUpload, uploadingType }: StepBasicInfoProps) {
-  const mobileRef = useRef<HTMLInputElement>(null);
-  const pcRef = useRef<HTMLInputElement>(null);
-  const logoRef = useRef<HTMLInputElement>(null);
+export default function StepBasicInfo({ data, onChange, onUpload, uploadingType, readOnly = false }: StepBasicInfoProps) {
+  const fileInputId = useId();
+  const mobileInputId = `${fileInputId}-mobile`;
+  const pcInputId = `${fileInputId}-pc`;
+  const logoInputId = `${fileInputId}-logo`;
   const [mobileDrag, setMobileDrag] = useState(false);
   const [pcDrag, setPcDrag] = useState(false);
   const [imagePosOpen, setImagePosOpen] = useState(false);
 
-  const SafeEditorContent = EditorContent as unknown as React.FC<any>;
+  const SafeEditorContent = EditorContent as unknown as React.FC<React.ComponentProps<typeof EditorContent>>;
   
   // Tiptap Editor setup
   const editor = useEditor({
@@ -98,6 +99,7 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
     ],
     content: data.description || '',
+    editable: !readOnly,
     onUpdate: ({ editor }) => {
       onChange({ description: editor.getHTML() });
     },
@@ -109,9 +111,22 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
     },
   });
 
+  // Sync loaded description to editor when fetched asynchronously
+  useEffect(() => {
+    if (editor && data.description && editor.getHTML() !== data.description) {
+      editor.commands.setContent(data.description);
+    }
+  }, [editor, data.description]);
+
+  // Sync readOnly state to editor
+  useEffect(() => {
+    if (editor) {
+      editor.setEditable(!readOnly);
+    }
+  }, [editor, readOnly]);
+
   const pick = (file: File | undefined, type: 'pc' | 'mobile' | 'logo') => {
     if (!file) return;
-    if (file.size > 10 * 1024 * 1024) { alert('Ảnh tối đa 10MB'); return; }
     void onUpload(file, type);
   };
 
@@ -132,7 +147,7 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
     : [];
 
   return (
-    <div className="w-full space-y-6">
+    <fieldset disabled={readOnly} className="w-full space-y-6">
 
       {/* ── SECTION: Upload hình ảnh ── */}
       <div className="rounded-xl bg-[#14181f] border border-[#1f2937] overflow-hidden">
@@ -150,14 +165,14 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
 
         <div className="grid grid-cols-2 divide-x divide-[#1f2937]">
           {/* Mobile banner */}
-          <div className="relative group cursor-pointer" onClick={() => !data.bannerMobilePreview && mobileRef.current?.click()}
+          <div className="relative group"
             onDragOver={(e) => { e.preventDefault(); setMobileDrag(true); }}
             onDragLeave={() => setMobileDrag(false)}
             onDrop={(e) => { e.preventDefault(); setMobileDrag(false); pick(e.dataTransfer.files?.[0], 'mobile'); }}
           >
-            {data.bannerMobilePreview ? (
+            {data.bannerMobilePreview || data.bannerMobileMediaId ? (
               <div className="relative aspect-[720/350] bg-[#0c0f12]">
-                <img src={data.bannerMobilePreview} alt="Mobile banner" className="w-full h-full object-cover" />
+                <ScopedMediaImage mediaId={data.bannerMobileMediaId} fallbackSrc={data.bannerMobilePreview} alt="Mobile banner" className="w-full h-full object-cover" />
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onChange({ bannerMobileMediaId: undefined, bannerMobilePreview: undefined }); }}
@@ -165,7 +180,7 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
                 ><X className="h-4 w-4" /></button>
               </div>
             ) : (
-              <div className={`aspect-[720/350] flex flex-col items-center justify-center gap-2 transition ${mobileDrag ? 'bg-[#00b156]/5' : 'bg-[#0c0f12]'}`}>
+              <label htmlFor={mobileInputId} className={`aspect-[720/350] flex cursor-pointer flex-col items-center justify-center gap-2 transition ${mobileDrag ? 'bg-[#00b156]/5' : 'bg-[#0c0f12]'}`}>
                 {uploadingType === 'mobile' ? (
                   <Loader2 className="h-8 w-8 animate-spin text-[#00b156]" />
                 ) : (
@@ -179,21 +194,24 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
                     </p>
                   </>
                 )}
-              </div>
+              </label>
             )}
-            <input ref={mobileRef} type="file" accept="image/*" className="hidden"
-              onChange={(e) => { pick(e.target.files?.[0], 'mobile'); e.target.value = ''; }} />
+            <input id={mobileInputId} type="file" accept="image/*" className="sr-only"
+              onChange={(e) => {
+                pick(e.target.files?.[0], 'mobile');
+                e.target.value = '';
+              }} />
           </div>
 
           {/* PC banner */}
-          <div className="relative group cursor-pointer" onClick={() => !data.bannerPcPreview && pcRef.current?.click()}
+          <div className="relative group"
             onDragOver={(e) => { e.preventDefault(); setPcDrag(true); }}
             onDragLeave={() => setPcDrag(false)}
             onDrop={(e) => { e.preventDefault(); setPcDrag(false); pick(e.dataTransfer.files?.[0], 'pc'); }}
           >
-            {data.bannerPcPreview ? (
+            {data.bannerPcPreview || data.bannerPcMediaId ? (
               <div className="relative aspect-[720/350] bg-[#0c0f12]">
-                <img src={data.bannerPcPreview} alt="PC banner" className="w-full h-full object-cover" />
+                <ScopedMediaImage mediaId={data.bannerPcMediaId} fallbackSrc={data.bannerPcPreview} alt="PC banner" className="w-full h-full object-cover" />
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onChange({ bannerPcMediaId: undefined, bannerPcPreview: undefined }); }}
@@ -201,7 +219,7 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
                 ><X className="h-4 w-4" /></button>
               </div>
             ) : (
-              <div className={`aspect-[720/350] flex flex-col items-center justify-center gap-2 transition ${pcDrag ? 'bg-[#00b156]/5' : 'bg-[#111417]'}`}>
+              <label htmlFor={pcInputId} className={`aspect-[720/350] flex cursor-pointer flex-col items-center justify-center gap-2 transition ${pcDrag ? 'bg-[#00b156]/5' : 'bg-[#111417]'}`}>
                 {uploadingType === 'pc' ? (
                   <Loader2 className="h-8 w-8 animate-spin text-[#00b156]" />
                 ) : (
@@ -215,10 +233,13 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
                     </p>
                   </>
                 )}
-              </div>
+              </label>
             )}
-            <input ref={pcRef} type="file" accept="image/*" className="hidden"
-              onChange={(e) => { pick(e.target.files?.[0], 'pc'); e.target.value = ''; }} />
+            <input id={pcInputId} type="file" accept="image/*" className="sr-only"
+              onChange={(e) => {
+                pick(e.target.files?.[0], 'pc');
+                e.target.value = '';
+              }} />
           </div>
         </div>
       </div>
@@ -315,6 +336,35 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
         )}
       </div>
 
+      {/* ── SECTION: Tiền tệ ── */}
+      <div className="rounded-xl bg-[#14181f] border border-[#1f2937] px-5 py-4 space-y-2">
+        <label className="block text-xs font-bold text-white" htmlFor="event-currency">
+          Tiền tệ giá vé <span className="text-red-500">*</span>
+        </label>
+        <div className="relative">
+          <select
+            id="event-currency"
+            name="currency"
+            value={data.currency}
+            disabled={readOnly}
+            onChange={(e) => onChange({ currency: e.target.value as SupportedCurrency })}
+            className="w-full appearance-none rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-sm text-white outline-none focus:border-[#00b156] transition pr-10 [color-scheme:dark] disabled:opacity-50"
+          >
+            {CURRENCY_OPTIONS.map((option) => (
+              <option key={option.code} value={option.code}>
+                {option.code} — {option.label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6b7280]" />
+        </div>
+        <p className="text-[11px] text-muted">
+          {readOnly
+            ? 'Chỉ sửa được khi sự kiện còn ở bản nháp — giữ nguyên tiền tệ đã chốt cùng đơn hàng và thanh toán.'
+            : 'Một sự kiện dùng chung một tiền tệ cho mọi hạng vé. Hệ thống không quy đổi tỷ giá: giá nhập ở bước "Suất diễn & giá vé" là số tiền thật theo loại tiền này.'}
+        </p>
+      </div>
+
       {/* ── SECTION: Thể loại ── */}
       <div className="rounded-xl bg-[#14181f] border border-[#1f2937] px-5 py-4 space-y-2">
         <label className="block text-xs font-bold text-white">
@@ -327,7 +377,7 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
             className="w-full appearance-none rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-sm text-white outline-none focus:border-[#00b156] transition pr-10 [color-scheme:dark]"
           >
             <option value="">Chọn thể loại sự kiện...</option>
-            {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            {EVENT_CATEGORIES.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
           </select>
           <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6b7280]" />
         </div>
@@ -470,12 +520,12 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
         </label>
 
         <div className="flex gap-4 items-stretch">
-          <div
+          <label
+            htmlFor={logoInputId}
             className="flex-shrink-0 w-28 rounded-xl border-2 border-dashed border-[#1f2937] bg-[#0c0f12] flex flex-col items-center justify-center cursor-pointer hover:border-[#00b156]/50 transition"
-            onClick={() => logoRef.current?.click()}
           >
-            {data.organizerLogoPreview ? (
-              <img src={data.organizerLogoPreview} alt="Logo" className="h-full w-full rounded-xl object-cover" />
+            {data.organizerLogoPreview || data.organizerLogoMediaId ? (
+              <ScopedMediaImage mediaId={data.organizerLogoMediaId} fallbackSrc={data.organizerLogoPreview} alt="Logo" className="h-full w-full rounded-xl object-cover" />
             ) : uploadingType === 'logo' ? (
               <Loader2 className="h-5 w-5 animate-spin text-[#00b156]" />
             ) : (
@@ -484,9 +534,12 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
                 <span className="text-[9px] text-[#6b7280] mt-1">Logo</span>
               </>
             )}
-            <input ref={logoRef} type="file" accept="image/*" className="hidden"
-              onChange={(e) => { pick(e.target.files?.[0], 'logo'); e.target.value = ''; }} />
-          </div>
+          </label>
+          <input id={logoInputId} type="file" accept="image/*" className="sr-only"
+            onChange={(e) => {
+              pick(e.target.files?.[0], 'logo');
+              e.target.value = '';
+            }} />
 
           <div className="flex-1 space-y-2.5">
             <input
@@ -515,6 +568,6 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType 
 
       {/* ── Modal hướng dẫn vị trí ảnh ── */}
       <ImagePositionModal open={imagePosOpen} onClose={() => setImagePosOpen(false)} />
-    </div>
+    </fieldset>
   );
 }

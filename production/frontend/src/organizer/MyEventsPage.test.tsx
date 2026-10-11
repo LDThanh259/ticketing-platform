@@ -1,0 +1,167 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import MyEventsPage from './MyEventsPage';
+import { setCurrentOrganizationId } from '../shared/organizationContext';
+import { ToastProvider } from '../components/ui/Toast';
+
+const { getMyEventsPaged, getVenue, apiFetch } = vi.hoisted(() => ({
+  getMyEventsPaged: vi.fn(),
+  getVenue: vi.fn(),
+  apiFetch: vi.fn(),
+}));
+const permissions = { events: new Set<string>(), attendees: true, reports: true };
+
+vi.mock('../shared/auth', () => ({
+  useAuth: () => ({
+    hasPermission: (key: string) => {
+      if (key === 'catalog.events.attendees.read') return permissions.attendees;
+      if (key === 'catalog.events.reports.read') return permissions.reports;
+      return permissions.events.has(key);
+    },
+    logout: vi.fn(),
+    session: { authenticated: true, subject: 'internal-user-id', userName: 'an@example.com' },
+  }),
+}));
+vi.mock('../shared/catalogApi', () => ({ catalogApi: { getMyEventsPaged, getVenue } }));
+vi.mock('./useAccountDisplayName', () => ({
+  useAccountDisplayName: () => 'An Nguyễn',
+  ACCOUNT_FALLBACK_LABEL: 'Tài khoản',
+}));
+vi.mock('../shared/apiClient.v2', () => ({ apiFetch }));
+vi.mock('../auth/accountApi', () => ({ getAccountProfile: vi.fn() }));
+
+const event = {
+  id: 'event-1', organizerId: 'internal-user-id', title: 'Đêm nhạc', mode: 1, status: 2,
+  startAt: '2099-10-01T10:00:00Z', endAt: '2099-10-01T12:00:00Z', shows: [],
+};
+
+const pendingEvent = { ...event, id: 'event-2', title: 'Hội thảo', status: 1 };
+
+let currentPath = '';
+
+function LocationProbe() {
+  currentPath = useLocation().pathname + useLocation().search;
+  return null;
+}
+
+function renderPage() {
+  return render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={['/my-events']}>
+        <Routes>
+          <Route path="/my-events" element={<><MyEventsPage /><LocationProbe /></>} />
+          <Route path="/my-events/:eventId" element={<LocationProbe />} />
+          <Route path="/my-events/:eventId/attendees" element={<LocationProbe />} />
+          <Route path="/my-events/:eventId/reports" element={<LocationProbe />} />
+          <Route path="/my-events/:eventId/map" element={<LocationProbe />} />
+          <Route path="/edit/:id" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>
+    </ToastProvider>,
+  );
+}
+
+describe('MyEventsPage quick actions', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    permissions.events = new Set(['catalog.events.read.own', 'catalog.events.update']);
+    permissions.attendees = true;
+    permissions.reports = true;
+    currentPath = '';
+    setCurrentOrganizationId('org-a');
+    apiFetch.mockResolvedValue([]);
+    getMyEventsPaged.mockResolvedValue({
+      items: [event], totalCount: 1, pageNumber: 1, pageSize: 5,
+      totalPages: 1, hasNext: false, hasPrevious: false,
+    });
+  });
+
+  it('shows the server total instead of the length of the current page', async () => {
+    getMyEventsPaged.mockResolvedValue({
+      items: [event], totalCount: 37, pageNumber: 1, pageSize: 5,
+      totalPages: 8, hasNext: true, hasPrevious: false,
+    });
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('37 sự kiện')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Trang sau' })).toBeEnabled();
+  });
+
+  it('resets to page 1 when the tab changes', async () => {
+    renderPage();
+    await waitFor(() => expect(getMyEventsPaged).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đã hủy' }));
+
+    await waitFor(() =>
+      expect(getMyEventsPaged).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'cancelled', page: 1 }),
+      ));
+  });
+
+  it('exposes a cancelled tab — a cancelled event is not "past"', async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Đã hủy' })).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /Đã qua$/ })).not.toBeNull();
+  });
+
+  it.each([
+    ['Tổng quan', '/my-events/event-1'],
+    ['Thành viên', '/my-events/event-1/attendees'],
+    ['Đơn hàng', '/my-events/event-1/reports?tab=orders'],
+    ['Sơ đồ ghế', '/my-events/event-1/map'],
+    ['Chỉnh sửa', '/edit/event-1'],
+  ])('navigates to a real screen when "%s" is clicked', async (label, expected) => {
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('button', { name: new RegExp(label) })).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(label) }));
+
+    await waitFor(() => expect(currentPath).toBe(expected));
+  });
+
+  it('không hiện cảnh báo duyệt khi trang hiện tại không có sự kiện chờ duyệt', async () => {
+    // Tab "Sắp tới" không bao giờ chứa sự kiện PendingReview. Cảnh báo vô điều kiện ở đây
+    // khiến người dùng tưởng mình đang bị chặn một cách vô lý.
+    renderPage();
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Đêm nhạc' })).toBeInTheDocument());
+    expect(screen.queryByText(/đang chờ duyệt/i)).toBeNull();
+  });
+
+  it('cảnh báo duyệt nói rõ áp dụng cho bao nhiêu sự kiện trong danh sách', async () => {
+    getMyEventsPaged.mockResolvedValue({
+      items: [event, pendingEvent], totalCount: 2, pageNumber: 1, pageSize: 5,
+      totalPages: 1, hasNext: false, hasPrevious: false,
+    });
+    renderPage();
+
+    const banner = await screen.findByText(/1 sự kiện trong danh sách này đang chờ duyệt/);
+    expect(banner).toBeInTheDocument();
+    // Phải đếm đúng số dòng pending, không phải "có sự kiện pending nào đó".
+    expect(screen.queryByText(/2 sự kiện.*đang chờ duyệt/)).toBeNull();
+  });
+
+  it('không có nút Tìm kiếm chết — lọc chạy ngay khi gõ', async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Đêm nhạc' })).toBeInTheDocument());
+
+    // Nút submit chỉ preventDefault là nút bấm không phản hồi. Vì lọc là sống, nút là thừa.
+    expect(screen.queryByRole('button', { name: /^Tìm kiếm$/ })).toBeNull();
+    expect(screen.getByPlaceholderText(/lọc ngay khi bạn nhập/i)).toBeInTheDocument();
+  });
+
+  it('hides actions the user has no permission for instead of rendering dead buttons', async () => {
+    permissions.attendees = false;
+    permissions.reports = false;
+    renderPage();
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Đêm nhạc' })).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /Thành viên/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Tổng quan/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Đơn hàng/ })).toBeNull();
+    // "Sơ đồ ghế" không phụ thuộc quyền bán hàng nên vẫn còn.
+    expect(screen.getByRole('button', { name: /Sơ đồ ghế/ })).toBeInTheDocument();
+  });
+});

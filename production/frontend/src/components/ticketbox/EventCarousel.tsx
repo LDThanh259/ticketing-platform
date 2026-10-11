@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TicketingEvent } from '../../home/eventsData';
 import { formatPrice } from '../../home/eventsData';
+import { getCategoryName } from '../../shared/eventCategories';
 
 interface EventCarouselProps {
   events: TicketingEvent[];
@@ -56,13 +57,13 @@ export function EventCarousel({
         <img src={current.image} alt={current.title} />
         <div className="tb-carousel-overlay" />
         <div className="tb-carousel-content">
-          <span className="tb-carousel-cat">{current.category}</span>
+          <span className="tb-carousel-cat">{getCategoryName(current.category)}</span>
           <h2 className="tb-carousel-title">{current.title}</h2>
           <div className="tb-carousel-meta">
             <span>🕒 {current.dateLabel}</span>
             <span>📍 {current.venue}, {current.city}</span>
             <span>
-              💰 {formatPrice(current.priceFrom)}
+              💰 {formatPrice(current.priceFrom, current.currency)}
             </span>
           </div>
           <button

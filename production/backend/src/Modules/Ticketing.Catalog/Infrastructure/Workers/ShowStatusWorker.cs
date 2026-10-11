@@ -52,75 +52,105 @@ public sealed class ShowStatusWorker : BackgroundService
         }
     }
 
-    private async Task ProcessAsync(CancellationToken ct)
+    internal async Task ProcessAsync(CancellationToken ct)
     {
         var now = _time.UtcNow;
 
         await using var scope = _scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
 
-        // Show: Scheduled → Ongoing
+        if (!db.Database.IsRelational())
+        {
+            await ProcessNonRelationalAsync(db, now, ct);
+            return;
+        }
+
+        // Conditional updates prevent two worker replicas (or a concurrent cancellation)
+        // from overwriting a newer terminal status with a stale tracked entity.
         var toOngoing = await db.Shows
-            .Where(s => s.Status == ShowStatus.Scheduled && s.StartAt <= now)
-            .ToListAsync(ct);
-        foreach (var show in toOngoing)
-        {
-            show.MarkOngoing(now);
-        }
+            .Where(s => s.Status == ShowStatus.Scheduled && s.StartAt <= now
+                && !db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Cancelled))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(s => s.Status, ShowStatus.Ongoing)
+                .SetProperty(s => s.UpdatedAt, now), ct);
 
-        // Show: Ongoing → Completed
         var toCompleted = await db.Shows
-            .Where(s => s.Status == ShowStatus.Ongoing && s.EndAt <= now)
-            .ToListAsync(ct);
-        foreach (var show in toCompleted)
-        {
-            show.MarkCompleted(now);
-        }
+            .Where(s => s.Status == ShowStatus.Ongoing && s.EndAt <= now
+                && !db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Cancelled))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(s => s.Status, ShowStatus.Completed)
+                .SetProperty(s => s.UpdatedAt, now), ct);
 
-        // TicketType: Scheduled → OnSale
         var toOnSale = await db.TicketTypes
-            .Where(t => t.Status == TicketTypeStatus.Scheduled && t.SaleStartAt <= now)
-            .ToListAsync(ct);
-        foreach (var ticketType in toOnSale)
-        {
-            ticketType.MarkOnSale(now);
-        }
+            .Where(t => t.Status == TicketTypeStatus.Scheduled && t.SaleStartAt <= now
+                && !db.Shows.Any(s => s.Id == t.ShowId && (s.Status == ShowStatus.Cancelled
+                    || db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Cancelled))))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(t => t.Status, TicketTypeStatus.OnSale)
+                .SetProperty(t => t.UpdatedAt, now), ct);
 
-        // TicketType: OnSale → Closed khi quá SaleEndAt
         var toClosed = await db.TicketTypes
-            .Where(t => t.Status == TicketTypeStatus.OnSale && t.SaleEndAt <= now)
-            .ToListAsync(ct);
-        foreach (var ticketType in toClosed)
+            .Where(t => t.Status == TicketTypeStatus.OnSale && t.SaleEndAt <= now
+                && !db.Shows.Any(s => s.Id == t.ShowId && (s.Status == ShowStatus.Cancelled
+                    || db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Cancelled))))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(t => t.Status, TicketTypeStatus.Closed)
+                .SetProperty(t => t.UpdatedAt, now), ct);
+
+        var eventsCompleted = await db.Events
+            .Where(e => e.Status == EventStatus.Published
+                && db.Shows.Where(s => s.EventId == e.Id)
+                    .All(s => s.Status == ShowStatus.Completed || s.Status == ShowStatus.Cancelled))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(e => e.Status, EventStatus.Completed)
+                .SetProperty(e => e.UpdatedAt, now), ct);
+
+        if (toOngoing > 0 || toCompleted > 0 || toOnSale > 0 || toClosed > 0 || eventsCompleted > 0)
         {
-            ticketType.Close(now);
+            _logger.LogInformation(
+                "Catalog status transitions: {Ongoing} shows ongoing, {Completed} shows completed, {OnSale} ticket types on sale, {Closed} ticket types closed, {EventsCompleted} events completed.",
+                toOngoing, toCompleted, toOnSale, toClosed, eventsCompleted);
+        }
+    }
+
+    private async Task ProcessNonRelationalAsync(CatalogDbContext db, DateTime now, CancellationToken ct)
+    {
+        var closedShowIds = (await db.Shows
+                .Where(s => s.Status == ShowStatus.Cancelled
+                    || db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Cancelled))
+                .Select(s => s.Id)
+                .ToListAsync(ct))
+            .ToHashSet();
+
+        var shows = await db.Shows.Where(s => !closedShowIds.Contains(s.Id)).ToListAsync(ct);
+        foreach (var show in shows)
+        {
+            if (show.Status == ShowStatus.Scheduled && show.StartAt <= now) show.MarkOngoing(now);
+            else if (show.Status == ShowStatus.Ongoing && show.EndAt <= now) show.MarkCompleted(now);
         }
 
-        // Event: Published → Completed khi mọi Show của Event đã Completed/Cancelled
-        var publishedEventIds = await db.Events
-            .Where(e => e.Status == EventStatus.Published)
-            .Select(e => e.Id)
-            .ToListAsync(ct);
-        foreach (var eventId in publishedEventIds)
+        var ticketTypes = await db.TicketTypes.Where(t => !closedShowIds.Contains(t.ShowId)).ToListAsync(ct);
+        foreach (var ticketType in ticketTypes)
         {
-            var allDone = await db.Shows
-                .Where(s => s.EventId == eventId)
+            if (ticketType.Status == TicketTypeStatus.Scheduled && ticketType.SaleStartAt <= now)
+                ticketType.MarkOnSale(now);
+            else if (ticketType.Status == TicketTypeStatus.OnSale && ticketType.SaleEndAt <= now)
+                ticketType.Close(now);
+        }
+
+        var events = await db.Events.Where(e => e.Status == EventStatus.Published).ToListAsync(ct);
+        foreach (var eventAggregate in events)
+        {
+            var allDone = await db.Shows.Where(s => s.EventId == eventAggregate.Id)
                 .AllAsync(s => s.Status == ShowStatus.Completed || s.Status == ShowStatus.Cancelled, ct);
             if (allDone)
             {
-                var eventAggregate = await db.Events.FirstOrDefaultAsync(e => e.Id == eventId, ct);
-                if (eventAggregate is not null)
-                {
-                    eventAggregate.MarkCompleted(now);
-                }
+                var toComplete = await db.Events.Include(e => e.Shows)
+                    .FirstOrDefaultAsync(e => e.Id == eventAggregate.Id, ct);
+                toComplete?.MarkCompleted(now);
             }
         }
 
-        if (toOngoing.Count > 0 || toCompleted.Count > 0 || toOnSale.Count > 0 || toClosed.Count > 0)
-        {
-            await db.SaveChangesAsync(ct);
-            _logger.LogInformation(
-                "Catalog status transitions: {Ongoing} shows ongoing, {Completed} shows completed, {OnSale} ticket types on sale, {Closed} ticket types closed.",
-                toOngoing.Count, toCompleted.Count, toOnSale.Count, toClosed.Count);
-        }
+        if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync(ct);
     }
 }

@@ -11,13 +11,45 @@ namespace Ticketing.Media.Application.Abstractions;
 public interface IMediaReader
 {
     /// <summary>
-    /// Kiểm tra asset tồn tại, thuộc ownerModule chỉ định và sẵn sàng sử dụng (Ready).
+    /// Kiểm tra asset Ready, thuộc actor + organization + ownerModule và
+    /// chưa bị gắn cho entity khác. <paramref name="ownerEntityId"/> null
+    /// yêu cầu asset chưa có owner; nếu có thì cũng chấp nhận owner hiện tại.
     /// </summary>
-    Task<bool> ExistsAsync(Guid mediaId, string ownerModule, CancellationToken cancellationToken = default);
+    Task<bool> ExistsAsync(
+        Guid mediaId,
+        string ownerModule,
+        Guid actorId,
+        Guid organizationId,
+        Guid? ownerEntityId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Kiểm tra asset Ready thuộc actor + organization + module và là ảnh.</summary>
+    Task<bool> ExistsImageAsync(
+        Guid mediaId,
+        string ownerModule,
+        Guid actorId,
+        Guid organizationId,
+        Guid? ownerEntityId,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Gán liên kết ngược OwnerEntityId cho asset (phục vụ dọn rác orphan file).
-    /// Idempotent — không lỗi nếu asset không tồn tại.
+    /// Gán liên kết ngược OwnerEntityId cho asset thuộc actor + organization.
+    /// Không ghi đè owner đã gắn cho entity khác.
     /// </summary>
-    Task AttachOwnerAsync(Guid mediaId, string ownerModule, Guid ownerEntityId, CancellationToken cancellationToken = default);
+    Task AttachOwnerAsync(
+        Guid mediaId,
+        string ownerModule,
+        Guid ownerEntityId,
+        Guid actorId,
+        Guid organizationId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Marks a ready MapDefinition image public only for an exact immutable version.</summary>
+    Task MarkPublicMapImageAsync(
+        Guid mediaId,
+        Guid mapVersionId,
+        Guid venueId,
+        Guid actorId,
+        Guid organizationId,
+        CancellationToken cancellationToken = default);
 }

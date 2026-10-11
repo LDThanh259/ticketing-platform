@@ -3,9 +3,10 @@ import { UsersPage } from './admin/users/UsersPage';
 import { RolesPage } from './admin/roles/RolesPage';
 import { PermissionsPage } from './admin/permissions/PermissionsPage';
 import { OrgMembersPage } from './admin/orgs/OrgMembersPage';
+import { OrganizationManagementPage } from './admin/orgs/OrganizationManagementPage';
 import { AuditLogsPage } from './admin/audit/AuditLogsPage';
 import { NotificationsPage } from './admin/notification/NotificationsPage';
-import { TemplatesPage } from './admin/notification/TemplatesPage';
+import { NotificationConfigPage } from './admin/notification/NotificationConfigPage';
 import { PreferencesPage } from './admin/notification/PreferencesPage';
 import { DeviceTokensPage } from './admin/notification/DeviceTokensPage';
 import ThemeLab from './theme/ThemeLab';
@@ -14,104 +15,171 @@ import DataTables from './views/admin/dataTables';
 import NFTMarketplace from './views/admin/marketplace';
 import Profile from './views/admin/profile';
 import RTL from './views/admin/rtl';
+import { EventReviewPage } from './admin/catalog/EventReviewPage';
 
-export const adminRoutes: AppRoute[] = [
+// Identity pages follow BE permission policies; admin tools default to the admin role.
+// The notification inbox is session-scoped, matching its backend's [Authorize] policy.
+
+/** Nhóm hiển thị trên rail. Thứ tự nhóm là thứ tự xuất hiện lần đầu. */
+export const ADMIN_NAV_GROUPS = ['Vận hành', 'Hệ thống', 'Thông báo', 'Khác'] as const;
+
+export type AdminNavGroup = (typeof ADMIN_NAV_GROUPS)[number];
+
+// `icon` là KHÓA TÊN ICON (không phải ký tự) — xem components/sidebar/routeIcons.tsx.
+// Trước đây ở đây là emoji (🗂️ 🏠 👥 …); thiết kế mới cấm emoji làm icon.
+// `group` chỉ dùng để chia rail thành các khối, không ảnh hưởng quyền hay thứ tự.
+// THỨ TỰ MẢNG GIỮ NGUYÊN: AdminIndex (/admin) điều hướng tới route đầu tiên
+// mà phiên đó được phép — đổi thứ tự sẽ đổi hành vi đó.
+export const adminRoutes: (AppRoute & {
+  roleName?: string;
+  group?: AdminNavGroup;
+  authenticatedOnly?: boolean;
+})[] = [
   {
-    name: 'Main Dashboard',
+    name: 'Tổng quan',
     path: 'dashboard',
-    icon: '🏠',
+    icon: 'grid',
+    group: 'Vận hành',
     component: DashboardDefault,
+    permissionKey: 'catalog.events.read.admin',
   },
   {
-    name: 'Users',
+    name: 'Duyệt sự kiện',
+    path: 'event-review',
+    icon: 'table',
+    group: 'Vận hành',
+    component: EventReviewPage,
+    permissionKey: 'catalog.events.read.admin',
+  },
+  {
+    name: 'Người dùng',
     path: 'users',
-    icon: '👥',
+    icon: 'users',
+    group: 'Vận hành',
     component: UsersPage,
     permissionKey: 'identity.users.read.global',
   },
   {
-    name: 'Roles',
+    name: 'Vai trò',
     path: 'roles',
-    icon: '🛡️',
+    icon: 'shield',
+    group: 'Hệ thống',
     component: RolesPage,
     permissionKey: 'identity.roles.manage.global',
   },
   {
-    name: 'Permissions',
+    name: 'Quyền',
     path: 'permissions',
-    icon: '🔑',
+    icon: 'key',
+    group: 'Hệ thống',
     component: PermissionsPage,
     permissionKey: 'identity.permissions.manage.global',
   },
   {
-    name: 'Org Members',
+    name: 'Tổ chức',
+    path: 'organizations',
+    icon: 'building',
+    group: 'Hệ thống',
+    component: OrganizationManagementPage,
+    permissionKey: 'identity.organizations.read.global',
+  },
+  {
+    name: 'Thành viên tổ chức',
     path: 'orgs',
-    icon: '🏢',
+    icon: 'userCog',
+    group: 'Hệ thống',
     component: OrgMembersPage,
     permissionKey: 'identity.roles.manage.org',
   },
   {
-    name: 'Audit Logs',
+    name: 'Nhật ký kiểm toán',
     path: 'audit',
-    icon: '📋',
+    icon: 'audit',
+    group: 'Hệ thống',
     component: AuditLogsPage,
     permissionKey: 'identity.audit.read.global',
     secondary: true,
   },
   {
-    name: 'Notifications',
+    name: 'Thông báo',
     path: 'notifications',
-    icon: '🔔',
+    icon: 'bell',
+    group: 'Thông báo',
     component: NotificationsPage,
+    authenticatedOnly: true,
   },
   {
-    name: 'Notification Templates',
-    path: 'notification-templates',
-    icon: '🎫',
-    component: TemplatesPage,
+    name: 'Cấu hình thông báo dùng chung',
+    path: 'notification-config',
+    icon: 'file',
+    group: 'Thông báo',
+    component: NotificationConfigPage,
+    // Một màn cấu hình cho key hệ thống, mặc định sự kiện và override theo event.
+    permissionKeys: [
+      'notification.templates.system.manage',
+      'notification.templates.event-defaults.manage',
+      'notification.templates.event.manage',
+    ],
   },
   {
-    name: 'Notification Preferences',
+    name: 'Tùy chọn thông báo',
     path: 'notification-preferences',
-    icon: '⚙️',
+    icon: 'settings',
+    group: 'Thông báo',
     component: PreferencesPage,
   },
   {
-    name: 'Device Tokens',
+    name: 'Thiết bị nhận thông báo',
     path: 'device-tokens',
-    icon: '📲',
+    icon: 'device',
+    group: 'Thông báo',
     component: DeviceTokensPage,
   },
   {
-    name: 'Data Tables',
+    name: 'Bảng dữ liệu',
     path: 'data-tables',
-    icon: '📊',
+    icon: 'table',
+    group: 'Thông báo',
     component: DataTables,
   },
   {
-    name: 'NFT Marketplace',
+    name: 'Chợ NFT',
     path: 'marketplace',
-    icon: '🛒',
+    icon: 'store',
+    group: 'Khác',
     component: NFTMarketplace,
     secondary: true,
   },
   {
-    name: 'Profile',
+    name: 'Hồ sơ',
     path: 'profile',
-    icon: '👤',
+    icon: 'user',
+    group: 'Khác',
     component: Profile,
   },
   {
-    name: 'RTL Admin',
+    name: 'Quản trị RTL',
     path: 'rtl',
-    icon: '🌐',
+    icon: 'globe',
+    group: 'Khác',
     component: RTL,
   },
   {
-    name: 'Theme Lab',
+    name: 'Thử giao diện',
     path: 'theme-lab',
-    icon: '🎨',
+    icon: 'palette',
+    group: 'Khác',
     component: ThemeLab,
     secondary: true,
   },
-];
+].map((route) =>
+  // Route nào không khai báo quyền nào thì mặc định role admin — như `permissionKeys`
+  // (bất kỳ) cũng là một cách khai báo quyền, nên không bị gán roleName.
+  route.permissionKey || route.permissionKeys || route.authenticatedOnly
+    ? route
+    : { ...route, roleName: 'admin' }
+) as (AppRoute & {
+  roleName?: string;
+  group?: AdminNavGroup;
+  authenticatedOnly?: boolean;
+})[];

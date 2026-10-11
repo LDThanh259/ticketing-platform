@@ -1,7 +1,14 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Abstractions;
+using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
+using Ticketing.Core.Models.Paging;
+using Ticketing.Core.Exceptions;
+using Ticketing.Core.Resources;
+using Npgsql;
 
 namespace Ticketing.Catalog.Infrastructure.Persistence;
 
@@ -18,6 +25,50 @@ public sealed class CatalogRepository : ICatalogRepository
     public async Task<Venue?> GetVenueByIdAsync(Guid id, CancellationToken ct = default)
         => await _db.Venues.FirstOrDefaultAsync(v => v.Id == id, ct);
 
+    public async Task<bool> UpdateVenueIfUnpublishedAsync(
+        Guid venueId, Action<Venue> update, CancellationToken ct = default)
+    {
+        if (!_db.Database.IsRelational())
+        {
+            if (await HasPublishedEventForVenueAsync(venueId, ct)) return false;
+            var venue = await GetVenueByIdAsync(venueId, ct);
+            if (venue is null) return false;
+            update(venue);
+            await SaveChangesAsync(ct);
+            return true;
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            // Publish and live-map writes also lock venue first. Keep this guard
+            // in the same serialization order so a concurrent publish cannot
+            // pass between the published-event check and the venue update.
+            var lockedVenue = await _db.Venues
+                .FromSqlInterpolated($"SELECT * FROM venues WHERE \"Id\" = {venueId} FOR UPDATE")
+                .SingleOrDefaultAsync(ct);
+            if (lockedVenue is null || await HasPublishedEventForVenueAsync(venueId, ct))
+            {
+                await transaction.RollbackAsync(ct);
+                return false;
+            }
+
+            update(lockedVenue);
+            await SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return true;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(ct);
+            throw;
+        }
+    }
+
+    private Task<bool> HasPublishedEventForVenueAsync(Guid venueId, CancellationToken ct) =>
+        _db.Events.AsNoTracking().AnyAsync(
+            e => e.VenueId == venueId && e.Status == EventStatus.Published, ct);
+
     public async Task AddVenueAsync(Venue venue, CancellationToken ct = default)
     {
         await _db.Venues.AddAsync(venue, ct);
@@ -27,6 +78,7 @@ public sealed class CatalogRepository : ICatalogRepository
     public async Task<Event?> GetEventByIdAsync(Guid id, CancellationToken ct = default)
         => await _db.Events
             .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
             .Include(e => e.Shows)
             .ThenInclude(s => s.TicketTypes)
             .FirstOrDefaultAsync(e => e.Id == id, ct);
@@ -34,6 +86,7 @@ public sealed class CatalogRepository : ICatalogRepository
     public async Task<Event?> GetEventByShowIdAsync(Guid showId, CancellationToken ct = default)
         => await _db.Events
             .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
             .Include(e => e.Shows)
             .ThenInclude(s => s.TicketTypes)
             .FirstOrDefaultAsync(e => e.Shows.Any(s => s.Id == showId), ct);
@@ -41,31 +94,252 @@ public sealed class CatalogRepository : ICatalogRepository
     public async Task<Event?> GetEventByTicketTypeIdAsync(Guid ticketTypeId, CancellationToken ct = default)
         => await _db.Events
             .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
             .Include(e => e.Shows)
             .ThenInclude(s => s.TicketTypes)
             .FirstOrDefaultAsync(
                 e => e.Shows.Any(s => s.TicketTypes.Any(t => t.Id == ticketTypeId)), ct);
 
-    public async Task<Event?> GetEventForOrganizerAsync(Guid id, Guid organizerId, CancellationToken ct = default)
-        => await _db.Events
+    public Task<Guid?> GetShowIdForTicketTypeAsync(Guid ticketTypeId, CancellationToken ct = default)
+        => _db.TicketTypes.AsNoTracking()
+            .Where(ticket => ticket.Id == ticketTypeId)
+            .Select(ticket => (Guid?)ticket.ShowId)
+            .FirstOrDefaultAsync(ct);
+
+    // Projection hẹp cho mapper: endpoint show/ticket-type trả DTO lẻ, không tải cả
+    // aggregate (kèm shows + ticket types) chỉ để lấy một chuỗi currency. JOIN tường minh
+    // vì TicketType/Show không có navigation property ngược lên Show/Event.
+    public Task<string?> GetEventCurrencyByTicketTypeIdAsync(Guid ticketTypeId, CancellationToken ct = default) =>
+        (from ticket in _db.TicketTypes.AsNoTracking()
+         join show in _db.Shows.AsNoTracking() on ticket.ShowId equals show.Id
+         join catalogEvent in _db.Events.AsNoTracking() on show.EventId equals catalogEvent.Id
+         where ticket.Id == ticketTypeId
+         select catalogEvent.Currency)
+        .FirstOrDefaultAsync(ct);
+
+    public Task<string?> GetEventCurrencyByShowIdAsync(Guid showId, CancellationToken ct = default) =>
+        (from show in _db.Shows.AsNoTracking()
+         join catalogEvent in _db.Events.AsNoTracking() on show.EventId equals catalogEvent.Id
+         where show.Id == showId
+         select catalogEvent.Currency)
+        .FirstOrDefaultAsync(ct);
+
+    public async Task<Event?> GetEventForOrganizerAsync(Guid id, Guid organizerId, Guid organizationId = default, CancellationToken ct = default)
+    {
+        if (organizationId == Guid.Empty) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+        return await _db.Events
             .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
             .Include(e => e.Shows)
             .ThenInclude(s => s.TicketTypes)
-            .FirstOrDefaultAsync(e => e.Id == id && e.OrganizerId == organizerId, ct);
+            .FirstOrDefaultAsync(e => e.Id == id && e.OrganizerId == organizerId && e.OrganizationId == organizationId, ct);
+    }
 
-    public async Task<List<Event>> GetEventsForOrganizerAsync(Guid organizerId, CancellationToken ct = default)
-        => await _db.Events
+    public async Task<List<Event>> GetEventsForOrganizerAsync(Guid organizerId, Guid organizationId = default, CancellationToken ct = default)
+    {
+        if (organizationId == Guid.Empty) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+        return await _db.Events
             .AsNoTracking()
-            .Where(e => e.OrganizerId == organizerId)
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
+            .Where(e => e.OrganizerId == organizerId && e.OrganizationId == organizationId)
             .OrderByDescending(e => e.CreatedAt)
             .ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Lọc + đếm + phân trang ở DB cho danh sách Ban tổ chức. `where` và `LongCount` chạy
+    /// trên cùng một IQueryable nên totalCount luôn khớp với items trả về — tải hết
+    /// events về rồi lọc ở client là chính lỗi endpoint này sinh ra để tránh.
+    /// </summary>
+    public async Task<PagedResult<EventDto>> SearchOrganizerEventsAsync(
+        Application.Queries.OrganizerEventFilter filter, Guid organizerId, Guid organizationId, CancellationToken ct = default)
+    {
+        if (organizationId == Guid.Empty) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+
+        var page = Math.Max(1, filter.Page);
+        var pageSize = Math.Clamp(filter.PageSize, 1, Application.Queries.OrganizerEventQueries.MaxPageSize);
+
+        var query = _db.Events
+            .AsNoTracking()
+            .Where(e => e.OrganizerId == organizerId && e.OrganizationId == organizationId);
+
+        if (!string.IsNullOrWhiteSpace(filter.Q))
+        {
+            var q = filter.Q.Trim().ToLowerInvariant();
+            query = query.Where(e => e.Title.ToLower().Contains(q));
+        }
+
+        query = ApplyOrganizerStatus(query, filter.Status, filter.NowUtc);
+
+        // Id là tiebreaker bắt buộc: CreatedAt/StartAt/Title đều có thể trùng giữa hai
+        // event, và thứ tự không ổn định làm trang N+1 lặp lại phần tử đã thấy ở trang N.
+        var ordered = filter.Sort switch
+        {
+            "start_asc" => query.OrderBy(e => e.StartAt).ThenBy(e => e.Id),
+            "start_desc" => query.OrderByDescending(e => e.StartAt).ThenBy(e => e.Id),
+            "title_asc" => query.OrderBy(e => e.Title).ThenBy(e => e.Id),
+            _ => query.OrderByDescending(e => e.CreatedAt).ThenBy(e => e.Id),
+        };
+
+        var totalCount = await ordered.LongCountAsync(ct);
+        var events = await ordered
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
+            .Include(e => e.Shows).ThenInclude(s => s.TicketTypes)
+            .ToListAsync(ct);
+
+        return new PagedResult<EventDto>(
+            events.Select(e => e.ToDto()).ToList(), totalCount, page, pageSize);
+    }
+
+    /// <summary>
+    /// Ngữ nghĩa tab, theo EventStatus + mốc UTC <c>NowUtc</c>:
+    /// <list type="bullet">
+    /// <item><c>draft</c> / <c>pending</c> / <c>cancelled</c> — so khớp thẳng 1 trạng thái.</item>
+    /// <item><c>upcoming</c> — Published và chưa kết thúc (<c>EndAt &gt;= now</c>).</item>
+    /// <item><c>past</c> — Completed, hoặc Published đã qua <c>EndAt</c>. Cancelled KHÔNG
+    /// thuộc nhóm này: hủy không phải đã diễn ra, nên nó có tab riêng.</item>
+    /// </list>
+    /// </summary>
+    private static IQueryable<Event> ApplyOrganizerStatus(
+        IQueryable<Event> query, string? status, DateTime nowUtc) => status switch
+    {
+        Application.Queries.OrganizerEventStatus.Draft =>
+            query.Where(e => e.Status == EventStatus.Draft),
+        Application.Queries.OrganizerEventStatus.Pending =>
+            query.Where(e => e.Status == EventStatus.PendingReview),
+        Application.Queries.OrganizerEventStatus.Cancelled =>
+            query.Where(e => e.Status == EventStatus.Cancelled),
+        Application.Queries.OrganizerEventStatus.Upcoming =>
+            query.Where(e => e.Status == EventStatus.Published && e.EndAt >= nowUtc),
+        Application.Queries.OrganizerEventStatus.Past =>
+            query.Where(e => e.Status == EventStatus.Completed
+                || (e.Status == EventStatus.Published && e.EndAt < nowUtc)),
+        _ => query,
+    };
 
     public async Task<List<Event>> GetPublicEventsAsync(CancellationToken ct = default)
         => await _db.Events
             .AsNoTracking()
+            .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
+            .Include(e => e.Shows)
+            .ThenInclude(s => s.TicketTypes)
             .Where(e => e.Status == EventStatus.Published || e.Status == EventStatus.Completed)
             .OrderByDescending(e => e.StartAt)
             .ToListAsync(ct);
+
+    public Task<bool> HasPublicEventForVenueAsync(Guid venueId, CancellationToken ct = default)
+        => _db.Events.AsNoTracking().AnyAsync(e => e.VenueId == venueId
+            && e.Mode == EventMode.Offline
+            && (e.Status == EventStatus.Published || e.Status == EventStatus.Completed)
+            && e.Shows.Any(show => show.MapVersionId != null
+                && show.Status != ShowStatus.Cancelled), ct);
+
+    public async Task<IReadOnlyList<Guid>> GetPublicAssignedMapVersionIdsAsync(
+        Guid venueId,
+        CancellationToken ct = default)
+    {
+        var query = from show in _db.Shows.AsNoTracking()
+                    join eventAggregate in _db.Events.AsNoTracking()
+                        on show.EventId equals eventAggregate.Id
+                    where eventAggregate.VenueId == venueId
+                        && eventAggregate.Mode == EventMode.Offline
+                        && (eventAggregate.Status == EventStatus.Published
+                            || eventAggregate.Status == EventStatus.Completed)
+                        && show.Status != ShowStatus.Cancelled
+                        && show.MapVersionId != null
+                    select show.MapVersionId!.Value;
+        return await query.Distinct().ToListAsync(ct);
+    }
+
+    public async Task<List<Event>> GetAllEventsForAdminAsync(CancellationToken ct = default)
+        => await _db.Events
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
+            .Include(e => e.Shows).ThenInclude(s => s.TicketTypes)
+            .OrderByDescending(e => e.CreatedAt)
+            .ToListAsync(ct);
+
+    public async Task<PagedResult<PublicEventDto>> SearchPublicEventsAsync(
+        Application.Queries.PublicEventFilter filter, CancellationToken ct = default)
+    {
+        var page = Math.Max(1, filter.Page);
+        var pageSize = Math.Clamp(filter.PageSize, 1, Application.Queries.PublicEventQueries.MaxPageSize);
+        var query = _db.Events
+            .AsNoTracking()
+            .Where(e => e.Status == EventStatus.Published || e.Status == EventStatus.Completed);
+
+        if (!string.IsNullOrWhiteSpace(filter.Q))
+        {
+            var q = filter.Q.Trim().ToLowerInvariant();
+            query = query.Where(e => e.Title.ToLower().Contains(q)
+                || e.CategoryAssignments.Any(a => a.Category.Slug.Contains(q))
+                || (e.Category != null && e.Category.ToLower().Contains(q)));
+        }
+        if (filter.CategorySlugs.Count > 0)
+        {
+            var legacyNames = filter.CategorySlugs
+                .SelectMany(LegacyCategoryNames)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            query = query.Where(e => e.CategoryAssignments
+                .Any(a => filter.CategorySlugs.Contains(a.Category.Slug))
+                || (e.Category != null && legacyNames.Contains(e.Category.ToLower())));
+        }
+        if (filter.Uncategorized)
+        {
+            query = query.Where(e => !e.CategoryAssignments.Any());
+        }
+        if (filter.Featured)
+        {
+            query = query.Where(e => e.IsFeatured);
+        }
+        if (filter.From is { } from)
+        {
+            query = query.Where(e => e.StartAt >= from.ToUniversalTime());
+        }
+
+        if (filter.To is { } to)
+        {
+            var exclusiveEnd = to.ToUniversalTime().Date.AddDays(1);
+            query = query.Where(e => e.StartAt < exclusiveEnd);
+        }
+
+        var totalCount = await query.LongCountAsync(ct);
+        var orderedQuery = filter.Sort == "trending"
+            ? query
+                // ponytail: ticket sales are not persisted here, so OnSale is a stable trending proxy.
+                .OrderByDescending(e => e.Shows.Any(s => s.TicketTypes.Any(t => t.Status == TicketTypeStatus.OnSale)))
+                .ThenBy(e => e.StartAt)
+                .ThenBy(e => e.Id)
+            : query.OrderByDescending(e => e.StartAt).ThenBy(e => e.Id);
+
+        var events = await orderedQuery
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
+            .Include(e => e.Shows)
+            .ThenInclude(s => s.TicketTypes)
+            .ToListAsync(ct);
+
+        return new PagedResult<PublicEventDto>(
+            events.Select(e => e.ToPublicDto()).ToList(), totalCount, page, pageSize);
+    }
+
+    private static IEnumerable<string> LegacyCategoryNames(string slug)
+        => slug switch
+        {
+            "live-music" => ["music", "nhạc sống"],
+            "stage-art" => ["art", "sân khấu & nghệ thuật"],
+            "sport" => ["sport", "thể thao"],
+            "workshop" => ["workshop", "hội thảo", "hội thảo & workshop"],
+            _ => []
+        };
 
     public async Task AddEventAsync(Event eventAggregate, CancellationToken ct = default)
     {
@@ -73,6 +347,144 @@ public sealed class CatalogRepository : ICatalogRepository
         await _db.SaveChangesAsync(ct);
     }
 
+    public async Task<List<EventCategory>> GetCategoriesBySlugsAsync(
+        IEnumerable<string> slugs, CancellationToken ct = default)
+    {
+        var requested = slugs.Distinct(StringComparer.Ordinal).ToArray();
+        return await _db.EventCategories
+            .Where(category => requested.Contains(category.Slug) && category.IsActive)
+            .OrderBy(category => category.SortOrder)
+            .ToListAsync(ct);
+    }
+
     public async Task SaveChangesAsync(CancellationToken ct = default)
-        => await _db.SaveChangesAsync(ct);
+    {
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            {
+                SqlState: "23505",
+                ConstraintName: "IX_ticket_types_ShowId_SeatMapSectionId",
+            })
+        {
+            throw new ConflictException(
+                BusinessErrorCodes.ShowNotEditable,
+                "A show can only have one ticket type per seat-map section.");
+        }
+    }
+
+    public async Task CommitEventAsync(
+        Guid eventId,
+        Guid? venueId,
+        Func<Event?, Task> prepare,
+        Func<Event?, NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox,
+        CancellationToken ct = default,
+        Guid? targetVenueId = null)
+    {
+        if (!_db.Database.IsRelational())
+        {
+            // ponytail: EF InMemory has no row locks; the relational path is the
+            // production serialization point. Preserve explicit changes, but reload
+            // a clean aggregate so a preflight race cannot leak a stale map version.
+            var hasPendingChanges = _db.ChangeTracker.Entries()
+                .Any(entry => entry.State != EntityState.Unchanged && entry.State != EntityState.Detached);
+            if (!hasPendingChanges) _db.ChangeTracker.Clear();
+            var aggregate = await GetEventByIdAsync(eventId, ct);
+            if (aggregate is not null && aggregate.VenueId != venueId && aggregate.VenueId != targetVenueId)
+                throw new ConflictException(BusinessErrorCodes.EventNotPublishable, "Event venue changed; reload before continuing.");
+            await prepare(aggregate);
+            await _db.SaveChangesAsync(ct);
+            await writeOutbox(aggregate, null, null);
+            return;
+        }
+
+        // ponytail: a small retry handles PostgreSQL serialization/deadlock
+        // aborts without hiding permanent business errors. The venue/event row
+        // locks below are the single serialization point for Catalog mutations.
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await CommitRelationalAsync(eventId, venueId, targetVenueId, prepare, writeOutbox, ct);
+                return;
+            }
+            catch (DbUpdateException ex) when (IsTicketConstraintCollision(ex))
+            {
+                throw new ConflictException(
+                    BusinessErrorCodes.ShowNotEditable,
+                    "A ticket type with the same id or seat-map section already exists for this show.");
+            }
+            catch (Exception ex) when (attempt < 2 && IsRetryablePostgresFailure(ex))
+            {
+                _db.ChangeTracker.Clear();
+                await Task.Delay(TimeSpan.FromMilliseconds(25 * (attempt + 1)), ct);
+            }
+        }
+    }
+
+    private async Task CommitRelationalAsync(
+        Guid eventId,
+        Guid? venueId,
+        Guid? targetVenueId,
+        Func<Event?, Task> prepare,
+        Func<Event?, NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox,
+        CancellationToken ct)
+    {
+        // BeginTransactionAsync opens the connection itself — no manual OpenConnectionAsync,
+        // or the open would outlive this transaction and pin a pool slot for the whole scope.
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            _db.ChangeTracker.Clear();
+            // Match VenueMapService's venue-first lock so a live-map save cannot
+            // commit between the final publish validation and this transaction.
+            // A draft may move venues: lock both endpoints in stable order first.
+            var lockVenueIds = new[] { venueId, targetVenueId }
+                .Where(id => id.HasValue)
+                .Select(id => id!.Value)
+                .Distinct()
+                .OrderBy(id => id)
+                .ToArray();
+            foreach (var lockVenueId in lockVenueIds)
+            {
+                await _db.Venues
+                    .FromSqlInterpolated($"SELECT * FROM venues WHERE \"Id\" = {lockVenueId} FOR UPDATE")
+                    .SingleOrDefaultAsync(ct);
+            }
+
+            var locked = await _db.Events
+                .FromSqlInterpolated($"SELECT * FROM events WHERE \"Id\" = {eventId} FOR UPDATE")
+                .SingleOrDefaultAsync(ct);
+            if (locked is not null && locked.VenueId != venueId && locked.VenueId != targetVenueId)
+                throw new ConflictException(BusinessErrorCodes.EventNotPublishable, "Event venue changed; reload before continuing.");
+            var aggregate = locked is null ? null : await GetEventByIdAsync(eventId, ct);
+            await prepare(aggregate);
+            await _db.SaveChangesAsync(ct);
+            var connection = (NpgsqlConnection)_db.Database.GetDbConnection();
+            await writeOutbox(aggregate, connection, (NpgsqlTransaction)transaction.GetDbTransaction());
+            await transaction.CommitAsync(ct);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(ct);
+            throw;
+        }
+    }
+
+    private static bool IsTicketConstraintCollision(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: "23505",
+            ConstraintName: "PK_ticket_types" or "ticket_types_pkey" or "IX_ticket_types_ShowId_SeatMapSectionId"
+        };
+
+    private static bool IsRetryablePostgresFailure(Exception exception) =>
+        exception switch
+        {
+            PostgresException { SqlState: "40001" or "40P01" } => true,
+            DbUpdateException { InnerException: PostgresException { SqlState: "40001" or "40P01" } } => true,
+            _ => false,
+        };
 }

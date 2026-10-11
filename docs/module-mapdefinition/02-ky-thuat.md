@@ -196,7 +196,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 - 401 khi chưa có phiên hợp lệ; 403 khi thiếu quyền hoặc scope.
 - 400/422 cho payload không hợp lệ theo contract.
 - 1..100sections; name1..200 không trùng; seated<=200rows, mỗi row<=200seats; RowLabel<=50; SeatNumber1..50 duy nhất trong row; GA capacity0..100000; points rỗng hoặc>=3đỉnh, chẵn và finite, |tọa độ|<=100000; rotation normalize0/90/180/270.
-- SaveVenueMapAsync chỉ nhận venueId/payload; chưa kiểm tra ownership hoặc published version; replace-all có thể xóa định nghĩa đang được tham chiếu.
+- Service nhận actorId cho write, gọi IMapDefinitionVenueScope (Catalog) để kiểm tra venue owner, published event và TicketType reference; sai scope trả 404/403, map đã dùng trả 409. Section được resolve trước replace-all delete để import thiếu ID vẫn giữ stable ID.
 
 ### Gọi chéo, transaction, hiệu năng
 
@@ -306,16 +306,16 @@ Response thành công minh họa:
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | CHƯA TRIỂN KHAI |
+| Trạng thái | ĐÃ TRIỂN KHAI CODE; CHỜ STAGING |
 | HTTP/event/job | POST /api/map/venues/{venueId}/versions |
 | Auth | Đề xuất: authenticated và owner/tenant scope trừ khi đặc tả nghiệp vụ nói public. |
-| Điểm vào | [MapDefinitionModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.MapDefinition/MapDefinitionModuleExtensions.cs:1) — `Task<MapVersionView> PublishMapVersionAsync(Guid venueId, Guid actorId, string expectedVersion, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất) |
-| Chữ ký | `Task<MapVersionView> PublishMapVersionAsync(Guid venueId, Guid actorId, string expectedVersion, CancellationToken ct)` — đề xuất |
+| Điểm vào | [VenueMapsController.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.MapDefinition/Api/Controllers/VenueMapsController.cs) — `POST /api/map/venues/{venueId:guid}/versions` |
+| Chữ ký | `Task<MapVersionView> CreateMapVersionAsync(Guid venueId, Guid actorId, CancellationToken ct)` |
 | Schema liên quan | Không có DTO C# nhận diện tự động; xem bảng input/output cụ thể. |
 
 ### Request
 
-venueId UUID; expectedVersion string concurrency token; actor server.
+venueId UUID; `resourceId` UUID bắt buộc làm idempotency key; actor lấy từ server session.
 
 ### Response
 
@@ -334,7 +334,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Lỗi và edge case
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- Current map chỉ theo venue và save replace-all; không có map version/show reference immutable.
+- MapDefinition lưu snapshot immutable trong `map_versions`; Catalog lưu `shows.MapVersionId` và chỉ cho gắn version cùng venue khi event còn Draft/PendingReview. PUT current map vẫn bị khóa sau Published.
 
 ### Gọi chéo, transaction, hiệu năng
 

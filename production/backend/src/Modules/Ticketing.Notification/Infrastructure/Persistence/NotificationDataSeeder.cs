@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Ticketing.Core.Resources;
 using Ticketing.Notification.Domain.Constants;
 using Ticketing.Notification.Domain.Entities;
 
@@ -41,14 +42,95 @@ public class NotificationDataSeeder
         await SeedChangePasswordSuccessAsync(cancellationToken);
         await SeedPaymentCompletedAsync(cancellationToken);
         await SeedPaymentFailedAsync(cancellationToken);
+        await SeedEventDefaultTemplatesAsync(cancellationToken);
 
         await _context.SaveChangesAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Template MẶC ĐỊNH của admin cho thông báo sự kiện (scope EventDefault, không gắn event).
+    /// Đây là tầng fallback khi ban tổ chức chưa cấu hình riêng cho event của họ — nên chỉ
+    /// seed cho key THÔNG BÁO SỰ KIỆN; template thông báo hệ thống vẫn seed ở scope System.
+    ///
+    /// <para>Nội dung lấy từ <see cref="NotificationFallbackDefaults"/> để nội dung seed và
+    /// nội dung fallback không trôi lệch nhau.</para>
+    /// </summary>
+    private async Task SeedEventDefaultTemplatesAsync(CancellationToken cancellationToken)
+    {
+        var eventKeys = NotificationKeyCatalog.All
+            .Where(d => d.Group == NotificationKeyGroup.Event)
+            .ToList();
+
+        var existing = await _context.NotificationTemplates
+            .Where(t => t.Scope == NotificationTemplateScope.EventDefault)
+            .Select(t => t.Code)
+            .ToListAsync(cancellationToken);
+
+        foreach (var definition in eventKeys.Where(d => !existing.Contains(d.Key)))
+        {
+            var fallback = NotificationFallbackDefaults.GetFallbackDefinition(definition.Key);
+            var (title, content) = fallback ?? (definition.DisplayName, definition.DisplayName);
+
+            var template = NotificationTemplate.Create(
+                definition.Key,
+                definition.DisplayName,
+                NotificationTemplateScope.EventDefault,
+                eventId: null);
+
+            template.AddVersion(
+                pushTitle: title,
+                pushContent: content,
+                pushImageUrl: string.Empty,
+                emailSubject: title,
+                emailHtmlContent: definition.Key == NotificationTemplateConstants.BookingSucceeded
+                    ? NotificationFallbackDefaults.BookingSucceededEmailHtml
+                    : $"<div>{content}</div>",
+                emailInlineImageUrl: string.Empty,
+                smsTextContent: content,
+                variables: [.. definition.Variables],
+                language: "vi");
+
+            // Push + email bật sẵn; SMS tắt vì nội dung dài và có biến (xem cấu hình kênh
+            // trong màn Cấu hình thông báo nếu muốn đổi).
+            template.UpdateChannelConfig(push: true, email: true, sms: false);
+            _context.NotificationTemplates.Add(template);
+
+            _logger.LogInformation("Seeded event-default notification template {Key}.", definition.Key);
+        }
+    }
+
     private async Task SeedIdentityRegistrationAsync(CancellationToken cancellationToken)
     {
-        if (await _context.NotificationTemplates.AnyAsync(t => t.Code == NotificationTemplateConstants.IdentityRegistration, cancellationToken))
+        var existing = await _context.NotificationTemplates
+            .Include(t => t.Versions)
+            .FirstOrDefaultAsync(t => t.Code == NotificationTemplateConstants.IdentityRegistration, cancellationToken);
+        if (existing is not null)
         {
+            // Repair the previously seeded OTP version once. Preserve any administrator
+            // edits after the repair version has been added.
+            var current = existing.GetCurrentVersion();
+            if (current?.Variables.Contains("Otp") == true
+                && !current.Variables.Contains("ConfirmationLink"))
+            {
+                existing.AddVersion(
+                    pushTitle: "Chào mừng đến với RentUp!",
+                    pushContent: "Vui lòng xác thực tài khoản của bạn.",
+                    pushImageUrl: string.Empty,
+                    emailSubject: "Xác thực tài khoản - RentUp",
+                    emailHtmlContent: @"
+                        <div style='font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px;'>
+                            <h2>Chào mừng đến với RentUp, {{Username}}!</h2>
+                            <p>Vui lòng xác nhận tài khoản bằng nút bên dưới:</p>
+                            <p><a href='{{ConfirmationLink}}'>Xác nhận email</a></p>
+                            <p>Nếu nút không hoạt động, sao chép địa chỉ sau: {{ConfirmationLink}}</p>
+                        </div>",
+                    emailInlineImageUrl: string.Empty,
+                    smsTextContent: string.Empty,
+                    variables: ["Username", "ConfirmationLink"],
+                    language: "vi");
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+
             return;
         }
 
@@ -61,15 +143,17 @@ public class NotificationDataSeeder
             emailHtmlContent: @"
                 <div style='font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #eee; border-radius: 10px;'>
                     <h2 style='color: #2D3E50;'>Chào mừng đến với RentUp, {{Username}}!</h2>
-                    <p>Cảm ơn bạn đã đăng ký. Mã xác nhận (OTP) của bạn là:</p>
-                    <div style='background-color: #f9f9f9; padding: 15px; text-align: center;'>
-                        <span style='font-size: 24px; font-weight: bold; color: #4A90E2;'>{{Otp}}</span>
-                    </div>
-                    <p>Mã này có hiệu lực trong 15 phút.</p>
+                    <p>Cảm ơn bạn đã đăng ký. Vui lòng xác nhận tài khoản bằng nút bên dưới:</p>
+                    <p style='text-align: center; margin: 25px 0;'>
+                        <a href='{{ConfirmationLink}}' style='background-color: #4A90E2; color: #fff; padding: 12px 28px; border-radius: 6px; text-decoration: none; display: inline-block;'>Xác nhận email</a>
+                    </p>
+                    <p style='font-size: 12px; color: #888;'>Nếu nút không hoạt động, sao chép địa chỉ sau:</p>
+                    <p style='font-size: 12px; color: #888; word-break: break-all;'>{{ConfirmationLink}}</p>
+                    <p style='font-size: 12px; color: #888;'>Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>
                 </div>",
             emailInlineImageUrl: string.Empty,
-            smsTextContent: "Ma OTP xac thuc tai khoan RentUp cua ban la: {{Otp}}",
-            variables: new List<string> { "Username", "Otp" },
+            smsTextContent: string.Empty,
+            variables: new List<string> { "Username", "ConfirmationLink" },
             language: "vi");
 
         template.UpdateChannelConfig(push: false, email: true, sms: true);
@@ -78,33 +162,49 @@ public class NotificationDataSeeder
 
     private async Task SeedIdentityForgotPasswordAsync(CancellationToken cancellationToken)
     {
-        if (await _context.NotificationTemplates.AnyAsync(t => t.Code == NotificationTemplateConstants.IdentityForgotPassword, cancellationToken))
+        var existing = await _context.NotificationTemplates
+            .Include(t => t.Versions)
+            .FirstOrDefaultAsync(t => t.Code == NotificationTemplateConstants.IdentityForgotPassword, cancellationToken);
+        if (existing is not null)
         {
+            var current = existing.GetCurrentVersion();
+            if (current?.Variables.Contains("Otp") == true
+                && !current.Variables.Contains("ResetLink"))
+            {
+                AddIdentityForgotPasswordVersion(existing);
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+
             return;
         }
 
         var template = NotificationTemplate.Create(NotificationTemplateConstants.IdentityForgotPassword, "Quên mật khẩu");
+        AddIdentityForgotPasswordVersion(template);
+        template.UpdateChannelConfig(push: false, email: true, sms: false);
+        _context.NotificationTemplates.Add(template);
+    }
+
+    private static void AddIdentityForgotPasswordVersion(NotificationTemplate template)
+    {
         template.AddVersion(
-            pushTitle: "Lấy lại mật khẩu",
-            pushContent: "Mã xác thực của bạn là {{Otp}}.",
+            pushTitle: "Đặt lại mật khẩu",
+            pushContent: "Tài khoản của bạn đã yêu cầu đặt lại mật khẩu.",
             pushImageUrl: string.Empty,
             emailSubject: "Lấy lại mật khẩu - RentUp",
             emailHtmlContent: @"
                 <div style='font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #eee; border-radius: 10px;'>
                     <h2 style='color: #2D3E50;'>Xin chào {{Username}}!</h2>
-                    <p>Bạn đã yêu cầu lấy lại mật khẩu. Mã xác thực (OTP) của bạn là:</p>
-                    <div style='background-color: #f9f9f9; padding: 15px; text-align: center;'>
-                        <span style='font-size: 24px; font-weight: bold; color: #4A90E2;'>{{Otp}}</span>
-                    </div>
-                    <p>Mã này có hiệu lực trong 5 phút. Nếu bạn không yêu cầu, vui lòng bỏ qua email này.</p>
+                    <p>Bạn đã yêu cầu đặt lại mật khẩu. Dùng nút bên dưới để tiếp tục:</p>
+                    <p style='text-align: center; margin: 25px 0;'>
+                        <a href='{{ResetLink}}' style='background-color: #4A90E2; color: #fff; padding: 12px 28px; border-radius: 6px; text-decoration: none; display: inline-block;'>Đặt lại mật khẩu</a>
+                    </p>
+                    <p>Nếu nút không hoạt động, sao chép địa chỉ sau: {{ResetLink}}</p>
+                    <p>Nếu bạn không yêu cầu, vui lòng bỏ qua email này.</p>
                 </div>",
             emailInlineImageUrl: string.Empty,
-            smsTextContent: "Ma OTP lay lai mat khau RentUp cua ban la: {{Otp}}",
-            variables: new List<string> { "Username", "Otp" },
+            smsTextContent: string.Empty,
+            variables: ["Username", "ResetLink"],
             language: "vi");
-
-        template.UpdateChannelConfig(push: false, email: true, sms: true);
-        _context.NotificationTemplates.Add(template);
     }
 
     private async Task SeedChangePasswordSuccessAsync(CancellationToken cancellationToken)

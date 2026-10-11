@@ -37,6 +37,8 @@ public sealed class MediaDbContext : DbContext
             e.Property(x => x.StorageKey).IsRequired().HasMaxLength(1024);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.Visibility).HasMaxLength(16);
+            e.Property(x => x.PublicMapVersionId);
+            e.Property(x => x.CreatedOrganizationId);
             e.HasIndex(x => new { x.OwnerModule, x.OwnerEntityId });
             e.HasIndex(x => x.Status);
         });

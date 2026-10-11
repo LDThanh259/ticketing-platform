@@ -12,7 +12,7 @@ public interface IBootstrapAdminService
     Task BootstrapAsync(CancellationToken cancellationToken = default);
 }
 
-public sealed class PostgresBootstrapAdminService(IConfiguration configuration, IdentityOptions options) : IBootstrapAdminService
+public sealed class PostgresBootstrapAdminService(IConfiguration configuration, TicketingIdentityOptions options) : IBootstrapAdminService
 {
     public async Task BootstrapAsync(CancellationToken cancellationToken = default)
     {
@@ -128,7 +128,7 @@ public sealed class InMemoryBootstrapAdminService(
     InMemoryRbacStore rbac,
     InMemoryUserStore users,
     IUserRoleService userRoles,
-    IdentityOptions options) : IBootstrapAdminService
+    TicketingIdentityOptions options) : IBootstrapAdminService
 {
     public Task BootstrapAsync(CancellationToken cancellationToken = default)
     {

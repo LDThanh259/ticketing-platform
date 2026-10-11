@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Identity.Application;
 using Ticketing.Identity.Infrastructure;
+using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
 
 namespace Ticketing.Identity.Api;
@@ -12,18 +13,21 @@ public class SessionController : ControllerBase
 {
     private readonly ILogger<SessionController> _logger;
     private readonly SessionService _sessionService;
-    private readonly IPermissionCache _permissionCache;
+    private readonly IAuthorizationDecisionService _authorization;
+    private readonly MfaOptions _mfaOptions;
     private readonly bool _manualJson;
 
     public SessionController(
         ILogger<SessionController> logger,
         SessionService sessionService,
-        IPermissionCache permissionCache,
+        IAuthorizationDecisionService authorization,
+        MfaOptions mfaOptions,
         IConfiguration config)
     {
         _logger = logger;
         _sessionService = sessionService;
-        _permissionCache = permissionCache;
+        _authorization = authorization;
+        _mfaOptions = mfaOptions;
         _manualJson = config.GetValue<bool>("ManualJsonFormatting", false);
     }
 
@@ -50,14 +54,29 @@ public class SessionController : ControllerBase
     {
         if (!Request.Cookies.TryGetValue("ticketing_session", out var sessionId))
         {
+            _logger.LogInformation("Session refresh rejected: session cookie is missing. TraceId={TraceId}", HttpContext.TraceIdentifier);
             return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, BusinessErrorCodes.Unauthorized);
         }
 
-        var refreshed = await _sessionService.RefreshSessionAsync(sessionId);
+        var refreshResult = await _sessionService.RefreshSessionWithStatusAsync(sessionId);
+        var refreshed = refreshResult.Session;
         if (refreshed is null)
         {
-            Response.Cookies.Delete("ticketing_session");
-            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, BusinessErrorCodes.Unauthorized);
+            _logger.LogInformation("Session refresh returned {StatusCode}. Failure={Failure} TraceId={TraceId}",
+                refreshResult.Failure is SessionRefreshFailure.IdpRefreshFailed ? 503 : 401,
+                refreshResult.Failure, HttpContext.TraceIdentifier);
+            if (refreshResult.Failure is SessionRefreshFailure.IdpRefreshFailed)
+            {
+                return ApiProblem.Result(HttpContext, StatusCodes.Status503ServiceUnavailable, BusinessErrorCodes.BadGateway, "Identity provider is temporarily unavailable.");
+            }
+
+            if (refreshResult.Failure is SessionRefreshFailure.SessionNotFound or SessionRefreshFailure.UserBlocked or SessionRefreshFailure.RefreshTokenMissing or SessionRefreshFailure.InvalidRefreshToken)
+            {
+                Response.Cookies.Delete("ticketing_session");
+                await _sessionService.RevokeSessionAsync(sessionId, HttpContext.RequestAborted);
+            }
+
+            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, refreshResult.Failure == SessionRefreshFailure.UserBlocked ? BusinessErrorCodes.UserBlocked : BusinessErrorCodes.Unauthorized);
         }
 
         AppendSessionCookie(refreshed);
@@ -70,7 +89,7 @@ public class SessionController : ControllerBase
 
         if (_manualJson)
         {
-            return Content(System.Text.Json.JsonSerializer.Serialize(response), "application/json");
+            return new JsonResult(response);
         }
 
         return Ok(response);
@@ -84,20 +103,43 @@ public class SessionController : ControllerBase
 
         if (authenticated && session.UserId is not null)
         {
-            var permSet = await _permissionCache.GetUserPermissionSetAsync(session.UserId.Value, null);
-            permissions = permSet.Effects
-                .Where(kv => kv.Value.Contains("allow", StringComparer.OrdinalIgnoreCase) && !kv.Value.Contains("deny", StringComparer.OrdinalIgnoreCase))
-                .Select(kv => kv.Key)
-                .ToList();
+            var global = await _authorization.CollectPermissionEffectsAsync(session.UserId.Value, null, HttpContext.RequestAborted);
+            var currentOrg = OrganizationContext.TryRead(HttpContext);
+            var scoped = currentOrg is { } org
+                ? await _authorization.CollectPermissionEffectsAsync(session.UserId.Value, org, HttpContext.RequestAborted)
+                : new Dictionary<string, IReadOnlyList<string>>();
+            var effects = global.Concat(scoped)
+                .GroupBy(kv => kv.Key, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key,
+                    group => group.SelectMany(kv => kv.Value).ToArray(),
+                    StringComparer.Ordinal);
+            var allowed = new List<string>();
+            foreach (var key in effects.Keys)
+            {
+                if (await _authorization.HasPermissionAsync(session.UserId.Value, key, currentOrg, HttpContext.RequestAborted))
+                {
+                    allowed.Add(key);
+                }
+            }
+            permissions = allowed.OrderBy(key => key, StringComparer.Ordinal).ToList();
         }
+
+        var evidence = principal is not null ? AuthenticationStrengthEvaluator.Evaluate(principal, _mfaOptions) : null;
+        var amr = principal?.FindAll("amr").Select(c => c.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() ?? Array.Empty<string>();
+        var acr = principal?.FindFirstValue("acr");
 
         object payloadData = authenticated
             ? new
             {
                 authenticated = true,
                 authStrength = session.AuthStrength,
+                isMfa = evidence?.IsStrong ?? false,
+                amr,
+                acr,
                 subject = principal?.FindFirstValue("sub") ?? session.UserId?.ToString("n"),
                 userName = principal?.FindFirstValue("preferred_username"),
+                // Fallback cho tên hiển thị khi hồ sơ (/api/v1/account/profile) không tải được.
+                email = principal?.FindFirstValue("email"),
                 roles = principal?.FindAll("roles").Select(c => c.Value).ToArray() ?? [],
                 permissions,
                 expiresAt = session.ExpiresAt
@@ -106,6 +148,9 @@ public class SessionController : ControllerBase
             {
                 authenticated = false,
                 authStrength = "guest",
+                isMfa = false,
+                amr = Array.Empty<string>(),
+                acr = (string?)null,
                 guest = new { id = session.GuestId?.ToString("n"), expiresAt = session.ExpiresAt },
                 roles = Array.Empty<string>(),
                 permissions = Array.Empty<string>()
@@ -116,7 +161,7 @@ public class SessionController : ControllerBase
 
     private IActionResult OkResponse<T>(ApiResponse<T> response) =>
         _manualJson
-            ? Content(System.Text.Json.JsonSerializer.Serialize(response), "application/json")
+            ? new JsonResult(response)
             : Ok(response);
 
     private void AppendSessionCookie(SessionData session)

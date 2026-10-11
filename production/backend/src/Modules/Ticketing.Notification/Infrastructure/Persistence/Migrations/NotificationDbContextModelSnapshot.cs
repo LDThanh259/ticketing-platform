@@ -192,6 +192,9 @@ namespace Ticketing.Notification.Infrastructure.Persistence.Migrations
                     b.Property<int>("CurrentVersion")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("EventId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -209,15 +212,28 @@ namespace Ticketing.Notification.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<int>("Scope")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Code")
-                        .IsUnique();
-
                     b.HasIndex("IsActive");
+
+                    b.HasIndex("Code", "Scope")
+                        .IsUnique()
+                        .HasDatabaseName("IX_NotificationTemplates_Code_Scope_System")
+                        .HasFilter("\"EventId\" IS NULL");
+
+                    b.HasIndex("Scope", "EventId")
+                        .HasDatabaseName("IX_NotificationTemplates_Scope_EventId");
+
+                    b.HasIndex("Code", "Scope", "EventId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_NotificationTemplates_Code_Scope_Event")
+                        .HasFilter("\"EventId\" IS NOT NULL");
 
                     b.ToTable("NotificationTemplates", (string)null);
                 });
@@ -526,7 +542,7 @@ namespace Ticketing.Notification.Infrastructure.Persistence.Migrations
 
                             b1.HasKey("NotificationEntityId");
 
-                            b1.ToTable("Notifications");
+                            b1.ToTable("Notifications", (string)null);
 
                             b1.ToJson("Content");
 
@@ -599,7 +615,7 @@ namespace Ticketing.Notification.Infrastructure.Persistence.Migrations
 
                             b1.HasKey("ScheduledNotificationId");
 
-                            b1.ToTable("ScheduledNotifications");
+                            b1.ToTable("ScheduledNotifications", (string)null);
 
                             b1.ToJson("Content");
 
