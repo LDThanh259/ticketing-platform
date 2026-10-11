@@ -193,7 +193,7 @@ services:
       AuthServer__Issuer: ${AUTH_SERVER_ISSUER:-http://localhost:${BACKEND_HOST_PORT:-5000}/}
       AuthServer__InternalIssuer: "http://backend:8080/"
       AuthServer__DataProtectionKeyPath: "/app/App_Data/keys"
-      AuthServer__MachineClientSecret: ${AUTH_SERVER_MACHINE_CLIENT_SECRET:-}
+      AuthServer__MachineClientSecret: ${AUTH_SERVER_MACHINE_CLIENT_SECRET:-development-only-machine-secret}
       AuthServer__AllowedRedirectUris__0: ${AUTH_SERVER_ALLOWED_REDIRECT_URI_0:-http://localhost:5173/auth/callback}
       AuthServer__AllowedRedirectUris__1: ${AUTH_SERVER_ALLOWED_REDIRECT_URI_1:-http://localhost:5174/auth/callback}
       AuthServer__AllowedRedirectUris__2: ${AUTH_SERVER_ALLOWED_REDIRECT_URI_2:-http://localhost:3000/auth/callback}
@@ -289,6 +289,7 @@ services:
     networks:
       default: {}
       admission-proxy:
+        ipv4_address: 172.31.254.3
         aliases:
           - admission-api-proxy
     ports:

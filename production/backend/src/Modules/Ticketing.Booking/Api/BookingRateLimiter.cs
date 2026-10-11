@@ -149,8 +149,12 @@ public static class BookingRateLimiterSetup
 
         public override RateLimiterStatistics GetStatistics() => new();
 
+        // ASP.NET Core's rate limiting middleware first calls AttemptAcquire and falls
+        // back to AcquireAsync when the synchronous lease is not acquired. Postgres is
+        // the source of truth for this limiter, so the sync probe must not consume a
+        // permit or throw; the async path below performs the actual acquisition.
         protected override RateLimitLease AttemptAcquireCore(int leaseRequested) =>
-            throw new NotSupportedException("The shared Booking limiter requires asynchronous acquisition.");
+            new BookingLease(false, null);
 
         protected override async ValueTask<RateLimitLease> AcquireAsyncCore(
             int leaseRequested, CancellationToken cancellationToken)

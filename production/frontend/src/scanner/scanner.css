@@ -177,6 +177,13 @@
   color: var(--tbx-muted);
   line-height: 1.5;
 }
+.scanner-file-input {
+  display: none;
+}
+.scanner-ready .scanner-secondary {
+  width: 100%;
+  margin-top: 8px;
+}
 .scanner button {
   display: inline-flex;
   min-height: 48px;
