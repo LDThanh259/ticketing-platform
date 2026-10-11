@@ -299,15 +299,15 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Generate SBOM with Syft
-        uses: anchore/syft-action@v1
+        uses: anchore/sbom-action@v0.24.0
         with:
-          output: 'sbom.json'
+          output-file: 'sbom.json'
 
       - name: Run Trivy filesystem scan
-        uses: aquasecurity/trivy-action@v1
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: 'fs'
-          scan-path: '.'
+          scan-ref: '.'
           format: 'table'
 
   verify-integration:
@@ -377,7 +377,7 @@ jobs:
           test -n "$image_env"
 
       - name: Scan API image
-        uses: aquasecurity/trivy-action@v1
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
           image-ref: ticketing-api:${{ github.sha }}
