@@ -330,7 +330,6 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     const lockedLabels = await screen.findAllByText(/Đã lưu — không thể sửa/i);
     expect(lockedLabels.length).toBeGreaterThanOrEqual(1);
     // Verify the datetime-local inputs for the backend show are disabled (timezone-agnostic)
-    // eslint-disable-next-line testing-library/no-node-access
     const timeInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]'));
     expect(timeInputs.length).toBeGreaterThanOrEqual(2);
     expect(timeInputs[0]).toBeDisabled();

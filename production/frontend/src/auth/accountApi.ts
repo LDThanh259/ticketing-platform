@@ -64,12 +64,19 @@ export interface AccountProfile {
 // Small helpers
 // ---------------------------------------------------------------------------
 
+function hasInvalidLocalPathChars(value: string): boolean {
+  for (const char of value) {
+    if (char === '\\' || char.charCodeAt(0) <= 0x20) return true;
+  }
+  return false;
+}
+
 /** Only ever allows a local SPA path — guards the ?redirect= parameter. */
 export function safeLocalPath(raw: string | null | undefined): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || /[\\\\\u0000-\u0020]/.test(raw)) return '/';
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || hasInvalidLocalPathChars(raw)) return '/';
   try {
     const decoded = decodeURIComponent(raw);
-    if (decoded.startsWith('//') || /[\\\\\u0000-\u0020]/.test(decoded)) return '/';
+    if (decoded.startsWith('//') || hasInvalidLocalPathChars(decoded)) return '/';
     const url = new URL(raw, window.location.origin);
     // Do not bounce back into login or BFF endpoints after authentication.
     if (url.origin !== window.location.origin || /^\/auth(?:\/|$)/.test(url.pathname)) return '/';

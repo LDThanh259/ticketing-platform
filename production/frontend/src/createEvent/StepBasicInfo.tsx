@@ -87,7 +87,7 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType,
   const [pcDrag, setPcDrag] = useState(false);
   const [imagePosOpen, setImagePosOpen] = useState(false);
 
-  const SafeEditorContent = EditorContent as unknown as React.FC<any>;
+  const SafeEditorContent = EditorContent as unknown as React.FC<React.ComponentProps<typeof EditorContent>>;
   
   // Tiptap Editor setup
   const editor = useEditor({

@@ -6,13 +6,29 @@ using Xunit;
 
 namespace Ticketing.Tests;
 
+public sealed class PostgresTransactionRetryFactAttribute : FactAttribute
+{
+    public PostgresTransactionRetryFactAttribute()
+    {
+        if (PostgresTransactionRetryTests.CanConnect()) return;
+
+        if (string.Equals(Environment.GetEnvironmentVariable("REQUIRE_TEST_POSTGRES"), "true", StringComparison.OrdinalIgnoreCase)
+            || Environment.GetEnvironmentVariable("REQUIRE_TEST_POSTGRES") == "1")
+        {
+            throw new InvalidOperationException(
+                "PostgreSQL is required for this test, but the configured connection is unavailable.");
+        }
+
+        Skip = "PostgreSQL is unavailable; this is not production evidence.";
+    }
+}
+
 public sealed class PostgresTransactionRetryTests
 {
-    [Fact]
+    [PostgresTransactionRetryFact]
     public async Task RealPostgresDeadlock_RetriesTheAbortedTransactionInANewScope()
     {
-        var connectionString = Environment.GetEnvironmentVariable("TICKETING_TEST_DB")
-            ?? "Host=localhost;Port=5433;Database=ticketing_test;Username=postgres;Password=postgres";
+        var connectionString = ResolveConnectionString();
         var table = "retry_deadlock_" + Guid.NewGuid().ToString("N");
         var probe = new DeadlockProbe();
         await using (var setup = new NpgsqlConnection(connectionString))
@@ -79,6 +95,25 @@ public sealed class PostgresTransactionRetryTests
                 CancellationToken.None);
             Interlocked.Increment(ref providerEffectCount);
             return result;
+        }
+    }
+
+    internal static string ResolveConnectionString() =>
+        Environment.GetEnvironmentVariable("TICKETING_TEST_DB")
+        ?? Environment.GetEnvironmentVariable("TEST_POSTGRES")
+        ?? "Host=localhost;Port=5433;Database=ticketing_test;Username=postgres;Password=postgres";
+
+    internal static bool CanConnect()
+    {
+        try
+        {
+            using var connection = new NpgsqlConnection(ResolveConnectionString());
+            connection.Open();
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 
