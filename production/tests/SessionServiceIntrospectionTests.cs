@@ -40,12 +40,18 @@ public class SessionServiceIntrospectionTests
 
         var services = new ServiceCollection();
         services.AddDataProtection();
-        var multiHandler = new MultiResponseHandler(new[] { tokenResponse, introspectResponse });
+        var metadata = JsonSerializer.Serialize(new
+        {
+            token_endpoint = "http://localhost/connect/token",
+            introspection_endpoint = "http://localhost/connect/introspect"
+        });
+        var multiHandler = new MultiResponseHandler(new[] { metadata, tokenResponse, introspectResponse });
         services.AddHttpClient("oidc")
             .ConfigurePrimaryHttpMessageHandler(() => multiHandler)
             .ConfigureHttpClient(c => c.BaseAddress = new Uri("http://localhost/"));
 
         services.AddSingleton(new JwtOptions { Authority = "http://localhost/realms/test", Audience = "ticketing-api", RequireHttpsMetadata = false, ClientId = "spa", ClientSecret = "s3cr3t" });
+        services.AddSingleton(new AuthServerOptions { Issuer = "http://localhost/", BffClientSecret = "bff-secret" });
         services.AddSingleton<ISessionStore, InMemorySessionStore>();
         services.AddSingleton<IUserProvisioningService, InMemoryUserProvisioningService>();
         services.AddSingleton<IUserStatusService, InMemoryUserStatusService>();

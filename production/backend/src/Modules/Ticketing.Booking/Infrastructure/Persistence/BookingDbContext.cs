@@ -11,6 +11,7 @@ public sealed class BookingDbContext : DbContext
     public DbSet<HoldItem> HoldItems => Set<HoldItem>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
+    public DbSet<OrderItemSeatAllocation> OrderItemSeatAllocations => Set<OrderItemSeatAllocation>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -29,6 +30,13 @@ public sealed class BookingDbContext : DbContext
             e.Property(x => x.IdempotencyKey).HasMaxLength(255);
             e.Property(x => x.CreatedAt).IsRequired();
             e.HasIndex(x => x.ExpiresAt)
+                .HasFilter("\"Status\" = 'Active'");
+            // Booking là module DUY NHẤT biết order → show (Order.HoldId → Hold.ShowId), nên
+            // mọi báo cáo doanh thu theo suất của Organizer Center đều lọc qua cột này.
+            // Không có index thì mỗi lần mở Tổng quan/Báo cáo đều quét toàn bảng holds.
+            e.HasIndex(x => x.ShowId);
+            e.HasIndex(x => new { x.ActorId, x.ShowId });
+            e.HasIndex(x => new { x.ActorId, x.ShowId, x.ExpiresAt })
                 .HasFilter("\"Status\" = 'Active'");
         });
 
@@ -53,6 +61,9 @@ public sealed class BookingDbContext : DbContext
             e.HasIndex(x => new { x.HoldId, x.BucketId })
                 .IsUnique()
                 .HasFilter("\"BucketId\" IS NOT NULL");
+            e.HasIndex(x => new { x.HoldId, x.SelectionOrdinal })
+                .IsUnique()
+                .HasFilter("\"SelectionOrdinal\" IS NOT NULL");
         });
 
         modelBuilder.Entity<Order>(e =>
@@ -68,6 +79,41 @@ public sealed class BookingDbContext : DbContext
             e.Property(x => x.ExpiresAt).IsRequired();
             e.Property(x => x.PaidAt);
             e.Property(x => x.CreatedAt).IsRequired();
+            e.Property(x => x.EventName).HasMaxLength(300);
+            e.Property(x => x.ShowStartAt);
+            e.Property(x => x.VenueName).HasMaxLength(200);
+            e.Property(x => x.VenueAddress).HasMaxLength(1000);
+
+            e.Property(x => x.BuyerFullName).HasMaxLength(200);
+            e.Property(x => x.BuyerEmail).HasMaxLength(254);
+            e.Property(x => x.BuyerPhone).HasMaxLength(20);
+            e.Property(x => x.TermsVersion).HasMaxLength(64);
+
+            // Ràng buộc ở DB, lớp cuối cùng sau validate của handler: chỉ cho hai trạng thái.
+            //   (a) dòng lịch sử — tất cả NULL, nghĩa là "chưa ghi nhận"; hoặc
+            //   (b) dòng mới — đủ buyer + consent, và TermsAccepted phải TRUE.
+            // Cấm trạng thái nửa vời (có buyer nhưng thiếu consent) và cấm TermsAccepted=FALSE
+            // vì handler không bao giờ tạo order khi khách chưa chấp thuận.
+            //
+            // "IS TRUE" chứ không phải "= TRUE": PostgreSQL coi CHECK thỏa khi kết quả
+            // KHÔNG phải FALSE, và NULL là "thỏa". Với "= TRUE" mà TermsAccepted IS NULL
+            // thì biểu thức cho NULL, cả nhánh (b) lẫn nhánh (a) đều không FALSE nên dòng
+            // mang đủ buyer + version + timestamp nhưng consent chưa xác nhận vẫn lọt qua —
+            // đúng cái lỗ mà ràng buộc này sinh ra để chặn. "IS TRUE" chỉ trả TRUE khi
+            // cột thật sự là TRUE, còn lại trả FALSE => bị chặn.
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("chk_order_amount_nonnegative", "\"AmountMinor\" >= 0");
+                t.HasCheckConstraint("chk_order_status", "\"Status\" IN ('PendingPayment','Paid','Expired','LateSuccessRefundPending','Refunded','RefundPending')");
+                t.HasCheckConstraint(
+                    "chk_order_buyer_consent",
+                    """
+                    (("BuyerFullName" IS NULL) AND ("BuyerEmail" IS NULL) AND ("BuyerPhone" IS NULL)
+                       AND ("TermsAccepted" IS NULL) AND ("TermsVersion" IS NULL) AND ("TermsAcceptedAt" IS NULL))
+                    OR (("BuyerFullName" IS NOT NULL) AND ("BuyerEmail" IS NOT NULL) AND ("BuyerPhone" IS NOT NULL)
+                       AND ("TermsVersion" IS NOT NULL) AND ("TermsAcceptedAt" IS NOT NULL) AND ("TermsAccepted" IS TRUE))
+                    """);
+            });
 
             e.HasIndex(x => x.HoldId).IsUnique();
             e.HasOne(x => x.Hold)
@@ -78,11 +124,16 @@ public sealed class BookingDbContext : DbContext
 
         modelBuilder.Entity<OrderItem>(e =>
         {
-            e.ToTable("order_items");
+            e.ToTable("order_items", t =>
+            {
+                t.HasCheckConstraint("chk_order_item_quantity_positive", "\"Quantity\" > 0");
+                t.HasCheckConstraint("chk_order_item_unit_price_nonnegative", "\"UnitPriceMinor\" >= 0");
+            });
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.OrderId).IsRequired();
             e.Property(x => x.TicketTypeId).IsRequired();
+            e.Property(x => x.TicketTypeName).HasMaxLength(200);
             e.Property(x => x.UnitPriceMinor).IsRequired();
             e.Property(x => x.Quantity).IsRequired();
 
@@ -90,6 +141,26 @@ public sealed class BookingDbContext : DbContext
                 .WithMany(o => o.Items)
                 .HasForeignKey(x => x.OrderId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<OrderItemSeatAllocation>(e =>
+        {
+            e.ToTable("order_item_seat_allocations", t =>
+                t.HasCheckConstraint("chk_seat_allocation_ordinal", "\"TicketOrdinal\" > 0"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.OrderItemId).IsRequired();
+            e.Property(x => x.TicketOrdinal).IsRequired();
+            e.Property(x => x.InventoryUnitId).IsRequired();
+
+            e.HasOne(x => x.OrderItem)
+                .WithMany(i => i.SeatAllocations)
+                .HasForeignKey(x => x.OrderItemId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // Vé số N của dòng order là đúng một ghế, và một ghế chỉ được bán một lần.
+            e.HasIndex(x => new { x.OrderItemId, x.TicketOrdinal }).IsUnique();
+            e.HasIndex(x => x.InventoryUnitId).IsUnique();
         });
 
         modelBuilder.Entity<IdempotencyRecord>(e =>
@@ -108,6 +179,7 @@ public sealed class BookingDbContext : DbContext
             e.Property(x => x.ExpiresAt).IsRequired();
 
             e.HasIndex(x => new { x.Scope, x.ActorId, x.KeyHash }).IsUnique();
+            e.HasIndex(x => x.ExpiresAt);
         });
     }
 }

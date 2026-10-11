@@ -1,0 +1,105 @@
+{
+  "__inputs": [
+    {
+      "name": "DS_PROMETHEUS",
+      "label": "Prometheus",
+      "description": "Prometheus scraping the ticketing OpenTelemetry Collector",
+      "type": "datasource",
+      "pluginId": "prometheus",
+      "pluginName": "Prometheus"
+    }
+  ],
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Scans per minute",
+      "description": "All check-in outcomes recorded by Admission.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(ticketing_admission_check_in_scans[1m])) * 60", "legendFormat": "scans/min", "range": true }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops", "decimals": 1 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "orientation": "auto", "textMode": "value_and_name", "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "wideLayout": true }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Scans per minute by gate and result",
+      "description": "Gate IDs are included only after the staff assignment and gate scope have been validated.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 10, "w": 18, "x": 6, "y": 0 },
+      "targets": [
+        { "refId": "A", "expr": "sum by (gate_id, result) (rate(ticketing_admission_check_in_scans_by_gate[1m]) * 60)", "legendFormat": "gate {{gate_id}} · {{result}}", "range": true }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops", "decimals": 1, "custom": { "lineWidth": 2, "fillOpacity": 8, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "HTTP 429 and 5xx per minute",
+      "description": "Includes requests rejected by the rate limiter before entering the check-in endpoint.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "targets": [
+        { "refId": "A", "expr": "sum by (status_code) (rate(ticketing_admission_check_in_http_responses{status_code=~\"429|5..\"}[1m]) * 60)", "legendFormat": "HTTP {{status_code}}", "range": true }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops", "decimals": 1, "custom": { "lineWidth": 2, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Check-in p95 latency",
+      "description": "End-to-end HTTP latency, including rate limiting. Target: under 200 ms.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 5 },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.95, sum by (le) (rate(ticketing_admission_check_in_http_duration_bucket[5m])))", "legendFormat": "p95", "range": true }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ms", "decimals": 1, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 200 }] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "orientation": "auto", "textMode": "value_and_name", "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "wideLayout": true }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Scan outcomes per minute",
+      "description": "Overall outcomes, including invalid, expired, revoked, already-used and accepted tickets.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 13 },
+      "targets": [
+        { "refId": "A", "expr": "sum by (result) (rate(ticketing_admission_check_in_scans[1m]) * 60)", "legendFormat": "{{result}}", "range": true }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ops", "decimals": 1, "custom": { "lineWidth": 2, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Paid to first ticket, max (24h)",
+      "description": "Maximum PaidAt-to-first-ticket CreatedAt delay observed for orders paid in the previous 24 hours.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 13 },
+      "targets": [
+        { "refId": "A", "expr": "ticketing_paid_to_ticket_delay_max_seconds", "legendFormat": "max delay", "range": true }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s", "decimals": 1, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 300 }] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "orientation": "auto", "textMode": "value_and_name", "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "wideLayout": true }
+    }
+  ],
+  "refresh": "15s",
+  "schemaVersion": 39,
+  "tags": ["ticketing", "admission", "event-day"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Admission — Event Day",
+  "uid": "admission-event-day",
+  "version": 1
+}

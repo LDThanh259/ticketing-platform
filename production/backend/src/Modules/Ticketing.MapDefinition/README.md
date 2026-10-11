@@ -6,7 +6,7 @@ kèm ảnh mặt bằng (VenueMapImage) và polygon hiển thị trên bản đ�
 ## Kiến trúc
 
 ```
-Api/Controllers/            VenueMapsController — GET public + PUT organizer
+Api/Controllers/            VenueMapsController — organizer live/snapshot reads + writes
 Api/                        Request/response DTOs (MapApiModels)
 Application/Abstractions/   ISeatMapReader, IMapDefinitionReader
 Application/VenueMapService — save/load sơ đồ theo venue (Map Editor)
@@ -18,7 +18,8 @@ MapDefinitionModuleExtensions.cs
 ## Vai trò & dependency
 
 - Upstream: **Ticketing.Identity** (chỉ dùng `[RequirePermission]` cho API organizer),
-  Ticketing.Core / Ticketing.Infrastructure.
+  Ticketing.Core / Ticketing.Infrastructure, và **Ticketing.Media** (`IMediaReader` để
+  kiểm tra/attach ảnh nền Ready đúng owner/venue).
 - Là dependency của **Catalog**: khi tạo `TicketType` loại Reserved Seating
   (`SeatMapSectionId`), Catalog đọc capacity của section qua `ISeatMapReader`.
 
@@ -26,8 +27,10 @@ MapDefinitionModuleExtensions.cs
 
 | Method | Path | Auth | Mô tả |
 |---|---|---|---|
-| GET | `/api/map/venues/{venueId}` | Anonymous | Đọc sơ đồ venue (ảnh nền + sections + rows). 404 nếu chưa có. |
-| PUT | `/api/map/venues/{venueId}` | `catalog.events.update` | Lưu toàn bộ sơ đồ (replace-all), giữ stable id cho section/row/seat. |
+| GET | `/api/map/venues/{venueId}` | Organizer + `catalog.events.update` | Đọc live sơ đồ venue (ảnh nền + sections + rows). 404 nếu chưa có. |
+| GET | `/api/map/versions/{versionId}` | Organizer + `catalog.events.update` | Đọc snapshot bất biến đã gán; public viewer dùng route show-scoped của Catalog. |
+| PUT | `/api/map/venues/{venueId}` | Organizer + `catalog.events.update` | Lưu toàn bộ sơ đồ (replace-all), giữ stable id cho section/row/seat. |
+| POST | `/api/map/venues/{venueId}/versions` | Organizer + `catalog.events.update` | Đóng băng live map thành MapVersion idempotent theo `resourceId`. |
 
 Frontend tương ứng: Organizer Map Editor (`/my-events/:eventId/map`) và customer
 viewer (`VenueSeatingMapView` nhúng trong trang chi tiết sự kiện).

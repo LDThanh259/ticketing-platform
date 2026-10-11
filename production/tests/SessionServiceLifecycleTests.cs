@@ -148,6 +148,7 @@ public class SessionServiceLifecycleTests
             .ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(TokenResponse()))
             .ConfigureHttpClient(c => c.BaseAddress = new Uri("http://localhost/"));
         services.AddSingleton(new JwtOptions { Authority = "http://localhost/realms/test", Audience = "ticketing-api", RequireHttpsMetadata = false });
+        services.AddSingleton(new AuthServerOptions { Issuer = "http://localhost/", BffClientSecret = "bff-secret" });
         services.AddSingleton<ISessionStore>(store ?? new InMemorySessionStore());
         services.AddSingleton<IUserProvisioningService>(provisioning ?? new InMemoryUserProvisioningService());
         services.AddSingleton<IUserStatusService>(statusService ?? new InMemoryUserStatusService());

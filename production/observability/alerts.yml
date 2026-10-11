@@ -1,0 +1,344 @@
+groups:
+  - name: ticketing-critical
+    rules:
+      - alert: OutboxWorkerDisabled
+        expr: outbox_worker_enabled == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: An outbox worker lane is disabled
+          description: "Outbox worker lane {{ $labels.lane }} is disabled on {{ $labels.service_instance_id }}."
+
+      - alert: OutboxWorkerPollStale
+        expr: outbox_worker_enabled == 1 and time() - outbox_worker_last_poll_timestamp_seconds > 60
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: An outbox worker lane has stopped polling
+          description: "Outbox worker lane {{ $labels.lane }} has not polled or renewed a lease for over one minute on {{ $labels.service_instance_id }}."
+
+      - alert: OutboxWorkerMetricMissing
+        expr: absent(outbox_worker_enabled{lane="money"}) or absent(outbox_worker_enabled{lane="auxiliary"})
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Outbox worker telemetry is missing
+          description: An outbox worker lane has not exported its enabled state.
+
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: critical
+          watchdog: "true"
+        annotations:
+          summary: Prometheus Watchdog heartbeat
+          description: This alert is continuously firing; route it to an external dead-man switch before production.
+
+      - alert: OutboxOldestPendingTooOld
+        expr: outbox_oldest_pending_age > 600
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Outbox contains an old pending message
+          description: The oldest non-quarantined outbox message has been pending for more than 10 minutes.
+
+      - alert: OutboxMoneyMessageQuarantined
+        expr: outbox_quarantined_count{group="money"} > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: A payment event is quarantined
+          description: A payment state transition is quarantined and needs immediate operator review.
+
+      - alert: OutboxNonMoneyMessageQuarantined
+        expr: outbox_quarantined_count{group=~"notification|other"} > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: A notification or ancillary event is quarantined
+          description: A non-payment outbox message is quarantined and needs operator review.
+
+      - alert: PaidOrderMissingTickets
+        expr: orders_paid_without_tickets > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: A paid order is missing tickets
+          description: Paid orders older than the configured reconciliation age still have fewer tickets than purchased.
+
+      - alert: RefundPendingTooOld
+        expr: payment_refund_pending_oldest_age > 300
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: A refund exception is waiting too long
+          description: The oldest unverified refund has been pending for more than five minutes.
+
+      - alert: PaymentAmountMismatchTooOld
+        expr: payment_amount_mismatch_oldest_age > 300
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: A verified payment amount mismatch needs review
+          description: Provider-reported payment money differs from the attempt and has not been resolved.
+
+      - alert: PaymentManualReviewBacklog
+        expr: payment_manual_review_count > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Payment items are waiting for manual review
+          description: Payment exceptions or attempts require an operator decision.
+
+      - alert: PaymentManualReviewTooOld
+        expr: payment_manual_review_oldest_age > 300
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: A payment manual-review item is overdue
+          description: The oldest unresolved payment manual-review item has been waiting for more than five minutes.
+
+      - alert: InventoryExpiryWorkerStale
+        expr: time() - max by (worker) (inventory_expiry_worker_last_sweep_timestamp_seconds) > 60
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: An inventory expiry worker stopped sweeping
+          description: "The {{ $labels.worker }} inventory expiry worker has not completed a cycle for more than one minute."
+
+      - alert: InventoryExpiryWorkerMetricMissing
+        expr: absent(inventory_expiry_worker_last_sweep_timestamp_seconds{worker="seat"}) or absent(inventory_expiry_worker_last_sweep_timestamp_seconds{worker="ga"})
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Inventory expiry worker telemetry is missing
+          description: A seat or GA expiry worker has not exported a successful sweep heartbeat.
+
+      - alert: InventoryExpiredHoldTooOld
+        expr: inventory_expired_hold_oldest_age_seconds > 60
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: An expired inventory reservation has not been released
+          description: The oldest expired seat or GA reservation is more than one minute overdue.
+
+      - alert: InventoryHoldUnavailableRateHigh
+        expr: sum(rate(inventory_hold_unavailable_total[5m])) / clamp_min(sum(rate(inventory_hold_requests_total[5m])), 1e-9) > 0.25
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Inventory hold attempts are frequently failing for lack of stock
+          description: More than 25% of recent hold requests failed because the requested inventory was unavailable.
+
+      - alert: InventoryReconciliationMismatch
+        expr: inventory_reconciliation_mismatches > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Inventory and Booking invariants do not match
+          description: "Reconciliation found {{ $value }} mismatched row(s) for {{ $labels.kind }}; values are reported only and are not repaired automatically."
+
+      - alert: InventoryReconciliationStale
+        expr: time() - max(inventory_reconciliation_last_run_timestamp_seconds) > 120
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: Inventory reconciliation stopped running
+          description: The independent Inventory/Booking invariant scan has not completed in two minutes.
+
+      - alert: BookingFinancialInvariantMismatch
+        expr: booking_reconciliation_anomalies > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Booking and Payment financial records disagree
+          description: "Read-only reconciliation found {{ $value }} row(s) for {{ $labels.status_or_kind }}."
+
+      - alert: BookingFinancialReconciliationStale
+        expr: time() - max(booking_financial_reconciliation_last_run_timestamp_seconds) > 120
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: Financial order reconciliation stopped running
+          description: The read-only order and payment consistency scan has not completed in two minutes.
+
+      - alert: PublishedTicketTypeWithoutInventory
+        expr: booking_reconciliation_anomalies{status_or_kind="published_ticket_type_without_inventory"} > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: A published ticket type has no inventory
+          description: A published ticket type is still missing inventory after the configured grace period.
+
+      - alert: BookingOrderExpiryWorkerStale
+        expr: time() - max(booking_order_expiry_worker_last_run_timestamp_seconds) > 60
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: Order expiry worker stopped running
+          description: Pending orders may remain stored as pending after their payment deadline.
+
+      - alert: BookingOrdersPastExpiry
+        expr: booking_orders_past_expiry > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Pending payment orders are past their expiry time
+          description: The order expiry worker has not yet persisted expiry for all overdue pending orders.
+
+      - alert: AdmissionCheckInHttp5xxRateHigh
+        expr: sum(rate(ticketing_admission_check_in_http_responses{status_code=~"5.."}[5m])) / clamp_min(sum(rate(ticketing_admission_check_in_http_responses[5m])), 1e-9) > 0.01
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Admission check-in is returning server errors
+          description: More than 1% of recent check-in requests returned HTTP 5xx.
+
+      - alert: AdmissionCheckInHttp429RateHigh
+        expr: sum(rate(ticketing_admission_check_in_http_responses{status_code="429"}[5m])) / clamp_min(sum(rate(ticketing_admission_check_in_http_responses[5m])), 1e-9) > 0.01
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Admission check-in requests are being rate limited
+          description: More than 1% of recent check-in requests returned HTTP 429.
+
+      - alert: AdmissionCheckInP95LatencyHigh
+        expr: histogram_quantile(0.95, sum by (le) (rate(ticketing_admission_check_in_http_duration_bucket[5m]))) > 200
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Admission check-in p95 latency is above 200 ms
+          description: End-to-end check-in request latency, including rate limiting, exceeded the target.
+
+      - alert: AdmissionInvalidTokenSurge
+        expr: sum(increase(ticketing_admission_check_in_scans{result="InvalidToken"}[5m])) > 10 and sum(rate(ticketing_admission_check_in_scans{result="InvalidToken"}[5m])) > 3 * clamp_min(sum(rate(ticketing_admission_check_in_scans{result="InvalidToken"}[1h])), 0.01)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Invalid Admission QR scans increased sharply
+          description: More than 10 invalid-token outcomes in five minutes and the rate is above three times its hourly baseline.
+
+      - alert: AdmissionAlreadyUsedSurge
+        expr: sum(increase(ticketing_admission_check_in_scans{result="AlreadyUsed"}[5m])) > 25 and sum(rate(ticketing_admission_check_in_scans{result="AlreadyUsed"}[5m])) > 3 * clamp_min(sum(rate(ticketing_admission_check_in_scans{result="AlreadyUsed"}[1h])), 0.01)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Already-used Admission scans increased sharply
+          description: More than 25 already-used outcomes in five minutes and the rate is above three times its hourly baseline.
+
+      - alert: AdmissionTicketSeenAtMultipleGates
+        expr: increase(ticketing_admission_check_in_cross_gate_ticket_scans_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: A ticket was presented at multiple gates
+          description: A signature-verified ticket was already accepted at another gate within five minutes; review scan_attempts and offline_check_in_events.
+
+      - alert: AdmissionOfflineDeviceClockSkew
+        expr: increase(ticketing_admission_offline_anomalies_total{type="clock_skew"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: An offline scanner clock differs from server time by more than five minutes
+          description: Review offline_check_in_events.ScannedAt and SyncedAt; device identifiers are investigative hints only.
+
+      - alert: AdmissionOfflineAssignmentWindowViolation
+        expr: increase(ticketing_admission_offline_anomalies_total{type="assignment_window"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: An offline scan timestamp falls outside its assignment window
+          description: Review the recorded device time and assignment window; the device time is not an authorization clock.
+
+      - alert: AdmissionOfflineBundleWindowViolation
+        expr: increase(ticketing_admission_offline_anomalies_total{type="bundle_window"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: An offline scan timestamp falls outside its bundle lifetime
+          description: Review the event and device clock; the server accepted it from a valid bundle but the client timestamp is outside the bundle window.
+
+      - alert: AdmissionRevokedTicketAdmittedOffline
+        expr: increase(ticketing_admission_offline_anomalies_total{type="revoked_after_bundle"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: A ticket revoked after bundle download was admitted offline
+          description: Review offline_revoked_admissions and the ticket/order record for refund follow-up.
+
+      - alert: PaidToTicketDelayHigh
+        expr: ticketing_paid_to_ticket_delay_max_seconds > 300
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Ticket issuance is taking more than five minutes after payment
+          description: Maximum PaidAt-to-first-ticket CreatedAt delay in the previous 24 hours exceeded five minutes.
+
+      - alert: PaidOrderTicketIssuanceParked
+        expr: ticketing_ticket_issuance_failed_orders > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Paid order ticket issuance reached its retry limit
+          description: One or more Paid orders were parked after repeated ticket issuance failures; inspect ticket_issuance_failures and replay after repair.
+
+      - alert: IssuedTicketForNonPaidOrder
+        expr: ticketing_issued_tickets_for_nonpaid_orders > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Issued tickets belong to orders that are no longer Paid
+          description: Reverse reconciliation found an Issued ticket whose order status is not Paid; review order and ticket state.
+
+      - alert: PaidOrderTicketQuantityMismatch
+        expr: ticketing_paid_order_ticket_quantity_mismatches > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Paid order ticket quantity does not match
+          description: Required order item quantities differ from issued ticket counts for at least one Paid order.
+
+      - alert: RevokedTicketHasCheckIn
+        expr: ticketing_revoked_tickets_with_checkins > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: A revoked ticket has an accepted check-in
+          description: This is an audit condition for manual review; preserve the original check-in record.

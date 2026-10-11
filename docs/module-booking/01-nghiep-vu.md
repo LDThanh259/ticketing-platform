@@ -10,9 +10,13 @@
 
 **Phụ thuộc:** Inventory, ICatalogTicketTypeReader, Identity, CrossModuleUnitOfWork; Payment/Ticketing sẽ sử dụng order.
 
-**Rủi ro chi phối:** Chưa có API tạo hold công khai và checkout/order handlers; initial migration Booking tồn tại nhưng không nằm trong luồng bootstrap hiện tại; replay TTL sai.
+**Rủi ro chi phối:** ~~Chưa có API tạo hold công khai và checkout/order handlers; initial migration Booking tồn tại nhưng không nằm trong luồng bootstrap hiện tại; replay TTL sai.~~
+**Cập nhật 2026-09-26**: API hold/order công khai đã mount (BOOKING-003..007) và lỗi replay TTL đã sửa — xem [02-ky-thuat.md § Public Booking API](02-ky-thuat.md) và `docs/reports/2026-09-26-BACKEND-booking-public-api.md`.
+**Còn lại**: initial migration Booking vẫn chưa nằm trong luồng bootstrap có kiểm soát của môi trường đích; chưa có E2E/smoke; chưa có bằng chứng thanh toán.
+**Cập nhật 2026-09-26 (lần 2)**: đã lưu buyer snapshot + bằng chứng chấp thuận điều khoản vào `orders` (cùng transaction tạo order) và đã giới hạn tần suất cho 6 route public. Rate limit đang chỉ trong một tiến trình và `ReverseProxy` chưa được cấu hình cho compose. Chính sách lưu giữ/xoá PII **chưa** được định nghĩa trong repo nên chưa thể khẳng định tuân thủ pháp luật — xem `docs/reports/2026-09-26-BACKEND-booking-buyer-ratelimit-ga.md`.
 
 **Kết luận production-ready:** Chưa. Nhóm này còn 5 chức năng P0 và 5 chức năng chưa triển khai; phải đóng các gate trong tài liệu triển khai và gắn bằng chứng runtime hiện tại trước go-live.
+**Cập nhật 2026-09-26**: BOOKING-003..007 đã có code + integration test PostgreSQL, nhưng **gate go-live vẫn chưa đạt** (chưa smoke qua reverse proxy, chưa E2E, chưa có bằng chứng thanh toán). Xem [03-trien-khai.md](03-trien-khai.md).
 
 ## Danh mục chức năng
 
@@ -20,11 +24,11 @@
 |---|---|---:|---|
 | [BOOKING-001](#BOOKING-001) | Tạo hold cho ghế và GA | P0 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
 | [BOOKING-002](#BOOKING-002) | Replay và xung đột idempotency hold | P0 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [BOOKING-003](#BOOKING-003) | API tạo hold công khai | P0 | CHƯA TRIỂN KHAI |
-| [BOOKING-004](#BOOKING-004) | Đọc hold của chính actor | P1 | CHƯA TRIỂN KHAI |
-| [BOOKING-005](#BOOKING-005) | Hủy hold chủ động | P1 | CHƯA TRIỂN KHAI |
-| [BOOKING-006](#BOOKING-006) | Checkout và tạo order từ hold | P0 | CHƯA TRIỂN KHAI |
-| [BOOKING-007](#BOOKING-007) | Lịch sử và chi tiết đơn của khách | P1 | CHƯA TRIỂN KHAI |
+| [BOOKING-003](#BOOKING-003) | API tạo hold công khai | P0 | ĐÃ TRIỂN KHAI (2026-09-26) |
+| [BOOKING-004](#BOOKING-004) | Đọc hold của chính actor | P1 | ĐÃ TRIỂN KHAI (2026-09-26) |
+| [BOOKING-005](#BOOKING-005) | Hủy hold chủ động | P1 | ĐÃ TRIỂN KHAI (2026-09-26) |
+| [BOOKING-006](#BOOKING-006) | Checkout và tạo order từ hold | P0 | ĐÃ TRIỂN KHAI (2026-09-26) |
+| [BOOKING-007](#BOOKING-007) | Lịch sử và chi tiết đơn của khách | P1 | ĐÃ TRIỂN KHAI (2026-09-26) |
 | [BOOKING-008](#BOOKING-008) | Xác nhận hold nội bộ | P0 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
 
 <a id="BOOKING-001"></a>
@@ -101,7 +105,7 @@ Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 <a id="BOOKING-003"></a>
 ## BOOKING-003 — API tạo hold công khai
 
-**Trạng thái:** [CHƯA TRIỂN KHAI].
+**Trạng thái:** [ĐÃ TRIỂN KHAI (2026-09-26)] — route public đã mount tại `/api/booking/*`; contract chốt ở [02-ky-thuat.md § Public Booking API](02-ky-thuat.md). Gate go-live (smoke, E2E) **chưa** đạt.
 
 **User story.** Với vai trò khách mua vé và quản trị viên, tôi cần api tạo hold công khai để giữ chỗ 15 phút, chuyển hold thành đơn với giá máy chủ và quyền sở hữu.
 
@@ -135,7 +139,7 @@ showId:uuid bắt buộc; seats:array<{inventoryUnitId:uuid}> bắt buộc có t
 <a id="BOOKING-004"></a>
 ## BOOKING-004 — Đọc hold của chính actor
 
-**Trạng thái:** [CHƯA TRIỂN KHAI].
+**Trạng thái:** [ĐÃ TRIỂN KHAI (2026-09-26)] — route public đã mount tại `/api/booking/*`; contract chốt ở [02-ky-thuat.md § Public Booking API](02-ky-thuat.md). Gate go-live (smoke, E2E) **chưa** đạt.
 
 **User story.** Với vai trò khách mua vé và quản trị viên, tôi cần đọc hold của chính actor để giữ chỗ 15 phút, chuyển hold thành đơn với giá máy chủ và quyền sở hữu.
 
@@ -168,7 +172,7 @@ id:uuid route, actorId:uuid từ session.
 <a id="BOOKING-005"></a>
 ## BOOKING-005 — Hủy hold chủ động
 
-**Trạng thái:** [CHƯA TRIỂN KHAI].
+**Trạng thái:** [ĐÃ TRIỂN KHAI (2026-09-26)] — route public đã mount tại `/api/booking/*`; contract chốt ở [02-ky-thuat.md § Public Booking API](02-ky-thuat.md). Gate go-live (smoke, E2E) **chưa** đạt.
 
 **User story.** Với vai trò khách mua vé và quản trị viên, tôi cần hủy hold chủ động để giữ chỗ 15 phút, chuyển hold thành đơn với giá máy chủ và quyền sở hữu.
 
@@ -203,7 +207,7 @@ id:uuid route; actor từ session.
 <a id="BOOKING-006"></a>
 ## BOOKING-006 — Checkout và tạo order từ hold
 
-**Trạng thái:** [CHƯA TRIỂN KHAI].
+**Trạng thái:** [ĐÃ TRIỂN KHAI (2026-09-26)] — route public đã mount tại `/api/booking/*`; contract chốt ở [02-ky-thuat.md § Public Booking API](02-ky-thuat.md). Gate go-live (smoke, E2E) **chưa** đạt.
 
 **User story.** Với vai trò khách mua vé và quản trị viên, tôi cần checkout và tạo order từ hold để giữ chỗ 15 phút, chuyển hold thành đơn với giá máy chủ và quyền sở hữu.
 
@@ -238,7 +242,7 @@ holdId:uuid; buyer.fullName:string 1..200; buyer.email:string 3..254 email; buye
 <a id="BOOKING-007"></a>
 ## BOOKING-007 — Lịch sử và chi tiết đơn của khách
 
-**Trạng thái:** [CHƯA TRIỂN KHAI].
+**Trạng thái:** [ĐÃ TRIỂN KHAI (2026-09-26)] — route public đã mount tại `/api/booking/*`; contract chốt ở [02-ky-thuat.md § Public Booking API](02-ky-thuat.md). Gate go-live (smoke, E2E) **chưa** đạt.
 
 **User story.** Với vai trò khách mua vé và quản trị viên, tôi cần lịch sử và chi tiết đơn của khách để giữ chỗ 15 phút, chuyển hold thành đơn với giá máy chủ và quyền sở hữu.
 

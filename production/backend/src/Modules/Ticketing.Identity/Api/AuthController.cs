@@ -9,13 +9,13 @@ namespace Ticketing.Identity.Api;
 [Route("/auth")]
 public class AuthController : ControllerBase
 {
-    private readonly JwtOptions _jwt;
+    private readonly AuthServerOptions _authServer;
     private readonly AuthOptions _authOptions;
     private readonly ILogger<AuthController> _logger;
 
-    public AuthController(JwtOptions jwt, AuthOptions authOptions, ILogger<AuthController> logger)
+    public AuthController(AuthServerOptions authServer, AuthOptions authOptions, ILogger<AuthController> logger)
     {
-        _jwt = jwt;
+        _authServer = authServer;
         _authOptions = authOptions;
         _logger = logger;
     }
@@ -55,14 +55,15 @@ public class AuthController : ControllerBase
                 MaxAge = TimeSpan.FromMinutes(10)
             });
 
-        var clientId = string.IsNullOrWhiteSpace(_jwt.ClientId) ? "spa" : _jwt.ClientId!;
+        var clientId = string.IsNullOrWhiteSpace(_authServer.BffClientId) ? "ticketing-bff" : _authServer.BffClientId;
         var callbackUri = $"{Request.Scheme}://{Request.Host}{_authOptions.CallbackPath}";
+        var authorizeEndpoint = new Uri(new Uri(_authServer.Issuer.TrimEnd('/') + "/"), "connect/authorize").ToString();
         var redirect =
-            $"{_jwt.Authority.TrimEnd('/')}/protocol/openid-connect/auth" +
+            authorizeEndpoint +
             $"?client_id={Uri.EscapeDataString(clientId)}" +
             $"&redirect_uri={Uri.EscapeDataString(callbackUri)}" +
             "&response_type=code" +
-            "&scope=openid%20profile%20email" +
+            "&scope=openid%20profile%20email%20offline_access%20ticketing-api" +
             $"&state={Uri.EscapeDataString(state)}" +
             $"&code_challenge={Uri.EscapeDataString(challenge)}" +
             "&code_challenge_method=S256";
@@ -140,6 +141,7 @@ public class AuthController : ControllerBase
         }
 
         Response.Cookies.Delete("ticketing_session");
+        Response.Cookies.Delete("ticketing_auth");
         Response.Cookies.Delete("XSRF-TOKEN");
         Response.Cookies.Delete("oidc_login");
 

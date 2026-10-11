@@ -1,6 +1,9 @@
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
+using Ticketing.Catalog.Domain;
+using Ticketing.Core.Contracts;
 using Ticketing.Core.Exceptions;
+using Ticketing.Core.Money;
 using Ticketing.Core.Resources;
 using Ticketing.Media.Application.Abstractions;
 
@@ -13,22 +16,62 @@ public sealed class UpdateEventCommandHandler
 {
     private readonly ICatalogRepository _repository;
     private readonly IMediaReader _mediaReader;
+    private readonly IEventTransactionProbe _transactionProbe;
     private readonly ILogger<UpdateEventCommandHandler> _logger;
 
     public UpdateEventCommandHandler(
         ICatalogRepository repository,
         IMediaReader mediaReader,
+        IEventTransactionProbe transactionProbe,
         ILogger<UpdateEventCommandHandler> logger)
     {
         _repository = repository;
         _mediaReader = mediaReader;
+        _transactionProbe = transactionProbe;
         _logger = logger;
     }
 
     public async Task<Event> HandleAsync(UpdateEventCommand command, Guid organizerId, CancellationToken ct = default)
     {
-        var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, organizerId, ct)
+        if (command.OrganizationId == Guid.Empty)
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+        var rawCategorySlugs = command.CategorySlugs;
+        var categorySlugs = rawCategorySlugs
+            .Where(slug => !string.IsNullOrWhiteSpace(slug))
+            .Select(slug => slug.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (categorySlugs.Length != rawCategorySlugs.Count(slug => !string.IsNullOrWhiteSpace(slug)))
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "Duplicate category slugs are not allowed.");
+        if (categorySlugs.Any(slug => !CategoryCatalog.IsValidSlug(slug)))
+        {
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "One or more category slugs are unknown.");
+        }
+        var categories = await _repository.GetCategoriesBySlugsAsync(categorySlugs, ct);
+        if (categories.Count != categorySlugs.Length)
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "One or more category slugs are inactive or unknown.");
+
+        var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, organizerId, command.OrganizationId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
+
+        // Chặn đổi currency TRƯỚC khi đụng bất kỳ thứ gì khác: nếu không, một request
+        // vừa đổi vừa sửa sẽ báo lỗi bên dưới sau khi đã lộ ra trạng thái khác.
+        //
+        // Khác Create, ở đây OMIT nghĩa là "giữ nguyên" chứ không phải "về VND" — nếu
+        // không, mọi lần sửa tiêu đề của một sự kiện USD sẽ âm thầm đổi đơn vị tiền.
+        // `EventCurrencyPolicy.Resolve` là CÙNG hàm Create dùng, nên mã lạ luôn ra cùng
+        // mã lỗi (EventCurrencyNotSupported) thay vì rơi xuống ArgumentException của
+        // aggregate và bị đổi thành một mã 1001 chung chung.
+        string? requestedCurrency = null;
+        if (!string.IsNullOrWhiteSpace(command.Currency))
+        {
+            requestedCurrency = EventCurrencyPolicy.Resolve(command.Currency);
+            if (!string.Equals(requestedCurrency, eventAggregate.Currency, StringComparison.Ordinal))
+            {
+                await EnsureCurrencyChangeAllowedAsync(
+                    eventAggregate.Shows.Select(s => s.Id).ToArray(), ct);
+            }
+        }
 
         if (command.BannerMediaId is null)
         {
@@ -37,7 +80,13 @@ public sealed class UpdateEventCommandHandler
                 "Banner media is required.");
         }
 
-        var bannerExists = await _mediaReader.ExistsAsync(command.BannerMediaId.Value, "Catalog", ct);
+        var bannerExists = await _mediaReader.ExistsImageAsync(
+            command.BannerMediaId.Value,
+            "Catalog",
+            organizerId,
+            command.OrganizationId,
+            ownerEntityId: eventAggregate.Id,
+            cancellationToken: ct);
         if (!bannerExists)
         {
             throw new ValidationException(
@@ -45,10 +94,26 @@ public sealed class UpdateEventCommandHandler
                 $"Banner media {command.BannerMediaId} does not exist or is not ready.");
         }
 
+        foreach (var mediaId in new[] { command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
+        {
+            if (!await _mediaReader.ExistsImageAsync(
+                    mediaId,
+                    "Catalog",
+                    organizerId,
+                    command.OrganizationId,
+                    ownerEntityId: eventAggregate.Id,
+                    cancellationToken: ct))
+            {
+                throw new ValidationException(
+                    BusinessErrorCodes.MediaBannerNotFound,
+                    $"Media {mediaId} does not exist, is not ready, or is not an image.");
+            }
+        }
+
         if (command.Mode == Domain.Enums.EventMode.Offline && command.VenueId is not null)
         {
             var venue = await _repository.GetVenueByIdAsync(command.VenueId.Value, ct);
-            if (venue is null)
+            if (venue is null || venue.OrganizerId != organizerId || venue.OrganizationId != command.OrganizationId)
             {
                 throw new ValidationException(
                     BusinessErrorCodes.VenueNotFound,
@@ -56,45 +121,101 @@ public sealed class UpdateEventCommandHandler
             }
         }
 
-        try
+        Event? updatedAggregate = null;
+        await _repository.CommitEventAsync(
+            command.EventId,
+            eventAggregate.VenueId,
+            async current =>
+            {
+                if (current is null)
+                    throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
+                if (current.OrganizerId != organizerId || current.OrganizationId != command.OrganizationId)
+                    throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+                if (current.Status != Domain.Enums.EventStatus.Draft)
+                    throw new ConflictException(BusinessErrorCodes.EventNotEditable, "Only draft events can be edited.");
+                try
+                {
+                    current.UpdateDetails(
+                        command.Title, command.Description, categorySlugs.FirstOrDefault(), command.Mode,
+                        command.VenueId, command.BannerMediaId, command.BannerMobileMediaId,
+                        command.DeliveryMode, command.RefundPolicy, command.SupportContactName,
+                        command.SupportContactPhone, command.SeoKeywords, command.BankName,
+                        command.BankAccountNumber, command.BankAccountHolder, command.BankBranch,
+                        command.OrganizerName, command.OrganizerInfo, command.OrganizerLogoMediaId,
+                        command.StartAt, command.EndAt,
+                        isFeatured: command.IsFeatured ?? current.IsFeatured,
+                        currency: requestedCurrency);
+                    current.SetCategories(await _repository.GetCategoriesBySlugsAsync(categorySlugs, ct));
+                }
+                catch (ArgumentException ex)
+                {
+                    throw new ValidationException(BusinessErrorCodes.ValidationError, ex.Message);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    throw new ConflictException(BusinessErrorCodes.EventNotEditable, ex.Message);
+                }
+                updatedAggregate = current;
+            },
+            (_, _, _) => Task.CompletedTask,
+            ct,
+            targetVenueId: command.VenueId);
+        eventAggregate = updatedAggregate ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
+        foreach (var mediaId in new[] { command.BannerMediaId, command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
         {
-            eventAggregate.UpdateDetails(
-                command.Title,
-                command.Description,
-                command.Category,
-                command.Mode,
-                command.VenueId,
-                command.BannerMediaId,
-                command.BannerMobileMediaId,
-                command.DeliveryMode,
-                command.RefundPolicy,
-                command.SupportContactName,
-                command.SupportContactPhone,
-                command.SeoKeywords,
-                command.BankName,
-                command.BankAccountNumber,
-                command.BankAccountHolder,
-                command.BankBranch,
-                command.OrganizerName,
-                command.OrganizerInfo,
-                command.OrganizerLogoMediaId,
-                command.StartAt,
-                command.EndAt);
+            await _mediaReader.AttachOwnerAsync(
+                mediaId,
+                "Catalog",
+                eventAggregate.Id,
+                organizerId,
+                command.OrganizationId,
+                ct);
         }
-        catch (ArgumentException ex)
-        {
-            throw new ValidationException(BusinessErrorCodes.ValidationError, ex.Message);
-        }
-        catch (InvalidOperationException ex)
-        {
-            throw new ConflictException(BusinessErrorCodes.EventNotEditable, ex.Message);
-        }
-
-        await _repository.SaveChangesAsync(ct);
-        await _mediaReader.AttachOwnerAsync(command.BannerMediaId.Value, "Catalog", eventAggregate.Id, ct);
 
         _logger.LogInformation("Catalog event {EventId} updated by organizer {OrganizerId}.",
             eventAggregate.Id, organizerId);
         return eventAggregate;
+    }
+
+    /// <summary>
+    /// Không cho đổi currency khi sự kiện đã có order/payment.
+    ///
+    /// <para>Order chụp <c>AmountMinor</c> + <c>Currency</c> tại thời điểm checkout và
+    /// payment/webhook/refund đối soát đúng hai giá trị đó. Đổi currency của event sau đó
+    /// sẽ làm các giao dịch cũ hiển thị sai đơn vị — nên chặn trước khi ghi.</para>
+    ///
+    /// <para><b>Fail closed.</b> Probe hỏng (DB Booking không đọc được) thì coi như ĐÃ
+    /// có giao dịch và từ chối. Bánh an toàn là phía bảo toàn tiền: một lần từ chối
+    /// nhầm thì organizer thử lại, còn một lần cho qua thì tiền thật bị ghi sai vĩnh
+    /// viễn. Phạm vi của việc chặn chỉ là ĐỔI CURRENCY — phần còn lại của event vẫn cập
+    /// nhật bình thường, vì vậy probe lỗi không làp đầy cả request.</para>
+    /// </summary>
+    private async Task EnsureCurrencyChangeAllowedAsync(IReadOnlyCollection<Guid> showIds, CancellationToken ct)
+    {
+        bool hasTransactions;
+        try
+        {
+            hasTransactions = await _transactionProbe.HasTransactionsAsync(showIds, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(
+                ex,
+                "Could not determine whether event shows [{ShowIds}] have transactions; refusing the currency change.",
+                string.Join(", ", showIds));
+            throw new ConflictException(
+                BusinessErrorCodes.EventCurrencyChangeLocked,
+                "Event currency cannot be verified as safe to change right now. Try again shortly.");
+        }
+
+        if (hasTransactions)
+        {
+            _logger.LogWarning(
+                "Refusing currency change on shows [{ShowIds}]: they already have orders or payments.",
+                string.Join(", ", showIds));
+            throw new ConflictException(
+                BusinessErrorCodes.EventCurrencyChangeLocked,
+                EventCurrencyPolicy.ChangeBlockedMessage);
+        }
     }
 }

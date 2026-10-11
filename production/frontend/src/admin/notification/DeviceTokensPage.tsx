@@ -1,7 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
-import { MiniStatistics } from '../../components/card/MiniStatistics';
-import { IconBox } from '../../components/icons/IconBox';
 import { InputField } from '../../components/fields/InputField';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
@@ -56,7 +54,9 @@ export function DeviceTokensPage() {
       setRegisterOpen(false);
       loadTokens();
     } catch (err) {
-      alert('Đăng ký token thất bại: ' + (err instanceof Error ? err.message : 'lỗi không xác định'));
+      alert(
+        'Đăng ký token thất bại: ' + (err instanceof Error ? err.message : 'lỗi không xác định')
+      );
     } finally {
       setBusy(false);
     }
@@ -67,7 +67,7 @@ export function DeviceTokensPage() {
       return;
     }
     try {
-      await apiFetch(`/api/device-tokens/${encodeURIComponent(t.token)}`, { method: 'DELETE' });
+      await apiFetch(`/api/device-tokens/${encodeURIComponent(t.id)}`, { method: 'DELETE' });
       loadTokens();
     } catch (err) {
       alert('Vô hiệu hóa thất bại: ' + (err instanceof Error ? err.message : 'lỗi không xác định'));
@@ -83,9 +83,7 @@ export function DeviceTokensPage() {
       header: 'Thiết bị',
       render: (t) => (
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          <span className="ntf-device-icon">
-            {Number(t.deviceType) === 0 ? '📱' : '🖥️'}
-          </span>
+          <span className="ntf-device-icon">{Number(t.deviceType) === 0 ? '📱' : '🖥️'}</span>
           <div>
             <div style={{ fontWeight: 600 }}>
               {deviceTypeLabel(t.deviceType)} · {t.platform || '—'}
@@ -98,7 +96,11 @@ export function DeviceTokensPage() {
     {
       key: 'token',
       header: 'FCM Token',
-      render: (t) => <span className="ntf-token" title={t.token}>{t.token}</span>,
+      render: (t) => (
+        <span className="ntf-token" title={t.tokenHint}>
+          {t.tokenHint}
+        </span>
+      ),
     },
     {
       key: 'lastUsed',
@@ -125,40 +127,36 @@ export function DeviceTokensPage() {
   ];
 
   return (
-    <div className="ntf-page">
-      <div className="ntf-hero">
+    <section className="t-stack ntf-page" aria-labelledby="device-tokens-title">
+      <div className="page-header">
         <div>
-          <h2 className="ntf-hero-title">📲 Thiết bị & FCM Token</h2>
-          <div className="ntf-hero-sub">
+          <h2 className="page-title" id="device-tokens-title">
+            Thiết bị nhận thông báo
+          </h2>
+          <p className="page-subtitle">
             Quản lý thiết bị nhận push notification của tài khoản admin
-          </div>
+          </p>
         </div>
-        <button className="btn ntf-btn-primary" onClick={openRegister}>
-          ➕ Đăng ký thiết bị
+        <button className="btn btn-accent" onClick={openRegister}>
+          Đăng ký thiết bị
         </button>
       </div>
 
-      <div className="stat-grid">
-        <div className="ntf-stat">
-          <MiniStatistics
-            name="Tổng thiết bị"
-            value={tokens.length.toLocaleString('vi-VN')}
-            startContent={<IconBox>📲</IconBox>}
-          />
+      <div className="t-kpis" aria-label="Thống kê thiết bị">
+        <div className="t-kpi acc">
+          <span className="t-kpi-l">Tổng thiết bị</span>
+          <strong className="t-kpi-v">{tokens.length.toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Đang hoạt động</span>
         </div>
-        <div className="ntf-stat">
-          <MiniStatistics
-            name="Mobile"
-            value={mobileCount.toLocaleString('vi-VN')}
-            startContent={<IconBox>📱</IconBox>}
-          />
+        <div className="t-kpi">
+          <span className="t-kpi-l">Di động</span>
+          <strong className="t-kpi-v">{mobileCount.toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Thiết bị Mobile</span>
         </div>
-        <div className="ntf-stat">
-          <MiniStatistics
-            name="Web"
-            value={webCount.toLocaleString('vi-VN')}
-            startContent={<IconBox>🖥️</IconBox>}
-          />
+        <div className="t-kpi">
+          <span className="t-kpi-l">Web</span>
+          <strong className="t-kpi-v">{webCount.toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Thiết bị trình duyệt</span>
         </div>
       </div>
 
@@ -169,7 +167,7 @@ export function DeviceTokensPage() {
         subtitle="Token đã vô hiệu hóa sẽ không hiển thị ở đây"
         actions={
           <button className="btn btn-secondary" onClick={loadTokens}>
-            🔄 Làm mới
+            Làm mới
           </button>
         }
         columns={columns}
@@ -225,7 +223,14 @@ export function DeviceTokensPage() {
                   placeholder="1.0.0"
                 />
               </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.5rem' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  gap: '0.5rem',
+                  marginTop: '1.5rem',
+                }}
+              >
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -241,6 +246,6 @@ export function DeviceTokensPage() {
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }

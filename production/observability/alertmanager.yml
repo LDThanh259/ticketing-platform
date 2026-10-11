@@ -1,0 +1,26 @@
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: ops-telegram
+  group_by: [alertname, service_instance_id]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 1h
+  routes:
+    # Keep the always-firing Watchdog visible in Telegram until the external
+    # dead-man URL is provisioned and mounted as a secret file.
+    - matchers: [alertname="Watchdog"]
+      receiver: ops-telegram
+      repeat_interval: 1h
+    - matchers: [alertname=~"OutboxMoneyMessageQuarantined|PaidOrderMissingTickets|RefundPendingTooOld"]
+      receiver: ops-telegram
+      group_wait: 10s
+      repeat_interval: 1h
+
+receivers:
+  - name: ops-telegram
+    telegram_configs:
+      - bot_token_file: /etc/alertmanager/secrets/telegram_token
+        chat_id: -5112324657
+        send_resolved: true

@@ -18,10 +18,10 @@
 
 | ID | Chức năng | Ưu tiên | Trạng thái nguồn |
 |---|---|---:|---|
-| [MAPDEFINITION-001](#MAPDEFINITION-001) | Đọc sơ đồ venue | P2 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [MAPDEFINITION-002](#MAPDEFINITION-002) | Lưu sơ đồ venue | P0 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [MAPDEFINITION-003](#MAPDEFINITION-003) | Đọc capacity cho Catalog | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [MAPDEFINITION-004](#MAPDEFINITION-004) | Version sơ đồ bất biến cho published show | P0 | CHƯA TRIỂN KHAI |
+| [MAPDEFINITION-001](#MAPDEFINITION-001) | Đọc sơ đồ venue | P2 | ĐÃ TRIỂN KHAI CODE; chờ staging acceptance |
+| [MAPDEFINITION-002](#MAPDEFINITION-002) | Lưu sơ đồ venue | P0 | ĐÃ TRIỂN KHAI CODE; chờ staging acceptance |
+| [MAPDEFINITION-003](#MAPDEFINITION-003) | Đọc capacity cho Catalog | P1 | ĐÃ TRIỂN KHAI CODE; chờ staging acceptance |
+| [MAPDEFINITION-004](#MAPDEFINITION-004) | Version sơ đồ bất biến cho published show | P0 | ĐÃ TRIỂN KHAI CODE; chờ staging acceptance |
 
 <a id="MAPDEFINITION-001"></a>
 ## MAPDEFINITION-001 — Đọc sơ đồ venue
@@ -81,7 +81,7 @@ Thành công trả envelope chứa [VenueMapDto](02-ky-thuat.md#schema-venuemapd
 - 1..100sections; name1..200 không trùng; seated<=200rows, mỗi row<=200seats; RowLabel<=50; SeatNumber1..50 duy nhất trong row; GA capacity0..100000; points rỗng hoặc>=3đỉnh, chẵn và finite, |tọa độ|<=100000; rotation normalize0/90/180/270.
 - 401 khi chưa có phiên hợp lệ; 403 khi thiếu quyền hoặc scope.
 - 400/422 cho payload không hợp lệ theo contract.
-- SaveVenueMapAsync chỉ nhận venueId/payload; chưa kiểm tra ownership hoặc published version; replace-all có thể xóa định nghĩa đang được tham chiếu.
+- PUT kiểm tra owner qua Catalog scope contract và trả 404/403; venue đã có event Published bị chặn 409. Resolve section theo ID/tên trước stale-delete để giữ stable ID; section đang được TicketType tham chiếu không được xóa và trả 409.
 
 **Dữ liệu vào**
 
@@ -131,7 +131,7 @@ Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 <a id="MAPDEFINITION-004"></a>
 ## MAPDEFINITION-004 — Version sơ đồ bất biến cho published show
 
-**Trạng thái:** [CHƯA TRIỂN KHAI].
+**Trạng thái:** [ĐÃ TRIỂN KHAI CODE; CHỜ STAGING].
 
 **User story.** Với vai trò ban tổ chức và khách xem sơ đồ, tôi cần version sơ đồ bất biến cho published show để lưu hình học venue, khu vực, hàng và định nghĩa ghế ổn định.
 
@@ -148,7 +148,7 @@ Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 **Ngoại lệ và quy tắc**
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- Current map chỉ theo venue và save replace-all; không có map version/show reference immutable.
+- MapVersion snapshot là immutable; Show có thể gắn MapVersionId trước publish. PUT current map vẫn bị khóa sau khi venue có event Published.
 
 **Dữ liệu vào**
 
@@ -158,6 +158,6 @@ venueId UUID; expectedVersion string concurrency token; actor server.
 
 201 {versionId,venueId,schemaVersion:1,publishedAt};403/404/409/422.
 
-**Đối chiếu nguồn.** Production chưa có đường xử lý hoàn chỉnh. Luồng chuẩn và contract là đặc tả mục tiêu; tệp được dẫn là điểm tích hợp dự kiến hoặc mô hình nền. Nguồn chính: [MapDefinitionModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.MapDefinition/MapDefinitionModuleExtensions.cs:1) — `Task<MapVersionView> PublishMapVersionAsync(Guid venueId, Guid actorId, string expectedVersion, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất).
+**Đối chiếu nguồn.** Production đã có endpoint tạo snapshot và Catalog endpoint gắn version vào show trước publish; acceptance staging còn thiếu.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.

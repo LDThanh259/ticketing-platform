@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Ticketing.Media.Application.Abstractions;
 using Ticketing.Media.Options;
@@ -8,24 +7,22 @@ namespace Ticketing.Media.Infrastructure.Storage.Local;
 /// <summary>
 /// Local file system storage provider. Ghi file vào RootPath/{yyyy}/{MM}/{guid}{ext}.
 /// Multipart được mô phỏng bằng cách ghi part vào thư mục tạm rồi ghép file.
-/// Presigned URL SAO chép về API endpoint nội bộ (SupportsPresignedUrl = false).
+/// Local URLs are signed API transfers and also require the authenticated asset owner.
 /// </summary>
 public sealed class LocalStorageProvider : IStorageProvider, IChunkedStorageProvider
 {
     private readonly LocalStorageOptions _options;
-    private readonly ILogger<LocalStorageProvider> _logger;
+    private readonly LocalStorageUrlSigner _signer;
     private readonly string _resolvedRoot;
 
-    public LocalStorageProvider(IOptions<MediaModuleOptions> options, ILogger<LocalStorageProvider> logger)
+    public LocalStorageProvider(IOptions<MediaModuleOptions> options, LocalStorageUrlSigner signer)
     {
         _options = options.Value.Local;
-        _logger = logger;
+        _signer = signer;
         // RootPath tương đối (vd "App_Data/media") được neo vào thư mục chứa
         // assembly (bin/{config}/net9.0/App_Data/media) để không phụ thuộc
         // working directory khi chạy (dotnet run / publish).
-        _resolvedRoot = Path.IsPathRooted(_options.RootPath)
-            ? _options.RootPath
-            : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, _options.RootPath));
+        _resolvedRoot = Path.GetFullPath(_options.RootPath, AppContext.BaseDirectory);
     }
 
     public bool SupportsPresignedUrl => false;
@@ -55,7 +52,7 @@ public sealed class LocalStorageProvider : IStorageProvider, IChunkedStorageProv
         var path = ResolvePath(key);
         if (!File.Exists(path))
         {
-            throw new FileNotFoundException($"Object not found: {key}");
+            throw new FileNotFoundException("Object not found.");
         }
 
         return Task.FromResult<Stream>(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read));
@@ -73,10 +70,17 @@ public sealed class LocalStorageProvider : IStorageProvider, IChunkedStorageProv
     }
 
     public Task<string?> GetPresignedUploadUrlAsync(string key, TimeSpan expiry, CancellationToken ct)
-        => Task.FromResult<string?>($"/api/media/internal-upload/{Uri.EscapeDataString(key)}");
+        => Task.FromResult<string?>(SignedUrl(key, "upload", "PUT", expiry));
 
     public Task<string?> GetPresignedDownloadUrlAsync(string key, TimeSpan expiry, CancellationToken ct)
-        => Task.FromResult<string?>($"/api/media/internal-download/{Uri.EscapeDataString(key)}");
+        => Task.FromResult<string?>(SignedUrl(key, "download", "GET", expiry));
+
+    private string SignedUrl(string key, string purpose, string method, TimeSpan expiry)
+    {
+        ResolvePath(key);
+        var token = _signer.Sign(key, purpose, method, expiry);
+        return $"/api/media/internal-{purpose}/{string.Join('/', key.Split('/').Select(Uri.EscapeDataString))}?token={Uri.EscapeDataString(token)}";
+    }
 
     // ---- Chunked (Local): part lưu vào thư mục tạm, ghép khi complete ----
 
@@ -87,15 +91,15 @@ public sealed class LocalStorageProvider : IStorageProvider, IChunkedStorageProv
         return Task.FromResult(uploadId);
     }
 
-    public Task<PartUploadInfo> GetPartUploadUrlAsync(string key, string uploadId, int partNumber, CancellationToken ct)
+    public Task<PartUploadInfo> GetPartUploadUrlAsync(string key, string uploadId, int partNumber, Guid sessionId, CancellationToken ct)
         => Task.FromResult(new PartUploadInfo
         {
             UploadId = uploadId,
             PartNumber = partNumber,
-            UploadUrl = $"/api/media/chunked/{uploadId}/parts/{partNumber}"
+            UploadUrl = $"/api/media/large-upload/{sessionId}/parts/{partNumber}"
         });
 
-    public async Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, CancellationToken ct)
+    public async Task<string> UploadPartAsync(string key, string uploadId, int partNumber, Stream content, long sizeBytes, CancellationToken ct)
     {
         var partPath = PartPath(key, uploadId, partNumber);
         var dir = Path.GetDirectoryName(partPath);
@@ -151,7 +155,7 @@ public sealed class LocalStorageProvider : IStorageProvider, IChunkedStorageProv
 
         foreach (var part in ordered)
         {
-            var partPath = Path.Combine(dir, $"{part.PartNumber:D5}.part");
+            var partPath = PartPath(key, uploadId, part.PartNumber);
             if (!File.Exists(partPath))
             {
                 throw new InvalidOperationException($"Part {part.PartNumber} is missing.");
@@ -202,13 +206,130 @@ public sealed class LocalStorageProvider : IStorageProvider, IChunkedStorageProv
         return Task.FromResult(parts);
     }
 
-    private string ResolvePath(string key) => Path.Combine(_resolvedRoot, key.Replace('/', Path.DirectorySeparatorChar));
+    internal string ResolvePath(string key)
+    {
+        // Keys must be non-empty and within reasonable length.
+        if (string.IsNullOrWhiteSpace(key))
+            throw new ValidationException(message: "Invalid storage key: key is empty.");
+        if (key.Length > 1024)
+            throw new ValidationException(message: "Invalid storage key: key exceeds maximum length.");
+
+        // Reject absolute paths - keys are relative paths within the storage root.
+        if (Path.IsPathRooted(key))
+            throw new ValidationException(message: "Invalid storage key: absolute paths are not allowed.");
+
+        // Reject parent directory traversal attempts, including URL-encoded variants.
+        if (ContainsTraversal(key))
+            throw new ValidationException(message: "Invalid storage key: path traversal not allowed.");
+
+        // Reject control characters and invalid filesystem characters.
+        // Include Windows-specific invalid chars and reserved characters.
+        if (key.Any(c => char.IsControl(c) || "\\:%<>\"|?*".Contains(c)))
+            throw new ValidationException(message: "Invalid storage key: contains invalid characters.");
+
+        // Validate each path component.
+        // Reject empty components (//), current directory (.), parent directory (..),
+        // and components ending with '.' or space (Windows reserved names).
+        foreach (var part in key.Split('/'))
+        {
+            if (part.Length == 0)
+                throw new ValidationException(message: "Invalid storage key: empty path component.");
+            if (part is "." or "..")
+                throw new ValidationException(message: "Invalid storage key: path traversal not allowed.");
+            if (part.EndsWith('.') || part.EndsWith(' '))
+                throw new ValidationException(message: "Invalid storage key: invalid path component.");
+        }
+
+        // Normalize the path and verify it stays within the storage root.
+        var normalizedKey = key.Replace('/', Path.DirectorySeparatorChar);
+        var path = Path.GetFullPath(Path.Combine(_resolvedRoot, normalizedKey));
+
+        // Build the canonical boundary path for comparison.
+        var boundary = Path.EndsInDirectorySeparator(_resolvedRoot)
+            ? _resolvedRoot : _resolvedRoot + Path.DirectorySeparatorChar;
+
+        // Use OS-appropriate comparison: case-sensitive on Unix, case-insensitive on Windows.
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        if (!path.StartsWith(boundary, comparison))
+            throw new ValidationException(message: "Invalid storage key: path escapes storage root.");
+
+        // Check for symlinks/junctions in the path ancestry.
+        // GetFullPath alone does not resolve symbolic links, so we must
+        // explicitly check each ancestor directory for reparse points.
+        for (var current = path; current is not null; current = Path.GetDirectoryName(current))
+        {
+            try
+            {
+                var attrs = File.GetAttributes(current);
+                if ((attrs & FileAttributes.ReparsePoint) != 0)
+                    throw new ValidationException(message: "Storage links are not allowed.");
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        }
+        return path;
+    }
+
+    /// <summary>
+    /// Checks for path traversal sequences in the key, including URL-encoded variants
+    /// that might bypass simple string checks. Keys are not URL-decoded, so we check
+    /// for encoded sequences that would resolve to traversal after decoding.
+    /// </summary>
+    private static bool ContainsTraversal(string key)
+    {
+        // Check for literal .. sequences
+        if (key.Contains("..")) return true;
+
+        // Check for common URL-encoded traversal sequences.
+        // These would resolve to .., /, or \ after URL decoding.
+        // We check before any decoding happens to prevent bypass.
+        var lower = key.ToLowerInvariant();
+
+        // URL-encoded: %2e%2e (..), %2e%2e%2f (../), %2e%2e%5c (..\\)
+        // Double-encoded: %252e%252e (..)
+        // %c0%ae (overlong UTF-8 encoding of .)
+        // Various mixed case encodings
+        var encodedPatterns = new[]
+        {
+            "%2e%2e", "%2E%2E", "%2e%2E", "%2E%2e",           // URL-encoded ..
+            "%252e%252e", "%252E%25E", "%252e%25E", "%25E%252e", // Double-encoded
+            "%c0%ae", "%c0%AE", "%C0%ae", "%C0%AE",           // Overlong UTF-8 .
+            "%e0%40%ae",                                        // Overlong UTF-8 .
+            "..%2f", "..%5c",                                   // Mixed encoding
+            "%2e%2e/", "%2e%2e\\",                             // Encoded with separator
+        };
+
+        foreach (var pattern in encodedPatterns)
+        {
+            if (lower.Contains(pattern.ToLowerInvariant()))
+                return true;
+        }
+
+        // Check for backslash variations that could be path separators
+        // on some platforms.
+        if (key.Contains('\\'))
+            return true;
+
+        return false;
+    }
 
     private string PartDirectory(string key, string uploadId)
-        => Path.Combine(_resolvedRoot, ".parts", uploadId);
+    {
+        ResolvePath(key);
+        if (!Guid.TryParseExact(uploadId, "N", out _))
+            throw new ValidationException(message: "Invalid upload identifier.");
+        return ResolvePath($".parts/{uploadId}");
+    }
 
     private string PartPath(string key, string uploadId, int partNumber)
-        => Path.Combine(PartDirectory(key, uploadId), $"{partNumber:D5}.part");
+    {
+        PartDirectory(key, uploadId);
+        if (partNumber <= 0) throw new ValidationException(message: "Invalid part number.");
+        return ResolvePath($".parts/{uploadId}/{partNumber:D5}.part");
+    }
 
     private static string ComputeETag(string filePath)
     {

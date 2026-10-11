@@ -17,6 +17,7 @@ namespace Ticketing.Identity.Api;
 /// </summary>
 [ApiController]
 [Authorize(Policy = "RequirePermission")]
+[Authorize(Policy = "PrivilegedMfa")]
 [Route("/api/v1/identity/users")]
 public class AdminUsersController : ControllerBase
 {
@@ -129,6 +130,6 @@ public class AdminUsersController : ControllerBase
 
     private IActionResult OkResponse<T>(ApiResponse<T> response) =>
         _manualJson
-            ? Content(System.Text.Json.JsonSerializer.Serialize(response), "application/json")
+            ? new JsonResult(response)
             : Ok(response);
 }

@@ -48,6 +48,15 @@ Smoke bắt buộc: hold atomic, idempotency replay/conflict, expiry/confirm và
 
 ## Ma trận nghiệm thu theo chức năng
 
+> **Trạng thái code (2026-09-26)** — cột "Gate trước go-live" bên dưới vẫn **chưa** đạt:
+> cần smoke trên môi trường thật, không chỉ test tự động. BOOKING-003..007 đã có route
+> public mount tại `/api/booking/*` và đã có integration test trên PostgreSQL thật
+> (`production/tests/Ticketing.InventoryBooking.Tests/BookingPublicApiTests.cs`, 44 case xanh);
+> contract chốt nằm ở [02-ky-thuat.md → Public Booking API](02-ky-thuat.md#BOOKING-PUBLIC-API).
+> Chưa đạt: migration `20260823121358_InitialBookingSchema` chưa được áp dụng có kiểm soát
+> trên môi trường đích, chưa có smoke qua reverse proxy, chưa có E2E, chưa có bằng chứng
+> thanh toán sandbox. Xem `docs/reports/2026-09-26-BACKEND-booking-public-api.md`.
+
 | ID | Smoke tối thiểu | Gate trước go-live | Rollback chức năng |
 |---|---|---|---|
 | <a id="BOOKING-001"></a>[BOOKING-001](02-ky-thuat.md#BOOKING-001) | Tạo hold cho ghế và GA: happy path, auth, validation, retry/concurrency | Đóng thiếu sót P0; test integration PostgreSQL và security pass | dừng nhận hold mới; chờ hoặc release hold có kiểm soát; giữ nguyên schema/ledger Booking |

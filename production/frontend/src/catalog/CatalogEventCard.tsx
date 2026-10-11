@@ -1,9 +1,10 @@
-import { CalendarDays, MapPin } from 'lucide-react';
+import { CalendarDays } from 'lucide-react';
 import type { CatalogDisplayEvent } from './catalogUtils';
-import { formatPrice } from './catalogUtils';
+import { formatPrice, placeholderImage } from './catalogUtils';
 
 interface CatalogEventCardProps {
   event: CatalogDisplayEvent;
+  past?: boolean;
   onSelect?: (event: CatalogDisplayEvent) => void;
 }
 
@@ -11,10 +12,10 @@ interface CatalogEventCardProps {
  * Ticketbox-style event card used in the Catalog grid.
  * Dark theme, green accent, date badge on thumbnail.
  */
-export default function CatalogEventCard({ event, onSelect }: CatalogEventCardProps) {
+export default function CatalogEventCard({ event, past = false, onSelect }: CatalogEventCardProps) {
   return (
     <article
-      className="group cursor-pointer overflow-hidden rounded-card border border-border bg-surface transition hover:-translate-y-1 hover:border-accent/60 hover:shadow-cardhover"
+      className="group h-full cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-base"
       onClick={() => onSelect?.(event)}
       role="button"
       tabIndex={0}
@@ -27,53 +28,34 @@ export default function CatalogEventCard({ event, onSelect }: CatalogEventCardPr
       aria-label={`${event.title} — ${event.dateLabel}`}
     >
       {/* thumbnail */}
-      <div className="relative aspect-[16/9] overflow-hidden bg-base-light">
+      <div className="relative aspect-[16/9] overflow-hidden rounded-xl bg-base-light">
         <img
           src={event.image}
-          alt={event.title}
+          alt=""
           loading="lazy"
           className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
           onError={(e) => {
             const img = e.currentTarget;
             if (!img.dataset.fallback) {
               img.dataset.fallback = '1';
-              img.src = event.image;
+              img.src = placeholderImage(event.title);
             }
           }}
         />
-        <span className="absolute left-3 top-3 rounded-full bg-black/70 px-3 py-1 text-[11px] font-bold text-white backdrop-blur">
-          {event.category}
-        </span>
-        <span className="absolute bottom-3 left-3 flex flex-col items-center rounded-lg bg-white px-2.5 py-1.5 leading-none shadow-card">
-          <span className="text-base font-black text-accent">{event.dateDay}</span>
-          <span className="text-[10px] font-bold uppercase text-muted">{event.dateMonth}</span>
-        </span>
-        {event.mode === 1 && (
-          <span className="absolute right-3 top-3 rounded-full bg-accent px-2.5 py-1 text-[10px] font-bold text-black">
-            ONLINE
-          </span>
-        )}
+        {past && <span className="absolute right-0 top-0 rounded-bl-lg bg-orange-500 px-2.5 py-1 text-xs font-bold text-white">Đã diễn ra</span>}
       </div>
 
       {/* body */}
-      <div className="flex flex-col gap-2 p-4">
-        <h3 className="line-clamp-2 min-h-[2.6em] text-[15px] font-bold leading-snug text-ink">
+      <div className="flex min-h-[132px] flex-col gap-2 pt-3">
+        <h3 className="line-clamp-2 min-h-[2.6em] text-sm font-bold leading-snug text-ink transition-colors group-hover:text-accent">
           {event.title}
         </h3>
-        <div className="flex items-center gap-1.5 text-xs text-muted">
-          <MapPin className="h-3.5 w-3.5 shrink-0 text-accent" />
-          <span className="truncate">{event.location}</span>
-        </div>
-        <div className="flex items-center gap-1.5 text-xs text-muted">
-          <CalendarDays className="h-3.5 w-3.5 shrink-0 text-accent" />
+        <span className="text-sm font-semibold tabular-nums text-accent">
+          Từ {formatPrice(event.priceFrom, event.currency)}
+        </span>
+        <div className="mt-auto flex items-center gap-2 text-sm text-ink/80">
+          <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0 text-white/80" />
           <span>{event.dateLabel}</span>
-        </div>
-
-        <div className="mt-auto flex items-baseline justify-between border-t border-dashed border-border pt-2.5">
-          <span className="text-[11px] text-muted">Giá vé từ</span>
-          <span className={`text-[15px] font-extrabold ${event.priceFrom <= 0 ? 'text-accent' : 'text-accent'}`}>
-            {formatPrice(event.priceFrom)}
-          </span>
         </div>
       </div>
     </article>

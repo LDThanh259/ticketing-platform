@@ -1,8 +1,10 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Ticketing.Inventory.Domain;
 using Ticketing.Inventory.Domain.Enums;
 using Ticketing.Inventory.Infrastructure.Persistence;
+using Ticketing.MapDefinition.Api;
 using Ticketing.MapDefinition.Domain;
 using Ticketing.MapDefinition.Infrastructure.Persistence;
 using Xunit;
@@ -11,13 +13,15 @@ namespace Ticketing.InventoryBooking.Tests;
 
 /// <summary>
 /// Fixture cho EventPublishedConsumer tests — tạo schema MapDefinition + Inventory
-/// trên cùng test DB (ticketing_inv_test), seed layout thật (2 section: Seated + GA).
+/// trên test DB riêng (TICKETING_MAP_TEST_DB), seed layout thật (2 section: Seated + GA).
 /// Dùng migrations thật để đảm bảo schema khớp production.
 /// </summary>
 public sealed class MapDefinitionTestFixture : IAsyncLifetime
 {
     public const string ShowId = "5f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a40";
     public const string EventId = "6f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a41";
+    public const string MapVersionId = "4f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a70";
+    public const string VenueId = "7f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a60";
     public const string TtSeatId = "3f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a51";
     public const string TtGaId = "3f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a52";
 
@@ -28,9 +32,11 @@ public sealed class MapDefinitionTestFixture : IAsyncLifetime
     public const string GaSectionId = "7f9c4e2a-6b3d-4f5e-9a1c-2b8d4e6f7a62";
 
     public string ConnectionString { get; private set; } =
-        (Environment.GetEnvironmentVariable("TICKETING_INV_TEST_DB")
-        ?? "Host=localhost;Port=5432;Database=ticketing_inv_test;Username=postgres;Password=postgres")
+        (Environment.GetEnvironmentVariable("TICKETING_MAP_TEST_DB")
+        ?? "Host=localhost;Port=5433;Database=ticketing_map_test;Username=postgres;Password=postgres")
         + ";Maximum Pool Size=50;Connection Idle Lifetime=60";
+
+    private bool _schemaInitialized;
 
     public async Task InitializeAsync() => await ResetAsync();
 
@@ -38,40 +44,55 @@ public sealed class MapDefinitionTestFixture : IAsyncLifetime
 
     public async Task ResetAsync()
     {
-        await EnsureDatabaseExistsAsync();
-
         var ddlCs = ConnectionString + ";Pooling=false";
         var invOptions = new DbContextOptionsBuilder<InventoryDbContext>()
             .UseNpgsql(ddlCs).Options;
         var mapOptions = new DbContextOptionsBuilder<MapDefinitionDbContext>()
             .UseNpgsql(ddlCs).Options;
 
-        // Xoá DB rồi tạo schema bằng migrations thật của cả 2 module
-        await using (var inv = new InventoryDbContext(invOptions))
-            await inv.Database.EnsureDeletedAsync();
+        if (!_schemaInitialized)
+        {
+            await EnsureDatabaseExistsAsync();
 
-        await using (var inv = new InventoryDbContext(invOptions))
-            await inv.Database.MigrateAsync();
-        await using (var map = new MapDefinitionDbContext(mapOptions))
-            await map.Database.MigrateAsync();
+            // Create the real schema once per fixture. Re-running migrations for
+            // every test makes a class run brittle under a shared Postgres DB.
+            await using (var inv = new InventoryDbContext(invOptions))
+                await inv.Database.EnsureDeletedAsync();
+            await using (var inv = new InventoryDbContext(invOptions))
+                await inv.Database.MigrateAsync();
+            await using (var map = new MapDefinitionDbContext(mapOptions))
+                await map.Database.MigrateAsync();
+            _schemaInitialized = true;
+        }
+        else
+        {
+            // xUnit calls the test class's IAsyncLifetime for every test, but the
+            // collection fixture is shared. Clear only data so the next test starts
+            // clean without dropping/recreating the database or its migrations.
+            await using (var inv = new InventoryDbContext(invOptions))
+                await PostgresTestDatabase.TruncateAsync(inv);
+            await using (var map = new MapDefinitionDbContext(mapOptions))
+                await PostgresTestDatabase.TruncateAsync(map);
+        }
 
         // Seed layout MapDefinition: 1 Seated section (2 rows × 3 seats) + 1 GA section
         await using (var map = new MapDefinitionDbContext(mapOptions))
         {
             var seatedSectionId = Guid.Parse(SeatedSectionId);
             var gaSectionId = Guid.Parse(GaSectionId);
+            var venueId = Guid.Parse(VenueId);
 
             map.Sections.Add(new Section
             {
                 Id = seatedSectionId,
-                CatalogVenueId = Guid.NewGuid(),
+                CatalogVenueId = venueId,
                 Name = "Khán đài A",
                 Type = SectionType.Seated
             });
             map.Sections.Add(new Section
             {
                 Id = gaSectionId,
-                CatalogVenueId = Guid.NewGuid(),
+                CatalogVenueId = venueId,
                 Name = "Fanpit",
                 Type = SectionType.Ga,
                 GaCapacity = 150
@@ -88,6 +109,30 @@ public sealed class MapDefinitionTestFixture : IAsyncLifetime
             rowB.Seats.Add(new SeatDefinition { Id = Guid.NewGuid(), RowId = rowB.Id, SeatNumber = "3", IsActive = true });
 
             map.Rows.AddRange(rowA, rowB);
+            var snapshot = new VenueMapDto(
+                venueId,
+                null,
+                0,
+                null,
+                1,
+                [
+                    new MapSectionDto(
+                        seatedSectionId, "Khán đài A", 1, [0, 0, 600, 0, 600, 200, 0, 200], null, null, 6,
+                        [
+                            new MapRowDto(rowA.Id, rowA.RowLabel, rowA.DisplayOrder, 3,
+                                [.. rowA.Seats.Select(s => new MapSeatDto(s.Id, s.SeatNumber, null, null, s.IsActive))], true),
+                            new MapRowDto(rowB.Id, rowB.RowLabel, rowB.DisplayOrder, 3,
+                                [.. rowB.Seats.Select(s => new MapSeatDto(s.Id, s.SeatNumber, null, null, s.IsActive))], true),
+                        ]),
+                    new MapSectionDto(gaSectionId, "Fanpit", 0, [0, 220, 600, 220, 600, 500, 0, 500], null, 150, 0, []),
+                ]);
+            map.MapVersions.Add(MapVersion.Create(
+                Guid.Parse(MapVersionId),
+                venueId,
+                1,
+                1,
+                JsonSerializer.Serialize(snapshot, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+                DateTime.UtcNow));
             await map.SaveChangesAsync();
         }
     }

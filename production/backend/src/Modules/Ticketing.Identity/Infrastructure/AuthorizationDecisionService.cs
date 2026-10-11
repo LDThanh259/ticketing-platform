@@ -1,3 +1,5 @@
+using Ticketing.Core.Abstractions;
+
 namespace Ticketing.Identity.Infrastructure;
 
 /// <summary>
@@ -31,18 +33,24 @@ public interface IAuthorizationDecisionService
     Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> CollectPermissionEffectsAsync(Guid userId, Guid? orgId, CancellationToken cancellationToken = default);
 }
 
-public sealed class AuthorizationDecisionService : IAuthorizationDecisionService
+public sealed class AuthorizationDecisionService : IAuthorizationDecisionService, IOrgPermissionEvaluator
 {
     private readonly IPermissionCache _cache;
     private readonly IOrgAuthorizationService _orgAuthorization;
+    private readonly IPermissionService? _permissions;
     private readonly IReadOnlySet<string> _globalOverrides;
 
-    public AuthorizationDecisionService(IPermissionCache cache, IOrgAuthorizationService orgAuthorization, IdentityOptions options)
+    public AuthorizationDecisionService(IPermissionCache cache, IOrgAuthorizationService orgAuthorization, IPermissionService? permissions, TicketingIdentityOptions options)
     {
         _cache = cache;
         _orgAuthorization = orgAuthorization;
+        _permissions = permissions;
         _globalOverrides = new HashSet<string>(options.GlobalPermissionOverrides, StringComparer.Ordinal);
     }
+
+    // Compatibility for existing unit-test/fake compositions; production DI uses the DB-backed service above.
+    public AuthorizationDecisionService(IPermissionCache cache, IOrgAuthorizationService orgAuthorization, TicketingIdentityOptions options)
+        : this(cache, orgAuthorization, null, options) { }
 
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> CollectPermissionEffectsAsync(Guid userId, Guid? orgId, CancellationToken cancellationToken = default)
     {
@@ -67,6 +75,27 @@ public sealed class AuthorizationDecisionService : IAuthorizationDecisionService
 
     public async Task<bool> HasPermissionAsync(Guid userId, string permissionKey, Guid? orgId, CancellationToken cancellationToken = default)
     {
+        var scope = _permissions is not null
+            ? (await _permissions.GetByKeyAsync(permissionKey, cancellationToken))?.Scope
+            : SeedCatalog.Permissions.FirstOrDefault(x => x.Key == permissionKey)?.Scope;
+        if (scope is not ("global" or "organization" or "both")) return false;
+        var isGlobal = scope == "global";
+        var isOrganization = scope == "organization";
+        if (isGlobal && orgId is not null && !_globalOverrides.Contains(permissionKey))
+        {
+            return false;
+        }
+
+        if (isOrganization && orgId is null)
+        {
+            return false;
+        }
+
+        if (scope == "both" && orgId is null)
+        {
+            // both-scope permissions are valid globally or at an organization scope.
+        }
+
         var effects = await CollectPermissionEffectsAsync(userId, orgId, cancellationToken);
         if (!effects.TryGetValue(permissionKey, out var list))
         {
@@ -75,6 +104,12 @@ public sealed class AuthorizationDecisionService : IAuthorizationDecisionService
 
         return list.Contains("allow", StringComparer.Ordinal) && !list.Contains("deny", StringComparer.Ordinal);
     }
+
+    // Contract trong shared kernel: cùng logic, khác ở chỗ chữ ký bắt buộc có tổ chức (orgId
+    // không nullable) — đúng thứ ICurrentUserContext.HasPermission không diễn đạt được.
+    Task<bool> IOrgPermissionEvaluator.HasPermissionAsync(
+        Guid userId, string permissionKey, Guid organizationId, CancellationToken cancellationToken) =>
+        HasPermissionAsync(userId, permissionKey, organizationId, cancellationToken);
 
     private static void AddEffects(Dictionary<string, HashSet<string>> merged, UserPermissionSet set, IReadOnlySet<string>? allowlist)
     {

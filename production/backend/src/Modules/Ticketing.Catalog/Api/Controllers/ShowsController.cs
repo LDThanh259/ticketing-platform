@@ -2,10 +2,19 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Catalog.Api.DTOs;
 using Ticketing.Catalog.Application;
+using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Dtos;
+using Ticketing.Catalog.Application.Queries;
+using Ticketing.MapDefinition.Api;
+using Ticketing.MapDefinition.Application;
+using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Money;
+using Ticketing.Core.Resources;
+using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.Identity;
+using Ticketing.Identity.Infrastructure;
 
 namespace Ticketing.Catalog.Api.Controllers;
 
@@ -18,14 +27,58 @@ namespace Ticketing.Catalog.Api.Controllers;
 public class ShowsController : ControllerBase
 {
     private readonly ICurrentUserContext _currentUser;
+    private readonly ICatalogRepository _repository;
     private readonly ILogger<ShowsController> _logger;
 
     public ShowsController(
         ICurrentUserContext currentUser,
+        ICatalogRepository repository,
         ILogger<ShowsController> logger)
     {
         _currentUser = currentUser;
+        _repository = repository;
         _logger = logger;
+    }
+
+    // Price của hạng vé thuộc event, không thuộc show: mapper cần đơn vị đó. Handler đã
+    // bảo đảm show tồn tại; null là dữ liệu hỏng nên trả VND cho đúng dữ liệu cũ.
+    private async Task<string> ResolveCurrencyAsync(Guid showId, CancellationToken ct) =>
+        await _repository.GetEventCurrencyByShowIdAsync(showId, ct) ?? CurrencyCatalog.DefaultCode;
+
+    /// <summary>GET /api/catalog/shows/{showId}/map — public show-scoped immutable map.</summary>
+    [AllowAnonymous]
+    [HttpGet("shows/{showId:guid}/map")]
+    public async Task<ActionResult<ApiResponse<VenueMapDto>>> GetPublicShowMap(
+        Guid showId,
+        [FromServices] PublicEventQueries queries,
+        [FromServices] IMapVersionReader mapVersions,
+        CancellationToken ct)
+    {
+        var map = await queries.GetPublicShowMapAsync(showId, mapVersions, ct);
+        if (map is null)
+        {
+            return NotFound(ApiResponse<VenueMapDto>.Fail(
+                BusinessErrorCodes.NotFound, "Show chưa có sơ đồ được gán."));
+        }
+        return Ok(ApiResponse<VenueMapDto>.Ok(map));
+    }
+
+    /// <summary>GET /api/catalog/shows/{showId}/legacy-map — explicit mutable legacy/unassigned compatibility path.</summary>
+    [AllowAnonymous]
+    [HttpGet("shows/{showId:guid}/legacy-map")]
+    public async Task<ActionResult<ApiResponse<VenueMapDto>>> GetPublicLegacyShowMap(
+        Guid showId,
+        [FromServices] PublicEventQueries queries,
+        [FromServices] VenueMapService venueMaps,
+        CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var map = await queries.GetPublicLegacyShowMapAsync(showId, venueMaps, ct);
+        if (map is null)
+        {
+            return Problem(statusCode: 404, title: "Show map not found.");
+        }
+        return Ok(ApiResponse<VenueMapDto>.Ok(map));
     }
 
     /// <summary>
@@ -41,12 +94,15 @@ public class ShowsController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
 
         var show = await handler.HandleAsync(
-            new CreateShowCommand(eventId, userId.Value, request.StartAt, request.EndAt), ct);
-        return Ok(ApiResponse<ShowDto>.Ok(show.ToDto(), "Show created."));
+            new CreateShowCommand(
+                eventId, userId.Value, request.StartAt, request.EndAt,
+                organizationId.Value, request.ClientId), ct);
+        return Ok(ApiResponse<ShowDto>.Ok(show.ToDto(await ResolveCurrencyAsync(show.Id, ct)), "Show created."));
     }
-
     /// <summary>
     /// POST /api/catalog/shows/{showId}/cancel — hủy Show.
     /// </summary>
@@ -60,9 +116,25 @@ public class ShowsController : ControllerBase
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
 
         var show = await handler.HandleAsync(
-            new CancelShowCommand(showId, userId.Value, request.Reason), ct);
-        return Ok(ApiResponse<ShowDto>.Ok(show.ToDto(), "Show cancelled."));
+            new CancelShowCommand(showId, userId.Value, request.Reason, organizationId.Value), ct);
+        return Ok(ApiResponse<ShowDto>.Ok(show.ToDto(await ResolveCurrencyAsync(show.Id, ct)), "Show cancelled."));
+    }
+
+    [RequirePermission("catalog.shows.manage")]
+    [HttpPost("shows/{showId:guid}/map-version")]
+    public async Task<ActionResult<ApiResponse<ShowDto>>> AssignMapVersion(
+        Guid showId, [FromBody] AssignMapVersionRequest request,
+        [FromServices] AssignMapVersionCommandHandler handler, CancellationToken ct)
+    {
+        var userId = _currentUser.UserId;
+        if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
+        var show = await handler.HandleAsync(new AssignMapVersionCommand(showId, userId.Value, request.MapVersionId, organizationId.Value), ct);
+        return Ok(ApiResponse<ShowDto>.Ok(show.ToDto(await ResolveCurrencyAsync(show.Id, ct)), "Map version assigned."));
     }
 }

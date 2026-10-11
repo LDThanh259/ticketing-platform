@@ -1,9 +1,16 @@
 import { CalendarDays, ChevronRight, MapPin, Play } from 'lucide-react'
-import { heroBanners } from '../../data/mockData'
+import { Link } from 'react-router-dom'
+import type { HeroBanner as HeroBannerItem } from '../../types'
 import CarouselRow from '../common/CarouselRow'
 
+interface HeroBannerProps {
+  banners: HeroBannerItem[]
+}
+
 /** Large hero carousel — 2 banners side by side on desktop, 1 on smaller screens */
-export default function HeroBanner() {
+export default function HeroBanner({ banners }: HeroBannerProps) {
+  if (banners.length === 0) return null
+
   return (
     <section className="mx-auto w-full max-w-page px-4 pt-5 sm:pt-6">
       <CarouselRow
@@ -17,7 +24,7 @@ export default function HeroBanner() {
         showPagination
         navClassName="hidden md:flex"
       >
-        {heroBanners.map((banner) => (
+        {banners.map((banner) => (
           <div
             key={banner.id}
             className="group relative aspect-[16/10] overflow-hidden rounded-2xl sm:aspect-[16/9]"
@@ -46,10 +53,13 @@ export default function HeroBanner() {
               </div>
 
               <div className="mt-4 flex items-center justify-between gap-3">
-                <button className="inline-flex items-center gap-1.5 rounded-full border border-white/40 bg-black/35 px-4 py-2 text-sm font-semibold text-white backdrop-blur transition hover:border-brand hover:bg-brand hover:text-black">
+                <Link
+                  to={`/event/${banner.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/40 bg-black/35 px-4 py-2 text-sm font-semibold text-white backdrop-blur transition hover:border-brand hover:bg-brand hover:text-black"
+                >
                   Xem chi tiết
                   <ChevronRight className="h-4 w-4" />
-                </button>
+                </Link>
                 <button
                   aria-label="Xem video"
                   className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-brand text-black shadow-glow transition hover:scale-110"

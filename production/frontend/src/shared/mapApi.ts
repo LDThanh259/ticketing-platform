@@ -1,16 +1,15 @@
-import { apiFetch } from './apiClient.v2';
+import { apiFetch, apiBaseUrl } from './apiClient.v2';
 import { ApiError } from './auth';
+import { requireOrganizationHeaders } from './organizationContext';
 
 // ============================================================
 // Types khớp backend Ticketing.MapDefinition (Api/MapApiModels.cs)
 // ============================================================
 
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
-
 /** Backend SectionType: 0 = Ga (General Admission), 1 = Seated */
 export type MapSectionTypeNumber = 0 | 1;
 
-/** Hàng ghế trong section seated — client chỉ cần số ghế, backend sinh SeatDefinition. */
+/** Hàng ghế trong section seated; response có thể kèm layout chi tiết. */
 /** Ghế trong layout chi tiết của hàng — positionX/Y null = chưa đặt vị trí tùy chỉnh. */
 export interface MapSeatDto {
   id: string;
@@ -36,6 +35,8 @@ export interface MapRowDto {
   seatCount: number;
   /** Layout chi tiết — có thể chứa ghế bị tắt/thêm ngoài lưới */
   seats?: MapSeatDto[];
+  /** True when the backend generated a sequential grid for this row. */
+  isGenerated?: boolean;
 }
 
 export interface MapSectionDto {
@@ -58,15 +59,27 @@ export interface VenueMapDto {
   mapImageUrl?: string;
   /** Góc xoay ảnh nền (0|90|180|270) — tọa độ sections đã nằm trong hệ sau xoay */
   mapImageRotation?: number;
-  /** Phiên bản hiện tại của sơ đồ — gửi lại khi lưu để chống ghi đè (optimistic concurrency) */
-  mapVersion?: string;
   updatedAt?: string;
+  /** Optional concurrency metadata exposed by newer MapDefinition builds. */
+  expectedVersion?: string | number;
+  version?: string | number;
+  etag?: string;
   sections: MapSectionDto[];
 }
 
+export interface MapVersionDto {
+  versionId: string;
+  venueId: string;
+  versionNumber: number;
+  schemaVersion: number;
+  createdAt: string;
+}
+
 export interface SaveVenueMapRequest {
-  mapImageUrl?: string;
+  mapImageUrl?: string | null;
   mapImageRotation?: number;
+  /** Explicitly remove the stored image; null alone is not a delete command. */
+  removeMapImage?: boolean;
   sections: Array<{
     id?: string;
     name: string;
@@ -83,8 +96,20 @@ export interface SaveVenueMapRequest {
       seats?: SeatRequestDto[];
     }>;
   }>;
-  /** Version của sơ đồ đang chỉnh sửa — server trả 409 nếu lệch với bản mới nhất */
-  mapImageVersion?: string;
+}
+
+export interface SaveVenueMapResult {
+  venueId: string;
+  sections: MapSectionDto[];
+  expectedVersion?: string | number;
+  version?: string | number;
+  etag?: string;
+}
+
+export interface SaveVenueMapOptions {
+  /** Sent as the JSON token and If-Match; omitted values use the new-venue revision 0. */
+  expectedVersion?: string | number;
+  signal?: AbortSignal;
 }
 
 // ============================================================
@@ -95,12 +120,28 @@ const BASE = '/api/map';
 
 export const mapApi = {
   /**
-   * Public: đọc sơ đồ theo venue. Trả null khi venue chưa có sơ đồ (404)
-   * để caller render fallback thay vì báo lỗi.
+   * Organizer-only: đọc live map theo venue. Trả null khi venue chưa có sơ đồ (404)
+   * để caller render fallback thay vì báo lỗi. Public viewer dùng show-scoped API.
    */
   async getVenueMap(venueId: string, signal?: AbortSignal): Promise<VenueMapDto | null> {
     try {
-      return await apiFetch<VenueMapDto>(`${BASE}/venues/${venueId}`, { signal });
+      return await apiFetch<VenueMapDto>(`${BASE}/venues/${venueId}`, {
+        headers: requireOrganizationHeaders(),
+        signal,
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return null;
+      throw err;
+    }
+  },
+
+  /** Organizer: read an immutable snapshot assigned to an event show. */
+  async getMapVersion(versionId: string, signal?: AbortSignal): Promise<VenueMapDto | null> {
+    try {
+      return await apiFetch<VenueMapDto>(`${BASE}/versions/${versionId}`, {
+        headers: requireOrganizationHeaders(),
+        signal,
+      });
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) return null;
       throw err;
@@ -108,22 +149,44 @@ export const mapApi = {
   },
 
   /** Organizer: lưu toàn bộ sơ đồ (replace-all). Cần permission catalog.events.update. */
-  saveVenueMap(venueId: string, request: SaveVenueMapRequest): Promise<{
-    venueId: string;
-    mapVersion?: string;
-    sections: MapSectionDto[];
-  }> {
-    return apiFetch(`${BASE}/venues/${venueId}`, {
+  saveVenueMap(venueId: string, request: SaveVenueMapRequest, options: SaveVenueMapOptions = {}): Promise<SaveVenueMapResult> {
+    // A new venue starts at revision 0; every authenticated PUT must carry the
+    // authoritative If-Match token as well as the JSON copy.
+    const expectedVersion = options.expectedVersion ?? 0;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...Object.fromEntries(
+        Object.entries(requireOrganizationHeaders()).map(([key, value]) => [key, String(value)]),
+      ),
+      'If-Match': String(expectedVersion),
+    };
+    return apiFetch<SaveVenueMapResult>(`${BASE}/venues/${venueId}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
+      headers,
+      body: JSON.stringify({ ...request, expectedVersion }),
+      signal: options.signal,
+    });
+  },
+
+  /** Tạo snapshot bất biến của map venue; resourceId là idempotency key. */
+  createMapVersion(
+    venueId: string,
+    resourceId: string,
+    expectedVersion?: string | number,
+    signal?: AbortSignal,
+  ): Promise<MapVersionDto> {
+    return apiFetch(`${BASE}/venues/${venueId}/versions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
+      body: JSON.stringify({ resourceId, ...(expectedVersion == null ? {} : { expectedVersion }) }),
+      signal,
     });
   },
 };
 
 /** Resolve URL ảnh sơ đồ: path tương đối → absolute bằng VITE_API_BASE_URL. */
 export function resolveMapImageUrl(url?: string | null): string | undefined {
-  if (!url) return undefined;
+  if (typeof url !== 'string' || !url) return undefined;
   if (/^https?:\/\//i.test(url) || url.startsWith('data:') || url.startsWith('blob:')) return url;
   return `${apiBaseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
 }

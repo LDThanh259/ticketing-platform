@@ -1,6 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Booking.Application.Commands;
+using Ticketing.Booking.Application.Queries;
+using Ticketing.Booking.Api;
 using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Booking.Infrastructure.Services;
+using Ticketing.Booking.Infrastructure.Workers;
+using Ticketing.Core.Contracts;
 
 namespace Ticketing.Booking;
 
@@ -36,8 +41,39 @@ public static class BookingModuleExtensions
             }
         });
 
+        if (hasPostgres)
+        {
+            services.AddSingleton(new PostgresBookingRateLimitStore(postgresConnection!));
+            services.AddHostedService<BookingIdempotencyCleanupWorker>();
+            services.AddHostedService<BookingRateLimitCleanupWorker>();
+            services.AddHostedService<OrderExpiryWorker>();
+        }
+
         // Application — command handlers
+        services.AddScoped<BookingIdempotencyStore>();
         services.AddScoped<CreateHoldHandler>();
+        services.AddScoped<CancelHoldHandler>();
+        services.AddScoped<CreateOrderHandler>();
+
+        // Application — read-side của public Booking API
+        services.AddScoped<BookingQueries>();
+
+        // Organizer Center: đơn hàng theo show (scope do caller giới hạn, không tự quyết
+        // quyền). Chỉ đọc bảng của Booking.
+        services.AddScoped<OrganizerOrderQueries>();
+
+        // Cross-module contract (Booking → Ticketing): Ticketing đọc allocation ghế đã
+        // chụp để ghi snapshot lên vé, không tự tra Inventory/Catalog.
+        services.AddScoped<IOrderSeatAllocationReader, OrderSeatAllocationReader>();
+
+        // Cross-module contract (Catalog → Booking): Catalog hỏi "show này đã có order
+        // chưa" để quyết định có cho đổi Event.Currency hay không. Chiều phụ thuộc vẫn
+        // là Booking → Catalog; interface đặt ở Core để hai module cùng tham chiếu.
+        services.AddScoped<IEventTransactionProbe, BookingEventTransactionProbe>();
+
+        // Cross-module contract (Booking → Notification): dựng nội dung thông báo
+        // booking từ dữ liệu order đã xác thực, không dựa vào payload client.
+        services.AddScoped<IBookingOrderReader, BookingOrderReader>();
 
         return services;
     }

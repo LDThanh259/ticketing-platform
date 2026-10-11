@@ -39,11 +39,32 @@ public class NotificationEntity
         List<NotificationAttachment>? attachments = null,
         NotificationPriority priority = NotificationPriority.Normal,
         DateTime? expiredAt = null)
+        => Create(
+            Guid.NewGuid(), userId, templateId, content, type, data,
+            actionCode, payload, attachments, priority, expiredAt);
+
+    /// <summary>
+    /// Tạo thông báo với Id cho trước. Chỉ dùng cho Id suy ra tất định từ
+    /// <c>dedupKey</c> (xem <see cref="NotificationDedupKey"/>) để lần retry gặp lại
+    /// đúng hàng cũ thay vì tạo bản ghi trùng.
+    /// </summary>
+    public static NotificationEntity Create(
+        Guid id,
+        Guid userId,
+        Guid? templateId,
+        NotificationContent content,
+        NotificationType type,
+        Dictionary<string, object>? data = null,
+        string? actionCode = null,
+        Dictionary<string, object>? payload = null,
+        List<NotificationAttachment>? attachments = null,
+        NotificationPriority priority = NotificationPriority.Normal,
+        DateTime? expiredAt = null)
     {
         var now = DateTime.UtcNow;
         var notification = new NotificationEntity
         {
-            Id = Guid.NewGuid(),
+            Id = id,
             UserId = userId,
             TemplateId = templateId,
             Content = content ?? new NotificationContent(),
@@ -88,7 +109,16 @@ public class NotificationEntity
         UpdatedAt = DateTime.UtcNow;
     }
 
-    public void AddLog(
+    /// <summary>
+    /// Ghi một dòng log gửi cho một kênh và trả về bản ghi vừa tạo.
+    ///
+    /// <para><b>Vì sao trả về.</b> Khóa <c>Id</c> do code sinh, không phải do database sinh.
+    /// Khi bản ghi mới được thêm vào navigation <see cref="Logs"/> sau khi thông báo đã được
+    /// lưu, EF coi nó là một entity ĐÃ TỒN TẠI và sẽ phát UPDATE thay vì INSERT — lần gửi
+    /// hỏng bằng lỗi "entity does not exist in the store". Bên gọi phải <c>Add</c> tường
+    /// minh bản ghi trả về này; thêm vào navigation một mình là chưa đủ.</para>
+    /// </summary>
+    public NotificationLog AddLog(
         NotificationChannel channel,
         NotificationLogStatus status,
         string? errorMessage = null,
@@ -96,8 +126,11 @@ public class NotificationEntity
         object? responsePayload = null,
         int retryCount = 0)
     {
-        Logs.Add(NotificationLog.Create(
-            Id, channel, status, errorMessage, requestPayload, responsePayload, retryCount));
+        var log = NotificationLog.Create(
+            Id, channel, status, errorMessage, requestPayload, responsePayload, retryCount);
+
+        Logs.Add(log);
+        return log;
     }
 
     public bool IsExpired() => ExpiredAt.HasValue && ExpiredAt.Value < DateTime.UtcNow;

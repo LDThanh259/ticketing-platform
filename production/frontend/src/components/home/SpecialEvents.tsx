@@ -1,13 +1,21 @@
 import { CalendarDays, Timer } from 'lucide-react'
-import { specialEvents } from '../../data/mockData'
+import { Link } from 'react-router-dom'
+import type { SpecialEvent } from '../../types'
 import SectionHeader from '../common/SectionHeader'
 import CarouselRow from '../common/CarouselRow'
 
+interface SpecialEventsProps {
+  events: SpecialEvent[]
+  moreHref?: string
+}
+
 /** "Sự kiện đặc biệt" — vertical 3:4 poster carousel with a countdown card */
-export default function SpecialEvents() {
+export default function SpecialEvents({ events, moreHref = '/catalog?featured=true' }: SpecialEventsProps) {
+  if (events.length === 0) return null
+
   return (
     <section className="mx-auto w-full max-w-page px-4 pt-10 sm:pt-12">
-      <SectionHeader title="Sự kiện đặc biệt" showMore />
+      <SectionHeader title="Sự kiện đặc biệt" showMore moreHref={moreHref} />
       <CarouselRow
         slidesPerView={2}
         spaceBetween={16}
@@ -16,7 +24,7 @@ export default function SpecialEvents() {
         showArrows
         showPagination
       >
-        {specialEvents.map((ev) =>
+        {events.map((ev) =>
           ev.isCountdown ? (
             /* -------- countdown card -------- */
             <div
@@ -38,9 +46,9 @@ export default function SpecialEvents() {
             </div>
           ) : (
             /* -------- poster card -------- */
-            <a
+            <Link
               key={ev.id}
-              href="#"
+              to={`/event/${ev.id}`}
               className="group relative block aspect-[3/4] overflow-hidden rounded-2xl"
             >
               <img
@@ -59,7 +67,7 @@ export default function SpecialEvents() {
                   {ev.title}
                 </h3>
               </div>
-            </a>
+            </Link>
           ),
         )}
       </CarouselRow>

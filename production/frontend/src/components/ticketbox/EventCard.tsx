@@ -1,5 +1,6 @@
 import type { TicketingEvent } from '../../home/eventsData';
 import { formatPrice } from '../../home/eventsData';
+import { getCategoryName } from '../../shared/eventCategories';
 
 interface EventCardProps {
   event: TicketingEvent;
@@ -24,7 +25,7 @@ export function EventCard({ event, onSelect }: EventCardProps) {
     >
       <div className="tb-event-thumb">
         <img src={event.image} alt={event.title} loading="lazy" />
-        <span className="tb-event-cat">{event.category}</span>
+        <span className="tb-event-cat">{getCategoryName(event.category)}</span>
         <span className="tb-event-date" aria-hidden="true">
           <span className="tb-date-day">{event.dateDay}</span>
           <span className="tb-date-mon">{event.dateMonth}</span>
@@ -49,7 +50,7 @@ export function EventCard({ event, onSelect }: EventCardProps) {
           <span
             className={`tb-price-value${event.priceFrom <= 0 ? ' tb-price-free' : ''}`}
           >
-            {formatPrice(event.priceFrom)}
+            {formatPrice(event.priceFrom, event.currency)}
           </span>
         </div>
       </div>

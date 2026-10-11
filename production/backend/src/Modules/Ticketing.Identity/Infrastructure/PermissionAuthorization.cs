@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
+using Ticketing.Infrastructure.Auth;
 
 namespace Ticketing.Identity.Infrastructure;
 
@@ -8,8 +9,9 @@ public sealed class PermissionRequirement : IAuthorizationRequirement { }
 
 /// <summary>
 /// Chạy khi policy "RequirePermission" được kích hoạt. Đọc [RequirePermission] từ
-/// endpoint metadata, lấy userId từ claim sub (GUID nội bộ), orgId từ route value
-/// "orgId", rồi hỏi IAuthorizationDecisionService (default-deny nếu không đủ quyền).
+/// endpoint metadata, lấy userId từ claim sub (GUID nội bộ), organization từ route orgId
+/// hoặc X-Organization-Id cho permission organization-scoped, rồi hỏi
+/// IAuthorizationDecisionService (default-deny nếu không đủ quyền).
 /// </summary>
 public sealed class PermissionAuthorizationHandler(IAuthorizationDecisionService decisions) : AuthorizationHandler<PermissionRequirement>
 {
@@ -33,21 +35,12 @@ public sealed class PermissionAuthorizationHandler(IAuthorizationDecisionService
             return;
         }
 
-        var orgId = TryReadOrgId(httpContext);
+        var orgId = OrganizationContext.TryRead(httpContext);
+
         if (await decisions.HasPermissionAsync(userId, permission, orgId))
         {
             context.Succeed(requirement);
         }
     }
 
-    private static Guid? TryReadOrgId(HttpContext httpContext)
-    {
-        if (httpContext.Request.RouteValues.TryGetValue("orgId", out var value)
-            && Guid.TryParse(value?.ToString(), out var orgId))
-        {
-            return orgId;
-        }
-
-        return null;
-    }
 }

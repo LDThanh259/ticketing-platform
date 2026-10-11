@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Ticketing.Notification.Domain.Entities;
 
 namespace Ticketing.Notification.Application.Interfaces;
@@ -17,6 +18,13 @@ public interface INotificationDbContext
     DbSet<ScheduledNotification> ScheduledNotifications { get; }
     DbSet<NotificationAttachment> NotificationAttachments { get; }
     DbSet<NotificationUser> NotificationUsers { get; }
+
+    /// <summary>
+    /// Truy cập khoá/transaction của provider. Cần cho các thao tác phải khoá ở tầng DB
+    /// (đọc-sửa-ghi nhiều bước). Luôn kiểm tra <c>IsRelational()</c> trước khi gọi raw SQL:
+    /// module chạy được cả trên InMemory ở dev/test, nơi các lệnh này không tồn tại.
+    /// </summary>
+    DatabaseFacade Database { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

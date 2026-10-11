@@ -2,26 +2,37 @@ using System.Text.Json;
 using Ticketing.Core.Contracts.IntegrationEvents;
 using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Outbox;
+using Ticketing.MapDefinition.Api;
 using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Inventory.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 
 namespace Ticketing.Inventory.Application;
 
 /// <summary>
 /// Consumer cho "catalog.event.published" — Instantiate (ADR-010):
-/// nhận EventPublishedIntegrationEvent, đọc layout từng Section qua IMapDefinitionReader,
+/// nhận EventPublishedIntegrationEvent, đọc layout từng Section qua IMapVersionReader,
 /// sinh InventoryUnit (Seated) / InventoryBucket (GA) cho từng Show.
 /// Dedup qua IInboxRepository với messageId = OutboxMessage.Id.ToString("n") (B.2).
+/// LƯU Ý replay: payload không mang trạng thái show/ticket, nên message đã phát từ trước
+/// không lọc được suất đã hủy hay vé đã đóng. Muốn replay phải dựng lại payload từ dữ liệu
+/// Catalog hiện hành — không reprocess thẳng message cũ.
 /// </summary>
 public sealed class EventPublishedConsumer(
-    IMapDefinitionReader mapReader,
+    IMapVersionReader mapVersions,
     IInventoryProvisioningService provisioning,
     IInboxRepository inbox,
-    ILogger<EventPublishedConsumer> logger) : IOutboxMessageConsumer
+    ILogger<EventPublishedConsumer> logger,
+    InventoryDbContext database) : IOutboxMessageConsumer
 {
     /// <summary>Tên consumer cho inbox dedup — unique theo module + event.</summary>
     public const string ConsumerName = "inventory:event-published";
 
     public string EventType => CatalogEventTypes.EventPublished;
+
+    string IOutboxMessageConsumer.ConsumerName => ConsumerName;
 
     public async Task HandleAsync(OutboxMessage message, CancellationToken ct)
     {
@@ -33,61 +44,174 @@ public sealed class EventPublishedConsumer(
             return;
         }
 
-        var evt = JsonSerializer.Deserialize<EventPublishedIntegrationEvent>(message.PayloadJson)
-            ?? throw new InvalidOperationException($"Cannot deserialize EventPublishedIntegrationEvent from message {message.Id}");
+        EventPublishedIntegrationEvent? evt;
+        try
+        {
+            evt = JsonSerializer.Deserialize<EventPublishedIntegrationEvent>(message.PayloadJson);
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or FormatException or OverflowException)
+        {
+            throw new OutboxPermanentException(
+                $"Cannot deserialize EventPublishedIntegrationEvent from message {message.Id}.", ex);
+        }
 
+        if (evt is null)
+            throw new OutboxPermanentException($"Cannot deserialize EventPublishedIntegrationEvent from message {message.Id}.");
+        ValidateLegacyCompatibility(evt);
+        var mapCache = new Dictionary<Guid, VenueMapDto?>();
+        var validated = new List<(TicketTypePayload Ticket, SectionLayout? Layout)>();
+        var ticketIds = new HashSet<Guid>();
+
+        // Validate the complete message before provisioning anything. A later
+        // invalid ticket must not leave an earlier ticket partially applied.
         foreach (var tt in evt.TicketTypes)
         {
-            // F13 fix: SeatMapSectionId = null là TicketType GA/online theo đúng ngữ nghĩa
-            // Catalog ("null = GA", GA vốn không có seat map thật). Trước đây nhánh này bị
-            // skip -> bucket không bao giờ được provision -> mọi GA hold fail
-            // InventoryUnavailable. Fix: tạo bucket trực tiếp từ Capacity của payload,
-            // không đi qua MapDefinition ở nhánh này.
+            if (!ticketIds.Add(tt.TicketTypeId))
+                throw new OutboxPermanentException($"EventPublished payload contains duplicate TicketTypeId {tt.TicketTypeId}.");
+
             if (!tt.SeatMapSectionId.HasValue)
             {
                 if (tt.Capacity <= 0)
                 {
-                    logger.LogWarning(
-                        "TicketType {TicketTypeId} has no seat map and Capacity={Capacity}; skipping provisioning.",
-                        tt.TicketTypeId, tt.Capacity);
-                    continue;
+                    throw new OutboxPermanentException(
+                        $"TicketType {tt.TicketTypeId} has no seat map and invalid Capacity={tt.Capacity}.");
                 }
 
-                var gaBucketId = await provisioning.ProvisionGaBucketAsync(
-                    tt.ShowId, tt.TicketTypeId, tt.Capacity, ct);
-                logger.LogInformation(
-                    "Provisioned GA bucket {BucketId} for Show {ShowId} TicketType {TicketTypeId} capacity {Capacity} (no seat map).",
-                    gaBucketId, tt.ShowId, tt.TicketTypeId, tt.Capacity);
+                validated.Add((tt, null));
                 continue;
             }
 
-            var layout = await mapReader.GetSectionLayoutAsync(tt.SeatMapSectionId.Value, ct);
+            if (tt.MapVersionId is not { } mapVersionId || mapVersionId == Guid.Empty)
+            {
+                throw new OutboxPermanentException(
+                    $"TicketType {tt.TicketTypeId} has a seat map but no immutable map version.");
+            }
+
+            if (!mapCache.TryGetValue(mapVersionId, out var map))
+            {
+                map = await mapVersions.GetMapAsync(mapVersionId, ct);
+                mapCache[mapVersionId] = map;
+            }
+
+            if (map is null)
+            {
+                throw new OutboxPermanentException(
+                    $"Map version {mapVersionId} for TicketType {tt.TicketTypeId} was not found or is invalid.");
+            }
+
+            var layout = map.GetSectionLayout(tt.SeatMapSectionId.Value);
             if (layout is null)
             {
-                // Section không tồn tại là bất thường — log warning, bỏ qua TicketType này
-                logger.LogWarning(
-                    "Section {SectionId} for TicketType {TicketTypeId} not found in MapDefinition; skipping.",
-                    tt.SeatMapSectionId.Value, tt.TicketTypeId);
-                continue;
+                throw new OutboxPermanentException(
+                    $"Section {tt.SeatMapSectionId.Value} for TicketType {tt.TicketTypeId} was not found in MapDefinition.");
             }
 
             if (layout.Type == Ticketing.MapDefinition.Domain.SectionType.Seated)
             {
-                var count = await provisioning.ProvisionSeatsAsync(tt.ShowId, tt.TicketTypeId, layout.Seats, ct);
-                logger.LogInformation(
-                    "Provisioned {Count} InventoryUnits for Show {ShowId} TicketType {TicketTypeId}",
-                    count, tt.ShowId, tt.TicketTypeId);
+                if (tt.Capacity <= 0 || layout.Seats.Count != tt.Capacity)
+                {
+                    throw new OutboxPermanentException(
+                        $"Section {tt.SeatMapSectionId.Value} for TicketType {tt.TicketTypeId} must reserve exactly its active seat count.");
+                }
+            }
+            else if (layout.GaCapacity is not > 0
+                || tt.Capacity <= 0
+                || tt.Capacity > layout.GaCapacity.Value)
+            {
+                throw new OutboxPermanentException(
+                    $"Section {tt.SeatMapSectionId.Value} for TicketType {tt.TicketTypeId} has invalid GA capacity.");
+            }
+
+            validated.Add((tt, layout));
+        }
+
+        // PostgreSQL provisioning is one transaction: a failed later ticket
+        // cannot leave half a show sellable.
+        IDbContextTransaction? transaction = null;
+        if (database.Database.IsRelational())
+            transaction = await database.Database.BeginTransactionAsync(ct);
+        try
+        {
+            foreach (var (tt, layout) in validated)
+            {
+                // F13 fix: SeatMapSectionId = null là TicketType GA/online theo đúng ngữ nghĩa
+                // Catalog ("null = GA", GA vốn không có seat map thật). Trước đây nhánh này bị
+                // skip -> bucket không bao giờ được provision -> mọi GA hold fail
+                // InventoryUnavailable. Fix: tạo bucket trực tiếp từ Capacity của payload,
+                // không đi qua MapDefinition ở nhánh này.
+                if (!tt.SeatMapSectionId.HasValue)
+                {
+                    var gaBucketId = await provisioning.ProvisionGaBucketAsync(
+                        tt.ShowId, tt.TicketTypeId, tt.Capacity, ct);
+                    logger.LogInformation(
+                        "Provisioned GA bucket {BucketId} for Show {ShowId} TicketType {TicketTypeId} capacity {Capacity} (no seat map).",
+                        gaBucketId, tt.ShowId, tt.TicketTypeId, tt.Capacity);
+                    continue;
+                }
+
+                if (layout!.Type == Ticketing.MapDefinition.Domain.SectionType.Seated)
+                {
+                    var count = await provisioning.ProvisionSeatsAsync(tt.ShowId, tt.TicketTypeId, layout.Seats, ct);
+                    logger.LogInformation(
+                        "Provisioned {Count} InventoryUnits for Show {ShowId} TicketType {TicketTypeId}",
+                        count, tt.ShowId, tt.TicketTypeId);
+                }
+                else
+                {
+                    // The ticket capacity is the sellable allocation. The snapshot
+                    // section capacity is only the upper bound for this validation.
+                    var bucketId = await provisioning.ProvisionGaBucketAsync(
+                        tt.ShowId, tt.TicketTypeId, tt.Capacity, ct);
+                    logger.LogInformation(
+                        "Provisioned GA bucket {BucketId} for Show {ShowId} TicketType {TicketTypeId} capacity {Capacity}",
+                        bucketId, tt.ShowId, tt.TicketTypeId, tt.Capacity);
+                }
+            }
+
+            // The inventory changes and inbox acknowledgement commit together. A crash
+            // cannot leave provisioned inventory without a processed inbox row (or vice versa).
+            if (transaction is not null)
+            {
+                await inbox.MarkProcessedAsync(ConsumerName, messageId, message.PayloadJson,
+                    (NpgsqlConnection)database.Database.GetDbConnection(),
+                    (NpgsqlTransaction)transaction.GetDbTransaction(), ct);
+                await transaction.CommitAsync(ct);
             }
             else
             {
-                var bucketId = await provisioning.ProvisionGaBucketAsync(
-                    tt.ShowId, tt.TicketTypeId, layout.GaCapacity ?? 0, ct);
-                logger.LogInformation(
-                    "Provisioned GA bucket {BucketId} for Show {ShowId} TicketType {TicketTypeId} capacity {Capacity}",
-                    bucketId, tt.ShowId, tt.TicketTypeId, layout.GaCapacity);
+                await inbox.MarkProcessedAsync(ConsumerName, messageId, message.PayloadJson, ct);
             }
         }
+        catch
+        {
+            if (transaction is not null)
+                await transaction.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+                await transaction.DisposeAsync();
+        }
 
-        await inbox.MarkProcessedAsync(ConsumerName, messageId, message.PayloadJson, ct);
+    }
+
+    private static void ValidateLegacyCompatibility(EventPublishedIntegrationEvent evt)
+    {
+        if (evt.TicketTypes is null)
+            throw new OutboxPermanentException("EventPublished payload has no ticketTypes collection.");
+
+        foreach (var ticketType in evt.TicketTypes)
+        {
+            if (ticketType is null)
+                throw new OutboxPermanentException("EventPublished payload contains a null ticket type.");
+
+            if (ticketType.SeatMapSectionId is { } sectionId
+                && (ticketType.MapVersionId is not { } mapVersionId || mapVersionId == Guid.Empty))
+            {
+                throw new OutboxPermanentException(
+                    $"Legacy EventPublished payload has section {sectionId} but no immutable map version; republish or backfill the payload before replay.");
+            }
+        }
     }
 }

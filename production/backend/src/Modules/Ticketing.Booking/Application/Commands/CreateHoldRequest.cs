@@ -25,14 +25,20 @@ public sealed record CreateHoldResult(
     DateTime? ExpiresAt = null,
     BookingErrorCode? ErrorCode = null,
     string? ErrorMessage = null,
-    bool IdempotentReplay = false)
+    bool IdempotentReplay = false,
+    DateTime? ServerTime = null)
 {
-    public static CreateHoldResult Ok(Guid holdId, DateTime expiresAt) =>
-        new(true, holdId, expiresAt);
+    public static CreateHoldResult Ok(Guid holdId, DateTime expiresAt, DateTime serverTime) =>
+        new(true, holdId, expiresAt, ServerTime: serverTime);
 
-    /// <summary>Request lặp lại cùng IdempotencyKey — trả kết quả hold cũ.</summary>
-    public static CreateHoldResult Replay(Guid holdId, DateTime expiresAt) =>
-        new(true, holdId, expiresAt, IdempotentReplay: true);
+    /// <summary>
+    /// Request lặp lại cùng IdempotencyKey — trả kết quả hold cũ.
+    /// ExpiresAt là deadline THẬT của hold (đọc lại từ bảng holds), không phải
+    /// ExpiresAt của bản ghi idempotency (đó là mốc hết hạn retention 24h).
+    /// ServerTime là DB now của lần replay để FE đếm ngược chính xác.
+    /// </summary>
+    public static CreateHoldResult Replay(Guid holdId, DateTime expiresAt, DateTime serverTime) =>
+        new(true, holdId, expiresAt, IdempotentReplay: true, ServerTime: serverTime);
 
     public static CreateHoldResult Fail(BookingErrorCode code, string? message = null) =>
         new(false, ErrorCode: code, ErrorMessage: message);

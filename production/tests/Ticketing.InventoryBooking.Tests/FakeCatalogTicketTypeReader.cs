@@ -33,3 +33,9 @@ public sealed class FakeCatalogTicketTypeReader : ICatalogTicketTypeReader
         => Task.FromResult<IReadOnlyList<TicketTypeValidationDto>>(
             _ticketTypes.Values.Where(t => t.ShowId == showId).ToList());
 }
+
+public sealed class FakeShowAccessibilityChecker(bool allowed = true) : IShowAccessibilityChecker
+{
+    public Task<bool> IsSubscribableAsync(Guid showId, CancellationToken cancellationToken = default)
+        => Task.FromResult(allowed);
+}

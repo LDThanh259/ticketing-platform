@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Domain.Enums;
 using Xunit;
@@ -33,7 +34,7 @@ public class InventoryReservationConcurrencyTests(InventoryTestFixture db, ITest
         return result;
     }
 
-    private async Task<ReserveGaResult> TryHoldGaAsync(Guid bucketId, int qty, Guid holdId)
+    private async Task<ReserveGaResult> TryHoldGaAsync(Guid bucketId, int qty, Guid holdId, DateTime? expiry = null)
     {
         await using var uow = db.CreateUow();
         var dbNow = await uow.BeginAsync(CancellationToken.None);
@@ -42,7 +43,7 @@ public class InventoryReservationConcurrencyTests(InventoryTestFixture db, ITest
         var service = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
         var result = await service.TryHoldGaCapacityAsync(
             Guid.Parse(InventoryTestFixture.ShowId), bucketId, qty, holdId,
-            dbNow.AddMinutes(15), dbNow, conn, tx, CancellationToken.None);
+            expiry ?? dbNow.AddMinutes(15), dbNow, conn, tx, CancellationToken.None);
         await uow.CommitAsync(CancellationToken.None);
         return result;
     }
@@ -161,6 +162,82 @@ public class InventoryReservationConcurrencyTests(InventoryTestFixture db, ITest
         var seat2 = states.First(s => s.Id == unitIds[2]).Status;
         Assert.Equal(InventoryUnitStatus.Available, seat0);
         Assert.Equal(InventoryUnitStatus.Available, seat2);
+    }
+
+    [Fact]
+    public async Task GaFullOfExpiredHoldsLockedBySweeper_ReturnsRetryableInsteadOfSoldOut()
+    {
+        var bucketId = await db.GetBucketIdAsync();
+        var expired = await TryHoldGaAsync(bucketId, 100, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-1));
+        Assert.True(expired.Success);
+
+        await using var sweeper = new NpgsqlConnection(db.ConnectionString);
+        await sweeper.OpenAsync();
+        await using var sweepTransaction = await sweeper.BeginTransactionAsync();
+        await using (var lockExpired = new NpgsqlCommand("""
+            SELECT "Id" FROM "inventory_bucket_holds"
+            WHERE "BucketId" = @bucket_id AND "Released" = FALSE
+            FOR UPDATE
+            """, sweeper, sweepTransaction))
+        {
+            lockExpired.Parameters.AddWithValue("bucket_id", bucketId);
+            Assert.NotNull(await lockExpired.ExecuteScalarAsync());
+        }
+
+        // The expiry worker owns the expired pairing row. A new request must ask the
+        // buyer to retry briefly instead of reporting that this full bucket is sold out.
+        var result = await TryHoldGaAsync(bucketId, 1, Guid.NewGuid());
+        Assert.False(result.Success);
+        Assert.True(result.Retryable);
+        Assert.Equal(100, result.Available);
+        await sweepTransaction.RollbackAsync();
+    }
+
+    [Fact]
+    public async Task MarkSold_PartialSeatOwnershipLoss_ThrowsAndDoesNotSellOtherSeat()
+    {
+        var unitIds = await db.GetAvailableUnitIdsAsync(2);
+        var holdId = Guid.NewGuid();
+
+        await using (var uow = db.CreateUow())
+        {
+            var dbNow = await uow.BeginAsync(CancellationToken.None);
+            var service = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
+            var held = await service.TryHoldSeatsAsync(
+                Guid.Parse(InventoryTestFixture.ShowId), unitIds, holdId,
+                dbNow.AddMinutes(15), dbNow, uow.Connection!, uow.Transaction, CancellationToken.None);
+            Assert.True(held.Success);
+            await uow.CommitAsync(CancellationToken.None);
+        }
+
+        // Simulate another transaction reclaiming just one seat after its ownership
+        // changed. Settlement must reject the entire batch before selling either seat.
+        await using (var db2 = db.CreateDb())
+        {
+            await db2.InventoryUnits
+                .Where(unit => unit.Id == unitIds[1])
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(unit => unit.Status, InventoryUnitStatus.Available)
+                    .SetProperty(unit => unit.ActiveHoldId, (Guid?)null)
+                    .SetProperty(unit => unit.HoldExpiresAt, (DateTime?)null));
+        }
+
+        await using (var db3 = db.CreateDb())
+        {
+            var service = new InventoryReservationService(db3, new NullAvailabilityNotifier());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.MarkSoldAsync(
+                holdId, DateTime.UtcNow, unitIds, new Dictionary<Guid, int>(), CancellationToken.None));
+        }
+
+        await using var verify = db.CreateDb();
+        var states = await verify.InventoryUnits.AsNoTracking()
+            .Where(unit => unitIds.Contains(unit.Id))
+            .ToDictionaryAsync(unit => unit.Id);
+        Assert.Equal(InventoryUnitStatus.Held, states[unitIds[0]].Status);
+        Assert.Equal(holdId, states[unitIds[0]].ActiveHoldId);
+        Assert.Null(states[unitIds[0]].SoldAt);
+        Assert.Equal(InventoryUnitStatus.Available, states[unitIds[1]].Status);
+        Assert.Null(states[unitIds[1]].SoldAt);
     }
 
     [Fact]

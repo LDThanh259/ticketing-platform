@@ -6,7 +6,7 @@ namespace Ticketing.Catalog.Infrastructure.Persistence;
 
 /// <summary>
 /// EF Core DbContext riêng cho module Catalog.
-/// Quản lý: events, venues, shows, ticket_types.
+/// Quản lý: events, event_categories, event_category_assignments, venues, shows, ticket_types.
 /// Schema: public (nhất quán với Media/Identity hiện tại).
 /// </summary>
 public sealed class CatalogDbContext : DbContext
@@ -17,6 +17,8 @@ public sealed class CatalogDbContext : DbContext
     public DbSet<Venue> Venues => Set<Venue>();
     public DbSet<Show> Shows => Set<Show>();
     public DbSet<TicketType> TicketTypes => Set<TicketType>();
+    public DbSet<EventCategory> EventCategories => Set<EventCategory>();
+    public DbSet<EventCategoryAssignment> EventCategoryAssignments => Set<EventCategoryAssignment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -27,6 +29,8 @@ public sealed class CatalogDbContext : DbContext
             e.ToTable("events");
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.OrganizationId).IsRequired();
+            e.Property(x => x.OrganizerId);
             e.Property(x => x.Title).IsRequired().HasMaxLength(300);
             e.Property(x => x.Description).HasMaxLength(4000);
             e.Property(x => x.Category).HasMaxLength(100);
@@ -42,10 +46,42 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.BankAccountHolder).HasMaxLength(300);
             e.Property(x => x.BankBranch).HasMaxLength(300);
             e.Property(x => x.Mode).HasConversion<string>().HasMaxLength(32);
+            // NOT NULL + default 'VND': sự kiện cũ đọc ra là VND mà không cần backfill
+            // riêng, và một INSERT thiếu cột vẫn ra VND thay vì NULL.
+            e.Property(x => x.Currency).IsRequired().HasMaxLength(10).HasDefaultValue("VND");
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.IsFeatured).HasDefaultValue(false);
             e.Property(x => x.CancelReason).HasMaxLength(1000);
             e.HasIndex(x => x.OrganizerId);
+            e.HasIndex(x => x.OrganizationId);
             e.HasIndex(x => new { x.Status, x.StartAt });
+            e.HasIndex(x => new { x.Status, x.IsFeatured, x.StartAt });
+            e.HasMany(x => x.CategoryAssignments)
+                .WithOne(x => x.Event)
+                .HasForeignKey(x => x.EventId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<EventCategory>(e =>
+        {
+            e.ToTable("event_categories");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Slug).IsRequired().HasMaxLength(100);
+            e.Property(x => x.Name).IsRequired().HasMaxLength(200);
+            e.HasIndex(x => x.Slug).IsUnique();
+            e.HasIndex(x => new { x.IsActive, x.SortOrder });
+        });
+
+        modelBuilder.Entity<EventCategoryAssignment>(e =>
+        {
+            e.ToTable("event_category_assignments");
+            e.HasKey(x => new { x.EventId, x.CategoryId });
+            e.HasIndex(x => x.CategoryId);
+            e.HasOne(x => x.Category)
+                .WithMany()
+                .HasForeignKey(x => x.CategoryId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Venue>(e =>
@@ -58,6 +94,7 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.District).HasMaxLength(100);
             e.Property(x => x.Ward).HasMaxLength(100);
             e.Property(x => x.AddressDetail).HasMaxLength(500);
+            e.HasIndex(x => x.OrganizerId);
         });
 
         modelBuilder.Entity<Show>(e =>
@@ -67,8 +104,10 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.EventId).IsRequired();
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.MapVersionId);
             e.HasIndex(x => x.EventId);
             e.HasIndex(x => new { x.EventId, x.StartAt });
+            e.HasIndex(x => x.MapVersionId);
 
             e.HasOne<Event>()
                 .WithMany(ev => ev.Shows)
@@ -87,8 +126,12 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.Price).HasPrecision(18, 2);
             e.Property(x => x.Description).HasMaxLength(1000);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.Revision).HasDefaultValue(1);
             e.HasIndex(x => x.ShowId);
             e.HasIndex(x => x.SeatMapSectionId);
+            e.HasIndex(x => new { x.ShowId, x.SeatMapSectionId })
+                .IsUnique()
+                .HasFilter("\"SeatMapSectionId\" IS NOT NULL");
 
             e.HasOne<Show>()
                 .WithMany(s => s.TicketTypes)

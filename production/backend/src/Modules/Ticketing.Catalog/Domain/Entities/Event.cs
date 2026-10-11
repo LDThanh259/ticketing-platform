@@ -1,5 +1,8 @@
+using Ganss.Xss;
+using Ticketing.Catalog.Domain;
 using Ticketing.Catalog.Domain.Events;
 using Ticketing.Catalog.Domain.Enums;
+using Ticketing.Core.Money;
 
 namespace Ticketing.Catalog.Domain.Entities;
 
@@ -12,6 +15,9 @@ namespace Ticketing.Catalog.Domain.Entities;
 /// 2. Bắt buộc có ít nhất 1 banner media trước khi SubmitForReview.
 /// 3. Publish chỉ khi tất cả TicketType đã khai báo capacity đầy đủ (capacity &gt; 0).
 /// 4. BannerMediaId tham chiếu lỏng tới Media module (không FK xuyên module).
+/// 5. Một Event có đúng MỘT <see cref="Currency"/> cho mọi hạng vé; đổi currency chỉ
+///    được phép khi sự kiện chưa có giao dịch (kiểm ở application handler vì Booking
+///    giữ order, Catalog không đọc được bảng đó).
 /// </para>
 /// </summary>
 public class Event
@@ -65,10 +71,22 @@ public class Event
     /// <summary>Logo ban tổ chức — tham chiếu tới Media module.</summary>
     public Guid? OrganizerLogoMediaId { get; private set; }
 
+    /// <summary>
+    /// Tiền tệ của TOÀN BỘ giá vé của sự kiện (ISO 4217). Một sự kiện chỉ có đúng một
+    /// currency — TicketType KHÔNG tự mang currency, nên "hai hạng vé khác currency" là
+    /// điều không thể biểu diễn, không phải thứ phải validate.
+    ///
+    /// <para>Null/blank khi tạo = <see cref="CurrencyCatalog.DefaultCode"/>. Dữ liệu cũ
+    /// đọc ra là VND vì cột NOT NULL default 'VND'.</para>
+    /// </summary>
+    public string Currency { get; private set; } = CurrencyCatalog.DefaultCode;
+
     public Guid OrganizerId { get; private set; }
+    public Guid OrganizationId { get; private set; }
     public DateTime StartAt { get; private set; }
     public DateTime EndAt { get; private set; }
     public EventStatus Status { get; private set; }
+    public bool IsFeatured { get; private set; }
     public DateTime? ApprovedAt { get; private set; }
     public string? CancelReason { get; private set; }
     public DateTime CreatedAt { get; private set; }
@@ -76,8 +94,60 @@ public class Event
 
     private readonly List<Show> _shows = new();
     public IReadOnlyList<Show> Shows => _shows.AsReadOnly();
+    private readonly List<EventCategoryAssignment> _categoryAssignments = new();
+    public IReadOnlyList<EventCategoryAssignment> CategoryAssignments => _categoryAssignments.AsReadOnly();
+
+    public void SetCategories(IEnumerable<EventCategory> categories)
+    {
+        _categoryAssignments.Clear();
+        foreach (var category in categories.DistinctBy(category => category.Id))
+            _categoryAssignments.Add(new EventCategoryAssignment(Id, category));
+    }
+
+    private static string? Sanitize(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html))
+            return html;
+
+        var sanitizer = new HtmlSanitizer();
+        sanitizer.AllowedTags.Clear();
+        foreach (var tag in new[] { "p", "br", "strong", "em", "u", "ul", "ol", "li", "a", "span", "div", "b", "i" })
+        {
+            sanitizer.AllowedTags.Add(tag);
+        }
+
+        sanitizer.AllowedAttributes.Clear();
+        foreach (var attribute in new[] { "href", "title", "target", "rel" })
+        {
+            sanitizer.AllowedAttributes.Add(attribute);
+        }
+
+        sanitizer.AllowedSchemes.Clear();
+        foreach (var scheme in new[] { "http", "https", "mailto" })
+        {
+            sanitizer.AllowedSchemes.Add(scheme);
+        }
+
+        return sanitizer.Sanitize(html);
+    }
 
     private Event() { }
+
+    /// <summary>
+    /// null/blank = mặc định VND. Mã không nằm trong danh sách cho phép thì ném
+    /// ArgumentException để tầng trên đổi thành ValidationException — không lặng lẽ
+    /// thay bằng VND, vì làm vậy là ghi sai tiền tệ vào một sự kiện đã chọn.
+    /// </summary>
+    private static string ResolveCurrency(string? currency)
+    {
+        if (string.IsNullOrWhiteSpace(currency))
+            return CurrencyCatalog.DefaultCode;
+
+        return CurrencyCatalog.Find(currency)?.Code
+            ?? throw new ArgumentException(
+                $"Currency {currency} is not supported. Allowed: {string.Join(", ", CurrencyCatalog.Supported.Select(c => c.Code))}.",
+                nameof(currency));
+    }
 
     public static Event Create(
         string title,
@@ -102,7 +172,11 @@ public class Event
         Guid organizerId,
         DateTime startAt,
         DateTime endAt,
-        DateTime? now = null)
+        DateTime? now = null,
+        bool isFeatured = false,
+        Guid organizationId = default,
+        Guid? id = null,
+        string? currency = null)
     {
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
         if (string.IsNullOrWhiteSpace(title))
@@ -122,10 +196,10 @@ public class Event
 
         return new Event
         {
-            Id = Guid.NewGuid(),
+            Id = id ?? Guid.NewGuid(),
             Title = title.Trim(),
-            Description = description,
-            Category = category,
+            Description = Sanitize(description),
+            Category = category?.Trim(),
             Mode = mode,
             VenueId = venueId,
             BannerMediaId = bannerMediaId,
@@ -142,10 +216,13 @@ public class Event
             OrganizerName = organizerName,
             OrganizerInfo = organizerInfo,
             OrganizerLogoMediaId = organizerLogoMediaId,
+            Currency = ResolveCurrency(currency),
             OrganizerId = organizerId,
+            OrganizationId = organizationId,
             StartAt = startAt,
             EndAt = endAt,
             Status = EventStatus.Draft,
+            IsFeatured = isFeatured,
             CreatedAt = utcNow,
             UpdatedAt = utcNow
         };
@@ -176,7 +253,9 @@ public class Event
         Guid? organizerLogoMediaId,
         DateTime startAt,
         DateTime endAt,
-        DateTime? now = null)
+        DateTime? now = null,
+        bool isFeatured = false,
+        string? currency = null)
     {
         EnsureDraft();
         if (string.IsNullOrWhiteSpace(title))
@@ -194,9 +273,20 @@ public class Event
             throw new ArgumentException("Offline event requires a venue.", nameof(venueId));
         }
 
+        // null/blank = giữ nguyên currency hiện tại. Đổi currency là đổi đơn vị của
+        // mọi TicketType.Price đã khai báo, nên handler phải chặn khi sự kiện đã có
+        // giao dịch TRƯỚC khi gọi vào đây.
+        var resolvedCurrency = string.IsNullOrWhiteSpace(currency) ? Currency : ResolveCurrency(currency);
+
+        if (Mode != mode || VenueId != venueId)
+        {
+            foreach (var show in _shows)
+                show.ClearMapVersion(now);
+        }
+
         Title = title.Trim();
-        Description = description;
-        Category = category;
+        Description = Sanitize(description);
+        Category = category?.Trim();
         Mode = mode;
         VenueId = venueId;
         BannerMediaId = bannerMediaId;
@@ -213,18 +303,20 @@ public class Event
         OrganizerName = organizerName;
         OrganizerInfo = organizerInfo;
         OrganizerLogoMediaId = organizerLogoMediaId;
+        Currency = resolvedCurrency;
         StartAt = startAt;
         EndAt = endAt;
+        IsFeatured = isFeatured;
         UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
     }
 
     /// <summary>
     /// Thêm Show — chỉ khi Event còn Draft, và thời gian phải nằm trong khoảng Event.
     /// </summary>
-    public Show AddShow(DateTime startAt, DateTime endAt, DateTime? now = null)
+    public Show AddShow(DateTime startAt, DateTime endAt, DateTime? now = null, Guid? id = null)
     {
         EnsureDraft();
-        var show = Show.Create(Id, startAt, endAt, StartAt, EndAt, now);
+        var show = Show.Create(Id, startAt, endAt, StartAt, EndAt, now, id);
         _shows.Add(show);
         UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
         return show;
@@ -243,20 +335,23 @@ public class Event
             throw new InvalidOperationException("Event requires a banner media before review.");
         }
 
-        if (_shows.Count == 0)
+        var activeShows = _shows.Where(s => s.Status is not (ShowStatus.Cancelled or ShowStatus.Completed)).ToList();
+        if (activeShows.Count == 0)
         {
-            throw new InvalidOperationException("Event requires at least one show before review.");
+            throw new InvalidOperationException("Event requires at least one non-closed show before review.");
         }
 
-        if (_shows.Any(s => s.TicketTypes.Count == 0))
+        if (activeShows.Any(s => s.TicketTypes.Count == 0))
         {
-            throw new InvalidOperationException("Every show requires at least one ticket type before review.");
+            throw new InvalidOperationException("Every active show requires at least one ticket type before review.");
         }
 
-        if (_shows.SelectMany(s => s.TicketTypes).Any(t => t.Capacity <= 0))
+        if (activeShows.SelectMany(s => s.TicketTypes).Any(t => t.Capacity <= 0))
         {
             throw new InvalidOperationException("Every ticket type must declare capacity greater than zero before review.");
         }
+
+        EnsureVenueMapVersions();
 
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
         Status = EventStatus.PendingReview;
@@ -278,10 +373,30 @@ public class Event
             throw new InvalidOperationException($"Cannot approve event in status {Status}.");
         }
 
+        // Suất có thể bị hủy giữa lúc submit và lúc duyệt. Không publish một event
+        // không còn suất bán được — payload khi đó rỗng và không có gì để provision.
+        if (_shows.All(s => s.Status is (ShowStatus.Cancelled or ShowStatus.Completed)))
+        {
+            throw new InvalidOperationException("Event requires at least one non-closed show before approval.");
+        }
+
+        EnsureVenueMapVersions();
+
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
         Status = EventStatus.Published;
         ApprovedAt = utcNow;
         UpdatedAt = utcNow;
+    }
+
+    public void RejectReview(string reason, DateTime? now = null)
+    {
+        if (Status != EventStatus.PendingReview)
+            throw new InvalidOperationException($"Cannot reject event in status {Status}.");
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new ArgumentException("Review rejection reason is required.", nameof(reason));
+        Status = EventStatus.Draft;
+        CancelReason = reason.Trim();
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
     }
 
     /// <summary>
@@ -301,12 +416,19 @@ public class Event
 
     /// <summary>
     /// Đánh dấu Completed khi show cuối cùng kết thúc.
+    /// Invariant: mọi show phải Completed | Cancelled — aggregate không được biểu diễn
+    /// "event đã xong" khi còn suất chưa kết thúc.
     /// </summary>
     public void MarkCompleted(DateTime? now = null)
     {
         if (Status != EventStatus.Published)
         {
             throw new InvalidOperationException($"Cannot complete event in status {Status}.");
+        }
+
+        if (_shows.Any(show => show.Status is not (ShowStatus.Completed or ShowStatus.Cancelled)))
+        {
+            throw new InvalidOperationException("Cannot complete event while a show is still open.");
         }
 
         Status = EventStatus.Completed;
@@ -319,5 +441,12 @@ public class Event
         {
             throw new InvalidOperationException($"Event can only be modified in Draft, current status is {Status}.");
         }
+    }
+
+    private void EnsureVenueMapVersions()
+    {
+        if (Mode == EventMode.Offline && _shows.Any(show =>
+                show.Status is not (ShowStatus.Cancelled or ShowStatus.Completed) && show.MapVersionId is null))
+            throw new InvalidOperationException("Every active offline show requires a map version before publish.");
     }
 }

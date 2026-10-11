@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Notification.Api.Hubs;
 using Ticketing.Notification.Api.Services;
+using Ticketing.Infrastructure.Outbox;
+using Ticketing.Core.Contracts.IntegrationEvents;
+using Ticketing.Notification.Application;
 using Ticketing.Notification.Application.Interfaces;
 using Ticketing.Notification.Application.Services;
 using Ticketing.Notification.Infrastructure.Email;
@@ -44,6 +47,8 @@ public static class NotificationModuleExtensions
 
         // Channel configuration
         services.Configure<EmailConfiguration>(configuration.GetSection("Notification:Email"));
+        services.AddSingleton<EmailSendPacer>(sp => new EmailSendPacer(
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<EmailConfiguration>>().Value.MaxSendsPerSecond));
         services.Configure<TelegramConfiguration>(configuration.GetSection("Notification:Telegram"));
         services.Configure<FirebaseConfiguration>(configuration.GetSection("Notification:Firebase"));
 
@@ -59,10 +64,46 @@ public static class NotificationModuleExtensions
 
         // Application services
         services.AddScoped<ITemplateService, TemplateService>();
+        services.AddScoped<INotificationTemplateResolver, NotificationTemplateResolver>();
+        services.AddScoped<INotificationConfigService, NotificationConfigService>();
         services.AddScoped<ITemplateRenderingService, TemplateRenderingService>();
         services.AddScoped<IUserPreferenceService, UserPreferenceService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<NotificationDataSeeder>();
+        services.AddOutboxConsumer<IdentityAccountEmailConsumer>("identity.email_confirmation_requested");
+        services.AddOutboxConsumer<IdentityPasswordResetEmailConsumer>("identity.password_reset_requested");
+        services.AddOutboxConsumer<IdentityPasswordChangedEmailConsumer>("identity.password_changed");
+
+        // Đồng bộ hồ sơ (email/số điện thoại) từ Identity sang bảng mirror NotificationUsers.
+        // Không có event này thì mọi kênh Email/SMS đều bị bỏ qua vì không tìm được địa chỉ.
+        services.AddOutboxConsumer<IdentityUserProfileChangedConsumer>("identity.user_profile_changed");
+
+        // Thông báo sự kiện cho người mua. Chạy sau khi transaction thanh toán commit,
+        // nên lỗi gửi không đụng tới trạng thái booking/thanh toán.
+        services.AddOutboxConsumer<BookingSucceededNotificationConsumer>("ticket.issued");
+        services.AddOutboxConsumer<BookingFailedNotificationConsumer>("payment.late_success_refund_pending");
+        foreach (var eventType in new[] { "payment.refund_requested", "payment.refunded" })
+        {
+            var refundEventType = eventType;
+            services.AddOutboxConsumer(refundEventType, sp => new PaymentRefundNotificationConsumer(
+                refundEventType,
+                sp.GetRequiredService<INotificationService>(),
+                sp.GetRequiredService<Ticketing.Core.Contracts.IBookingOrderReader>(),
+                sp.GetRequiredService<Ticketing.Core.Contracts.ICatalogEventReader>(),
+                sp.GetRequiredService<Ticketing.Core.Contracts.ICatalogShowScheduleReader>(),
+                sp.GetRequiredService<ILogger<PaymentRefundNotificationConsumer>>()));
+        }
+        foreach (var eventType in new[] { CatalogEventTypes.EventCancelled, CatalogEventTypes.ShowCancelled })
+        {
+            var cancellationEventType = eventType;
+            services.AddOutboxConsumer(eventType, sp => new EventCancellationNotificationConsumer(
+                cancellationEventType,
+                sp.GetRequiredService<INotificationService>(),
+                sp.GetRequiredService<Ticketing.Core.Contracts.IBookingOrderReader>(),
+                sp.GetRequiredService<Ticketing.Core.Contracts.ICatalogEventReader>(),
+                sp.GetRequiredService<Ticketing.Core.Contracts.ICatalogShowScheduleReader>(),
+                sp.GetRequiredService<ILogger<EventCancellationNotificationConsumer>>()));
+        }
 
         // Background services
         services.AddHostedService<NotificationInitializer>();

@@ -8,36 +8,36 @@ export default {
       colors: {
         // Dark theme surfaces
         base: {
-          DEFAULT: '#0d0f10',
-          light: '#111315',
-          card: '#1a1c1e',
-          cardhover: '#222528',
+          DEFAULT: 'rgb(var(--tbx-bg-rgb) / <alpha-value>)',
+          light: 'rgb(var(--tbx-bg-light-rgb) / <alpha-value>)',
+          card: 'rgb(var(--tbx-surface-rgb) / <alpha-value>)',
+          cardhover: 'rgb(var(--tbx-surface-elevated-rgb) / <alpha-value>)',
         },
         // Brand green
         brand: {
-          DEFAULT: '#00e676',
-          dark: '#1fd15a',
-          deep: '#00c853',
-          header: '#0e3d2f',
-          headerlight: '#14543f',
-          dim: '#0a2a21',
+          DEFAULT: 'rgb(var(--tbx-accent-rgb) / <alpha-value>)',
+          dark: 'rgb(var(--tbx-accent-600-rgb) / <alpha-value>)',
+          deep: 'rgb(var(--tbx-accent-700-rgb) / <alpha-value>)',
+          header: 'var(--tbx-header)',
+          headerlight: 'var(--tbx-header-light)',
+          dim: 'var(--tbx-header-deep)',
         },
         blue: {
-          brand: '#00b0ff',
+          brand: 'var(--tbx-info)',
         },
-        muted: 'var(--tbx-muted)',
+        muted: 'rgb(var(--tbx-muted-rgb) / <alpha-value>)',
         // ---- --tbx-* design tokens (official, dark/green, Home sync) ----
-        bg: 'var(--tbx-bg)',
+        bg: 'rgb(var(--tbx-bg-rgb) / <alpha-value>)',
         surface: 'var(--tbx-surface)',
         'surface-elevated': 'var(--tbx-surface-elevated)',
         accent: {
-          DEFAULT: 'var(--tbx-accent)',
-          600: 'var(--tbx-accent-600)',
-          700: 'var(--tbx-accent-700)',
+          DEFAULT: 'rgb(var(--tbx-accent-rgb) / <alpha-value>)',
+          600: 'rgb(var(--tbx-accent-600-rgb) / <alpha-value>)',
+          700: 'rgb(var(--tbx-accent-700-rgb) / <alpha-value>)',
           soft: 'var(--tbx-accent-soft)',
         },
-        ink: 'var(--tbx-ink)',
-        dim: 'var(--tbx-dim)',
+        ink: 'rgb(var(--tbx-ink-rgb) / <alpha-value>)',
+        dim: 'rgb(var(--tbx-dim-rgb) / <alpha-value>)',
         border: 'var(--tbx-border)',
       },
       fontFamily: {
@@ -57,9 +57,9 @@ export default {
         full: 'var(--tbx-radius-full)',
       },
       boxShadow: {
-        card: '0 4px 20px rgba(0, 0, 0, 0.35)',
-        cardhover: '0 10px 30px rgba(0, 0, 0, 0.5)',
-        glow: '0 0 24px rgba(0, 230, 118, 0.25)',
+        card: 'var(--tbx-shadow)',
+        cardhover: 'var(--tbx-shadow-lg)',
+        glow: 'var(--tbx-glow)',
       },
       maxWidth: {
         page: '1200px',

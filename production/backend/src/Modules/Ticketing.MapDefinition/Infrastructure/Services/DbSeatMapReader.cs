@@ -19,6 +19,10 @@ namespace Ticketing.MapDefinition.Infrastructure.Services;
 /// </summary>
 public sealed class DbSeatMapReader(MapDefinitionDbContext db) : ISeatMapReader
 {
+    public Task<Guid?> GetSectionVenueIdAsync(Guid sectionId, CancellationToken cancellationToken = default)
+        => db.Sections.AsNoTracking().Where(s => s.Id == sectionId)
+            .Select(s => (Guid?)s.CatalogVenueId).FirstOrDefaultAsync(cancellationToken);
+
     public async Task<int?> GetSectionCapacityAsync(
         Guid sectionId, CancellationToken cancellationToken = default)
     {

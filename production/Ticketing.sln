@@ -3,13 +3,15 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ticketing.Api", "backend\Ticketing.Api.csproj", "{BA814BCB-E6E2-4CA8-8444-DEEC821C5631}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ticketing.Api", "backend\src\Ticketing.Api\Ticketing.Api.csproj", "{BA814BCB-E6E2-4CA8-8444-DEEC821C5631}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ticketing.Api.Tests", "tests\Ticketing.Api.Tests.csproj", "{E4C65CF4-A33A-44C6-B79F-FF739E94A5EA}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{2A71E52A-F835-4A75-9C29-D6A612E2AA8F}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ticketing.InventoryBooking.Tests", "tests\Ticketing.InventoryBooking.Tests\Ticketing.InventoryBooking.Tests.csproj", "{C8094142-810C-48F2-8761-21C8216FA7DC}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ticketing.Catalog.Tests", "tests\Modules\Ticketing.Catalog.Tests\Ticketing.Catalog.Tests.csproj", "{D4E7B3A1-2F65-4C8D-9A10-7B6E5D4C3F21}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -32,8 +34,13 @@ Global
 		{C8094142-810C-48F2-8761-21C8216FA7DC}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{C8094142-810C-48F2-8761-21C8216FA7DC}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{C8094142-810C-48F2-8761-21C8216FA7DC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D4E7B3A1-2F65-4C8D-9A10-7B6E5D4C3F21}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D4E7B3A1-2F65-4C8D-9A10-7B6E5D4C3F21}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D4E7B3A1-2F65-4C8D-9A10-7B6E5D4C3F21}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D4E7B3A1-2F65-4C8D-9A10-7B6E5D4C3F21}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{C8094142-810C-48F2-8761-21C8216FA7DC} = {2A71E52A-F835-4A75-9C29-D6A612E2AA8F}
+		{D4E7B3A1-2F65-4C8D-9A10-7B6E5D4C3F21} = {2A71E52A-F835-4A75-9C29-D6A612E2AA8F}
 	EndGlobalSection
 EndGlobal

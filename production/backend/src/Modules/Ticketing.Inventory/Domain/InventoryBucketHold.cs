@@ -36,5 +36,8 @@ public class InventoryBucketHold
     /// </summary>
     public bool Released { get; set; }
 
+    /// <summary>Set when this reservation moves from held capacity to sold capacity.</summary>
+    public DateTime? SoldAt { get; set; }
+
     public DateTime CreatedAt { get; set; }
 }

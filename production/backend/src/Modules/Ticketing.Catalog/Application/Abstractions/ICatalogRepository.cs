@@ -1,5 +1,8 @@
+using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
+using Ticketing.Core.Models.Paging;
+using Npgsql;
 
 namespace Ticketing.Catalog.Application.Abstractions;
 
@@ -10,17 +13,39 @@ public interface ICatalogRepository
 {
     // --- Venue ---
     Task<Venue?> GetVenueByIdAsync(Guid id, CancellationToken ct = default);
+    Task<bool> UpdateVenueIfUnpublishedAsync(Guid venueId, Action<Venue> update, CancellationToken ct = default);
     Task AddVenueAsync(Venue venue, CancellationToken ct = default);
 
     // --- Event (aggregate root, load kèm Shows + TicketTypes) ---
     Task<Event?> GetEventByIdAsync(Guid id, CancellationToken ct = default);
-    Task<Event?> GetEventForOrganizerAsync(Guid id, Guid organizerId, CancellationToken ct = default);
+    Task<Event?> GetEventForOrganizerAsync(Guid id, Guid organizerId, Guid organizationId = default, CancellationToken ct = default);
     Task<Event?> GetEventByShowIdAsync(Guid showId, CancellationToken ct = default);
     Task<Event?> GetEventByTicketTypeIdAsync(Guid ticketTypeId, CancellationToken ct = default);
-    Task<List<Event>> GetEventsForOrganizerAsync(Guid organizerId, CancellationToken ct = default);
+    Task<Guid?> GetShowIdForTicketTypeAsync(Guid ticketTypeId, CancellationToken ct = default);
+    /// <summary>Currency của event sở hữu hạng vé (projection hẹp cho mapper).</summary>
+    Task<string?> GetEventCurrencyByTicketTypeIdAsync(Guid ticketTypeId, CancellationToken ct = default);
+    /// <summary>Currency của event sở hữu show (projection hẹp cho mapper).</summary>
+    Task<string?> GetEventCurrencyByShowIdAsync(Guid showId, CancellationToken ct = default);
+    Task<List<Event>> GetEventsForOrganizerAsync(Guid organizerId, Guid organizationId = default, CancellationToken ct = default);
+    /// <summary>Lọc + đếm + phân trang tại DB cho danh sách Ban tổ chức (không tải toàn bộ events).</summary>
+    Task<PagedResult<EventDto>> SearchOrganizerEventsAsync(
+        Application.Queries.OrganizerEventFilter filter, Guid organizerId, Guid organizationId, CancellationToken ct = default);
     Task<List<Event>> GetPublicEventsAsync(CancellationToken ct = default);
+    /// <summary>Checks for a public offline show with an assigned map at the venue.</summary>
+    Task<bool> HasPublicEventForVenueAsync(Guid venueId, CancellationToken ct = default);
+    Task<IReadOnlyList<Guid>> GetPublicAssignedMapVersionIdsAsync(Guid venueId, CancellationToken ct = default);
+    Task<List<Event>> GetAllEventsForAdminAsync(CancellationToken ct = default);
+    Task<PagedResult<PublicEventDto>> SearchPublicEventsAsync(Application.Queries.PublicEventFilter filter, CancellationToken ct = default);
     Task AddEventAsync(Event eventAggregate, CancellationToken ct = default);
+    Task<List<EventCategory>> GetCategoriesBySlugsAsync(IEnumerable<string> slugs, CancellationToken ct = default);
     Task SaveChangesAsync(CancellationToken ct = default);
+    Task CommitEventAsync(
+        Guid eventId,
+        Guid? venueId,
+        Func<Event?, Task> prepare,
+        Func<Event?, NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox,
+        CancellationToken ct = default,
+        Guid? targetVenueId = null); // target is also venue-locked when a draft changes venue
 }
 
 public static class CatalogRepositoryFilters

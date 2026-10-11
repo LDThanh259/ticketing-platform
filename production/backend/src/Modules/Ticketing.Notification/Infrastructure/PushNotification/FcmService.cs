@@ -118,11 +118,15 @@ public class FcmService : IFcmService
         {
             _logger.LogWarning(
                 "FCM not configured; skipping multicast to {TokenCount} token(s).", tokens.Count);
+
+            // KHÔNG trả toàn bộ token vào InvalidTokens. Thiếu credential là lỗi cấu hình
+            // của hệ thống, không phải bằng chứng token hỏng; coi là hỏng sẽ khiến
+            // NotificationService vô hiệu hoá đúng những token đang tốt, và chỉ một lần
+            // deploy thiếu credential là mất toàn bộ push của mọi người dùng.
             return new FcmMulticastResult
             {
                 SuccessCount = 0,
-                FailureCount = tokens.Count,
-                InvalidTokens = new List<string>(tokens)
+                FailureCount = 0
             };
         }
 
@@ -189,6 +193,7 @@ public class FcmService : IFcmService
             var response = await messaging.SendEachForMulticastAsync(message);
 
             var invalidTokens = new List<string>();
+            var successfulTokens = new List<string>();
             var results = new List<FcmResult>();
 
             for (var i = 0; i < response.Responses.Count; i++)
@@ -196,6 +201,7 @@ public class FcmService : IFcmService
                 var sendResponse = response.Responses[i];
                 if (sendResponse.IsSuccess)
                 {
+                    successfulTokens.Add(tokens[i]);
                     results.Add(new FcmResult
                     {
                         Success = true,
@@ -222,17 +228,20 @@ public class FcmService : IFcmService
                 SuccessCount = response.SuccessCount,
                 FailureCount = response.FailureCount,
                 Results = results,
+                SuccessfulTokens = successfulTokens,
                 InvalidTokens = invalidTokens
             };
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error sending FCM multicast message");
+
+            // Sự cố hạ tầng/GC, KHÔNG phải tín hiệu "token không hợp lệ". Trả danh sách rỗng để
+            // không vô hiệu hoá token đang tốt; thông báo sẽ được thử lại theo chu kỳ.
             return new FcmMulticastResult
             {
                 SuccessCount = 0,
-                FailureCount = tokens.Count,
-                InvalidTokens = new List<string>(tokens)
+                FailureCount = tokens.Count
             };
         }
     }
@@ -309,6 +318,7 @@ public class FcmService : IFcmService
         {
             SuccessCount = result.SuccessCount,
             FailureCount = result.FailureCount,
+            SuccessfulTokens = result.SuccessfulTokens,
             InvalidTokens = result.InvalidTokens
         };
     }
@@ -405,13 +415,16 @@ public class FcmService : IFcmService
     private FcmResult NotConfiguredResult()
     {
         _logger.LogWarning("FCM is not configured; skipping push send.");
+
+        // IsInvalidToken PHẢI false: đây là lỗi cấu hình phía hệ thống, đánh dấu token là
+        // hỏng sẽ khiến NotificationService vô hiệu hoá token đang hoạt động bình thường.
         return new FcmResult
         {
             Success = false,
             ErrorCode = "NOT_CONFIGURED",
             ErrorMessage = "Firebase credentials are not configured.",
             IsRetryable = false,
-            IsInvalidToken = true
+            IsInvalidToken = false
         };
     }
 
@@ -452,8 +465,19 @@ public class FcmService : IFcmService
             or MessagingErrorCode.Internal
             or MessagingErrorCode.QuotaExceeded;
 
+    /// <summary>
+    /// Chỉ coi là "token chết" khi lỗi nói thẳng về token.
+    ///
+    /// <para><b>Vì sao không tính <c>InvalidArgument</c>.</b> Firebase trả mã này cho cả
+    /// request hỏng (payload/giá trị không hợp lệ) lẫn token sai định dạng. Một lỗi ở tầng
+    /// gọi sẽ khiến TOÀN BỘ token trong batch bị đánh dấu hỏng và bị vô hiệu hoá — đúng cái
+    /// sự cố mà nhánh "chưa cấu hình" ở trên vừa gây ra, chỉ khác đường vào. Hai mã còn lại
+    /// là kết luận riêng về từng token và đáng tin.</para>
+    ///
+    /// <para><c>Unavailable</c>/<c>Internal</c>/<c>QuotaExceeded</c> là lỗi tạm thời nên đã
+    /// được loại khỏi danh sách này và đi vào <see cref="IsRetryableError"/>.</para>
+    /// </summary>
     private static bool IsInvalidTokenError(MessagingErrorCode? errorCode)
-        => errorCode is MessagingErrorCode.InvalidArgument
-            or MessagingErrorCode.Unregistered
+        => errorCode is MessagingErrorCode.Unregistered
             or MessagingErrorCode.SenderIdMismatch;
 }

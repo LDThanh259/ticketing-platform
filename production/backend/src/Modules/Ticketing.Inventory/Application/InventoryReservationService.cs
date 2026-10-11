@@ -83,9 +83,8 @@ public sealed class InventoryReservationService : IInventoryReservationService
             cmd.Parameters.Add(new NpgsqlParameter("id", id));
             cmd.Parameters.Add(new NpgsqlParameter("dbNow", dbNow));
 
-            if (connection.State != System.Data.ConnectionState.Open)
-                await connection.OpenAsync(ct);
-
+            // No manual Open: Npgsql opens the connection per command and closes it when the
+            // command is disposed. A UoW/transaction keeps it open for its own duration.
             await using (var reader = await cmd.ExecuteReaderAsync(ct))
             {
                 if (await reader.ReadAsync(ct))
@@ -113,21 +112,39 @@ public sealed class InventoryReservationService : IInventoryReservationService
             return new ReserveGaResult(false, 0);
 
         // Cùng pattern: raw command trên connection/transaction của UoW.
-        // F1-GA fix — ATOMIC PAIRING bằng 1 statement (CTE): UPDATE tăng HeldQuantity và
-        // INSERT row inventory_bucket_holds xảy ra cùng lúc — không thể lệch state giữa
-        // 2 lệnh (crash/timeout), đồng thời chỉ 1 round-trip trên hot row.
-        // Capacity check trong WHERE của UPDATE; CHECK constraint chk_bucket_capacity backstop.
+        // Atomic reclaim + reserve: the counter excludes expired GA holds only when
+        // this transaction can also claim their rows, then pairs that reclaim with
+        // the new reservation. A failed capacity check leaves the expired rows intact.
         await using var cmd = connection.CreateCommand();
         if (transaction is not null)
             cmd.Transaction = transaction;
         cmd.CommandText = """
-            WITH updated AS (
-                UPDATE "inventory_buckets"
-                SET "HeldQuantity" = "HeldQuantity" + @qty
-                WHERE "Id" = @bucketId
-                  AND "ShowId" = @showId
-                  AND "SellableCapacity" - "SoldQuantity" - "HeldQuantity" >= @qty
-                RETURNING "Id", "SellableCapacity" - "SoldQuantity" - "HeldQuantity" AS remaining
+            WITH expired AS MATERIALIZED (
+                SELECT "Id", "Quantity"
+                FROM "inventory_bucket_holds"
+                WHERE "BucketId" = @bucketId
+                  AND "Released" = FALSE
+                  AND "ExpiresAt" <= @dbNow
+                ORDER BY "BucketId", "Id"
+                FOR UPDATE SKIP LOCKED
+            ), expired_total AS (
+                SELECT COALESCE(SUM("Quantity"), 0)::int AS quantity FROM expired
+            ), updated AS (
+                UPDATE "inventory_buckets" b
+                SET "HeldQuantity" = b."HeldQuantity" - expired_total.quantity + @qty,
+                    "Version" = b."Version" + 1
+                FROM expired_total
+                WHERE b."Id" = @bucketId
+                  AND b."ShowId" = @showId
+                  AND b."SellableCapacity" - b."SoldQuantity" - (b."HeldQuantity" - expired_total.quantity) >= @qty
+                RETURNING b."Id", b."Version",
+                          b."SellableCapacity" - b."SoldQuantity" - b."HeldQuantity" AS remaining
+            ), released AS (
+                UPDATE "inventory_bucket_holds" h
+                SET "Released" = TRUE
+                FROM expired e, updated u
+                WHERE h."Id" = e."Id"
+                RETURNING h."Id"
             ), inserted AS (
                 INSERT INTO "inventory_bucket_holds"
                     ("HoldId", "BucketId", "Quantity", "ExpiresAt", "Released", "CreatedAt")
@@ -135,18 +152,17 @@ public sealed class InventoryReservationService : IInventoryReservationService
                 FROM updated u
                 RETURNING 1
             )
-            SELECT u."remaining" FROM updated u;
+            SELECT u."remaining", u."Version" FROM updated u;
             """;
         cmd.Parameters.Add(new NpgsqlParameter("qty", quantity));
         cmd.Parameters.Add(new NpgsqlParameter("bucketId", bucketId));
         cmd.Parameters.Add(new NpgsqlParameter("showId", showId));
         cmd.Parameters.Add(new NpgsqlParameter("holdId", holdId));
         cmd.Parameters.Add(new NpgsqlParameter("expiresAt", expiresAt));
-
-        if (connection.State != System.Data.ConnectionState.Open)
-            await connection.OpenAsync(ct);
+        cmd.Parameters.Add(new NpgsqlParameter("dbNow", dbNow));
 
         var remaining = 0;
+        long version = 0;
         var updated = 0;
         await using (var reader = await cmd.ExecuteReaderAsync(ct))
         {
@@ -154,12 +170,13 @@ public sealed class InventoryReservationService : IInventoryReservationService
             {
                 updated++;
                 remaining = reader.GetInt32(0);
+                version = reader.GetInt64(1);
             }
         }
 
         if (updated > 0)
         {
-            await NotifyBucketChangeAsync(showId, bucketId, remaining, ct);
+            await NotifyBucketChangeAsync(showId, bucketId, remaining, version, ct);
             return new ReserveGaResult(true, remaining);
         }
 
@@ -167,52 +184,80 @@ public sealed class InventoryReservationService : IInventoryReservationService
         // Đọc TRÊN CÙNG connection UoW (không mở connection pool mới qua _db context —
         // dưới tải cao 300 contenders giữ pool connections → pool exhaustion → timeout).
         var current = 0;
+        var expiredRowsRemain = false;
         await using (var availCmd = connection.CreateCommand())
         {
             if (transaction is not null)
                 availCmd.Transaction = transaction;
             availCmd.CommandText = """
-                SELECT "SellableCapacity" - "SoldQuantity" - "HeldQuantity"
-                FROM "inventory_buckets"
-                WHERE "Id" = @bucketId AND "ShowId" = @showId
+                SELECT b."SellableCapacity" - b."SoldQuantity" - b."HeldQuantity"
+                       + COALESCE((
+                           SELECT SUM(h."Quantity")
+                           FROM "inventory_bucket_holds" h
+                           WHERE h."BucketId" = b."Id"
+                             AND h."Released" = FALSE
+                             AND h."ExpiresAt" <= @dbNow
+                       ), 0),
+                       EXISTS (
+                           SELECT 1 FROM "inventory_bucket_holds" h
+                           WHERE h."BucketId" = b."Id"
+                             AND h."Released" = FALSE
+                             AND h."ExpiresAt" <= @dbNow
+                       )
+                FROM "inventory_buckets" b
+                WHERE b."Id" = @bucketId AND b."ShowId" = @showId
                 """;
             availCmd.Parameters.Add(new NpgsqlParameter("bucketId", bucketId));
             availCmd.Parameters.Add(new NpgsqlParameter("showId", showId));
-            var result = await availCmd.ExecuteScalarAsync(ct);
-            if (result is not null)
-                current = Convert.ToInt32(result);
+            availCmd.Parameters.Add(new NpgsqlParameter("dbNow", dbNow));
+            await using var reader = await availCmd.ExecuteReaderAsync(ct);
+            if (await reader.ReadAsync(ct))
+            {
+                current = Convert.ToInt32(reader.GetValue(0));
+                expiredRowsRemain = reader.GetBoolean(1);
+            }
         }
-        return new ReserveGaResult(false, current);
+        return new ReserveGaResult(false, current, Retryable: expiredRowsRemain && current >= quantity);
     }
 
-    public async Task MarkSoldAsync(Guid holdId, DateTime dbNow, CancellationToken ct)
+    public async Task MarkSoldAsync(
+        Guid holdId, DateTime dbNow,
+        IReadOnlyCollection<Guid> inventoryUnitIds,
+        IReadOnlyDictionary<Guid, int> bucketQuantities,
+        CancellationToken ct)
     {
+        var ownsTransaction = _db.Database.CurrentTransaction is null;
+        await using var tx = ownsTransaction
+            ? await _db.Database.BeginTransactionAsync(ct)
+            : null;
+
+        var expectedUnitIds = inventoryUnitIds.Distinct().OrderBy(id => id).ToArray();
+        var connection = (NpgsqlConnection)_db.Database.GetDbConnection();
+        // Lock the expected rows before reading them. A missing/expired unit is
+        // a hard failure, never a partial sale.
+        await using (var lockCmd = connection.CreateCommand())
+        {
+            lockCmd.Transaction = (NpgsqlTransaction?)_db.Database.CurrentTransaction?.GetDbTransaction();
+            lockCmd.CommandText = "SELECT \"Id\" FROM \"inventory_units\" WHERE \"Id\" = ANY(@ids) ORDER BY \"Id\" FOR UPDATE";
+            lockCmd.Parameters.Add(new NpgsqlParameter<Guid[]>("ids", expectedUnitIds));
+            await using var locked = await lockCmd.ExecuteReaderAsync(ct);
+            var lockedIds = new HashSet<Guid>();
+            while (await locked.ReadAsync(ct)) lockedIds.Add(locked.GetGuid(0));
+            if (lockedIds.Count != expectedUnitIds.Length)
+                throw new InvalidOperationException($"Hold {holdId} references missing inventory units.");
+        }
+
         var units = await _db.InventoryUnits
-            .Where(u => u.ActiveHoldId == holdId && u.Status == InventoryUnitStatus.Held)
+            .Where(u => expectedUnitIds.Contains(u.Id)
+                && u.ActiveHoldId == holdId
+                && u.Status == InventoryUnitStatus.Held
+                && u.HoldExpiresAt != null
+                && u.HoldExpiresAt > dbNow)
+            .OrderBy(u => u.Id)
             .ToListAsync(ct);
 
-        // F1-GA fix — đánh dấu các bucket_hold của hold này là Released TRƯỚC KHI hết hạn:
-        // nếu không, sweep sau này sẽ thấy row chưa released và decrement nhầm HeldQuantity
-        // của GA đã bán (lệch số liệu ngược hướng — bucket hiện available cao hơn thực tế).
-        // Đánh dấu trong CÙNG SaveChangesAsync với units -> cùng transaction, all-or-nothing.
-        // KHÔNG trừ HeldQuantity ở đây: số giữ đó sẽ chuyển thành SoldQuantity ở luồng payment.
-        var bucketHolds = await _db.InventoryBucketHolds
-            .Where(bh => bh.HoldId == holdId && !bh.Released)
-            .ToListAsync(ct);
-        foreach (var bh in bucketHolds)
-        {
-            bh.Released = true;
-        }
-
-        if (units.Count == 0)
-        {
-            // Không có ghế nhưng có thể vẫn còn bucket_hold (hold chỉ có GA) — vẫn lưu.
-            if (bucketHolds.Count > 0)
-            {
-                await _db.SaveChangesAsync(ct);
-            }
-            return;
-        }
+        if (units.Count != expectedUnitIds.Length)
+            throw new InvalidOperationException($"Hold {holdId} no longer owns all requested inventory units.");
 
         foreach (var unit in units)
         {
@@ -222,12 +267,103 @@ public sealed class InventoryReservationService : IInventoryReservationService
             unit.HoldExpiresAt = null;
             unit.Version++;
         }
-        await _db.SaveChangesAsync(ct);
 
-        // Units là tracked entities — Version mới đã có sẵn (unit.Version++ ở trên).
-        var versions = units.ToDictionary(u => u.Id, u => (long)u.Version);
-        await NotifySeatChangesAsync(units.Select(u => u.Id).ToArray(),
-            units[0].ShowId, InventoryUnitStatus.Sold, null, versions, ct);
+        var bucketResults = new List<(Guid BucketId, Guid ShowId, int Remaining, long Version)>();
+        var activeBucketQuantities = new Dictionary<Guid, int>();
+        await using (var lockCmd = connection.CreateCommand())
+        {
+            lockCmd.Transaction = (NpgsqlTransaction?)_db.Database.CurrentTransaction?.GetDbTransaction();
+            lockCmd.CommandText = """
+                SELECT "BucketId", "Quantity", "ExpiresAt"
+                FROM "inventory_bucket_holds"
+                WHERE "HoldId" = @holdId AND "Released" = FALSE
+                ORDER BY "BucketId", "Id"
+                FOR UPDATE
+                """;
+            lockCmd.Parameters.Add(new NpgsqlParameter("holdId", holdId));
+            await using var reader = await lockCmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                if (reader.GetFieldValue<DateTime>(2) <= dbNow)
+                    throw new InvalidOperationException($"Hold {holdId} has expired inventory allocation.");
+                var bucketId = reader.GetGuid(0);
+                activeBucketQuantities[bucketId] = activeBucketQuantities.GetValueOrDefault(bucketId) + reader.GetInt32(1);
+            }
+        }
+
+        if (activeBucketQuantities.Count != bucketQuantities.Count
+            || activeBucketQuantities.Any(x => !bucketQuantities.TryGetValue(x.Key, out var qty) || qty != x.Value))
+            throw new InvalidOperationException($"Hold {holdId} no longer owns all requested GA inventory.");
+
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.Transaction = (NpgsqlTransaction?)_db.Database.CurrentTransaction?.GetDbTransaction();
+            cmd.CommandText = """
+                WITH sold AS (
+                    UPDATE "inventory_bucket_holds"
+                    SET "Released" = TRUE,
+                        "SoldAt" = @dbNow
+                    WHERE "Id" IN (
+                        SELECT h."Id"
+                        FROM "inventory_bucket_holds" h
+                        JOIN "inventory_buckets" b ON b."Id" = h."BucketId"
+                        WHERE h."HoldId" = @holdId
+                          AND h."Released" = FALSE
+                          AND h."ExpiresAt" > @dbNow
+                        ORDER BY b."Id", h."Id"
+                        FOR UPDATE OF h, b
+                    )
+                    RETURNING "BucketId", "Quantity"
+                ), agg AS (
+                    SELECT "BucketId", SUM("Quantity")::int AS qty
+                    FROM sold
+                    GROUP BY "BucketId"
+                ), locked_buckets AS MATERIALIZED (
+                    SELECT b."Id"
+                    FROM "inventory_buckets" b
+                    JOIN agg a ON a."BucketId" = b."Id"
+                    ORDER BY b."Id"
+                    FOR UPDATE OF b
+                ), moved AS (
+                    UPDATE "inventory_buckets" b
+                    SET "HeldQuantity" = b."HeldQuantity" - agg.qty,
+                        "SoldQuantity" = b."SoldQuantity" + agg.qty,
+                        "Version" = b."Version" + 1
+                    FROM agg
+                    JOIN locked_buckets l ON l."Id" = agg."BucketId"
+                    WHERE b."Id" = agg."BucketId"
+                      AND b."HeldQuantity" >= agg.qty
+                    RETURNING b."Id", b."ShowId", b."Version",
+                              b."SellableCapacity" - b."SoldQuantity" - b."HeldQuantity" AS remaining
+                )
+                SELECT "Id", "ShowId", "remaining", "Version" FROM moved
+                """;
+            cmd.Parameters.Add(new NpgsqlParameter("holdId", holdId));
+            cmd.Parameters.Add(new NpgsqlParameter("dbNow", dbNow));
+
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                bucketResults.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetInt32(2), reader.GetInt64(3)));
+            }
+        }
+
+        if (bucketResults.Count != activeBucketQuantities.Count)
+            throw new InvalidOperationException($"Hold {holdId} could not move all GA inventory to sold.");
+
+        await _db.SaveChangesAsync(ct);
+        if (tx is not null)
+            await tx.CommitAsync(ct);
+
+        if (units.Count > 0)
+        {
+            var versions = units.ToDictionary(u => u.Id, u => (long)u.Version);
+            await NotifySeatChangesAsync(units.Select(u => u.Id).ToArray(),
+                units[0].ShowId, InventoryUnitStatus.Sold, null, versions, ct);
+        }
+
+        foreach (var bucket in bucketResults)
+            await NotifyBucketChangeAsync(bucket.ShowId, bucket.BucketId, bucket.Remaining, bucket.Version, ct);
     }
 
     /// <inheritdoc />
@@ -243,70 +379,87 @@ public sealed class InventoryReservationService : IInventoryReservationService
         // Yêu cầu relational provider (raw SQL) — chỉ chạy trên Postgres.
         if (batchSize <= 0) return 0;
 
+        // Không có UoW/transaction ở đường worker nên connection từ DbContext đang đóng.
+        // Npgsql >= 6 KHÔNG tự mở connection khi execute -> phải mở ở đây, và tự đóng
+        // lại khi xong (kể cả khi throw) thay vì giữ tới lúc scope dispose.
         var connection = (NpgsqlConnection)_db.Database.GetDbConnection();
-        if (connection.State != System.Data.ConnectionState.Open)
+        var openedHere = connection.State != System.Data.ConnectionState.Open;
+        if (openedHere)
             await connection.OpenAsync(ct);
-
-        var results = new List<(Guid BucketId, Guid ShowId, int Remaining)>();
-        var releasedRows = 0L;
-        await using (var cmd = connection.CreateCommand())
+        try
         {
-            cmd.CommandText = """
-                WITH released AS (
-                    UPDATE "inventory_bucket_holds"
-                    SET "Released" = TRUE
-                    WHERE "Id" IN (
-                        SELECT s."Id"
-                        FROM "inventory_bucket_holds" AS s
-                        WHERE s."Released" = FALSE
-                          AND s."ExpiresAt" <= @dbNow
-                        ORDER BY s."ExpiresAt"
-                        LIMIT @batchSize
-                        FOR UPDATE SKIP LOCKED
+            var results = new List<(Guid BucketId, Guid ShowId, int Remaining, long Version)>();
+            var releasedRows = 0L;
+            await using (var cmd = connection.CreateCommand())
+            {
+                cmd.CommandText = """
+                    WITH released AS (
+                        UPDATE "inventory_bucket_holds"
+                        SET "Released" = TRUE
+                        WHERE "Id" IN (
+                            SELECT s."Id"
+                            FROM "inventory_bucket_holds" AS s
+                            WHERE s."Released" = FALSE
+                              AND s."ExpiresAt" <= @dbNow
+                            ORDER BY s."BucketId", s."Id"
+                            LIMIT @batchSize
+                            FOR UPDATE SKIP LOCKED
+                        )
+                        RETURNING "BucketId", "Quantity"
+                    ), agg AS (
+                        SELECT r."BucketId", SUM(r."Quantity") AS total_qty
+                        FROM released r
+                        GROUP BY r."BucketId"
+                    ), locked_buckets AS MATERIALIZED (
+                        SELECT b."Id"
+                        FROM "inventory_buckets" b
+                        JOIN agg a ON a."BucketId" = b."Id"
+                        ORDER BY b."Id"
+                        FOR UPDATE OF b
+                    ), decremented AS (
+                        UPDATE "inventory_buckets" AS b
+                        SET "HeldQuantity" = b."HeldQuantity" - agg.total_qty,
+                            "Version" = b."Version" + 1
+                        FROM agg
+                        JOIN locked_buckets l ON l."Id" = agg."BucketId"
+                        WHERE b."Id" = agg."BucketId"
+                        -- RETURNING cua data-modifying statement dung ten cot tran (Postgres).
+                        RETURNING b."ShowId", b."Id", b."Version",
+                                  b."SellableCapacity" - b."SoldQuantity" - b."HeldQuantity" AS remaining
                     )
-                    RETURNING "BucketId", "Quantity"
-                ), agg AS (
-                    SELECT r."BucketId", SUM(r."Quantity") AS total_qty
-                    FROM released r
-                    GROUP BY r."BucketId"
-                ), decremented AS (
-                    UPDATE "inventory_buckets" AS b
-                    SET "HeldQuantity" = b."HeldQuantity" - agg.total_qty
-                    FROM agg
-                    WHERE b."Id" = agg."BucketId"
-                    -- RETURNING cua data-modifying statement dung ten cot tran (Postgres).
-                    -- inventory_buckets KHONG co cot Version (chi units co) — FE dedupe
-                    -- cho bucket dua tren AvailableCount.
-                    RETURNING "ShowId", "Id",
-                              "SellableCapacity" - "SoldQuantity" - "HeldQuantity" AS remaining
-                )
-                SELECT (SELECT COUNT(*) FROM released) AS released_rows,
-                       d."ShowId", d."Id", d."remaining"
-                FROM decremented d;
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("dbNow", dbNow));
-            cmd.Parameters.Add(new NpgsqlParameter("batchSize", batchSize));
+                    SELECT (SELECT COUNT(*) FROM released) AS released_rows,
+                           d."ShowId", d."Id", d."remaining", d."Version"
+                    FROM decremented d;
+                    """;
+                cmd.Parameters.Add(new NpgsqlParameter("dbNow", dbNow));
+                cmd.Parameters.Add(new NpgsqlParameter("batchSize", batchSize));
 
-            await using var reader = await cmd.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
-            {
-                releasedRows = reader.GetInt64(0);
-                results.Add((reader.GetGuid(2), reader.GetGuid(1), reader.GetInt32(3)));
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    releasedRows = reader.GetInt64(0);
+                    results.Add((reader.GetGuid(2), reader.GetGuid(1), reader.GetInt32(3), reader.GetInt64(4)));
+                }
             }
+
+            if (results.Count == 0) return 0;
+
+            foreach (var group in results.GroupBy(r => r.ShowId))
+            {
+                foreach (var item in group)
+                {
+                    await NotifyBucketChangeAsync(group.Key, item.BucketId, item.Remaining, item.Version, ct);
+                }
+            }
+
+            // Trả số HOLD ROW đã release (đúng doc interface) — không phải số bucket decrement
+            return (int)releasedRows;
         }
-
-        if (results.Count == 0) return 0;
-
-        foreach (var group in results.GroupBy(r => r.ShowId))
+        finally
         {
-            foreach (var item in group)
-            {
-                await NotifyBucketChangeAsync(group.Key, item.BucketId, item.Remaining, ct);
-            }
+            if (openedHere)
+                await connection.CloseAsync();
         }
-
-        // Trả số HOLD ROW đã release (đúng doc interface) — không phải số bucket decrement
-        return (int)releasedRows;
     }
 
     public async Task<int> ReleaseExpiredBatchAsync(int batchSize, DateTime dbNow, CancellationToken ct)
@@ -322,58 +475,67 @@ public sealed class InventoryReservationService : IInventoryReservationService
         // Lưu ý: method này yêu cầu relational provider (raw SQL) — chỉ chạy trên Postgres.
         if (batchSize <= 0) return 0;
 
+        // Xem ReleaseExpiredGaBatchAsync: mở ở đây, đóng lại trong finally.
         var connection = (NpgsqlConnection)_db.Database.GetDbConnection();
-        if (connection.State != System.Data.ConnectionState.Open)
+        var openedHere = connection.State != System.Data.ConnectionState.Open;
+        if (openedHere)
             await connection.OpenAsync(ct);
-
-        var released = new List<(Guid Id, Guid ShowId, long Version)>();
-        await using (var cmd = connection.CreateCommand())
+        try
         {
-            cmd.CommandText = """
-                UPDATE "inventory_units" AS u
-                SET "Status" = 'Available',
-                    "ActiveHoldId" = NULL,
-                    "HoldExpiresAt" = NULL,
-                    "Version" = u."Version" + 1
-                WHERE u."Id" IN (
-                    SELECT s."Id"
-                    FROM "inventory_units" AS s
-                    WHERE s."Status" = 'Held'
-                      AND s."HoldExpiresAt" IS NOT NULL
-                      AND s."HoldExpiresAt" <= @dbNow
-                    ORDER BY s."HoldExpiresAt"
-                    LIMIT @batchSize
-                    FOR UPDATE SKIP LOCKED
-                )
-                RETURNING u."Id", u."ShowId", u."Version"
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("dbNow", dbNow));
-            cmd.Parameters.Add(new NpgsqlParameter("batchSize", batchSize));
-
-            await using var reader = await cmd.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
+            var released = new List<(Guid Id, Guid ShowId, long Version)>();
+            await using (var cmd = connection.CreateCommand())
             {
-                released.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetInt64(2)));
+                cmd.CommandText = """
+                    UPDATE "inventory_units" AS u
+                    SET "Status" = 'Available',
+                        "ActiveHoldId" = NULL,
+                        "HoldExpiresAt" = NULL,
+                        "Version" = u."Version" + 1
+                    WHERE u."Id" IN (
+                        SELECT s."Id"
+                        FROM "inventory_units" AS s
+                        WHERE s."Status" = 'Held'
+                          AND s."HoldExpiresAt" IS NOT NULL
+                          AND s."HoldExpiresAt" <= @dbNow
+                        ORDER BY s."Id"
+                        LIMIT @batchSize
+                        FOR UPDATE SKIP LOCKED
+                    )
+                    RETURNING u."Id", u."ShowId", u."Version"
+                    """;
+                cmd.Parameters.Add(new NpgsqlParameter("dbNow", dbNow));
+                cmd.Parameters.Add(new NpgsqlParameter("batchSize", batchSize));
+
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    released.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetInt64(2)));
+                }
             }
+
+            if (released.Count == 0) return 0;
+
+            // Notify SAU khi UPDATE đã commit (autocommit) — gộp theo ShowId để listener
+            // trên mỗi show nhận đúng event của show mình.
+            foreach (var group in released.GroupBy(r => r.ShowId))
+            {
+                var versions = group.ToDictionary(g => g.Id, g => g.Version);
+                await NotifySeatChangesAsync(
+                    group.Select(g => g.Id).ToList(),
+                    group.Key,
+                    InventoryUnitStatus.Available,
+                    null,
+                    versions,
+                    ct);
+            }
+
+            return released.Count;
         }
-
-        if (released.Count == 0) return 0;
-
-        // Notify SAU khi UPDATE đã commit (autocommit) — gộp theo ShowId để listener
-        // trên mỗi show nhận đúng event của show mình.
-        foreach (var group in released.GroupBy(r => r.ShowId))
+        finally
         {
-            var versions = group.ToDictionary(g => g.Id, g => g.Version);
-            await NotifySeatChangesAsync(
-                group.Select(g => g.Id).ToList(),
-                group.Key,
-                InventoryUnitStatus.Available,
-                null,
-                versions,
-                ct);
+            if (openedHere)
+                await connection.CloseAsync();
         }
-
-        return released.Count;
     }
 
     public async Task NotifySeatHoldAsync(
@@ -416,7 +578,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
         await _notifier.NotifyAsync(changes, ct);
     }
 
-    private async Task NotifyBucketChangeAsync(Guid showId, Guid bucketId, int available, CancellationToken ct)
+    private async Task NotifyBucketChangeAsync(Guid showId, Guid bucketId, int available, long version, CancellationToken ct)
     {
         var change = new AvailabilityChangedPayload(
             showId,
@@ -424,7 +586,7 @@ public sealed class InventoryReservationService : IInventoryReservationService
             bucketId,
             "Held",
             available,
-            DateTime.UtcNow.Ticks);
+            version);
 
         await _notifier.NotifyAsync([change], ct);
     }

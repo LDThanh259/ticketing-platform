@@ -8,16 +8,27 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Ticketing.InventoryBooking.Tests và Ticketing.Media.Tests là project riêng (có csproj của chúng) — loại khỏi auto-include -->
+    <!-- Các project test riêng (có csproj của chúng) — loại khỏi auto-include -->
+    <Compile Remove="Modules\Ticketing.Admission.Tests\**\*.cs" />
+    <None Remove="Modules\Ticketing.Admission.Tests\**\*.cs" />
+    <Compile Remove="Ticketing.OrganizerCenter.Tests\**\*.cs" />
+    <None Remove="Ticketing.OrganizerCenter.Tests\**\*.cs" />
     <Compile Remove="Ticketing.InventoryBooking.Tests\**\*.cs" />
     <None Remove="Ticketing.InventoryBooking.Tests\**\*.cs" />
     <Compile Remove="Modules\Ticketing.Media.Tests\**\*.cs" />
     <None Remove="Modules\Ticketing.Media.Tests\**\*.cs" />
     <Compile Remove="Modules\Ticketing.Catalog.Tests\**\*.cs" />
     <None Remove="Modules\Ticketing.Catalog.Tests\**\*.cs" />
+    <Compile Remove="Modules\Ticketing.MapDefinition.Tests\**\*.cs" />
+    <None Remove="Modules\Ticketing.MapDefinition.Tests\**\*.cs" />
+    <Compile Remove="Modules\Ticketing.Admission.Tests\**\*.cs" />
+    <None Remove="Modules\Ticketing.Admission.Tests\**\*.cs" />
+    <Compile Remove="Modules\Ticketing.Notification.Tests\**\*.cs" />
+    <None Remove="Modules\Ticketing.Notification.Tests\**\*.cs" />
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="AWSSDK.S3" Version="4.0.103.1" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
@@ -34,6 +45,9 @@
     <ProjectReference Include="..\backend\src\Ticketing.Api\Ticketing.Api.csproj" />
     <ProjectReference Include="..\backend\src\Modules\Ticketing.Media\Ticketing.Media.csproj" />
     <ProjectReference Include="..\backend\src\Modules\Ticketing.Catalog\Ticketing.Catalog.csproj" />
+    <ProjectReference Include="..\backend\src\Modules\Ticketing.Payment\Ticketing.Payment.csproj" />
+    <!-- TICKETING-001: TicketingDbContext / TicketIssuer / PaymentConfirmedConsumer. -->
+    <ProjectReference Include="..\backend\src\Modules\Ticketing.Ticketing\Ticketing.Ticketing.csproj" />
   </ItemGroup>
 
 </Project>

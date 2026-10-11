@@ -1,8 +1,8 @@
 # Runbook — Seed dữ liệu MapDefinition
 
-> **Trạng thái tạm thời:** hiện chưa có API ingest cho MapDefinition (lộ trình sẽ có
-> `POST /api/map-sections`). Cho tới khi đó, nạp venue mới bằng SQL theo runbook này.
-> Script mẫu: [`scripts/seed-map-data.sample.sql`](../../scripts/seed-map-data.sample.sql)
+> **Ghi chú:** MapDefinition đã có Map Editor/API để tạo và xuất bản sơ đồ. Runbook
+> SQL này vẫn dùng cho seed venue mới hoặc recovery có kiểm soát khi cần tạo dữ liệu
+> ngoài UI. Script mẫu: [`scripts/seed-map-data.sample.sql`](../../scripts/seed-map-data.sample.sql)
 
 ## Khi nào cần chạy
 
@@ -61,5 +61,37 @@ DELETE FROM map_rows WHERE section_id = '<section>';
 DELETE FROM map_sections WHERE id = '<section>';
 ```
 
-Chỉ làm trước khi venue có show published — sau khi inventory đã provision thì phải
-vận hành theo quy trình đổi map (chưa có — mở ADR riêng khi cần).
+## Map lifecycle sau publish (successor draft)
+
+Mỗi `MapVersion` là snapshot bất biến và mỗi show đã publish phải giữ nguyên ID
+snapshot đó. Khi organizer cần thay đổi sơ đồ venue:
+
+1. Tạo **successor draft** trên một venue/map successor mới (copy/rebase layout từ
+   live map cũ nếu cần); venue đã có event public bị khóa bất biến để bảo vệ snapshot.
+2. Kiểm tra lại section/row/seat và capacity, sau đó tạo map version mới.
+3. Chỉ gán snapshot mới cho show **Draft/PendingReview** còn active của successor
+   draft. Show đã `Published`, `Completed` hoặc `Cancelled` bị từ chối; các show này
+   tiếp tục dùng snapshot cũ.
+4. Inventory chỉ được provision từ outbox publish của show đã được gán snapshot;
+   consumer commit atomic rồi mới đánh dấu message đã xử lý.
+
+Migration `GatePublishedMapBackfill` là rollout gate có chủ đích: nếu còn show offline
+đang active/public mà `MapVersionId IS NULL`, migration sẽ dừng với thông báo rõ
+ràng. Vận hành phải backfill snapshot bằng script/ứng dụng được review trước rồi chạy
+lại migration; không tự sinh ID snapshot giả.
+
+## Kiểm tra trước release
+
+```sql
+-- Phải trả 0 dòng trước khi mở gate.
+SELECT e."Id", e."Title", s."Id" AS "ShowId"
+FROM "events" e
+JOIN "shows" s ON s."EventId" = e."Id"
+WHERE e."Mode" = 'Offline'
+  AND e."Status" IN ('Published', 'Completed')
+  AND s."Status" NOT IN ('Cancelled', 'Completed')
+  AND s."MapVersionId" IS NULL;
+```
+
+Nếu cần rollback code đã deploy, rollback migration chỉ được thực hiện sau khi
+đã xác nhận không còn consumer cũ đang ghi; map snapshot vẫn ở trạng thái immutable.

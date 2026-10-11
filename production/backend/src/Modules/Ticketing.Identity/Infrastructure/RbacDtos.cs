@@ -40,6 +40,14 @@ public sealed record AssignRoleRequest(Guid RoleId, Guid? OrgId = null);
 public sealed record AssignPermissionRequest(Guid PermissionId, Guid? OrgId = null, string Effect = "allow");
 
 public sealed record UserReasonRequest(string? Reason = null);
+public sealed record AddOrganizationMemberRequest(Guid UserId, string Status = "active");
+public sealed record UpdateOrganizationMemberRequest(string Status, int ExpectedRowVersion);
+public sealed record OrganizationMemberDto(Guid Id, Guid OrgId, Guid UserId, string? Email, string? DisplayName, string Status, DateTime JoinedAt, DateTime UpdatedAt, int RowVersion);
+public sealed record OrganizationSummaryDto(Guid Id, string DisplayName, string? Slug, string Status);
+public sealed record OrganizationDto(Guid Id, string LegalName, string DisplayName, string Status, int Version, string? Slug, DateTime CreatedAt, DateTime UpdatedAt);
+public sealed record CreateOrganizationRequest(string LegalName, string DisplayName, string? Slug, Guid? OwnerUserId = null);
+public sealed record UpdateOrganizationRequest(string LegalName, string DisplayName, string? Slug, int? ExpectedVersion = null, int? RowVersion = null);
+public sealed record OrganizationUserCandidateDto(Guid Id, string? Email, string? DisplayName, string Status);
 
 /// <summary>
 /// Shared in-memory backing store for the four Rbac services so that tests can
@@ -61,9 +69,12 @@ public sealed class InMemoryRbacStore
     public ConcurrentDictionary<Guid, ConcurrentDictionary<(Guid PermissionId, Guid? OrgId), UserPermissionRow>> UserPermissionsByUser { get; } = new();
     public ConcurrentDictionary<Guid, byte> KnownUsers { get; } = new();
     public ConcurrentDictionary<(Guid OrgId, Guid UserId), OrganizationMemberRow> OrgMembers { get; } = new();
+    public ConcurrentDictionary<Guid, (string DisplayName, string? Slug, string Status)> Organizations { get; } = new();
+    public ConcurrentDictionary<Guid, OrganizationDto> OrganizationDetails { get; } = new();
 
     public OrganizationMemberRow AddOrgMember(Guid orgId, Guid userId, string status = "active")
     {
+        Organizations.TryAdd(orgId, ($"Organization {orgId}", null, "active"));
         var now = DateTime.UtcNow;
         var row = new OrganizationMemberRow(Guid.NewGuid(), orgId, userId, status, now, now, 1);
         OrgMembers[(orgId, userId)] = row;

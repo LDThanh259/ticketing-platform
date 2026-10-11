@@ -24,8 +24,10 @@ public sealed class BookingTestFixture : IAsyncLifetime
 
     public string ConnectionString { get; private set; } =
         (Environment.GetEnvironmentVariable("TICKETING_TEST_DB")
-        ?? "Host=localhost;Port=5432;Database=ticketing_test;Username=postgres;Password=postgres")
+        ?? "Host=localhost;Port=5433;Database=ticketing_test;Username=postgres;Password=postgres")
         + ";Maximum Pool Size=50;Connection Idle Lifetime=60";
+
+    private bool _schemaInitialized;
 
     public async Task InitializeAsync() => await ResetAsync();
 
@@ -33,8 +35,6 @@ public sealed class BookingTestFixture : IAsyncLifetime
 
     public async Task ResetAsync()
     {
-        await EnsureDatabaseExistsAsync();
-
         // Dùng UNPOOLED connection cho DDL — tránh cạn pool
         var ddlCs = ConnectionString + ";Pooling=false";
         var invOptions = new DbContextOptionsBuilder<InventoryDbContext>()
@@ -42,15 +42,26 @@ public sealed class BookingTestFixture : IAsyncLifetime
         var bkOptions = new DbContextOptionsBuilder<BookingDbContext>()
             .UseNpgsql(ddlCs).Options;
 
-        // Xoá DB (1 lần)
-        await using (var inv = new InventoryDbContext(invOptions))
-            await inv.Database.EnsureDeletedAsync();
+        if (!_schemaInitialized)
+        {
+            await EnsureDatabaseExistsAsync();
 
-        // Tạo schema bằng MIGRATIONS THẬT của cả 2 module
-        await using (var inv = new InventoryDbContext(invOptions))
-            await inv.Database.MigrateAsync();
-        await using (var bk = new BookingDbContext(bkOptions))
-            await bk.Database.MigrateAsync();
+            // Create the real schema once; per-test resets only clear data below.
+            await using (var inv = new InventoryDbContext(invOptions))
+                await inv.Database.EnsureDeletedAsync();
+            await using (var inv = new InventoryDbContext(invOptions))
+                await inv.Database.MigrateAsync();
+            await using (var bk = new BookingDbContext(bkOptions))
+                await bk.Database.MigrateAsync();
+            _schemaInitialized = true;
+        }
+        else
+        {
+            await using (var inv = new InventoryDbContext(invOptions))
+                await PostgresTestDatabase.TruncateAsync(inv);
+            await using (var bk = new BookingDbContext(bkOptions))
+                await PostgresTestDatabase.TruncateAsync(bk);
+        }
 
         // Seed Inventory
         var showId = Guid.Parse(ShowId);

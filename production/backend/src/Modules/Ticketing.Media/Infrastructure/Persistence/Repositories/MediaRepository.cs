@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 using Ticketing.Core.Models.Paging;
 using Ticketing.Media.Application.Abstractions;
 using Ticketing.Media.Domain.Entities;
@@ -34,17 +36,50 @@ public sealed class MediaRepository : IMediaRepository, IUploadSessionRepository
         await _db.SaveChangesAsync(ct);
     }
 
+    public async Task CommitWithOutboxAsync(Func<NpgsqlConnection?, NpgsqlTransaction?, Task> writeOutbox, CancellationToken ct = default)
+    {
+        if (!_db.Database.IsRelational())
+        {
+            await _db.SaveChangesAsync(ct);
+            await writeOutbox(null, null);
+            return;
+        }
+
+        // BeginTransactionAsync opens the connection itself — an extra OpenConnectionAsync
+        // would leave the connection open after commit, pinning a pool slot for the scope.
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+            var connection = (NpgsqlConnection)_db.Database.GetDbConnection();
+            await writeOutbox(connection, (NpgsqlTransaction)transaction.GetDbTransaction());
+            await transaction.CommitAsync(ct);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(ct);
+            throw;
+        }
+    }
+
+    public Task<MediaAsset?> GetByStorageKeyAsync(string key, CancellationToken ct = default)
+        => _db.MediaAssets.FirstOrDefaultAsync(a => a.StorageKey == key, ct);
+
     public async Task<PagedResult<MediaAsset>> GetAllAsync(
         int page,
         int pageSize,
         string? module,
         string? status,
+        Guid organizationId,
         CancellationToken ct = default)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 200);
 
-        var query = _db.MediaAssets.AsNoTracking();
+        // Lọc tổ chức NGAY TRONG TRUY VẤN, không lọc ở controller: admin danh sách được
+        // phép đọc asset của tổ chức mình có quyền, không phải của mọi tổ chức.
+        var query = _db.MediaAssets.AsNoTracking()
+            .Where(a => a.CreatedOrganizationId == organizationId);
         if (!string.IsNullOrWhiteSpace(module))
         {
             query = query.Where(a => a.OwnerModule == module);
@@ -85,6 +120,12 @@ public sealed class MediaRepository : IMediaRepository, IUploadSessionRepository
 
     public async Task AddPartAsync(MediaUploadPart part, CancellationToken ct = default)
     {
+        var existing = await _db.UploadParts.FirstOrDefaultAsync(p =>
+            p.UploadSessionId == part.UploadSessionId && p.PartNumber == part.PartNumber, ct);
+        if (existing is not null)
+        {
+            _db.UploadParts.Remove(existing);
+        }
         await _db.UploadParts.AddAsync(part, ct);
         await _db.SaveChangesAsync(ct);
     }
@@ -103,4 +144,10 @@ public sealed class MediaRepository : IMediaRepository, IUploadSessionRepository
             .Where(s => s.Status == UploadSessionStatus.InProgress && s.ExpiresAt < now)
             .ToListAsync(ct);
     }
+
+    public Task<bool> TryClaimExpiredSessionAsync(Guid sessionId, DateTime now, CancellationToken ct = default)
+        => _db.UploadSessions
+            .Where(s => s.Id == sessionId && s.Status == UploadSessionStatus.InProgress && s.ExpiresAt < now)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.Status, UploadSessionStatus.Expired), ct)
+            .ContinueWith(t => t.Result > 0, ct);
 }

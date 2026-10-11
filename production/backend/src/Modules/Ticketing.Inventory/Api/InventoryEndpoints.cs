@@ -3,7 +3,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
+using Ticketing.Core.Contracts;
 using Ticketing.Inventory.Application;
+using Ticketing.Inventory.Domain.Enums;
 using Ticketing.Inventory.Infrastructure.Persistence;
 using Ticketing.Inventory.Realtime;
 
@@ -26,18 +28,37 @@ public static class InventoryEndpoints
         // Snapshot REST — trạng thái hiện tại của toàn bộ tồn kho show.
         // FE dùng cho initial load, reconnect và gap recovery khi SignalR mất event
         // (sequence gap / version lùi). snapshotVersion/serverTime hỗ trợ kiểm tra gap.
-        group.MapGet("/shows/{showId}/availability", async (
+        group.MapGet("/shows/{showId}/availability", async Task<IResult> (
             Guid showId,
             InventoryDbContext db,
+            IShowAccessibilityChecker showAccessibility,
             CancellationToken ct) =>
         {
+            if (!await showAccessibility.IsSubscribableAsync(showId, ct))
+                return Results.NotFound();
+
+            var dbNow = await db.Database.SqlQueryRaw<DateTime>("SELECT NOW() AS \"Value\"").SingleAsync(ct);
+
+            var expiredGaHolds = await db.InventoryBucketHolds
+                .AsNoTracking()
+                .Where(h => !h.Released && h.ExpiresAt <= dbNow)
+                .GroupBy(h => h.BucketId)
+                .Select(g => new { BucketId = g.Key, Quantity = g.Sum(h => h.Quantity) })
+                .ToDictionaryAsync(x => x.BucketId, x => x.Quantity, ct);
+
             var seats = await db.InventoryUnits
                 .AsNoTracking()
                 .Where(u => u.ShowId == showId)
                 .Select(u => new
                 {
                     u.Id,
-                    u.Status,
+                    u.TicketTypeId,
+                    u.SeatDefinitionId,
+                    Status = u.Status == InventoryUnitStatus.Held
+                        && u.HoldExpiresAt != null
+                        && u.HoldExpiresAt <= dbNow
+                            ? InventoryUnitStatus.Available
+                            : u.Status,
                     u.Version,
                     u.RowLabel,
                     u.SeatNumber
@@ -50,30 +71,44 @@ public static class InventoryEndpoints
                 .Select(b => new
                 {
                     b.Id,
+                    b.TicketTypeId,
+                    b.Version,
                     Available = b.SellableCapacity - b.SoldQuantity - b.HeldQuantity
                 })
                 .ToListAsync(ct);
+            var adjustedBuckets = buckets.Select(b => new
+            {
+                b.Id,
+                b.TicketTypeId,
+                b.Version,
+                Available = b.Available + expiredGaHolds.GetValueOrDefault(b.Id)
+            }).ToList();
 
             return Results.Ok(new
             {
                 ShowId = showId,
-                // Version lớn nhất của seat rows — mốc so sánh với sequence/version trong event.
-                SnapshotVersion = seats.Count == 0 ? 0L : seats.Max(s => (long)s.Version),
-                ServerTime = DateTimeOffset.UtcNow,
+                SnapshotVersion = Math.Max(
+                    seats.Count == 0 ? 0L : seats.Max(s => (long)s.Version),
+                    adjustedBuckets.Count == 0 ? 0L : adjustedBuckets.Max(b => b.Version)),
+                ServerTime = DateTime.SpecifyKind(dbNow, DateTimeKind.Utc),
                 Seats = seats,
-                Buckets = buckets
+                Buckets = adjustedBuckets
             });
         });
 
         // SSE stream — LEGACY trong cửa sổ migration SignalR (đề án §4: "Phase migration:
         // SignalR + SSE cùng hoạt động"; deprecate sau ít nhất một release, KHÔNG xóa ngay).
         // Được nuôi bởi FanoutAvailabilityRealtimePublisher; transport đích là AvailabilityHub.
-        group.MapGet("/shows/{showId}/availability-stream", async (
+        group.MapGet("/shows/{showId}/availability-stream", async Task<IResult> (
             Guid showId,
             IAvailabilityBroadcaster broadcaster,
+            IShowAccessibilityChecker showAccessibility,
             HttpContext http,
             CancellationToken ct) =>
         {
+            if (!await showAccessibility.IsSubscribableAsync(showId, ct))
+                return Results.NotFound();
+
             var response = http.Response;
             response.Headers.ContentType = "text/event-stream";
             response.Headers.CacheControl = "no-cache";
@@ -102,7 +137,7 @@ public static class InventoryEndpoints
                 broadcaster.Unsubscribe(showId, reader);
             }
 
-            return Task.CompletedTask;
+            return Results.Empty;
         });
 
         return endpoints;

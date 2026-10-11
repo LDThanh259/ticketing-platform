@@ -34,14 +34,20 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
         PublishedAt: null,
         Attempts: 0,
         NextAttemptAt: DateTimeOffset.UtcNow,
+        LeaseUntil: null,
         LastError: null);
 
-    private EventPublishedConsumer CreateConsumer(InMemoryInboxRepository inbox) =>
-        new(
-            new MapDefinitionReader(db.CreateMapDb()),
-            new InventoryProvisioningService(db.CreateInventoryDb()),
+    private EventPublishedConsumer CreateConsumer(
+        InMemoryInboxRepository inbox, InventoryDbContext? database = null)
+    {
+        var inventoryDb = database ?? db.CreateInventoryDb();
+        return new EventPublishedConsumer(
+            new DbMapVersionReader(db.CreateMapDb()),
+            new InventoryProvisioningService(inventoryDb),
             inbox,
-            output.BuildLoggerFor<EventPublishedConsumer>());
+            output.BuildLoggerFor<EventPublishedConsumer>(),
+            inventoryDb);
+    }
 
     private static EventPublishedIntegrationEvent CreateEvent() => new(
         EventId: Guid.Parse(MapDefinitionTestFixture.EventId),
@@ -61,6 +67,7 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
                 MinPerOrder: 1,
                 MaxPerOrder: 4,
                 SeatMapSectionId: Guid.Parse(MapDefinitionTestFixture.SeatedSectionId),
+                MapVersionId: Guid.Parse(MapDefinitionTestFixture.MapVersionId),
                 SaleStartAt: DateTime.UtcNow.AddDays(-1),
                 SaleEndAt: DateTime.UtcNow.AddDays(30)),
             new TicketTypePayload(
@@ -72,6 +79,7 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
                 MinPerOrder: 2,
                 MaxPerOrder: 5,
                 SeatMapSectionId: Guid.Parse(MapDefinitionTestFixture.GaSectionId),
+                MapVersionId: Guid.Parse(MapDefinitionTestFixture.MapVersionId),
                 SaleStartAt: DateTime.UtcNow.AddDays(-1),
                 SaleEndAt: DateTime.UtcNow.AddDays(30))
         ],
@@ -83,6 +91,22 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
         var inbox = new InMemoryInboxRepository();
         var consumer = CreateConsumer(inbox);
         var messageId = Guid.NewGuid();
+
+        // The assigned snapshot is generated from the live MapDefinition rows and
+        // must carry the persisted SeatDefinition IDs, not just a count.
+        await using (var mapReaderDb = db.CreateMapDb())
+        {
+            var snapshot = await new DbMapVersionReader(mapReaderDb)
+                .GetMapAsync(Guid.Parse(MapDefinitionTestFixture.MapVersionId));
+            var seated = snapshot!.Sections.Single(s =>
+                s.Id == Guid.Parse(MapDefinitionTestFixture.SeatedSectionId));
+            Assert.All(seated.Rows, row =>
+            {
+                Assert.True(row.IsGenerated);
+                Assert.Equal(row.SeatCount, row.Seats.Count);
+                Assert.All(row.Seats, seat => Assert.NotEqual(Guid.Empty, seat.Id));
+            });
+        }
 
         await consumer.HandleAsync(CreateMessage(messageId, CreateEvent()), CancellationToken.None);
 
@@ -97,21 +121,91 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
         Assert.NotNull(bucket);
         Assert.Equal(150, bucket!.SellableCapacity);
 
-        // Verify unit details (RowLabel/SeatNumber denormalized from MapDefinition)
+        // Verify unit details and IDs (denormalized from the immutable snapshot)
         await using var inv = db.CreateInventoryDb();
         var seats = await inv.InventoryUnits
             .Where(u => u.ShowId == Guid.Parse(MapDefinitionTestFixture.ShowId))
             .OrderBy(u => u.RowLabel).ThenBy(u => u.SeatNumber)
-            .Select(u => new { u.RowLabel, u.SeatNumber, u.Status })
+            .Select(u => new { u.SeatDefinitionId, u.RowLabel, u.SeatNumber, u.Status })
             .ToListAsync();
         Assert.Equal(6, seats.Count);
         Assert.Equal("A", seats[0].RowLabel);
         Assert.Equal("1", seats[0].SeatNumber);
         Assert.All(seats, s => Assert.Equal(Ticketing.Inventory.Domain.Enums.InventoryUnitStatus.Available, s.Status));
 
+        await using var mapDb = db.CreateMapDb();
+        var expectedSeatIds = await mapDb.SeatDefinitions
+            .Where(seat => seat.IsActive)
+            .Where(seat => mapDb.Rows.Any(row => row.Id == seat.RowId
+                && row.SectionId == Guid.Parse(MapDefinitionTestFixture.SeatedSectionId)))
+            .Select(seat => seat.Id)
+            .Order()
+            .ToArrayAsync();
+        Assert.Equal(expectedSeatIds, seats.Select(s => s.SeatDefinitionId).Order().ToArray());
+
         // Inbox marked processed
         Assert.True(await inbox.IsProcessedAsync(
             EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Handle_SectionBackedGa_UsesTicketCapacity()
+    {
+        var inbox = new InMemoryInboxRepository();
+        var consumer = CreateConsumer(inbox);
+        var gaTicketTypeId = Guid.NewGuid();
+        var evt = CreateEvent() with
+        {
+            TicketTypes =
+            [
+                new TicketTypePayload(
+                    TicketTypeId: gaTicketTypeId,
+                    ShowId: Guid.Parse(MapDefinitionTestFixture.ShowId),
+                    Name: "Partial Fanpit",
+                    Price: 200_000,
+                    Capacity: 120,
+                    MinPerOrder: 1,
+                    MaxPerOrder: 5,
+                    SeatMapSectionId: Guid.Parse(MapDefinitionTestFixture.GaSectionId),
+                    MapVersionId: Guid.Parse(MapDefinitionTestFixture.MapVersionId),
+                    SaleStartAt: DateTime.UtcNow.AddDays(-1),
+                    SaleEndAt: DateTime.UtcNow.AddDays(30))
+            ]
+        };
+
+        await consumer.HandleAsync(CreateMessage(Guid.NewGuid(), evt), CancellationToken.None);
+
+        var bucket = await db.GetBucketAsync(
+            Guid.Parse(MapDefinitionTestFixture.ShowId), gaTicketTypeId);
+        Assert.NotNull(bucket);
+        Assert.Equal(120, bucket!.SellableCapacity);
+    }
+
+    [Fact]
+    public async Task Handle_UsesSnapshotWhenLiveLayoutChanges()
+    {
+        await using (var map = db.CreateMapDb())
+        {
+            var seatedSectionId = Guid.Parse(MapDefinitionTestFixture.SeatedSectionId);
+            var ga = await map.Sections.SingleAsync(s => s.Id == Guid.Parse(MapDefinitionTestFixture.GaSectionId));
+            ga.GaCapacity = 1;
+            var rowIds = map.Rows.Where(r => r.SectionId == seatedSectionId).Select(r => r.Id);
+            var seat = await map.SeatDefinitions
+                .Where(s => rowIds.Contains(s.RowId))
+                .OrderBy(s => s.SeatNumber)
+                .FirstAsync();
+            seat.IsActive = false;
+            await map.SaveChangesAsync();
+        }
+
+        var inbox = new InMemoryInboxRepository();
+        var consumer = CreateConsumer(inbox);
+        await consumer.HandleAsync(CreateMessage(Guid.NewGuid(), CreateEvent()), CancellationToken.None);
+
+        Assert.Equal(6, await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId)));
+        var bucket = await db.GetBucketAsync(
+            Guid.Parse(MapDefinitionTestFixture.ShowId), Guid.Parse(MapDefinitionTestFixture.TtGaId));
+        Assert.Equal(150, bucket!.SellableCapacity);
     }
 
     [Fact]
@@ -141,10 +235,11 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
     }
 
     [Fact]
-    public async Task Handle_SectionNotFound_SkipsTicketTypeWithoutFailing()
+    public async Task Handle_SectionNotFound_ThrowsAndDoesNotMarkProcessed()
     {
         var inbox = new InMemoryInboxRepository();
         var consumer = CreateConsumer(inbox);
+        var messageId = Guid.NewGuid();
 
         var evt = CreateEvent() with
         {
@@ -159,17 +254,150 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
                     MinPerOrder: 1,
                     MaxPerOrder: 5,
                     SeatMapSectionId: Guid.NewGuid(), // không tồn tại trong MapDefinition
+                     MapVersionId: Guid.Parse(MapDefinitionTestFixture.MapVersionId),
                     SaleStartAt: DateTime.UtcNow.AddDays(-1),
                     SaleEndAt: DateTime.UtcNow.AddDays(30))
             ]
         };
 
-        await consumer.HandleAsync(
-            CreateMessage(Guid.NewGuid(), evt), CancellationToken.None);
+        await Assert.ThrowsAsync<OutboxPermanentException>(() => consumer.HandleAsync(
+            CreateMessage(messageId, evt), CancellationToken.None));
 
-        // Không sinh inventory cho section không tồn tại, nhưng vẫn đánh dấu processed
         var count = await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId));
         Assert.Equal(0, count);
+        Assert.False(await inbox.IsProcessedAsync(
+            EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Handle_SeatedCapacityMismatch_DoesNotProvisionOrMarkInbox()
+    {
+        var inbox = new InMemoryInboxRepository();
+        var messageId = Guid.NewGuid();
+        var evt = CreateEvent() with
+        {
+            TicketTypes =
+            [
+                CreateEvent().TicketTypes[0] with { Capacity = 5 }
+            ]
+        };
+
+        await Assert.ThrowsAsync<OutboxPermanentException>(() => CreateConsumer(inbox).HandleAsync(
+            CreateMessage(messageId, evt), CancellationToken.None));
+
+        Assert.Equal(0, await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId)));
+        Assert.False(await inbox.IsProcessedAsync(
+            EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Handle_ProvisioningFailure_RollsBackEarlierTicketsAndInboxMark()
+    {
+        var inbox = new InMemoryInboxRepository();
+        var messageId = Guid.NewGuid();
+        var secondTicketId = Guid.NewGuid();
+        var payload = CreateEvent() with
+        {
+            TicketTypes =
+            [
+                CreateEvent().TicketTypes[0],
+                CreateEvent().TicketTypes[0] with { TicketTypeId = secondTicketId, Name = "Conflicting VIP" }
+            ]
+        };
+        await using var inventoryDb = db.CreateInventoryDb();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateConsumer(inbox, inventoryDb).HandleAsync(
+            CreateMessage(messageId, payload), CancellationToken.None));
+
+        Assert.Equal(0, await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId)));
+        Assert.False(await inbox.IsProcessedAsync(
+            EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Handle_UnknownMapVersion_IsPermanentAndDoesNotMarkProcessed()
+    {
+        var inbox = new InMemoryInboxRepository();
+        var consumer = CreateConsumer(inbox);
+        var messageId = Guid.NewGuid();
+        var missingMapVersionId = Guid.NewGuid();
+
+        var evt = CreateEvent() with
+        {
+            TicketTypes =
+            [
+                new TicketTypePayload(
+                    TicketTypeId: Guid.NewGuid(),
+                    ShowId: Guid.Parse(MapDefinitionTestFixture.ShowId),
+                    Name: "Missing snapshot",
+                    Price: 100_000,
+                    Capacity: 10,
+                    MinPerOrder: 1,
+                    MaxPerOrder: 5,
+                    SeatMapSectionId: Guid.Parse(MapDefinitionTestFixture.SeatedSectionId),
+                    MapVersionId: missingMapVersionId,
+                    SaleStartAt: DateTime.UtcNow.AddDays(-1),
+                    SaleEndAt: DateTime.UtcNow.AddDays(30))
+            ]
+        };
+
+        var error = await Assert.ThrowsAsync<OutboxPermanentException>(() => consumer.HandleAsync(
+            CreateMessage(messageId, evt), CancellationToken.None));
+
+        Assert.Contains(missingMapVersionId.ToString(), error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId)));
+        Assert.False(await inbox.IsProcessedAsync(
+            EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Handle_InvalidLaterTicket_DoesNotProvisionEarlierTicket()
+    {
+        var inbox = new InMemoryInboxRepository();
+        var consumer = CreateConsumer(inbox);
+        var messageId = Guid.NewGuid();
+        var showId = Guid.Parse(MapDefinitionTestFixture.ShowId);
+        var validGaTicketId = Guid.NewGuid();
+
+        var evt = CreateEvent() with
+        {
+            TicketTypes =
+            [
+                new TicketTypePayload(
+                    TicketTypeId: validGaTicketId,
+                    ShowId: showId,
+                    Name: "Valid GA",
+                    Price: 50_000,
+                    Capacity: 10,
+                    MinPerOrder: 1,
+                    MaxPerOrder: 5,
+                    SeatMapSectionId: null,
+                    MapVersionId: null,
+                    SaleStartAt: DateTime.UtcNow.AddDays(-1),
+                    SaleEndAt: DateTime.UtcNow.AddDays(1)),
+                new TicketTypePayload(
+                    TicketTypeId: Guid.NewGuid(),
+                    ShowId: showId,
+                    Name: "Invalid reserved",
+                    Price: 100_000,
+                    Capacity: 10,
+                    MinPerOrder: 1,
+                    MaxPerOrder: 5,
+                    SeatMapSectionId: Guid.Parse(MapDefinitionTestFixture.SeatedSectionId),
+                    MapVersionId: null,
+                    SaleStartAt: DateTime.UtcNow.AddDays(-1),
+                    SaleEndAt: DateTime.UtcNow.AddDays(1))
+            ]
+        };
+
+        await Assert.ThrowsAsync<OutboxPermanentException>(() => consumer.HandleAsync(
+            CreateMessage(messageId, evt), CancellationToken.None));
+
+        await using var inv = db.CreateInventoryDb();
+        Assert.Equal(0, await inv.InventoryBuckets.CountAsync(b => b.ShowId == showId));
+        Assert.Equal(0, await inv.InventoryUnits.CountAsync(u => u.ShowId == showId));
+        Assert.False(await inbox.IsProcessedAsync(
+            EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
     }
 
     [Fact]
@@ -195,6 +423,7 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
                     MinPerOrder: 1,
                     MaxPerOrder: 10,
                     SeatMapSectionId: null, // GA/online — không có seat map
+                     MapVersionId: null,
                     SaleStartAt: DateTime.UtcNow.AddDays(-1),
                     SaleEndAt: DateTime.UtcNow.AddDays(30))
             ]
@@ -215,11 +444,11 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
     }
 
     [Fact]
-    public async Task Handle_TicketTypeWithoutSection_ZeroCapacity_SkipsProvisioning()
+    public async Task Handle_TicketTypeWithoutSection_ZeroCapacity_ThrowsAndDoesNotMarkProcessed()
     {
-        // Capacity <= 0 là dữ liệu bất thường — skip thay vì tạo bucket rỗng vô nghĩa
         var inbox = new InMemoryInboxRepository();
         var consumer = CreateConsumer(inbox);
+        var messageId = Guid.NewGuid();
 
         var evt = CreateEvent() with
         {
@@ -234,18 +463,21 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
                     MinPerOrder: 1,
                     MaxPerOrder: 10,
                     SeatMapSectionId: null,
+                    MapVersionId: null,
                     SaleStartAt: DateTime.UtcNow.AddDays(-1),
                     SaleEndAt: DateTime.UtcNow.AddDays(30))
             ]
         };
 
-        await consumer.HandleAsync(
-            CreateMessage(Guid.NewGuid(), evt), CancellationToken.None);
+        await Assert.ThrowsAsync<OutboxPermanentException>(() => consumer.HandleAsync(
+            CreateMessage(messageId, evt), CancellationToken.None));
 
         await using var inv = db.CreateInventoryDb();
         var bucketCount = await inv.InventoryBuckets
             .CountAsync(b => b.ShowId == Guid.Parse(MapDefinitionTestFixture.ShowId));
         Assert.Equal(0, bucketCount);
+        Assert.False(await inbox.IsProcessedAsync(
+            EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
     }
 
     [Fact]

@@ -1,213 +1,272 @@
-import { useEffect, useMemo, useState } from 'react';
-import { CalendarRange, MapPin, SearchX, SlidersHorizontal } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CalendarDays, ChevronDown, Clock3, Filter, Search, X } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { catalogApi, type CatalogEventDto } from '../shared/catalogApi';
+import { catalogApi } from '../shared/catalogApi';
 import CatalogEventCard from './CatalogEventCard';
-import CatalogHero from './CatalogHero';
 import { LoadingState } from '../components/ui/LoadingState';
-import {
-  deriveCategories,
-  toDisplayEvent,
-  type CatalogDisplayEvent,
-} from './catalogUtils';
+import { EmptyState } from '../components/ui/EmptyState';
+import { ErrorState } from '../shared/ErrorState';
+import { toDisplayEvent, type CatalogDisplayEvent } from './catalogUtils';
+import { EVENT_CATEGORIES } from '../shared/eventCategories';
 
-/**
- * Catalog page — Ticketbox-style event explorer.
- * Reads the search query from ?q= URL param so it survives reload.
- * Navigates to /event/:id on card click.
- */
+function boundedInteger(value: string | null, fallback: number, max: number): number {
+  const number = Number(value);
+  return value?.trim() && Number.isInteger(number)
+    ? Math.min(max, Math.max(1, number))
+    : fallback;
+}
+
+/** Native dates represent inclusive UTC days, not the browser's local timezone. */
+function utcDay(value: string | null): string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? value : '';
+}
+
 export default function CatalogPage() {
   const [events, setEvents] = useState<CatalogDisplayEvent[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [pageCount, setPageCount] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [category, setCategory] = useState('Tất cả');
-  const [sort, setSort] = useState<'date' | 'price-asc' | 'price-desc'>('date');
-  const [searchParams] = useSearchParams();
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasNext, setHasNext] = useState(false);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const loadedPageRef = useRef(0);
+  const queryKeyRef = useRef('');
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const q = searchParams.get('q') ?? '';
+  const category = searchParams.get('category') ?? '';
+  const categories = (searchParams.get('categories') ?? '').split(',').map((slug) => slug.trim()).filter(Boolean);
+  const featured = searchParams.get('featured') === 'true';
+  const sort = searchParams.get('sort') === 'trending' ? 'trending' as const : undefined;
+  const uncategorized = searchParams.get('uncategorized') === 'true';
+  const from = utcDay(searchParams.get('from'));
+  const to = utcDay(searchParams.get('to'));
+  const pageSize = boundedInteger(searchParams.get('pageSize'), 12, 100);
+  const requestedPage = boundedInteger(searchParams.get('page'), 1, 10000);
+  const invalidDates = Boolean(
+    (searchParams.get('from') && !from) || (searchParams.get('to') && !to) || (from && to && from > to),
+  );
+  const queryKey = [q, category, categories.join(','), featured, sort, uncategorized, from, to, pageSize, invalidDates].join('|');
 
-  const q = (searchParams.get('q') ?? '').trim().toLowerCase();
-
-  // Load from the real API
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-
-    catalogApi
-      .getPublicEvents(controller.signal)
-      .then((list: CatalogEventDto[]) => {
-        setEvents(list.map(toDisplayEvent));
+    const isNewQuery = queryKeyRef.current !== queryKey;
+    const isInitialLoad = queryKeyRef.current === '';
+    if (isNewQuery && !isInitialLoad && requestedPage !== 1) {
+      const next = new URLSearchParams(searchParams);
+      next.set('page', '1');
+      setSearchParams(next, { replace: true });
+      return () => controller.abort();
+    }
+    const append = !isNewQuery && requestedPage > 1 && requestedPage > loadedPageRef.current;
+    if (append) setLoadingMore(true);
+    else setLoading(true);
+    setError(false);
+    catalogApi.getPublicEventsPaged({
+      q: q || undefined,
+      categorySlug: category || undefined,
+      categorySlugs: categories,
+      featured,
+      sort,
+      uncategorized,
+      from: from || undefined,
+      to: to || undefined,
+      page: requestedPage,
+      pageSize,
+      signal: controller.signal,
+    })
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setTotalCount(result.totalCount);
+        setPageCount(result.totalPages);
+        setHasNext(result.hasNext);
+        const nextEvents = (invalidDates ? [] : result.items).map(toDisplayEvent);
+        setEvents((current) => {
+          if (!append) return nextEvents;
+          const byId = new Map(current.map((event) => [event.id, event]));
+          nextEvents.forEach((event) => byId.set(event.id, event));
+          return Array.from(byId.values());
+        });
+        loadedPageRef.current = requestedPage;
+        queryKeyRef.current = queryKey;
       })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'Không thể tải danh sách sự kiện. Vui lòng thử lại.',
-        );
-      })
-      .finally(() => setLoading(false));
-
+      .catch(() => { if (!controller.signal.aborted) setError(true); })
+      .finally(() => {
+        if (controller.signal.aborted) return;
+        setLoading(false);
+        setLoadingMore(false);
+      });
     return () => controller.abort();
-  }, []);
+  }, [attempt, queryKey, q, category, categories.join(','), featured, sort, uncategorized, from, to, requestedPage, pageSize, invalidDates]);
 
-  const categories = useMemo(() => deriveCategories(events), [events]);
+  const page = Math.min(requestedPage, Math.max(pageCount, 1));
 
-  const filtered = useMemo(() => {
-    let list = events;
+  // Keep malformed/out-of-range pagination URLs reloadable without adding history entries.
+  useEffect(() => {
+    if (loading || error) return;
+    const next = new URLSearchParams(searchParams);
+    if (next.has('page')) next.set('page', String(page));
+    if (next.has('pageSize')) next.set('pageSize', String(pageSize));
+    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
+  }, [loading, error, page, pageSize, searchParams, setSearchParams]);
 
-    if (category !== 'Tất cả') {
-      list = list.filter((e) => e.category === category);
+  function updateParam(key: string, value: string) {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    if (key === 'category') next.delete('categories');
+    if (key === 'categories') next.delete('category');
+    if (key === 'category') {
+      next.delete('featured');
+      next.delete('sort');
+      next.delete('uncategorized');
     }
+    if (key !== 'page') next.set('page', '1');
+    setSearchParams(next);
+  }
 
-    if (q) {
-      list = list.filter((e) =>
-        `${e.title} ${e.location} ${e.category}`.toLowerCase().includes(q),
-      );
-    }
+  const loadNextPage = useCallback(() => {
+    if (!hasNext || loading || loadingMore || requestedPage >= pageCount) return;
+    updateParam('page', String(requestedPage + 1));
+  }, [hasNext, loading, loadingMore, requestedPage, pageCount, searchParams, setSearchParams]);
 
-    switch (sort) {
-      case 'price-asc':
-        list = [...list].sort((a, b) => a.priceFrom - b.priceFrom);
-        break;
-      case 'price-desc':
-        list = [...list].sort((a, b) => b.priceFrom - a.priceFrom);
-        break;
-      case 'date':
-      default:
-        list = [...list].sort(
-          (a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime(),
-        );
-        break;
-    }
+  useEffect(() => {
+    const target = loadMoreRef.current;
+    if (!target || !hasNext || loading || loadingMore || error || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadNextPage();
+    }, { rootMargin: '600px 0px' });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasNext, loading, loadingMore, error, loadNextPage]);
 
-    return list;
-  }, [events, category, q, sort]);
-
-  const featured = useMemo(
-    () =>
-      filtered.filter((e) => e.status === 2).slice(0, 1) ??
-      filtered.slice(0, 1),
-    [filtered],
-  );
-
-  const gridEvents = featured.length > 0 ? filtered.filter((e) => e.id !== featured[0].id) : filtered;
-
-  const handleSelectEvent = (eventId: string) => {
-    navigate(`/event/${eventId}`);
+  const activeCategoryNames = [category, ...categories]
+    .filter((slug, index, list) => slug && list.indexOf(slug) === index)
+    .map((slug) => EVENT_CATEGORIES.find((item) => item.slug === slug)?.name ?? slug)
+    .join(', ');
+  const sectionHeading = featured
+    ? 'Sự kiện đặc biệt'
+    : sort === 'trending'
+      ? 'Xu hướng'
+      : uncategorized
+        ? 'Chưa phân loại'
+        : from || to
+        ? 'Theo ngày đã chọn'
+          : activeCategoryNames;
+  const now = Date.now();
+  const isPastEvent = (event: CatalogDisplayEvent) => event.status === 3 || Date.parse(event.startAt) < now;
+  const upcomingEvents = events.filter((event) => !isPastEvent(event)).sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+  const pastEvents = events.filter(isPastEvent).sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt));
+  const dateLabel = from || to
+    ? [from, to].filter(Boolean).map((value) => `${value.slice(8, 10)}/${value.slice(5, 7)}`).join(' – ')
+    : 'Tất cả các ngày';
+  const hasFilters = Boolean(q || category || categories.length || featured || sort || uncategorized || from || to);
+  const clearFilters = () => {
+    const next = new URLSearchParams(searchParams);
+    ['q', 'category', 'categories', 'from', 'to', 'featured', 'sort', 'uncategorized'].forEach((key) => next.delete(key));
+    next.set('page', '1');
+    setSearchParams(next);
   };
-
   return (
-    <div className="min-h-full bg-base">
-      {/* Header strip: title + breadcrumb-ish */}
-      <div className="border-b border-border bg-surface/60">
-        <div className="mx-auto flex w-full max-w-page items-center justify-between px-4 py-4">
-          <div>
-            <h1 className="text-2xl font-black text-ink">Sự kiện</h1>
-            <p className="mt-0.5 text-sm text-muted">
-              Khám phá các sự kiện, concert và trải nghiệm đang mở bán
-            </p>
+    <main className="min-h-full bg-base text-ink">
+      <div className="mx-auto w-full max-w-page space-y-8 px-4 py-6 sm:py-8">
+        <h1 className="sr-only">Sự kiện{sectionHeading && ` · ${sectionHeading}`}</h1>
+        <div className="flex flex-col gap-4 border-b border-border pb-5 md:flex-row md:items-center md:justify-between">
+          <p className="text-sm font-semibold text-accent">
+            Kết quả tìm kiếm:{' '}
+            <span className="font-medium text-ink">{q ? `“${q}”` : `${totalCount} sự kiện`}</span>
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <details className="group relative">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full bg-surface-elevated px-4 text-sm font-semibold text-ink transition hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+                <CalendarDays aria-hidden="true" className="h-4 w-4" />
+                {dateLabel}
+                <ChevronDown aria-hidden="true" className="h-4 w-4 text-white/70 transition group-open:rotate-180" />
+              </summary>
+              <div className="absolute right-0 z-30 mt-2 grid w-72 gap-3 rounded-xl border border-border bg-surface p-4 shadow-card">
+                <label className="grid gap-1.5 text-sm font-medium text-ink/80">Từ ngày (UTC)
+                  <input type="date" value={from} onChange={(e) => updateParam('from', e.target.value)} className="h-11 min-w-0 rounded-lg border border-border bg-base px-3 text-sm text-ink" />
+                </label>
+                <label className="grid gap-1.5 text-sm font-medium text-ink/80">Đến ngày (UTC)
+                  <input type="date" value={to} onChange={(e) => updateParam('to', e.target.value)} className="h-11 min-w-0 rounded-lg border border-border bg-base px-3 text-sm text-ink" />
+                </label>
+                <p className="text-xs leading-relaxed text-muted">Lọc theo ngày bắt đầu, tính cả hai ngày đã chọn. Giờ trên thẻ theo thiết bị.</p>
+              </div>
+            </details>
+            <details className="group relative">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full bg-accent px-4 text-sm font-bold text-black transition hover:bg-accent-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+                <Filter aria-hidden="true" className="h-4 w-4" /> Bộ lọc
+                <ChevronDown aria-hidden="true" className="h-4 w-4 text-white/80 transition group-open:rotate-180" />
+              </summary>
+              <div className="absolute right-0 z-30 mt-2 grid w-[min(20rem,calc(100vw-2rem))] gap-3 rounded-xl border border-border bg-surface p-4 shadow-card">
+                <label className="grid gap-1.5 text-sm font-medium text-ink/80">Tìm kiếm
+                  <span className="relative">
+                    <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                    <input type="search" value={q} placeholder="Tên sự kiện, nghệ sĩ, địa điểm" onChange={(e) => updateParam('q', e.target.value)} className="h-11 w-full rounded-lg border border-border bg-base pl-10 pr-3 text-sm text-ink outline-none focus:border-accent" />
+                  </span>
+                </label>
+                <label className="grid gap-1.5 text-sm font-medium text-ink/80">Danh mục
+                  <select value={category} onChange={(e) => updateParam('category', e.target.value)} className="h-11 w-full rounded-lg border border-border bg-base px-3 text-sm text-ink">
+                    <option value="">Tất cả danh mục</option>
+                    {category && !EVENT_CATEGORIES.some((item) => item.slug === category) && <option value={category}>{category}</option>}
+                    {EVENT_CATEGORIES.map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}
+                  </select>
+                </label>
+                <label className="grid gap-1.5 text-sm font-medium text-ink/80">Số sự kiện mỗi trang
+                  <input type="number" min={1} max={100} step={1} value={pageSize}
+                    onChange={(e) => updateParam('pageSize', String(boundedInteger(e.target.value, 12, 100)))} className="h-11 w-full rounded-lg border border-border bg-base px-3 text-sm text-ink" />
+                </label>
+                {hasFilters && <button type="button" onClick={clearFilters} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border px-3 text-sm font-semibold text-muted transition hover:bg-white/5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"><X aria-hidden="true" className="h-4 w-4" />Xóa bộ lọc</button>}
+              </div>
+            </details>
+            {activeCategoryNames && <button type="button" onClick={() => {
+              const next = new URLSearchParams(searchParams);
+              next.delete('category');
+              next.delete('categories');
+              next.set('page', '1');
+              setSearchParams(next);
+            }} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-accent px-4 text-sm font-semibold text-black transition hover:bg-accent-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+              <X aria-hidden="true" className="h-3.5 w-3.5" />{activeCategoryNames}
+            </button>}
           </div>
-          <span className="hidden items-center gap-2 rounded-full border border-border bg-base px-4 py-2 text-sm font-semibold text-muted sm:inline-flex">
-            <CalendarRange className="h-4 w-4 text-accent" />
-            {events.length} sự kiện
-          </span>
         </div>
-      </div>
+        {invalidDates && <p role="alert" className="-mt-5 text-sm font-medium text-red-400">Ngày không hợp lệ. Chọn ngày bắt đầu không sau ngày kết thúc.</p>}
 
-      {/* Hero banner */}
-      {!loading && !error && <CatalogHero featured={featured} onSelect={(ev) => handleSelectEvent(ev.id)} />}
-
-      {/* Toolbar */}
-      <div className="mx-auto w-full max-w-page px-4 pt-6">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Category chips */}
-          <div className="flex flex-1 gap-2 overflow-x-auto pb-1">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                className={`shrink-0 rounded-full border px-4 py-2 text-[13px] font-semibold transition ${
-                  category === cat
-                    ? 'border-accent bg-accent text-black shadow-glow'
-                    : 'border-border bg-surface text-muted hover:border-accent/60 hover:text-accent'
-                }`}
-                onClick={() => setCategory(cat)}
-              >
-                {cat}
+        {loading && <LoadingState label="Đang tải sự kiện..." />}
+        {!loading && error && <ErrorState onRetry={() => setAttempt((value) => value + 1)} />}
+        {!loading && !error && events.length === 0 && (
+          <EmptyState title="Chưa tìm thấy sự kiện phù hợp" hint="Thử đổi danh mục, ngày hoặc từ khóa tìm kiếm nhé." />
+        )}
+        {!loading && !error && events.length > 0 && (
+          <div className="space-y-10">
+            {upcomingEvents.length > 0 && <section aria-labelledby="upcoming-heading" className="space-y-4">
+              <h2 id="upcoming-heading" className="flex items-center gap-2 text-base font-bold text-ink"><Clock3 aria-hidden="true" className="h-4 w-4 text-accent" />Sắp diễn ra</h2>
+              <div className="grid grid-cols-1 gap-x-3 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {upcomingEvents.map((event) => <CatalogEventCard key={event.id} event={event} onSelect={() => navigate(`/event/${event.id}`)} />)}
+              </div>
+            </section>}
+            {pastEvents.length > 0 && <section aria-labelledby="past-heading" className="space-y-4 border-t border-border pt-8">
+              <h2 id="past-heading" className="flex items-center gap-2 text-base font-bold text-ink"><Clock3 aria-hidden="true" className="h-4 w-4 text-muted" />Đã diễn ra</h2>
+              <div className="grid grid-cols-1 gap-x-3 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {pastEvents.map((event) => <CatalogEventCard key={event.id} event={event} past onSelect={() => navigate(`/event/${event.id}`)} />)}
+              </div>
+            </section>}
+            {hasNext && <div className="flex justify-center">
+              <button type="button" onClick={loadNextPage} disabled={loadingMore} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-6 text-sm font-bold text-black transition hover:bg-accent-600 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-base">
+                {loadingMore ? 'Đang tải…' : 'Xem thêm sự kiện'}
+                <ChevronDown aria-hidden="true" className="h-4 w-4" />
               </button>
-            ))}
-          </div>
-
-          {/* Sort select */}
-          <label className="flex items-center gap-2 text-sm text-muted">
-            <SlidersHorizontal className="h-4 w-4 text-accent" />
-            <select
-              value={sort}
-              onChange={(e) => setSort(e.target.value as typeof sort)}
-              className="rounded-full border border-border bg-surface px-3 py-2 text-[13px] font-semibold text-ink outline-none transition focus:border-accent"
-            >
-              <option value="date">Sắp theo ngày</option>
-              <option value="price-asc">Giá thấp → cao</option>
-              <option value="price-desc">Giá cao → thấp</option>
-            </select>
-          </label>
-        </div>
-      </div>
-
-      {/* Content */}
-      <div className="mx-auto w-full max-w-page px-4 py-8">
-        {loading && (
-          <LoadingState label="Đang tải sự kiện..." />
-        )}
-
-        {error && !loading && (
-          <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-surface px-6 py-14 text-center">
-            <SearchX className="h-10 w-10 text-muted" />
-            <p className="text-lg font-bold text-ink">Không thể tải dữ liệu</p>
-            <p className="max-w-md text-sm text-muted">{error}</p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="mt-2 rounded-full bg-accent px-6 py-2.5 text-sm font-bold text-black transition hover:bg-accent-600"
-            >
-              Thử lại
-            </button>
-          </div>
-        )}
-
-        {!loading && !error && gridEvents.length === 0 && (
-          <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-surface px-6 py-14 text-center">
-            <SearchX className="h-10 w-10 text-muted" />
-            <p className="text-lg font-bold text-ink">Không tìm thấy sự kiện phù hợp</p>
-            <p className="text-sm text-muted">Thử đổi bộ lọc hoặc từ khoá khác nhé!</p>
-          </div>
-        )}
-
-        {!loading && !error && gridEvents.length > 0 && (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {gridEvents.map((event) => (
-              <CatalogEventCard
-                key={event.id}
-                event={event}
-                onSelect={() => handleSelectEvent(event.id)}
-              />
-            ))}
+            </div>}
+            <div ref={loadMoreRef} className="min-h-4 text-center" aria-live="polite">
+              {loadingMore && <LoadingState label="Đang tải thêm sự kiện..." />}
+            </div>
           </div>
         )}
       </div>
-
-      {/* Footer strip: venue info hint */}
-      {!loading && !error && events.length > 0 && (
-        <div className="mx-auto w-full max-w-page px-4 pb-8">
-          <div className="flex items-center gap-2 rounded-2xl border border-border bg-surface px-5 py-4 text-sm text-muted">
-            <MapPin className="h-4 w-4 shrink-0 text-accent" />
-            <span>
-              Địa điểm hiển thị theo thông tin venue từ hệ thống. Chi tiết chính xác xem trong trang sự kiện.
-            </span>
-          </div>
-        </div>
-      )}
-    </div>
+    </main>
   );
 }

@@ -1,4 +1,6 @@
 using Ticketing.Notification.Domain.Entities;
+using Ticketing.Notification.Domain.Exceptions;
+using Ticketing.Notification.Application.Interfaces;
 
 namespace Ticketing.Notification.Application.Services;
 
@@ -9,6 +11,25 @@ namespace Ticketing.Notification.Application.Services;
 /// </summary>
 public interface INotificationService
 {
+    /// <param name="eventId">
+    /// Phạm vi sự kiện dùng để chọn template tại thời điểm dispatch (xem
+    /// <see cref="INotificationTemplateResolver"/>). Bỏ trống = thông báo hệ thống,
+    /// chỉ đọc cấu hình hệ thống.
+    /// </param>
+    /// <exception cref="NotificationSuppressedException">
+    /// Người quản trị đã tắt chủ động key này trong phạm vi — không gửi, không fallback.
+    /// </exception>
+    /// <exception cref="NotificationDeliveryFailedException">
+    /// Ít nhất một kênh gửi hỏng do lỗi provider. Thông báo đã được lưu kèm log
+    /// <c>Failed</c>; gọi lại với CÙNG <paramref name="dedupKey"/> sẽ chỉ gửi lại
+    /// những kênh chưa thành công, không tạo bản ghi trùng.
+    /// </exception>
+    /// <param name="dedupKey">
+    /// Khoá nghiệp vụ ổn định cho thông báo này (vd <c>payment.confirmed:{messageId}:buyer</c>).
+    /// Bắt buộc với mọi đường gọi qua outbox/RabbitMQ: nó biến lần retry thành
+    /// "gửi lại kênh hỏng" thay vì "tạo thông báo mới". Bỏ trống thì mỗi lần gọi tạo
+    /// một thông báo mới — chỉ dùng cho thông báo thủ công, một lần, không retry.
+    /// </param>
     Task<NotificationEntity> CreateNotificationAsync(
         Guid userId,
         string templateCode,
@@ -17,7 +38,22 @@ public interface INotificationService
         string? actionCode = null,
         Dictionary<string, object>? payload = null,
         List<NotificationAttachment>? attachments = null,
-        NotificationPriority priority = NotificationPriority.Normal);
+        NotificationPriority priority = NotificationPriority.Normal,
+        Guid? eventId = null,
+        string? dedupKey = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Delivers mandatory booking tickets by email, bypassing preferences and template channel flags.</summary>
+    Task SendEssentialEmailAsync(
+        Guid userId,
+        string templateCode,
+        Dictionary<string, object> data,
+        Guid eventId,
+        string dedupKey,
+        IReadOnlyList<EmailAttachment> qrImages,
+        CancellationToken cancellationToken = default,
+        Guid? eventBannerMediaId = null,
+        string? recipientEmail = null);
 
     Task<NotificationEntity> CreateManualNotificationAsync(
         Guid userId,
@@ -37,7 +73,8 @@ public interface INotificationService
         DateTime scheduledAt,
         string? actionCode = null,
         Dictionary<string, object>? payload = null,
-        List<NotificationAttachment>? attachments = null);
+        List<NotificationAttachment>? attachments = null,
+        NotificationPriority priority = NotificationPriority.Normal);
 
     /// <summary>
     /// Gửi thông báo đã lên lịch bằng snapshot content (không render lại).
@@ -49,7 +86,14 @@ public interface INotificationService
 
     Task MarkAsReadAsync(Guid notificationId, Guid userId);
 
-    Task<bool> CancelScheduledNotificationAsync(Guid scheduleId, Guid userId);
+    Task<ScheduledNotificationCancellationResult> CancelScheduledNotificationAsync(Guid scheduleId, Guid userId);
+}
+
+public enum ScheduledNotificationCancellationResult
+{
+    Cancelled,
+    NotFound,
+    NotPending
 }
 
 public class NotificationPreview

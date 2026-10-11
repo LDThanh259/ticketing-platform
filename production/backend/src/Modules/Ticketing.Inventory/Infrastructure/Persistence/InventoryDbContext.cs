@@ -18,7 +18,10 @@ public sealed class InventoryDbContext : DbContext
 
         modelBuilder.Entity<InventoryUnit>(e =>
         {
-            e.ToTable("inventory_units");
+            e.ToTable("inventory_units", t =>
+                t.HasCheckConstraint("chk_inventory_unit_hold_state",
+                    "(\"Status\" = 'Held' AND \"ActiveHoldId\" IS NOT NULL AND \"HoldExpiresAt\" IS NOT NULL) OR " +
+                    "(\"Status\" <> 'Held' AND \"ActiveHoldId\" IS NULL)"));
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.ShowId).IsRequired();
@@ -42,7 +45,10 @@ public sealed class InventoryDbContext : DbContext
         modelBuilder.Entity<InventoryBucket>(e =>
         {
             e.ToTable("inventory_buckets", t =>
-                t.HasCheckConstraint("chk_bucket_capacity", "\"HeldQuantity\" + \"SoldQuantity\" <= \"SellableCapacity\""));
+            {
+                t.HasCheckConstraint("chk_bucket_capacity", "\"HeldQuantity\" + \"SoldQuantity\" <= \"SellableCapacity\"");
+                t.HasCheckConstraint("chk_bucket_nonnegative", "\"HeldQuantity\" >= 0 AND \"SoldQuantity\" >= 0 AND \"SellableCapacity\" >= 0");
+            });
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.ShowId).IsRequired();
@@ -50,6 +56,7 @@ public sealed class InventoryDbContext : DbContext
             e.Property(x => x.SellableCapacity).IsRequired();
             e.Property(x => x.SoldQuantity).IsRequired();
             e.Property(x => x.HeldQuantity).IsRequired();
+            e.Property(x => x.Version).IsRequired().HasDefaultValue(0L);
 
             e.HasIndex(x => x.TicketTypeId).IsUnique();
         });
@@ -71,6 +78,7 @@ public sealed class InventoryDbContext : DbContext
             e.Property(x => x.Quantity).IsRequired();
             e.Property(x => x.ExpiresAt).IsRequired();
             e.Property(x => x.Released).IsRequired();
+            e.Property(x => x.SoldAt);
             e.Property(x => x.CreatedAt).IsRequired().HasDefaultValueSql("now()");
 
             e.HasIndex(x => new { x.HoldId, x.BucketId })

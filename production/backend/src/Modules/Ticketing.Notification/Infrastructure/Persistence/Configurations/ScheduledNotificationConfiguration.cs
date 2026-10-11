@@ -44,6 +44,7 @@ public class ScheduledNotificationConfiguration : IEntityTypeConfiguration<Sched
         builder.Property(s => s.MaxRetries).HasDefaultValue(3);
         builder.Property(s => s.RetryConfig).HasColumnType("text");
         builder.Property(s => s.Status).IsRequired().HasConversion<string>();
+        builder.Ignore(s => s.RetryCount);
         builder.Property(s => s.CreatedAt).IsRequired();
         builder.Property(s => s.UpdatedAt);
 

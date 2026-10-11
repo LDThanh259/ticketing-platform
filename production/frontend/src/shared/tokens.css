@@ -1,8 +1,8 @@
 /* Design tokens (colors, spacing) for foundation */
 :root{
-  --color-bg: #ffffff;
-  --color-fg: #111827;
-  --color-primary: #0369a1;
+  --color-bg: var(--tbx-bg);
+  --color-fg: var(--tbx-ink);
+  --color-primary: var(--tbx-accent);
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 16px;
@@ -10,24 +10,45 @@
 
 /* ============================================================
    --tbx-* — OFFICIAL design tokens (dark/green, Ticketbox Home).
-   Source of truth: Home theme (tailwind.config.ts: base/brand).
-   Exposed to Tailwind via tailwind.config.ts (colors.bg, surface,
-   accent, ink, muted, dim, border + borderRadius).
+   Source of truth for the public UI palette. Tailwind utilities map to
+   these tokens, and Home, Catalog, Account, and Ticket Wallet share them.
    Use these everywhere new UI is written; do not add new ad-hoc
    color tokens alongside them.
    ============================================================ */
 :root {
   --tbx-bg: #0d0f10;
+  --tbx-bg-rgb: 13 15 16;
+  --tbx-bg-light-rgb: 17 19 21;
+  --tbx-surface-rgb: 26 28 30;
+  --tbx-surface-elevated-rgb: 34 37 40;
   --tbx-surface: #1a1c1e;
   --tbx-surface-elevated: #222528;
   --tbx-accent: #00e676;
+  --tbx-accent-rgb: 0 230 118;
   --tbx-accent-600: #1fd15a;
+  --tbx-accent-600-rgb: 31 209 90;
   --tbx-accent-700: #00c853;
+  --tbx-accent-700-rgb: 0 200 83;
   --tbx-accent-soft: rgba(0, 230, 118, 0.16);
+  --tbx-on-accent: #06150c;
   --tbx-info: #00b0ff;
+  --tbx-info-soft: rgba(0, 176, 255, 0.14);
+  --tbx-warning: #ffc857;
+  --tbx-warning-soft: rgba(255, 200, 87, 0.14);
+  --tbx-danger: #ff7373;
+  --tbx-danger-soft: rgba(255, 115, 115, 0.14);
+  --tbx-success: #00e676;
+  --tbx-success-soft: rgba(0, 230, 118, 0.14);
+  --tbx-focus: #7dffbd;
+  --tbx-header-light: #14543f;
+  --tbx-header: #0e3d2f;
+  --tbx-header-deep: #0a2a21;
   --tbx-ink: #f3f4f6;
+  --tbx-ink-rgb: 243 244 246;
   --tbx-muted: #9ca3af;
+  --tbx-muted-rgb: 156 163 175;
   --tbx-dim: #6b7280;
+  --tbx-dim-rgb: 107 114 128;
   --tbx-border: rgba(255, 255, 255, 0.08);
   --tbx-radius: 12px;
   --tbx-radius-full: 999px;
@@ -38,8 +59,8 @@
 
 .btn{
   background: var(--color-primary);
-  color: white;
+  color: var(--tbx-on-accent);
   padding: var(--space-2) var(--space-3);
   border: none;
-  border-radius: 4px;
+  border-radius: var(--tbx-radius);
 }

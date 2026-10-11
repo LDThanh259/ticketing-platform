@@ -14,6 +14,7 @@ import { Badge } from '../components/ui/Badge';
 import { StatCard } from '../components/ui/StatCard';
 import { EmptyState } from '../components/ui/EmptyState';
 import { LoadingState } from '../components/ui/LoadingState';
+import { Search, Users } from 'lucide-react';
 
 const swatches: { label: string; className: string; note: string }[] = [
   { label: 'bg', className: 'bg-bg', note: 'Nền chính (body)' },
@@ -33,9 +34,14 @@ const textSamples: { label: string; className: string }[] = [
 
 export default function ThemeLab() {
   return (
-    <div className="view-page">
+    <section className="t-stack" aria-labelledby="theme-lab-title">
       <div className="page-header">
-        <h2 className="page-title">Theme Lab — token --tbx-*</h2>
+        <div>
+          <h2 className="page-title" id="theme-lab-title">
+            Thử giao diện
+          </h2>
+          <p className="page-subtitle">Xem trước token và component dùng chung của admin.</p>
+        </div>
       </div>
 
       <div className="view-grid-2">
@@ -79,7 +85,9 @@ export default function ThemeLab() {
               {t.label} — chữ mẫu trên nền tối (Aa 123)
             </p>
           ))}
-          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', marginTop: '0.75rem' }}>
+          <div
+            style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', marginTop: '0.75rem' }}
+          >
             <span
               className="rounded-full"
               style={{
@@ -106,7 +114,8 @@ export default function ThemeLab() {
             </span>
           </div>
           <p className="empty-hint" style={{ marginTop: '0.75rem' }}>
-            <code>rounded-full</code> → var(--tbx-radius-full), <code>rounded</code> → var(--tbx-radius)
+            <code>rounded-full</code> → var(--tbx-radius-full), <code>rounded</code> →
+            var(--tbx-radius)
           </p>
         </div>
       </div>
@@ -133,15 +142,19 @@ export default function ThemeLab() {
             label="Total Users"
             value="1,234"
             growth="+12%"
-            icon={<span aria-hidden="true">👥</span>}
+            icon={<Users aria-hidden="true" />}
           />
-          <EmptyState icon="🔍" title="Không có bản ghi" hint="Thử đổi bộ lọc hoặc tạo mới." />
+          <EmptyState
+            icon={<Search aria-hidden="true" />}
+            title="Không có bản ghi"
+            hint="Thử đổi bộ lọc hoặc tạo mới."
+          />
         </div>
         <div className="card">
           <h3 className="card-heading">LoadingState</h3>
           <LoadingState label="Đang tải danh sách..." />
         </div>
       </div>
-    </div>
+    </section>
   );
 }

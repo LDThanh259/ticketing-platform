@@ -24,6 +24,7 @@ using Npgsql;
 // ---------------------------------------------------------------- constants
 
 const string OrganizerId = "99000000-0000-0000-0000-00000000d001";
+const string OrganizationId = "00000000-0000-0000-0000-000000000001";
 
 // Venues
 const string Venue1 = "a1000000-0000-0000-0000-000000000001"; // Nhà Văn Hóa Thanh Niên (HCMC)
@@ -233,11 +234,44 @@ async Task Exec(string label, string sql)
     Console.WriteLine($"  {label,-46} {affected} row(s)");
 }
 
+async Task EnsureCanonicalCategories()
+{
+    await using (var seedCategories = new NpgsqlCommand("""
+        INSERT INTO event_categories ("Id","Slug","Name","IsActive","SortOrder","CreatedAt","UpdatedAt")
+        VALUES
+            ('10000000-0000-0000-0000-000000000001', 'live-music', 'Nhạc sống', true, 0, now(), now()),
+            ('10000000-0000-0000-0000-000000000004', 'festival-market', 'Lễ hội & Hội chợ', true, 3, now(), now()),
+            ('10000000-0000-0000-0000-000000000008', 'workshop', 'Hội thảo & Workshop', true, 7, now(), now())
+        ON CONFLICT ("Slug") DO UPDATE
+        SET "IsActive" = true, "Name" = EXCLUDED."Name", "SortOrder" = EXCLUDED."SortOrder",
+            "UpdatedAt" = now();
+        """, conn, tx))
+    {
+        await seedCategories.ExecuteNonQueryAsync();
+    }
+
+    await using var cmd = new NpgsqlCommand("""
+        SELECT COUNT(*)
+        FROM event_categories
+        WHERE "Slug" IN ('live-music', 'workshop', 'festival-market')
+          AND "IsActive" = true;
+        """, conn, tx);
+    var count = Convert.ToInt32(await cmd.ExecuteScalarAsync());
+    if (count != 3)
+    {
+        throw new InvalidOperationException(
+            "DbSeeder requires active canonical categories: live-music, workshop, festival-market. " +
+            "Run the Catalog migrations before seeding.");
+    }
+}
+
 Console.WriteLine("== Xóa phạm vi seed cũ (theo GUID cố định) ==");
+await EnsureCanonicalCategories();
 await Exec("ticket_types (seed)", $"""
     DELETE FROM ticket_types WHERE "ShowId" IN (SELECT "Id" FROM shows WHERE "EventId" IN ({AllEvents})) OR "Id" IN ('{TtPhoThong}','{TtVipLounge}');
     """);
 await Exec("shows (seed)", $"DELETE FROM shows WHERE \"EventId\" IN ({AllEvents});");
+await Exec("event category assignments (seed)", $"DELETE FROM event_category_assignments WHERE \"EventId\" IN ({AllEvents});");
 await Exec("events (seed)", $"DELETE FROM events WHERE \"Id\" IN ({AllEvents});");
 await Exec("map_seat_definitions (seed)", $"DELETE FROM map_seat_definitions WHERE \"RowId\" IN (SELECT \"Id\" FROM map_rows WHERE \"SectionId\" IN ({AllSections}));");
 await Exec("map_rows (seed)", $"DELETE FROM map_rows WHERE \"SectionId\" IN ({AllSections});");
@@ -265,16 +299,16 @@ await InsertMedia(Guid.Parse(MediaMap3), "phu-my-hung-floorplan.svg", "image/svg
 
 Console.WriteLine("\n== Venues ==");
 await Exec("Nhà Văn Hóa Thanh Niên", $"""
-    INSERT INTO venues ("Id","Name","Province","District","Ward","AddressDetail","CreatedAt","UpdatedAt")
-    VALUES ('{Venue1}', 'Nhà Văn Hóa Thanh Niên', 'TP. Hồ Chí Minh', 'Quận 1', 'Phường Bến Nghé', '05 Phạm Ngọc Thạch', now(), now());
+    INSERT INTO venues ("Id","Name","Province","District","Ward","AddressDetail","OrganizerId","OrganizationId","CreatedAt","UpdatedAt")
+    VALUES ('{Venue1}', 'Nhà Văn Hóa Thanh Niên', 'TP. Hồ Chí Minh', 'Quận 1', 'Phường Bến Nghé', '05 Phạm Ngọc Thạch', '{OrganizerId}', '{OrganizationId}', now(), now());
     """);
 await Exec("Cung Văn Hóa Hữu Nghị", $"""
-    INSERT INTO venues ("Id","Name","Province","District","Ward","AddressDetail","CreatedAt","UpdatedAt")
-    VALUES ('{Venue2}', 'Cung Văn Hóa Hữu Nghị', 'Hà Nội', 'Quận Hoàn Kiếm', 'Phường Chương Dương', '91 Trần Hưng Đạo', now(), now());
+    INSERT INTO venues ("Id","Name","Province","District","Ward","AddressDetail","OrganizerId","OrganizationId","CreatedAt","UpdatedAt")
+    VALUES ('{Venue2}', 'Cung Văn Hóa Hữu Nghị', 'Hà Nội', 'Quận Hoàn Kiếm', 'Phường Chương Dương', '91 Trần Hưng Đạo', '{OrganizerId}', '{OrganizationId}', now(), now());
     """);
 await Exec("Khu Đô Thị Phú Mỹ Hưng", $"""
-    INSERT INTO venues ("Id","Name","Province","District","Ward","AddressDetail","CreatedAt","UpdatedAt")
-    VALUES ('{Venue3}', 'Khu Đô Thị Phú Mỹ Hưng', 'TP. Hồ Chí Minh', 'Quận 7', 'Phường Tân Phong', 'Đại lộ Nguyễn Văn Linh', now(), now());
+    INSERT INTO venues ("Id","Name","Province","District","Ward","AddressDetail","OrganizerId","OrganizationId","CreatedAt","UpdatedAt")
+    VALUES ('{Venue3}', 'Khu Đô Thị Phú Mỹ Hưng', 'TP. Hồ Chí Minh', 'Quận 7', 'Phường Tân Phong', 'Đại lộ Nguyễn Văn Linh', '{OrganizerId}', '{OrganizationId}', now(), now());
     """);
 
 Console.WriteLine("\n== MapDefinition (ảnh nền + sections + rows + seats) ==");
@@ -335,12 +369,12 @@ Console.WriteLine("\n== Events / Shows / Ticket types ==");
 
 // Event 1 — Acoustic @ Venue1 (+14 ngày, 19:00–22:00)
 await Exec("event 1 published", $"""
-    INSERT INTO events ("Id","Title","Description","Category","Mode","VenueId","BannerMediaId","OrganizerId",
+    INSERT INTO events ("Id","Title","Description","Category","Mode","VenueId","BannerMediaId","OrganizerId","IsFeatured",
         "OrganizerName","OrganizerInfo","StartAt","EndAt","Status","ApprovedAt","DeliveryMode","RefundPolicy",
         "SupportContactName","SupportContactPhone","SeoKeywords","CreatedAt","UpdatedAt")
     VALUES ('{Event1}', 'Đêm Nhạc Acoustic: Season Finale',
         '<p>Chuyến concert kết mùa của series Acoustic với dàn nghệ sĩ dây và khách mời đặc biệt. Sơ đồ chỗ ngồi gồm Khán đài A/B (ghế cố định) và khu Fanpit đứng sát sân khấu.</p>',
-        'Âm nhạc', 'Offline', '{Venue1}', '{MediaBanner1}', '{OrganizerId}',
+        'live-music', 'Offline', '{Venue1}', '{MediaBanner1}', '{OrganizerId}', true,
         'Live Space Entertainment', 'Tổ chức chuỗi concert Acoustic từ 2019.', 
         date_trunc('day', now()) + interval '14 days' + interval '19 hours',
         date_trunc('day', now()) + interval '14 days' + interval '22 hours',
@@ -363,12 +397,12 @@ await Exec("tickets event 1 (VIP/Std/Fanpit)", $"""
 
 // Event 2 — Dev Summit @ Venue2 (+30 ngày, 08:30–17:00)
 await Exec("event 2 published", $"""
-    INSERT INTO events ("Id","Title","Description","Category","Mode","VenueId","BannerMediaId","OrganizerId",
+    INSERT INTO events ("Id","Title","Description","Category","Mode","VenueId","BannerMediaId","OrganizerId","IsFeatured",
         "OrganizerName","OrganizerInfo","StartAt","EndAt","Status","ApprovedAt","DeliveryMode","RefundPolicy",
         "SupportContactName","SupportContactPhone","SeoKeywords","CreatedAt","UpdatedAt")
     VALUES ('{Event2}', 'Hội Nghị Lập Trình Viên 2026',
         '<p>Ngày hội công nghệ với 12 buổi talk về backend, frontend, DevOps và AI. Ghế ngồi tại Tầng 1 được đánh số theo sơ đồ; khu tự do phía sau dành cho vé Regular.</p>',
-        'Công nghệ', 'Offline', '{Venue2}', '{MediaBanner2}', '{OrganizerId}',
+        'workshop', 'Offline', '{Venue2}', '{MediaBanner2}', '{OrganizerId}', false,
         'Vietnam Dev Community', 'Cộng đồng lập trình viên phi lợi nhuận.',
         date_trunc('day', now()) + interval '30 days' + interval '8 hours' + interval '30 minutes',
         date_trunc('day', now()) + interval '30 days' + interval '17 hours',
@@ -390,12 +424,12 @@ await Exec("tickets event 2 (EarlyBird/Regular)", $"""
 
 // Event 3 — Street Music Fest @ Venue3 (+45 ngày, 16:00–23:00)
 await Exec("event 3 published", $"""
-    INSERT INTO events ("Id","Title","Description","Category","Mode","VenueId","BannerMediaId","OrganizerId",
+    INSERT INTO events ("Id","Title","Description","Category","Mode","VenueId","BannerMediaId","OrganizerId","IsFeatured",
         "OrganizerName","OrganizerInfo","StartAt","EndAt","Status","ApprovedAt","DeliveryMode","RefundPolicy",
         "SupportContactName","SupportContactPhone","SeoKeywords","CreatedAt","UpdatedAt")
     VALUES ('{Event3}', 'Lễ Hội Âm Nhạc Đường Phố',
         '<p>Lễ hội ngoài trời 7 tiếng liên tục với 3 stage phụ trợ, khu ẩm thực và stand-up corner. Vé phổ thông khu vực tự do; VIP Stand có ghế cao nhìn thẳng sân khấu chính.</p>',
-        'Âm nhạc', 'Offline', '{Venue3}', '{MediaBanner3}', '{OrganizerId}',
+        'live-music', 'Offline', '{Venue3}', '{MediaBanner3}', '{OrganizerId}', true,
         'Street Fest Organizers', 'Đơn vị tổ chức lễ hội âm nhạc ngoài trời.',
         date_trunc('day', now()) + interval '45 days' + interval '16 hours',
         date_trunc('day', now()) + interval '45 days' + interval '23 hours',
@@ -413,6 +447,18 @@ await Exec("tickets event 3 (Phổ thông/VIP)", $"""
     INSERT INTO ticket_types ("Id","ShowId","SeatMapSectionId","Name","Price","Capacity","MinPerOrder","MaxPerOrder","Description","SaleStartAt","SaleEndAt","Status","CreatedAt","UpdatedAt") VALUES
     ('{TtPhoThong}',  '{Show3}', NULL,             'Phổ Thông',      300000, 1000, 1, 6, 'Khu vực tự do toàn festival.',                    now() - interval '1 day', date_trunc('day', now()) + interval '44 days' + interval '22 hours', 'OnSale', now(), now()),
     ('{TtVipLounge}', '{Show3}', '{SecVipStand}',  'VIP Stand',     1500000, 50,   1, 4, 'Ghế cao VIP nhìn trực diện sân khấu chính.',      now() - interval '1 day', date_trunc('day', now()) + interval '44 days' + interval '22 hours', 'OnSale', now(), now());
+    """);
+
+await Exec("event category assignments (seed)", $"""
+    INSERT INTO event_category_assignments ("EventId","CategoryId")
+    SELECT v."EventId", c."Id"
+    FROM (VALUES
+        ('{Event1}'::uuid, 'live-music'),
+        ('{Event2}'::uuid, 'workshop'),
+        ('{Event3}'::uuid, 'live-music'),
+        ('{Event3}'::uuid, 'festival-market')
+    ) AS v("EventId", "Slug")
+    JOIN event_categories c ON c."Slug" = v."Slug" AND c."IsActive" = true;
     """);
 
 await tx.CommitAsync();

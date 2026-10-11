@@ -48,19 +48,28 @@ public sealed class CsrfMiddleware
             if (!context.Request.Cookies.ContainsKey(CookieName))
             {
                 var token = GenerateToken();
-                context.Response.Cookies.Append(CookieName, token, new CookieOptions { HttpOnly = false, Secure = context.Request.IsHttps, SameSite = SameSiteMode.Lax });
+                context.Response.Cookies.Append(CookieName, token, new CookieOptions { HttpOnly = false, Secure = context.Request.IsHttps, SameSite = SameSiteMode.Lax, Path = "/" });
             }
 
             await _next(context);
             return;
         }
 
-        // Exempt health and auth endpoints.
+        // Exempt only non-browser protocol/backchannel endpoints that cannot use
+        // the browser double-submit contract.
         // /hubs (SignalR negotiate + WS handshake) cũng phải miễn: browser client không
         // gửi được custom header X-XSRF-TOKEN cho negotiate/websocket, bảo vệ thực nằm ở
         // [Authorize] trên hub + cookie SameSite (đề án availability SignalR).
+        // /internal/* là backchannel server-to-server, không có cookie của trình duyệt để
+        // double-submit; bảo vệ thật nằm ở [Authorize]/role + loopback + chặn ở ingress.
         var path = context.Request.Path.Value ?? string.Empty;
-        if (path.StartsWith("/health") || path.StartsWith("/auth") || path.StartsWith("/api/v1/session") || path.StartsWith("/hubs"))
+        if (path.StartsWith("/health")
+            || path.StartsWith("/hubs")
+            || path.StartsWith("/internal")
+            || path.Equals("/connect/token", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/connect/revocation", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/api/payments/webhooks/paypal", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/api/payments/webhooks/vnpay/ipn", StringComparison.OrdinalIgnoreCase))
         {
             await _next(context);
             return;

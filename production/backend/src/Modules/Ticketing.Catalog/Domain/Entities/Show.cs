@@ -13,6 +13,7 @@ public class Show
     public DateTime StartAt { get; private set; }
     public DateTime EndAt { get; private set; }
     public ShowStatus Status { get; private set; }
+    public Guid? MapVersionId { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
 
@@ -27,7 +28,8 @@ public class Show
         DateTime endAt,
         DateTime eventStartAt,
         DateTime eventEndAt,
-        DateTime? now = null)
+        DateTime? now = null,
+        Guid? id = null)
     {
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
         if (endAt <= startAt)
@@ -42,7 +44,7 @@ public class Show
 
         return new Show
         {
-            Id = Guid.NewGuid(),
+            Id = id ?? Guid.NewGuid(),
             EventId = eventId,
             StartAt = startAt,
             EndAt = endAt,
@@ -68,11 +70,12 @@ public class Show
         Guid? imageMediaId,
         DateTime saleStartAt,
         DateTime saleEndAt,
-        DateTime? now = null)
+        DateTime? now = null,
+        Guid? id = null)
     {
-        if (Status == ShowStatus.Cancelled)
+        if (Status is ShowStatus.Cancelled or ShowStatus.Completed)
         {
-            throw new InvalidOperationException("Cannot add ticket types to a cancelled show.");
+            throw new InvalidOperationException("Cannot add ticket types to a closed show.");
         }
 
         var ticketType = TicketType.Create(
@@ -87,10 +90,25 @@ public class Show
             imageMediaId,
             saleStartAt,
             saleEndAt,
-            now);
+            now,
+            id);
         _ticketTypes.Add(ticketType);
         UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
         return ticketType;
+    }
+
+    public void AssignMapVersion(Guid mapVersionId, DateTime? now = null)
+    {
+        if (Status is ShowStatus.Cancelled or ShowStatus.Completed)
+            throw new InvalidOperationException("Cannot assign a map version to a closed show.");
+        MapVersionId = mapVersionId;
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+
+    public void ClearMapVersion(DateTime? now = null)
+    {
+        MapVersionId = null;
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
     }
 
     /// <summary>
@@ -123,10 +141,11 @@ public class Show
 
     /// <summary>
     /// Chuyển Ongoing → Completed khi qua EndAt (background job).
+    /// Show chưa Ongoing không được nhảy thẳng sang Completed; Cancelled/Completed là no-op.
     /// </summary>
     public void MarkCompleted(DateTime? now = null)
     {
-        if (Status == ShowStatus.Cancelled)
+        if (Status != ShowStatus.Ongoing)
         {
             return;
         }

@@ -14,6 +14,8 @@ public class InventoryBucket
     public int SellableCapacity { get; set; }
     public int SoldQuantity { get; set; }
     public int HeldQuantity { get; set; }
+    /// <summary>Monotonic concurrency version used to reconcile GA realtime changes with snapshots.</summary>
+    public long Version { get; set; }
 
     /// <summary>Số lượng còn trống (không lưu DB — computed).</summary>
     public int Available => SellableCapacity - SoldQuantity - HeldQuantity;

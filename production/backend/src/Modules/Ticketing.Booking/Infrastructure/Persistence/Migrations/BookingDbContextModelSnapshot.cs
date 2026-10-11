@@ -53,6 +53,13 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                     b.HasIndex("ExpiresAt")
                         .HasFilter("\"Status\" = 'Active'");
 
+                    b.HasIndex("ShowId");
+
+                    b.HasIndex("ActorId", "ShowId");
+
+                    b.HasIndex("ActorId", "ShowId", "ExpiresAt")
+                        .HasFilter("\"Status\" = 'Active'");
+
                     b.ToTable("holds", (string)null);
                 });
 
@@ -73,11 +80,18 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                     b.Property<int>("Quantity")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("SelectionOrdinal")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("HoldId", "BucketId")
                         .IsUnique()
                         .HasFilter("\"BucketId\" IS NOT NULL");
+
+                    b.HasIndex("HoldId", "SelectionOrdinal")
+                        .IsUnique()
+                        .HasFilter("\"SelectionOrdinal\" IS NOT NULL");
 
                     b.ToTable("hold_items", null, t =>
                         {
@@ -127,6 +141,8 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ExpiresAt");
+
                     b.HasIndex("Scope", "ActorId", "KeyHash")
                         .IsUnique();
 
@@ -144,6 +160,18 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                     b.Property<long>("AmountMinor")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("BuyerEmail")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<string>("BuyerFullName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("BuyerPhone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -154,6 +182,10 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(10)")
                         .HasDefaultValue("VND");
 
+                    b.Property<string>("EventName")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -163,17 +195,45 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("PaidAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("ShowStartAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<bool?>("TermsAccepted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("TermsAcceptedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TermsVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("VenueAddress")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("VenueName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.HasKey("Id");
 
                     b.HasIndex("HoldId")
                         .IsUnique();
 
-                    b.ToTable("orders", (string)null);
+                    b.ToTable("orders", null, t =>
+                        {
+                            t.HasCheckConstraint("chk_order_amount_nonnegative", "\"AmountMinor\" >= 0");
+
+                            t.HasCheckConstraint("chk_order_buyer_consent", "((\"BuyerFullName\" IS NULL) AND (\"BuyerEmail\" IS NULL) AND (\"BuyerPhone\" IS NULL)\n   AND (\"TermsAccepted\" IS NULL) AND (\"TermsVersion\" IS NULL) AND (\"TermsAcceptedAt\" IS NULL))\nOR ((\"BuyerFullName\" IS NOT NULL) AND (\"BuyerEmail\" IS NOT NULL) AND (\"BuyerPhone\" IS NOT NULL)\n   AND (\"TermsVersion\" IS NOT NULL) AND (\"TermsAcceptedAt\" IS NOT NULL) AND (\"TermsAccepted\" IS TRUE))");
+
+                            t.HasCheckConstraint("chk_order_status", "\"Status\" IN ('PendingPayment','Paid','Expired','LateSuccessRefundPending','Refunded','RefundPending')");
+                        });
                 });
 
             modelBuilder.Entity("Ticketing.Booking.Domain.OrderItem", b =>
@@ -190,6 +250,10 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("TicketTypeId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("TicketTypeName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<long>("UnitPriceMinor")
                         .HasColumnType("bigint");
 
@@ -197,7 +261,50 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OrderId");
 
-                    b.ToTable("order_items", (string)null);
+                    b.ToTable("order_items", null, t =>
+                        {
+                            t.HasCheckConstraint("chk_order_item_quantity_positive", "\"Quantity\" > 0");
+
+                            t.HasCheckConstraint("chk_order_item_unit_price_nonnegative", "\"UnitPriceMinor\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Ticketing.Booking.Domain.OrderItemSeatAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("InventoryUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MapVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrderItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SeatLabel")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("SectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("TicketOrdinal")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InventoryUnitId")
+                        .IsUnique();
+
+                    b.HasIndex("OrderItemId", "TicketOrdinal")
+                        .IsUnique();
+
+                    b.ToTable("order_item_seat_allocations", null, t =>
+                        {
+                            t.HasCheckConstraint("chk_seat_allocation_ordinal", "\"TicketOrdinal\" > 0");
+                        });
                 });
 
             modelBuilder.Entity("Ticketing.Booking.Domain.HoldItem", b =>
@@ -233,6 +340,17 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                     b.Navigation("Order");
                 });
 
+            modelBuilder.Entity("Ticketing.Booking.Domain.OrderItemSeatAllocation", b =>
+                {
+                    b.HasOne("Ticketing.Booking.Domain.OrderItem", "OrderItem")
+                        .WithMany("SeatAllocations")
+                        .HasForeignKey("OrderItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("OrderItem");
+                });
+
             modelBuilder.Entity("Ticketing.Booking.Domain.Hold", b =>
                 {
                     b.Navigation("Items");
@@ -241,6 +359,11 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Ticketing.Booking.Domain.Order", b =>
                 {
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("Ticketing.Booking.Domain.OrderItem", b =>
+                {
+                    b.Navigation("SeatAllocations");
                 });
 #pragma warning restore 612, 618
         }

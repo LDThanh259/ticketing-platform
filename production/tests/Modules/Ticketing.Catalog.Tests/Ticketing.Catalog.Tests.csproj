@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="**\*.cs" />
+    <Compile Include="Application\CatalogFlowIntegrationTests.cs" />
+    <Compile Include="Infrastructure\TicketSectionLinkConcurrencyTests.cs" />
+    <Compile Include="Infrastructure\ShowStatusWorkerTests.cs" />
+    <Compile Include="Infrastructure\ShowAccessibilityCheckerTests.cs" />
+    <Compile Include="Infrastructure\CatalogTicketTypeReaderTests.cs" />
+    <Compile Include="Infrastructure\CatalogPostgresRaceTests.cs" />
+    <Compile Include="Application\EventShowsIsolationTests.cs" />
+    <Compile Include="Application\PublicEventSearchTests.cs" />
+    <Compile Include="Application\LifecycleAckConsumerTests.cs" />
+    <Compile Include="Application\MapVersionPublishGateTests.cs" />
+    <Compile Include="Domain\EventSanitizerTests.cs" />
+    <Compile Include="Domain\EventCurrencyTests.cs" />
+    <Compile Include="Domain\CurrencyCatalogTests.cs" />
+    <Compile Include="Domain\LifecycleInvariantTests.cs" />
+    <Compile Include="Application\EventCurrencyCommandTests.cs" />
+    <Compile Include="Fakes\TestFakes.cs" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\backend\src\Modules\Ticketing.Catalog\Ticketing.Catalog.csproj" />
+  </ItemGroup>
+</Project>

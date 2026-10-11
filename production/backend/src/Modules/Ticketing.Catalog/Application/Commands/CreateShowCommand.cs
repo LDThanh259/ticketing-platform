@@ -4,4 +4,6 @@ public sealed record CreateShowCommand(
     Guid EventId,
     Guid OrganizerId,
     DateTime StartAt,
-    DateTime EndAt);
+    DateTime EndAt,
+    Guid OrganizationId = default,
+    Guid? ClientId = null);

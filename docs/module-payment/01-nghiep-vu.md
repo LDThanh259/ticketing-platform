@@ -1,6 +1,6 @@
 # Payment — nghiệp vụ
 
-> Phạm vi: chỉ đối chiếu mã nguồn trong `production/` tại commit `ebf425424117de0351df03be4ae81bc877f469ce`. Tài liệu ngoài production chỉ là nguồn yêu cầu hoặc lịch sử. Không có build/test/runtime được chạy trong đợt audit tĩnh này.
+> Phạm vi: implementation evidence local trên branch `payment-001-005-phase-8`, chưa phải staging/provider evidence.
 
 ## Mục tiêu và ranh giới
 
@@ -10,24 +10,24 @@
 
 **Phụ thuộc:** Đề xuất: Booking/order, Inventory/UoW, outbox; Ticketing nhận sự kiện paid.
 
-**Rủi ro chi phối:** Module production chỉ là placeholder; spike chữ ký chưa phải payment workflow.
+**Rủi ro chi phối:** Provider sandbox, refund API thật và reconciliation query chưa được chứng minh.
 
-**Kết luận production-ready:** Chưa. Nhóm này còn 4 chức năng P0 và 5 chức năng chưa triển khai; phải đóng các gate trong tài liệu triển khai và gắn bằng chứng runtime hiện tại trước go-live.
+**Kết luận production-ready:** Không production-ready. Đây là **IMPLEMENTATION EVIDENCE / LOCAL PARTIAL**; còn provider sandbox, webhook public, refund, reconciliation và rollback/staging gates.
 
 ## Danh mục chức năng
 
 | ID | Chức năng | Ưu tiên | Trạng thái nguồn |
 |---|---|---:|---|
-| [PAYMENT-001](#PAYMENT-001) | Tạo lần thanh toán VNPAY | P0 | CHƯA TRIỂN KHAI |
-| [PAYMENT-002](#PAYMENT-002) | Nhận và xác minh IPN thanh toán | P0 | CHƯA TRIỂN KHAI |
-| [PAYMENT-003](#PAYMENT-003) | Thanh toán đến muộn và hàng chờ hoàn tiền | P0 | CHƯA TRIỂN KHAI |
-| [PAYMENT-004](#PAYMENT-004) | Hoàn tiền toàn phần | P0 | CHƯA TRIỂN KHAI |
-| [PAYMENT-005](#PAYMENT-005) | Đối soát payment và refund | P1 | CHƯA TRIỂN KHAI |
+| [PAYMENT-001](#PAYMENT-001) | Tạo lần thanh toán VNPAY | P0 | IMPLEMENTATION EVIDENCE / LOCAL PARTIAL |
+| [PAYMENT-002](#PAYMENT-002) | Nhận và xác minh IPN thanh toán | P0 | IMPLEMENTATION EVIDENCE / LOCAL PARTIAL |
+| [PAYMENT-003](#PAYMENT-003) | Thanh toán đến muộn và hàng chờ hoàn tiền | P0 | IMPLEMENTATION EVIDENCE / LOCAL PARTIAL |
+| [PAYMENT-004](#PAYMENT-004) | Hoàn tiền toàn phần | P0 | IMPLEMENTATION EVIDENCE / LOCAL PARTIAL |
+| [PAYMENT-005](#PAYMENT-005) | Đối soát payment và refund | P1 | PARTIAL / PROVIDER RECONCILIATION PENDING |
 
 <a id="PAYMENT-001"></a>
 ## PAYMENT-001 — Tạo lần thanh toán VNPAY
 
-**Trạng thái:** [CHƯA TRIỂN KHAI].
+**Trạng thái:** [LOCAL ACCEPTANCE]. API và schema đã có; cần sandbox provider smoke trước khi đóng.
 
 **User story.** Với vai trò khách mua vé, vnpay và quản trị viên, tôi cần tạo lần thanh toán vnpay để xác minh thanh toán, đối soát và hoàn tiền an toàn.
 
@@ -44,7 +44,7 @@
 **Ngoại lệ và quy tắc**
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- AddPaymentModule chỉ trả services; chưa có attempt/API hoặc config provider production.
+- API và cấu hình provider local đã có; merchant sandbox production credentials/callback vẫn cần nghiệm thu riêng.
 
 **Dữ liệu vào**
 
@@ -54,14 +54,14 @@ orderId:uuid bắt buộc; Idempotency-Key:string1..255; returnUrl lấy từ c�
 
 201/replay200 {attemptId,orderId,status:'Pending',redirectUrl,expiresAt};400/401/404/409 ORDER_NOT_PAYABLE;502 PROVIDER_UNAVAILABLE.
 
-**Đối chiếu nguồn.** Production chưa có đường xử lý hoàn chỉnh. Luồng chuẩn và contract là đặc tả mục tiêu; tệp được dẫn là điểm tích hợp dự kiến hoặc mô hình nền. Nguồn chính: [PaymentModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Payment/PaymentModuleExtensions.cs:1) — `Task<PaymentAttemptView> CreatePaymentAttemptAsync(Guid orderId, Guid actorId, string idempotencyKey, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất).
+**Đối chiếu nguồn.** Code hiện có `POST /api/payments/attempts`, lưu attempt và trả URL VNPAY ký; amount lấy từ order. Chưa có provider sandbox evidence.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
 <a id="PAYMENT-002"></a>
 ## PAYMENT-002 — Nhận và xác minh IPN thanh toán
 
-**Trạng thái:** [CHƯA TRIỂN KHAI].
+**Trạng thái:** [LOCAL ACCEPTANCE]. Chữ ký, amount/reference và replay đã có; callback public tunnel chưa chạy.
 
 **User story.** Với vai trò khách mua vé, vnpay và quản trị viên, tôi cần nhận và xác minh ipn thanh toán để xác minh thanh toán, đối soát và hoàn tiền an toàn.
 
@@ -90,14 +90,14 @@ query nguyên trạng của VNPAY, gồm merchant/ref/amount/response code/trans
 
 ACK {RspCode:string,Message:string} theo contract provider đã được kiểm chứng; domain nội bộ Accepted|Duplicate|InvalidSignature|AmountMismatch|LateSuccess. Chưa gán mã provider giả định.
 
-**Đối chiếu nguồn.** Production chưa có đường xử lý hoàn chỉnh. Luồng chuẩn và contract là đặc tả mục tiêu; tệp được dẫn là điểm tích hợp dự kiến hoặc mô hình nền. Nguồn chính: [PaymentModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Payment/PaymentModuleExtensions.cs:1) — `Task<ProviderAcknowledgement> HandleVnpayIpnAsync(IReadOnlyDictionary<string,string> query, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất).
+**Đối chiếu nguồn.** Code hiện có `GET/POST /api/payments/webhooks/vnpay/ipn`, kiểm tra chữ ký/merchant/reference/amount/currency, reserve provider event unique và xử lý idempotent trong CrossModuleUnitOfWork. Chưa có public tunnel/provider callback evidence.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
 <a id="PAYMENT-003"></a>
 ## PAYMENT-003 — Thanh toán đến muộn và hàng chờ hoàn tiền
 
-**Trạng thái:** [CHƯA TRIỂN KHAI].
+**Trạng thái:** [LOCAL ACCEPTANCE]. Late success được giữ ở hàng chờ refund/reconciliation, không phát vé.
 
 **User story.** Với vai trò khách mua vé, vnpay và quản trị viên, tôi cần thanh toán đến muộn và hàng chờ hoàn tiền để xác minh thanh toán, đối soát và hoàn tiền an toàn.
 
@@ -124,14 +124,14 @@ attemptId từ lookup đã verified; providerTransactionId; dbNow.
 
 {exceptionId,type:'LateSuccessRefundPending',amountMinor,currency:'VND'}; không trả ticket.
 
-**Đối chiếu nguồn.** Production chưa có đường xử lý hoàn chỉnh. Luồng chuẩn và contract là đặc tả mục tiêu; tệp được dẫn là điểm tích hợp dự kiến hoặc mô hình nền. Nguồn chính: [PaymentModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Payment/PaymentModuleExtensions.cs:1) — `Task<PaymentExceptionView> HandleLateSuccessAsync(Guid attemptId, string providerTransactionId, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất).
+**Đối chiếu nguồn.** IPN đã tạo `LateSuccessRefundPending`, chuyển attempt/order sang trạng thái chờ xử lý và ghi outbox; không phát vé/không MarkSold. Refund provider chưa được gọi.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
 <a id="PAYMENT-004"></a>
 ## PAYMENT-004 — Hoàn tiền toàn phần
 
-**Trạng thái:** [CHƯA TRIỂN KHAI].
+**Trạng thái:** [LOCAL ACCEPTANCE]. Tạo refund exception có reason và idempotency key; chưa gọi refund provider thật.
 
 **User story.** Với vai trò khách mua vé, vnpay và quản trị viên, tôi cần hoàn tiền toàn phần để xác minh thanh toán, đối soát và hoàn tiền an toàn.
 
@@ -159,14 +159,14 @@ reason:string1..1000; id UUID; header Idempotency-Key.
 
 202 {refundId,status:'Pending',amountMinor,currency};400/403/404/409; state Pending|Succeeded|Failed|UnknownPendingReconciliation.
 
-**Đối chiếu nguồn.** Production chưa có đường xử lý hoàn chỉnh. Luồng chuẩn và contract là đặc tả mục tiêu; tệp được dẫn là điểm tích hợp dự kiến hoặc mô hình nền. Nguồn chính: [PaymentModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Payment/PaymentModuleExtensions.cs:1) — `Task<RefundView> RequestFullRefundAsync(Guid paymentId, string reason, Guid actorId, string idempotencyKey, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất).
+**Đối chiếu nguồn.** Code hiện có `POST /api/admin/payments/{id}/refunds`, MFA/admin authorization, reason/idempotency và `RefundPendingProviderConfirmation`; chưa mark Refunded giả và chưa gọi provider API.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 
 <a id="PAYMENT-005"></a>
 ## PAYMENT-005 — Đối soát payment và refund
 
-**Trạng thái:** [CHƯA TRIỂN KHAI].
+**Trạng thái:** [PARTIAL - EXPIRY WORKER]. Worker expire pending; queryDR/refund-status reconciliation còn chờ provider sandbox.
 
 **User story.** Với vai trò khách mua vé, vnpay và quản trị viên, tôi cần đối soát payment và refund để xác minh thanh toán, đối soát và hoàn tiền an toàn.
 
@@ -193,6 +193,6 @@ batchSize1..100; provider lookup key lưu DB.
 
 {checked,updated,unresolved}; discrepancy gắn order/attempt/refund.
 
-**Đối chiếu nguồn.** Production chưa có đường xử lý hoàn chỉnh. Luồng chuẩn và contract là đặc tả mục tiêu; tệp được dẫn là điểm tích hợp dự kiến hoặc mô hình nền. Nguồn chính: [PaymentModuleExtensions.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Payment/PaymentModuleExtensions.cs:1) — `Task<ReconciliationBatchResult> ReconcileAsync(int batchSize, CancellationToken ct)` (điểm tích hợp/chữ ký đề xuất).
+**Đối chiếu nguồn.** `PaymentReconciliationWorker` hiện chỉ expire các Pending attempt quá hạn mỗi phút; chưa query provider, refund status hay persistence discrepancy.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.

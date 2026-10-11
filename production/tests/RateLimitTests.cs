@@ -21,13 +21,13 @@ public class RateLimitTests : IClassFixture<WebApplicationFactory<Program>>
 
     public RateLimitTests(WebApplicationFactory<Program> factory) => _factory = factory;
 
-    private WebApplicationFactory<Program> IsolatedFactory() => _factory.WithWebHostBuilder(_ => { });
+    private WebApplicationFactory<Program> IsolatedFactory() => _factory.UseInMemoryIdentity();
 
     private static WebApplicationFactory<Program> WithRateLimitOverrides(
         WebApplicationFactory<Program> baseFactory,
         params (string Key, string Value)[] overrides)
     {
-        // IdentityOptions được bind sớm trong Program.Main, nên phải override qua
+        // TicketingIdentityOptions được bind sớm trong Program.Main, nên phải override qua
         // env var (giống pattern ManualJsonFormatting) chứ không phải AddInMemoryCollection.
         var envKeys = overrides.Select(o => o.Key.Replace(":", "__")).ToArray();
         try
@@ -155,12 +155,50 @@ public class RateLimitTests : IClassFixture<WebApplicationFactory<Program>>
         for (var i = 0; i < 2; i++)
         {
             using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/session/refresh");
+            AddCsrf(req);
             req.Headers.Add("X-Forwarded-For", "203.0.113.50");
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(req)).StatusCode);
         }
 
         using var blocked = new HttpRequestMessage(HttpMethod.Post, "/api/v1/session/refresh");
+        AddCsrf(blocked);
         blocked.Headers.Add("X-Forwarded-For", "203.0.113.50");
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await client.SendAsync(blocked)).StatusCode);
+    }
+
+    [Fact]
+    public async Task AccountRegister_ExceedingAccountHashLimit_Returns429()
+    {
+        var factory = WithRateLimitOverrides(IsolatedFactory(), ("Identity:RateLimit:AccountLimitPerMinutePerAccount", "2"));
+        var client = factory.CreateClient();
+
+        for (var i = 0; i < 2; i++)
+        {
+            using var req = JsonPost("/api/v1/account/register", "{\"email\":\"rate@example.com\",\"password\":\"P@ssw0rd!\",\"termsVersion\":\"terms\"}");
+            req.Headers.Add("X-Forwarded-For", $"203.0.113.{70 + i}");
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, (await client.SendAsync(req)).StatusCode);
+        }
+
+        using var blocked = JsonPost("/api/v1/account/register", "{\"email\":\"rate@example.com\",\"password\":\"P@ssw0rd!\",\"termsVersion\":\"terms\"}");
+        blocked.Headers.Add("X-Forwarded-For", "203.0.113.79");
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await client.SendAsync(blocked)).StatusCode);
+    }
+
+    [Fact]
+    public async Task MfaVerify_ExceedingChallengeHashLimit_Returns429()
+    {
+        var factory = WithRateLimitOverrides(IsolatedFactory(), ("Identity:RateLimit:LoginLimitPerMinutePerAccount", "2"));
+        var client = factory.CreateClient();
+
+        for (var i = 0; i < 2; i++)
+        {
+            using var req = JsonPost("/api/v1/account/login/mfa", "{\"challengeId\":\"challenge-a\",\"code\":\"000000\"}");
+            req.Headers.Add("X-Forwarded-For", $"203.0.113.{80 + i}");
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, (await client.SendAsync(req)).StatusCode);
+        }
+
+        using var blocked = JsonPost("/api/v1/account/login/mfa", "{\"challengeId\":\"challenge-a\",\"code\":\"000000\"}");
+        blocked.Headers.Add("X-Forwarded-For", "203.0.113.89");
         Assert.Equal(HttpStatusCode.TooManyRequests, (await client.SendAsync(blocked)).StatusCode);
     }
 
@@ -190,7 +228,7 @@ public class RateLimitTests : IClassFixture<WebApplicationFactory<Program>>
 
         var middleware = new IdentityRateLimitMiddleware(
             ctx => behavior(ctx),
-            new IdentityOptions(),
+            new TicketingIdentityOptions(),
             NullLogger<IdentityRateLimitMiddleware>.Instance);
 
         // 4 failures liên tiếp → chưa đủ ngưỡng 5.
@@ -232,7 +270,7 @@ public class RateLimitTests : IClassFixture<WebApplicationFactory<Program>>
     [Fact]
     public async Task Callback_BlockExpires_AllowsRequestsAgain()
     {
-        var options = new IdentityOptions
+        var options = new TicketingIdentityOptions
         {
             RateLimit = new RateLimitOptions
             {
@@ -272,7 +310,7 @@ public class RateLimitTests : IClassFixture<WebApplicationFactory<Program>>
     [Fact]
     public async Task Callback_BlockKey_UsesIpAndStateComposition()
     {
-        var options = new IdentityOptions
+        var options = new TicketingIdentityOptions
         {
             RateLimit = new RateLimitOptions
             {
@@ -317,5 +355,22 @@ public class RateLimitTests : IClassFixture<WebApplicationFactory<Program>>
         ctx.Request.Path = "/auth/callback";
         ctx.Request.QueryString = new QueryString($"?state={state}");
         return ctx;
+    }
+
+    private static HttpRequestMessage JsonPost(string path, string json)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, path)
+        {
+            Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+        };
+        AddCsrf(request);
+        return request;
+    }
+
+    private static void AddCsrf(HttpRequestMessage request)
+    {
+        const string csrf = "rate-limit-csrf";
+        request.Headers.TryAddWithoutValidation("Cookie", $"XSRF-TOKEN={csrf}");
+        request.Headers.TryAddWithoutValidation("X-XSRF-TOKEN", csrf);
     }
 }

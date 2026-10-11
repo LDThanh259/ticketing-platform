@@ -10,9 +10,9 @@
 
 **Phụ thuộc:** Identity, storage Local/MinIO, RabbitMQ, Infrastructure outbox; Catalog/MapDefinition tham chiếu Media.
 
-**Rủi ro chi phối:** Thiếu auth/ownership ở upload và mutation; đường dẫn Local không kiểm tra containment; transcode chỉ đánh dấu Ready.
+**Rủi ro chi phối:** Cần staging parity cho storage/RabbitMQ/ffmpeg, rollback drill và evidence runtime cho URL expiry/cross-user/DataProtection production.
 
-**Kết luận production-ready:** Chưa. Nhóm này còn 12 chức năng P0 và 1 chức năng chưa triển khai; phải đóng các gate trong tài liệu triển khai và gắn bằng chứng runtime hiện tại trước go-live.
+**Kết luận production-ready:** Chưa. Code local đã có cleanup vật lý, transcode ffmpeg có timeout, retry queue hữu hạn có DLQ cuối và MinIO native multipart, nhưng phải đóng các gate trong tài liệu triển khai và gắn bằng chứng runtime staging trước go-live.
 
 ## Danh mục chức năng
 
@@ -32,7 +32,7 @@
 | [MEDIA-012](#MEDIA-012) | Hoàn tất upload chia phần | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
 | [MEDIA-013](#MEDIA-013) | Hủy upload chia phần | P0 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
 | [MEDIA-014](#MEDIA-014) | Liệt kê asset | P0 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
-| [MEDIA-015](#MEDIA-015) | Transcode video và thumbnail | P1 | CHƯA TRIỂN KHAI |
+| [MEDIA-015](#MEDIA-015) | Transcode video và thumbnail | P1 | TRIỂN KHAI LOCAL/CẦN RUNTIME EVIDENCE |
 | [MEDIA-016](#MEDIA-016) | Dọn phiên upload hết hạn | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
 | [MEDIA-017](#MEDIA-017) | Worker video RabbitMQ | P1 | TRIỂN KHAI DỞ DANG/THIẾU SÓT |
 
@@ -532,7 +532,7 @@ Thành công trả envelope chứa [MediaAssetResponse](02-ky-thuat.md#schema-me
 <a id="MEDIA-015"></a>
 ## MEDIA-015 — Transcode video và thumbnail
 
-**Trạng thái:** [CHƯA TRIỂN KHAI].
+**Trạng thái:** [TRIỂN KHAI LOCAL/CẦN RUNTIME EVIDENCE].
 
 **User story.** Với vai trò người tải tài sản, ban tổ chức và quản trị viên, tôi cần transcode video và thumbnail để lưu, xác minh và phân phối ảnh/tệp/video phục vụ nội dung.
 
@@ -549,7 +549,7 @@ Thành công trả envelope chứa [MediaAssetResponse](02-ky-thuat.md#schema-me
 **Ngoại lệ và quy tắc**
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- Method hiện chỉ MarkReady, ghi outbox và log transcode skipped; không có thao tác ffmpeg.
+- Worker gọi `ffmpeg` để tạo biến thể 720p và thumbnail; nếu `ffmpeg` lỗi/không tồn tại thì job fail để RabbitMQ retry, không đánh dấu Ready giả.
 
 **Dữ liệu vào**
 
@@ -559,7 +559,7 @@ Không có contract đầu vào hoàn chỉnh trong production hiện tại.
 
 Không có contract đầu ra hoàn chỉnh trong production hiện tại.
 
-**Đối chiếu nguồn.** Production chưa có đường xử lý hoàn chỉnh. Luồng chuẩn và contract là đặc tả mục tiêu; tệp được dẫn là điểm tích hợp dự kiến hoặc mô hình nền. Nguồn chính: [MediaTranscodeService.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Media/Infrastructure/Workers/MediaTranscodeService.cs:30) — `Task TranscodeAsync(VideoTranscodeRequest request, CancellationToken ct = default)`.
+**Đối chiếu nguồn.** Production có đường xử lý local qua `MediaTranscodeService` và `VideoTranscodeWorker`; trạng thái chưa production-ready cho tới khi có evidence runtime với ffmpeg/RabbitMQ/staging. Nguồn chính: [MediaTranscodeService.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Media/Infrastructure/Workers/MediaTranscodeService.cs:30) — `Task TranscodeAsync(VideoTranscodeRequest request, CancellationToken ct = default)`.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 

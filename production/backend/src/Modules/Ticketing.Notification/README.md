@@ -29,6 +29,20 @@ Workers/            NotificationInitializer, GenericNotificationWorker, Schedule
    - Real-time → `SignalRNotificationService` → hub `NotificationHub` (`/hubs/notifications`).
 4. Kết quả ghi vào `NotificationEntity` (status: Pending/Sent/Failed) + `NotificationLog`.
 
+### Email vé sau thanh toán
+
+Ticketing ghi outbox `ticket.issued` cùng transaction phát hành vé. Consumer booking chỉ nhận
+sự kiện này, đọc chi tiết qua các contract và lấy token tạm thời từ `ITicketDeliveryReader`;
+token được ký bởi `TicketQrSigner` hiện có. Email một lần cho mỗi order, dùng dedup key theo
+order và log Email thành công để bỏ qua lần retry sau. Luồng giao vé luôn gửi Email, không
+phụ thuộc `EnableEmail` của user hay `IsEmailEnabled` của template. Template `booking.succeeded`
+hỗ trợ `{{TicketListHtml}}`; dữ liệu text được HTML-encode. Token và bytes QR không nằm trong
+outbox, notification data/content, log hay database.
+
+Email body chỉ tham chiếu tên file PNG đính kèm; mỗi QR chỉ được mã hóa một lần trong request
+Brevo. Template riêng của event có thể dùng `{{EventBannerUrl}}` để hiển thị URL thumbnail
+công khai ổn định, không nhúng bytes banner vào HTML.
+
 ## Endpoints
 
 Tất cả `[Authorize]` — user lấy từ claims (`ICurrentUserContext`).
@@ -66,7 +80,7 @@ Tất cả `[Authorize]` — user lấy từ claims (`ICurrentUserContext`).
 | Method | Route | Mô tả |
 |---|---|---|
 | POST | `/api/device-tokens` | Đăng ký / kích hoạt lại token |
-| DELETE | `/api/device-tokens/{token}` | Vô hiệu hoá token (của user hiện tại) |
+| DELETE | `/api/device-tokens/{id}` | Vô hiệu hoá thiết bị theo ID (chỉ của user hiện tại) |
 | GET | `/api/device-tokens` | Danh sách token active |
 
 ### Preferences

@@ -1,18 +1,38 @@
-# Ticketing Platform — full stack local: Postgres + RabbitMQ + API + Frontend
+# =============================================================================
+# Ticketing Platform — Docker Compose local/development (stack duy nhất).
 #
-# Dùng:
-#   docker compose up -d --build          # build + chạy toàn bộ
-#   docker compose logs -f backend        # theo dõi API
-#   docker compose down -v                # xóa cả dữ liệu volume
+# Khởi động toàn bộ hệ thống (build + up):
+#   docker compose -f production/docker-compose.yml up -d --build
 #
-# Frontend:  http://localhost:3000   (nginx proxy /api, /hubs, /auth -> backend)
-# API:       http://localhost:5000   (swagger tại /swagger)
-# Health:    GET /health/live, /health/ready
-# RabbitMQ UI: http://localhost:15672 (ticketing/ticketing)
+# Log / health / stop:
+#   docker compose -f production/docker-compose.yml logs -f backend
+#   docker compose -f production/docker-compose.yml ps
+#   docker compose -f production/docker-compose.yml down          # giữ volume
+#   docker compose -f production/docker-compose.yml down -v       # xóa cả dữ liệu
 #
-# Keycloak KHÔNG nằm trong stack này — nếu chạy Keycloak trên host, JWT authority
-# mặc định đã trỏ http://host.docker.internal:8080/realms/ticket-dev; override qua
-# biến môi trường JWT_AUTHORITY khi cần.
+# Mọi giá trị có thể override bằng file production/.env (copy từ
+# production/.env.example) hoặc environment variables của shell.
+#
+# Các service:
+#   postgres  : database chính (mọi module, migrations chạy lúc backend start)
+#   rabbitmq  : messaging (outbox → broker; publisher tự disable nếu broker chưa sẵn sàng)
+#   qr-key-init: tạo khóa ký QR local và lưu trong named volume, không cần secret file trên host
+#   backend   : Ticketing API (ASP.NET Core 9) — migrations + seed + swagger
+#   frontend  : Nginx serve static + reverse proxy /api /hubs /auth /health → backend
+#   minio     : object storage used by media/integration smoke (same stack)
+#
+# Keycloak/MinIO KHÔNG nằm trong stack mặc định (xem bên dưới & docs):
+#   - Auth/OIDC local chạy bằng OpenIddict nhúng trong backend (AuthServer),
+#     Keycloak chỉ cần cho luồng OIDC ngoài / legacy Keycloak user import.
+#     Muốn chạy kèm Keycloak: docker compose -f infra/docker/docker-compose.keycloak.yml up -d
+#     rồi đặt JWT_AUTHORITY (mặc định đã trỏ host.docker.internal:8080).
+#   - Media dùng MinIO trong cùng stack; không có compose integration riêng.
+#
+# URL sau khi up (mặc định, bind loopback 127.0.0.1):
+#   Frontend : http://localhost:3000
+#   API      : http://localhost:5000   (Swagger: /swagger; health: /health/live, /health/ready)
+#   RabbitMQ : http://localhost:15672  (ticketing / ticketing)
+# =============================================================================
 
 name: ticketing-platform
 
@@ -20,30 +40,35 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: ticketing-postgres
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: ticketing_dev
+      POSTGRES_DB: ${POSTGRES_DB:-ticketing_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      # Host Postgres thường đã chiếm 5432 -> map 5433; override: POSTGRES_HOST_PORT=5432
-      - "${POSTGRES_HOST_PORT:-5433}:5432"
+      # Chỉ bind loopback — không expose database ra mạng ngoài.
+      # Host thường đã dùng 5432 → mặc định 5433; override POSTGRES_HOST_PORT.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d ticketing_dev"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 12
+      start_period: 10s
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     container_name: ticketing-rabbitmq
+    restart: unless-stopped
     environment:
-      RABBITMQ_DEFAULT_USER: ticketing
-      RABBITMQ_DEFAULT_PASS: ticketing
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-ticketing}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-ticketing}
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      # Loopback: AMQP (cho tool host nếu cần) + Management UI.
+      - "127.0.0.1:${RABBITMQ_HOST_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MGMT_PORT:-15672}:15672"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
@@ -51,67 +76,298 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
+      start_period: 20s
+
+  minio:
+    image: minio/minio:latest
+    container_name: ticketing-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "127.0.0.1:${MINIO_HOST_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  minio-init:
+    image: minio/mc:latest
+    container_name: ticketing-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mc alias set local http://minio:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}" &&
+        mc mb --ignore-existing local/$${MEDIA_MINIO_BUCKET}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MEDIA_MINIO_BUCKET: ${MEDIA_MINIO_BUCKET:-ticketing-media}
+
+  data-protection-keys-init:
+    image: alpine:3.20
+    volumes:
+      - data-protection-keys:/keys
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["chown -R 1654:1654 /keys"]
+
+  qr-key-init:
+    build:
+      context: ..
+      dockerfile: production/backend/qr-key-init.Dockerfile
+    image: ticketing-qr-key-init:local
+    volumes:
+      - qr-signing-key:/keys
+    restart: "no"
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.143.0
+    container_name: ticketing-otel-collector
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./observability/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    expose:
+      - "4317"
+      - "9464"
 
   backend:
     build:
-      context: ..                     # repo root — Dockerfile COPY path tính từ đây
+      context: ..                       # repo root — Dockerfile COPY tính từ đây
       dockerfile: production/backend/Dockerfile
+      args:
+        GIT_SHA: ${GIT_SHA:-local}
+    image: ${API_IMAGE:-ticketing-api:local}
     container_name: ticketing-api
+    stop_grace_period: 75s
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      data-protection-keys-init:
+        condition: service_completed_successfully
+      qr-key-init:
+        condition: service_completed_successfully
+      otel-collector:
+        condition: service_started
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      Deployment__Tier: ${DEPLOYMENT_TIER:-development}
       ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=ticketing_dev;Username=postgres;Password=postgres;Include Error Detail=true"
-      Migrations__ApplyOnStartup: "true"
+      GIT_SHA: ${GIT_SHA:-local}
+      OTEL_SERVICE_NAME: ticketing-api
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-10000}
 
-      # FE nginx phục vụ ở :3000; giữ thêm port dev Vite để chạy FE ngoài compose
-      Cors__AllowedOrigins__0: http://localhost:3000
-      Cors__AllowedOrigins__1: http://localhost:5173
-      Cors__AllowedOrigins__2: http://localhost:5174
+      # Trust only Nginx's fixed address on admission-proxy. The frontend still uses the
+      # default network for the rest of Compose; unrelated containers are not trusted proxies.
+      ReverseProxy__KnownProxies__0: ${REVERSE_PROXY_KNOWN_PROXY_0:-172.31.254.2}
+      ReverseProxy__KnownNetworks__0: ${REVERSE_PROXY_KNOWN_NETWORK_0:-}
 
-      # RabbitMQ — publisher/consumer graceful-disable nếu broker chưa sẵn sàng
+      # PostgreSQL — migrations apply khi backend start (Migrations__ApplyOnStartup)
+      ConnectionStrings__Postgres: "${POSTGRES_CONNECTION_STRING:-Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing_dev};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true}"
+      Migrations__ApplyOnStartup: "${MIGRATIONS_APPLY_ON_STARTUP:-true}"
+
+      # Brevo transactional email. Set BREVO_API_KEY in the host environment;
+      # sandbox mode adds X-Sib-Sandbox=drop and never sends to recipients.
+      Notification__Email__ApiKey: ${BREVO_API_KEY:-}
+      Notification__Email__FromEmail: ${BREVO_FROM_EMAIL:-noreply@localhost}
+      Notification__Email__SandboxMode: "${BREVO_SANDBOX_MODE:-false}"
+
+      # AuthServer nhúng (OpenIddict) — issuer phải là URL host truy cập backend
+      AuthServer__Issuer: ${AUTH_SERVER_ISSUER:-http://localhost:${BACKEND_HOST_PORT:-5000}/}
+      AuthServer__InternalIssuer: "http://backend:8080/"
+      AuthServer__DataProtectionKeyPath: "/app/App_Data/keys"
+      AuthServer__MachineClientSecret: ${AUTH_SERVER_MACHINE_CLIENT_SECRET:-development-only-machine-secret}
+      AuthServer__AllowedRedirectUris__0: ${AUTH_SERVER_ALLOWED_REDIRECT_URI_0:-http://localhost:5173/auth/callback}
+      AuthServer__AllowedRedirectUris__1: ${AUTH_SERVER_ALLOWED_REDIRECT_URI_1:-http://localhost:5174/auth/callback}
+      AuthServer__AllowedRedirectUris__2: ${AUTH_SERVER_ALLOWED_REDIRECT_URI_2:-http://localhost:3000/auth/callback}
+      # Optional confidential client that alone receives notification.internal.send.
+      AuthServer__NotificationServiceClientSecret: ${NOTIFICATION_SERVICE_CLIENT_SECRET:-}
+
+      # CORS: FE container (nginx) + Vite dev chạy ngoài compose
+      Cors__AllowedOrigins__0: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
+      Cors__AllowedOrigins__1: ${CORS_ALLOWED_ORIGIN_1:-http://localhost:5173}
+      Cors__AllowedOrigins__2: ${CORS_ALLOWED_ORIGIN_2:-http://localhost:5174}
+      Cors__AllowedOrigins__3: ${CORS_ALLOWED_ORIGIN_3:-http://127.0.0.1:3000}
+      Frontend__BaseUrl: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
+      Identity__BootstrapAdminEmail: ${BOOTSTRAP_ADMIN_EMAIL:-admin1@example.com}
+
+      # RabbitMQ — graceful disable nếu broker chưa sẵn sàng
       RabbitMq__Enabled: "true"
       RabbitMq__HostName: rabbitmq
       RabbitMq__Port: "5672"
-      RabbitMq__UserName: ticketing
-      RabbitMq__Password: ticketing
+      RabbitMq__UserName: ${RABBITMQ_USER:-ticketing}
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-ticketing}
 
-      # JWT/OIDC — Keycloak chạy trên host (nếu có); không có Keycloak thì app vẫn boot
+      # The outbox worker issues tickets and reconciles critical payment events.
+      Outbox__Enabled: "${OUTBOX_ENABLED:-true}"
+      Outbox__DemoEvents__Enabled: "${OUTBOX_DEMO_EVENTS_ENABLED:-true}"
+
+      # JWT/OIDC ngoài (Keycloak). Không có Keycloak chạy thì app vẫn boot và
+      # vẫn nhận token do AuthServer nhúng cấp (BearerMode=Dual).
       Jwt__Authority: ${JWT_AUTHORITY:-http://host.docker.internal:8080/realms/ticket-dev}
-      Jwt__RequireHttpsMetadata: "false"
+      Jwt__RequireHttpsMetadata: "${JWT_REQUIRE_HTTPS_METADATA:-false}"
+      Identity__Mfa__Enabled: ${IDENTITY_MFA_ENABLED:-false}
+      Catalog__BackfillPublishedShowMapsOnStartup: ${CATALOG_BACKFILL_PUBLISHED_SHOW_MAPS:-true}
+
+      # Khóa ký QR chỉ dùng local, được tạo và giữ trong named volume qr-signing-key.
+      # Môi trường triển khai thật phải inject khóa từ secret manager.
+      Ticketing__Qr__Issuer: ${TICKETING_QR_ISSUER:-urn:ticketing-platform:qr:local}
+      Ticketing__Qr__Audience: ${TICKETING_QR_AUDIENCE:-urn:ticketing-platform:admission:local}
+      Ticketing__Qr__ExpiryBuffer: ${TICKETING_QR_EXPIRY_BUFFER:-24:00:00}
+      Ticketing__Qr__ClockSkewSeconds: ${TICKETING_QR_CLOCK_SKEW_SECONDS:-60}
+      Ticketing__Qr__Keys__0__Kid: ${TICKETING_QR_KID:-local-compose}
+      Ticketing__Qr__Keys__0__PrivateKeyFile: /run/secrets/ticketing_qr_private_key
+      Ticketing__Qr__Keys__0__NotBefore: ${TICKETING_QR_NOTBEFORE:-}
+      Ticketing__Qr__Keys__0__NotAfter: ${TICKETING_QR_NOTAFTER:-}
+      Ticketing__Qr__Keys__0__Status: ${TICKETING_QR_STATUS:-Active}
+
+      # Admission verify token — cố ý KHÔNG có private key ở đây (D6): khóa công khai do
+      # Ticketing cấp qua ITicketQrKeyProvider. iss/aud phải trùng vì trên, lệch là vé hợp
+      # lệ bị từ chối ở cổng với triệu chứng "vài vé không quét được".
+      Admission__Qr__Issuer: ${TICKETING_QR_ISSUER:-urn:ticketing-platform:qr:local}
+      Admission__Qr__Audience: ${TICKETING_QR_AUDIENCE:-urn:ticketing-platform:admission:local}
+      Admission__Qr__ClockSkewSeconds: ${TICKETING_QR_CLOCK_SKEW_SECONDS:-60}
+
+      # VNPay — chỉ dùng credential sandbox qua production/.env hoặc secret manager.
+      VNPay__TmnCode: ${VNPAY_TMN_CODE:-}
+      VNPay__HashSecret: ${VNPAY_HASH_SECRET:-}
+      VNPay__BaseUrl: ${VNPAY_BASE_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      VNPay__ReturnUrl: ${VNPAY_RETURN_URL:-http://localhost:3000/payment/return}
+      VNPay__IpnUrl: ${VNPAY_IPN_URL:-http://localhost:5000/api/payments/webhooks/vnpay/ipn}
+      VNPay__Version: ${VNPAY_VERSION:-2.1.0}
+      VNPay__Command: ${VNPAY_COMMAND:-pay}
+      PayPal__ClientId: ${PAYPAL_CLIENT_ID:-}
+      PayPal__ClientSecret: ${PAYPAL_CLIENT_SECRET:-}
+      PayPal__BaseUrl: ${PAYPAL_BASE_URL:-https://api-m.sandbox.paypal.com}
+      PayPal__WebhookId: ${PAYPAL_WEBHOOK_ID:-}
+      PayPal__ReturnUrl: ${PAYPAL_RETURN_URL:-http://localhost:3000/payment/paypal/return}
+      PayPal__CancelUrl: ${PAYPAL_CANCEL_URL:-http://localhost:3000/payment/paypal/cancel}
+
+      # Webhook PayPal giả lập cho LOCAL — bỏ qua bước verify chữ ký của PayPal, gọi
+      # thẳng IPaymentSettlementService (cùng đường với webhook thật). Endpoint tự chặn
+      # trong Production và mặc định tắt; KHÔNG bật ở môi trường thật.
+      Payment__SimulateWebhook__Enabled: ${PAYMENT_SIMULATE_WEBHOOK_ENABLED:-false}
+      # Khoá cho header X-Simulated-Webhook-Key, dùng khi gọi qua Docker publish (IP nguồn
+      # là bridge chứ không phải loopback). Rỗng ⇒ không có nắp thò, chỉ loopback thật.
+      Payment__SimulateWebhook__Key: ${PAYMENT_SIMULATE_WEBHOOK_KEY:-}
+      Payment__Vnpay__Enabled: ${PAYMENT_VNPAY_ENABLED:-false}
+      # Stop switch: automatic late-success refunds stay off until explicitly enabled.
+      Payment__Reconciliation__AutoRefundPayPalLateSuccess: ${PAYMENT_AUTO_REFUND_PAYPAL_LATE_SUCCESS:-false}
+      Payment__Reconciliation__AutoRefundEventCancellation: ${PAYMENT_AUTO_REFUND_EVENT_CANCELLATION:-true}
+      Payment__Reconciliation__BatchSize: ${PAYMENT_RECONCILIATION_BATCH_SIZE:-20}
+      Payment__Reconciliation__IntervalSeconds: ${PAYMENT_RECONCILIATION_INTERVAL_SECONDS:-60}
+      Payment__Reconciliation__RefundMinIntervalMilliseconds: ${PAYMENT_REFUND_MIN_INTERVAL_MILLISECONDS:-250}
+      Payment__Reconciliation__RefundCircuitBreakerFailureThreshold: ${PAYMENT_REFUND_CIRCUIT_FAILURE_THRESHOLD:-5}
+      Payment__Reconciliation__RefundCircuitBreakerOpenSeconds: ${PAYMENT_REFUND_CIRCUIT_OPEN_SECONDS:-300}
+
+      # Media — MinIO là backend object storage duy nhất của compose local/CI.
+      Media__StorageProvider: ${MEDIA_STORAGE_PROVIDER:-MinIO}
+      Media__Local__RootPath: /app/App_Data/media
+      Media__MinIO__Endpoint: minio:9000
+      Media__MinIO__AccessKey: ${MINIO_ROOT_USER:-minioadmin}
+      Media__MinIO__SecretKey: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      Media__MinIO__BucketName: ${MEDIA_MINIO_BUCKET:-ticketing-media}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    networks:
+      default: {}
+      admission-proxy:
+        ipv4_address: 172.31.254.3
+        aliases:
+          - admission-api-proxy
     ports:
-      # Network-level restriction (F1b hardening): bind loopback — /internal/* chỉ với
-      # ai ở trên host; production: ingress/gateway phải chặn /internal/* từ ngoài VPC
-      - "127.0.0.1:5000:8080"
+      # Loopback: /internal/* chỉ truy cập từ host (F1b hardening).
+      - "127.0.0.1:${BACKEND_HOST_PORT:-5000}:8080"
     volumes:
-      - media-data:/app/App_Data/media     # media local storage sống sót qua restart
+      - media-data:/app/App_Data/media     # media local sống sót qua restart
+      - data-protection-keys:/app/App_Data/keys
+      - qr-signing-key:/run/secrets:ro
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/live || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health/live || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12
-      start_period: 30s
+      start_period: 40s
 
   frontend:
     build:
       context: ..
       dockerfile: production/frontend/Dockerfile
       args:
-        VITE_API_BASE_URL: ""             # same-origin -> nginx proxy, không CORS
+        VITE_API_BASE_URL: ""             # same-origin → nginx proxy, không CORS
+    image: ticketing-frontend:local
     container_name: ticketing-frontend
     depends_on:
       backend:
         condition: service_healthy
     ports:
-      - "3000:80"
+      - "127.0.0.1:${FRONTEND_HOST_PORT:-3000}:80"
+    networks:
+      default: {}
+      admission-proxy:
+        ipv4_address: 172.31.254.2
+
+  prometheus:
+    image: prom/prometheus:v3.14.0
+    container_name: ticketing-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    depends_on:
+      otel-collector:
+        condition: service_started
+      alertmanager:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+
+  alertmanager:
+    image: prom/alertmanager:v0.34.1
+    container_name: ticketing-alertmanager
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_HOST_PORT:-9093}:9093"
+    volumes:
+      - ./observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./secrets/telegram_token:/etc/alertmanager/secrets/telegram_token:ro
+      - alertmanager-data:/alertmanager
 
 volumes:
   pgdata:
   rabbitmq-data:
   media-data:
+  data-protection-keys:
+  qr-signing-key:
+  minio-data:
+  prometheus-data:
+  alertmanager-data:
+
+networks:
+  admission-proxy:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.31.254.0/29

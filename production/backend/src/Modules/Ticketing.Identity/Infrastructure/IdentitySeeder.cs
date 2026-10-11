@@ -93,6 +93,18 @@ public sealed class PostgresIdentitySeeder(IConfiguration configuration) : IIden
                     rolesToBump.Add(roleId);
                 }
             }
+
+            foreach (var permission in permissionIds
+                .Where(permission => !keys.Contains(permission.Key, StringComparer.Ordinal)))
+            {
+                await using var unlink = new NpgsqlCommand(
+                    "DELETE FROM role_permissions WHERE role_id = @role AND permission_id = @perm;",
+                    connection, transaction);
+                unlink.Parameters.AddWithValue("role", roleId);
+                unlink.Parameters.AddWithValue("perm", permission.Value);
+                if (await unlink.ExecuteNonQueryAsync(cancellationToken) > 0)
+                    rolesToBump.Add(roleId);
+            }
         }
 
         foreach (var roleId in rolesToBump)
@@ -117,26 +129,14 @@ public sealed class InMemoryIdentitySeeder(
     {
         foreach (var role in SeedCatalog.Roles)
         {
-            if (store.Roles.Values.Any(r => string.Equals(r.Name, role.Name, StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
-
-            await roles.CreateAsync(
-                new CreateRoleRequest(role.Name, role.Description, role.Scope, IsSystem: true),
-                cancellationToken);
+            if (!store.Roles.Values.Any(r => string.Equals(r.Name, role.Name, StringComparison.OrdinalIgnoreCase)))
+                await roles.CreateAsync(new CreateRoleRequest(role.Name, role.Description, role.Scope, IsSystem: true), cancellationToken);
         }
 
         foreach (var permission in SeedCatalog.Permissions)
         {
-            if (store.Permissions.Values.Any(p => string.Equals(p.Key, permission.Key, StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
-
-            await permissions.CreateAsync(
-                new CreatePermissionRequest(permission.Key, permission.Module, permission.Scope, permission.Description),
-                cancellationToken);
+            if (!store.Permissions.Values.Any(p => string.Equals(p.Key, permission.Key, StringComparison.OrdinalIgnoreCase)))
+                await permissions.CreateAsync(new CreatePermissionRequest(permission.Key, permission.Module, permission.Scope, permission.Description), cancellationToken);
         }
 
         foreach (var (roleName, keys) in SeedCatalog.RolePermissionKeys)
@@ -156,6 +156,12 @@ public sealed class InMemoryIdentitySeeder(
                 }
 
                 await roles.AddPermissionAsync(role.Id, permission.Id, cancellationToken);
+            }
+
+            foreach (var permission in store.Permissions.Values
+                .Where(permission => !keys.Contains(permission.Key, StringComparer.Ordinal)))
+            {
+                await roles.RemovePermissionAsync(role.Id, permission.Id, cancellationToken);
             }
         }
     }
