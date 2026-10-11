@@ -23,6 +23,9 @@ export interface TicketView {
   /** Snapshot ghế (D9). null = vé KHÔNG có snapshot; KHÔNG phải vé GA. */
   seatLabel?: string | null;
   sectionId?: string | null;
+  eventName?: string | null;
+  showStartAt?: string | null;
+  venueName?: string | null;
   createdAt: string;
 }
 
@@ -71,8 +74,10 @@ export function ticketQrErrorCode(error: unknown): TicketQrErrorCode | undefined
 }
 
 export const ticketApi = {
-  list(signal?: AbortSignal, cursor?: string | null): Promise<TicketPage> {
-    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+  list(signal?: AbortSignal, cursor?: string | null, limit = 20): Promise<TicketPage> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set('cursor', cursor);
+    const query = `?${params.toString()}`;
     return apiFetch<TicketPage>(`${ME}${query}`, { signal });
   },
 

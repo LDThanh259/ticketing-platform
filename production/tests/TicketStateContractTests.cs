@@ -120,7 +120,7 @@ public sealed class TicketStateReaderTests
         // Guard chống "thêm PII sau này": danh sách thuộc tính công khai của contract phải
         // đúng bằng những gì Prompt 6 cho phép.
         Assert.Equal(
-            new[] { "SeatLabel", "SectionId", "ShowId", "State", "TicketId", "TokenVersion" },
+            new[] { "EventName", "RevokedAt", "SeatLabel", "SectionId", "ShowId", "ShowStartAt", "State", "TicketId", "TokenVersion", "VenueName" },
             typeof(TicketStateSnapshot).GetProperties().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray());
     }
 

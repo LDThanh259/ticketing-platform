@@ -783,6 +783,59 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
     }
 
     [PostgresFact]
+    public async Task RefundOfMultiTicketOrderWithMixedCheckIns_RevokesEveryTicketAndKeepsAcceptedHistory()
+    {
+        var seeded = await SeedAsync(PaymentStatus.Paid, orderExpired: false);
+        Guid showId;
+        await using (var booking = fixture.CreateBookingDb())
+        {
+            var order = await booking.Orders.SingleAsync(x => x.Id == seeded.OrderId);
+            var hold = await booking.Holds.SingleAsync(x => x.Id == order.HoldId);
+            showId = hold.ShowId;
+            order.Status = OrderStatus.Paid;
+            order.PaidAt = DateTime.UtcNow.AddMinutes(-2);
+            booking.OrderItems.Add(new OrderItem
+            {
+                Id = Guid.NewGuid(), OrderId = order.Id, TicketTypeId = Guid.NewGuid(),
+                TicketTypeName = "Standard", UnitPriceMinor = AmountMinor, Quantity = 2
+            });
+            await booking.SaveChangesAsync();
+        }
+
+        var ticketIds = await IssueTicketsAsync(seeded.OrderId, expectedCreated: 2);
+        Assert.Equal(2, ticketIds.Length);
+        var (staffId, gateId) = await SeedCheckInAssignmentAsync(showId);
+        var (signer, keyProvider, qrOptions) = CreateQrKeys();
+        var checkedInTicket = await ReadTicketAsync(ticketIds[0]);
+        var accepted = await ScanAsync(staffId, gateId, showId,
+            signer.Sign(checkedInTicket.Id, showId, checkedInTicket.TokenVersion,
+                DateTimeOffset.UtcNow.AddHours(2)).Token,
+            keyProvider, qrOptions);
+        Assert.Equal(CheckInResultCode.Accepted, accepted.Code);
+
+        var exceptionId = await SeedRefundExceptionAsync(seeded.AttemptId);
+        var outbox = new RecordingOutbox();
+        Assert.Equal(PaymentSettlementOutcome.Settled,
+            (await ApplyRefundAsync(outbox, exceptionId, "REF-1")).Outcome);
+        await ProcessRefundEventAsync(Assert.Single(outbox.Events));
+
+        await using var ticketing = fixture.CreateTicketingDb();
+        var tickets = await ticketing.Tickets.AsNoTracking().Where(x => ticketIds.Contains(x.Id)).ToListAsync();
+        Assert.Equal(2, tickets.Count);
+        Assert.All(tickets, ticket =>
+        {
+            Assert.Equal(TicketStatus.Revoked, ticket.Status);
+            Assert.Equal(2, ticket.TokenVersion);
+        });
+
+        await using var admission = fixture.CreateAdmissionDb();
+        var checkIn = Assert.Single(await admission.CheckIns.AsNoTracking()
+            .Where(x => ticketIds.Contains(x.TicketId)).ToListAsync());
+        Assert.Equal(ticketIds[0], checkIn.TicketId);
+        Assert.Equal(CheckInOutcome.Accepted, checkIn.Outcome);
+    }
+
+    [PostgresFact]
     public async Task VerifiedRefund_OnAttemptAlreadyRefunded_DoesNotWriteSecondOutbox()
     {
         var seeded = await SeedAsync(attemptStatus: PaymentStatus.Paid, orderExpired: false);
@@ -1163,6 +1216,31 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
             .SingleAsync();
     }
 
+    private async Task<Guid[]> IssueTicketsAsync(Guid orderId, int expectedCreated)
+    {
+        await using var ticketing = fixture.CreateTicketingDb();
+        await using var booking = fixture.CreateBookingDb();
+        var uow = fixture.CreateUow();
+        var issuer = new TicketIssuer(ticketing, booking, new OrderSeatAllocationReader(booking), uow,
+            new InMemoryOutboxRepository(), new InMemoryInboxRepository(), NullLogger<TicketIssuer>.Instance);
+        try
+        {
+            var result = await issuer.IssueForPaidOrderAsync(orderId, CancellationToken.None);
+            Assert.Equal(expectedCreated, result.Created);
+        }
+        finally
+        {
+            await uow.DisposeAsync();
+        }
+
+        await using var verify = fixture.CreateTicketingDb();
+        await using var verifyBooking = fixture.CreateBookingDb();
+        var itemIds = await verifyBooking.OrderItems.AsNoTracking()
+            .Where(x => x.OrderId == orderId).Select(x => x.Id).ToArrayAsync();
+        return await verify.Tickets.AsNoTracking().Where(x => itemIds.Contains(x.OrderItemId))
+            .OrderBy(x => x.Ordinal).Select(x => x.Id).ToArrayAsync();
+    }
+
     private async Task<Ticket> ReadTicketAsync(Guid ticketId)
     {
         await using var db = fixture.CreateTicketingDb();
@@ -1223,6 +1301,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
             uow,
             new TicketStateGuard(),
             keyProvider,
+            new TestShowScheduleReader(),
             Options.Create(qrOptions),
             new CheckInAuthorizationService(new CheckInAssignmentStore(admission), new TestCurrentUser(staffId)),
             new CheckInIdempotencyStore(uow),
@@ -1265,6 +1344,13 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         public bool IsAuthenticated => true;
         public IReadOnlyList<string> Roles => [];
         public bool HasRole(string role) => false;
+    }
+
+    private sealed class TestShowScheduleReader : ICatalogShowScheduleReader
+    {
+        public Task<ShowScheduleDto?> GetScheduleAsync(Guid showId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<ShowScheduleDto?>(new ShowScheduleDto(
+                DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(1), false));
     }
 
     private async Task<Seeded> SeedAsync(

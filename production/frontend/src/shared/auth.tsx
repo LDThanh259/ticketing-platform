@@ -216,7 +216,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     request.current?.abort();
     setIsLoading(true);
     try {
+      let pendingOfflineScans = 0;
+      try {
+        pendingOfflineScans = await import('../scanner/offlineScanner')
+          .then(({ getOfflineScanCount }) => getOfflineScanCount());
+      } catch {
+        // Auth logout must work even where IndexedDB is unavailable.
+      }
+      if (pendingOfflineScans > 0 && !window.confirm(
+        `Còn ${pendingOfflineScans} lượt quét offline chưa đồng bộ. Đăng xuất sẽ xóa hàng đợi trên thiết bị. Bạn vẫn muốn tiếp tục?`
+      )) {
+        setIsLoading(false);
+        return false;
+      }
       await apiFetch('/auth/logout', { method: 'POST' });
+      try {
+        const { clearOfflineData } = await import('../scanner/offlineScanner');
+        await clearOfflineData();
+      } catch {
+        // Sign-out still completes if browser storage is unavailable.
+      }
       invalidate();
       channel.current?.postMessage('logout');
       return true;

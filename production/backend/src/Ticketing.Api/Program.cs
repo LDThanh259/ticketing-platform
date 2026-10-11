@@ -11,6 +11,7 @@ using Ticketing.Core.Contracts.IntegrationEvents;
 using Serilog;
 using Ticketing.Admission;
 using Ticketing.Admission.Api;
+using Ticketing.Admission.Observability;
 using Ticketing.Admission.Persistence;
 using Ticketing.Booking;
 using Ticketing.Booking.Api;
@@ -43,6 +44,7 @@ using Ticketing.Payment.Api;
 using Ticketing.Payment.Persistence;
 using Ticketing.Ticketing;
 using Ticketing.Ticketing.Api;
+using Ticketing.Ticketing.Application.Qr;
 using Ticketing.Ticketing.Persistence;
 
 namespace Ticketing.Api;
@@ -65,6 +67,7 @@ public class Program
                 .AddMeter("Ticketing.Transactions")
                 .AddMeter("Ticketing.Payment.Reconciliation")
                 .AddMeter("Ticketing.Ticketing.Reconciliation")
+                .AddMeter(CheckInMetrics.MeterName)
                 .AddMeter("Ticketing.Inventory")
                 .AddMeter("Ticketing.Booking")
                 .AddOtlpExporter());
@@ -213,8 +216,22 @@ public class Program
 
             // Public Booking API — ngưỡng đọc từ cấu hình Booking:RateLimit.
             options.AddBookingRateLimitPolicies(builder.Configuration);
-            // Admission check-in — D13: 120/phút theo staff + 600/phút theo IP cổng.
+            // Admission check-in — staff theo tài khoản; request ẩn danh theo IP.
             options.AddAdmissionRateLimitPolicies(builder.Configuration);
+            options.AddPolicy("ticket-qr", httpContext =>
+            {
+                var actor = httpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+                var ticketId = httpContext.Request.RouteValues["ticketId"]?.ToString() ?? "unknown";
+                var key = string.IsNullOrWhiteSpace(actor)
+                    ? "anonymous:" + (httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown") + ":" + ticketId
+                    : "actor:" + actor + ":ticket:" + ticketId;
+                return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = Math.Max(1, builder.Configuration.GetValue("Ticketing:QrRateLimitPerMinute", 60)),
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                });
+            });
         });
 
         // Swagger / OpenAPI
@@ -296,6 +313,13 @@ public class Program
         });
 
         var app = builder.Build();
+
+        if (app.Environment.IsProduction())
+        {
+            var qrKeyRing = app.Services.GetRequiredService<QrKeyRing>();
+            if (qrKeyRing.ConfigurationError is { } keyError)
+                throw new InvalidOperationException($"Production QR signing key configuration is invalid: {keyError}");
+        }
         app.Logger.LogInformation("Starting Ticketing API at revision {GitSha}.", app.Configuration["GIT_SHA"] ?? "unknown");
         if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase))
         {
@@ -418,6 +442,33 @@ public class Program
         app.UseMiddleware<IdentityRateLimitMiddleware>();
 
         app.UseAuthentication();
+
+        // Đứng ngoài limiter để đo được cả request bị từ chối trước khi vào endpoint.
+        app.Use(async (http, next) =>
+        {
+            if (!HttpMethods.IsPost(http.Request.Method)
+                || !http.Request.Path.Equals("/api/admission/check-ins", StringComparison.OrdinalIgnoreCase))
+            {
+                await next();
+                return;
+            }
+
+            var metrics = http.RequestServices.GetRequiredService<CheckInMetrics>();
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
+                await next();
+            }
+            catch
+            {
+                metrics.RecordHttpResponse(StatusCodes.Status500InternalServerError,
+                    System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                throw;
+            }
+
+            metrics.RecordHttpResponse(http.Response.StatusCode,
+                System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        });
 
         // Rate limiter ĐỨNG TRƯỚC authorization, cố ý.
         //

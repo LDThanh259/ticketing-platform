@@ -1,15 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera } from 'lucide-react';
 import {
+  createOfflineCheckInBundle,
+  getOfflineTicketChanges,
   getMyCheckInScopes,
   submitCheckIn,
+  syncOfflineCheckIns,
   type CheckInOutcome,
   type StaffCheckInScope,
 } from '../shared/checkInApi';
 import { QrCamera } from './QrCamera';
+import {
+  deleteOfflineBundle,
+  addOfflineTicketChanges,
+  enqueueOfflineScan,
+  listOfflineScans,
+  loadOfflineBundle,
+  removeOfflineScans,
+  saveOfflineBundle,
+  verifyOfflineQr,
+  type OfflineCheckInBundle,
+  type OfflineQueuedScan,
+} from './offlineScanner';
 import './scanner.css';
 
 const SCOPE_STORAGE_KEY = 'ticketbox:scanner-scope:v1';
+const BUNDLE_STORAGE_KEY = 'ticketbox:scanner-offline-bundle:v1';
+type ScannerOutcome = CheckInOutcome | {
+  status: 'offlineQueued';
+  ticketId: string;
+  seatLabel?: string | null;
+  scannedAt: string;
+};
 
 /**
  * FRONTEND-028 — Máy quét vé ở cổng.
@@ -23,6 +45,12 @@ export function StaffScannerPage() {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<CheckInOutcome | null>(null);
+  const [offlineOutcome, setOfflineOutcome] = useState<ScannerOutcome | null>(null);
+  const [offlineBundle, setOfflineBundle] = useState<OfflineCheckInBundle | null>(null);
+  const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [offlineMessage, setOfflineMessage] = useState('');
+  const [syncingOffline, setSyncingOffline] = useState(false);
   const [availableScopes, setAvailableScopes] = useState<StaffCheckInScope[]>([]);
   const [scopesLoading, setScopesLoading] = useState(true);
   const [scopesError, setScopesError] = useState('');
@@ -33,6 +61,10 @@ export function StaffScannerPage() {
   const selectedScope = availableScopes.find(
     (item) => item.showId === scope.showId && item.gateId === scope.gateId
   );
+  const offlineScope = offlineBundle && offlineBundle.showId === scope.showId && offlineBundle.gateId === scope.gateId
+    ? { assignmentId: 'offline-bundle', showId: offlineBundle.showId, gateId: offlineBundle.gateId, gateCode: '', gateName: 'gói offline' }
+    : undefined;
+  const scanScope = selectedScope ?? offlineScope;
 
   const loadScopes = useCallback(async (signal?: AbortSignal) => {
     setScopesLoading(true);
@@ -67,6 +99,57 @@ export function StaffScannerPage() {
   }, [loadScopes]);
 
   useEffect(() => {
+    const update = () => setIsOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    let cancelled = false;
+    const loadSavedBundle = async () => {
+      try {
+        const id = localStorage.getItem(BUNDLE_STORAGE_KEY);
+        if (!id) return;
+        const saved = await loadOfflineBundle(id);
+        if (cancelled || !saved) return;
+        setOfflineBundle(saved);
+        setScope((current) => current.showId && current.gateId
+          ? current
+          : { showId: saved.showId, gateId: saved.gateId });
+        const queued = await listOfflineScans(saved.bundleId);
+        if (!cancelled) setPendingOfflineCount(queued.length);
+      } catch {
+        if (!cancelled) setOfflineMessage('Không đọc được gói offline trên thiết bị.');
+      }
+    };
+    void loadSavedBundle();
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+
+  useEffect(() => {
+    const bundleId = offlineBundle?.bundleId;
+    if (!bundleId || !isOnline) return;
+    let active = true;
+    const refreshRevocations = async () => {
+      try {
+        const { changes } = await getOfflineTicketChanges(bundleId);
+        if (!active || changes.length === 0) return;
+        const updated = await addOfflineTicketChanges(bundleId, changes.map((change) => change.ticketId));
+        if (active && updated) setOfflineBundle(updated);
+      } catch {
+        // Keep the last server-confirmed delta. The next online poll retries.
+      }
+    };
+    void refreshRevocations();
+    const timer = window.setInterval(() => void refreshRevocations(), 60_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [offlineBundle?.bundleId, isOnline]);
+
+  useEffect(() => {
     try {
       localStorage.setItem(SCOPE_STORAGE_KEY, JSON.stringify(scope));
     } catch {
@@ -78,7 +161,7 @@ export function StaffScannerPage() {
     async (rawToken: string, retry = false) => {
       if (busyRef.current) return;
       const qrToken = rawToken.trim();
-      if (!selectedScope) {
+      if (!scanScope) {
         setCameraOpen(false);
         return;
       }
@@ -88,38 +171,142 @@ export function StaffScannerPage() {
       setCameraOpen(false);
       setBusy(true);
       busyRef.current = true;
+      setOfflineOutcome(null);
+      const scannedAt = new Date();
+
+      const queueOffline = async () => {
+        if (!offlineBundle || offlineBundle.showId !== scanScope.showId || offlineBundle.gateId !== scanScope.gateId) {
+          setOutcome({ status: 'unconfirmed', reason: 'network' });
+          return;
+        }
+        const verified = await verifyOfflineQr(qrToken, offlineBundle, scannedAt);
+        if (!verified.valid) {
+          setOutcome({ status: 'denied', code: verified.code });
+          return;
+        }
+        const queued: OfflineQueuedScan = {
+          eventId: crypto.randomUUID(), bundleId: offlineBundle.bundleId,
+          ticketId: verified.ticket.ticketId, qrToken, scannedAt: scannedAt.toISOString(),
+        };
+        if (!await enqueueOfflineScan(queued)) {
+          setOutcome({ status: 'denied', code: 'TICKET_ALREADY_USED' });
+          return;
+        }
+        setOutcome(null);
+        setOfflineOutcome({
+          status: 'offlineQueued', ticketId: verified.ticket.ticketId,
+          seatLabel: verified.ticket.seatLabel, scannedAt: queued.scannedAt,
+        });
+        setPendingOfflineCount((count) => count + 1);
+        inFlightKey.current = null;
+        inFlightToken.current = null;
+        navigator.vibrate?.(35);
+      };
 
       const key = retry && inFlightKey.current ? inFlightKey.current : crypto.randomUUID();
       inFlightKey.current = key;
       inFlightToken.current = qrToken;
 
       try {
-        const result = await submitCheckIn(
-          { showId: selectedScope.showId, gateId: selectedScope.gateId, qrToken },
-          key
-        );
-        setOutcome(result);
+        if (!isOnline) {
+          await queueOffline();
+        } else {
+          const result = await submitCheckIn(
+            { showId: scanScope.showId, gateId: scanScope.gateId, qrToken }, key
+          );
+          if (result.status === 'unconfirmed' && result.reason === 'network' && offlineBundle) {
+            await queueOffline();
+          } else {
+            setOutcome(result);
+          }
 
-        if (result.status !== 'unconfirmed') {
-          inFlightKey.current = null;
-          inFlightToken.current = null;
-          if (result.status === 'accepted') navigator.vibrate?.(35);
+          if (result.status !== 'unconfirmed') {
+            inFlightKey.current = null;
+            inFlightToken.current = null;
+            if (result.status === 'accepted') navigator.vibrate?.(35);
+          }
         }
         // Clear the input after every response; retry state stays in refs and is never persisted.
         setToken('');
+      } catch {
+        setOutcome({ status: 'unconfirmed', reason: 'network' });
       } finally {
         setBusy(false);
         busyRef.current = false;
       }
     },
-    [selectedScope]
+    [scanScope, offlineBundle, isOnline]
   );
+
+  const downloadOfflineBundle = async () => {
+    if (!selectedScope || pendingOfflineCount > 0 || busy) return;
+    setOfflineMessage('Đang tải danh sách vé hợp lệ…');
+    try {
+      const bundle = await createOfflineCheckInBundle(selectedScope.showId, selectedScope.gateId);
+      await saveOfflineBundle(bundle);
+      if (offlineBundle && offlineBundle.bundleId !== bundle.bundleId) {
+        await deleteOfflineBundle(offlineBundle.bundleId);
+      }
+      localStorage.setItem(BUNDLE_STORAGE_KEY, bundle.bundleId);
+      setOfflineBundle(bundle);
+      setOfflineMessage(`Đã lưu ${bundle.tickets.length.toLocaleString('vi-VN')} vé trên thiết bị, dùng đến ${formatTime(bundle.expiresAt)}.`);
+    } catch {
+      setOfflineMessage('Không tải được gói offline. Kiểm tra mạng hoặc phân công rồi thử lại.');
+    }
+  };
+
+  const syncOfflineQueue = async () => {
+    if (!offlineBundle || pendingOfflineCount === 0 || !isOnline || syncingOffline) return;
+    setSyncingOffline(true);
+    setOfflineMessage('Đang đồng bộ hàng đợi check-in…');
+    try {
+      const queued = await listOfflineScans(offlineBundle.bundleId);
+      let processed = 0;
+      let rejected = 0;
+      let conflicts = 0;
+      let warnings = 0;
+      const errorCodes = new Set<string>();
+      for (let start = 0; start < queued.length; start += 100) {
+        const batch = queued.slice(start, start + 100);
+        const response = await syncOfflineCheckIns(offlineBundle.bundleId, batch.map(({ eventId, qrToken, scannedAt }) => ({
+          eventId, qrToken, scannedAt,
+        })));
+        const completed = response.items.filter((item) =>
+          item.outcome === 'Accepted' || item.outcome === 'AlreadyUsed' || item.outcome === 'Conflict');
+        await removeOfflineScans(completed.map((item) => item.eventId));
+        processed += completed.length;
+        conflicts += completed.filter((item) => item.outcome === 'Conflict').length;
+        warnings += completed.filter((item) => (item.warnings?.length ?? 0) > 0).length;
+        const unresolved = response.items.filter((item) =>
+          item.outcome !== 'Accepted' && item.outcome !== 'AlreadyUsed' && item.outcome !== 'Conflict');
+        rejected += unresolved.length;
+        unresolved.forEach((item) => errorCodes.add(item.errorCode || 'UNKNOWN'));
+      }
+      setPendingOfflineCount(Math.max(0, queued.length - processed));
+      setOfflineMessage(rejected > 0
+        ? `Máy chủ đã xử lý ${processed} lượt (${conflicts} xung đột); ${rejected} lượt chưa được chấp nhận và vẫn giữ trên thiết bị. Mã lỗi: ${[...errorCodes].join(', ')}. Báo trưởng cổng để đối soát.`
+        : `Đã đồng bộ ${processed} lượt (${conflicts} xung đột, ${warnings} lượt có cảnh báo thời gian/trạng thái). Kết quả theo cổng đã được máy chủ đối soát.`);
+    } catch {
+      setOfflineMessage('Chưa đồng bộ xong; các lượt đang chờ vẫn được giữ trên thiết bị.');
+    } finally {
+      setSyncingOffline(false);
+    }
+  };
+
+  const clearOfflineBundle = async () => {
+    if (!offlineBundle || pendingOfflineCount > 0 || !window.confirm('Xóa gói offline khỏi thiết bị này?')) return;
+    await deleteOfflineBundle(offlineBundle.bundleId);
+    localStorage.removeItem(BUNDLE_STORAGE_KEY);
+    setOfflineBundle(null);
+    setOfflineMessage('Đã xóa gói offline khỏi thiết bị.');
+  };
 
   const openCamera = () => {
     if (busy || outcome?.status === 'unconfirmed') return;
-    if (!selectedScope || scopesLoading || scopesError) return;
+    if (!scanScope || (scopesLoading && !offlineScope) || (scopesError && !offlineScope)) return;
     setCameraError('');
     setOutcome(null);
+    setOfflineOutcome(null);
     setCameraOpen(true);
   };
 
@@ -135,8 +322,8 @@ export function StaffScannerPage() {
           <p className="scanner-eyebrow">TICKETBOX · CỔNG VÀO</p>
           <h1>Quét vé</h1>
         </div>
-        <span className="scanner-online-badge">
-          <span aria-hidden="true" /> Cần mạng
+        <span className={isOnline ? 'scanner-online-badge' : 'scanner-offline-badge'}>
+          <span aria-hidden="true" /> {isOnline ? 'Đang kết nối' : 'Ngoại tuyến'}
         </span>
       </header>
 
@@ -156,7 +343,7 @@ export function StaffScannerPage() {
             disabled={busy || outcome?.status === 'unconfirmed' || scopesLoading || availableScopes.length === 0}
           >
             <option value="">
-              {scopesLoading ? 'Đang tải phân công…' : 'Chọn suất diễn và cổng'}
+              {offlineScope ? `Gói offline · ${offlineBundle?.showId} · ${offlineBundle?.gateId}` : scopesLoading ? 'Đang tải phân công…' : 'Chọn suất diễn và cổng'}
             </option>
             {availableScopes.map((item) => (
               <option key={item.assignmentId} value={item.assignmentId}>
@@ -165,15 +352,17 @@ export function StaffScannerPage() {
             ))}
           </select>
         </label>
-        {scopesError ? (
+        {scopesError && !offlineScope ? (
           <p className="scanner-field-error" role="alert">{scopesError}</p>
-        ) : !scopesLoading && availableScopes.length === 0 ? (
+        ) : !offlineScope && !scopesLoading && availableScopes.length === 0 ? (
           <p className="scanner-field-error" role="status">
             Tài khoản chưa có phân công check-in còn hiệu lực. Nhờ quản lý phân công suất diễn và cổng, rồi tải lại.
           </p>
         ) : null}
         <p className="scanner-hint">
-          Danh sách lấy từ phân công của tài khoản. Máy chủ vẫn kiểm tra quyền ở mỗi lượt quét.
+          {offlineScope
+            ? 'Đang dùng gói do máy chủ cấp trước đó. Lượt offline chờ đồng bộ mới được đối soát cuối.'
+            : 'Danh sách lấy từ phân công của tài khoản. Máy chủ vẫn kiểm tra quyền ở mỗi lượt quét.'}
         </p>
         <button
           type="button"
@@ -183,6 +372,23 @@ export function StaffScannerPage() {
         >
           Tải lại phân công
         </button>
+        {selectedScope && isOnline && (
+          <button type="button" className="scanner-secondary" onClick={() => void downloadOfflineBundle()}
+            disabled={busy || pendingOfflineCount > 0}>
+            Tải gói offline · 12 giờ
+          </button>
+        )}
+        {offlineScope && offlineBundle && <>
+          <p className="scanner-hint">Gói có {offlineBundle.tickets.length.toLocaleString('vi-VN')} vé · còn hiệu lực đến {formatTime(offlineBundle.expiresAt)}.</p>
+          {pendingOfflineCount === 0 && <button type="button" className="scanner-secondary" onClick={() => void clearOfflineBundle()}>Xóa gói offline khỏi thiết bị</button>}
+        </>}
+        {pendingOfflineCount > 0 && (
+          <button type="button" className="scanner-secondary" onClick={() => void syncOfflineQueue()}
+            disabled={!isOnline || syncingOffline}>
+            {syncingOffline ? 'Đang đồng bộ…' : `Đồng bộ ${pendingOfflineCount} lượt offline`}
+          </button>
+        )}
+        {offlineMessage && <p className="scanner-hint" role="status">{offlineMessage}</p>}
       </section>
 
       <section className="scanner-workspace" aria-label="Quét mã QR vé">
@@ -198,12 +404,12 @@ export function StaffScannerPage() {
               <Camera size={28} />
             </div>
             <h2>Sẵn sàng soát vé</h2>
-            <p>Đưa mã QR vào giữa khung hình. Kết quả được xác nhận trực tiếp từ máy chủ.</p>
+            <p>{isOnline ? 'Đưa mã QR vào giữa khung hình. Kết quả được xác nhận trực tiếp từ máy chủ.' : 'Đưa mã QR vào giữa khung hình. Vé hợp lệ trong gói offline sẽ được xếp hàng chờ đồng bộ.'}</p>
             <button
               type="button"
               className="scanner-primary"
               onClick={openCamera}
-              disabled={busy || outcome?.status === 'unconfirmed' || !selectedScope || scopesLoading || !!scopesError}
+              disabled={busy || outcome?.status === 'unconfirmed' || !scanScope || (scopesLoading && !offlineScope) || (!!scopesError && !offlineScope)}
             >
               <Camera size={20} aria-hidden="true" />
               Mở camera quét vé
@@ -224,8 +430,8 @@ export function StaffScannerPage() {
       )}
 
       <div aria-live="polite" aria-atomic="true">
-        {outcome && (
-          <ScanResult outcome={outcome} busy={busy} onRetry={retry} onNext={openCamera} />
+        {(outcome || offlineOutcome) && (
+          <ScanResult outcome={offlineOutcome ?? outcome!} busy={busy} onRetry={retry} onNext={openCamera} />
         )}
       </div>
 
@@ -277,16 +483,31 @@ function ScanResult({
   onRetry,
   onNext,
 }: {
-  outcome: CheckInOutcome;
+  outcome: ScannerOutcome;
   busy: boolean;
   onRetry: () => void;
   onNext: () => void;
 }) {
+  if (outcome.status === 'offlineQueued') {
+    return (
+      <div className="scanner-result scanner-offline-result" role="status">
+        <strong>Đã ghi cục bộ · chờ đồng bộ</strong>
+        <span>Ghế: {outcome.seatLabel ?? 'Không gán ghế'}</span>
+        <span className="scanner-muted">{formatTime(outcome.scannedAt)}</span>
+        <span className="scanner-muted">Chưa phải xác nhận cuối của máy chủ. Vé bị thu hồi khi thiết bị offline vẫn có thể được nhận.</span>
+        <button type="button" className="scanner-result-action" onClick={onNext}>Quét vé tiếp theo</button>
+      </div>
+    );
+  }
   if (outcome.status === 'accepted') {
     const seat = outcome.accepted.seatLabel ?? 'Không gán ghế';
     return (
       <div className="scanner-result scanner-accepted" role="status">
         <strong>Vào cổng</strong>
+        {outcome.accepted.eventName && <span>{outcome.accepted.eventName}</span>}
+        {outcome.accepted.showStartAt && (
+          <span className="scanner-muted">{formatTime(outcome.accepted.showStartAt)} · {outcome.accepted.venueName ?? 'Địa điểm chưa có'}</span>
+        )}
         <span>Ghế: {seat}</span>
         <span className="scanner-muted">{formatTime(outcome.accepted.checkedInAt)}</span>
         <button type="button" className="scanner-result-action" onClick={onNext}>
@@ -344,6 +565,8 @@ function deniedMessage(code: Extract<CheckInOutcome, { status: 'denied' }>['code
       return 'Vé này đã được quét trước đó.';
     case 'TICKET_REVOKED':
       return 'Vé đã bị thu hồi.';
+    case 'SHOW_CANCELLED':
+      return 'Suất diễn đã bị hủy. Không nhận vé tại cổng; vui lòng hướng khách đến quầy hỗ trợ.';
     case 'WRONG_SHOW':
       return 'Vé không thuộc suất diễn đang quét.';
     case 'EXPIRED_TOKEN':
@@ -358,6 +581,8 @@ function deniedMessage(code: Extract<CheckInOutcome, { status: 'denied' }>['code
       return 'Lỗi thiết bị quét — vui lòng báo cho quản lý.';
     case 'RATE_LIMITED':
       return 'Quá nhiều lượt quét liên tiếp, vui lòng tạm dừng.';
+    case 'TICKET_NOT_IN_OFFLINE_SNAPSHOT':
+      return 'Vé không có trong danh sách đã tải trước. Kết nối mạng hoặc liên hệ trưởng cổng.';
     default:
       return 'Không thể xác nhận vé. Vui lòng hỏi nhân viên cổng.';
   }

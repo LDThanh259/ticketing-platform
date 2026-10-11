@@ -39,6 +39,9 @@ public sealed class QrKeyOptions
     /// <summary>Private key PKCS#8 ở dạng PEM (chuỗi nhiều dòng) hoặc base64 của PEM đó.</summary>
     public string PrivateKeyPem { get; set; } = string.Empty;
 
+    /// <summary>Mounted secret file containing PKCS#8 PEM; preferred over embedding key material in environment variables.</summary>
+    public string PrivateKeyFile { get; set; } = string.Empty;
+
     /// <summary>Thời điểm bắt đầu dùng để ký/xác minh.</summary>
     public DateTimeOffset NotBefore { get; set; } = DateTimeOffset.UnixEpoch;
 

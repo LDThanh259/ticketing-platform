@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Ticketing.Admission;
 using Ticketing.Admission.Api;
 using Ticketing.Admission.Application;
 using Ticketing.Admission.Application.Qr;
@@ -43,12 +44,13 @@ public sealed class AdmissionOperationsTests : IAsyncLifetime, IClassFixture<Adm
     // ------------------------------------------------------------------
 
     [Fact]
-    public void RateLimitDefaults_MatchTheD13Proposal()
+    public void RateLimitDefaults_MatchTheApprovedPolicy()
     {
         var options = new AdmissionRateLimitOptions();
 
-        // Một máy quét tay không vượt 120 lần/phút; một IP/NAT của cổng phải gánh được nhiều máy.
-        Assert.Equal(120, options.CheckInPerStaff);
+        // Staff có quota riêng; IP chỉ giới hạn request chưa xác thực.
+        Assert.Equal(30, options.CheckInPerStaff);
+        Assert.Equal(30, options.OfflineSyncPerStaff);
         Assert.Equal(600, options.CheckInPerIp);
         Assert.Equal(TimeSpan.FromMinutes(1), options.Window);
     }
@@ -60,10 +62,9 @@ public sealed class AdmissionOperationsTests : IAsyncLifetime, IClassFixture<Adm
     /// đỏ; test ở AdmissionEndpointContractTests khẳng định điều đó trên metadata thật.
     /// </summary>
     [Fact]
-    public void BothBudgetsHaveTheirOwnPolicyName()
+    public void CheckInUsesOneIdentityAwarePolicy()
     {
         Assert.Equal("admission-checkin", AdmissionRateLimitPolicies.CheckIn);
-        Assert.Equal("admission-checkin-ip", AdmissionRateLimitPolicies.CheckInIp);
     }
 
     // ------------------------------------------------------------------
@@ -89,6 +90,22 @@ public sealed class AdmissionOperationsTests : IAsyncLifetime, IClassFixture<Adm
     }
 
     [Fact]
+    public void Metrics_EmitPerGateOnlyWithGateAndResultLabels()
+    {
+        using var metrics = new CheckInMetrics();
+        var listener = new CollectingListener();
+        using var subscription = listener.Enable();
+        var gateId = Guid.NewGuid();
+
+        metrics.RecordScanByGate(CheckInResultCode.InvalidToken, gateId);
+
+        var measurement = Assert.Single(listener.GateScanMeasurements);
+        Assert.Equal(gateId.ToString("N"), measurement.Tags["gate_id"]);
+        Assert.Equal("InvalidToken", measurement.Tags["result"]);
+        Assert.Equal(new[] { "gate_id", "result" }, measurement.Tags.Keys.OrderBy(x => x).ToArray());
+    }
+
+    [Fact]
     public void MetricNames_AreStableSoDashboardsDoNotBreak()
     {
         Assert.Equal("Ticketing.Admission", CheckInMetrics.MeterName);
@@ -104,6 +121,23 @@ public sealed class AdmissionOperationsTests : IAsyncLifetime, IClassFixture<Adm
     // ------------------------------------------------------------------
     // Retention — D13
     // ------------------------------------------------------------------
+
+    [Fact]
+    public void AdmissionModule_BindsIdempotencyAndOfflineRetentionOptions()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Admission:IdempotencyRetention:RetentionDays"] = "9",
+            ["Admission:IdempotencyRetention:OfflineBundleRetentionDays"] = "3"
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddAdmissionModule(configuration);
+        using var provider = services.BuildServiceProvider();
+
+        var options = provider.GetRequiredService<IOptions<IdempotencyRetentionOptions>>().Value;
+        Assert.Equal(9, options.RetentionDays);
+        Assert.Equal(3, options.OfflineBundleRetentionDays);
+    }
 
     [AdmissionPostgresFact]
     public async Task Retention_DeletesOldCompletedRecords_AndKeepsEverythingElse()
@@ -253,11 +287,16 @@ public sealed class AdmissionOperationsTests : IAsyncLifetime, IClassFixture<Adm
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<
             (long Value, IReadOnlyDictionary<string, object?> Tags)> _scans = new();
+        private readonly System.Collections.Concurrent.ConcurrentQueue<
+            (long Value, IReadOnlyDictionary<string, object?> Tags)> _gateScans = new();
 
         public List<string> ScanNames { get; } = [];
 
         public IReadOnlyCollection<(long Value, IReadOnlyDictionary<string, object?> Tags)> ScanMeasurements =>
             _scans.ToArray();
+
+        public IReadOnlyCollection<(long Value, IReadOnlyDictionary<string, object?> Tags)> GateScanMeasurements =>
+            _gateScans.ToArray();
 
         public IDisposable Enable()
         {
@@ -270,11 +309,14 @@ public sealed class AdmissionOperationsTests : IAsyncLifetime, IClassFixture<Adm
                 publishedListener.EnableMeasurementEvents(instrument);
             };
             listener.SetMeasurementEventCallback<long>(
-                (Instrument _, long value, ReadOnlySpan<KeyValuePair<string, object?>> tags, object _) =>
+                (Instrument instrument, long value, ReadOnlySpan<KeyValuePair<string, object?>> tags, object _) =>
                 {
                     var map = new Dictionary<string, object?>(StringComparer.Ordinal);
                     foreach (var tag in tags) map[tag.Key] = tag.Value;
-                    _scans.Enqueue((value, map));
+                    if (instrument.Name.EndsWith(".scans_by_gate", StringComparison.Ordinal))
+                        _gateScans.Enqueue((value, map));
+                    else if (instrument.Name.EndsWith(".scans", StringComparison.Ordinal))
+                        _scans.Enqueue((value, map));
                 });
             listener.Start();
             return listener;

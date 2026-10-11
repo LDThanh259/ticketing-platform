@@ -16,12 +16,14 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../shared/ErrorState';
 import { formatDateOnly, formatTimeOnly } from '../catalog/catalogUtils';
 import { ApiError } from '../shared/apiTypes';
+import { bookingApi, type OrderView } from '../shared/bookingApi';
 import { ticketApi, ticketQrErrorCode, type TicketQr, type TicketView } from '../shared/ticketApi';
 import './ticketWallet.css';
 
 type ListPhase = 'loading' | 'ready' | 'error';
 type QrPhase = 'idle' | 'loading' | 'ready' | 'error';
 type TicketFilter = 'all' | 'Issued' | 'Revoked';
+const ISSUANCE_SUPPORT_AFTER_MS = 10 * 60_000;
 
 /**
  * FRONTEND-027 — Ví vé của người đã đăng nhập.
@@ -37,8 +39,10 @@ type TicketFilter = 'all' | 'Issued' | 'Revoked';
 export function TicketWalletPage() {
   const [phase, setPhase] = useState<ListPhase>('loading');
   const [tickets, setTickets] = useState<TicketView[]>([]);
+  const [orders, setOrders] = useState<OrderView[]>([]);
   const [listError, setListError] = useState('');
   const [reload, setReload] = useState(0);
+  const [clockNow, setClockNow] = useState(Date.now());
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -65,7 +69,7 @@ export function TicketWalletPage() {
     setLoadingMore(false);
 
     ticketApi
-      .list(controller.signal)
+      .list(controller.signal, null, 100)
       .then((page) => {
         if (!active) return;
         setTickets(page.items ?? []);
@@ -88,6 +92,61 @@ export function TicketWalletPage() {
     };
   }, [reload]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    bookingApi.listOrders(1, 100, controller.signal)
+      .then((page) => setOrders(page.items ?? []))
+      .catch(() => { /* The ticket wallet remains usable if order history is unavailable. */ });
+    return () => controller.abort();
+  }, [reload]);
+
+  const paidOrdersWithoutTickets = orders.filter(
+    (order) => order.status === 'Paid' && !tickets.some((ticket) => ticket.orderId === order.orderId)
+  );
+  const overdueIssuanceOrders = paidOrdersWithoutTickets.filter((order) =>
+    clockNow - Date.parse(order.paidAt ?? order.createdAt) >= ISSUANCE_SUPPORT_AFTER_MS
+  );
+
+  useEffect(() => {
+    if (paidOrdersWithoutTickets.length === 0) return;
+    const timer = window.setInterval(() => setClockNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [paidOrdersWithoutTickets.length]);
+
+  useEffect(() => {
+    if (phase !== 'ready' || paidOrdersWithoutTickets.length === 0) return;
+    let active = true;
+    let refreshing = false;
+    const refresh = async () => {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const [ticketPage, orderPage] = await Promise.all([
+          ticketApi.list(undefined, null, 100),
+          bookingApi.listOrders(1, 100),
+        ]);
+        if (!active) return;
+        setTickets((current) => {
+          const refreshedIds = new Set((ticketPage.items ?? []).map((ticket) => ticket.ticketId));
+          return [
+            ...(ticketPage.items ?? []),
+            ...current.filter((ticket) => !refreshedIds.has(ticket.ticketId)),
+          ];
+        });
+        setOrders(orderPage.items ?? []);
+      } catch {
+        // Keep the current wallet visible and retry at the next interval.
+      } finally {
+        refreshing = false;
+      }
+    };
+    const timer = window.setInterval(() => void refresh(), 10_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [phase, paidOrdersWithoutTickets.length]);
+
   const loadMore = useCallback(async () => {
     if (!nextCursor || !hasMore || loadingMore) return;
     paginationRequest.current?.abort();
@@ -96,7 +155,7 @@ export function TicketWalletPage() {
     setLoadingMore(true);
     setLoadMoreError('');
     try {
-      const page = await ticketApi.list(controller.signal, nextCursor);
+      const page = await ticketApi.list(controller.signal, nextCursor, 100);
       if (controller.signal.aborted) return;
       setTickets((current) => {
         const seen = new Set(current.map((ticket) => ticket.ticketId));
@@ -199,13 +258,26 @@ export function TicketWalletPage() {
       )}
       {phase === 'ready' && tickets.length === 0 && (
         <EmptyState
-          title="Chưa có vé nào"
-          hint="Vé sẽ xuất hiện sau khi bạn mua vé cho một sự kiện."
+          title={paidOrdersWithoutTickets.length > 0 ? 'Đang phát hành vé' : 'Chưa có vé nào'}
+          hint={paidOrdersWithoutTickets.length > 0
+            ? overdueIssuanceOrders.length > 0
+              ? `Vé chưa được cấp sau 10 phút. Liên hệ hỗ trợ và cung cấp mã đơn ${overdueIssuanceOrders[0].orderId}.`
+              : 'Đơn hàng đã thanh toán. Ví sẽ tự làm mới khi vé được cấp.'
+            : 'Vé sẽ xuất hiện sau khi bạn mua vé cho một sự kiện.'}
         />
       )}
 
       {phase === 'ready' && tickets.length > 0 ? (
         <>
+          {paidOrdersWithoutTickets.length > 0 && (
+            <p className="ticket-wallet-pending" role="status" aria-live="polite">
+              {overdueIssuanceOrders.length > 0
+                ? `Vé chưa được cấp sau 10 phút. Liên hệ hỗ trợ với mã đơn: ${overdueIssuanceOrders.map((order) => order.orderId).join(', ')}.`
+                : paidOrdersWithoutTickets.length === 1
+                  ? 'Đơn hàng đã thanh toán đang được phát hành vé. Ví sẽ tự làm mới.'
+                  : `${paidOrdersWithoutTickets.length} đơn hàng đã thanh toán đang được phát hành vé. Ví sẽ tự làm mới.`}
+            </p>
+          )}
           <section className="ticket-wallet-summary" aria-label="Tổng quan vé đã tải">
             <div className="ticket-wallet-summary-card ticket-wallet-summary-total">
               <span className="ticket-wallet-summary-icon">
@@ -290,8 +362,16 @@ export function TicketWalletPage() {
                     </div>
 
                     <div className="ticket-wallet-show">
-                      <span>MÃ SUẤT DIỄN</span>
-                      <strong title={ticket.showId}>Mã suất · {ticket.showId}</strong>
+                      <span>SỰ KIỆN</span>
+                      <strong title={ticket.eventName ?? ticket.showId}>
+                        {ticket.eventName || `Mã suất · ${ticket.showId}`}
+                      </strong>
+                      {ticket.showStartAt && (
+                        <small>
+                          {formatDateOnly(ticket.showStartAt)} · {formatTimeOnly(ticket.showStartAt)}
+                          {ticket.venueName ? ` · ${ticket.venueName}` : ''}
+                        </small>
+                      )}
                     </div>
 
                     <dl className="ticket-wallet-meta">

@@ -1068,17 +1068,21 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/TicketQrError' }
-  /check-ins:
+  /api/admission/check-ins:
+    servers: [{ url: / }]
     post:
       tags: [Admission]
       operationId: checkInTicket
       summary: Quét vé tại cổng (ADMISSION-002)
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
       description: >-
         Route và body đúng theo D1/D12 đã chốt: `POST /api/admission/check-ins`,
         body `{ showId, qrToken, gateId }`, header `Idempotency-Key` bắt buộc.
         Chỉ staff đã được phân công cho (show, gate) mới quét được; quyền được tra lại ở mỗi
-        request, không tin claim. 401 CHỈ dành cho staff auth. Rate limit 120/phút theo staff và
-        600/phút theo IP (D13). Phản hồi trả kèm snapshot ghế/section để scanner hiển thị
+        request, không tin claim. 401 CHỈ dành cho staff auth. Rate limit 120/phút theo staff;
+        600/phút theo IP chỉ áp cho request chưa xác thực (D13). Phản hồi trả kèm snapshot ghế/section để scanner hiển thị
         (D9); ghế KHÔNG nằm trong token QR.
 
         `gateId` KHÔNG được tin chỉ vì nó là UUID hợp lệ: server tra bảng `gates` và yêu cầu
@@ -1116,7 +1120,7 @@ paths:
         '409':
           description: >-
             Vé đã quét (`TICKET_ALREADY_USED`, kèm `firstCheckedInAt`), vé đã thu hồi
-            (`TICKET_REVOKED`), key bị dùng lại cho payload khác (`IDEMPOTENCY_KEY_REUSED`)
+            (`TICKET_REVOKED`), show đã huỷ (`SHOW_CANCELLED`), key bị dùng lại cho payload khác (`IDEMPOTENCY_KEY_REUSED`)
             hoặc cùng key đang xử lý (`IDEMPOTENCY_IN_PROGRESS`, kèm `Retry-After`).
           content:
             application/json:
@@ -1141,6 +1145,123 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CheckInError' }
+  /api/admission/my-check-in-scopes:
+    servers: [{ url: / }]
+    get:
+      tags: [Admission]
+      operationId: listMyCheckInScopes
+      summary: Liệt kê show/cổng được phân công cho staff hiện tại
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Các scope còn hiệu lực của staff hiện tại.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/CheckInScope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/admission/offline-check-in-bundles:
+    servers: [{ url: / }]
+    post:
+      tags: [Admission]
+      operationId: createOfflineCheckInBundle
+      summary: Tải snapshot vé và public key cho check-in offline
+      description: >-
+        Chỉ staff đang được phân công cho đúng show/cổng mới tải được. Gói sống tối đa 12 giờ,
+        chỉ chứa vé đang Issued và chưa check-in tại thời điểm tải; không chứa QR, private key hay PII. Nếu một
+        vé bị thu hồi sau lúc tải gói, thiết bị offline vẫn có thể nhận vé đó; khi đồng bộ,
+        máy chủ xác minh chữ ký bằng key ring (kể cả key Retired), đối soát theo thứ tự đến server,
+        và ghi riêng trường hợp vé đã bị thu hồi. Một bản ghi bundle được lưu cho mỗi lần tải.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfflineCheckInBundleRequest' }
+      responses:
+        '200':
+          description: Snapshot vé Issued và public key để xác minh QR cục bộ.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfflineCheckInBundle' }
+        '400': { description: Thiếu showId hoặc gateId. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Staff không có assignment hiện hành cho show/cổng. }
+        '503': { description: Không lấy được khóa công khai để xác minh QR. }
+  /api/admission/offline-check-in-bundles/{bundleId}/ticket-changes:
+    servers: [{ url: / }]
+    get:
+      tags: [Admission]
+      operationId: getOfflineTicketChanges
+      summary: Lấy delta vé đã thu hồi hoặc cấp lại QR kể từ lúc tải bundle
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: bundleId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Chỉ gồm ID vé và version mới; không có PII.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changes]
+                properties:
+                  changes:
+                    type: array
+                    items:
+                      type: object
+                      required: [ticketId, tokenVersion, isRevoked]
+                      properties:
+                        ticketId: { type: string, format: uuid }
+                        tokenVersion: { type: integer }
+                        isRevoked: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: Bundle không tồn tại, hết hạn, hoặc không thuộc staff hiện tại. }
+  /api/admission/offline-check-ins/sync:
+    servers: [{ url: / }]
+    post:
+      tags: [Admission]
+      operationId: syncOfflineCheckIns
+      summary: Đồng bộ lượt scan offline theo lô
+      description: >-
+        Mỗi scan có EventId idempotent và thời điểm scan trên thiết bị. Mỗi lô nhận 1–100 lượt.
+        Máy chủ xác minh lại chữ ký (gồm key Retired), ID vé, show và trạng thái hiện tại. Đồng hồ
+        thiết bị chỉ dùng để cảnh báo; thời điểm đến server quyết định check-in đầu tiên. Mỗi mục
+        độc lập, EventId idempotent; Response 200 có thể trả Conflict hoặc Rejected theo từng mục.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfflineCheckInSyncRequest' }
+      responses:
+        '200':
+          description: Kết quả đồng bộ cho từng scan, gồm các lượt được nhận hoặc từ chối.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfflineCheckInSyncResponse' }
+        '400': { description: Lô rỗng, quá 100 lượt, hoặc thiếu BundleId. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /api/admission/internal/assignments:
     post:
       tags: [Admission]
@@ -1179,6 +1300,7 @@ paths:
                 organizationId: { type: string, format: uuid }
                 validFrom: { type: [string, 'null'], format: date-time }
                 validUntil: { type: [string, 'null'], format: date-time }
+                overrideReason: { type: string, maxLength: 512 }
       responses:
         '200':
           description: Phân công đã cấp (idempotent).
@@ -3042,6 +3164,94 @@ components:
           format: date-time
           description: >-
             Chỉ có khi `TICKET_ALREADY_USED`. KHÔNG kèm dữ liệu cá nhân của người quét trước.
+    CheckInScope:
+      type: object
+      required: [assignmentId, showId, gateId, gateCode, gateName]
+      properties:
+        assignmentId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        gateId: { type: string, format: uuid }
+        gateCode: { type: string }
+        gateName: { type: string }
+    OfflineCheckInBundleRequest:
+      type: object
+      required: [showId, gateId]
+      properties:
+        showId: { type: string, format: uuid }
+        gateId: { type: string, format: uuid }
+    OfflineCheckInBundle:
+      type: object
+      required: [bundleId, staffUserId, showId, gateId, assignmentValidFrom, issuedAt, expiresAt, issuer, audience, publicKeys, tickets]
+      properties:
+        bundleId: { type: string, format: uuid }
+        staffUserId: { type: string, format: uuid }
+        showId: { type: string, format: uuid }
+        gateId: { type: string, format: uuid }
+        assignmentValidFrom: { type: string, format: date-time }
+        issuedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        issuer: { type: string }
+        audience: { type: string }
+        publicKeys:
+          type: array
+          items: { $ref: '#/components/schemas/TicketQrVerificationKey' }
+        tickets:
+          type: array
+          items: { $ref: '#/components/schemas/OfflineBundleTicket' }
+    TicketQrVerificationKey:
+      type: object
+      required: [kid, algorithm, publicKeySpkiBase64, notBefore, acceptsVerification]
+      properties:
+        kid: { type: string }
+        algorithm: { type: string, enum: [ES256] }
+        publicKeySpkiBase64: { type: string, contentEncoding: base64 }
+        notBefore: { type: string, format: date-time }
+        notAfter: { type: [string, 'null'], format: date-time }
+        acceptsVerification: { type: boolean }
+    OfflineBundleTicket:
+      type: object
+      required: [ticketId, tokenVersion]
+      properties:
+        ticketId: { type: string, format: uuid }
+        tokenVersion: { type: integer, minimum: 1 }
+        seatLabel: { type: [string, 'null'] }
+        sectionId: { type: [string, 'null'], format: uuid }
+    OfflineCheckInSyncRequest:
+      type: object
+      required: [bundleId, scans]
+      properties:
+        bundleId: { type: string, format: uuid }
+        scans:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: '#/components/schemas/OfflineQueuedScan' }
+    OfflineQueuedScan:
+      type: object
+      required: [eventId, qrToken, scannedAt]
+      properties:
+        eventId: { type: string, format: uuid, description: Idempotency key per offline scan event. }
+        qrToken: { type: string, maxLength: 4096 }
+        scannedAt: { type: string, format: date-time }
+    OfflineCheckInSyncResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OfflineCheckInSyncResult' }
+    OfflineCheckInSyncResult:
+      type: object
+      required: [eventId, outcome]
+      properties:
+        eventId: { type: string, format: uuid }
+        outcome: { type: string, enum: [Accepted, Conflict, Rejected] }
+        checkedInAt: { type: [string, 'null'], format: date-time }
+        errorCode: { type: [string, 'null'] }
+        gateId: { type: [string, 'null'], format: uuid }
+        warnings:
+          type: [array, 'null']
+          items: { type: string }
     CheckInAssignment:
       type: object
       properties:

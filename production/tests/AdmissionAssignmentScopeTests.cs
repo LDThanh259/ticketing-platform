@@ -60,7 +60,8 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
     /// Truyền dictionary rỗng để mô phỏng "show không tồn tại".
     /// </param>
     private WebApplicationFactory<Program> CreateFactory(
-        Guid? authorizedOrganization, IReadOnlyDictionary<Guid, Guid>? showOwners)
+        Guid? authorizedOrganization, IReadOnlyDictionary<Guid, Guid>? showOwners,
+        bool allowAssignmentScheduleOverride = false)
     {
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -83,7 +84,7 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
 
                 services.RemoveAll<IOrgPermissionEvaluator>();
                 services.AddSingleton<IOrgPermissionEvaluator>(
-                    new StubPermissions(authorizedOrganization));
+                    new StubPermissions(authorizedOrganization, allowAssignmentScheduleOverride));
 
                 services.RemoveAll<ICurrentUserContext>();
                 services.AddSingleton<ICurrentUserContext, StubCurrentUser>();
@@ -101,6 +102,11 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
                 services.RemoveAll<IShowOrganizationResolver>();
                 services.AddSingleton<IShowOrganizationResolver>(
                     new StubShowOrganizations(showOwners, authorizedOrganization));
+
+                // Assignment provisioning now validates against the show schedule. Keep this
+                // HTTP suite focused on organization scope with a deterministic live schedule.
+                services.RemoveAll<ICatalogShowScheduleReader>();
+                services.AddSingleton<ICatalogShowScheduleReader, StubShowScheduleReader>();
 
                 services.AddAuthentication(TestAuth)
                     .AddScheme<AuthenticationSchemeOptions, AlwaysAuthenticateHandler>(TestAuth, _ => { });
@@ -144,7 +150,8 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
 
     /// <summary>Body của POST cấp phân công. Dùng record để test tạo biến thể bằng <c>with</c>.</summary>
     private sealed record GrantBodyRequest(
-        Guid StaffUserId, Guid ShowId, Guid GateId, Guid? OrganizationId);
+        Guid StaffUserId, Guid ShowId, Guid GateId, Guid? OrganizationId,
+        DateTime ValidFrom = default, DateTime? ValidUntil = null, string? OverrideReason = null);
 
     /// <summary>
     /// Tạo cổng thật cho một show. Cấp phân công giờ đòi cổng phải tồn tại, thuộc đúng show và
@@ -314,6 +321,48 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
         var entry = Assert.Single(audit.Entries);
         Assert.Equal("admission.assignment.granted", entry.Action);
         Assert.Equal(Staff, entry.ActorUserId);
+    }
+
+    [Fact]
+    public async Task Grant_RequiresSeparatePermissionAndAuditForScheduleOverride()
+    {
+        using var factory = CreateFactory(OrganizationA);
+        var client = await ClientAsync(factory);
+        var body = await GrantBodyWithRealGateAsync(factory, OrganizationA);
+        body = body with
+        {
+            ValidFrom = DateTime.UtcNow.AddDays(-1),
+            ValidUntil = DateTime.UtcNow.AddHours(1)
+        };
+
+        var denied = await PostAsync(client, Assignments, body, OrganizationA);
+
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal("ASSIGNMENT_WINDOW_OVERRIDE_REQUIRED", await ErrorCodeAsync(denied));
+        Assert.Null(await OnlyAssignmentAsync(factory));
+        Assert.Empty(((RecordingAuditWriter)factory.Services.GetRequiredService<IAuditLogWriter>()).Entries);
+
+        using var overrideFactory = CreateFactory(
+            OrganizationA, showOwners: null, allowAssignmentScheduleOverride: true);
+        var overrideClient = await ClientAsync(overrideFactory);
+        var allowedBody = await GrantBodyWithRealGateAsync(overrideFactory, OrganizationA);
+        allowedBody = allowedBody with
+        {
+            ValidFrom = DateTime.UtcNow.AddDays(-1),
+            ValidUntil = DateTime.UtcNow.AddHours(1),
+            OverrideReason = "Điều phối cần mở assignment trước lịch chuẩn"
+        };
+
+        var allowed = await PostAsync(overrideClient, Assignments, allowedBody, OrganizationA);
+
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+        var audit = Assert.Single(((RecordingAuditWriter)overrideFactory.Services
+            .GetRequiredService<IAuditLogWriter>()).Entries);
+        using var metadata = System.Text.Json.JsonDocument.Parse(
+            System.Text.Json.JsonSerializer.Serialize(audit.Metadata!.Values["scope"]));
+        Assert.True(metadata.RootElement.GetProperty("scheduleOverride").GetBoolean());
+        Assert.Equal(allowedBody.OverrideReason,
+            metadata.RootElement.GetProperty("overrideReason").GetString());
     }
 
     [Fact]
@@ -685,12 +734,18 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
     }
 
     /// <summary>Chỉ cho phép trong đúng một tổ chức, mô phỏng membership của Identity.</summary>
-    private sealed class StubPermissions(Guid? authorizedOrganization) : IOrgPermissionEvaluator
+    private sealed class StubPermissions(
+        Guid? authorizedOrganization, bool allowAssignmentScheduleOverride) : IOrgPermissionEvaluator
     {
         public Task<bool> HasPermissionAsync(
             Guid userId, string permissionKey, Guid organizationId,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(authorizedOrganization is { } org && organizationId == org);
+            CancellationToken cancellationToken = default)
+        {
+            var allowed = authorizedOrganization is { } org && organizationId == org &&
+                (permissionKey != AdmissionPermissions.AssignmentScheduleOverride ||
+                 allowAssignmentScheduleOverride);
+            return Task.FromResult(allowed);
+        }
     }
 
     /// <summary>
@@ -712,6 +767,14 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
 
             return Task.FromResult<Guid?>(fallback);
         }
+    }
+
+    private sealed class StubShowScheduleReader : ICatalogShowScheduleReader
+    {
+        public Task<ShowScheduleDto?> GetScheduleAsync(
+            Guid showId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<ShowScheduleDto?>(new ShowScheduleDto(
+                DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(1), false));
     }
 
     private sealed class RecordingAuditWriter : IAuditLogWriter

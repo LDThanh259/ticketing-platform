@@ -22,7 +22,10 @@ public sealed record TicketView(
     int TokenVersion,
     string? SeatLabel,
     Guid? SectionId,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string? EventName,
+    DateTime? ShowStartAt,
+    string? VenueName);
 
 /// <summary>Trang vé của buyer: keyset pagination theo (CreatedAt desc, Id desc).</summary>
 public sealed record TicketPageResponse(
@@ -78,11 +81,25 @@ public sealed class TicketQueries(TicketingDbContext db, BookingDbContext bookin
             .Select(x => new { x.Id, x.OrderId })
             .ToDictionaryAsync(x => x.Id, x => x.OrderId, ct);
 
+        var relatedOrderIds = orderIds.Values.Distinct().ToArray();
+        var orderSnapshots = await booking.Orders.AsNoTracking()
+            .Where(x => relatedOrderIds.Contains(x.Id))
+            .Select(x => new { x.Id, x.EventName, x.ShowStartAt, x.VenueName })
+            .ToDictionaryAsync(x => x.Id, ct);
+
         // Status.ToString() ở MEMORY: EF không dịch được ToString() trên property có
         // value converter (xem BookingQueries.OrderRow).
-        var items = page.Select(x => new TicketView(
-            x.TicketId, orderIds.GetValueOrDefault(x.OrderItemId), x.OrderItemId, x.Ordinal, x.ShowId,
-            x.Status.ToString(), x.TokenVersion, x.SeatLabel, x.SectionId, Utc(x.CreatedAt))).ToList();
+        var items = page.Select(x =>
+        {
+            var orderId = orderIds.GetValueOrDefault(x.OrderItemId);
+            orderSnapshots.TryGetValue(orderId, out var order);
+            return new TicketView(
+                x.TicketId, orderId, x.OrderItemId, x.Ordinal, x.ShowId,
+                x.Status.ToString(), x.TokenVersion, x.SeatLabel, x.SectionId, Utc(x.CreatedAt),
+                x.EventName ?? order?.EventName,
+                UtcNullable(x.ShowStartAt ?? order?.ShowStartAt),
+                x.VenueName ?? order?.VenueName);
+        }).ToList();
         var last = page[^1];
 
         return new TicketPageResponse(
@@ -107,7 +124,7 @@ public sealed class TicketQueries(TicketingDbContext db, BookingDbContext bookin
             .Take(take)
             .Select(x => new TicketRow(
                 x.Id, x.OrderItemId, x.Ordinal, x.ShowId, x.Status, x.TokenVersion,
-                x.SeatLabel, x.SectionId, x.CreatedAt))
+                x.SeatLabel, x.SectionId, x.CreatedAt, x.EventName, x.ShowStartAt, x.VenueName))
             .ToListAsync(ct);
     }
 
@@ -141,7 +158,10 @@ public sealed class TicketQueries(TicketingDbContext db, BookingDbContext bookin
     private static DateTime Utc(DateTime value) =>
         value.Kind == DateTimeKind.Utc ? value : DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
+    private static DateTime? UtcNullable(DateTime? value) => value is { } date ? Utc(date) : null;
+
     private sealed record TicketRow(
         Guid TicketId, Guid OrderItemId, int Ordinal, Guid ShowId,
-        TicketStatus Status, int TokenVersion, string? SeatLabel, Guid? SectionId, DateTime CreatedAt);
+        TicketStatus Status, int TokenVersion, string? SeatLabel, Guid? SectionId, DateTime CreatedAt,
+        string? EventName, DateTime? ShowStartAt, string? VenueName);
 }

@@ -92,7 +92,8 @@ public sealed record OrderView(
     string? EventName = null,
     DateTime? ShowStartAt = null,
     string? VenueName = null,
-    string? VenueAddress = null);
+    string? VenueAddress = null,
+    DateTime? PaidAt = null);
 
 /// <summary>Snapshot giá tại thời điểm checkout, gom theo TicketTypeId.</summary>
 public sealed record OrderItemView(Guid TicketTypeId, int Quantity, long UnitPriceMinor, string? TicketTypeName = null);

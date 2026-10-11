@@ -14,6 +14,12 @@ public sealed class IdempotencyRetentionOptions
     /// <summary>Số ngày giữ bản ghi đã hoàn tất. 0 = không dọn.</summary>
     public int RetentionDays { get; set; } = 7;
 
+    /// <summary>Giữ snapshot gói offline thêm số ngày sau khi hết hạn đồng bộ. 0 = không dọn.</summary>
+    public int OfflineBundleRetentionDays { get; set; } = 7;
+
+    /// <summary>Days to retain scan-attempt diagnostics. Check-ins remain authoritative and are not deleted.</summary>
+    public int ScanAttemptRetentionDays { get; set; } = 30;
+
     /// <summary>Chu kỳ quét, phút.</summary>
     public int SweepIntervalMinutes { get; set; } = 60;
 
@@ -42,10 +48,9 @@ public sealed class IdempotencyRetentionService(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var settings = options.Value;
-        if (settings.RetentionDays <= 0)
+        if (settings.RetentionDays <= 0 && settings.OfflineBundleRetentionDays <= 0 && settings.ScanAttemptRetentionDays <= 0)
         {
-            logger.LogInformation(
-                "Idempotency retention tắt (RetentionDays <= 0) — bảng sẽ phình theo thời gian.");
+            logger.LogInformation("Admission retention is disabled for idempotency and offline bundles.");
             return;
         }
 
@@ -87,32 +92,72 @@ public sealed class IdempotencyRetentionService(
     /// </summary>
     public async Task<int> SweepOnceAsync(int batchSize, CancellationToken ct)
     {
-        // Cùng quy tắc với vòng lặp: RetentionDays <= 0 nghĩa là TẮT, không phải "xoá tất cả
-        // những gì cũ hơn 0 ngày" (cách hiểu đó sẽ dọn sạch bảng sau mỗi lần chạy).
-        if (options.Value.RetentionDays <= 0) return 0;
-
-        var cutoff = timeProvider.GetUtcNow().UtcDateTime
-            .AddDays(-options.Value.RetentionDays);
-
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AdmissionDbContext>();
+        var removed = 0;
 
-        var stale = await db.IdempotencyRecords
-            .AsNoTracking()
-            .Where(r => r.Status == IdempotencyStatus.Completed && r.CompletedAt < cutoff)
-            .OrderBy(r => r.CompletedAt)
-            .Select(r => r.Id)
-            .Take(batchSize)
-            .ToListAsync(ct);
+        if (options.Value.RetentionDays > 0)
+        {
+            var cutoff = timeProvider.GetUtcNow().UtcDateTime.AddDays(-options.Value.RetentionDays);
+            var stale = await db.IdempotencyRecords.AsNoTracking()
+                .Where(r => r.Status == IdempotencyStatus.Completed && r.CompletedAt < cutoff)
+                .OrderBy(r => r.CompletedAt).Select(r => r.Id).Take(batchSize).ToListAsync(ct);
 
-        if (stale.Count == 0) return 0;
+            if (stale.Count > 0)
+            {
+                await db.IdempotencyRecords.Where(r => stale.Contains(r.Id)).ExecuteDeleteAsync(ct);
+                removed += stale.Count;
+                logger.LogInformation("Idempotency retention: deleted {Count} completed rows before {Cutoff:O}.",
+                    stale.Count, cutoff);
+            }
+        }
 
-        await db.IdempotencyRecords
-            .Where(r => stale.Contains(r.Id))
-            .ExecuteDeleteAsync(ct);
+        if (options.Value.OfflineBundleRetentionDays > 0)
+        {
+            var offlineCutoff = timeProvider.GetUtcNow().UtcDateTime
+                .AddDays(-options.Value.OfflineBundleRetentionDays);
+            var expired = await db.OfflineCheckInBundles.AsNoTracking()
+                .Where(x => x.ExpiresAt < offlineCutoff)
+                .OrderBy(x => x.ExpiresAt).Select(x => x.Id).Take(batchSize).ToListAsync(ct);
+            if (expired.Count > 0)
+            {
+                removed += await db.OfflineCheckInBundleTickets
+                    .Where(x => expired.Contains(x.BundleId)).ExecuteDeleteAsync(ct);
 
-        logger.LogInformation(
-            "Idempotency retention: xoá {Count} bản ghi hoàn tất cũ hơn {Cutoff:O}", stale.Count, cutoff);
-        return stale.Count;
+                var unused = await db.OfflineCheckInBundles.AsNoTracking()
+                    .Where(x => expired.Contains(x.Id) &&
+                        !db.OfflineCheckInEvents.Any(scan => scan.BundleId == x.Id))
+                    .Select(x => x.Id).ToListAsync(ct);
+                if (unused.Count > 0)
+                    removed += await db.OfflineCheckInBundles.Where(x => unused.Contains(x.Id))
+                        .ExecuteDeleteAsync(ct);
+
+                logger.LogInformation(
+                    "Offline bundle retention: removed snapshots for {BundleCount} bundles expired before {Cutoff:O}; audit events are retained.",
+                    expired.Count, offlineCutoff);
+            }
+        }
+
+        if (options.Value.ScanAttemptRetentionDays > 0)
+        {
+            var scanCutoff = timeProvider.GetUtcNow().UtcDateTime
+                .AddDays(-options.Value.ScanAttemptRetentionDays);
+            while (true)
+            {
+                var staleAttempts = await db.ScanAttempts.AsNoTracking()
+                    .Where(x => x.AttemptedAt < scanCutoff)
+                    .OrderBy(x => x.AttemptedAt).Select(x => x.Id).Take(batchSize).ToListAsync(ct);
+                if (staleAttempts.Count == 0) break;
+
+                var deleted = await db.ScanAttempts.Where(x => staleAttempts.Contains(x.Id))
+                    .ExecuteDeleteAsync(ct);
+                removed += deleted;
+                if (deleted > 0)
+                    logger.LogInformation("Scan-attempt retention: deleted {Count} rows before {Cutoff:O}.",
+                        deleted, scanCutoff);
+            }
+        }
+
+        return removed;
     }
 }

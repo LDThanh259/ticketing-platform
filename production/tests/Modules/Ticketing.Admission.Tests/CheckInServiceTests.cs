@@ -6,10 +6,12 @@ using Npgsql;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection;
 using Ticketing.Admission.Application;
 using Ticketing.Admission.Application.Qr;
 using Ticketing.Admission.Domain;
 using Ticketing.Admission.Persistence;
+using Ticketing.Admission.Observability;
 using Ticketing.Admission.Tests;
 using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
@@ -226,6 +228,138 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
     }
 
     [AdmissionPostgresFact]
+    public async Task OfflineSync_UsesServerArrivalForWinnerAndRecordsSecondDeviceConflict()
+    {
+        var (ticket, showId, _) = await SeedIssuedTicketAsync(seatLabel: "C-8");
+        var staff = Guid.NewGuid();
+        var gateId = Guid.NewGuid();
+        await GrantAssignmentAsync(staff, showId, gateId);
+        var bundle = await CreateOfflineBundleAsync(staff, showId, gateId);
+        var firstId = Guid.NewGuid();
+        var secondId = Guid.NewGuid();
+        var token = SignToken(ticket, showId, 1);
+        var firstScannedAt = new DateTimeOffset(bundle.IssuedAt.AddMinutes(6), TimeSpan.Zero);
+        var secondScannedAt = new DateTimeOffset(bundle.IssuedAt.AddMinutes(5), TimeSpan.Zero);
+
+        var first = await ProcessOfflineAsync(staff, bundle.BundleId,
+            new OfflineQueuedScan(firstId, token, firstScannedAt), "device-a");
+        var second = await ProcessOfflineAsync(staff, bundle.BundleId,
+            new OfflineQueuedScan(secondId, token, secondScannedAt), "device-b");
+
+        Assert.Equal("Accepted", first.Outcome);
+        Assert.Equal("Conflict", second.Outcome);
+        Assert.Contains("TICKET_ALREADY_ACCEPTED_BY_EARLIER_SERVER_SYNC", second.Warnings!);
+        Assert.NotEqual(secondScannedAt.UtcDateTime, second.CheckedInAt);
+
+        await using var db = fixture.CreateAdmissionDb();
+        var checkIn = await db.CheckIns.AsNoTracking().SingleAsync(x => x.TicketId == ticket);
+        Assert.Equal(firstId, checkIn.SourceEventId);
+        Assert.Equal(first.CheckedInAt, checkIn.CheckedInAt);
+        var firstEvent = await db.OfflineCheckInEvents.AsNoTracking().SingleAsync(x => x.Id == firstId);
+        var secondEvent = await db.OfflineCheckInEvents.AsNoTracking().SingleAsync(x => x.Id == secondId);
+        Assert.Equal("Accepted", firstEvent.Outcome);
+        Assert.Equal("Conflict", secondEvent.Outcome);
+        Assert.Equal(firstId, secondEvent.ConflictWithEventId);
+    }
+
+    [AdmissionPostgresFact]
+    public async Task OfflineSync_AcceptsTicketRevokedAfterBundleAndWritesRefundFollowUpRecord()
+    {
+        var (ticket, showId, _) = await SeedIssuedTicketAsync();
+        var staff = Guid.NewGuid();
+        var gateId = Guid.NewGuid();
+        await GrantAssignmentAsync(staff, showId, gateId);
+        var bundle = await CreateOfflineBundleAsync(staff, showId, gateId);
+        await SetTicketStateAsync(ticket, TicketState.Revoked, 2);
+        var eventId = Guid.NewGuid();
+
+        var result = await ProcessOfflineAsync(staff, bundle.BundleId,
+            new OfflineQueuedScan(eventId, SignToken(ticket, showId, 1),
+                new DateTimeOffset(bundle.IssuedAt.AddMinutes(1), TimeSpan.Zero)), "device-forensics-only");
+
+        Assert.Equal("Accepted", result.Outcome);
+        Assert.Contains("ACCEPTED_OFFLINE_AFTER_TICKET_REVOCATION", result.Warnings!);
+        await using var db = fixture.CreateAdmissionDb();
+        var followUp = await db.OfflineRevokedAdmissions.AsNoTracking().SingleAsync(x => x.OfflineEventId == eventId);
+        Assert.Equal(ticket, followUp.TicketId);
+        Assert.Equal(staff, followUp.StaffUserId);
+        Assert.NotNull(followUp.RevokedAt);
+    }
+
+    [AdmissionPostgresFact]
+    public async Task OfflineSync_BadItemDoesNotAbortTheRestOfItsBatch_AndReplayIsIdempotent()
+    {
+        var (ticket, showId, _) = await SeedIssuedTicketAsync();
+        var staff = Guid.NewGuid();
+        var gateId = Guid.NewGuid();
+        await GrantAssignmentAsync(staff, showId, gateId);
+        var bundle = await CreateOfflineBundleAsync(staff, showId, gateId);
+        var good = new OfflineQueuedScan(Guid.NewGuid(), SignToken(ticket, showId, 1),
+            new DateTimeOffset(bundle.IssuedAt.AddMinutes(1), TimeSpan.Zero));
+        var bad = new OfflineQueuedScan(Guid.NewGuid(), "not-a-token",
+            new DateTimeOffset(bundle.IssuedAt.AddMinutes(1), TimeSpan.Zero));
+        await using var provider = BuildOfflineProcessorProvider();
+        var sync = new OfflineCheckInSyncService(
+            provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<OfflineCheckInSyncService>.Instance);
+
+        var results = await sync.SyncAsync(staff,
+            new OfflineCheckInSyncRequest(bundle.BundleId, [bad, good]), "untrusted-device-id", CancellationToken.None);
+        var replay = await sync.SyncAsync(staff,
+            new OfflineCheckInSyncRequest(bundle.BundleId, [good]), "untrusted-device-id", CancellationToken.None);
+
+        Assert.Equal("Rejected", results[0].Outcome);
+        Assert.Equal("Accepted", results[1].Outcome);
+        Assert.Equal("Accepted", replay[0].Outcome);
+        await using var db = fixture.CreateAdmissionDb();
+        Assert.Single(db.OfflineCheckInEvents.AsNoTracking());
+        Assert.Single(db.CheckIns.AsNoTracking());
+    }
+
+    [AdmissionPostgresFact]
+    public async Task CancelledShow_Is409AndWritesNoCheckIn()
+    {
+        var (ticket, showId, gateId) = await SeedIssuedTicketAsync();
+        var staff = Guid.NewGuid();
+        await GrantAssignmentAsync(staff, showId, gateId);
+
+        var result = await ScanAsync(staff, showId, gateId, SignToken(ticket, showId, 1), NewKey(),
+            showCancelled: true);
+
+        Assert.Equal(CheckInResultCode.ShowCancelled, result.Code);
+        Assert.Equal(409, result.Status);
+        Assert.Contains("SHOW_CANCELLED", JsonSerializer.Serialize(result.Body), StringComparison.Ordinal);
+        await using var db = fixture.CreateAdmissionDb();
+        Assert.Empty(await db.CheckIns.ToListAsync());
+    }
+
+    [AdmissionPostgresFact]
+    public async Task ScanAttemptAudit_StoresFingerprintAndVerifiedTicketButNeverRawQr()
+    {
+        var ticketId = Guid.NewGuid();
+        var showId = Guid.NewGuid();
+        var gateId = Guid.NewGuid();
+        const string rawQr = "eyJhbGciOiJFUzI1NiJ9.private-ticket-token.signature";
+        await using var db = fixture.CreateAdmissionDb();
+        using var metrics = new CheckInMetrics();
+        var audit = new ScanAttemptAuditService(db, metrics, TimeProvider.System,
+            NullLogger<ScanAttemptAuditService>.Instance);
+        var result = CheckInOutcomeResult.Accepted(new CheckInResponse(
+            ticketId, showId, gateId, "A-1", null, DateTime.UtcNow, "accepted"))
+            with { VerifiedTicketId = ticketId };
+
+        await audit.RecordAsync(new CheckInRequest(showId, rawQr, gateId), result,
+            Guid.NewGuid(), "scanner-device-test", "192.0.2.10", "corr-test", CancellationToken.None);
+
+        var attempt = await db.ScanAttempts.SingleAsync();
+        Assert.Equal(ticketId, attempt.TicketId);
+        Assert.Equal("Accepted", attempt.Outcome);
+        Assert.Equal("scanner-device-test", attempt.DeviceId);
+        Assert.Equal("192.0.2.10", attempt.ClientIp);
+        Assert.NotEqual(rawQr, attempt.TokenFingerprint);
+        Assert.Equal(64, attempt.TokenFingerprint.Length);
+    }
+
+    [AdmissionPostgresFact]
     public async Task RevokedTicket_Is409()
     {
         var (ticket, showId, orderId) = await SeedIssuedTicketAsync();
@@ -274,6 +408,23 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
         // Cổng CÓ THẬT và đang hoạt động: như vậy chỉ còn một lý do để bị chặn — chưa được
         // phân công. Nếu để cổng không tồn tại, test sẽ xanh vì nhánh kiểm cổng chứ không phải
         // nhánh kiểm assignment, tức không còn kiểm chứng điều tên test nói.
+        await using (var seed = fixture.CreateAdmissionDb())
+            await EnsureGateAsync(seed, showId, gateId);
+
+        var result = await ScanAsync(staff, showId, gateId, SignToken(ticket, showId, 1), NewKey());
+
+        Assert.Equal(CheckInResultCode.Forbidden, result.Code);
+        Assert.Equal(403, result.Status);
+        await using var db = fixture.CreateAdmissionDb();
+        Assert.Empty(await db.CheckIns.ToListAsync());
+    }
+
+    [AdmissionPostgresFact]
+    public async Task StaffAssignedToAnotherShow_CannotScanThisShowsGate()
+    {
+        var (ticket, showId, gateId) = await SeedIssuedTicketAsync();
+        var staff = Guid.NewGuid();
+        await GrantAssignmentAsync(staff, Guid.NewGuid(), Guid.NewGuid());
         await using (var seed = fixture.CreateAdmissionDb())
             await EnsureGateAsync(seed, showId, gateId);
 
@@ -916,6 +1067,48 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
 
     private TestKeyRing Keys => _keys ??= new TestKeyRing();
 
+    private async Task<OfflineCheckInBundleResponse> CreateOfflineBundleAsync(
+        Guid staffUserId, Guid showId, Guid gateId)
+    {
+        await using var admission = fixture.CreateAdmissionDb();
+        await using var ticketing = fixture.CreateTicketingDb();
+        var service = new OfflineCheckInBundleService(
+            admission, new GateStore(admission), new TicketStateReader(ticketing),
+            new TicketQrKeyProvider(Keys.Ring),
+            Options.Create(new AdmissionQrOptions { Issuer = Issuer, Audience = Audience }), TimeProvider.System);
+        return await service.CreateAsync(staffUserId, showId, gateId, CancellationToken.None)
+               ?? throw new InvalidOperationException("Offline bundle was not created for an active assignment.");
+    }
+
+    private async Task<OfflineSyncScanResult> ProcessOfflineAsync(
+        Guid staffUserId, Guid bundleId, OfflineQueuedScan scan, string deviceId)
+    {
+        await using var admission = fixture.CreateAdmissionDb();
+        using var metrics = new CheckInMetrics();
+        var processor = new OfflineCheckInEventProcessor(
+            admission, fixture.CreateUow(), new TicketStateGuard(), new TicketQrKeyProvider(Keys.Ring),
+            Options.Create(new AdmissionQrOptions { Issuer = Issuer, Audience = Audience, ClockSkewSeconds = 0 }),
+            metrics, NullLogger<OfflineCheckInEventProcessor>.Instance);
+        return await processor.ProcessAsync(staffUserId, bundleId, scan, deviceId, CancellationToken.None);
+    }
+
+    private ServiceProvider BuildOfflineProcessorProvider()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddScoped(_ => fixture.CreateAdmissionDb());
+        services.AddScoped<ICrossModuleUnitOfWork>(_ => fixture.CreateUow());
+        services.AddSingleton<ITicketStateGuard, TicketStateGuard>();
+        services.AddSingleton<ITicketQrKeyProvider>(new TicketQrKeyProvider(Keys.Ring));
+        services.AddSingleton(Options.Create(new AdmissionQrOptions
+        {
+            Issuer = Issuer, Audience = Audience, ClockSkewSeconds = 0
+        }));
+        services.AddSingleton<CheckInMetrics>();
+        services.AddScoped<OfflineCheckInEventProcessor>();
+        return services.BuildServiceProvider();
+    }
+
     private string SignToken(Guid ticketId, Guid showId, int tokenVersion) =>
         Keys.Signer.Sign(ticketId, showId, tokenVersion, DateTimeOffset.UtcNow.AddHours(2)).Token;
 
@@ -923,7 +1116,7 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
 
     private CheckInService NewService(
         AdmissionDbContext db, Guid staffUserId, ILogger<CheckInService> logger,
-        ITicketQrKeyProvider? keys = null)
+        ITicketQrKeyProvider? keys = null, ICatalogShowScheduleReader? schedule = null)
     {
         var uow = fixture.CreateUow();
         return new CheckInService(
@@ -931,6 +1124,7 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
             uow,
             new TicketStateGuard(),
             keys ?? new TicketQrKeyProvider(Keys.Ring),
+            schedule ?? new StubShowScheduleReader(false),
             Options.Create(new AdmissionQrOptions { Issuer = Issuer, Audience = Audience, ClockSkewSeconds = 0 }),
             new CheckInAuthorizationService(
                 new CheckInAssignmentStore(db), new StubCurrentUser(staffUserId)),
@@ -951,14 +1145,22 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
             throw new TicketQrKeyUnavailableException("QR signing key is not configured.");
     }
 
+    private sealed class StubShowScheduleReader(bool isCancelled) : ICatalogShowScheduleReader
+    {
+        public Task<ShowScheduleDto?> GetScheduleAsync(Guid showId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<ShowScheduleDto?>(new ShowScheduleDto(
+                DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(2), isCancelled));
+    }
+
     private async Task<CheckInOutcomeResult> ScanAsync(
-        Guid staffUserId, Guid showId, Guid gateId, string token, string? key)
+        Guid staffUserId, Guid showId, Guid gateId, string token, string? key, bool showCancelled = false)
     {
         await using var db = fixture.CreateAdmissionDb();
         // Mỗi lần gọi cần uow RIÊNG: CheckInService dispose uow sau khi xong.
         var uow = fixture.CreateUow();
         var service = new CheckInService(
             db, uow, new TicketStateGuard(), new TicketQrKeyProvider(Keys.Ring),
+            new StubShowScheduleReader(showCancelled),
             Options.Create(new AdmissionQrOptions { Issuer = Issuer, Audience = Audience, ClockSkewSeconds = 0 }),
             new CheckInAuthorizationService(
                 new CheckInAssignmentStore(db), new StubCurrentUser(staffUserId)),

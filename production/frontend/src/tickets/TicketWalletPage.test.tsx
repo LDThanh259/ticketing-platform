@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TicketWalletPage } from './TicketWalletPage';
 
@@ -40,11 +41,12 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const urls = () => fetchMock.mock.calls.map((call) => String(call[0]));
+const renderWallet = () => render(<MemoryRouter><TicketWalletPage /></MemoryRouter>);
 
 describe('TicketWalletPage', () => {
   it('tải danh sách vé và hiển thị snapshot ghế từ API', async () => {
     fetchMock.mockResolvedValueOnce(raw({ items: [TICKET], hasMore: false }));
-    render(<TicketWalletPage />);
+    renderWallet();
 
     expect(await screen.findByText('Vé 1')).toBeTruthy();
     expect(screen.getByText('B-3')).toBeTruthy();
@@ -55,14 +57,14 @@ describe('TicketWalletPage', () => {
 
   it('hiển thị empty state khi không có vé', async () => {
     fetchMock.mockResolvedValueOnce(raw({ items: [], hasMore: false }));
-    render(<TicketWalletPage />);
+    renderWallet();
 
     expect(await screen.findByText('Chưa có vé nào')).toBeTruthy();
   });
 
   it('báo lỗi và cho thử lại khi API hỏng', async () => {
     fetchMock.mockResolvedValueOnce(problem(500, {}));
-    render(<TicketWalletPage />);
+    renderWallet();
 
     expect(await screen.findByText('Không tải được danh sách vé.')).toBeTruthy();
     fetchMock.mockResolvedValueOnce(raw({ items: [TICKET], hasMore: false }));
@@ -72,9 +74,9 @@ describe('TicketWalletPage', () => {
 
   it('vé đã thu hồi: không hiện nút mã QR', async () => {
     fetchMock.mockResolvedValueOnce(raw({ items: [{ ...TICKET, status: 'Revoked' }], hasMore: false }));
-    render(<TicketWalletPage />);
+    renderWallet();
 
-    expect(await screen.findByText('Đã thu hồi')).toBeTruthy();
+    expect((await screen.findAllByText('Đã thu hồi')).length).toBeGreaterThan(0);
     expect(screen.getByText(/đã bị thu hồi/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Hiện mã QR' })).toBeNull();
   });
@@ -83,7 +85,7 @@ describe('TicketWalletPage', () => {
     fetchMock.mockResolvedValueOnce(raw({
       items: [{ ...TICKET, seatLabel: null, sectionId: null }], hasMore: false,
     }));
-    render(<TicketWalletPage />);
+    renderWallet();
 
     expect(await screen.findByText('Không gán ghế')).toBeTruthy();
     expect(screen.queryByText(/GA/i)).toBeNull();
@@ -91,7 +93,7 @@ describe('TicketWalletPage', () => {
 
   it('không bao giờ hiện trạng thái "đã dùng" — API chưa cung cấp', async () => {
     fetchMock.mockResolvedValueOnce(raw({ items: [TICKET], hasMore: false }));
-    render(<TicketWalletPage />);
+    renderWallet();
 
     await screen.findByText('Vé 1');
     expect(screen.queryByText(/đã dùng/i)).toBeNull();
@@ -100,7 +102,7 @@ describe('TicketWalletPage', () => {
 
   it('lấy QR theo endpoint riêng và không lưu token vào storage/URL', async () => {
     fetchMock.mockResolvedValueOnce(raw({ items: [TICKET], hasMore: false }));
-    render(<TicketWalletPage />);
+    renderWallet();
     await screen.findByText('Vé 1');
 
     fetchMock.mockResolvedValueOnce(raw({
@@ -121,7 +123,7 @@ describe('TicketWalletPage', () => {
 
   it('QR lỗi: thông điệp viết tay, không in mã lỗi của server', async () => {
     fetchMock.mockResolvedValueOnce(raw({ items: [TICKET], hasMore: false }));
-    render(<TicketWalletPage />);
+    renderWallet();
     await screen.findByText('Vé 1');
 
     fetchMock.mockResolvedValueOnce(problem(409, { errorCode: 'TICKET_REVOKED', detail: 'internal detail' }));
@@ -139,7 +141,7 @@ describe('TicketWalletPage', () => {
     [503, 'QR_NOT_CONFIGURED', 'Dịch vụ mã QR chưa sẵn sàng. Vui lòng thử lại sau.'],
   ])('QR lỗi %i/%s hiển thị đúng thông điệp', async (status, code, message) => {
     fetchMock.mockResolvedValueOnce(raw({ items: [TICKET], hasMore: false }));
-    render(<TicketWalletPage />);
+    renderWallet();
     await screen.findByText('Vé 1');
 
     fetchMock.mockResolvedValueOnce(problem(status as number, { errorCode: code }));
@@ -151,7 +153,7 @@ describe('TicketWalletPage', () => {
   it('mở vé khác khi vé trước đang tải: QR của vé cũ không được đè lên vé mới', async () => {
     const second = { ...TICKET, ticketId: 'ticket-2', ordinal: 2, seatLabel: 'B-4' };
     fetchMock.mockResolvedValueOnce(raw({ items: [TICKET, second], hasMore: false }));
-    render(<TicketWalletPage />);
+    renderWallet();
     await screen.findByText('Vé 1');
 
     // Vé A được yêu cầu nhưng cố tình chậm trả lời; vé B trả ngay.

@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Ticketing.Admission.Api;
-using Ticketing.Admission.Api;
 using Ticketing.Admission.Application;
 using Xunit;
 
@@ -31,8 +30,11 @@ public sealed class AdmissionEndpointContractTests
             "Test", _ => { });
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton<CheckInService>(_ => null!);   // chỉ để route table dựng được
+        builder.Services.AddSingleton<ScanAttemptAuditService>(_ => null!);
         builder.Services.AddSingleton<CheckInAssignmentStore>(_ => null!);
         builder.Services.AddSingleton<global::Ticketing.Admission.Application.GateStore>(_ => null!);
+        builder.Services.AddSingleton<OfflineCheckInBundleService>(_ => null!);
+        builder.Services.AddSingleton<OfflineCheckInSyncService>(_ => null!);
         // Handler suy luận tham số ngay lúc dựng endpoint: thiếu một dịch vụ là NỔ endpoint table,
         // chứ không phải chỉ một test đỏ.
         builder.Services.AddSingleton<global::Ticketing.Admission.Observability.CheckInMetrics>();
@@ -40,6 +42,7 @@ public sealed class AdmissionEndpointContractTests
         builder.Services.AddSingleton<global::Ticketing.Admission.Persistence.AdmissionDbContext>(_ => null!);
         builder.Services.AddSingleton<global::Ticketing.Core.Abstractions.IOrgPermissionEvaluator>(_ => null!);
         builder.Services.AddSingleton<global::Ticketing.Core.Contracts.IShowOrganizationResolver>(_ => null!);
+        builder.Services.AddSingleton<global::Ticketing.Core.Contracts.ICatalogShowScheduleReader>(_ => null!);
         builder.Services.AddSingleton<global::Ticketing.Core.Contracts.IOrganizationStaffDirectory>(_ => null!);
         builder.Services.AddSingleton<global::Ticketing.Core.Abstractions.ICurrentUserContext>(
             new StubCurrentUser(Guid.NewGuid()));
@@ -60,6 +63,9 @@ public sealed class AdmissionEndpointContractTests
 
     private static RouteEndpoint CheckInEndpoint(WebApplication app) =>
         All(app).Single(e => e.RoutePattern.RawText == "/api/admission/check-ins");
+
+    private static RouteEndpoint OfflineSyncEndpoint(WebApplication app) =>
+        All(app).Single(e => e.RoutePattern.RawText == "/api/admission/offline-check-ins/sync");
 
     [Fact]
     public async Task CheckInRoute_IsExactlyWhatDocsDeclare()
@@ -86,24 +92,32 @@ public sealed class AdmissionEndpointContractTests
     }
 
     [Fact]
-    public async Task CheckInAppliesBothRateLimitBudgets()
+    public async Task CheckInUsesOneIdentityAwareRateLimitPolicy()
     {
         await using var app = BuildApp();
         var endpoint = CheckInEndpoint(app);
 
-        // Phải có CẢ HAI ngân sách (D13): bỏ bớt một cái là mất một lớp chặn mà không ai thấy.
+        // Một policy partition theo staff đã xác thực, hoặc IP khi chưa xác thực.
         var policies = endpoint.Metadata.GetOrderedMetadata<EnableRateLimitingAttribute>()
             .Select(a => a.PolicyName)
             .OrderBy(p => p, StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(
-            new[]
-            {
-                AdmissionRateLimitPolicies.CheckIn,
-                AdmissionRateLimitPolicies.CheckInIp
-            },
-            policies);
+        Assert.Equal(new[] { AdmissionRateLimitPolicies.CheckIn }, policies);
+    }
+
+    [Fact]
+    public async Task OfflineSyncUsesItsOwnAuthenticatedBatchRateLimitPolicy()
+    {
+        await using var app = BuildApp();
+        var endpoint = OfflineSyncEndpoint(app);
+
+        var policies = endpoint.Metadata.GetOrderedMetadata<EnableRateLimitingAttribute>()
+            .Select(a => a.PolicyName)
+            .ToArray();
+
+        Assert.Equal(new[] { AdmissionRateLimitPolicies.OfflineSync }, policies);
+        Assert.NotEmpty(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>());
     }
 
     [Fact]
@@ -129,12 +143,15 @@ public sealed class AdmissionEndpointContractTests
                 "GET /api/admission/internal/organizations/members",
                 "GET /api/admission/internal/shows/{showId:guid}/gates",
                 "GET /api/admission/my-check-in-scopes",
+                "GET /api/admission/offline-check-in-bundles/{bundleId:guid}/ticket-changes",
                 "POST /api/admission/check-ins",
                 "POST /api/admission/internal/assignments",
                 "POST /api/admission/internal/assignments/{assignmentId:guid}/revoke",
                 "POST /api/admission/internal/gates/{gateId:guid}/activate",
                 "POST /api/admission/internal/gates/{gateId:guid}/deactivate",
-                "POST /api/admission/internal/shows/{showId:guid}/gates"
+                "POST /api/admission/internal/shows/{showId:guid}/gates",
+                "POST /api/admission/offline-check-in-bundles",
+                "POST /api/admission/offline-check-ins/sync"
             },
             routes);
 

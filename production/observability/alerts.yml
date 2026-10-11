@@ -207,3 +207,138 @@ groups:
         annotations:
           summary: Pending payment orders are past their expiry time
           description: The order expiry worker has not yet persisted expiry for all overdue pending orders.
+
+      - alert: AdmissionCheckInHttp5xxRateHigh
+        expr: sum(rate(ticketing_admission_check_in_http_responses{status_code=~"5.."}[5m])) / clamp_min(sum(rate(ticketing_admission_check_in_http_responses[5m])), 1e-9) > 0.01
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Admission check-in is returning server errors
+          description: More than 1% of recent check-in requests returned HTTP 5xx.
+
+      - alert: AdmissionCheckInHttp429RateHigh
+        expr: sum(rate(ticketing_admission_check_in_http_responses{status_code="429"}[5m])) / clamp_min(sum(rate(ticketing_admission_check_in_http_responses[5m])), 1e-9) > 0.01
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Admission check-in requests are being rate limited
+          description: More than 1% of recent check-in requests returned HTTP 429.
+
+      - alert: AdmissionCheckInP95LatencyHigh
+        expr: histogram_quantile(0.95, sum by (le) (rate(ticketing_admission_check_in_http_duration_bucket[5m]))) > 200
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Admission check-in p95 latency is above 200 ms
+          description: End-to-end check-in request latency, including rate limiting, exceeded the target.
+
+      - alert: AdmissionInvalidTokenSurge
+        expr: sum(increase(ticketing_admission_check_in_scans{result="InvalidToken"}[5m])) > 10 and sum(rate(ticketing_admission_check_in_scans{result="InvalidToken"}[5m])) > 3 * clamp_min(sum(rate(ticketing_admission_check_in_scans{result="InvalidToken"}[1h])), 0.01)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Invalid Admission QR scans increased sharply
+          description: More than 10 invalid-token outcomes in five minutes and the rate is above three times its hourly baseline.
+
+      - alert: AdmissionAlreadyUsedSurge
+        expr: sum(increase(ticketing_admission_check_in_scans{result="AlreadyUsed"}[5m])) > 25 and sum(rate(ticketing_admission_check_in_scans{result="AlreadyUsed"}[5m])) > 3 * clamp_min(sum(rate(ticketing_admission_check_in_scans{result="AlreadyUsed"}[1h])), 0.01)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Already-used Admission scans increased sharply
+          description: More than 25 already-used outcomes in five minutes and the rate is above three times its hourly baseline.
+
+      - alert: AdmissionTicketSeenAtMultipleGates
+        expr: increase(ticketing_admission_check_in_cross_gate_ticket_scans_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: A ticket was presented at multiple gates
+          description: A signature-verified ticket was already accepted at another gate within five minutes; review scan_attempts and offline_check_in_events.
+
+      - alert: AdmissionOfflineDeviceClockSkew
+        expr: increase(ticketing_admission_offline_anomalies_total{type="clock_skew"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: An offline scanner clock differs from server time by more than five minutes
+          description: Review offline_check_in_events.ScannedAt and SyncedAt; device identifiers are investigative hints only.
+
+      - alert: AdmissionOfflineAssignmentWindowViolation
+        expr: increase(ticketing_admission_offline_anomalies_total{type="assignment_window"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: An offline scan timestamp falls outside its assignment window
+          description: Review the recorded device time and assignment window; the device time is not an authorization clock.
+
+      - alert: AdmissionOfflineBundleWindowViolation
+        expr: increase(ticketing_admission_offline_anomalies_total{type="bundle_window"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: An offline scan timestamp falls outside its bundle lifetime
+          description: Review the event and device clock; the server accepted it from a valid bundle but the client timestamp is outside the bundle window.
+
+      - alert: AdmissionRevokedTicketAdmittedOffline
+        expr: increase(ticketing_admission_offline_anomalies_total{type="revoked_after_bundle"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: A ticket revoked after bundle download was admitted offline
+          description: Review offline_revoked_admissions and the ticket/order record for refund follow-up.
+
+      - alert: PaidToTicketDelayHigh
+        expr: ticketing_paid_to_ticket_delay_max_seconds > 300
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Ticket issuance is taking more than five minutes after payment
+          description: Maximum PaidAt-to-first-ticket CreatedAt delay in the previous 24 hours exceeded five minutes.
+
+      - alert: PaidOrderTicketIssuanceParked
+        expr: ticketing_ticket_issuance_failed_orders > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Paid order ticket issuance reached its retry limit
+          description: One or more Paid orders were parked after repeated ticket issuance failures; inspect ticket_issuance_failures and replay after repair.
+
+      - alert: IssuedTicketForNonPaidOrder
+        expr: ticketing_issued_tickets_for_nonpaid_orders > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Issued tickets belong to orders that are no longer Paid
+          description: Reverse reconciliation found an Issued ticket whose order status is not Paid; review order and ticket state.
+
+      - alert: PaidOrderTicketQuantityMismatch
+        expr: ticketing_paid_order_ticket_quantity_mismatches > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Paid order ticket quantity does not match
+          description: Required order item quantities differ from issued ticket counts for at least one Paid order.
+
+      - alert: RevokedTicketHasCheckIn
+        expr: ticketing_revoked_tickets_with_checkins > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: A revoked ticket has an accepted check-in
+          description: This is an audit condition for manual review; preserve the original check-in record.

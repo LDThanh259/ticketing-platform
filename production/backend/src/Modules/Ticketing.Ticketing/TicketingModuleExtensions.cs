@@ -75,7 +75,9 @@ public static class TicketingModuleExtensions
 
         // Prompt 6 — ranh giới Ticketing → Admission: contract đọc trạng thái vé và điểm
         // serialize D11. Admission chỉ biết interface này, không thấy DbContext/repository.
-        services.AddScoped<ITicketStateReader, TicketStateReader>();
+        services.AddScoped<TicketStateReader>();
+        services.AddScoped<ITicketStateReader>(sp => sp.GetRequiredService<TicketStateReader>());
+        services.AddScoped<ITicketOfflineSnapshotReader>(sp => sp.GetRequiredService<TicketStateReader>());
         services.AddScoped<ITicketStateGuard, TicketStateGuard>();
 
         // TICKETING-002: ký token vé ES256. Private key chỉ nằm ở module này; Admission chỉ

@@ -322,14 +322,28 @@ public sealed class AdmissionGateMigrationRehearsalTests(AdmissionMigrationFixtu
             await ticketing.SaveChangesAsync();
         }
 
+        // Seed the pre-gate schema with SQL because the current EF model now includes the
+        // later SourceEventId column. This rehearsal intentionally stops before that migration.
+        await using (var connection = new NpgsqlConnection(fixture.TestConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var checkIn = new NpgsqlCommand("""
+                INSERT INTO check_ins
+                    ("Id", "TicketId", "ShowId", "GateId", "StaffUserId", "SeatLabel", "SectionId",
+                     "Outcome", "CheckedInAt", "CorrelationId")
+                VALUES (@id, @ticketId, @showId, @gateId, @staffId, NULL, NULL, 'Accepted', @checkedInAt, 'rehearsal')
+                """, connection);
+            checkIn.Parameters.AddWithValue("id", Guid.NewGuid());
+            checkIn.Parameters.AddWithValue("ticketId", ticketId);
+            checkIn.Parameters.AddWithValue("showId", showId);
+            checkIn.Parameters.AddWithValue("gateId", gateId);
+            checkIn.Parameters.AddWithValue("staffId", actorId);
+            checkIn.Parameters.AddWithValue("checkedInAt", DateTime.UtcNow.AddHours(-2));
+            await checkIn.ExecuteNonQueryAsync();
+        }
+
         await using (var admission = fixture.CreateAdmissionDb())
         {
-            admission.CheckIns.Add(new global::Ticketing.Admission.Domain.CheckIn
-            {
-                Id = Guid.NewGuid(), TicketId = ticketId, ShowId = showId, GateId = gateId,
-                StaffUserId = actorId, Outcome = global::Ticketing.Admission.Domain.CheckInOutcome.Accepted,
-                CheckedInAt = DateTime.UtcNow.AddHours(-2), CorrelationId = "rehearsal"
-            });
             admission.Assignments.Add(new global::Ticketing.Admission.Domain.CheckInAssignment
             {
                 Id = Guid.NewGuid(), StaffUserId = actorId, ShowId = showId, GateId = gateId,

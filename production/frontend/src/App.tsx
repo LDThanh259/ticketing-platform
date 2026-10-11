@@ -115,10 +115,10 @@ export function App() {
             <Route path="/payment/test" element={<PaymentTestPage />} />
             <Route path="/payment/paypal" element={<PayPalPaymentTestPage />} />
             <Route path="/map" element={<SeatingMapPage />} />
-            {/* FRONTEND-028: máy quét cổng. Permission để ở server: role một mình KHÔNG đủ,
-                quyền quét đến từ assignment theo show/cổng (D8). */}
-            <Route path="/scanner" element={<StaffScannerPage />} />
           </Route>
+
+          {/* The shell can reopen from service-worker cache; online APIs still require staff auth. */}
+          <Route path="/scanner" element={<StaffScannerPage />} />
 
           <Route path="/admin" element={<ProtectedRoute area="admin" />}>
             <Route element={<AdminLayout />}>

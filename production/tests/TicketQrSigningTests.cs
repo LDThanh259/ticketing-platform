@@ -39,6 +39,39 @@ public sealed class TicketQrSigningTests
     }
 
     [Fact]
+    public void SigningKeyCanBeLoadedFromASecretFile()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ticketing-qr-{Guid.NewGuid():N}.pem");
+        using var privateKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        File.WriteAllText(path, privateKey.ExportPkcs8PrivateKeyPem());
+        try
+        {
+            var options = Options.Create(new QrSigningOptions
+            {
+                Issuer = Issuer,
+                Audience = Audience,
+                Keys = [new QrKeyOptions
+                {
+                    Kid = "secret-file",
+                    PrivateKeyFile = path,
+                    NotBefore = DateTimeOffset.UnixEpoch,
+                    Status = QrKeyStatus.Active
+                }]
+            });
+            var ring = new QrKeyRing(options);
+            var token = new TicketQrSigner(ring, options)
+                .Sign(Guid.NewGuid(), Guid.NewGuid(), 1, DateTimeOffset.UtcNow.AddHours(1));
+
+            Assert.Equal(TicketQrVerificationOutcome.Valid,
+                TicketQrVerifier.Verify(token.Token, ring.VerificationKeys(), Issuer, Audience).Outcome);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void Payload_ContainsOnlyTheClaimsD5Allows()
     {
         var key = TestKey.New("2026-q3");
@@ -340,9 +373,31 @@ public sealed class TicketQrSigningTests
         var missing = await queries.IssueAsync(Owner, Guid.NewGuid(), CancellationToken.None);
 
         Assert.Equal(QrIssueOutcome.Ok, ok.Outcome);
+        Assert.Equal(2, db.Tickets.Single(x => x.Id == mine.Id).TokenVersion);
+        Assert.Single(db.TicketQrIssueAudits.Where(x => x.TicketId == mine.Id));
         // Vé của người khác và vé không tồn tại trả CÙNG một đáp án để không lộ tồn tại.
         Assert.Equal(QrIssueOutcome.NotFound, forbidden.Outcome);
         Assert.Equal(QrIssueOutcome.NotFound, missing.Outcome);
+    }
+
+    [Fact]
+    public async Task ReissuingQr_IncrementsTokenVersionAndAuditsEachIssuance()
+    {
+        await using var db = NewDb();
+        var ticket = NewTicket(db, Guid.NewGuid(), Owner);
+        var queries = NewQueries(db, NewTicketKey());
+
+        var first = await queries.IssueAsync(Owner, ticket.Id, CancellationToken.None);
+        var second = await queries.IssueAsync(Owner, ticket.Id, CancellationToken.None);
+
+        Assert.Equal(QrIssueOutcome.Ok, first.Outcome);
+        Assert.Equal(QrIssueOutcome.Ok, second.Outcome);
+        Assert.Equal(2, TokenVersion(first.View!.Token));
+        Assert.Equal(3, TokenVersion(second.View!.Token));
+        Assert.Equal(3, db.Tickets.Single(x => x.Id == ticket.Id).TokenVersion);
+        Assert.Equal(new[] { 2, 3 }, db.TicketQrIssueAudits
+            .Where(x => x.TicketId == ticket.Id).OrderBy(x => x.TokenVersion)
+            .Select(x => x.TokenVersion).ToArray());
     }
 
     [Fact]
@@ -493,6 +548,12 @@ public sealed class TicketQrSigningTests
     {
         var padded = value.Replace('-', '+').Replace('_', '/');
         return Convert.FromBase64String(padded.PadRight(padded.Length + ((4 - padded.Length % 4) % 4), '='));
+    }
+
+    private static int TokenVersion(string token)
+    {
+        using var payload = JsonDocument.Parse(Encoding.UTF8.GetString(Base64UrlDecode(token.Split('.')[1])));
+        return payload.RootElement.GetProperty("tokenVersion").GetInt32();
     }
 
     private static string Base64UrlEncode(byte[] bytes) =>

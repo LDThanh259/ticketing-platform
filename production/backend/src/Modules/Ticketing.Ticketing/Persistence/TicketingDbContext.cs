@@ -21,6 +21,10 @@ public sealed class TicketingDbContext(DbContextOptions<TicketingDbContext> opti
 {
     public DbSet<Ticket> Tickets => Set<Ticket>();
 
+    public DbSet<TicketQrIssueAudit> TicketQrIssueAudits => Set<TicketQrIssueAudit>();
+
+    public DbSet<TicketIssuanceFailure> TicketIssuanceFailures => Set<TicketIssuanceFailure>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<OrderItemLink>(e =>
@@ -39,15 +43,22 @@ public sealed class TicketingDbContext(DbContextOptions<TicketingDbContext> opti
                 // Ordinal là vị trí admission unit trong dòng order: 0 hoặc âm nghĩa là
                 // dữ liệu sai, chặn ở DB thay vì chỉ ở handler.
                 t.HasCheckConstraint("chk_ticket_ordinal", "\"Ordinal\" > 0");
+                t.HasCheckConstraint("chk_ticket_status", "\"Status\" IN ('Issued', 'Revoked')");
+                t.HasCheckConstraint("chk_ticket_token_version", "\"TokenVersion\" >= 1");
             });
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.OrderItemId).IsRequired();
             e.Property(x => x.Ordinal).IsRequired();
             e.Property(x => x.ShowId).IsRequired();
+            e.Property(x => x.EventName).HasMaxLength(300);
+            e.Property(x => x.ShowStartAt);
+            e.Property(x => x.VenueName).HasMaxLength(200);
             e.Property(x => x.ActorId).IsRequired();
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
             e.Property(x => x.TokenVersion).IsRequired();
+            e.Property(x => x.QrIssueCount).HasDefaultValue(0L).IsRequired();
+            e.Property(x => x.LastQrIssuedAt);
             e.Property(x => x.RevokeReason).HasMaxLength(64);
             e.Property(x => x.CreatedAt).IsRequired();
 
@@ -75,5 +86,29 @@ public sealed class TicketingDbContext(DbContextOptions<TicketingDbContext> opti
                 .WithMany()
                 .HasForeignKey(x => x.OrderItemId)
                 .OnDelete(DeleteBehavior.Restrict);        });
+
+        modelBuilder.Entity<TicketIssuanceFailure>(e =>
+        {
+            e.ToTable("ticket_issuance_failures");
+            e.HasKey(x => x.OrderId);
+            e.Property(x => x.OrderId).ValueGeneratedNever();
+            e.Property(x => x.AttemptCount).IsRequired();
+            e.Property(x => x.LastErrorCode).HasMaxLength(128).IsRequired();
+            e.Property(x => x.LastFailedAt).IsRequired();
+        });
+
+        modelBuilder.Entity<TicketQrIssueAudit>(e =>
+        {
+            e.ToTable("ticket_qr_issue_audits");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.TicketId).IsRequired();
+            e.Property(x => x.ActorId).IsRequired();
+            e.Property(x => x.TokenVersion).IsRequired();
+            e.Property(x => x.IssuedAt).IsRequired();
+            e.HasOne<Ticket>().WithMany().HasForeignKey(x => x.TicketId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.TicketId, x.IssuedAt });
+            e.HasIndex(x => new { x.ActorId, x.IssuedAt });
+        });
     }
 }

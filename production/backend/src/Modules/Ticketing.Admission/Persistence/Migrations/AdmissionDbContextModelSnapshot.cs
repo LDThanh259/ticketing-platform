@@ -52,6 +52,9 @@ namespace Ticketing.Admission.Persistence.Migrations
                     b.Property<Guid>("ShowId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("SourceEventId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("StaffUserId")
                         .HasColumnType("uuid");
 
@@ -119,7 +122,9 @@ namespace Ticketing.Admission.Persistence.Migrations
                     b.HasIndex("OrganizationId", "ShowId");
 
                     b.HasIndex("StaffUserId", "ShowId", "GateId")
-                        .HasDatabaseName("ix_check_in_assignments_Staff_Show_Gate");
+                        .IsUnique()
+                        .HasDatabaseName("ux_check_in_assignments_active_staff_show_gate")
+                        .HasFilter("\"RevokedAt\" IS NULL");
 
                     b.ToTable("check_in_assignments", (string)null);
                 });
@@ -221,6 +226,221 @@ namespace Ticketing.Admission.Persistence.Migrations
                     b.ToTable("gates", (string)null);
                 });
 
+            modelBuilder.Entity("Ticketing.Admission.Domain.OfflineCheckInBundle", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AssignmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AssignmentValidFrom")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("AssignmentValidUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("GateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("IssuedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ShowId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("StaffUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GateId", "ShowId");
+
+                    b.HasIndex("StaffUserId", "ExpiresAt");
+
+                    b.ToTable("offline_check_in_bundles", (string)null);
+                });
+
+            modelBuilder.Entity("Ticketing.Admission.Domain.OfflineCheckInBundleTicket", b =>
+                {
+                    b.Property<Guid>("BundleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SeatLabel")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid?>("SectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("TokenVersion")
+                        .HasColumnType("integer");
+
+                    b.HasKey("BundleId", "TicketId");
+
+                    b.HasIndex("TicketId");
+
+                    b.ToTable("offline_check_in_bundle_tickets", (string)null);
+                });
+
+            modelBuilder.Entity("Ticketing.Admission.Domain.OfflineCheckInEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AssignmentWindowViolation")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("BundleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CheckedInAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ClockSkewSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("ConflictWithEventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("GateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("ScannedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ShowId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("StaffUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("SyncedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("TicketRevokedAtSync")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BundleId");
+
+                    b.HasIndex("GateId", "ShowId");
+
+                    b.HasIndex("TicketId", "ScannedAt");
+
+                    b.ToTable("offline_check_in_events", (string)null);
+                });
+
+            modelBuilder.Entity("Ticketing.Admission.Domain.OfflineRevokedAdmission", b =>
+                {
+                    b.Property<Guid>("OfflineEventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ScannedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ShowId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("StaffUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("SyncedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("OfflineEventId");
+
+                    b.HasIndex("ShowId", "SyncedAt");
+
+                    b.HasIndex("TicketId", "SyncedAt");
+
+                    b.ToTable("offline_revoked_admissions", (string)null);
+                });
+
+            modelBuilder.Entity("Ticketing.Admission.Domain.ScanAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AttemptedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ClientIp")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("CorrelationId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid>("GateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid>("ShowId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("StaffUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TicketId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TokenFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttemptedAt");
+
+                    b.HasIndex("TicketId", "AttemptedAt");
+
+                    b.ToTable("scan_attempts", (string)null);
+                });
+
             modelBuilder.Entity("Ticketing.Admission.Persistence.TicketPrincipal", b =>
                 {
                     b.Property<Guid>("Id")
@@ -257,6 +477,62 @@ namespace Ticketing.Admission.Persistence.Migrations
                         .HasForeignKey("GateId", "ShowId")
                         .HasPrincipalKey("Id", "ShowId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ticketing.Admission.Domain.OfflineCheckInBundle", b =>
+                {
+                    b.HasOne("Ticketing.Admission.Domain.Gate", null)
+                        .WithMany()
+                        .HasForeignKey("GateId", "ShowId")
+                        .HasPrincipalKey("Id", "ShowId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ticketing.Admission.Domain.OfflineCheckInBundleTicket", b =>
+                {
+                    b.HasOne("Ticketing.Admission.Domain.OfflineCheckInBundle", null)
+                        .WithMany()
+                        .HasForeignKey("BundleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Ticketing.Admission.Persistence.TicketPrincipal", null)
+                        .WithMany()
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ticketing.Admission.Domain.OfflineCheckInEvent", b =>
+                {
+                    b.HasOne("Ticketing.Admission.Domain.OfflineCheckInBundle", null)
+                        .WithMany()
+                        .HasForeignKey("BundleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ticketing.Admission.Persistence.TicketPrincipal", null)
+                        .WithMany()
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ticketing.Admission.Domain.Gate", null)
+                        .WithMany()
+                        .HasForeignKey("GateId", "ShowId")
+                        .HasPrincipalKey("Id", "ShowId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Ticketing.Admission.Domain.OfflineRevokedAdmission", b =>
+                {
+                    b.HasOne("Ticketing.Admission.Domain.OfflineCheckInEvent", null)
+                        .WithOne()
+                        .HasForeignKey("Ticketing.Admission.Domain.OfflineRevokedAdmission", "OfflineEventId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 #pragma warning restore 612, 618

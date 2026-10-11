@@ -489,7 +489,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/check-ins": {
+    "/api/admission/check-ins": {
         parameters: {
             query?: never;
             header?: never;
@@ -500,10 +500,67 @@ export interface paths {
         put?: never;
         /**
          * Quét vé tại cổng (ADMISSION-002)
-         * @description Route và body đúng theo D1/D12 đã chốt: `POST /api/admission/check-ins`, body `{ showId, qrToken, gateId }`, header `Idempotency-Key` bắt buộc. Chỉ staff đã được phân công cho (show, gate) mới quét được; quyền được tra lại ở mỗi request, không tin claim. 401 CHỈ dành cho staff auth. Rate limit 120/phút theo staff và 600/phút theo IP (D13). Phản hồi trả kèm snapshot ghế/section để scanner hiển thị (D9); ghế KHÔNG nằm trong token QR.
+         * @description Route và body đúng theo D1/D12 đã chốt: `POST /api/admission/check-ins`, body `{ showId, qrToken, gateId }`, header `Idempotency-Key` bắt buộc. Chỉ staff đã được phân công cho (show, gate) mới quét được; quyền được tra lại ở mỗi request, không tin claim. 401 CHỈ dành cho staff auth. Rate limit 120/phút theo staff; 600/phút theo IP chỉ áp cho request chưa xác thực (D13). Phản hồi trả kèm snapshot ghế/section để scanner hiển thị (D9); ghế KHÔNG nằm trong token QR.
          *     `gateId` KHÔNG được tin chỉ vì nó là UUID hợp lệ: server tra bảng `gates` và yêu cầu cổng tồn tại, đang hoạt động, và thuộc đúng `showId` trong request. Cổng không tồn tại / thuộc show khác / đã vô hiệu hoá đều trả cùng một mã đã công bố là `CHECKIN_FORBIDDEN` (403) — không sinh mã lỗi mới, và không lộ ra cổng nào tồn tại. Vì không ghi bản ghi idempotency cho lỗi này, client thử lại cùng `Idempotency-Key` sau khi cấu hình cổng được sửa sẽ xử lý bình thường.
          */
         post: operations["checkInTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/my-check-in-scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Liệt kê show/cổng được phân công cho staff hiện tại */
+        get: operations["listMyCheckInScopes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/offline-check-in-bundles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tải snapshot vé và public key cho check-in offline
+         * @description Chỉ staff đang được phân công cho đúng show/cổng mới tải được. Gói sống tối đa 48 giờ, chỉ chứa vé đang Issued và chưa check-in tại thời điểm tải; không chứa QR, private key hay PII. Nếu một vé bị thu hồi sau lúc tải gói, thiết bị offline vẫn có thể nhận vé đó; khi đồng bộ, máy chủ xác minh chữ ký và đối soát xung đột theo thời điểm quét sớm nhất.
+         */
+        post: operations["createOfflineCheckInBundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/offline-check-ins/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Đồng bộ lượt scan offline theo lô
+         * @description Mỗi scan có EventId idempotent và thời điểm scan trên thiết bị. Mỗi lô nhận 1–100 lượt. Máy chủ xác minh lại QR và chỉ nhận vé thuộc snapshot gói. Hai cổng offline cùng nhận một vé thì ScannedAt sớm nhất thắng; đồng hồ thiết bị cần được đồng bộ. Response 200 có thể chứa từng lượt Rejected; client phải giữ các lượt đó để đối soát.
+         */
+        post: operations["syncOfflineCheckIns"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1762,13 +1819,95 @@ export interface components {
             /** @enum {string} */
             error: "ValidationError" | "Conflict" | "Forbidden" | "ServiceUnavailable";
             /** @enum {string} */
-            errorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "CHECKIN_FORBIDDEN" | "TICKET_ALREADY_USED" | "TICKET_REVOKED" | "WRONG_SHOW" | "INVALID_TOKEN" | "EXPIRED_TOKEN" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_IN_PROGRESS" | "QR_KEYS_UNAVAILABLE" | "RATE_LIMITED";
+            errorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "CHECKIN_FORBIDDEN" | "TICKET_ALREADY_USED" | "TICKET_REVOKED" | "SHOW_CANCELLED" | "WRONG_SHOW" | "INVALID_TOKEN" | "EXPIRED_TOKEN" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_IN_PROGRESS" | "QR_KEYS_UNAVAILABLE" | "RATE_LIMITED";
             detail?: string | null;
             /**
              * Format: date-time
              * @description Chỉ có khi `TICKET_ALREADY_USED`. KHÔNG kèm dữ liệu cá nhân của người quét trước.
              */
             firstCheckedInAt?: string | null;
+        };
+        CheckInScope: {
+            /** Format: uuid */
+            assignmentId: string;
+            /** Format: uuid */
+            showId: string;
+            /** Format: uuid */
+            gateId: string;
+            gateCode: string;
+            gateName: string;
+        };
+        OfflineCheckInBundleRequest: {
+            /** Format: uuid */
+            showId: string;
+            /** Format: uuid */
+            gateId: string;
+        };
+        OfflineCheckInBundle: {
+            /** Format: uuid */
+            bundleId: string;
+            /** Format: uuid */
+            staffUserId: string;
+            /** Format: uuid */
+            showId: string;
+            /** Format: uuid */
+            gateId: string;
+            /** Format: date-time */
+            issuedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            issuer: string;
+            audience: string;
+            publicKeys: components["schemas"]["TicketQrVerificationKey"][];
+            tickets: components["schemas"]["OfflineBundleTicket"][];
+        };
+        TicketQrVerificationKey: {
+            kid: string;
+            /** @enum {string} */
+            algorithm: "ES256";
+            publicKeySpkiBase64: string;
+            /** Format: date-time */
+            notBefore: string;
+            /** Format: date-time */
+            notAfter?: string | null;
+            acceptsVerification: boolean;
+        };
+        OfflineBundleTicket: {
+            /** Format: uuid */
+            ticketId: string;
+            tokenVersion: number;
+            seatLabel?: string | null;
+            /** Format: uuid */
+            sectionId?: string | null;
+        };
+        OfflineCheckInSyncRequest: {
+            /** Format: uuid */
+            bundleId: string;
+            scans: components["schemas"]["OfflineQueuedScan"][];
+        };
+        OfflineQueuedScan: {
+            /**
+             * Format: uuid
+             * @description Idempotency key per offline scan event.
+             */
+            eventId: string;
+            qrToken: string;
+            /** Format: date-time */
+            scannedAt: string;
+        };
+        OfflineCheckInSyncResponse: {
+            items: components["schemas"]["OfflineCheckInSyncResult"][];
+        };
+        OfflineCheckInSyncResult: {
+            /** Format: uuid */
+            eventId: string;
+            /** @enum {string} */
+            outcome: "Accepted" | "AlreadyUsed" | "Rejected";
+            /** Format: date-time */
+            checkedInAt?: string | null;
+            errorCode?: string | null;
+            /** Format: uuid */
+            gateId?: string | null;
         };
         CheckInAssignment: {
             /** Format: uuid */
@@ -3102,6 +3241,111 @@ export interface operations {
                     "application/json": components["schemas"]["CheckInError"];
                 };
             };
+        };
+    };
+    listMyCheckInScopes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Các scope còn hiệu lực của staff hiện tại. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["CheckInScope"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createOfflineCheckInBundle: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfflineCheckInBundleRequest"];
+            };
+        };
+        responses: {
+            /** @description Snapshot vé Issued và public key để xác minh QR cục bộ. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfflineCheckInBundle"];
+                };
+            };
+            /** @description Thiếu showId hoặc gateId. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Staff không có assignment hiện hành cho show/cổng. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Không lấy được khóa công khai để xác minh QR. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    syncOfflineCheckIns: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfflineCheckInSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Kết quả đồng bộ cho từng scan, gồm các lượt được nhận hoặc từ chối. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfflineCheckInSyncResponse"];
+                };
+            };
+            /** @description Lô rỗng */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
         };
     };
     grantCheckInAssignment: {
