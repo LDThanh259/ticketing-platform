@@ -36,8 +36,9 @@ khi chưa xác nhận order đang `Paid` và số vé hiện có so với `order
 ### Mạng/API mất kết nối
 
 Trước giờ mở cổng, mỗi staff mở `/scanner` khi còn mạng và chọn **Tải gói offline** cho đúng
-show/cổng. Gói chỉ được cấp khi staff đang có assignment; mỗi tải tạo một audit row trong
-`offline_check_in_bundles`. Gói chỉ chứa ticket ID, token version, ghế/section và public keys;
+show/cổng. Gói chỉ được cấp khi staff đang có assignment; mỗi bundle có một audit row trong
+`offline_check_in_bundles`. Tải lại trong khi bundle còn hiệu lực cho cùng assignment sẽ dùng lại bundle đó.
+Gói chỉ chứa ticket ID, token version, ghế/section và public keys;
 không chứa tên, email, điện thoại, QR hay private key. Gói dùng tối đa 12 giờ và đồng bộ tối đa
 7 ngày sau hết hạn. Mở scanner online trước sự kiện ít nhất một lần để cache ứng dụng.
 
@@ -47,10 +48,11 @@ IndexedDB nên không chống được mã độc/XSS hoặc người có quyề
 rõ **chờ đồng bộ**, chưa phải kết quả cuối của server. Khi có mạng, scanner tải delta ticket
 version/trạng thái mỗi phút và staff có thể bấm **Đồng bộ**. Server xác minh lại chữ ký bằng key
 ring gồm cả key `Retired`, ID vé, show và trạng thái hiện tại; claim thời gian được kiểm theo giờ
-server lúc phát bundle. Nếu hai thiết bị cùng nhận một vé, lần đến server trước thắng; bản sau
-được lưu `Conflict`, không ghi đè check-in. Giờ thiết bị và giờ server nhận đều được lưu; lệch
-trên 5 phút hoặc giờ thiết bị ngoài cửa sổ assignment sẽ phát cảnh báo. Device ID chỉ là gợi ý
-điều tra.
+server lúc phát bundle. Nếu hai thiết bị cùng nhận một vé, `ScannedAt` sớm nhất trong cửa sổ hợp lệ
+thắng kể cả khi đồng bộ sau. Đây là thời điểm do client báo cáo, không thể xác minh khi offline;
+quy tắc winner chỉ best-effort. Clock rollback trong cửa sổ hợp lệ vẫn có thể đổi winner và attribution
+cổng/staff, nên cần đối chiếu audit khi có dấu hiệu chỉnh giờ. Giờ thiết bị và giờ server nhận đều
+được lưu; lệch trên 5 phút phát cảnh báo. Device ID chỉ là gợi ý điều tra.
 
 QR của vé đã bị thu hồi sau lúc tải gói vẫn có thể được nhận offline theo chính sách đã chấp nhận.
 Server ghi thêm `offline_revoked_admissions` và cảnh báo `AdmissionRevokedTicketAdmittedOffline`
@@ -333,21 +335,20 @@ bước chưa kiểm chứng.
 
 Quy trình (chưa có tool tự động — làm tay theo cấu hình, mỗi lần đổi khóa cần rollout):
 
-Private key được đọc từ file secret, không đặt nội dung PEM trong biến môi trường. Với Compose,
-đặt `TICKETING_QR_PRIVATE_KEY_FILE` trong `production/.env` thành đường dẫn file trên host (mặc
-định `./secrets/ticketing_qr_private_key`); Compose mount file read-only vào
-`/run/secrets/ticketing_qr_private_key`. Image chạy API bằng UID 1654 (`app`). Trên Linux host,
-tạo file ngoài Git rồi giới hạn quyền cho đúng tiến trình API:
+Private key production phải được inject từ secret manager hoặc file secret của môi trường triển khai;
+không đặt nội dung PEM trong biến môi trường. `production/docker-compose.yml` chỉ dùng local và tự tạo
+khóa development trong Docker volume `qr-signing-key`; nó không dùng `TICKETING_QR_PRIVATE_KEY_FILE`.
+Nếu một deployment dùng bind mount file secret vào container, API chạy bằng UID 1654 (`app`). Trên Linux
+host, tạo file ngoài Git rồi giới hạn quyền cho đúng tiến trình API:
 
 ```bash
 sudo chown 1654:1654 "$TICKETING_QR_PRIVATE_KEY_FILE"
 sudo chmod 0400 "$TICKETING_QR_PRIVATE_KEY_FILE"
 ```
 
-Compose bind-mount với nguồn `file` giữ quyền của file host; `uid/gid/mode` trong Compose bị bỏ
-qua, nên cần xác minh quyền đọc trong container trước khi rollout. Production startup guard thoát
-nếu file thiếu, rỗng hoặc PEM không đọc được. File secret manager ngoài Compose chưa được tích hợp
-hay kiểm chứng.
+Bind mount với nguồn file giữ quyền của file host; `uid/gid/mode` trong Compose bị bỏ qua, nên cần
+xác minh quyền đọc trong container trước khi rollout. File secret manager ngoài Compose chưa được
+tích hợp hay kiểm chứng.
 
 1. **Thêm** key mới với `Status = Active`, giữ **key cũ ở trạng thái `Retired`** — đây là bước
    quan trọng nhất: key cũ phải còn verify được trong suốt thời gian vé đã phát hành còn hiệu

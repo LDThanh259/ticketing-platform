@@ -1177,8 +1177,10 @@ paths:
         Chỉ staff đang được phân công cho đúng show/cổng mới tải được. Gói sống tối đa 12 giờ,
         chỉ chứa vé đang Issued và chưa check-in tại thời điểm tải; không chứa QR, private key hay PII. Nếu một
         vé bị thu hồi sau lúc tải gói, thiết bị offline vẫn có thể nhận vé đó; khi đồng bộ,
-        máy chủ xác minh chữ ký bằng key ring (kể cả key Retired), đối soát theo thứ tự đến server,
-        và ghi riêng trường hợp vé đã bị thu hồi. Một bản ghi bundle được lưu cho mỗi lần tải.
+        máy chủ xác minh chữ ký bằng key ring (kể cả key Retired) và ghi riêng trường hợp vé đã bị thu hồi.
+        Yêu cầu lặp lại cùng staff/show/cổng/assignment sẽ trả lại bundle còn hiệu lực nếu ticket snapshot vẫn hiện hành.
+        Nếu vé được cấp mới, cấp lại QR, hoặc đã check-in kể từ snapshot, máy chủ tạo bundle mới và giữ bundle cũ
+        để thiết bị đã tải trước đó vẫn đồng bộ được các scan đang chờ.
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -1242,8 +1244,13 @@ paths:
       description: >-
         Mỗi scan có EventId idempotent và thời điểm scan trên thiết bị. Mỗi lô nhận 1–100 lượt.
         Máy chủ xác minh lại chữ ký (gồm key Retired), ID vé, show và trạng thái hiện tại. Đồng hồ
-        thiết bị chỉ dùng để cảnh báo; thời điểm đến server quyết định check-in đầu tiên. Mỗi mục
-        độc lập, EventId idempotent; Response 200 có thể trả Conflict hoặc Rejected theo từng mục.
+        thiết bị được kiểm tra để cảnh báo lệch giờ. Timestamp phải nằm trong cửa sổ bundle và assignment;
+        timestamp ngoài cửa sổ bị Rejected và không tham gia chọn winner. Với nhiều scan offline cho cùng vé,
+        ScannedAt sớm nhất hợp lệ thắng kể cả khi đồng bộ sau; đây là thời điểm do client báo cáo,
+        không được máy chủ xác minh và winner rule chỉ là best-effort. Đồng hồ bị chỉnh trong cửa sổ
+        được phép vẫn có thể đổi winner và gate/staff attribution. Các event đã đồng bộ được cập nhật.
+        Một check-in online đã được nhận không bị thay thế bởi scan offline. Mỗi mục độc lập, EventId
+        idempotent; Response 200 có thể trả Conflict hoặc Rejected theo từng mục.
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -1261,6 +1268,36 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/OfflineCheckInSyncResponse' }
         '400': { description: Lô rỗng, quá 100 lượt, hoặc thiếu BundleId. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/admission/offline-check-ins/status:
+    servers: [{ url: / }]
+    post:
+      tags: [Admission]
+      operationId: getOfflineCheckInStatuses
+      summary: Đọc lại trạng thái hiện tại của các scan offline đã nhận
+      description: >-
+        Staff có thể tra lại tối đa 100 event ID thuộc chính tài khoản của mình. Dùng để nhận biết
+        khi một scan Accepted trước đó được đối soát lại thành Conflict do một thiết bị khác gửi
+        scan có ScannedAt sớm hơn. ScannedAt do client báo cáo và không được máy chủ xác minh; clock
+        rollback trong cửa sổ hợp lệ có thể đổi winner và gate/staff attribution, nên đây chỉ là
+        best-effort. ID không thuộc staff hiện tại sẽ bị bỏ qua.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfflineCheckInStatusRequest' }
+      responses:
+        '200':
+          description: Trạng thái hiện thời của từng event thuộc staff hiện tại.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfflineCheckInStatusResponse' }
+        '400': { description: Danh sách rỗng hoặc có quá 100 event ID. }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /api/admission/internal/assignments:
     post:
@@ -3154,6 +3191,7 @@ components:
             - WRONG_SHOW
             - INVALID_TOKEN
             - EXPIRED_TOKEN
+            - SHOW_CANCELLED
             - IDEMPOTENCY_KEY_REUSED
             - IDEMPOTENCY_IN_PROGRESS
             - QR_KEYS_UNAVAILABLE
@@ -3232,7 +3270,12 @@ components:
       properties:
         eventId: { type: string, format: uuid, description: Idempotency key per offline scan event. }
         qrToken: { type: string, maxLength: 4096 }
-        scannedAt: { type: string, format: date-time }
+        scannedAt:
+          type: string
+          format: date-time
+          description: >-
+            Client-reported device time. It is checked against bundle/assignment windows but is not
+            server-verifiable; earliest-time winner resolution is best-effort.
     OfflineCheckInSyncResponse:
       type: object
       required: [items]
@@ -3247,11 +3290,44 @@ components:
         eventId: { type: string, format: uuid }
         outcome: { type: string, enum: [Accepted, Conflict, Rejected] }
         checkedInAt: { type: [string, 'null'], format: date-time }
-        errorCode: { type: [string, 'null'] }
+        errorCode:
+          type: [string, 'null']
+          description: >-
+            SCAN_TIME_OUTSIDE_BUNDLE and SCAN_TIME_OUTSIDE_ASSIGNMENT are terminal rejections;
+            those scans are not recorded or considered when resolving a ticket winner.
         gateId: { type: [string, 'null'], format: uuid }
         warnings:
           type: [array, 'null']
+          description: >-
+            SCANNED_AT_UNVERIFIED is returned for processed scans because ScannedAt is client-supplied;
+            earliest-time conflict resolution is best-effort and is not a trusted timestamp guarantee.
           items: { type: string }
+    OfflineCheckInStatusRequest:
+      type: object
+      required: [eventIds]
+      properties:
+        eventIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { type: string, format: uuid }
+    OfflineCheckInStatusResponse:
+      type: object
+      required: [items, serverNow]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OfflineCheckInEventStatus' }
+        serverNow: { type: string, format: date-time, description: Server time for local result retention. }
+    OfflineCheckInEventStatus:
+      type: object
+      required: [eventId, ticketId, outcome]
+      properties:
+        eventId: { type: string, format: uuid }
+        ticketId: { type: string, format: uuid }
+        outcome: { type: string, enum: [Accepted, Conflict] }
+        checkedInAt: { type: [string, 'null'], format: date-time }
+        conflictWithEventId: { type: [string, 'null'], format: uuid }
     CheckInAssignment:
       type: object
       properties:

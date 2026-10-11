@@ -538,9 +538,26 @@ export interface paths {
         put?: never;
         /**
          * Tải snapshot vé và public key cho check-in offline
-         * @description Chỉ staff đang được phân công cho đúng show/cổng mới tải được. Gói sống tối đa 48 giờ, chỉ chứa vé đang Issued và chưa check-in tại thời điểm tải; không chứa QR, private key hay PII. Nếu một vé bị thu hồi sau lúc tải gói, thiết bị offline vẫn có thể nhận vé đó; khi đồng bộ, máy chủ xác minh chữ ký và đối soát xung đột theo thời điểm quét sớm nhất.
+         * @description Chỉ staff đang được phân công cho đúng show/cổng mới tải được. Gói sống tối đa 12 giờ, chỉ chứa vé đang Issued và chưa check-in tại thời điểm tải; không chứa QR, private key hay PII. Nếu một vé bị thu hồi sau lúc tải gói, thiết bị offline vẫn có thể nhận vé đó; khi đồng bộ, máy chủ xác minh chữ ký bằng key ring (kể cả key Retired) và ghi riêng trường hợp vé đã bị thu hồi. Yêu cầu lặp lại cùng staff/show/cổng/assignment sẽ trả lại bundle còn hiệu lực nếu ticket snapshot vẫn hiện hành. Nếu vé được cấp mới, cấp lại QR, hoặc đã check-in kể từ snapshot, máy chủ tạo bundle mới và giữ bundle cũ để thiết bị đã tải trước đó vẫn đồng bộ được các scan đang chờ.
          */
         post: operations["createOfflineCheckInBundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/offline-check-in-bundles/{bundleId}/ticket-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lấy delta vé đã thu hồi hoặc cấp lại QR kể từ lúc tải bundle */
+        get: operations["getOfflineTicketChanges"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -558,9 +575,29 @@ export interface paths {
         put?: never;
         /**
          * Đồng bộ lượt scan offline theo lô
-         * @description Mỗi scan có EventId idempotent và thời điểm scan trên thiết bị. Mỗi lô nhận 1–100 lượt. Máy chủ xác minh lại QR và chỉ nhận vé thuộc snapshot gói. Hai cổng offline cùng nhận một vé thì ScannedAt sớm nhất thắng; đồng hồ thiết bị cần được đồng bộ. Response 200 có thể chứa từng lượt Rejected; client phải giữ các lượt đó để đối soát.
+         * @description Mỗi scan có EventId idempotent và thời điểm scan trên thiết bị. Mỗi lô nhận 1–100 lượt. Máy chủ xác minh lại chữ ký (gồm key Retired), ID vé, show và trạng thái hiện tại. Đồng hồ thiết bị được kiểm tra để cảnh báo lệch giờ. Timestamp phải nằm trong cửa sổ bundle và assignment; timestamp ngoài cửa sổ bị Rejected và không tham gia chọn winner. Với nhiều scan offline cho cùng vé, ScannedAt sớm nhất hợp lệ thắng kể cả khi đồng bộ sau; đây là thời điểm do client báo cáo, không được máy chủ xác minh và winner rule chỉ là best-effort. Đồng hồ bị chỉnh trong cửa sổ được phép vẫn có thể đổi winner và gate/staff attribution. Các event đã đồng bộ được cập nhật. Một check-in online đã được nhận không bị thay thế bởi scan offline. Mỗi mục độc lập, EventId idempotent; Response 200 có thể trả Conflict hoặc Rejected theo từng mục.
          */
         post: operations["syncOfflineCheckIns"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admission/offline-check-ins/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Đọc lại trạng thái hiện tại của các scan offline đã nhận
+         * @description Staff có thể tra lại tối đa 100 event ID thuộc chính tài khoản của mình. Dùng để nhận biết khi một scan Accepted trước đó được đối soát lại thành Conflict do một thiết bị khác gửi scan có ScannedAt sớm hơn. ScannedAt do client báo cáo và không được máy chủ xác minh; clock rollback trong cửa sổ hợp lệ có thể đổi winner và gate/staff attribution, nên đây chỉ là best-effort. ID không thuộc staff hiện tại sẽ bị bỏ qua.
+         */
+        post: operations["getOfflineCheckInStatuses"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1819,7 +1856,7 @@ export interface components {
             /** @enum {string} */
             error: "ValidationError" | "Conflict" | "Forbidden" | "ServiceUnavailable";
             /** @enum {string} */
-            errorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "CHECKIN_FORBIDDEN" | "TICKET_ALREADY_USED" | "TICKET_REVOKED" | "SHOW_CANCELLED" | "WRONG_SHOW" | "INVALID_TOKEN" | "EXPIRED_TOKEN" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_IN_PROGRESS" | "QR_KEYS_UNAVAILABLE" | "RATE_LIMITED";
+            errorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "CHECKIN_FORBIDDEN" | "TICKET_ALREADY_USED" | "TICKET_REVOKED" | "WRONG_SHOW" | "INVALID_TOKEN" | "EXPIRED_TOKEN" | "SHOW_CANCELLED" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_IN_PROGRESS" | "QR_KEYS_UNAVAILABLE" | "RATE_LIMITED";
             detail?: string | null;
             /**
              * Format: date-time
@@ -1852,6 +1889,8 @@ export interface components {
             showId: string;
             /** Format: uuid */
             gateId: string;
+            /** Format: date-time */
+            assignmentValidFrom: string;
             /** Format: date-time */
             issuedAt: string;
             /** Format: date-time */
@@ -1892,7 +1931,10 @@ export interface components {
              */
             eventId: string;
             qrToken: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description Client-reported device time. It is checked against bundle/assignment windows but is not server-verifiable; earliest-time winner resolution is best-effort.
+             */
             scannedAt: string;
         };
         OfflineCheckInSyncResponse: {
@@ -1902,12 +1944,38 @@ export interface components {
             /** Format: uuid */
             eventId: string;
             /** @enum {string} */
-            outcome: "Accepted" | "AlreadyUsed" | "Rejected";
+            outcome: "Accepted" | "Conflict" | "Rejected";
             /** Format: date-time */
             checkedInAt?: string | null;
+            /** @description SCAN_TIME_OUTSIDE_BUNDLE and SCAN_TIME_OUTSIDE_ASSIGNMENT are terminal rejections; those scans are not recorded or considered when resolving a ticket winner. */
             errorCode?: string | null;
             /** Format: uuid */
             gateId?: string | null;
+            /** @description SCANNED_AT_UNVERIFIED is returned for processed scans because ScannedAt is client-supplied; earliest-time conflict resolution is best-effort and is not a trusted timestamp guarantee. */
+            warnings?: string[] | null;
+        };
+        OfflineCheckInStatusRequest: {
+            eventIds: string[];
+        };
+        OfflineCheckInStatusResponse: {
+            items: components["schemas"]["OfflineCheckInEventStatus"][];
+            /**
+             * Format: date-time
+             * @description Server time for local result retention.
+             */
+            serverNow: string;
+        };
+        OfflineCheckInEventStatus: {
+            /** Format: uuid */
+            eventId: string;
+            /** Format: uuid */
+            ticketId: string;
+            /** @enum {string} */
+            outcome: "Accepted" | "Conflict";
+            /** Format: date-time */
+            checkedInAt?: string | null;
+            /** Format: uuid */
+            conflictWithEventId?: string | null;
         };
         CheckInAssignment: {
             /** Format: uuid */
@@ -3205,7 +3273,7 @@ export interface operations {
                     "application/json": components["schemas"]["CheckInError"];
                 };
             };
-            /** @description Vé đã quét (`TICKET_ALREADY_USED`, kèm `firstCheckedInAt`), vé đã thu hồi (`TICKET_REVOKED`), key bị dùng lại cho payload khác (`IDEMPOTENCY_KEY_REUSED`) hoặc cùng key đang xử lý (`IDEMPOTENCY_IN_PROGRESS`, kèm `Retry-After`). */
+            /** @description Vé đã quét (`TICKET_ALREADY_USED`, kèm `firstCheckedInAt`), vé đã thu hồi (`TICKET_REVOKED`), show đã huỷ (`SHOW_CANCELLED`), key bị dùng lại cho payload khác (`IDEMPOTENCY_KEY_REUSED`) hoặc cùng key đang xử lý (`IDEMPOTENCY_IN_PROGRESS`, kèm `Retry-After`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3314,6 +3382,43 @@ export interface operations {
             };
         };
     };
+    getOfflineTicketChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bundleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Chỉ gồm ID vé và version mới; không có PII. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        changes: {
+                            /** Format: uuid */
+                            ticketId: string;
+                            tokenVersion: number;
+                            isRevoked: boolean;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Bundle không tồn tại */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     syncOfflineCheckIns: {
         parameters: {
             query?: never;
@@ -3339,6 +3444,40 @@ export interface operations {
                 };
             };
             /** @description Lô rỗng */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getOfflineCheckInStatuses: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfflineCheckInStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description Trạng thái hiện thời của từng event thuộc staff hiện tại. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfflineCheckInStatusResponse"];
+                };
+            };
+            /** @description Danh sách rỗng hoặc có quá 100 event ID. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3377,6 +3516,7 @@ export interface operations {
                     validFrom?: string | null;
                     /** Format: date-time */
                     validUntil?: string | null;
+                    overrideReason?: string;
                 };
             };
         };

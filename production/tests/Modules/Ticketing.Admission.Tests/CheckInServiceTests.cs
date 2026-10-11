@@ -228,7 +228,7 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
     }
 
     [AdmissionPostgresFact]
-    public async Task OfflineSync_UsesServerArrivalForWinnerAndRecordsSecondDeviceConflict()
+    public async Task OfflineSync_ReconcilesOutOfOrderArrivalToEarliestScannedEvent()
     {
         var (ticket, showId, _) = await SeedIssuedTicketAsync(seatLabel: "C-8");
         var staff = Guid.NewGuid();
@@ -247,19 +247,21 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
             new OfflineQueuedScan(secondId, token, secondScannedAt), "device-b");
 
         Assert.Equal("Accepted", first.Outcome);
-        Assert.Equal("Conflict", second.Outcome);
-        Assert.Contains("TICKET_ALREADY_ACCEPTED_BY_EARLIER_SERVER_SYNC", second.Warnings!);
+        Assert.Equal("Accepted", second.Outcome);
         Assert.NotEqual(secondScannedAt.UtcDateTime, second.CheckedInAt);
 
         await using var db = fixture.CreateAdmissionDb();
         var checkIn = await db.CheckIns.AsNoTracking().SingleAsync(x => x.TicketId == ticket);
-        Assert.Equal(firstId, checkIn.SourceEventId);
-        Assert.Equal(first.CheckedInAt, checkIn.CheckedInAt);
+        Assert.Equal(secondId, checkIn.SourceEventId);
+        Assert.Equal(second.CheckedInAt, checkIn.CheckedInAt);
         var firstEvent = await db.OfflineCheckInEvents.AsNoTracking().SingleAsync(x => x.Id == firstId);
         var secondEvent = await db.OfflineCheckInEvents.AsNoTracking().SingleAsync(x => x.Id == secondId);
-        Assert.Equal("Accepted", firstEvent.Outcome);
-        Assert.Equal("Conflict", secondEvent.Outcome);
-        Assert.Equal(firstId, secondEvent.ConflictWithEventId);
+        Assert.Equal("Conflict", firstEvent.Outcome);
+        Assert.Equal("Accepted", secondEvent.Outcome);
+        Assert.Equal(secondId, firstEvent.ConflictWithEventId);
+        Assert.Null(secondEvent.ConflictWithEventId);
+        Assert.Equal(checkIn.CheckedInAt, firstEvent.CheckedInAt);
+        Assert.Equal(checkIn.CheckedInAt, secondEvent.CheckedInAt);
     }
 
     [AdmissionPostgresFact]

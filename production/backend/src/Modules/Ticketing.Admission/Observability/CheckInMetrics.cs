@@ -42,7 +42,7 @@ public sealed class CheckInMetrics : IDisposable
         OfflineAnomalies = _meter.CreateCounter<long>("ticketing.admission.offline.anomalies", "{scan}",
             "Offline check-in events with clock, assignment, or revocation anomalies.");
         OfflineConflicts = _meter.CreateCounter<long>("ticketing.admission.offline.conflicts", "{scan}",
-            "Offline check-in events that lost the server-arrival uniqueness race.");
+            "Offline check-in events that lost earliest-scanned-time resolution.");
     }
 
     /// <summary>Bộ đếm theo kết quả. Nhãn duy nhất là <c>result</c>.</summary>

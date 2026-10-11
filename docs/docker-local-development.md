@@ -44,6 +44,9 @@ Từ **repository root**:
 docker compose -f production/docker-compose.yml up -d --build
 ```
 
+Stack local tự tạo khóa ký QR trong Docker volume `qr-signing-key`, nên không cần file secret trên host
+hay phải copy `.env`. Khóa vẫn dùng được sau khi restart; `docker compose down -v` sẽ xóa khóa cùng dữ liệu local.
+
 Lần đầu sẽ pull image + restore NuGet + `npm ci` nên có thể mất vài phút.
 Chờ đến khi tất cả container healthy:
 

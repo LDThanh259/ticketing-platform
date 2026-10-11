@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera } from 'lucide-react';
 import {
   createOfflineCheckInBundle,
+  getOfflineCheckInStatuses,
   getOfflineTicketChanges,
   getMyCheckInScopes,
   submitCheckIn,
@@ -13,11 +14,16 @@ import { QrCamera } from './QrCamera';
 import {
   deleteOfflineBundle,
   addOfflineTicketChanges,
+  dismissOfflineConflicts,
   enqueueOfflineScan,
+  listOfflineScanResults,
   listOfflineScans,
   loadOfflineBundle,
   removeOfflineScans,
   saveOfflineBundle,
+  saveOfflineScanResults,
+  pruneOfflineScanResults,
+  updateOfflineScanResults,
   verifyOfflineQr,
   type OfflineCheckInBundle,
   type OfflineQueuedScan,
@@ -26,6 +32,9 @@ import './scanner.css';
 
 const SCOPE_STORAGE_KEY = 'ticketbox:scanner-scope:v1';
 const BUNDLE_STORAGE_KEY = 'ticketbox:scanner-offline-bundle:v1';
+const STATUS_POLL_CURSOR_KEY = 'ticketbox:scanner-status-cursor:v1';
+const STATUS_POLL_BATCH_SIZE = 100;
+const STATUS_POLL_BATCHES_PER_CYCLE = 10;
 type ScannerOutcome = CheckInOutcome | {
   status: 'offlineQueued';
   ticketId: string;
@@ -50,6 +59,7 @@ export function StaffScannerPage() {
   const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [offlineMessage, setOfflineMessage] = useState('');
+  const [retroactiveConflictIds, setRetroactiveConflictIds] = useState<string[]>([]);
   const [syncingOffline, setSyncingOffline] = useState(false);
   const [availableScopes, setAvailableScopes] = useState<StaffCheckInScope[]>([]);
   const [scopesLoading, setScopesLoading] = useState(true);
@@ -57,6 +67,7 @@ export function StaffScannerPage() {
   const [cameraError, setCameraError] = useState('');
   const inFlightKey = useRef<string | null>(null);
   const inFlightToken = useRef<string | null>(null);
+  const statusPollCursor = useRef<string | null>(null);
   const busyRef = useRef(false);
   const selectedScope = availableScopes.find(
     (item) => item.showId === scope.showId && item.gateId === scope.gateId
@@ -84,7 +95,6 @@ export function StaffScannerPage() {
     } catch {
       if (!signal?.aborted) {
         setAvailableScopes([]);
-        setScope({ showId: '', gateId: '' });
         setScopesError('Không tải được danh sách phân công. Kiểm tra đăng nhập hoặc mạng rồi tải lại.');
       }
     } finally {
@@ -148,6 +158,76 @@ export function StaffScannerPage() {
       window.clearInterval(timer);
     };
   }, [offlineBundle?.bundleId, isOnline]);
+
+  useEffect(() => {
+    let active = true;
+    let refreshing = false;
+    const refreshScanStatuses = async () => {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        let results = await listOfflineScanResults();
+        if (!active) return;
+        const showPendingNotice = () => setRetroactiveConflictIds(results
+          .filter((result) => result.reconciledFromAcceptedAt)
+          .map((result) => result.eventId));
+        showPendingNotice();
+        if (!isOnline) return;
+
+        const accepted = results.filter((result) => result.outcome === 'Accepted')
+          .sort((a, b) => a.eventId < b.eventId ? -1 : a.eventId > b.eventId ? 1 : 0);
+        if (statusPollCursor.current === null) {
+          try {
+            statusPollCursor.current = localStorage.getItem(STATUS_POLL_CURSOR_KEY) ?? '';
+          } catch {
+            statusPollCursor.current = '';
+          }
+        }
+        const firstAfterCursor = accepted.findIndex((result) => result.eventId > statusPollCursor.current!);
+        const startIndex = firstAfterCursor < 0 ? 0 : firstAfterCursor;
+        const scheduled = [...accepted.slice(startIndex), ...accepted.slice(0, startIndex)]
+          .slice(0, STATUS_POLL_BATCH_SIZE * STATUS_POLL_BATCHES_PER_CYCLE);
+        let pruned = false;
+        for (let start = 0; start < scheduled.length; start += STATUS_POLL_BATCH_SIZE) {
+          const batch = scheduled.slice(start, start + STATUS_POLL_BATCH_SIZE);
+          const response = await getOfflineCheckInStatuses(batch.map((result) => result.eventId));
+          if (!active) return;
+          const current = new Map(batch.map((result) => [result.eventId, result.outcome]));
+          const changed = response.items.filter((item) => current.get(item.eventId) !== item.outcome);
+          if (changed.length > 0) {
+            await updateOfflineScanResults(changed);
+            results = await listOfflineScanResults();
+            if (!active) return;
+            showPendingNotice();
+          }
+          if (!pruned) {
+            await pruneOfflineScanResults(response.serverNow);
+            results = await listOfflineScanResults();
+            if (!active) return;
+            showPendingNotice();
+            pruned = true;
+          }
+          statusPollCursor.current = batch[batch.length - 1].eventId;
+          try {
+            localStorage.setItem(STATUS_POLL_CURSOR_KEY, statusPollCursor.current);
+          } catch {
+            // The in-memory cursor still keeps this mounted scanner moving forward.
+          }
+        }
+      } catch {
+        // A later poll retries; local sync results remain available on this device.
+      } finally {
+        refreshing = false;
+      }
+    };
+    void refreshScanStatuses();
+    if (!isOnline) return () => { active = false; };
+    const timer = window.setInterval(() => void refreshScanStatuses(), 60_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isOnline]);
 
   useEffect(() => {
     try {
@@ -263,29 +343,53 @@ export function StaffScannerPage() {
       const queued = await listOfflineScans(offlineBundle.bundleId);
       let processed = 0;
       let rejected = 0;
+      let invalidTimes = 0;
       let conflicts = 0;
       let warnings = 0;
       const errorCodes = new Set<string>();
+      const terminalTimeErrors = new Set(['SCAN_TIME_OUTSIDE_BUNDLE', 'SCAN_TIME_OUTSIDE_ASSIGNMENT']);
       for (let start = 0; start < queued.length; start += 100) {
         const batch = queued.slice(start, start + 100);
         const response = await syncOfflineCheckIns(offlineBundle.bundleId, batch.map(({ eventId, qrToken, scannedAt }) => ({
           eventId, qrToken, scannedAt,
         })));
-        const completed = response.items.filter((item) =>
-          item.outcome === 'Accepted' || item.outcome === 'AlreadyUsed' || item.outcome === 'Conflict');
+        const isCompleted = (item: { outcome: string; errorCode?: string }) =>
+          item.outcome === 'Accepted' || item.outcome === 'AlreadyUsed' || item.outcome === 'Conflict' ||
+          (item.outcome === 'Rejected' && terminalTimeErrors.has(item.errorCode ?? ''));
+        const completed = response.items.filter(isCompleted);
+        const acceptedScans = new Map(batch.map((scan) => [scan.eventId, scan]));
+        await saveOfflineScanResults(completed.filter((item) => item.outcome === 'Accepted')
+          .flatMap((item) => {
+            const scan = acceptedScans.get(item.eventId);
+            return scan ? [{
+              eventId: item.eventId, bundleId: offlineBundle.bundleId, ticketId: scan.ticketId,
+              outcome: 'Accepted' as const, checkedInAt: item.checkedInAt,
+            }] : [];
+          }));
+        await updateOfflineScanResults(completed.filter((item) => item.outcome === 'Conflict')
+          .map((item) => ({
+            eventId: item.eventId, outcome: 'Conflict' as const, checkedInAt: item.checkedInAt,
+          })));
         await removeOfflineScans(completed.map((item) => item.eventId));
         processed += completed.length;
+        invalidTimes += completed.filter((item) => terminalTimeErrors.has(item.errorCode ?? '')).length;
         conflicts += completed.filter((item) => item.outcome === 'Conflict').length;
-        warnings += completed.filter((item) => (item.warnings?.length ?? 0) > 0).length;
-        const unresolved = response.items.filter((item) =>
-          item.outcome !== 'Accepted' && item.outcome !== 'AlreadyUsed' && item.outcome !== 'Conflict');
+        warnings += completed.filter((item) =>
+          (item.warnings ?? []).some((warning) => warning !== 'SCANNED_AT_UNVERIFIED')).length;
+        const unresolved = response.items.filter((item) => !isCompleted(item));
         rejected += unresolved.length;
         unresolved.forEach((item) => errorCodes.add(item.errorCode || 'UNKNOWN'));
       }
       setPendingOfflineCount(Math.max(0, queued.length - processed));
+      const storedResults = await listOfflineScanResults();
+      setRetroactiveConflictIds(storedResults
+        .filter((result) => result.reconciledFromAcceptedAt)
+        .map((result) => result.eventId));
       setOfflineMessage(rejected > 0
-        ? `Máy chủ đã xử lý ${processed} lượt (${conflicts} xung đột); ${rejected} lượt chưa được chấp nhận và vẫn giữ trên thiết bị. Mã lỗi: ${[...errorCodes].join(', ')}. Báo trưởng cổng để đối soát.`
-        : `Đã đồng bộ ${processed} lượt (${conflicts} xung đột, ${warnings} lượt có cảnh báo thời gian/trạng thái). Kết quả theo cổng đã được máy chủ đối soát.`);
+        ? `Máy chủ đã xử lý ${processed} lượt (${conflicts} xung đột, ${invalidTimes} lượt sai thời gian bị từ chối và xóa khỏi hàng đợi); ${rejected} lượt chưa được chấp nhận và vẫn giữ trên thiết bị. Mã lỗi: ${[...errorCodes].join(', ')}. Báo trưởng cổng để đối soát.`
+        : invalidTimes > 0
+          ? `Đã đồng bộ ${processed} lượt (${conflicts} xung đột). ${invalidTimes} lượt ngoài cửa sổ được phép đã bị từ chối và xóa khỏi hàng đợi.`
+          : `Đã đồng bộ ${processed} lượt (${conflicts} xung đột, ${warnings} lượt có cảnh báo thời gian/trạng thái). Máy chủ chọn ScannedAt do thiết bị báo cáo sớm nhất; mốc này không xác minh được (best-effort).`);
     } catch {
       setOfflineMessage('Chưa đồng bộ xong; các lượt đang chờ vẫn được giữ trên thiết bị.');
     } finally {
@@ -361,7 +465,7 @@ export function StaffScannerPage() {
         ) : null}
         <p className="scanner-hint">
           {offlineScope
-            ? 'Đang dùng gói do máy chủ cấp trước đó. Lượt offline chờ đồng bộ mới được đối soát cuối.'
+            ? 'ScannedAt do thiết bị báo cáo, không xác minh được. Mốc sớm nhất thắng theo best-effort; chỉnh giờ có thể đổi cổng/người được ghi nhận.'
             : 'Danh sách lấy từ phân công của tài khoản. Máy chủ vẫn kiểm tra quyền ở mỗi lượt quét.'}
         </p>
         <button
@@ -389,6 +493,16 @@ export function StaffScannerPage() {
           </button>
         )}
         {offlineMessage && <p className="scanner-hint" role="status">{offlineMessage}</p>}
+        {retroactiveConflictIds.length > 0 && <>
+          <p className="scanner-field-error" role="alert">
+            Máy chủ đã đối soát lại {retroactiveConflictIds.length} lượt offline trước đây từ được nhận thành xung đột. Báo trưởng cổng để xử lý.
+          </p>
+          <button type="button" className="scanner-secondary" onClick={() => {
+            void dismissOfflineConflicts(retroactiveConflictIds).then(() => setRetroactiveConflictIds([]));
+          }}>
+            Đã xem kết quả đối soát
+          </button>
+        </>}
       </section>
 
       <section className="scanner-workspace" aria-label="Quét mã QR vé">
@@ -494,7 +608,7 @@ function ScanResult({
         <strong>Đã ghi cục bộ · chờ đồng bộ</strong>
         <span>Ghế: {outcome.seatLabel ?? 'Không gán ghế'}</span>
         <span className="scanner-muted">{formatTime(outcome.scannedAt)}</span>
-        <span className="scanner-muted">Chưa phải xác nhận cuối của máy chủ. Vé bị thu hồi khi thiết bị offline vẫn có thể được nhận.</span>
+        <span className="scanner-muted">Chưa phải xác nhận cuối. ScannedAt do thiết bị báo cáo và không thể xác minh. Vé bị thu hồi khi offline vẫn có thể được nhận.</span>
         <button type="button" className="scanner-result-action" onClick={onNext}>Quét vé tiếp theo</button>
       </div>
     );
