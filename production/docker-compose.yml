@@ -16,6 +16,7 @@
 # Các service:
 #   postgres  : database chính (mọi module, migrations chạy lúc backend start)
 #   rabbitmq  : messaging (outbox → broker; publisher tự disable nếu broker chưa sẵn sàng)
+#   qr-key-init: tạo khóa ký QR local và lưu trong named volume, không cần secret file trên host
 #   backend   : Ticketing API (ASP.NET Core 9) — migrations + seed + swagger
 #   frontend  : Nginx serve static + reverse proxy /api /hubs /auth /health → backend
 #   minio     : object storage used by media/integration smoke (same stack)
@@ -120,6 +121,15 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command: ["chown -R 1654:1654 /keys"]
 
+  qr-key-init:
+    build:
+      context: ..
+      dockerfile: production/backend/qr-key-init.Dockerfile
+    image: ticketing-qr-key-init:local
+    volumes:
+      - qr-signing-key:/keys
+    restart: "no"
+
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.143.0
     container_name: ticketing-otel-collector
@@ -149,6 +159,8 @@ services:
       minio-init:
         condition: service_completed_successfully
       data-protection-keys-init:
+        condition: service_completed_successfully
+      qr-key-init:
         condition: service_completed_successfully
       otel-collector:
         condition: service_started
@@ -214,15 +226,13 @@ services:
       Identity__Mfa__Enabled: ${IDENTITY_MFA_ENABLED:-false}
       Catalog__BackfillPublishedShowMapsOnStartup: ${CATALOG_BACKFILL_PUBLISHED_SHOW_MAPS:-true}
 
-      # Ký token vé (D5). Compose mount secret file tại /run/secrets/ticketing_qr_private_key;
-      # ứng dụng đọc private key từ file, không đưa nội dung khóa vào biến môi trường.
-      # Thiếu secret file thì
-      # Readiness kiểm tra DB, auth server và cấu hình QR dùng để cấp/quét vé.
-      Ticketing__Qr__Issuer: ${TICKETING_QR_ISSUER:-}
-      Ticketing__Qr__Audience: ${TICKETING_QR_AUDIENCE:-}
+      # Khóa ký QR chỉ dùng local, được tạo và giữ trong named volume qr-signing-key.
+      # Môi trường triển khai thật phải inject khóa từ secret manager.
+      Ticketing__Qr__Issuer: ${TICKETING_QR_ISSUER:-urn:ticketing-platform:qr:local}
+      Ticketing__Qr__Audience: ${TICKETING_QR_AUDIENCE:-urn:ticketing-platform:admission:local}
       Ticketing__Qr__ExpiryBuffer: ${TICKETING_QR_EXPIRY_BUFFER:-24:00:00}
       Ticketing__Qr__ClockSkewSeconds: ${TICKETING_QR_CLOCK_SKEW_SECONDS:-60}
-      Ticketing__Qr__Keys__0__Kid: ${TICKETING_QR_KID:-}
+      Ticketing__Qr__Keys__0__Kid: ${TICKETING_QR_KID:-local-compose}
       Ticketing__Qr__Keys__0__PrivateKeyFile: /run/secrets/ticketing_qr_private_key
       Ticketing__Qr__Keys__0__NotBefore: ${TICKETING_QR_NOTBEFORE:-}
       Ticketing__Qr__Keys__0__NotAfter: ${TICKETING_QR_NOTAFTER:-}
@@ -231,8 +241,8 @@ services:
       # Admission verify token — cố ý KHÔNG có private key ở đây (D6): khóa công khai do
       # Ticketing cấp qua ITicketQrKeyProvider. iss/aud phải trùng vì trên, lệch là vé hợp
       # lệ bị từ chối ở cổng với triệu chứng "vài vé không quét được".
-      Admission__Qr__Issuer: ${TICKETING_QR_ISSUER:-}
-      Admission__Qr__Audience: ${TICKETING_QR_AUDIENCE:-}
+      Admission__Qr__Issuer: ${TICKETING_QR_ISSUER:-urn:ticketing-platform:qr:local}
+      Admission__Qr__Audience: ${TICKETING_QR_AUDIENCE:-urn:ticketing-platform:admission:local}
       Admission__Qr__ClockSkewSeconds: ${TICKETING_QR_CLOCK_SKEW_SECONDS:-60}
 
       # VNPay — chỉ dùng credential sandbox qua production/.env hoặc secret manager.
@@ -287,8 +297,7 @@ services:
     volumes:
       - media-data:/app/App_Data/media     # media local sống sót qua restart
       - data-protection-keys:/app/App_Data/keys
-    secrets:
-      - ticketing_qr_private_key
+      - qr-signing-key:/run/secrets:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health/live || exit 1"]
       interval: 10s
@@ -350,13 +359,10 @@ volumes:
   rabbitmq-data:
   media-data:
   data-protection-keys:
+  qr-signing-key:
   minio-data:
   prometheus-data:
   alertmanager-data:
-
-secrets:
-  ticketing_qr_private_key:
-    file: ${TICKETING_QR_PRIVATE_KEY_FILE:?Set TICKETING_QR_PRIVATE_KEY_FILE to a private host key file}
 
 networks:
   admission-proxy:

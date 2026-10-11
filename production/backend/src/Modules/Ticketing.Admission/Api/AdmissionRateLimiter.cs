@@ -5,10 +5,12 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Ticketing.Admission.Api;
 
 /// <summary>
-/// Hạn mức quét được chốt: 30 lần online/phút và 30 request đồng bộ offline/phút cho mỗi staff.
+/// Hạn mức quét được chốt: 30 lần online/phút, 30 request đồng bộ offline/phút và
+/// 30 request tra trạng thái offline/phút cho mỗi staff.
 ///
-/// <para>Staff đã xác thực có ngân sách riêng 30/phút. Đồng bộ offline có bucket riêng 30
-/// request/phút và mỗi request tối đa 100 sự kiện. Chỉ request chưa xác thực dùng ngân
+/// <para>Staff đã xác thực có ngân sách riêng 30/phút cho check-in, đồng bộ và tra trạng thái.
+/// Đồng bộ offline và tra trạng thái có bucket riêng; mỗi request đồng bộ tối đa 100 sự kiện.
+/// Chỉ request chưa xác thực dùng ngân
 /// sách IP 600/phút; vì vậy nhân viên ở nhiều cổng sau cùng NAT không chia nhau một xô.</para>
 ///
 /// <para><b>Hạn chế đã biết (giống Booking và internal-confirm):</b> limiter sống trong
@@ -25,6 +27,9 @@ public sealed class AdmissionRateLimitOptions
     /// <summary>Số request đồng bộ offline tối đa mỗi phút cho một staff; mỗi request tối đa 100 sự kiện.</summary>
     public int OfflineSyncPerStaff { get; set; } = 30;
 
+    /// <summary>Số request tra trạng thái scan offline tối đa mỗi phút cho một staff.</summary>
+    public int OfflineStatusPerStaff { get; set; } = 30;
+
     /// <summary>Trần theo IP chỉ cho request chưa xác thực.</summary>
     public int CheckInPerIp { get; set; } = 600;
 
@@ -39,6 +44,9 @@ public static class AdmissionRateLimitPolicies
 
     /// <summary>Đồng bộ queue offline, vẫn partition theo actor đã xác thực.</summary>
     public const string OfflineSync = "admission-offline-sync";
+
+    /// <summary>Tra trạng thái scan offline, với ngân sách tách khỏi việc đồng bộ queue.</summary>
+    public const string OfflineStatus = "admission-offline-status";
 
 }
 
@@ -57,6 +65,7 @@ public static class AdmissionRateLimiterSetup
         var perStaff = cfg.CheckInPerStaff > 0 ? cfg.CheckInPerStaff : 30;
         var perIp = cfg.CheckInPerIp > 0 ? cfg.CheckInPerIp : 600;
         var offlineSyncPerStaff = cfg.OfflineSyncPerStaff > 0 ? cfg.OfflineSyncPerStaff : 30;
+        var offlineStatusPerStaff = cfg.OfflineStatusPerStaff > 0 ? cfg.OfflineStatusPerStaff : 30;
 
         options.AddPolicy(AdmissionRateLimitPolicies.CheckIn, httpContext =>
         {
@@ -88,6 +97,27 @@ public static class AdmissionRateLimiterSetup
                 ? "staff:" + id.ToString("N")
                 : "anonymous-ip:" + (httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
             var permitLimit = isAuthenticated ? offlineSyncPerStaff : perIp;
+
+            return RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey,
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = permitLimit,
+                    Window = window,
+                    QueueLimit = 0,
+                    QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+                });
+        });
+
+        options.AddPolicy(AdmissionRateLimitPolicies.OfflineStatus, httpContext =>
+        {
+            var staffId = httpContext.RequestServices
+                .GetService<Ticketing.Core.Abstractions.ICurrentUserContext>()?.UserId;
+            var isAuthenticated = staffId is Guid;
+            var partitionKey = staffId is Guid id
+                ? "staff:" + id.ToString("N")
+                : "anonymous-ip:" + (httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+            var permitLimit = isAuthenticated ? offlineStatusPerStaff : perIp;
 
             return RateLimitPartition.GetFixedWindowLimiter(
                 partitionKey,

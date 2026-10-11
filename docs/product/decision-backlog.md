@@ -314,6 +314,7 @@ Lịch sử Phase 9/MVP bên dưới vẫn đúng với readiness tại thời �
 | Owner (đã xác nhận trong phiên làm việc) | Vé là bearer credential: người cầm QR được vào cổng; chuyển tiếp email/ảnh QR được xem là chuyển giao vé, không bắt buộc khớp tài khoản người mua. | Check-in xác minh chữ ký, trạng thái vé và assignment, không ràng buộc danh tính khách; runbook đã ghi rõ. |
 | Owner (đã xác nhận trong phiên làm việc) | Cửa sổ giờ hợp lệ tại cổng tiếp tục lấy từ `ValidFrom`/`ValidUntil` của assignment; không thêm điều kiện theo giờ show. | Giữ nguyên kiểm tra assignment hiện hữu. |
 | Owner (đã xác nhận trong phiên làm việc) | Chấp nhận giới hạn offline: revoke sau thời điểm tải bundle chưa tới thiết bị có thể chưa chặn lượt quét offline. | Sync/đối soát sau khi có mạng; màn hình scanner đánh dấu lượt offline là chờ đồng bộ. |
+| Owner (đã xác nhận 2026-10-11) | Giữ `ScannedAt` hợp lệ sớm nhất làm winner khi đồng bộ nhiều lượt offline và chấp nhận đây là đối soát best-effort: timestamp do client cung cấp, không thể xác minh; thiết bị được phân công có thể chỉnh clock trong cửa sổ hợp lệ làm thay đổi winner và attribution cổng/staff. | Giữ quy tắc earliest-`ScannedAt`; server giới hạn timestamp theo bundle/assignment, trả `SCANNED_AT_UNVERIFIED`, lưu `SyncedAt` server-side và hướng dẫn scanner/Operations đối soát audit khi nghi ngờ chỉnh giờ. Đây là rủi ro integrity đã được chấp nhận trong thiết kế offline hiện tại. |
 
 ### PD-012: Undo check-in
 

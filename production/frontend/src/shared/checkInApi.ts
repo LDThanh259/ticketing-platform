@@ -122,6 +122,16 @@ export async function getOfflineTicketChanges(bundleId: string, signal?: AbortSi
   );
 }
 
+export async function getOfflineCheckInStatuses(eventIds: string[], signal?: AbortSignal) {
+  return apiFetch<{ serverNow: string; items: {
+    eventId: string; ticketId: string; outcome: 'Accepted' | 'Conflict';
+    checkedInAt?: string | null; conflictWithEventId?: string | null;
+  }[] }>(`${ADMISSION}/offline-check-ins/status`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ eventIds }), signal,
+  });
+}
+
 export async function syncOfflineCheckIns(
   bundleId: string,
   scans: Pick<import('../scanner/offlineScanner').OfflineQueuedScan, 'eventId' | 'qrToken' | 'scannedAt'>[],

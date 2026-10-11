@@ -60,6 +60,11 @@ public static class AdmissionEndpoints
             .RequireRateLimiting(AdmissionRateLimitPolicies.OfflineSync)
             .WithTags("Admission");
 
+        app.MapPost("/api/admission/offline-check-ins/status", GetOfflineCheckInStatusesAsync)
+            .RequireAuthorization()
+            .RequireRateLimiting(AdmissionRateLimitPolicies.OfflineStatus)
+            .WithTags("Admission");
+
         // ------------------------------------------------------------------
         // Organizer provisioning — permission admission.assignment.manage.
         // Route ghi tường minh thay vì MapGroup(""), vì group + segment rỗng sinh dấu "/" cuối.
@@ -242,6 +247,29 @@ public static class AdmissionEndpoints
         return changes is null
             ? Results.NotFound(new { errorCode = "OFFLINE_BUNDLE_NOT_FOUND" })
             : Results.Ok(new { changes });
+    }
+
+    private static async Task<IResult> GetOfflineCheckInStatusesAsync(
+        OfflineCheckInStatusRequest request,
+        ICurrentUserContext user,
+        AdmissionDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken ct)
+    {
+        if (user.UserId is not Guid staffId)
+            return Results.Json(new { errorCode = "UNAUTHENTICATED" }, statusCode: StatusCodes.Status401Unauthorized);
+        if (request.EventIds is null || request.EventIds.Count is 0 or > 100 ||
+            request.EventIds.Any(id => id == Guid.Empty))
+            return Results.Json(new { errorCode = "VALIDATION_ERROR", detail = "eventIds must contain 1..100 IDs." },
+                statusCode: StatusCodes.Status400BadRequest);
+
+        var items = await db.OfflineCheckInEvents.AsNoTracking()
+            .Where(x => x.StaffUserId == staffId && request.EventIds.Contains(x.Id) &&
+                        (x.Outcome == "Accepted" || x.Outcome == "Conflict"))
+            .Select(x => new OfflineCheckInEventStatus(x.Id, x.TicketId, x.Outcome, x.CheckedInAt,
+                x.ConflictWithEventId))
+            .ToListAsync(ct);
+        return Results.Ok(new { items, serverNow = timeProvider.GetUtcNow() });
     }
 
     // ------------------------------------------------------------------
@@ -527,6 +555,11 @@ public static class AdmissionEndpoints
     public sealed record CreateGateRequest(string? Code, string? Name);
 
     public sealed record OfflineCheckInBundleRequest(Guid ShowId, Guid GateId);
+
+    public sealed record OfflineCheckInStatusRequest(IReadOnlyList<Guid>? EventIds);
+
+    private sealed record OfflineCheckInEventStatus(
+        Guid EventId, Guid TicketId, string Outcome, DateTime? CheckedInAt, Guid? ConflictWithEventId);
 
     private static async Task<IResult> CreateGateAsync(
         Guid showId,

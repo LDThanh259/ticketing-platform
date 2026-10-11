@@ -1,9 +1,10 @@
 import type { TicketQrPublicKey } from '../shared/checkInApi';
 
 const DB_NAME = 'ticketbox-admission-offline-v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const BUNDLE_STORE = 'bundles';
 const QUEUE_STORE = 'queue';
+const RESULT_STORE = 'results';
 const KEY_STORE = 'keys';
 
 export interface OfflineBundleTicket {
@@ -35,6 +36,15 @@ export interface OfflineQueuedScan {
   ticketId: string;
   qrToken: string;
   scannedAt: string;
+}
+
+export interface OfflineScanResult {
+  eventId: string;
+  bundleId: string;
+  ticketId: string;
+  outcome: 'Accepted' | 'Conflict';
+  checkedInAt?: string | null;
+  reconciledFromAcceptedAt?: string;
 }
 
 interface EncryptedRecord {
@@ -112,6 +122,91 @@ export async function deleteOfflineBundle(bundleId: string): Promise<void> {
   await withStore(db, BUNDLE_STORE, 'readwrite', (store) => store.delete(bundleId));
 }
 
+export async function saveOfflineScanResults(results: OfflineScanResult[]): Promise<void> {
+  if (results.length === 0) return;
+  const db = await openDatabase();
+  const stored = await Promise.all(results.map(async (result) => ({
+    eventId: result.eventId,
+    ...await encryptJson(db, result),
+  })));
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(RESULT_STORE, 'readwrite');
+    const store = transaction.objectStore(RESULT_STORE);
+    for (const result of stored) store.put(result);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error ?? new Error('IndexedDB save failed'));
+    transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction aborted'));
+  });
+}
+
+export async function listOfflineScanResults(): Promise<OfflineScanResult[]> {
+  const db = await openDatabase();
+  const stored = await withStore<(EncryptedRecord & { eventId: string })[]>(
+    db, RESULT_STORE, 'readonly', (store) => store.getAll()
+  );
+  return Promise.all(stored.map((item) => decryptJson<OfflineScanResult>(db, item)));
+}
+
+export async function updateOfflineScanResults(
+  updates: { eventId: string; outcome: 'Accepted' | 'Conflict'; checkedInAt?: string | null }[]
+): Promise<void> {
+  const db = await openDatabase();
+  const updated = await Promise.all(updates.map(async (update) => {
+    const stored = await withStore<(EncryptedRecord & { eventId: string }) | undefined>(
+      db, RESULT_STORE, 'readonly', (store) => store.get(update.eventId)
+    );
+    if (!stored) return null;
+    const result = await decryptJson<OfflineScanResult>(db, stored);
+    const changedToConflict = result.outcome === 'Accepted' && update.outcome === 'Conflict';
+    const next: OfflineScanResult = {
+      ...result,
+      outcome: update.outcome,
+      checkedInAt: update.checkedInAt,
+      ...(changedToConflict ? { reconciledFromAcceptedAt: new Date().toISOString() } : {}),
+    };
+    return { eventId: next.eventId, ...await encryptJson(db, next) };
+  }));
+  const records = updated.filter((record): record is NonNullable<typeof record> => record !== null);
+  if (records.length === 0) return;
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(RESULT_STORE, 'readwrite');
+    const store = transaction.objectStore(RESULT_STORE);
+    for (const record of records) store.put(record);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error ?? new Error('IndexedDB update failed'));
+    transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction aborted'));
+  });
+}
+
+export async function dismissOfflineConflicts(eventIds: string[]): Promise<void> {
+  await removeOfflineScanResults(eventIds);
+}
+
+export async function pruneOfflineScanResults(serverNow: string): Promise<void> {
+  const now = Date.parse(serverNow);
+  if (!Number.isFinite(now)) return;
+  const results = await listOfflineScanResults();
+  // Bundles live at most 12 hours and accept sync through a 7-day grace period. Eight days
+  // after the server accepted a scan, no remaining bundle snapshot can change its winner.
+  const cutoff = now - 8 * 24 * 60 * 60 * 1000;
+  await removeOfflineScanResults(results.filter((result) =>
+    result.outcome === 'Accepted' && result.checkedInAt && Date.parse(result.checkedInAt) < cutoff
+  ).map((result) => result.eventId));
+}
+
+async function removeOfflineScanResults(eventIds: string[]): Promise<void> {
+  if (eventIds.length === 0) return;
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(RESULT_STORE, 'readwrite');
+    const store = transaction.objectStore(RESULT_STORE);
+    for (const id of eventIds) store.delete(id);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error ?? new Error('IndexedDB delete failed'));
+    transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction aborted'));
+  });
+}
+
 export async function addOfflineTicketChanges(bundleId: string, ticketIds: string[]): Promise<OfflineCheckInBundle | null> {
   const bundle = await loadOfflineBundle(bundleId);
   if (!bundle || ticketIds.length === 0) return bundle;
@@ -127,9 +222,10 @@ export async function addOfflineTicketChanges(bundleId: string, ticketIds: strin
 export async function clearOfflineData(): Promise<void> {
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
-    const transaction = db.transaction([BUNDLE_STORE, QUEUE_STORE, KEY_STORE], 'readwrite');
+    const transaction = db.transaction([BUNDLE_STORE, QUEUE_STORE, RESULT_STORE, KEY_STORE], 'readwrite');
     transaction.objectStore(BUNDLE_STORE).clear();
     transaction.objectStore(QUEUE_STORE).clear();
+    transaction.objectStore(RESULT_STORE).clear();
     transaction.objectStore(KEY_STORE).clear();
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error ?? new Error('IndexedDB clear failed'));
@@ -138,6 +234,7 @@ export async function clearOfflineData(): Promise<void> {
   db.close();
   try {
     localStorage.removeItem('ticketbox:scanner-offline-bundle:v1');
+    localStorage.removeItem('ticketbox:scanner-status-cursor:v1');
   } catch {
     // IndexedDB cleanup is the important part; storage may be disabled by browser policy.
   }
@@ -199,6 +296,7 @@ function openDatabase(): Promise<IDBDatabase> {
         const queue = db.createObjectStore(QUEUE_STORE, { keyPath: 'eventId' });
         queue.createIndex('bundleId', 'bundleId');
       }
+      if (!db.objectStoreNames.contains(RESULT_STORE)) db.createObjectStore(RESULT_STORE, { keyPath: 'eventId' });
       if (!db.objectStoreNames.contains(KEY_STORE)) db.createObjectStore(KEY_STORE, { keyPath: 'id' });
     };
     request.onsuccess = () => resolve(request.result);
