@@ -1,88 +1,78 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Armchair, ArrowLeft, CalendarDays, Copy, MapPin, QrCode, Ticket as TicketIcon } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
-import {
-  Armchair,
-  ArrowUpRight,
-  CalendarDays,
-  ChevronDown,
-  ChevronUp,
-  QrCode,
-  Ticket as TicketIcon,
-  XCircle,
-} from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, Outlet, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { LoadingState } from '../components/ui/LoadingState';
 import { EmptyState } from '../components/ui/EmptyState';
-import { ErrorState } from '../shared/ErrorState';
-import { formatDateOnly, formatTimeOnly } from '../catalog/catalogUtils';
+import { useAccountLanguage } from '../auth/AccountSettingsContext';
 import { ApiError } from '../shared/apiTypes';
 import { bookingApi, type OrderView } from '../shared/bookingApi';
 import { ticketApi, ticketQrErrorCode, type TicketQr, type TicketView } from '../shared/ticketApi';
+import { ErrorState } from '../shared/ErrorState';
 import './ticketWallet.css';
 
-type ListPhase = 'loading' | 'ready' | 'error';
-type QrPhase = 'idle' | 'loading' | 'ready' | 'error';
-type TicketFilter = 'all' | 'Issued' | 'Revoked';
+type LoadPhase = 'loading' | 'ready' | 'error';
+type QrPhase = 'loading' | 'ready' | 'error' | 'hidden';
+type TicketTab = 'all' | 'upcoming' | 'past' | 'cancelled';
+
+interface TicketWalletContext {
+  tickets: TicketView[];
+  phase: LoadPhase;
+  error: string;
+  hasMore: boolean;
+  loadingMore: boolean;
+  loadMoreError: string;
+  loadMore: () => Promise<void>;
+  reload: () => void;
+  orders: OrderView[];
+  ordersLoaded: boolean;
+  now: number;
+}
+
+const PAGE_SIZE = 100;
 const ISSUANCE_SUPPORT_AFTER_MS = 10 * 60_000;
 
-/**
- * FRONTEND-027 — Ví vé của người đã đăng nhập.
- *
- * <p><b>Client không bao giờ kết luận vé còn hiệu lực.</b> Trạng thái hiển thị đều lấy từ API:
- * danh sách vé cho `status`, mã QR cho trạng thái dùng được. Không có trạng thái `used` — D11 giữ
- * wallet không phụ thuộc Admission, nên hiện "đã dùng" ở đây là bịa dữ liệu. Nếu sau này owner mở
- * D11, phải sửa contract API trước rồi mới hiện ở đây.</p>
- *
- * <p><b>Token QR không được đưa vào URL, log, analytics hay storage bền vững.</b> Lỗi QR hiển
- * thị bằng thông điệp viết tay, không in mã lỗi của server ra màn hình người dùng.</p>
- */
+/** Owner-scoped list shell shared by list, detail, and QR routes. */
 export function TicketWalletPage() {
-  const [phase, setPhase] = useState<ListPhase>('loading');
+  const { messages } = useAccountLanguage();
   const [tickets, setTickets] = useState<TicketView[]>([]);
   const [orders, setOrders] = useState<OrderView[]>([]);
-  const [listError, setListError] = useState('');
-  const [reload, setReload] = useState(0);
-  const [clockNow, setClockNow] = useState(Date.now());
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [ordersLoaded, setOrdersLoaded] = useState(false);
+  const [phase, setPhase] = useState<LoadPhase>('loading');
+  const [error, setError] = useState('');
+  const [reloadCount, setReloadCount] = useState(0);
+  const [cursor, setCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState('');
-  const [filter, setFilter] = useState<TicketFilter>('all');
-  const paginationRequest = useRef<AbortController | null>(null);
-
-  const [openTicketId, setOpenTicketId] = useState<string | null>(null);
-  const [qrPhase, setQrPhase] = useState<QrPhase>('idle');
-  const [qr, setQr] = useState<TicketQr | null>(null);
-  const [qrError, setQrError] = useState('');
-  const qrRequest = useRef<AbortController | null>(null);
+  const [clockNow, setClockNow] = useState(Date.now());
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const pageRequest = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
     setPhase('loading');
-    setListError('');
+    setError('');
     setTickets([]);
-    setNextCursor(null);
+    setCursor(null);
     setHasMore(false);
     setLoadMoreError('');
-    paginationRequest.current?.abort();
-    setLoadingMore(false);
+    pageRequest.current?.abort();
 
-    ticketApi
-      .list(controller.signal, null, 100)
+    ticketApi.list(controller.signal, null, PAGE_SIZE)
       .then((page) => {
         if (!active) return;
         setTickets(page.items ?? []);
-        setNextCursor(page.nextCursor ?? null);
+        setCursor(page.nextCursor ?? null);
         setHasMore(page.hasMore);
         setPhase('ready');
       })
-      .catch((error: unknown) => {
+      .catch((cause: unknown) => {
         if (!active || controller.signal.aborted) return;
-        // 401 do apiClient bắn event toàn cục để điều hướng đăng nhập; trang không cần tự xử lý.
-        setListError(
-          error instanceof ApiError && error.status === 401 ? '' : 'Không tải được danh sách vé.'
-        );
+        setError(cause instanceof ApiError && cause.status === 401 ? '' : messagesRef.current.tickets.listError);
         setPhase('error');
       });
 
@@ -90,31 +80,61 @@ export function TicketWalletPage() {
       active = false;
       controller.abort();
     };
-  }, [reload]);
+  }, [reloadCount]);
 
   useEffect(() => {
     const controller = new AbortController();
+    setOrdersLoaded(false);
     bookingApi.listOrders(1, 100, controller.signal)
-      .then((page) => setOrders(page.items ?? []))
-      .catch(() => { /* The ticket wallet remains usable if order history is unavailable. */ });
+      .then((page) => {
+        if (!controller.signal.aborted) setOrders(page.items ?? []);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setOrders([]);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setOrdersLoaded(true);
+      });
     return () => controller.abort();
-  }, [reload]);
+  }, [reloadCount]);
 
-  const paidOrdersWithoutTickets = orders.filter(
-    (order) => order.status === 'Paid' && !tickets.some((ticket) => ticket.orderId === order.orderId)
-  );
-  const overdueIssuanceOrders = paidOrdersWithoutTickets.filter((order) =>
-    clockNow - Date.parse(order.paidAt ?? order.createdAt) >= ISSUANCE_SUPPORT_AFTER_MS
+  const loadMore = useCallback(async () => {
+    if (!cursor || !hasMore || loadingMore) return;
+    pageRequest.current?.abort();
+    const controller = new AbortController();
+    pageRequest.current = controller;
+    setLoadingMore(true);
+    setLoadMoreError('');
+    try {
+      const page = await ticketApi.list(controller.signal, cursor, PAGE_SIZE);
+      if (controller.signal.aborted) return;
+      setTickets((current) => {
+        const seen = new Set(current.map((ticket) => ticket.ticketId));
+        return [...current, ...page.items.filter((ticket) => !seen.has(ticket.ticketId))];
+      });
+      setCursor(page.nextCursor ?? null);
+      setHasMore(page.hasMore);
+    } catch {
+      if (!controller.signal.aborted) setLoadMoreError(messages.tickets.loadMoreError);
+    } finally {
+      if (!controller.signal.aborted) setLoadingMore(false);
+    }
+  }, [cursor, hasMore, loadingMore, messages.tickets.loadMoreError]);
+
+  useEffect(() => () => pageRequest.current?.abort(), []);
+
+  const pendingOrders = useMemo(
+    () => hasMore ? [] : orders.filter((order) => order.status === 'Paid' && !tickets.some((ticket) => ticket.orderId === order.orderId)),
+    [hasMore, orders, tickets]
   );
 
   useEffect(() => {
-    if (paidOrdersWithoutTickets.length === 0) return;
-    const timer = window.setInterval(() => setClockNow(Date.now()), 15_000);
+    const timer = window.setInterval(() => setClockNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
-  }, [paidOrdersWithoutTickets.length]);
+  }, []);
 
   useEffect(() => {
-    if (phase !== 'ready' || paidOrdersWithoutTickets.length === 0) return;
+    if (phase !== 'ready' || !pendingOrders.length) return;
     let active = true;
     let refreshing = false;
     const refresh = async () => {
@@ -122,20 +142,17 @@ export function TicketWalletPage() {
       refreshing = true;
       try {
         const [ticketPage, orderPage] = await Promise.all([
-          ticketApi.list(undefined, null, 100),
+          ticketApi.list(undefined, null, PAGE_SIZE),
           bookingApi.listOrders(1, 100),
         ]);
         if (!active) return;
         setTickets((current) => {
-          const refreshedIds = new Set((ticketPage.items ?? []).map((ticket) => ticket.ticketId));
-          return [
-            ...(ticketPage.items ?? []),
-            ...current.filter((ticket) => !refreshedIds.has(ticket.ticketId)),
-          ];
+          const refreshedIds = new Set(ticketPage.items.map((ticket) => ticket.ticketId));
+          return [...ticketPage.items, ...current.filter((ticket) => !refreshedIds.has(ticket.ticketId))];
         });
         setOrders(orderPage.items ?? []);
       } catch {
-        // Keep the current wallet visible and retry at the next interval.
+        // Keep showing the last successful list; retry on the next interval.
       } finally {
         refreshing = false;
       }
@@ -145,359 +162,432 @@ export function TicketWalletPage() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [phase, paidOrdersWithoutTickets.length]);
+  }, [phase, pendingOrders.length]);
 
-  const loadMore = useCallback(async () => {
-    if (!nextCursor || !hasMore || loadingMore) return;
-    paginationRequest.current?.abort();
-    const controller = new AbortController();
-    paginationRequest.current = controller;
-    setLoadingMore(true);
-    setLoadMoreError('');
-    try {
-      const page = await ticketApi.list(controller.signal, nextCursor, 100);
-      if (controller.signal.aborted) return;
-      setTickets((current) => {
-        const seen = new Set(current.map((ticket) => ticket.ticketId));
-        return [...current, ...page.items.filter((ticket) => !seen.has(ticket.ticketId))];
-      });
-      setNextCursor(page.nextCursor ?? null);
-      setHasMore(page.hasMore);
-    } catch {
-      if (!controller.signal.aborted) setLoadMoreError('Không tải thêm được vé. Vui lòng thử lại.');
-    } finally {
-      if (!controller.signal.aborted) setLoadingMore(false);
-    }
-  }, [hasMore, loadingMore, nextCursor]);
-
-  const openQr = useCallback(async (ticketId: string) => {
-    // Mỗi lần mở vé có một lần hủy riêng: mở vé A rồi nhanh tay mở vé B thì phải bỏ kết quả A,
-    // không phải đợi nó về rồi đè lên B. Sai ở đây là khiến người dùng đưa nhầm mã vé này cho
-    // nhân viên cổng — mã QR là thứ duy nhất họ kiểm tra, nên "đúng về mặt kỹ thuật, sai về mặt vé"
-    // là lỗi nghiêm trọng, không phải lỗi hiển thị.
-    qrRequest.current?.abort();
-    const controller = new AbortController();
-    qrRequest.current = controller;
-
-    setOpenTicketId(ticketId);
-    setQrPhase('loading');
-    setQr(null);
-    setQrError('');
-
-    try {
-      // Token chỉ nằm trong state của phiên này; không lưu xuống storage bền vững.
-      const result = await ticketApi.qr(ticketId, controller.signal);
-      if (controller.signal.aborted) return;
-      // Chốt chặn cuối: vé đã đóng trong lúc chờ thì đừng giữ kết quả của nó.
-      if (result.ticketId !== ticketId) return;
-      setQr(result);
-      setQrPhase('ready');
-    } catch (error: unknown) {
-      if (controller.signal.aborted) return;
-      setQrError(qrMessage(error));
-      setQrPhase('error');
-    }
-  }, []);
-
-  const closeQr = useCallback(() => {
-    qrRequest.current?.abort();
-    qrRequest.current = null;
-    setOpenTicketId(null);
-    setQr(null);
-    setQrPhase('idle');
-    setQrError('');
-  }, []);
-
-  // Rời trang thì huỷ nốt lần đang tải, tránh setState sau unmount.
-  useEffect(
-    () => () => {
-      qrRequest.current?.abort();
-      paginationRequest.current?.abort();
-    },
-    []
-  );
-
-  const issuedCount = tickets.filter((ticket) => ticket.status === 'Issued').length;
-  const revokedCount = tickets.filter((ticket) => ticket.status === 'Revoked').length;
-  const visibleTickets = tickets.filter((ticket) => filter === 'all' || ticket.status === filter);
+  const context: TicketWalletContext = {
+    tickets, phase, error, hasMore, loadingMore, loadMoreError, loadMore,
+    reload: () => setReloadCount((value) => value + 1), orders, ordersLoaded, now: clockNow,
+  };
 
   return (
     <main className="ticket-wallet">
-      <header className="ticket-wallet-hero">
-        <div className="ticket-wallet-hero-copy">
-          <span className="ticket-wallet-eyebrow">
-            <span aria-hidden="true" /> VÍ VÉ ĐIỆN TỬ
-          </span>
-          <h1>
-            Vé của bạn,
-            <br />
-            <span>sẵn sàng lên đường.</span>
-          </h1>
-          <p>Tất cả vé đã mua ở cùng một nơi. Mở mã QR khi bạn đến cổng.</p>
-        </div>
-        <div className="ticket-wallet-hero-art" aria-hidden="true">
-          <div className="ticket-wallet-art-ring" />
-          <div className="ticket-wallet-art-pass ticket-wallet-art-pass--back" />
-          <div className="ticket-wallet-art-pass ticket-wallet-art-pass--front">
-            <div className="ticket-wallet-art-label">
-              <TicketIcon />
-              <span>VÉ ĐIỆN TỬ</span>
-            </div>
-            <div className="ticket-wallet-art-perforation" />
-            <div className="ticket-wallet-art-bars" />
-          </div>
-        </div>
-        <Link className="ticket-wallet-explore" to="/">
-          Khám phá sự kiện <ArrowUpRight aria-hidden="true" />
-        </Link>
+      <header className="ticket-wallet-heading">
+        <p className="ticket-wallet-eyebrow">{messages.tickets.eyebrow}</p>
+        <h1>{messages.tickets.title}</h1>
+        <p>{messages.tickets.description}</p>
       </header>
-
-      {phase === 'loading' && <LoadingState />}
-      {phase === 'error' && listError && (
-        <ErrorState message={listError} onRetry={() => setReload((n) => n + 1)} />
-      )}
-      {phase === 'ready' && tickets.length === 0 && (
-        <EmptyState
-          title={paidOrdersWithoutTickets.length > 0 ? 'Đang phát hành vé' : 'Chưa có vé nào'}
-          hint={paidOrdersWithoutTickets.length > 0
-            ? overdueIssuanceOrders.length > 0
-              ? `Vé chưa được cấp sau 10 phút. Liên hệ hỗ trợ và cung cấp mã đơn ${overdueIssuanceOrders[0].orderId}.`
-              : 'Đơn hàng đã thanh toán. Ví sẽ tự làm mới khi vé được cấp.'
-            : 'Vé sẽ xuất hiện sau khi bạn mua vé cho một sự kiện.'}
-        />
-      )}
-
-      {phase === 'ready' && tickets.length > 0 ? (
-        <>
-          {paidOrdersWithoutTickets.length > 0 && (
-            <p className="ticket-wallet-pending" role="status" aria-live="polite">
-              {overdueIssuanceOrders.length > 0
-                ? `Vé chưa được cấp sau 10 phút. Liên hệ hỗ trợ với mã đơn: ${overdueIssuanceOrders.map((order) => order.orderId).join(', ')}.`
-                : paidOrdersWithoutTickets.length === 1
-                  ? 'Đơn hàng đã thanh toán đang được phát hành vé. Ví sẽ tự làm mới.'
-                  : `${paidOrdersWithoutTickets.length} đơn hàng đã thanh toán đang được phát hành vé. Ví sẽ tự làm mới.`}
-            </p>
-          )}
-          <section className="ticket-wallet-summary" aria-label="Tổng quan vé đã tải">
-            <div className="ticket-wallet-summary-card ticket-wallet-summary-total">
-              <span className="ticket-wallet-summary-icon">
-                <TicketIcon aria-hidden="true" />
-              </span>
-              <span>
-                <small>VÉ ĐÃ TẢI</small>
-                <strong>{tickets.length}</strong>
-              </span>
-            </div>
-            <div className="ticket-wallet-summary-card ticket-wallet-summary-stat ticket-wallet-summary-stat--active">
-              <span className="ticket-wallet-summary-icon">
-                <QrCode aria-hidden="true" />
-              </span>
-              <span>
-                <small>TRẠNG THÁI</small>
-                <strong>{issuedCount}</strong>
-                <span>Còn hiệu lực</span>
-              </span>
-            </div>
-            <div className="ticket-wallet-summary-card ticket-wallet-summary-stat ticket-wallet-summary-stat--revoked">
-              <span className="ticket-wallet-summary-icon">
-                <XCircle aria-hidden="true" />
-              </span>
-              <span>
-                <small>TRẠNG THÁI</small>
-                <strong>{revokedCount}</strong>
-                <span>Đã thu hồi</span>
-              </span>
-            </div>
-            {hasMore ? (
-              <p className="ticket-wallet-summary-note">Số lượng tính trên vé đã tải.</p>
-            ) : null}
-          </section>
-
-          <div className="ticket-wallet-list-heading">
-            <div>
-              <span className="ticket-wallet-section-label">THƯ VIỆN CỦA BẠN</span>
-              <h2>Danh sách vé</h2>
-            </div>
-            <p>Mã QR được tải riêng khi mở từng vé.</p>
-          </div>
-
-          <nav className="ticket-wallet-filters" aria-label="Lọc vé">
-            {(
-              [
-                ['all', 'Tất cả', tickets.length],
-                ['Issued', 'Còn hiệu lực', issuedCount],
-                ['Revoked', 'Đã thu hồi', revokedCount],
-              ] as const
-            ).map(([value, label, count]) => (
-              <button
-                key={value}
-                type="button"
-                className={
-                  filter === value ? 'ticket-wallet-filter is-active' : 'ticket-wallet-filter'
-                }
-                aria-pressed={filter === value}
-                onClick={() => setFilter(value)}
-              >
-                {label}
-                <span>{count}</span>
-              </button>
-            ))}
-          </nav>
-
-          {visibleTickets.length === 0 ? (
-            <p className="ticket-wallet-filter-empty">Không có vé nào trong nhóm này.</p>
-          ) : (
-            <ul className="ticket-wallet-list">
-              {visibleTickets.map((ticket) => (
-                <li
-                  key={ticket.ticketId}
-                  className={`ticket-wallet-item ${ticket.status === 'Revoked' ? 'is-revoked' : ''}`}
-                >
-                  <article className="ticket-wallet-card-main">
-                    <div className="ticket-wallet-head">
-                      <h3 className="ticket-wallet-type">
-                        <TicketIcon aria-hidden="true" /> Vé {ticket.ordinal}
-                      </h3>
-                      <TicketStatusBadge status={ticket.status} />
-                    </div>
-
-                    <div className="ticket-wallet-show">
-                      <span>SỰ KIỆN</span>
-                      <strong title={ticket.eventName ?? ticket.showId}>
-                        {ticket.eventName || `Mã suất · ${ticket.showId}`}
-                      </strong>
-                      {ticket.showStartAt && (
-                        <small>
-                          {formatDateOnly(ticket.showStartAt)} · {formatTimeOnly(ticket.showStartAt)}
-                          {ticket.venueName ? ` · ${ticket.venueName}` : ''}
-                        </small>
-                      )}
-                    </div>
-
-                    <dl className="ticket-wallet-meta">
-                      <div>
-                        <dt>
-                          <Armchair aria-hidden="true" /> Ghế
-                        </dt>
-                        {/* null = vé không có snapshot. KHÔNG suy ra là vé GA từ null (D10a). */}
-                        <dd>{ticket.seatLabel ?? 'Không gán ghế'}</dd>
-                      </div>
-                      <div>
-                        <dt>
-                          <CalendarDays aria-hidden="true" /> Ngày tạo vé
-                        </dt>
-                        <dd>
-                          {formatDateOnly(ticket.createdAt)} · {formatTimeOnly(ticket.createdAt)}
-                        </dd>
-                      </div>
-                    </dl>
-
-                    {ticket.status === 'Revoked' ? (
-                      <p className="ticket-wallet-revoked">
-                        <XCircle aria-hidden="true" /> Vé đã bị thu hồi và không thể sử dụng.
-                      </p>
-                    ) : (
-                      <button
-                        type="button"
-                        className="ticket-wallet-qr-button"
-                        onClick={() =>
-                          openTicketId === ticket.ticketId ? closeQr() : openQr(ticket.ticketId)
-                        }
-                        aria-expanded={openTicketId === ticket.ticketId}
-                        aria-controls={`ticket-qr-${ticket.ticketId}`}
-                      >
-                        <QrCode aria-hidden="true" />
-                        {openTicketId === ticket.ticketId ? 'Ẩn mã QR' : 'Hiện mã QR'}
-                        {openTicketId === ticket.ticketId ? (
-                          <ChevronUp aria-hidden="true" />
-                        ) : (
-                          <ChevronDown aria-hidden="true" />
-                        )}
-                      </button>
-                    )}
-
-                    {openTicketId === ticket.ticketId && (
-                      <div
-                        className="ticket-wallet-qr"
-                        id={`ticket-qr-${ticket.ticketId}`}
-                        aria-live="polite"
-                      >
-                        {qrPhase === 'loading' && <LoadingState />}
-                        {qrPhase === 'error' && (
-                          <ErrorState title="Không hiển thị được mã QR" message={qrError} />
-                        )}
-                        {qrPhase === 'ready' && qr && (
-                          <>
-                            <span className="ticket-wallet-qr-label">MÃ QR VÀO CỔNG</span>
-                            <div
-                              className="ticket-wallet-qr-code"
-                              role="img"
-                              aria-label={`Mã QR vào cổng cho vé ${ticket.ordinal}`}
-                            >
-                              <QRCodeCanvas value={qr.token} size={240} marginSize={1} />
-                            </div>
-                            <p className="ticket-wallet-qr-hint">
-                              Đưa mã này tới quầy để soát vé. Mã chỉ dùng được cho suất diễn này.
-                            </p>
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </article>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {loadMoreError ? (
-            <p className="ticket-wallet-load-error" role="alert">
-              {loadMoreError}
-            </p>
-          ) : null}
-          {hasMore ? (
-            <button
-              className="ticket-wallet-load-more"
-              type="button"
-              onClick={() => void loadMore()}
-              disabled={loadingMore}
-              aria-busy={loadingMore}
-            >
-              {loadingMore ? 'Đang tải vé…' : 'Tải thêm vé'}
-            </button>
-          ) : null}
-        </>
-      ) : null}
+      <Outlet context={context} />
     </main>
   );
 }
 
-function TicketStatusBadge({ status }: { status: TicketView['status'] }) {
-  const revoked = status === 'Revoked';
+export function TicketWalletListPage() {
+  const wallet = useTicketWallet();
+  const { locale, messages } = useAccountLanguage();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const now = wallet.now;
+  const tabParam = searchParams.get('tab');
+  const tab: TicketTab = isTicketTab(tabParam) ? tabParam : 'all';
+  const overdueOrders = wallet.orders.filter((order) =>
+    !wallet.hasMore && !wallet.tickets.some((ticket) => ticket.orderId === order.orderId) &&
+    order.status === 'Paid' && now - Date.parse(order.paidAt ?? order.createdAt) >= ISSUANCE_SUPPORT_AFTER_MS
+  );
+
+  const counts = useMemo(() => ({
+    all: wallet.tickets.length,
+    upcoming: wallet.tickets.filter((ticket) => ticketTabFor(ticket, now) === 'upcoming').length,
+    past: wallet.tickets.filter((ticket) => ticketTabFor(ticket, now) === 'past').length,
+    cancelled: wallet.tickets.filter((ticket) => ticket.status === 'Revoked').length,
+  }), [wallet.tickets, now]);
+
+  const visibleTickets = wallet.tickets.filter((ticket) => tab === 'all' || ticketTabFor(ticket, now) === tab);
+  const groups = groupTickets(visibleTickets);
+
+  const selectTab = (value: TicketTab) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', value);
+    setSearchParams(next);
+  };
+
+  if (wallet.phase === 'loading') return <LoadingState label={messages.common.loading} />;
+  if (wallet.phase === 'error') {
+    return <ErrorState message={wallet.error || messages.tickets.listError} onRetry={wallet.reload} />;
+  }
+
+  if (wallet.tickets.length === 0) {
+    if (!wallet.ordersLoaded) return <LoadingState label={messages.common.loading} />;
+    const pending = wallet.orders.some((order) => order.status === 'Paid');
+    const title = pending ? messages.tickets.issuanceTitle : messages.tickets.emptyTitle;
+    const hint = overdueOrders.length
+      ? messages.tickets.issuanceOverdue
+      : pending ? messages.tickets.issuanceHint : messages.tickets.emptyHint;
+    return (
+      <section className="ticket-wallet-empty-wrap">
+        <EmptyState title={title} hint={hint} />
+        {overdueOrders.length > 0 && (
+          <p className="ticket-wallet-order-reference">
+            {messages.tickets.orderReference} <code>{overdueOrders[0].orderId}</code>
+          </p>
+        )}
+        {!pending && <Link className="ticket-wallet-primary-link" to="/catalog">{messages.tickets.explore}</Link>}
+        {pending && <button className="ticket-wallet-secondary-button" type="button" onClick={wallet.reload}>{messages.tickets.refresh}</button>}
+      </section>
+    );
+  }
+
   return (
-    <span
-      className={`ticket-wallet-status ${revoked ? 'ticket-wallet-status--revoked' : 'ticket-wallet-status--active'}`}
-    >
-      {revoked ? 'Đã thu hồi' : 'Còn hiệu lực'}
-    </span>
+    <div className="ticket-wallet-content">
+      {!wallet.hasMore && wallet.ordersLoaded && wallet.orders.some((order) => order.status === 'Paid' && !wallet.tickets.some((ticket) => ticket.orderId === order.orderId)) && (
+        <p className="ticket-wallet-pending" role="status" aria-live="polite">
+          {overdueOrders.length ? messages.tickets.issuanceOverdue : messages.tickets.issuanceHint}
+          {overdueOrders.length > 0 && <code>{overdueOrders[0].orderId}</code>}
+        </p>
+      )}
+
+      {wallet.hasMore && <p className="ticket-wallet-loaded-note">{messages.tickets.loadedNote(wallet.tickets.length)}</p>}
+
+      <nav className="ticket-wallet-tabs" aria-label={messages.tickets.tabsLabel}>
+        {(['all', 'upcoming', 'past', 'cancelled'] as const).map((value) => (
+          <button
+            key={value}
+            className={`ticket-wallet-tab${tab === value ? ' is-active' : ''}`}
+            type="button"
+            aria-pressed={tab === value}
+            onClick={() => selectTab(value)}
+          >
+            <span>{messages.tickets.tabs[value]}</span>
+            <span className="ticket-wallet-tab-count">{counts[value]}</span>
+          </button>
+        ))}
+      </nav>
+
+      {tab === 'past' && <p className="ticket-wallet-tab-note">{messages.tickets.startedNote}</p>}
+
+      {groups.length === 0 ? (
+        <section className="ticket-wallet-empty-tab">
+          <p>{messages.tickets.emptyTab[tab]}</p>
+          {tab === 'all' && <Link to="/catalog">{messages.tickets.explore}</Link>}
+        </section>
+      ) : (
+        <div className="ticket-wallet-groups">
+          {groups.map((group) => (
+            <section className="ticket-wallet-group" key={group.showId} aria-labelledby={`show-${group.showId}`}>
+              <header className="ticket-wallet-group-heading">
+                <div className="ticket-wallet-group-title">
+                  <h2 id={`show-${group.showId}`}>{group.eventName || messages.tickets.unknownEvent}</h2>
+                  <div className="ticket-wallet-group-meta">
+                    {group.showStartAt ? (
+                      <span><CalendarDays aria-hidden="true" />{formatDateTime(group.showStartAt, locale)}</span>
+                    ) : <span>{messages.tickets.dateUnavailable}</span>}
+                    {group.venueName ? <span><MapPin aria-hidden="true" />{group.venueName}</span> : null}
+                  </div>
+                </div>
+                <span className="ticket-wallet-group-count">{messages.tickets.ticketCount(group.tickets.length)}</span>
+              </header>
+
+              <ul className="ticket-wallet-ticket-list">
+                {group.tickets.map((ticket) => (
+                  <TicketRow key={ticket.ticketId} ticket={ticket} />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+
+      {wallet.loadMoreError && <p className="ticket-wallet-load-error" role="alert">{wallet.loadMoreError}</p>}
+      {wallet.hasMore && (
+        <button className="ticket-wallet-load-more" type="button" onClick={() => void wallet.loadMore()} disabled={wallet.loadingMore} aria-busy={wallet.loadingMore}>
+          {wallet.loadingMore ? messages.tickets.loadingMore : messages.tickets.loadMore}
+        </button>
+      )}
+    </div>
   );
 }
 
-/** Thông điệp do VIẾT TAY theo mã lỗi; không in mã lỗi hay message của server cho người dùng. */
-function qrMessage(error: unknown): string {
+function TicketRow({ ticket }: { ticket: TicketView }) {
+  const { messages } = useAccountLanguage();
+  const issued = ticket.status === 'Issued';
+  const ticketLabel = messages.tickets.ticketNumber(ticket.ordinal);
+  return (
+    <li className={`ticket-wallet-row${issued ? '' : ' is-revoked'}`}>
+      <div className="ticket-wallet-row-main">
+        <div className="ticket-wallet-row-title">
+          <TicketIcon aria-hidden="true" />
+          <strong>{ticketLabel}</strong>
+          <span className={`ticket-wallet-status${issued ? '' : ' is-revoked'}`}>{issued ? messages.tickets.issued : messages.tickets.revoked}</span>
+        </div>
+        <div className="ticket-wallet-row-seat">
+          <Armchair aria-hidden="true" />
+          <span>{ticket.seatLabel || messages.tickets.seatUnavailable}</span>
+        </div>
+      </div>
+      <div className="ticket-wallet-row-actions">
+        <Link to={`/account/tickets/${encodeURIComponent(ticket.ticketId)}`} aria-label={`${messages.tickets.details}: ${ticketLabel}`}>
+          {messages.tickets.details}
+        </Link>
+        {issued && (
+          <Link className="ticket-wallet-qr-link" to={`/account/tickets/${encodeURIComponent(ticket.ticketId)}/qr`}>
+            <QrCode aria-hidden="true" />{messages.tickets.openQr}
+          </Link>
+        )}
+      </div>
+    </li>
+  );
+}
+
+export function TicketDetailPage() {
+  const wallet = useTicketWallet();
+  const { messages, locale } = useAccountLanguage();
+  const { ticketId = '' } = useParams();
+  const ticket = wallet.tickets.find((item) => item.ticketId === ticketId);
+  const navigate = useNavigate();
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!ticket && wallet.phase === 'ready' && wallet.hasMore && !wallet.loadingMore && !wallet.loadMoreError) {
+      void wallet.loadMore();
+    }
+  }, [ticket, wallet.phase, wallet.hasMore, wallet.loadingMore, wallet.loadMoreError, wallet.loadMore]);
+
+  const copyTicketId = async () => {
+    try {
+      await navigator.clipboard.writeText(ticketId);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  if (wallet.phase === 'loading' || (!ticket && wallet.hasMore && !wallet.loadMoreError)) {
+    return <LoadingState label={messages.common.loading} />;
+  }
+  if (wallet.phase === 'error') return <ErrorState message={wallet.error || messages.tickets.listError} onRetry={wallet.reload} />;
+  if (!ticket) {
+    if (wallet.loadMoreError) return <ErrorState message={wallet.loadMoreError} onRetry={() => void wallet.loadMore()} />;
+    return <EmptyState title={messages.tickets.notFoundTitle} hint={messages.tickets.notFoundHint} />;
+  }
+
+  const issued = ticket.status === 'Issued';
+  const ticketLabel = messages.tickets.ticketNumber(ticket.ordinal);
+  const back = `/account/tickets?tab=${ticketTabFor(ticket, Date.now()) ?? 'all'}`;
+
+  return (
+    <>
+      <section className="ticket-wallet-detail">
+        <button className="ticket-wallet-back" type="button" onClick={() => navigate(back)}>
+          <ArrowLeft aria-hidden="true" />{messages.tickets.backToTickets}
+        </button>
+        <header className="ticket-wallet-detail-heading">
+          <p>{messages.tickets.detailEyebrow}</p>
+          <h2>{ticket.eventName || messages.tickets.unknownEvent}</h2>
+          <span className="ticket-wallet-detail-number">{ticketLabel}</span>
+          <span className={`ticket-wallet-status${issued ? '' : ' is-revoked'}`}>{issued ? messages.tickets.issued : messages.tickets.revoked}</span>
+        </header>
+        <dl className="ticket-wallet-detail-grid">
+          <DetailValue label={messages.tickets.showDate} value={ticket.showStartAt ? formatDateTime(ticket.showStartAt, locale) : messages.tickets.dateUnavailable} icon={<CalendarDays aria-hidden="true" />} />
+          <DetailValue label={messages.tickets.venue} value={ticket.venueName || messages.tickets.venueUnavailable} icon={<MapPin aria-hidden="true" />} />
+          <DetailValue label={messages.tickets.seat} value={ticket.seatLabel || messages.tickets.seatUnavailable} icon={<Armchair aria-hidden="true" />} />
+          <DetailValue label={messages.tickets.createdAt} value={formatDateTime(ticket.createdAt, locale)} icon={<TicketIcon aria-hidden="true" />} />
+        </dl>
+        <div className="ticket-wallet-id-row">
+          <div><span>{messages.tickets.ticketId}</span><code>{ticket.ticketId}</code></div>
+          <button type="button" onClick={() => void copyTicketId()} aria-label={copied ? messages.tickets.copied : messages.tickets.copyTicketId}>
+            <Copy aria-hidden="true" />{copied ? messages.tickets.copied : messages.tickets.copyTicketId}
+          </button>
+        </div>
+        {issued ? (
+          <Link className="ticket-wallet-primary-link" to={`/account/tickets/${encodeURIComponent(ticket.ticketId)}/qr`}>
+            <QrCode aria-hidden="true" />{messages.tickets.openQr}
+          </Link>
+        ) : <p className="ticket-wallet-revoked-note">{messages.tickets.revokedNote}</p>}
+      </section>
+      <Outlet context={wallet} />
+    </>
+  );
+}
+
+function DetailValue({ label, value, icon }: { label: string; value: string; icon: ReactNode }) {
+  return <div className="ticket-wallet-detail-value"><dt>{icon}{label}</dt><dd>{value}</dd></div>;
+}
+
+export function TicketQrPage() {
+  const wallet = useTicketWallet();
+  const { messages } = useAccountLanguage();
+  const { ticketId = '' } = useParams();
+  const navigate = useNavigate();
+  const ticket = wallet.tickets.find((item) => item.ticketId === ticketId);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const request = useRef<AbortController | null>(null);
+  const [qr, setQr] = useState<TicketQr | null>(null);
+  const [phase, setPhase] = useState<QrPhase>('loading');
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+
+  const close = useCallback(() => navigate(`/account/tickets/${encodeURIComponent(ticketId)}`, { replace: true }), [navigate, ticketId]);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (element && !element.open) {
+      if (typeof element.showModal === 'function') element.showModal();
+      else element.setAttribute('open', '');
+    }
+    return () => {
+      if (!element?.open) return;
+      if (typeof element.close === 'function') element.close();
+      else element.removeAttribute('open');
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ticket || ticket.status !== 'Issued') {
+      setQr(null);
+      setPhase('error');
+      setError(messages.tickets.revokedNote);
+      return;
+    }
+    const controller = new AbortController();
+    request.current?.abort();
+    request.current = controller;
+    setPhase('loading');
+    setError('');
+    setQr(null);
+    ticketApi.qr(ticket.ticketId, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted || result.ticketId !== ticket.ticketId) return;
+        setQr(result);
+        setPhase('ready');
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(qrErrorMessage(cause, messages));
+        setPhase('error');
+      });
+    return () => controller.abort();
+  }, [ticket, attempt, messages]);
+
+  useEffect(() => {
+    const hideQr = () => {
+      if (!document.hidden) return;
+      request.current?.abort();
+      request.current = null;
+      setQr(null);
+      setPhase('hidden');
+    };
+    document.addEventListener('visibilitychange', hideQr);
+    return () => document.removeEventListener('visibilitychange', hideQr);
+  }, []);
+
+  useEffect(() => {
+    type WakeLockHandle = { release: () => Promise<void> };
+    type WakeLockNavigator = Navigator & { wakeLock?: { request: (type: 'screen') => Promise<WakeLockHandle> } };
+    let lock: WakeLockHandle | null = null;
+    let active = true;
+    const wakeLock = (navigator as WakeLockNavigator).wakeLock;
+    if (ticket?.status === 'Issued' && wakeLock) void wakeLock.request('screen').then((value) => {
+      if (active) lock = value;
+      else void value.release();
+    }).catch(() => { /* Wake lock is optional; the QR remains available. */ });
+    return () => {
+      active = false;
+      if (lock) void lock.release();
+    };
+  }, [ticket?.status]);
+
+  useEffect(() => () => {
+    request.current?.abort();
+    request.current = null;
+  }, []);
+
+  if (wallet.phase === 'loading' || !ticket) return null;
+  const title = ticket.eventName || messages.tickets.unknownEvent;
+  const seat = ticket.seatLabel || messages.tickets.seatUnavailable;
+
+  return (
+    <dialog
+      ref={dialog}
+      className="ticket-wallet-qr-dialog"
+      aria-labelledby="ticket-qr-title"
+      onCancel={(event) => { event.preventDefault(); close(); }}
+      onClick={(event) => { if (event.target === dialog.current) close(); }}
+    >
+      <div className="ticket-wallet-qr-panel">
+        <header className="ticket-wallet-qr-heading">
+          <div><p>{messages.tickets.qrEyebrow}</p><h2 id="ticket-qr-title">{messages.tickets.qrTitle}</h2></div>
+          <button className="ticket-wallet-qr-close" type="button" onClick={close} aria-label={messages.common.close}>×</button>
+        </header>
+        <p className="ticket-wallet-qr-event">{title}<span>{messages.tickets.ticketNumber(ticket.ordinal)} · {seat}</span></p>
+        {phase === 'loading' && <div className="ticket-wallet-qr-message" role="status"><LoadingState label={messages.tickets.qrLoading} /></div>}
+        {phase === 'error' && <div className="ticket-wallet-qr-message" role="alert"><p>{error}</p></div>}
+        {phase === 'hidden' && <div className="ticket-wallet-qr-message" role="status"><p>{messages.tickets.qrHidden}</p></div>}
+        {phase === 'ready' && qr && (
+          <>
+            <div className="ticket-wallet-qr-code" role="img" aria-label={messages.tickets.qrAlt(title, seat)}>
+              <QRCodeCanvas value={qr.token} size={256} marginSize={1} />
+            </div>
+            <p className="ticket-wallet-qr-hint">{messages.tickets.qrInstruction}</p>
+          </>
+        )}
+        {(phase === 'error' || phase === 'hidden') && ticket.status === 'Issued' && (
+          <button className="ticket-wallet-primary-link" type="button" onClick={() => setAttempt((value) => value + 1)}>
+            {messages.tickets.qrRetry}
+          </button>
+        )}
+      </div>
+    </dialog>
+  );
+}
+
+function useTicketWallet() {
+  return useOutletContext<TicketWalletContext>();
+}
+
+function ticketTabFor(ticket: TicketView, now: number): Exclude<TicketTab, 'all'> | null {
+  if (ticket.status === 'Revoked') return 'cancelled';
+  if (!ticket.showStartAt || !Number.isFinite(Date.parse(ticket.showStartAt))) return null;
+  return Date.parse(ticket.showStartAt) > now ? 'upcoming' : 'past';
+}
+
+function groupTickets(tickets: TicketView[]) {
+  const groups = new Map<string, { showId: string; eventName: string | null; showStartAt: string | null; venueName: string | null; tickets: TicketView[] }>();
+  for (const ticket of tickets) {
+    const current = groups.get(ticket.showId);
+    if (current) current.tickets.push(ticket);
+    else groups.set(ticket.showId, {
+      showId: ticket.showId,
+      eventName: ticket.eventName ?? null,
+      showStartAt: ticket.showStartAt ?? null,
+      venueName: ticket.venueName ?? null,
+      tickets: [ticket],
+    });
+  }
+  return Array.from(groups.values());
+}
+
+function isTicketTab(value: string | null): value is TicketTab {
+  return value === 'all' || value === 'upcoming' || value === 'past' || value === 'cancelled';
+}
+
+function formatDateTime(value: string, locale: 'vi' | 'en') {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '—';
+  const language = locale === 'en' ? 'en-US' : 'vi-VN';
+  const dateLabel = new Intl.DateTimeFormat(language, { dateStyle: 'medium' }).format(date);
+  const timeLabel = new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit' }).format(date);
+  return `${dateLabel} · ${timeLabel}`;
+}
+
+function qrErrorMessage(error: unknown, messages: ReturnType<typeof useAccountLanguage>['messages']) {
   switch (ticketQrErrorCode(error)) {
-    case 'TICKET_REVOKED':
-      return 'Vé đã bị thu hồi nên không có mã QR.';
-    case 'SHOW_CANCELLED':
-      return 'Suất diễn đã bị huỷ. Vui lòng xem thông tin hoàn tiền.';
-    case 'TICKET_SHOW_UNAVAILABLE':
-      return 'Suất diễn không còn khả dụng. Vui lòng liên hệ quầy vé.';
-    case 'QR_NOT_CONFIGURED':
-      return 'Dịch vụ mã QR chưa sẵn sàng. Vui lòng thử lại sau.';
-    case 'NOT_FOUND':
-      return 'Không tìm thấy vé này trong tài khoản của bạn.';
+    case 'TICKET_REVOKED': return messages.tickets.qrRevoked;
+    case 'SHOW_CANCELLED': return messages.tickets.qrShowCancelled;
+    case 'TICKET_SHOW_UNAVAILABLE': return messages.tickets.qrShowUnavailable;
+    case 'QR_NOT_CONFIGURED': return messages.tickets.qrUnavailable;
+    case 'NOT_FOUND': return messages.tickets.notFoundHint;
     default:
       return error instanceof ApiError && error.status === 401
-        ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
-        : 'Không lấy được mã QR. Vui lòng thử lại.';
+        ? messages.tickets.sessionExpired
+        : messages.tickets.qrError;
   }
 }
