@@ -90,9 +90,18 @@ public sealed class AccountController(
     public Task<IActionResult> ResetPassword(ResetPasswordRequest request, CancellationToken cancellationToken) =>
         ToResult(accounts.ResetPasswordAsync(request, cancellationToken));
 
+    [Authorize]
     [HttpPost("change-password")]
-    public Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken cancellationToken) =>
-        ToResult(accounts.ChangePasswordAsync(request, cancellationToken));
+    public Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null)
+        {
+            return Task.FromResult<IActionResult>(ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, BusinessErrorCodes.Unauthorized));
+        }
+
+        return ToResult(accounts.ChangePasswordAsync(userId.Value, request, cancellationToken));
+    }
 
     [HttpPost("login")]
     public async Task<IActionResult> Login(LoginAccountRequest request, CancellationToken cancellationToken)
@@ -145,6 +154,25 @@ public sealed class AccountController(
 
         await SignInAccountAsync(result, result.Email ?? "", mfa: true);
         return StatusCode(StatusCodes.Status200OK, ApiResponse<object>.Ok(new { continueUrl = result.ContinueUrl }, result.Message));
+    }
+
+    [Authorize]
+    [HttpGet("mfa/status")]
+    public async Task<IActionResult> GetMfaStatus(CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null)
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, BusinessErrorCodes.Unauthorized);
+        }
+
+        if (await users.GetAsync(userId.Value, cancellationToken) is null)
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status404NotFound, BusinessErrorCodes.UserNotFound);
+        }
+
+        var enabled = await accounts.IsMfaEnabledAsync(userId.Value, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { enabled }));
     }
 
     [Authorize]

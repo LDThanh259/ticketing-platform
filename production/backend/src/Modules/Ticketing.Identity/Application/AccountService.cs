@@ -20,7 +20,8 @@ public interface IAccountService
     Task<AccountActionResult> ConfirmEmailAsync(ConfirmEmailRequest request, CancellationToken cancellationToken = default);
     Task<AccountActionResult> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default);
     Task<AccountActionResult> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default);
-    Task<AccountActionResult> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default);
+    Task<AccountActionResult> ChangePasswordAsync(Guid userId, ChangePasswordRequest request, CancellationToken cancellationToken = default);
+    Task<bool> IsMfaEnabledAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<AccountLoginResult> LoginAsync(LoginAccountRequest request, CancellationToken cancellationToken = default);
     Task<MfaSetupResult> SetupMfaAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<MfaRecoveryCodesResult> ConfirmMfaAsync(Guid userId, string code, CancellationToken cancellationToken = default);
@@ -219,9 +220,9 @@ public sealed class AccountService(
         return new AccountActionResult(StatusCodes.Status200OK, 0, "Password reset.");
     }
 
-    public async Task<AccountActionResult> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default)
+    public async Task<AccountActionResult> ChangePasswordAsync(Guid userId, ChangePasswordRequest request, CancellationToken cancellationToken = default)
     {
-        var user = await users.FindByIdAsync(request.UserId.ToString());
+        var user = await users.FindByIdAsync(userId.ToString());
         if (user is null)
         {
             return InvalidResetResult();
@@ -239,6 +240,12 @@ public sealed class AccountService(
         await transaction.CommitAsync(cancellationToken);
         await AfterPasswordChangeAsync(user.Id, "password.change", cancellationToken);
         return new AccountActionResult(StatusCodes.Status200OK, 0, "Password changed.");
+    }
+
+    public async Task<bool> IsMfaEnabledAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var user = await users.FindByIdAsync(userId.ToString());
+        return user is not null && await users.GetTwoFactorEnabledAsync(user);
     }
 
     public async Task<AccountLoginResult> LoginAsync(LoginAccountRequest request, CancellationToken cancellationToken = default)
@@ -272,6 +279,11 @@ public sealed class AccountService(
         if (user is null)
         {
             return MfaValidation();
+        }
+
+        if (await users.GetTwoFactorEnabledAsync(user))
+        {
+            return new MfaSetupResult(StatusCodes.Status409Conflict, BusinessErrorCodes.ValidationError, "MFA is already enabled.");
         }
 
         await users.ResetAuthenticatorKeyAsync(user);
@@ -330,6 +342,11 @@ public sealed class AccountService(
         if (user is null || !recentStrongAuth)
         {
             return new AccountActionResult(StatusCodes.Status403Forbidden, BusinessErrorCodes.Forbidden, "MFA verification required.");
+        }
+
+        if (!await users.GetTwoFactorEnabledAsync(user))
+        {
+            return new AccountActionResult(StatusCodes.Status409Conflict, BusinessErrorCodes.ValidationError, "MFA is not enabled.");
         }
 
         await users.SetTwoFactorEnabledAsync(user, false);
@@ -652,19 +669,22 @@ public sealed class InMemoryAccountService(
         return new AccountActionResult(StatusCodes.Status200OK, 0, "Password reset.");
     }
 
-    public async Task<AccountActionResult> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default)
+    public async Task<AccountActionResult> ChangePasswordAsync(Guid userId, ChangePasswordRequest request, CancellationToken cancellationToken = default)
     {
-        if (!_passwords.TryGetValue(request.UserId, out var current)
+        if (!_passwords.TryGetValue(userId, out var current)
             || current != request.CurrentPassword
             || !StrongEnough(request.NewPassword))
         {
             return new AccountActionResult(StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError, "Password change failed.");
         }
 
-        _passwords[request.UserId] = request.NewPassword;
-        await AfterPasswordChangeAsync(request.UserId, "password.change", cancellationToken);
+        _passwords[userId] = request.NewPassword;
+        await AfterPasswordChangeAsync(userId, "password.change", cancellationToken);
         return new AccountActionResult(StatusCodes.Status200OK, 0, "Password changed.");
     }
+
+    public Task<bool> IsMfaEnabledAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_recoveryCodes.ContainsKey(userId));
 
     public Task<AccountLoginResult> LoginAsync(LoginAccountRequest request, CancellationToken cancellationToken = default)
     {
@@ -675,7 +695,7 @@ public sealed class InMemoryAccountService(
             return Task.FromResult(new AccountLoginResult(StatusCodes.Status401Unauthorized, BusinessErrorCodes.LoginFailed, "Login failed."));
         }
 
-        if ((mfaOptions?.Enabled ?? true) && _mfaSecrets.ContainsKey(user.Id))
+        if ((mfaOptions?.Enabled ?? true) && _recoveryCodes.ContainsKey(user.Id))
         {
             var challengeId = _mfaChallenges.Create(user.Id, user.Email ?? email, request.ContinueUrl);
             return Task.FromResult(new AccountLoginResult(StatusCodes.Status202Accepted, 0, "MFA required.", ContinueUrl: request.ContinueUrl, RequiresMfa: true, MfaChallengeId: challengeId));
@@ -689,6 +709,11 @@ public sealed class InMemoryAccountService(
         if (!store.Users.ContainsKey(userId))
         {
             return Task.FromResult(new MfaSetupResult(StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError, "MFA verification failed."));
+        }
+
+        if (_recoveryCodes.ContainsKey(userId))
+        {
+            return Task.FromResult(new MfaSetupResult(StatusCodes.Status409Conflict, BusinessErrorCodes.ValidationError, "MFA is already enabled."));
         }
 
         var secret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(20)).TrimEnd('=');
@@ -735,6 +760,11 @@ public sealed class InMemoryAccountService(
         if (!recentStrongAuth)
         {
             return Task.FromResult(new AccountActionResult(StatusCodes.Status403Forbidden, BusinessErrorCodes.Forbidden, "MFA verification required."));
+        }
+
+        if (!_recoveryCodes.ContainsKey(userId))
+        {
+            return Task.FromResult(new AccountActionResult(StatusCodes.Status409Conflict, BusinessErrorCodes.ValidationError, "MFA is not enabled."));
         }
 
         _mfaSecrets.TryRemove(userId, out _);
