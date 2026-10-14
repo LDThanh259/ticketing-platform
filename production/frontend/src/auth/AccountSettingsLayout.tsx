@@ -1,5 +1,5 @@
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { LockKeyhole, MonitorSmartphone, Ticket, UserRound } from 'lucide-react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { LockKeyhole, MonitorSmartphone, UserRound } from 'lucide-react';
 import { useAccountLanguage } from './AccountSettingsContext';
 import './account-settings.css';
 
@@ -16,7 +16,7 @@ export function AccountSettingsLayout() {
   ];
 
   return (
-    <div className="account-settings-shell">
+    <div className={`account-settings-shell${pathname.startsWith('/account/tickets') ? ' account-settings-shell--tickets' : ''}`}>
       <div className="account-settings-language" aria-label={messages.layout.language}>
         <span>{messages.layout.language}</span>
         <button type="button" aria-pressed={locale === 'vi'} onClick={() => setLocale('vi')}>{messages.layout.vietnamese}</button>
@@ -39,10 +39,12 @@ export function AccountSettingsLayout() {
                 {soon ? <span className="account-settings-nav-badge">{messages.common.comingSoon}</span> : null}
               </NavLink>
             ))}
-            <Link to="/my-tickets" className="account-settings-nav-link">
-              <Ticket aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
+            <NavLink
+              to="/account/tickets"
+              className={({ isActive }) => `account-settings-nav-link${isActive ? ' is-active' : ''}`}
+            >
               <span>{messages.common.tickets}</span>
-            </Link>
+            </NavLink>
           </nav>
         </aside>
         <div className="account-settings-content" key={pathname}>

@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { BrowserRouter, MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { adminRoutes } from './routes';
@@ -62,6 +62,12 @@ vi.mock('./auth/AccountFlows', () => ({
 }));
 vi.mock('./auth/AccountSecurityPage', () => ({
   AccountSecurityPage: () => <h1>Account security</h1>,
+}));
+vi.mock('./tickets/TicketWalletPage', () => ({
+  TicketWalletPage: () => <Outlet />,
+  TicketWalletListPage: () => <h1>Ticket wallet list</h1>,
+  TicketDetailPage: () => <Outlet />,
+  TicketQrPage: () => <h1>Ticket QR route</h1>,
 }));
 vi.mock('./payment/PaymentTestPage', () => ({ PaymentTestPage: () => <h1>Payment test</h1> }));
 vi.mock('./payment/PaymentReturnPage', () => ({
@@ -151,6 +157,20 @@ describe('real application route matching', () => {
     open(path);
     expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
     expect(screen.getByText('Public header')).toBeInTheDocument();
+  });
+
+  it('replaces the legacy wallet URL with the account wallet route', () => {
+    signIn();
+    open('/my-tickets');
+    expect(screen.getByRole('heading', { name: 'Ticket wallet list' })).toBeInTheDocument();
+    expect(screen.getByTestId('url')).toHaveTextContent('/account/tickets');
+  });
+
+  it('matches the direct ticket QR route inside the protected account area', () => {
+    signIn();
+    open('/account/tickets/ticket-1/qr');
+    expect(screen.getByRole('heading', { name: 'Ticket QR route' })).toBeInTheDocument();
+    expect(screen.getByTestId('url')).toHaveTextContent('/account/tickets/ticket-1/qr');
   });
 
   // Payment return đọc đơn owner-scoped nên cần phiên: khách chưa đăng nhập phải qua

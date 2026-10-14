@@ -43,7 +43,7 @@ import { PaymentReturnPage } from './payment/PaymentReturnPage';
 import { PayPalPaymentTestPage } from './payment/PayPalPaymentTestPage';
 import { PayPalReturnPage } from './payment/PayPalReturnPage';
 import { CheckoutPage } from './checkout/CheckoutPage';
-import { TicketWalletPage } from './tickets/TicketWalletPage';
+import { TicketDetailPage, TicketQrPage, TicketWalletListPage, TicketWalletPage } from './tickets/TicketWalletPage';
 
 const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 const MapEditorPage = lazy(() => import('./map/MapEditorPage'));
@@ -105,11 +105,17 @@ export function App() {
                   <Route path="profile" element={<AccountProfilePage />} />
                   <Route path="security" element={<AccountSecurityPage />} />
                   <Route path="devices" element={<AccountDevicesPage />} />
+                  <Route path="tickets" element={<TicketWalletPage />}>
+                    <Route index element={<TicketWalletListPage />} />
+                    <Route path=":ticketId" element={<TicketDetailPage />}>
+                      <Route path="qr" element={<TicketQrPage />} />
+                    </Route>
+                  </Route>
                 </Route>
                 <Route path="security/two-factor/setup" element={<TwoFactorSetupPage />} />
               </Route>
-              {/* FRONTEND-027: ví vé — dữ liệu owner-scoped nên cần phiên, không cần role nào. */}
-              <Route path="/my-tickets" element={<TicketWalletPage />} />
+              {/* Preserve the old wallet link; replace the URL with its account route. */}
+              <Route path="/my-tickets" element={<Navigate to="/account/tickets" replace />} />
             </Route>
             <Route path="*" element={<NotFoundPage />} />
           </Route>
