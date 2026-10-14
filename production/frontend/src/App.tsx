@@ -27,6 +27,11 @@ import { adminRoutes } from './routes';
 import { AuthPage } from './auth/AuthPage';
 import { ConfirmEmailPage, ForgotPasswordPage, ResendConfirmationPage, ResetPasswordPage } from './auth/AccountFlows';
 import { AccountSecurityPage } from './auth/AccountSecurityPage';
+import { AccountProfilePage } from './auth/AccountProfilePage';
+import { AccountDevicesPage } from './auth/AccountDevicesPage';
+import { AccountLanguageProvider } from './auth/AccountSettingsContext';
+import { AccountSettingsLayout } from './auth/AccountSettingsLayout';
+import { TwoFactorSetupPage } from './auth/TwoFactorSetupPage';
 import { safeLocalPath } from './auth/accountApi';
 import { useAuth } from './shared/auth';
 import { ProtectedRoute } from './shared/ProtectedRoute';
@@ -94,7 +99,15 @@ export function App() {
             <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
             {/* Buyer account pages require a session, not an organizer/admin role. */}
             <Route element={<ProtectedRoute />}>
-              <Route path="/account/security" element={<AccountSecurityPage />} />
+              <Route path="/account" element={<AccountLanguageProvider><Outlet /></AccountLanguageProvider>}>
+                <Route element={<AccountSettingsLayout />}>
+                  <Route index element={<Navigate to="profile" replace />} />
+                  <Route path="profile" element={<AccountProfilePage />} />
+                  <Route path="security" element={<AccountSecurityPage />} />
+                  <Route path="devices" element={<AccountDevicesPage />} />
+                </Route>
+                <Route path="security/two-factor/setup" element={<TwoFactorSetupPage />} />
+              </Route>
               {/* FRONTEND-027: ví vé — dữ liệu owner-scoped nên cần phiên, không cần role nào. */}
               <Route path="/my-tickets" element={<TicketWalletPage />} />
             </Route>

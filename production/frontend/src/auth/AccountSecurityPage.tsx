@@ -1,632 +1,577 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
-import { Link } from 'react-router-dom';
-import { QRCodeSVG } from 'qrcode.react';
-import { BadgeCheck, ChevronRight, ShieldCheck, Ticket, UserRound } from 'lucide-react';
-import { useAuth } from '../shared/auth';
+import type { FormEvent, ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  KeyRound,
+  MonitorSmartphone,
+  ShieldCheck,
+} from 'lucide-react';
 import { ApiError } from '../shared/apiTypes';
+import { useAuth } from '../shared/auth';
+import { useToast } from '../components/ui/Toast';
+import { AuthAlert } from './AuthForm';
+import { useAccountNavigationWarning } from './useAccountNavigationWarning';
 import {
   changePassword,
   consumePendingMfaAction,
-  getAccountProfile,
+  getMfaStatus,
   isMfaVerificationRequired,
-  mfaConfirm,
   mfaDisable,
-  mfaSetup,
   regenerateRecoveryCodes,
   setPendingMfaAction,
-  getAccountErrorMessage,
-  updateAccountProfile,
 } from './accountApi';
-import type { AccountProfile, MfaSetupResult } from './accountApi';
-import {
-  AuthAlert,
-  AuthField,
-  AuthLinkButton,
-  AuthSubmitButton,
-  useCountdown,
-  validatePasswordStrength,
-} from './AuthForm';
-import type { AuthAlertTone } from './AuthForm';
+import { useAccountLanguage } from './AccountSettingsContext';
 
-/**
- * Signed-in account security page (MIG-011): change password and manage TOTP
- * MFA + recovery codes. The MFA management endpoints (disable / regenerate)
- * demand a *strong* session (MFA evidence). The session payload does not
- * expose that evidence, so those actions are attempted and, when the API
- * answers 403 + code 1003 ("MFA verification required"), the user is sent
- * through the step-up flow (log out → log back in with MFA → the pending
- * action is re-run automatically). Recovery codes are only ever shown once.
- */
+type MfaAction = 'mfa-disable' | 'mfa-regenerate';
+type PasswordRequirement = 'length' | 'letter' | 'digit' | 'special';
 
-type MfaStep = 'idle' | 'setup' | 'confirm' | 'codes' | 'done' | 'disabled' | 'stepup';
+function AccountDialog({
+  open,
+  title,
+  labelId,
+  className = '',
+  closeLabel,
+  onRequestClose,
+  children,
+}: {
+  open: boolean;
+  title: string;
+  labelId: string;
+  className?: string;
+  closeLabel: string;
+  onRequestClose: () => void;
+  children: ReactNode;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
-interface Notice {
-  tone: AuthAlertTone;
-  text: string;
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className={`account-dialog ${className}`}
+      aria-modal="true"
+      aria-labelledby={labelId}
+      onCancel={(event) => {
+        event.preventDefault();
+        onRequestClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onRequestClose();
+      }}
+    >
+      <div className="account-dialog-panel">
+        <div className="account-dialog-heading">
+          <h2 id={labelId}>{title}</h2>
+          <button type="button" className="account-icon-button" aria-label={closeLabel} onClick={onRequestClose}>
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+function PasswordField({
+  id,
+  label,
+  value,
+  visible,
+  onChange,
+  onToggle,
+  autoComplete,
+  disabled,
+  error,
+  showLabel,
+  hideLabel,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  visible: boolean;
+  onChange: (value: string) => void;
+  onToggle: () => void;
+  autoComplete: string;
+  disabled: boolean;
+  error?: string;
+  showLabel: string;
+  hideLabel: string;
+}) {
+  return (
+    <div className="account-form-field">
+      <label htmlFor={id}>{label}</label>
+      <div className={`account-password-input${error ? ' has-error' : ''}`}>
+        <input
+          id={id}
+          type={visible ? 'text' : 'password'}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          autoComplete={autoComplete}
+          disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+          required
+        />
+        <button type="button" aria-label={visible ? hideLabel : showLabel} onClick={onToggle} disabled={disabled}>
+          {visible ? <EyeOff aria-hidden="true" size={17} /> : <Eye aria-hidden="true" size={17} />}
+        </button>
+      </div>
+      {error ? <small id={`${id}-error`} className="account-field-error" role="alert">{error}</small> : null}
+    </div>
+  );
 }
 
 export function AccountSecurityPage() {
-  const { session, isAuthenticated, logout } = useAuth();
-  const userId = session?.subject;
-  const [profile, setProfile] = useState<AccountProfile | null>(null);
-  const [profileDraft, setProfileDraft] = useState('');
-  const [profileLoading, setProfileLoading] = useState(false);
-  const [profileEditing, setProfileEditing] = useState(false);
-  const [profileBusy, setProfileBusy] = useState(false);
-  const [profileNotice, setProfileNotice] = useState<Notice | null>(null);
-  const [profileError, setProfileError] = useState<string | null>(null);
-  const rawUserName = session?.userName?.trim();
-  const sessionName = rawUserName && !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(rawUserName) ? rawUserName : '';
-  const profileName = profile?.displayName?.trim() || sessionName || 'Thành viên Ticketbox';
-  const initials = profileName.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'T';
-  const loginMethod = session?.authStrength === 'oidc' ? 'Tài khoản liên kết' : 'Email và mật khẩu';
+  const { isAuthenticated, session, logout } = useAuth();
+  const toast = useToast();
+  const { locale, messages } = useAccountLanguage();
+  const copy = messages.security;
+  const passwordCopy = messages.password;
+  const mfaCopy = messages.mfa;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const panel = searchParams.get('panel');
+  const passwordDrawerOpen = panel === 'password';
+  const mfaDrawerOpen = panel === '2fa-manage';
+  const [mfaEnabled, setMfaEnabled] = useState<boolean | null>(null);
+  const [mfaLoading, setMfaLoading] = useState(false);
+  const [mfaError, setMfaError] = useState(false);
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [mfaNotice, setMfaNotice] = useState('');
+  const [stepUpAction, setStepUpAction] = useState<MfaAction | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'disable' | 'regenerate' | null>(null);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [codesAcknowledged, setCodesAcknowledged] = useState(false);
+  const [closeBlocked, setCloseBlocked] = useState(false);
+  const [codesCopied, setCodesCopied] = useState(false);
+  const [password, setPassword] = useState({ current: '', next: '', confirm: '' });
+  const [passwordVisible, setPasswordVisible] = useState({ current: false, next: false, confirm: false });
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordNotice, setPasswordNotice] = useState('');
+  const [currentPasswordError, setCurrentPasswordError] = useState('');
+  const [lastChanged, setLastChanged] = useState<Date | null>(null);
+  const handledPending = useRef(false);
+  const previousPanel = useRef(panel);
+  const passwordHasDraft = Object.values(password).some(Boolean);
+
+  useAccountNavigationWarning(passwordDrawerOpen && passwordHasDraft, passwordCopy.discard);
+  useAccountNavigationWarning(recoveryCodes.length > 0 && !codesAcknowledged, mfaCopy.closeBlocked, {
+    blockNavigation: true,
+    onBlocked: () => setCloseBlocked(true),
+  });
+
+  const setPanel = (value: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set('panel', value);
+    else next.delete('panel');
+    setSearchParams(next, { replace: !value });
+  };
+
+  const closePanel = () => {
+    if (recoveryCodes.length > 0 && !codesAcknowledged) {
+      setCloseBlocked(true);
+      return;
+    }
+    if (passwordDrawerOpen && passwordHasDraft && !window.confirm(passwordCopy.discard)) return;
+    setRecoveryCodes([]);
+    setCodesAcknowledged(false);
+    setCloseBlocked(false);
+    setCodesCopied(false);
+    setConfirmAction(null);
+    setMfaNotice('');
+    setPassword({ current: '', next: '', confirm: '' });
+    setCurrentPasswordError('');
+    setPasswordNotice('');
+    setPanel(null);
+  };
+
+  const loadMfaStatus = useCallback(async (signal?: AbortSignal) => {
+    setMfaLoading(true);
+    setMfaError(false);
+    try {
+      const result = await getMfaStatus(signal);
+      if (!signal?.aborted) setMfaEnabled(result.enabled);
+    } catch {
+      if (!signal?.aborted) setMfaError(true);
+    } finally {
+      if (!signal?.aborted) setMfaLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (!isAuthenticated || !userId) return;
+    if (!isAuthenticated || !session?.subject) return;
     const controller = new AbortController();
-    setProfileLoading(true);
-    setProfileError(null);
-    void getAccountProfile(controller.signal)
-      .then((value) => {
-        setProfile(value);
-        setProfileDraft(value.displayName?.trim() || sessionName);
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setProfileError(getAccountErrorMessage(error, 'Không tải được hồ sơ tài khoản.'));
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setProfileLoading(false);
-      });
+    void loadMfaStatus(controller.signal);
     return () => controller.abort();
-  }, [isAuthenticated, userId, sessionName]);
+  }, [isAuthenticated, session?.subject, loadMfaStatus]);
 
-  const handleUpdateProfile = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!profile || profileBusy) return;
-    const displayName = profileDraft.trim();
-    if (!displayName || displayName.length > 100) {
-      setProfileNotice({ tone: 'error', text: 'Tên hiển thị cần có từ 1 đến 100 ký tự.' });
-      document.getElementById('profile-display-name')?.focus();
-      return;
+  useEffect(() => {
+    if (previousPanel.current === 'password' && panel !== 'password') {
+      setPassword({ current: '', next: '', confirm: '' });
+      setPasswordVisible({ current: false, next: false, confirm: false });
+      setPasswordNotice('');
+      setCurrentPasswordError('');
     }
+    if (previousPanel.current === '2fa-manage' && panel !== '2fa-manage' && codesAcknowledged) {
+      setRecoveryCodes([]);
+      setCodesAcknowledged(false);
+      setCodesCopied(false);
+    }
+    previousPanel.current = panel;
+  }, [panel, codesAcknowledged]);
 
-    setProfileBusy(true);
-    setProfileNotice(null);
-    try {
-      const updated = await updateAccountProfile({ displayName, rowVersion: profile.rowVersion });
-      setProfile(updated);
-      setProfileDraft(updated.displayName?.trim() || '');
-      setProfileEditing(false);
-      setProfileNotice({ tone: 'success', text: 'Thông tin hồ sơ đã được cập nhật.' });
-    } catch (error) {
-      setProfileNotice({ tone: 'error', text: getAccountErrorMessage(error, 'Không thể cập nhật hồ sơ.') });
-    } finally {
-      setProfileBusy(false);
-    }
+  const requirements: Record<PasswordRequirement, boolean> = {
+    length: password.next.length >= 8,
+    letter: /[A-Za-z\p{L}]/u.test(password.next),
+    digit: /\d/.test(password.next),
+    special: /[^\p{L}\d]/u.test(password.next),
   };
+  const requirementCount = Object.values(requirements).filter(Boolean).length;
+  const passwordMatches = password.next.length > 0 && password.next === password.confirm;
+  const passwordValid = Boolean(password.current) && requirementCount === 4 && passwordMatches;
 
-  // --- change password -----------------------------------------------------
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [passwordErrors, setPasswordErrors] = useState<{
-    current?: string;
-    next?: string;
-    confirm?: string;
-  }>({});
-  const [passwordBusy, setPasswordBusy] = useState(false);
-  const [passwordNotice, setPasswordNotice] = useState<Notice | null>(null);
-
-  // --- MFA -----------------------------------------------------------------
-  const [mfaStep, setMfaStep] = useState<MfaStep>('idle');
-  const [setup, setSetup] = useState<MfaSetupResult | null>(null);
-  const [otp, setOtp] = useState('');
-  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
-  const [mfaBusy, setMfaBusy] = useState(false);
-  const [mfaNotice, setMfaNotice] = useState<Notice | null>(null);
-  const handledPending = useRef(false);
-  const { secondsLeft, active: coolingDown, start: startCooldown } = useCountdown();
-
-  const showError = (target: (notice: Notice | null) => void, err: unknown, fallback: string) => {
-    if (err instanceof ApiError && err.status === 429) {
-      startCooldown(err.retryAfterSeconds ?? 60);
-      target({
-        tone: 'warning',
-        text: `Đã gửi quá nhiều yêu cầu. Thử lại sau ${err.retryAfterSeconds ?? 60} giây.`,
-      });
-      return;
-    }
-    target({ tone: 'error', text: getAccountErrorMessage(err, fallback) });
-  };
-
-  // --- change password -----------------------------------------------------
-  const handleChangePassword = async (event: FormEvent) => {
+  const submitPassword = async (event: FormEvent) => {
     event.preventDefault();
-    if (!userId || passwordBusy) return;
-
-    const errors: { current?: string; next?: string; confirm?: string } = {};
-    if (!currentPassword) errors.current = 'Vui lòng nhập mật khẩu hiện tại.';
-    const strength = validatePasswordStrength(newPassword);
-    if (strength) errors.next = strength;
-    if (newPassword !== confirmPassword) errors.confirm = 'Mật khẩu nhập lại không khớp.';
-    setPasswordErrors(errors);
-    setPasswordNotice(null);
-    if (Object.keys(errors).length > 0) {
-      document
-        .getElementById(
-          errors.current ? 'change-current' : errors.next ? 'change-new' : 'change-confirm'
-        )
-        ?.focus();
-      return;
-    }
-
+    if (!passwordValid || passwordBusy || !session?.subject) return;
+    setCurrentPasswordError('');
+    setPasswordNotice('');
     setPasswordBusy(true);
     try {
-      await changePassword({ userId, currentPassword, newPassword });
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setPasswordNotice({
-        tone: 'success',
-        text: 'Mật khẩu đã được đổi. Toàn bộ phiên đăng nhập cũ đã bị thu hồi — vui lòng đăng xuất và đăng nhập lại.',
-      });
-    } catch (err) {
-      showError(setPasswordNotice, err, 'Không thể đổi mật khẩu.');
+      await changePassword({ userId: session.subject, currentPassword: password.current, newPassword: password.next });
+      setLastChanged(new Date());
+      setPassword({ current: '', next: '', confirm: '' });
+      setPanel(null);
+      toast.success(passwordCopy.changed);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 429) setPasswordNotice(copy.rateLimit);
+      else {
+        setCurrentPasswordError(passwordCopy.changeError);
+        setPasswordNotice(passwordCopy.changeError);
+      }
+      toast.error(error instanceof ApiError && error.status === 429 ? copy.rateLimit : passwordCopy.changeError);
     } finally {
       setPasswordBusy(false);
     }
   };
 
-  // --- MFA actions ---------------------------------------------------------
-  const handleSetup = async () => {
+  const withActionError = useCallback((error: unknown) => {
+    if (error instanceof ApiError && error.status === 429) return copy.rateLimit;
+    return messages.common.retry;
+  }, [copy.rateLimit, messages.common.retry]);
+
+  const runRegenerate = useCallback(async () => {
     if (mfaBusy) return;
     setMfaBusy(true);
-    setMfaNotice(null);
-    setMfaStep('setup');
+    setMfaNotice('');
+    setStepUpAction(null);
     try {
-      const result = await mfaSetup();
-      setSetup(result);
-      setMfaStep('confirm');
-    } catch (err) {
-      setMfaStep('idle');
-      showError(setMfaNotice, err, 'Không thể bắt đầu thiết lập xác thực hai bước.');
-    } finally {
-      setMfaBusy(false);
-    }
-  };
-
-  const handleConfirmSetup = async (event: FormEvent) => {
-    event.preventDefault();
-    if (mfaBusy) return;
-    if (!otp.trim()) {
-      setMfaNotice({ tone: 'error', text: 'Vui lòng nhập mã xác thực từ ứng dụng.' });
-      return;
-    }
-    setMfaBusy(true);
-    setMfaNotice(null);
-    try {
-      const { recoveryCodes: codes } = await mfaConfirm(otp.trim());
-      setRecoveryCodes(codes);
-      setOtp('');
-      setMfaStep('codes');
-    } catch (err) {
-      showError(setMfaNotice, err, 'Mã xác thực không đúng. Vui lòng thử lại.');
-    } finally {
-      setMfaBusy(false);
-    }
-  };
-
-  const doRegenerate = useCallback(async () => {
-    setMfaBusy(true);
-    setMfaNotice(null);
-    try {
-      const { recoveryCodes: codes } = await regenerateRecoveryCodes();
-      setRecoveryCodes(codes);
-      setMfaStep('codes');
-    } catch (err) {
-      if (isMfaVerificationRequired(err)) {
+      const result = await regenerateRecoveryCodes();
+      setRecoveryCodes(result.recoveryCodes);
+      setCodesAcknowledged(false);
+      setCodesCopied(false);
+      setCloseBlocked(false);
+      setConfirmAction(null);
+      toast.success(mfaCopy.regenerateToast);
+    } catch (error) {
+      if (isMfaVerificationRequired(error)) {
         setPendingMfaAction('mfa-regenerate');
-        setMfaStep('stepup');
-        setMfaNotice({
-          tone: 'info',
-          text: 'Thao tác này cần phiên xác thực mạnh. Hãy đăng nhập lại bằng xác thực hai bước để tiếp tục.',
-        });
-      } else {
-        setMfaStep('idle');
-        showError(setMfaNotice, err, 'Không thể tạo mã khôi phục mới.');
-      }
+        setStepUpAction('mfa-regenerate');
+        setMfaNotice(mfaCopy.stepUp);
+      } else setMfaNotice(withActionError(error));
     } finally {
       setMfaBusy(false);
     }
-  }, []);
+  }, [mfaBusy, mfaCopy.regenerateToast, mfaCopy.stepUp, toast, withActionError]);
 
-  const doDisable = useCallback(async () => {
+  const runDisable = useCallback(async () => {
+    if (mfaBusy) return;
     setMfaBusy(true);
-    setMfaNotice(null);
+    setMfaNotice('');
+    setStepUpAction(null);
     try {
       await mfaDisable();
-      setMfaStep('disabled');
-    } catch (err) {
-      if (isMfaVerificationRequired(err)) {
+      setMfaEnabled(false);
+      setConfirmAction(null);
+      setPanel(null);
+      toast.success(mfaCopy.disabledToast);
+    } catch (error) {
+      if (isMfaVerificationRequired(error)) {
         setPendingMfaAction('mfa-disable');
-        setMfaStep('stepup');
-        setMfaNotice({
-          tone: 'info',
-          text: 'Thao tác này cần phiên xác thực mạnh. Hãy đăng nhập lại bằng xác thực hai bước để tiếp tục.',
-        });
-      } else {
-        setMfaStep('idle');
-        showError(setMfaNotice, err, 'Không thể tắt xác thực hai bước.');
-      }
+        setStepUpAction('mfa-disable');
+        setMfaNotice(mfaCopy.stepUp);
+      } else setMfaNotice(withActionError(error));
     } finally {
       setMfaBusy(false);
     }
-  }, []);
+  }, [mfaBusy, mfaCopy.disabledToast, mfaCopy.stepUp, toast, withActionError]);
 
-  // Re-run a privileged action left pending by the step-up flow after the
-  // user logs back in with MFA.
   useEffect(() => {
-    if (!isAuthenticated || handledPending.current) return;
+    if (!isAuthenticated || handledPending.current || mfaLoading || mfaError || mfaEnabled !== true) return;
     handledPending.current = true;
     const action = consumePendingMfaAction();
-    if (action === 'mfa-regenerate') {
-      void doRegenerate();
-    } else if (action === 'mfa-disable') {
-      void doDisable();
-    }
-  }, [isAuthenticated, doRegenerate, doDisable]);
+    if (action === 'mfa-regenerate') void runRegenerate();
+    if (action === 'mfa-disable') void runDisable();
+  }, [isAuthenticated, mfaLoading, mfaError, mfaEnabled, runRegenerate, runDisable]);
 
-  const handleFinishCodes = () => {
-    setRecoveryCodes([]);
-    setMfaStep('done');
+  const copyRecoveryCodes = async () => {
+    try {
+      await navigator.clipboard.writeText(recoveryCodes.join('\n'));
+      setCodesCopied(true);
+      setMfaNotice(mfaCopy.copiedCodes);
+    } catch {
+      setMfaNotice(mfaCopy.copyError);
+    }
   };
 
-  // -------------------------------------------------------------------------
-  const renderPasswordSection = (
-    <section className="card account-card" aria-labelledby="change-password-title">
-      <h2 id="change-password-title" className="account-card-title">
-        Đổi mật khẩu
-      </h2>
-      {passwordNotice ? (
-        <AuthAlert tone={passwordNotice.tone}>{passwordNotice.text}</AuthAlert>
-      ) : null}
-      <form onSubmit={handleChangePassword} noValidate>
-        <div className="auth-fields">
-          <AuthField
-            id="change-current"
-            label="Mật khẩu hiện tại"
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            error={passwordErrors.current}
-            disabled={passwordBusy || !userId}
-            required
-          />
-          <AuthField
-            id="change-new"
-            label="Mật khẩu mới"
-            type="password"
-            autoComplete="new-password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            error={passwordErrors.next}
-            hint="Tối thiểu 8 ký tự, gồm chữ số và ký tự đặc biệt."
-            disabled={passwordBusy || !userId}
-            required
-          />
-          <AuthField
-            id="change-confirm"
-            label="Nhập lại mật khẩu mới"
-            type="password"
-            autoComplete="new-password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            error={passwordErrors.confirm}
-            disabled={passwordBusy || !userId}
-            required
-          />
-        </div>
-        <AuthSubmitButton busy={passwordBusy} disabled={!userId}>
-          Đổi mật khẩu
-        </AuthSubmitButton>
-      </form>
-      {passwordNotice?.tone === 'success' ? (
-        <button
-          type="button"
-          className="auth-secondary account-logout-again"
-          onClick={() => void logout()}
-        >
-          Đăng xuất và đăng nhập lại
-        </button>
-      ) : null}
-    </section>
-  );
+  const downloadRecoveryCodes = () => {
+    const file = new Blob([recoveryCodes.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'ticketbox-recovery-codes.txt';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
-  const renderMfaSection = (
-    <section className="card account-card" aria-labelledby="mfa-title">
-      <h2 id="mfa-title" className="account-card-title">
-        Xác thực hai bước (MFA)
-      </h2>
-      {mfaNotice ? <AuthAlert tone={mfaNotice.tone}>{mfaNotice.text}</AuthAlert> : null}
-      {coolingDown ? (
-        <AuthAlert tone="warning">Vui lòng chờ {secondsLeft} giây trước khi thử lại.</AuthAlert>
-      ) : null}
+  const finishRecoveryCodes = () => {
+    if (!codesAcknowledged) return;
+    setRecoveryCodes([]);
+    setCodesAcknowledged(false);
+    setCodesCopied(false);
+    setPanel(null);
+  };
 
-      {mfaStep === 'idle' || mfaStep === 'done' || mfaStep === 'disabled' ? (
-        <>
-          <p className="auth-flow-note">
-            Bảo vệ tài khoản bằng mã xác thực TOTP (ứng dụng như Google Authenticator) kèm mã khôi
-            phục dự phòng.
-          </p>
-          {mfaStep === 'done' ? (
-            <AuthAlert tone="success">
-              Xác thực hai bước đã được bật. Vui lòng đăng xuất và đăng nhập lại bằng mã xác thực để
-              kích hoạt quyền truy cập mạnh.
-            </AuthAlert>
-          ) : null}
-          {mfaStep === 'disabled' ? (
-            <AuthAlert tone="success">Xác thực hai bước đã được tắt.</AuthAlert>
-          ) : null}
-          <div className="account-mfa-actions">
-            <button
-              type="button"
-              className="auth-primary auth-primary--block"
-              onClick={() => void handleSetup()}
-              disabled={mfaBusy || !userId}
-            >
-              {mfaBusy ? <span className="auth-spinner" aria-hidden="true" /> : null}
-              Thiết lập xác thực hai bước
-            </button>
-            <button
-              type="button"
-              className="auth-secondary auth-secondary--block"
-              onClick={() => void doRegenerate()}
-              disabled={mfaBusy || !userId}
-            >
-              Tạo mã khôi phục mới
-            </button>
-            <button
-              type="button"
-              className="auth-secondary auth-secondary--block auth-secondary--danger"
-              onClick={() => void doDisable()}
-              disabled={mfaBusy || !userId}
-            >
-              Tắt xác thực hai bước
-            </button>
-          </div>
-          {mfaStep === 'done' ? (
-            <button
-              type="button"
-              className="auth-secondary account-logout-again"
-              onClick={() => void logout()}
-            >
-              Đăng xuất và đăng nhập lại
-            </button>
-          ) : null}
-        </>
-      ) : null}
-
-      {mfaStep === 'setup' ? (
-        <p className="auth-progress" role="status">
-          <span className="auth-spinner" aria-hidden="true" />
-          Đang chuẩn bị khóa xác thực...
-        </p>
-      ) : null}
-
-      {mfaStep === 'confirm' && setup ? (
-        <form onSubmit={handleConfirmSetup} noValidate>
-          <div className="auth-secret-box">
-            <span>Quét mã bằng ứng dụng xác thực để kết nối tài khoản.</span>
-            <div className="auth-qr-frame">
-              <QRCodeSVG
-                value={setup.authenticatorUri}
-                size={192}
-                level="M"
-                includeMargin
-                title="Mã QR thiết lập xác thực hai bước"
-              />
-            </div>
-            <details className="auth-secret-details">
-              <summary>Không quét được mã? Nhập khóa thủ công</summary>
-              <code className="auth-secret-value">{setup.sharedKey}</code>
-            </details>
-          </div>
-          <div className="auth-fields">
-            <AuthField
-              id="mfa-confirm-code"
-              label="Mã xác thực từ ứng dụng"
-              hint="Nhập mã 6 chữ số hiển thị trong ứng dụng để xác nhận."
-              autoComplete="one-time-code"
-              value={otp}
-              onChange={(e) => setOtp(e.target.value)}
-              disabled={mfaBusy}
-              required
-            />
-          </div>
-          <AuthSubmitButton busy={mfaBusy}>Xác nhận và bật</AuthSubmitButton>
-          <AuthLinkButton onClick={() => setMfaStep('idle')}>Hủy</AuthLinkButton>
-        </form>
-      ) : null}
-
-      {mfaStep === 'codes' ? (
-        <div aria-live="polite">
-          <AuthAlert tone="warning">
-            Lưu các mã khôi phục dưới đây ở nơi an toàn. Mỗi mã chỉ dùng được một lần và sẽ không
-            hiển thị lại.
-          </AuthAlert>
-          <ol className="auth-recovery-codes">
-            {recoveryCodes.map((code) => (
-              <li key={code}>
-                <code>{code}</code>
-              </li>
-            ))}
-          </ol>
-          <AuthSubmitButton onClick={handleFinishCodes}>Tôi đã lưu các mã này</AuthSubmitButton>
-        </div>
-      ) : null}
-
-      {mfaStep === 'stepup' ? (
-        <div className="auth-session">
-          <strong>Bạn cần xác thực hai bước để tiếp tục</strong>
-          <span>
-            Thao tác nhạy cảm yêu cầu phiên xác thực mạnh. Bạn sẽ được đưa về trang đăng nhập, sau
-            khi xác nhận bằng mã xác thực, thao tác sẽ tự động chạy tiếp.
-          </span>
-          <button
-            type="button"
-            className="auth-primary auth-primary--block"
-            onClick={() => void logout()}
-          >
-            Đăng xuất và đăng nhập lại bằng mã xác thực
-          </button>
-          <AuthLinkButton
-            onClick={() => {
-              setMfaStep('idle');
-              setMfaNotice(null);
-            }}
-          >
-            Hủy thao tác
-          </AuthLinkButton>
-        </div>
-      ) : null}
-    </section>
-  );
+  const relativeLastChanged = lastChanged
+    ? new Intl.RelativeTimeFormat(locale === 'vi' ? 'vi' : 'en', { numeric: 'auto' }).format(0, 'second')
+    : copy.unknownDate;
 
   return (
-    <main className="account-security-page">
-      <div className="account-security-inner">
-        <div className="account-security-head">
-          <span className="auth-card-kicker">TÀI KHOẢN TICKETBOX</span>
-          <h1>Hồ sơ của tôi</h1>
-          <p className="m-0 text-sm leading-relaxed text-muted">Quản lý thông tin cá nhân, vé và bảo mật tài khoản.</p>
-        </div>
+    <main className="account-settings-page" aria-labelledby="account-security-title">
+      <header className="account-page-heading">
+        <span className="account-eyebrow">{copy.eyebrow}</span>
+        <h1 id="account-security-title">{copy.title}</h1>
+        <p>{copy.description}</p>
+      </header>
 
-        <section aria-label="Thông tin hồ sơ" className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
-          <div className="overflow-hidden rounded-3xl bg-gradient-to-br from-brand-headerlight via-brand-header to-brand-dim p-6 text-white shadow-xl sm:p-8">
-            <div className="flex flex-wrap items-center gap-4 sm:gap-5">
-              <div aria-hidden="true" className="grid h-20 w-20 shrink-0 place-items-center rounded-full border-4 border-white/20 bg-accent text-2xl font-black text-black shadow-lg sm:h-24 sm:w-24 sm:text-3xl">
-                {initials}
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="mb-1 text-xs font-bold uppercase tracking-[0.16em] text-emerald-200">Hồ sơ thành viên</p>
-                <h2 className="m-0 break-words text-2xl font-extrabold tracking-tight sm:text-3xl">{profileName}</h2>
-                <p className="mb-0 mt-2 inline-flex items-center gap-1.5 text-sm text-white/75">
-                  <BadgeCheck aria-hidden="true" className="h-4 w-4 text-emerald-300" /> Tài khoản đang hoạt động
-                </p>
-              </div>
-            </div>
-            <div className="mt-7 flex flex-wrap gap-3">
-              <Link to="/my-tickets" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-bold text-black transition hover:bg-accent-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
-                <Ticket aria-hidden="true" className="h-4 w-4" /> Vé của tôi <ChevronRight aria-hidden="true" className="h-4 w-4" />
-              </Link>
-              <a href="#account-security" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/25 px-4 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
-                <ShieldCheck aria-hidden="true" className="h-4 w-4" /> Cài đặt bảo mật
-              </a>
-            </div>
+      <section className="account-settings-list" aria-label={copy.title}>
+        <article className="account-surface account-setting-row">
+          <span className="account-setting-icon" aria-hidden="true"><KeyRound size={19} /></span>
+          <div className="account-setting-copy">
+            <h2>{copy.password}</h2>
+            <p>{copy.passwordDescription}</p>
+            <small>{copy.lastChanged}: {relativeLastChanged}</small>
           </div>
+          <button type="button" className="account-button account-button--secondary" onClick={() => setPanel('password')}>
+            {copy.changePassword}
+          </button>
+        </article>
 
-          <div className="grid content-center gap-4 rounded-3xl border border-border bg-surface p-6 shadow-card sm:p-7">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="m-0 flex items-center gap-2 text-lg font-bold text-ink">
-                <UserRound aria-hidden="true" className="h-5 w-5 text-accent" /> Thông tin tài khoản
-              </h2>
-              {!profileEditing ? (
-                <button
-                  type="button"
-                  className="auth-link-button min-h-11 rounded-lg px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
-                  disabled={profileLoading || !profile}
-                  onClick={() => {
-                    setProfileDraft(profile?.displayName?.trim() || sessionName);
-                    setProfileNotice(null);
-                    setProfileEditing(true);
-                  }}
-                >
-                  Chỉnh sửa
-                </button>
-              ) : null}
+        <article className="account-surface account-setting-row">
+          <span className="account-setting-icon" aria-hidden="true"><ShieldCheck size={19} /></span>
+          <div className="account-setting-copy">
+            <h2>{copy.twoFactor}</h2>
+            <p>{copy.twoFactorDescription}</p>
+            {mfaLoading ? <small role="status">{copy.statusLoading}</small> : null}
+            {!mfaLoading && mfaError ? (
+              <button type="button" className="account-inline-action" onClick={() => void loadMfaStatus()}>{copy.statusError} · {messages.common.retry}</button>
+            ) : null}
+            {!mfaLoading && !mfaError && mfaEnabled !== null ? (
+              <span className={`account-status-badge${mfaEnabled ? ' is-enabled' : ''}`}>
+                {mfaEnabled ? <CheckCircle2 aria-hidden="true" size={14} /> : <span aria-hidden="true" className="account-status-dot" />}
+                {mfaEnabled ? copy.enabled : copy.disabled}
+              </span>
+            ) : null}
+          </div>
+          {mfaEnabled ? (
+            <button type="button" className="account-button account-button--secondary" onClick={() => setPanel('2fa-manage')}>
+              {copy.manage}
+            </button>
+          ) : mfaEnabled === false ? (
+            <Link to="/account/security/two-factor/setup" className="account-button account-button--secondary">{copy.enable}</Link>
+          ) : null}
+        </article>
+
+        <Link to="/account/devices" className="account-surface account-setting-row account-setting-link">
+          <span className="account-setting-icon" aria-hidden="true"><MonitorSmartphone size={19} /></span>
+          <div className="account-setting-copy">
+            <h2>{messages.common.devices}</h2>
+            <p>{copy.devicesDescription}</p>
+          </div>
+          <ChevronRight aria-hidden="true" className="account-setting-arrow" size={20} />
+        </Link>
+      </section>
+
+      <AccountDialog
+        open={passwordDrawerOpen}
+        title={passwordCopy.title}
+        labelId="account-password-drawer-title"
+        className="account-dialog--drawer"
+        closeLabel={messages.common.close}
+        onRequestClose={closePanel}
+      >
+        <p className="account-dialog-description">{passwordCopy.description}</p>
+        {passwordNotice ? <AuthAlert tone="error">{passwordNotice}</AuthAlert> : null}
+        <form className="account-password-form" onSubmit={submitPassword} noValidate>
+          <PasswordField
+            id="account-current-password"
+            label={passwordCopy.current}
+            value={password.current}
+            visible={passwordVisible.current}
+            onChange={(value) => setPassword((current) => ({ ...current, current: value }))}
+            onToggle={() => setPasswordVisible((current) => ({ ...current, current: !current.current }))}
+            autoComplete="current-password"
+            disabled={passwordBusy}
+            error={currentPasswordError}
+            showLabel={passwordCopy.show}
+            hideLabel={passwordCopy.hide}
+          />
+          <Link className="account-forgot-link" to="/auth/forgot-password">{passwordCopy.forgot}</Link>
+          <PasswordField
+            id="account-new-password"
+            label={passwordCopy.next}
+            value={password.next}
+            visible={passwordVisible.next}
+            onChange={(value) => setPassword((current) => ({ ...current, next: value }))}
+            onToggle={() => setPasswordVisible((current) => ({ ...current, next: !current.next }))}
+            autoComplete="new-password"
+            disabled={passwordBusy}
+            showLabel={passwordCopy.show}
+            hideLabel={passwordCopy.hide}
+          />
+          <div className="account-password-requirements" aria-live="polite">
+            <p>{passwordCopy.requirementTitle}</p>
+            <div className="account-password-meter" role="progressbar" aria-label={passwordCopy.requirementTitle} aria-valuemin={0} aria-valuemax={4} aria-valuenow={requirementCount}>
+              <span style={{ width: `${requirementCount * 25}%` }} />
             </div>
-            {profileNotice ? <AuthAlert tone={profileNotice.tone}>{profileNotice.text}</AuthAlert> : null}
-            {profileError ? <AuthAlert tone="error">{profileError}</AuthAlert> : null}
-            {profileEditing ? (
-              <form className="account-profile-form" onSubmit={handleUpdateProfile} noValidate>
-                <label className="auth-field" htmlFor="profile-display-name">
-                  <span className="auth-label">Tên hiển thị</span>
-                  <input
-                    autoComplete="name"
-                    autoFocus
-                    className="auth-input"
-                    id="profile-display-name"
-                    maxLength={100}
-                    onChange={(event) => setProfileDraft(event.target.value)}
-                    value={profileDraft}
-                    aria-describedby="profile-name-hint"
-                  />
-                  <span className="auth-field-hint" id="profile-name-hint">Tên này sẽ xuất hiện trên hồ sơ của bạn.</span>
-                </label>
-                <div className="auth-field">
-                  <span className="auth-label">Email đăng nhập</span>
-                  <input className="auth-input" readOnly value={profile?.email ?? 'Chưa có email'} aria-label="Email đăng nhập (chỉ đọc)" />
-                  <span className="auth-field-hint">Email chưa thể thay đổi tại đây.</span>
-                </div>
-                <div className="account-profile-actions">
-                  <button type="submit" className="auth-primary" disabled={profileBusy || !profile}>
-                    {profileBusy ? 'Đang lưu…' : 'Lưu thay đổi'}
+            <ul>
+              {(Object.keys(requirements) as PasswordRequirement[]).map((key) => (
+                <li key={key} className={requirements[key] ? 'is-met' : ''}>
+                  <span aria-hidden="true">{requirements[key] ? <Check size={13} /> : <span className="account-requirement-dot" />}</span>
+                  {passwordCopy[key]}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <PasswordField
+            id="account-confirm-password"
+            label={passwordCopy.confirm}
+            value={password.confirm}
+            visible={passwordVisible.confirm}
+            onChange={(value) => setPassword((current) => ({ ...current, confirm: value }))}
+            onToggle={() => setPasswordVisible((current) => ({ ...current, confirm: !current.confirm }))}
+            autoComplete="new-password"
+            disabled={passwordBusy}
+            error={password.confirm && !passwordMatches ? passwordCopy.mismatch : undefined}
+            showLabel={passwordCopy.show}
+            hideLabel={passwordCopy.hide}
+          />
+          {password.confirm && passwordMatches ? (
+            <p className="account-password-match is-met" role="status">{passwordCopy.match}</p>
+          ) : null}
+          <button type="submit" className="account-button account-button--primary account-dialog-primary" disabled={!passwordValid || passwordBusy} aria-busy={passwordBusy}>
+            {passwordBusy ? passwordCopy.updating : passwordCopy.update}
+          </button>
+        </form>
+      </AccountDialog>
+
+      <AccountDialog
+        open={mfaDrawerOpen}
+        title={mfaCopy.manageTitle}
+        labelId="account-mfa-drawer-title"
+        className="account-dialog--drawer"
+        closeLabel={messages.common.close}
+        onRequestClose={closePanel}
+      >
+        {mfaNotice ? (
+          <div className="account-dialog-alert">
+            <AuthAlert tone={stepUpAction ? 'info' : 'error'}>{mfaNotice}</AuthAlert>
+            {stepUpAction ? (
+              <button type="button" className="account-button account-button--primary" onClick={() => void logout()}>
+                {mfaCopy.reauthenticate}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
+        {recoveryCodes.length > 0 ? (
+          <div className="account-recovery-panel" aria-live="polite">
+            <div className="account-warning-box"><AlertTriangle aria-hidden="true" size={18} /><p>{mfaCopy.codesWarning}</p></div>
+            <ol className="account-recovery-codes">
+              {recoveryCodes.map((code) => <li key={code}><code>{code}</code></li>)}
+            </ol>
+            <div className="account-recovery-actions">
+              <button type="button" className="account-button account-button--secondary" onClick={() => void copyRecoveryCodes()}>
+                {codesCopied ? messages.common.copied : mfaCopy.copyCodes}
+              </button>
+              <button type="button" className="account-button account-button--secondary" onClick={downloadRecoveryCodes}>{mfaCopy.downloadCodes}</button>
+            </div>
+            <label className="account-checkbox-row">
+              <input type="checkbox" checked={codesAcknowledged} onChange={(event) => setCodesAcknowledged(event.target.checked)} />
+              <span>{mfaCopy.savedCheck}</span>
+            </label>
+            {closeBlocked ? <p className="account-field-error" role="alert">{mfaCopy.closeBlocked}</p> : null}
+            <button type="button" className="account-button account-button--primary account-dialog-primary" disabled={!codesAcknowledged} onClick={finishRecoveryCodes}>
+              {mfaCopy.finish}
+            </button>
+          </div>
+        ) : stepUpAction ? null : mfaEnabled ? (
+          <>
+            {confirmAction ? (
+              <div className="account-confirm-panel" role="alertdialog" aria-labelledby="account-mfa-confirm-title" aria-describedby="account-mfa-confirm-description" aria-modal="true">
+                <span className="account-warning-icon" aria-hidden="true"><AlertTriangle size={19} /></span>
+                <h3 id="account-mfa-confirm-title">{confirmAction === 'disable' ? mfaCopy.disableTitle : mfaCopy.regenerateConfirm}</h3>
+                <p id="account-mfa-confirm-description">{confirmAction === 'disable' ? mfaCopy.disableWarning : mfaCopy.regenerateWarning}</p>
+                {confirmAction === 'regenerate' ? <p className="account-confirm-secondary-copy">{mfaCopy.regenerateDescription}</p> : null}
+                <div className="account-dialog-actions">
+                  <button type="button" className={`account-button ${confirmAction === 'disable' ? 'account-button--danger' : 'account-button--primary'}`} disabled={mfaBusy} onClick={() => void (confirmAction === 'disable' ? runDisable() : runRegenerate())}>
+                    {mfaBusy ? messages.common.loading : confirmAction === 'disable' ? mfaCopy.disableConfirm : mfaCopy.regenerateConfirm}
                   </button>
-                  <button
-                    type="button"
-                    className="auth-secondary"
-                    disabled={profileBusy}
-                    onClick={() => {
-                      setProfileDraft(profile?.displayName?.trim() || sessionName);
-                      setProfileEditing(false);
-                      setProfileNotice(null);
-                    }}
-                  >
-                    Hủy
-                  </button>
+                  <button type="button" className="account-button account-button--ghost" disabled={mfaBusy} onClick={() => setConfirmAction(null)}>{messages.common.cancel}</button>
                 </div>
-              </form>
+              </div>
             ) : (
-              <dl className="m-0 grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-                <div className="min-w-0">
-                  <dt className="text-sm text-muted">Tên hiển thị</dt>
-                  <dd className="m-0 mt-1 break-words font-semibold text-ink">{profileLoading ? 'Đang tải…' : profileName}</dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-sm text-muted">Email đăng nhập</dt>
-                  <dd className="m-0 mt-1 break-all font-semibold text-ink">{profileLoading ? 'Đang tải…' : profile?.email || 'Chưa có email'}</dd>
-                </div>
-                <div>
-                  <dt className="text-sm text-muted">Đăng nhập bằng</dt>
-                  <dd className="m-0 mt-1 font-semibold text-ink">{loginMethod}</dd>
-                </div>
-                <div>
-                  <dt className="text-sm text-muted">Trạng thái</dt>
-                  <dd className="m-0 mt-1 inline-flex items-center gap-2 font-semibold text-accent">
-                    <span aria-hidden="true" className="h-2 w-2 rounded-full bg-accent" />{isAuthenticated ? 'Đang hoạt động' : 'Chưa đăng nhập'}
-                  </dd>
-                </div>
-              </dl>
+              <>
+                <section className="account-mfa-action-block">
+                  <h3>{mfaCopy.regenerate}</h3>
+                  <p>{mfaCopy.regenerateDescription}</p>
+                  <button type="button" className="account-button account-button--secondary" onClick={() => setConfirmAction('regenerate')}>
+                    {mfaCopy.regenerate}
+                  </button>
+                </section>
+                <div className="account-dialog-divider" />
+                <section className="account-mfa-action-block">
+                  <h3>{mfaCopy.disableAction}</h3>
+                  <p>{mfaCopy.disableWarning}</p>
+                  <button type="button" className="account-button account-button--danger" onClick={() => setConfirmAction('disable')}>
+                    {mfaCopy.disableAction}
+                  </button>
+                </section>
+              </>
             )}
+          </>
+        ) : mfaError ? (
+          <div className="account-dialog-alert">
+            <AuthAlert tone="error">{copy.statusError}</AuthAlert>
+            <button type="button" className="account-button account-button--secondary" onClick={() => void loadMfaStatus()}>{messages.common.retry}</button>
           </div>
-        </section>
-
-        <div id="account-security" className="scroll-mt-24">
-          <div className="mb-5">
-            <span className="auth-card-kicker">BẢO VỆ TÀI KHOẢN</span>
-            <h2 className="mb-1 mt-1 text-xl font-bold text-ink">Bảo mật</h2>
-            <p className="m-0 text-sm text-muted">Cập nhật mật khẩu và quản lý xác thực hai bước.</p>
+        ) : (
+          <div className="account-dialog-alert">
+            <AuthAlert tone="info">{copy.disabled}</AuthAlert>
+            <Link to="/account/security/two-factor/setup" className="account-button account-button--secondary">{copy.enable}</Link>
           </div>
-          <div className="account-security-grid">
-            {renderPasswordSection}
-            {renderMfaSection}
-          </div>
-        </div>
-      </div>
+        )}
+      </AccountDialog>
     </main>
   );
 }
