@@ -86,7 +86,6 @@
   text-align: center;
 }
 
-.ticket-wallet-tab-note,
 .ticket-wallet-pending,
 .ticket-wallet-loaded-note {
   margin: 0 0 14px;
@@ -106,8 +105,7 @@
   color: #b9c0c5;
 }
 
-.ticket-wallet-pending code,
-.ticket-wallet-order-reference code {
+.ticket-wallet-pending code {
   display: block;
   overflow-wrap: anywhere;
   margin-top: 7px;
@@ -183,6 +181,62 @@
   color: #d0d5d9;
   font-size: 11px;
   white-space: nowrap;
+}
+
+.ticket-wallet-orders {
+  border-top: 1px solid var(--tbx-border);
+}
+
+.ticket-wallet-order + .ticket-wallet-order {
+  border-top: 1px solid var(--tbx-border);
+}
+
+.ticket-wallet-order-summary {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 18px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ticket-wallet-order-summary::-webkit-details-marker {
+  display: none;
+}
+
+.ticket-wallet-order-summary::before {
+  width: 0;
+  height: 0;
+  flex: 0 0 auto;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 6px solid var(--tbx-accent);
+  content: '';
+  transition: transform 160ms ease;
+}
+
+.ticket-wallet-order[open] > .ticket-wallet-order-summary::before {
+  transform: rotate(90deg);
+}
+
+.ticket-wallet-order-summary:focus-visible {
+  outline: 3px solid var(--tbx-focus);
+  outline-offset: -3px;
+}
+
+.ticket-wallet-order-label {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+}
+
+.ticket-wallet-order-label strong {
+  color: var(--tbx-ink);
+  font-size: 13px;
 }
 
 .ticket-wallet-ticket-list {
@@ -363,13 +417,6 @@
   color: var(--tbx-focus);
   font-size: 13px;
   font-weight: 650;
-}
-
-.ticket-wallet-order-reference {
-  margin: 0 auto;
-  max-width: 460px;
-  color: #f9dda0;
-  font-size: 13px;
 }
 
 .ticket-wallet-primary-link {
@@ -660,6 +707,11 @@
     font-size: 10px;
   }
 
+  .ticket-wallet-order-summary {
+    padding-right: 13px;
+    padding-left: 13px;
+  }
+
   .ticket-wallet-row {
     align-items: flex-start;
     flex-direction: column;
@@ -715,7 +767,8 @@
   .ticket-wallet-tab,
   .ticket-wallet-row-actions a,
   .ticket-wallet-id-row button,
-  .ticket-wallet-back {
+  .ticket-wallet-back,
+  .ticket-wallet-order-summary::before {
     scroll-behavior: auto;
     transition: none;
   }

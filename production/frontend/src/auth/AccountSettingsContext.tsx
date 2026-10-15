@@ -84,9 +84,8 @@ const accountMessages = {
     tickets: {
       eyebrow: 'VÍ VÉ', title: 'Vé của tôi', description: 'Xem vé đã cấp và mở mã QR khi đến sự kiện.',
       tabsLabel: 'Lọc vé', tabs: { all: 'Tất cả', upcoming: 'Sắp tới', past: 'Đã bắt đầu', cancelled: 'Đã thu hồi' },
-      startedNote: 'Suất đã đến giờ bắt đầu. API chưa cung cấp giờ kết thúc nên chưa thể xác định suất nào đã kết thúc.',
-      unknownEvent: 'Chưa có tên sự kiện', dateUnavailable: 'Chưa có giờ bắt đầu', venueUnavailable: 'Chưa có địa điểm', seatUnavailable: 'Chưa có dữ liệu ghế',
-      ticketCount: (count: number) => `${count} vé`, ticketNumber: (ordinal: number) => `Vé số ${ordinal}`,
+      showSession: 'Suất diễn', unknownEvent: 'Chưa có tên sự kiện', dateUnavailable: 'Chưa có giờ bắt đầu', venueUnavailable: 'Chưa có địa điểm', seatUnavailable: 'Chưa có dữ liệu ghế',
+      ticketCount: (count: number) => `${count} vé`, orderLabel: 'Đơn hàng', ticketNumber: (ordinal: number) => `Vé số ${ordinal}`,
       issued: 'Đã cấp', revoked: 'Đã thu hồi', revokedNote: 'Vé đã bị thu hồi nên không thể dùng để vào cổng.',
       details: 'Chi tiết', openQr: 'Mở mã QR', backToTickets: 'Quay lại vé của tôi',
       detailEyebrow: 'CHI TIẾT VÉ', showDate: 'Thời gian bắt đầu', venue: 'Địa điểm', seat: 'Ghế', createdAt: 'Ngày cấp vé',
@@ -94,7 +93,7 @@ const accountMessages = {
       emptyTitle: 'Bạn chưa có vé nào', emptyHint: 'Vé sẽ xuất hiện ở đây sau khi đơn hàng được thanh toán và vé đã được cấp.',
       emptyTab: { all: 'Không có vé nào.', upcoming: 'Không có vé sắp tới.', past: 'Chưa có suất nào đến giờ bắt đầu.', cancelled: 'Không có vé đã thu hồi.' },
       explore: 'Khám phá sự kiện', refresh: 'Kiểm tra lại', issuanceTitle: 'Đang cấp vé',
-      issuanceHint: 'Đơn đã thanh toán. Ví sẽ tự làm mới khi vé được cấp.', issuanceOverdue: 'Vé chưa được cấp sau 10 phút. Mã đơn cần gửi bộ phận hỗ trợ:', orderReference: 'Mã đơn:',
+      issuanceHint: 'Đơn đã thanh toán. Ví sẽ tự làm mới khi vé được cấp.', issuanceOverdue: 'Vé chưa được cấp sau 10 phút. Vui lòng liên hệ bộ phận hỗ trợ về đơn hàng này.',
       loadedNote: (count: number) => `Đang hiển thị ${count} vé đã tải. Có thể còn vé ở trang sau.`,
       listError: 'Không tải được danh sách vé. Vui lòng thử lại.', loadMoreError: 'Không tải thêm được vé. Vui lòng thử lại.', loadMore: 'Tải thêm vé', loadingMore: 'Đang tải vé…',
       notFoundTitle: 'Không tìm thấy vé', notFoundHint: 'Vé này không có trong danh sách tài khoản của bạn.',
@@ -188,9 +187,8 @@ const accountMessages = {
     tickets: {
       eyebrow: 'TICKET WALLET', title: 'My tickets', description: 'View issued tickets and open the QR code at the event.',
       tabsLabel: 'Filter tickets', tabs: { all: 'All', upcoming: 'Upcoming', past: 'Started', cancelled: 'Revoked' },
-      startedNote: 'The show start time has passed. The API does not provide an end time, so this cannot confirm that a show has finished.',
-      unknownEvent: 'Event name unavailable', dateUnavailable: 'Start time unavailable', venueUnavailable: 'Venue unavailable', seatUnavailable: 'Seat details unavailable',
-      ticketCount: (count: number) => `${count} tickets`, ticketNumber: (ordinal: number) => `Ticket ${ordinal}`,
+      showSession: 'Show time', unknownEvent: 'Event name unavailable', dateUnavailable: 'Start time unavailable', venueUnavailable: 'Venue unavailable', seatUnavailable: 'Seat details unavailable',
+      ticketCount: (count: number) => `${count} tickets`, orderLabel: 'Order', ticketNumber: (ordinal: number) => `Ticket ${ordinal}`,
       issued: 'Issued', revoked: 'Revoked', revokedNote: 'This ticket was revoked and cannot be used for entry.',
       details: 'Details', openQr: 'Open QR code', backToTickets: 'Back to my tickets',
       detailEyebrow: 'TICKET DETAILS', showDate: 'Start time', venue: 'Venue', seat: 'Seat', createdAt: 'Issued on',
@@ -198,7 +196,7 @@ const accountMessages = {
       emptyTitle: 'No tickets yet', emptyHint: 'Tickets will appear here after an order is paid and the tickets have been issued.',
       emptyTab: { all: 'No tickets found.', upcoming: 'No upcoming tickets.', past: 'No shows have started yet.', cancelled: 'No revoked tickets.' },
       explore: 'Explore events', refresh: 'Check again', issuanceTitle: 'Issuing your tickets',
-      issuanceHint: 'Your order is paid. This wallet will refresh when the tickets are issued.', issuanceOverdue: 'Tickets have not arrived after 10 minutes. Share this order ID with support:', orderReference: 'Order ID:',
+      issuanceHint: 'Your order is paid. This wallet will refresh when the tickets are issued.', issuanceOverdue: 'Tickets have not arrived after 10 minutes. Please contact support about this order.',
       loadedNote: (count: number) => `Showing ${count} loaded tickets. More may be available on the next page.`,
       listError: 'Could not load your tickets. Please try again.', loadMoreError: 'Could not load more tickets. Please try again.', loadMore: 'Load more tickets', loadingMore: 'Loading tickets…',
       notFoundTitle: 'Ticket not found', notFoundHint: 'This ticket is not in your account.',
@@ -256,3 +254,5 @@ export function useAccountLanguage(): AccountLanguageValue {
   if (!value) throw new Error('useAccountLanguage must be used inside AccountLanguageProvider');
   return value;
 }
+
+/** Organizer routes also render this shell in isolated tests and embedded contexts. */

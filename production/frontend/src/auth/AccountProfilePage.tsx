@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Camera, LockKeyhole, UserRound } from 'lucide-react';
 import { useAuth } from '../shared/auth';
 import { ApiError } from '../shared/apiTypes';
 import { useToast } from '../components/ui/Toast';
@@ -124,7 +123,7 @@ export function AccountProfilePage() {
           </div>
           <div className="account-avatar-action" title={copy.avatarSoon}>
             <button type="button" className="account-button account-button--ghost" disabled aria-describedby="account-avatar-help">
-              <Camera aria-hidden="true" size={16} /> {copy.changeAvatar}
+              {copy.changeAvatar}
             </button>
             <span id="account-avatar-help">{copy.avatarSoon}</span>
           </div>
@@ -132,10 +131,7 @@ export function AccountProfilePage() {
 
         <form className="account-profile-form" onSubmit={handleSave} noValidate>
           <div className="account-section-heading">
-            <span className="account-section-icon" aria-hidden="true"><UserRound size={19} /></span>
-            <div>
-              <h2 id="account-profile-details-title">{copy.detailsTitle}</h2>
-            </div>
+            <h2 id="account-profile-details-title">{copy.detailsTitle}</h2>
           </div>
 
           {saveError ? <AuthAlert tone="error">{saveError}</AuthAlert> : null}
@@ -164,17 +160,14 @@ export function AccountProfilePage() {
 
           <div className="account-form-field">
             <label htmlFor="account-email">{copy.email}</label>
-            <div className="account-readonly-field">
-              <input
-                id="account-email"
-                type="email"
-                autoComplete="email"
-                readOnly
-                value={profile?.email ?? (loading ? messages.common.loading : loadError ? copy.emailLoadError : copy.emailUnavailable)}
-                aria-describedby="account-email-help"
-              />
-              <LockKeyhole aria-hidden="true" size={16} />
-            </div>
+            <input
+              id="account-email"
+              type="email"
+              autoComplete="email"
+              readOnly
+              value={profile?.email ?? (loading ? messages.common.loading : loadError ? copy.emailLoadError : copy.emailUnavailable)}
+              aria-describedby="account-email-help"
+            />
             <small id="account-email-help">{copy.emailHint}</small>
           </div>
 

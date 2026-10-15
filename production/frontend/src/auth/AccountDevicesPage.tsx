@@ -1,4 +1,3 @@
-import { MonitorSmartphone } from 'lucide-react';
 import { useAccountLanguage } from './AccountSettingsContext';
 
 export function AccountDevicesPage() {
@@ -13,7 +12,6 @@ export function AccountDevicesPage() {
         <p>{copy.description}</p>
       </header>
       <section className="account-surface account-coming-soon" aria-labelledby="account-devices-soon-title">
-        <span className="account-section-icon" aria-hidden="true"><MonitorSmartphone size={20} /></span>
         <div>
           <h2 id="account-devices-soon-title">{copy.emptyTitle}</h2>
           <p>{copy.emptyDescription}</p>

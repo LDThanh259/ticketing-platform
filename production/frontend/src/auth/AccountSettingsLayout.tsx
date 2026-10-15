@@ -1,5 +1,4 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { LockKeyhole, MonitorSmartphone, UserRound } from 'lucide-react';
 import { useAccountLanguage } from './AccountSettingsContext';
 import './account-settings.css';
 
@@ -10,9 +9,9 @@ export function AccountSettingsLayout() {
   const { locale, setLocale, messages } = useAccountLanguage();
   const nav = messages.common;
   const items = [
-    { to: '/account/profile', label: nav.profile, icon: UserRound },
-    { to: '/account/security', label: nav.security, icon: LockKeyhole },
-    { to: '/account/devices', label: nav.devices, icon: MonitorSmartphone, soon: !devicesEnabled },
+    { to: '/account/profile', label: nav.profile },
+    { to: '/account/security', label: nav.security },
+    { to: '/account/devices', label: nav.devices, soon: !devicesEnabled },
   ];
 
   return (
@@ -27,14 +26,13 @@ export function AccountSettingsLayout() {
         <aside className="account-settings-sidebar">
           <p className="account-settings-sidebar-title">{messages.common.account}</p>
           <nav className="account-settings-nav" aria-label={messages.common.account}>
-            {items.map(({ to, label, icon: Icon, soon }) => (
+            {items.map(({ to, label, soon }) => (
               <NavLink
                 key={to}
                 to={to}
                 end
                 className={({ isActive }) => `account-settings-nav-link${isActive ? ' is-active' : ''}`}
               >
-                <Icon aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
                 <span className="min-w-0 flex-1">{label}</span>
                 {soon ? <span className="account-settings-nav-badge">{messages.common.comingSoon}</span> : null}
               </NavLink>

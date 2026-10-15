@@ -30,7 +30,7 @@ interface TicketWalletContext {
   now: number;
 }
 
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 20;
 const ISSUANCE_SUPPORT_AFTER_MS = 10 * 60_000;
 
 /** Owner-scoped list shell shared by list, detail, and QR routes. */
@@ -85,7 +85,7 @@ export function TicketWalletPage() {
   useEffect(() => {
     const controller = new AbortController();
     setOrdersLoaded(false);
-    bookingApi.listOrders(1, 100, controller.signal)
+    bookingApi.listOrders(1, 20, controller.signal)
       .then((page) => {
         if (!controller.signal.aborted) setOrders(page.items ?? []);
       })
@@ -143,7 +143,7 @@ export function TicketWalletPage() {
       try {
         const [ticketPage, orderPage] = await Promise.all([
           ticketApi.list(undefined, null, PAGE_SIZE),
-          bookingApi.listOrders(1, 100),
+          bookingApi.listOrders(1, 20),
         ]);
         if (!active) return;
         setTickets((current) => {
@@ -224,11 +224,6 @@ export function TicketWalletListPage() {
     return (
       <section className="ticket-wallet-empty-wrap">
         <EmptyState title={title} hint={hint} />
-        {overdueOrders.length > 0 && (
-          <p className="ticket-wallet-order-reference">
-            {messages.tickets.orderReference} <code>{overdueOrders[0].orderId}</code>
-          </p>
-        )}
         {!pending && <Link className="ticket-wallet-primary-link" to="/catalog">{messages.tickets.explore}</Link>}
         {pending && <button className="ticket-wallet-secondary-button" type="button" onClick={wallet.reload}>{messages.tickets.refresh}</button>}
       </section>
@@ -240,7 +235,6 @@ export function TicketWalletListPage() {
       {!wallet.hasMore && wallet.ordersLoaded && wallet.orders.some((order) => order.status === 'Paid' && !wallet.tickets.some((ticket) => ticket.orderId === order.orderId)) && (
         <p className="ticket-wallet-pending" role="status" aria-live="polite">
           {overdueOrders.length ? messages.tickets.issuanceOverdue : messages.tickets.issuanceHint}
-          {overdueOrders.length > 0 && <code>{overdueOrders[0].orderId}</code>}
         </p>
       )}
 
@@ -261,8 +255,6 @@ export function TicketWalletListPage() {
         ))}
       </nav>
 
-      {tab === 'past' && <p className="ticket-wallet-tab-note">{messages.tickets.startedNote}</p>}
-
       {groups.length === 0 ? (
         <section className="ticket-wallet-empty-tab">
           <p>{messages.tickets.emptyTab[tab]}</p>
@@ -277,19 +269,31 @@ export function TicketWalletListPage() {
                   <h2 id={`show-${group.showId}`}>{group.eventName || messages.tickets.unknownEvent}</h2>
                   <div className="ticket-wallet-group-meta">
                     {group.showStartAt ? (
-                      <span><CalendarDays aria-hidden="true" />{formatDateTime(group.showStartAt, locale)}</span>
-                    ) : <span>{messages.tickets.dateUnavailable}</span>}
+                      <span><CalendarDays aria-hidden="true" />{messages.tickets.showSession}: {formatDateTime(group.showStartAt, locale)}</span>
+                    ) : <span>{messages.tickets.showSession}: {messages.tickets.dateUnavailable}</span>}
                     {group.venueName ? <span><MapPin aria-hidden="true" />{group.venueName}</span> : null}
                   </div>
                 </div>
                 <span className="ticket-wallet-group-count">{messages.tickets.ticketCount(group.tickets.length)}</span>
               </header>
 
-              <ul className="ticket-wallet-ticket-list">
-                {group.tickets.map((ticket) => (
-                  <TicketRow key={ticket.ticketId} ticket={ticket} />
+              <div className="ticket-wallet-orders">
+                {group.orders.map((order) => (
+                  <details className="ticket-wallet-order" key={order.orderId}>
+                    <summary className="ticket-wallet-order-summary">
+                      <span className="ticket-wallet-order-label">
+                        <strong>{messages.tickets.orderLabel}</strong>
+                      </span>
+                      <span className="ticket-wallet-group-count">{messages.tickets.ticketCount(order.tickets.length)}</span>
+                    </summary>
+                    <ul className="ticket-wallet-ticket-list">
+                      {order.tickets.map((ticket) => (
+                        <TicketRow key={ticket.ticketId} ticket={ticket} />
+                      ))}
+                    </ul>
+                  </details>
                 ))}
-              </ul>
+              </div>
             </section>
           ))}
         </div>
@@ -550,17 +554,34 @@ function ticketTabFor(ticket: TicketView, now: number): Exclude<TicketTab, 'all'
 }
 
 function groupTickets(tickets: TicketView[]) {
-  const groups = new Map<string, { showId: string; eventName: string | null; showStartAt: string | null; venueName: string | null; tickets: TicketView[] }>();
+  const groups = new Map<string, {
+    showId: string;
+    eventName: string | null;
+    showStartAt: string | null;
+    venueName: string | null;
+    tickets: TicketView[];
+    orders: { orderId: string; tickets: TicketView[] }[];
+    orderById: Map<string, { orderId: string; tickets: TicketView[] }>;
+  }>();
   for (const ticket of tickets) {
-    const current = groups.get(ticket.showId);
-    if (current) current.tickets.push(ticket);
-    else groups.set(ticket.showId, {
+    const group = groups.get(ticket.showId) ?? {
       showId: ticket.showId,
       eventName: ticket.eventName ?? null,
       showStartAt: ticket.showStartAt ?? null,
       venueName: ticket.venueName ?? null,
-      tickets: [ticket],
-    });
+      tickets: [],
+      orders: [],
+      orderById: new Map<string, { orderId: string; tickets: TicketView[] }>(),
+    };
+    let order = group.orderById.get(ticket.orderId);
+    if (!order) {
+      order = { orderId: ticket.orderId, tickets: [] };
+      group.orderById.set(ticket.orderId, order);
+      group.orders.push(order);
+    }
+    group.tickets.push(ticket);
+    order.tickets.push(ticket);
+    groups.set(ticket.showId, group);
   }
   return Array.from(groups.values());
 }
