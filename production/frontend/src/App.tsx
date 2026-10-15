@@ -44,6 +44,8 @@ import { PayPalPaymentTestPage } from './payment/PayPalPaymentTestPage';
 import { PayPalReturnPage } from './payment/PayPalReturnPage';
 import { CheckoutPage } from './checkout/CheckoutPage';
 import { TicketDetailPage, TicketQrPage, TicketWalletListPage, TicketWalletPage } from './tickets/TicketWalletPage';
+import LegacyOrganizerEventRedirect from './organizer/LegacyOrganizerEventRedirect';
+import { OrganizerLocaleProvider } from './organizer/OrganizerLocaleContext';
 
 const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 const MapEditorPage = lazy(() => import('./map/MapEditorPage'));
@@ -150,27 +152,29 @@ export function App() {
             </Route>
           </Route>
 
-          {/* Organizer pages keep their existing shell and URLs. */}
-          <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.read.own" />}>
-            <Route path="/my-events" element={<MyEventsPage />} />
-          </Route>
-          <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.create" />}>
-            <Route path="/create" element={<CreateEventPage />} />
-          </Route>
-          <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.update" />}>
-            <Route path="/edit/:id" element={<CreateEventPage />} />
-            <Route path="/my-events/:eventId/map" element={<MapEditorPage />} />
-          </Route>
-          {/* Organizer Center — các màn hình gắn với MỘT sự kiện. Quyền khớp với
-              endpoint phía sau: đọc tổng quan/báo cáo và xem người tham dự là hai quyền
-              khác nhau vì báo cáo có dữ liệu tài chính còn danh sách tham dự có PII. */}
-          <Route element={<ProtectedRoute area="my-events" />}>
-            <Route path="/my-events/overview" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><OrganizerPortfolioOverviewPage /></ProtectedRoute>} />
-            <Route path="/my-events/:eventId" element={<EventWorkspaceLayout />}>
-              <Route index element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventOverviewPage /></ProtectedRoute>} />
-              <Route path="reports" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventReportsPage /></ProtectedRoute>} />
-              <Route path="attendees" element={<ProtectedRoute permissionKey="catalog.events.attendees.read"><EventAttendeesPage /></ProtectedRoute>} />
-              <Route path="gates" element={<ProtectedRoute permissionKey="admission.assignment.manage"><OrganizerGatesPage /></ProtectedRoute>} />
+          <Route element={<OrganizerLocaleProvider><Outlet /></OrganizerLocaleProvider>}>
+            {/* Organizer pages keep existing list/edit URLs. */}
+            <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.read.own" />}>
+              <Route path="/my-events" element={<MyEventsPage />} />
+            </Route>
+            <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.create" />}>
+              <Route path="/create" element={<CreateEventPage />} />
+            </Route>
+            <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.update" />}>
+              <Route path="/edit/:id" element={<CreateEventPage />} />
+              <Route path="/my-events/:eventId/map" element={<MapEditorPage />} />
+            </Route>
+            {/* Organizer Center — route scope keeps organization identity explicit. */}
+            <Route element={<ProtectedRoute area="my-events" />}>
+              <Route path="/my-events/overview" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><OrganizerPortfolioOverviewPage /></ProtectedRoute>} />
+              <Route path="/my-events/:eventId/*" element={<LegacyOrganizerEventRedirect />} />
+              <Route path="/org/:orgId/events/:eventId" element={<EventWorkspaceLayout />}>
+                <Route index element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventOverviewPage /></ProtectedRoute>} />
+                <Route path="reports" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventReportsPage /></ProtectedRoute>} />
+                <Route path="attendees" element={<ProtectedRoute permissionKey="catalog.events.attendees.read"><EventAttendeesPage /></ProtectedRoute>} />
+                <Route path="checkin" element={<ProtectedRoute permissionKey="admission.assignment.manage"><OrganizerGatesPage /></ProtectedRoute>} />
+                <Route path="gates" element={<Navigate to="../checkin" relative="path" replace />} />
+              </Route>
             </Route>
           </Route>
         </Routes>
