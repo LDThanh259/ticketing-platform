@@ -2,15 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle,
   Check,
-  CheckCircle2,
   ChevronRight,
   Eye,
   EyeOff,
-  KeyRound,
-  MonitorSmartphone,
-  ShieldCheck,
 } from 'lucide-react';
 import { ApiError } from '../shared/apiTypes';
 import { useAuth } from '../shared/auth';
@@ -366,7 +361,6 @@ export function AccountSecurityPage() {
 
       <section className="account-settings-list" aria-label={copy.title}>
         <article className="account-surface account-setting-row">
-          <span className="account-setting-icon" aria-hidden="true"><KeyRound size={19} /></span>
           <div className="account-setting-copy">
             <h2>{copy.password}</h2>
             <p>{copy.passwordDescription}</p>
@@ -378,7 +372,6 @@ export function AccountSecurityPage() {
         </article>
 
         <article className="account-surface account-setting-row">
-          <span className="account-setting-icon" aria-hidden="true"><ShieldCheck size={19} /></span>
           <div className="account-setting-copy">
             <h2>{copy.twoFactor}</h2>
             <p>{copy.twoFactorDescription}</p>
@@ -388,7 +381,7 @@ export function AccountSecurityPage() {
             ) : null}
             {!mfaLoading && !mfaError && mfaEnabled !== null ? (
               <span className={`account-status-badge${mfaEnabled ? ' is-enabled' : ''}`}>
-                {mfaEnabled ? <CheckCircle2 aria-hidden="true" size={14} /> : <span aria-hidden="true" className="account-status-dot" />}
+                <span aria-hidden="true" className="account-status-dot" />
                 {mfaEnabled ? copy.enabled : copy.disabled}
               </span>
             ) : null}
@@ -403,7 +396,6 @@ export function AccountSecurityPage() {
         </article>
 
         <Link to="/account/devices" className="account-surface account-setting-row account-setting-link">
-          <span className="account-setting-icon" aria-hidden="true"><MonitorSmartphone size={19} /></span>
           <div className="account-setting-copy">
             <h2>{messages.common.devices}</h2>
             <p>{copy.devicesDescription}</p>
@@ -506,7 +498,7 @@ export function AccountSecurityPage() {
 
         {recoveryCodes.length > 0 ? (
           <div className="account-recovery-panel" aria-live="polite">
-            <div className="account-warning-box"><AlertTriangle aria-hidden="true" size={18} /><p>{mfaCopy.codesWarning}</p></div>
+            <div className="account-warning-box"><p>{mfaCopy.codesWarning}</p></div>
             <ol className="account-recovery-codes">
               {recoveryCodes.map((code) => <li key={code}><code>{code}</code></li>)}
             </ol>
@@ -529,7 +521,6 @@ export function AccountSecurityPage() {
           <>
             {confirmAction ? (
               <div className="account-confirm-panel" role="alertdialog" aria-labelledby="account-mfa-confirm-title" aria-describedby="account-mfa-confirm-description" aria-modal="true">
-                <span className="account-warning-icon" aria-hidden="true"><AlertTriangle size={19} /></span>
                 <h3 id="account-mfa-confirm-title">{confirmAction === 'disable' ? mfaCopy.disableTitle : mfaCopy.regenerateConfirm}</h3>
                 <p id="account-mfa-confirm-description">{confirmAction === 'disable' ? mfaCopy.disableWarning : mfaCopy.regenerateWarning}</p>
                 {confirmAction === 'regenerate' ? <p className="account-confirm-secondary-copy">{mfaCopy.regenerateDescription}</p> : null}

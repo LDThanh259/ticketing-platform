@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Check, Copy, Download, Smartphone } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../shared/auth';
 import { useToast } from '../components/ui/Toast';
@@ -170,7 +170,6 @@ export function TwoFactorSetupPage() {
 
         {step === 1 ? (
           <div className="account-setup-step-content">
-            <span className="account-setup-large-icon" aria-hidden="true"><Smartphone size={25} /></span>
             <h2>{copy.installTitle}</h2>
             <p>{copy.installDescription}</p>
             <button type="button" className="account-button account-button--primary account-setup-primary" disabled={busy} onClick={() => void startSetup()}>
@@ -190,7 +189,7 @@ export function TwoFactorSetupPage() {
               <span>{copy.manualKey}</span>
               <code>{setup.sharedKey}</code>
               <button type="button" className="account-button account-button--secondary" onClick={() => void copyValue(setup.sharedKey, 'key')}>
-                <Copy aria-hidden="true" size={15} /> {copied === 'key' ? messages.common.copied : messages.common.copy}
+                {copied === 'key' ? messages.common.copied : messages.common.copy}
               </button>
             </div>
             <form className="account-setup-code-form" onSubmit={verifyCode} noValidate>
@@ -218,10 +217,10 @@ export function TwoFactorSetupPage() {
             </ol>
             <div className="account-recovery-actions">
               <button type="button" className="account-button account-button--secondary" onClick={() => void copyValue(recoveryCodes.join('\n'), 'codes')}>
-                <Copy aria-hidden="true" size={15} /> {copied === 'codes' ? messages.common.copied : messages.mfa.copyCodes}
+                {copied === 'codes' ? messages.common.copied : messages.mfa.copyCodes}
               </button>
               <button type="button" className="account-button account-button--secondary" onClick={downloadCodes}>
-                <Download aria-hidden="true" size={15} /> {messages.mfa.downloadCodes}
+                {messages.mfa.downloadCodes}
               </button>
             </div>
             <label className="account-checkbox-row">
