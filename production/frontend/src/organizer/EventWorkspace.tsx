@@ -1,4 +1,4 @@
-import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import OrganizerLayout from './OrganizerLayout';
@@ -6,6 +6,8 @@ import type { OrganizerNavItem } from './OrganizerLayout';
 import { useAuth } from '../shared/auth';
 import { Outlet } from 'react-router-dom';
 import { ForbiddenPage } from '../shared/RouteStates';
+import { setCurrentOrganizationId } from '../shared/organizationContext';
+import { useOrganizerLocale } from './OrganizerLocaleContext';
 
 // ============================================================
 // Shell dùng chung cho các màn hình gắn với MỘT sự kiện
@@ -20,18 +22,18 @@ export type EventWorkspaceTab = 'overview' | 'attendees' | 'reports' | 'gates';
  * `catalog.events.reports.read`, Thành viên cần `catalog.events.attendees.read`. Hiện tab
  * mà người dùng không mở được là một cái bẫy: bấm vào thì bị chặn, tệ hơn là không thấy.
  */
-const TABS: { key: EventWorkspaceTab; label: string; permission: string }[] = [
-  { key: 'overview', label: 'Tổng quan', permission: 'catalog.events.reports.read' },
-  { key: 'attendees', label: 'Thành viên', permission: 'catalog.events.attendees.read' },
-  { key: 'reports', label: 'Quản lý báo cáo', permission: 'catalog.events.reports.read' },
-  { key: 'gates', label: 'Cổng check-in', permission: 'admission.assignment.manage' },
+const TABS: { key: EventWorkspaceTab; label: { vi: string; en: string }; permission: string }[] = [
+  { key: 'overview', label: { vi: 'Tổng quan', en: 'Overview' }, permission: 'catalog.events.reports.read' },
+  { key: 'attendees', label: { vi: 'Khách tham dự', en: 'Attendees' }, permission: 'catalog.events.attendees.read' },
+  { key: 'reports', label: { vi: 'Báo cáo', en: 'Reports' }, permission: 'catalog.events.reports.read' },
+  { key: 'gates', label: { vi: 'Check-in', en: 'Check-in' }, permission: 'admission.assignment.manage' },
 ];
 
 const TAB_ROUTES: Record<EventWorkspaceTab, string> = {
   overview: '',
   attendees: '/attendees',
   reports: '/reports',
-  gates: '/gates',
+  gates: '/checkin',
 };
 
 interface EventWorkspaceMetadata {
@@ -46,13 +48,14 @@ const logoutToHome = () => { window.location.href = '/'; };
 
 function EventWorkspaceEventTitle() {
   const metadata = useContext(EventWorkspaceMetadataContext);
+  const { locale } = useOrganizerLocale();
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <Link to="/my-events" aria-label="Về danh sách sự kiện" title="Về danh sách sự kiện" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#1f2937] text-[#9ca3af] transition hover:border-[#22c55e] hover:text-white">
+      <Link to="/my-events" aria-label={locale === 'en' ? 'Back to events' : 'Về danh sách sự kiện'} title={locale === 'en' ? 'Back to events' : 'Về danh sách sự kiện'} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#1f2937] text-[#9ca3af] transition hover:border-[#22c55e] hover:text-white">
         <ChevronLeft className="h-4 w-4" />
       </Link>
       <div className="min-w-0">
-        <h1 className="truncate text-lg font-black text-white">{metadata?.title ?? 'Đang tải sự kiện…'}</h1>
+        <h1 className="truncate text-lg font-black text-white">{metadata?.title ?? (locale === 'en' ? 'Loading event…' : 'Đang tải sự kiện…')}</h1>
         {metadata?.subtitle && <p className="truncate text-xs text-[#9ca3af]">{metadata.subtitle}</p>}
       </div>
     </div>
@@ -87,11 +90,14 @@ const EventWorkspaceShell = memo(function EventWorkspaceShell({
 });
 
 export function EventWorkspaceLayout() {
-  const { eventId = '' } = useParams();
+  const { eventId = '', orgId } = useParams();
   const navigate = useNavigate();
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
   const { hasPermission } = useAuth();
+  useLayoutEffect(() => {
+    if (orgId) setCurrentOrganizationId(orgId);
+  }, [orgId]);
   const [metadata, setMetadata] = useState<{ eventId: string; title: string; subtitle?: ReactNode }>({ eventId, title: 'Đang tải sự kiện…' });
   const tabs = useMemo(() => TABS.filter((tab) => hasPermission(tab.permission)), [hasPermission]);
   const onNavigate = useCallback((item: OrganizerNavItem) => {
@@ -103,7 +109,8 @@ export function EventWorkspaceLayout() {
       ? current
       : { eventId, title, subtitle });
   }, [eventId]);
-  const title = metadata.eventId === eventId ? metadata.title : 'Đang tải sự kiện…';
+  const { locale } = useOrganizerLocale();
+  const title = metadata.eventId === eventId ? metadata.title : locale === 'en' ? 'Loading event…' : 'Đang tải sự kiện…';
   const subtitle = metadata.eventId === eventId ? metadata.subtitle : undefined;
   const value = useMemo<EventWorkspaceMetadata>(() => ({
     title,
@@ -127,7 +134,8 @@ export function EventWorkspaceLayout() {
 
 function EventWorkspaceTabs({ eventId, tabs }: { eventId: string; tabs: typeof TABS }) {
   const location = useLocation();
-  const activeTab = location.pathname.endsWith('/gates')
+  const { locale } = useOrganizerLocale();
+  const activeTab = location.pathname.endsWith('/checkin') || location.pathname.endsWith('/gates')
     ? 'gates'
     : location.pathname.endsWith('/attendees')
     ? 'attendees'
@@ -136,9 +144,11 @@ function EventWorkspaceTabs({ eventId, tabs }: { eventId: string; tabs: typeof T
       : 'overview';
 
   return (
-    <nav aria-label="Mục sự kiện" className="mb-6 flex flex-wrap gap-1.5 border-b border-[#1f2937] pb-3">
+    <nav aria-label={locale === 'en' ? 'Event sections' : 'Mục sự kiện'} className="mb-6 flex min-w-0 gap-1.5 overflow-x-auto border-b border-[#1f2937] pb-3">
       {tabs.map((tab) => {
-        const to = `/my-events/${eventId}${TAB_ROUTES[tab.key]}`;
+        const orgId = location.pathname.match(/^\/org\/([^/]+)\//)?.[1];
+        const base = orgId ? `/org/${orgId}/events/${eventId}` : `/my-events/${eventId}`;
+        const to = `${base}${TAB_ROUTES[tab.key]}`;
         const active = tab.key === activeTab;
         return (
           <Link
@@ -147,7 +157,7 @@ function EventWorkspaceTabs({ eventId, tabs }: { eventId: string; tabs: typeof T
             aria-current={active ? 'page' : undefined}
             className={`rounded-lg px-3.5 py-2 text-xs font-bold transition ${active ? 'bg-[#22c55e] text-black' : 'bg-[#1c212b] text-[#9ca3af] hover:bg-[#2d323f] hover:text-white'}`}
           >
-            {tab.label}
+            {tab.label[locale]}
           </Link>
         );
       })}
@@ -176,9 +186,11 @@ export default function EventWorkspace({
   children,
 }: EventWorkspaceProps) {
   const sharedMetadata = useContext(EventWorkspaceMetadataContext);
-  const base = `/my-events/${eventId}`;
+  const { orgId } = useParams();
+  const base = orgId ? `/org/${orgId}/events/${eventId}` : `/my-events/${eventId}`;
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
+  const { locale } = useOrganizerLocale();
   const tabs = TABS.filter((tab) => hasPermission(tab.permission));
 
   useEffect(() => {
@@ -220,15 +232,16 @@ export default function EventWorkspace({
           // Không có quyền nào trong workspace này: nói rõ thay vì để thanh tab rỗng rác
           // và một màn hình trắng dưới đó.
           <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] px-6 py-10 text-center">
-            <p className="text-sm font-semibold text-white">Bạn chưa có quyền xem mục này</p>
+            <p className="text-sm font-semibold text-white">{locale === 'en' ? 'You do not have access to this section.' : 'Bạn chưa có quyền xem mục này'}</p>
             <p className="mt-1.5 text-xs text-[#9ca3af]">
-              Liên hệ quản trị viên của tổ chức để được cấp quyền xem tổng quan, thành viên hoặc
-              báo cáo của sự kiện.
+              {locale === 'en'
+                ? 'Contact your organization admin to request access to event overview, attendees, or reports.'
+                : 'Liên hệ quản trị viên của tổ chức để được cấp quyền xem tổng quan, khách tham dự hoặc báo cáo của sự kiện.'}
             </p>
           </div>
         ) : (
           <>
-            <nav aria-label="Mục sự kiện" className="mb-6 flex flex-wrap gap-1.5 border-b border-[#1f2937] pb-3">
+            <nav aria-label={locale === 'en' ? 'Event sections' : 'Mục sự kiện'} className="mb-6 flex min-w-0 gap-1.5 overflow-x-auto border-b border-[#1f2937] pb-3">
               {tabs.map((tab) => {
                 const to = `${base}${TAB_ROUTES[tab.key]}`;
                 const active = tab.key === activeTab;
@@ -243,7 +256,7 @@ export default function EventWorkspace({
                         : 'bg-[#1c212b] text-[#9ca3af] hover:bg-[#2d323f] hover:text-white'
                     }`}
                   >
-                    {tab.label}
+                    {tab.label[locale]}
                   </Link>
                 );
               })}
@@ -274,10 +287,11 @@ export function WorkspaceState({
   onRetry?: () => void;
   children: ReactNode;
 }) {
+  const { locale } = useOrganizerLocale();
   if (loading) {
     return (
       <div aria-busy="true" aria-live="polite" className="rounded-xl border border-[#1f2937] bg-[#1c212b] px-6 py-12 text-center">
-        <p className="text-sm text-[#9ca3af]">Đang tải dữ liệu…</p>
+        <p className="text-sm text-[#cbd5e1]">{locale === 'en' ? 'Loading data…' : 'Đang tải dữ liệu…'}</p>
       </div>
     );
   }
@@ -291,7 +305,7 @@ export function WorkspaceState({
             onClick={onRetry}
             className="mt-4 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110"
           >
-            Thử lại
+            {locale === 'en' ? 'Try again' : 'Thử lại'}
           </button>
         )}
       </div>

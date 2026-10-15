@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OrganizerLayout from './OrganizerLayout';
@@ -73,13 +73,13 @@ describe('OrganizerLayout sidebar', () => {
   });
 
   it('nút nào không bấm được thì phải nói lý do, không im lặng', async () => {
-    // activeItem="reports" mà không truyền onNavigate: mục "Quản lý báo cáo" không có đường
+    // activeItem="reports" mà không truyền onNavigate: mục "Báo cáo" không có đường
     // đi mặc định (đường đi của nó phụ thuộc eventId), nên phải bị chặn kèm lý do.
     renderLayout('reports');
-    await screen.findByRole('button', { name: /Quản lý báo cáo/ });
+    await screen.findByRole('button', { name: /Báo cáo/ });
 
     const navButtons = screen.getAllByRole('button')
-      .filter((b) => /Sự kiện của tôi|Quản lý báo cáo|Điều khoản/.test(b.textContent ?? ''));
+      .filter((b) => /Sự kiện của tôi|Báo cáo|Điều khoản/.test(b.textContent ?? ''));
     expect(navButtons.length).toBeGreaterThan(0);
 
     for (const button of navButtons) {
@@ -90,5 +90,23 @@ describe('OrganizerLayout sidebar', () => {
       expect(title, `nút "${button.textContent}" không nói lý do`).toBeTruthy();
       expect(title!.length).toBeGreaterThan(0);
     }
+  });
+
+  it('replaces a raw organization field token with a clear fallback label', async () => {
+    apiFetch.mockResolvedValue([{ id: 'org-1', displayName: 'orgLegalname' }]);
+    renderLayout('events');
+
+    const selector = await screen.findByRole('combobox', { name: 'Tổ chức' });
+    expect(within(selector).getByRole('option', { name: 'Ban tổ chức' })).toBeInTheDocument();
+    expect(within(selector).queryByRole('option', { name: 'orgLegalname' })).toBeNull();
+  });
+
+  it('opens a mobile navigation drawer and closes it with Escape', async () => {
+    renderLayout('events');
+    fireEvent.click(screen.getByRole('button', { name: 'Mở menu' }));
+    expect(await screen.findByRole('dialog', { name: 'Điều hướng ban tổ chức' })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Điều hướng ban tổ chức' })).toBeNull());
   });
 });
