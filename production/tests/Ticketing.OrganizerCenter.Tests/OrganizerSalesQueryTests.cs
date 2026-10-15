@@ -8,6 +8,10 @@ using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Payment.Application;
 using Ticketing.Payment.Domain;
 using Ticketing.Payment.Persistence;
+using Ticketing.Inventory.Application;
+using Ticketing.Inventory.Domain;
+using Ticketing.Inventory.Domain.Enums;
+using Ticketing.Inventory.Infrastructure.Persistence;
 using Ticketing.Ticketing.Application;
 using Ticketing.Ticketing.Domain;
 using Ticketing.Ticketing.Persistence;
@@ -146,6 +150,46 @@ public sealed class OrganizerSalesQueryTests
     // ============================================================
     // Đơn hàng (Booking) — gross chỉ từ đơn Paid
     // ============================================================
+
+    [Fact]
+    public async Task TonKho_GomGAvaGhe_ChiTrongPhanViShow()
+    {
+        using var holder = NewInventory();
+        var db = holder.Context;
+        var show = Guid.NewGuid();
+        var gaType = Guid.NewGuid();
+        var seatType = Guid.NewGuid();
+        db.InventoryBuckets.Add(new InventoryBucket
+        {
+            Id = Guid.NewGuid(), ShowId = show, TicketTypeId = gaType,
+            SellableCapacity = 10, SoldQuantity = 3, HeldQuantity = 2,
+        });
+        AddInventoryUnit(db, show, seatType, InventoryUnitStatus.Available);
+        AddInventoryUnit(db, show, seatType, InventoryUnitStatus.Held);
+        AddInventoryUnit(db, show, seatType, InventoryUnitStatus.Sold);
+        AddInventoryUnit(db, show, seatType, InventoryUnitStatus.Blocked);
+        db.InventoryBuckets.Add(new InventoryBucket
+        {
+            Id = Guid.NewGuid(), ShowId = Guid.NewGuid(), TicketTypeId = Guid.NewGuid(),
+            SellableCapacity = 100, SoldQuantity = 1, HeldQuantity = 1,
+        });
+        db.SaveChanges();
+
+        var inventory = await new OrganizerInventoryQueries(db).GetByShowIdsAsync([show]);
+
+        var ga = inventory.Single(row => row.TicketTypeId == gaType);
+        Assert.Equal(10, ga.Capacity);
+        Assert.Equal(3, ga.Sold);
+        Assert.Equal(2, ga.Held);
+        Assert.Equal(5, ga.Available);
+        var seats = inventory.Single(row => row.TicketTypeId == seatType);
+        Assert.Equal(4, seats.Capacity);
+        Assert.Equal(1, seats.Sold);
+        Assert.Equal(1, seats.Held);
+        Assert.Equal(1, seats.Available);
+        Assert.Equal(1, seats.Blocked);
+        Assert.Equal(2, inventory.Count);
+    }
 
     [Fact]
     public async Task TongDoanhThu_ChiTinhDonPaid_KhongTinhGioChuaThanhToan()
@@ -301,6 +345,51 @@ public sealed class OrganizerSalesQueryTests
     }
 
     [Fact]
+    public async Task XuHuongBanHang_GomDonVaVeTheoNgayChiTrongPhanViShow()
+    {
+        using var holder = NewBooking();
+        var db = holder.Context;
+        var show = Guid.NewGuid();
+        var type = Guid.NewGuid();
+        AddOrder(db, show, OrderStatus.Paid, 200_000, Now.Date.AddDays(-2).AddHours(8), [(type, 100_000, 2)]);
+        AddOrder(db, show, OrderStatus.Paid, 300_000, Now.Date.AddDays(-2).AddHours(10), [(type, 100_000, 3)]);
+        AddOrder(db, show, OrderStatus.Paid, 400_000, Now.Date.AddDays(-1).AddHours(9), [(type, 100_000, 4)]);
+        AddOrder(db, show, OrderStatus.PendingPayment, 900_000, null, [(type, 100_000, 9)]);
+        AddOrder(db, Guid.NewGuid(), OrderStatus.Paid, 800_000, Now.Date.AddDays(-2), [(type, 100_000, 8)]);
+        db.SaveChanges();
+
+        var days = await new OrganizerOrderQueries(db).GetSalesByDayAsync(
+            [show], Now.Date.AddDays(-3), Now.Date);
+
+        Assert.Equal(2, days.Count);
+        Assert.Equal(2, days[0].PaidOrders);
+        Assert.Equal(5, days[0].TicketsSold);
+        Assert.Equal(500_000, days[0].GrossRevenueMinor);
+        Assert.Equal(1, days[1].PaidOrders);
+        Assert.Equal(4, days[1].TicketsSold);
+    }
+
+    [Fact]
+    public async Task DonHangGanDay_EmailChiTraVeChoCallerDuocUyQuyen()
+    {
+        using var holder = NewBooking();
+        var db = holder.Context;
+        var show = Guid.NewGuid();
+        AddOrder(db, show, OrderStatus.Paid, 100_000, Now, email: "buyer@example.com");
+        db.SaveChanges();
+
+        var query = new OrganizerOrderQueries(db);
+        var withoutEmail = Assert.Single(await query.ListRecentAsync([show], 5, includeBuyerEmail: false));
+        var withEmail = Assert.Single(await query.ListRecentAsync([show], 5, includeBuyerEmail: true));
+
+        Assert.Equal(show, withoutEmail.ShowId);
+        Assert.Null(withoutEmail.BuyerEmail);
+        Assert.Equal("buyer@example.com", withEmail.BuyerEmail);
+        Assert.Null(withEmail.ShowStartAt); // historical orders did not all persist a show snapshot
+        Assert.NotEqual(Guid.Empty, withoutEmail.OrderId); // internal join key; controller never serializes this record
+    }
+
+    [Fact]
     public async Task DanhSachDon_MacDinhKhongTraEmail_NgoiRaCallerBatTat()
     {
         using var holder = NewBooking();
@@ -400,6 +489,23 @@ public sealed class OrganizerSalesQueryTests
         Assert.False(byOrder.ContainsKey(other));
     }
 
+    [Fact]
+    public async Task PaymentProvider_ChiTraVeProviderCuaAttemptDaThuTienVaDungOrderScope()
+    {
+        using var holder = NewPayment();
+        var db = holder.Context;
+        var mine = Guid.NewGuid();
+        var outside = Guid.NewGuid();
+        AddAttempt(db, mine, PaymentStatus.Paid, 100_000);
+        AddAttempt(db, outside, PaymentStatus.Paid, 900_000);
+        db.SaveChanges();
+
+        var providers = await new OrganizerRefundQueries(db).GetProviderByOrderIdsAsync([mine]);
+
+        Assert.Equal("VNPay", providers[mine]);
+        Assert.False(providers.ContainsKey(outside));
+    }
+
     // ============================================================
     // Check-in (Admission) — nguồn duy nhất của "đã vào cổng"
     // ============================================================
@@ -454,6 +560,53 @@ public sealed class OrganizerSalesQueryTests
         Assert.DoesNotContain(notAdmitted, accepted);
     }
 
+    [Fact]
+    public async Task CheckInOperations_TongHopCongNhanVienTheoGioVaAudit7Ngay()
+    {
+        using var holder = NewAdmission();
+        var db = holder.Context;
+        var show = Guid.NewGuid();
+        var gateId = Guid.NewGuid();
+        var staffId = Guid.NewGuid();
+        db.Gates.Add(new Gate
+        {
+            Id = gateId, ShowId = show, Code = "A", Name = "Cổng A", Status = GateStatus.Active,
+            CreatedBy = Guid.NewGuid(), CreatedAt = Now.AddDays(-1), UpdatedAt = Now,
+        });
+        db.Assignments.Add(new CheckInAssignment
+        {
+            Id = Guid.NewGuid(), StaffUserId = staffId, ShowId = show, GateId = gateId,
+            OrganizationId = Guid.NewGuid(), GrantedBy = Guid.NewGuid(), ValidFrom = Now.AddHours(-1),
+            CreatedAt = Now.AddHours(-1), UpdatedAt = Now,
+        });
+        db.CheckIns.Add(new CheckIn
+        {
+            Id = Guid.NewGuid(), TicketId = Guid.NewGuid(), ShowId = show, GateId = gateId,
+            StaffUserId = staffId, Outcome = CheckInOutcome.Accepted, CheckedInAt = Now.AddMinutes(-30),
+        });
+        db.ScanAttempts.Add(new ScanAttempt
+        {
+            Id = Guid.NewGuid(), ShowId = show, GateId = gateId, StaffUserId = staffId,
+            Outcome = nameof(CheckInResultCode.AlreadyUsed), TokenFingerprint = "fingerprint", AttemptedAt = Now.AddMinutes(-5),
+        });
+        db.ScanAttempts.Add(new ScanAttempt
+        {
+            Id = Guid.NewGuid(), ShowId = Guid.NewGuid(), GateId = Guid.NewGuid(), StaffUserId = Guid.NewGuid(),
+            Outcome = nameof(CheckInResultCode.InvalidToken), TokenFingerprint = "outside", AttemptedAt = Now.AddMinutes(-5),
+        });
+        db.SaveChanges();
+
+        var result = await new OrganizerCheckInQueries(db).GetOperationsSummaryAsync([show], Now);
+
+        Assert.Equal(1, result.ConfiguredGateCount);
+        Assert.Equal(1, result.ActiveGateCount);
+        Assert.Equal(1, result.AssignedStaffCount);
+        Assert.Equal(0, result.FailedScansLast7Days);
+        Assert.Equal(1, result.DuplicateScansLast7Days);
+        Assert.Equal(1, Assert.Single(result.ByGate).CheckedInCount);
+        Assert.Equal(1, Assert.Single(result.ByHourLast24Hours).CheckedInCount);
+    }
+
     // ============================================================
     // Helpers
     // ============================================================
@@ -465,6 +618,22 @@ public sealed class OrganizerSalesQueryTests
     private static TestDb<PaymentDbContext> NewPayment() => new();
 
     private static TestDb<AdmissionDbContext> NewAdmission() => new();
+
+    private static TestDb<InventoryDbContext> NewInventory() => new();
+
+    private static void AddInventoryUnit(
+        InventoryDbContext db, Guid showId, Guid ticketTypeId, InventoryUnitStatus status)
+    {
+        var held = status == InventoryUnitStatus.Held;
+        db.InventoryUnits.Add(new InventoryUnit
+        {
+            Id = Guid.NewGuid(), ShowId = showId, TicketTypeId = ticketTypeId,
+            SeatDefinitionId = Guid.NewGuid(), RowLabel = "A", SeatNumber = Guid.NewGuid().ToString("N"),
+            Status = status,
+            ActiveHoldId = held ? Guid.NewGuid() : null,
+            HoldExpiresAt = held ? Now.AddMinutes(5) : null,
+        });
+    }
 
     /// <summary>
     /// Vé sinh ra từ một dòng order đã trả tiền nên mang <c>OrderItemId</c>; dòng order thật

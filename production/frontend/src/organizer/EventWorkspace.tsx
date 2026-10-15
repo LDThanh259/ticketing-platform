@@ -15,7 +15,7 @@ import { useOrganizerLocale } from './OrganizerLocaleContext';
 // đường quay lại danh sách + thanh chuyển mục, để điều hướng luôn đoán được.
 // ============================================================
 
-export type EventWorkspaceTab = 'overview' | 'attendees' | 'reports' | 'gates';
+export type EventWorkspaceTab = 'overview' | 'orders' | 'attendees' | 'tickets' | 'promotions' | 'finance' | 'reports' | 'gates' | 'team' | 'settings';
 
 /**
  * Mỗi tab bị route guard bằng một quyền RIÊNG (xem `App.tsx`): Tổng quan và Báo cáo cần
@@ -24,16 +24,28 @@ export type EventWorkspaceTab = 'overview' | 'attendees' | 'reports' | 'gates';
  */
 const TABS: { key: EventWorkspaceTab; label: { vi: string; en: string }; permission: string }[] = [
   { key: 'overview', label: { vi: 'Tổng quan', en: 'Overview' }, permission: 'catalog.events.reports.read' },
+  { key: 'orders', label: { vi: 'Đơn hàng', en: 'Orders' }, permission: 'catalog.events.reports.read' },
   { key: 'attendees', label: { vi: 'Khách tham dự', en: 'Attendees' }, permission: 'catalog.events.attendees.read' },
-  { key: 'reports', label: { vi: 'Báo cáo', en: 'Reports' }, permission: 'catalog.events.reports.read' },
+  { key: 'tickets', label: { vi: 'Vé & giá', en: 'Tickets & pricing' }, permission: 'catalog.events.reports.read' },
+  { key: 'promotions', label: { vi: 'Khuyến mãi', en: 'Promotions' }, permission: 'catalog.events.reports.read' },
+  { key: 'finance', label: { vi: 'Tài chính', en: 'Finance' }, permission: 'catalog.events.reports.read' },
   { key: 'gates', label: { vi: 'Check-in', en: 'Check-in' }, permission: 'admission.assignment.manage' },
+  { key: 'reports', label: { vi: 'Báo cáo', en: 'Reports' }, permission: 'catalog.events.reports.read' },
+  { key: 'team', label: { vi: 'Thành viên', en: 'Team' }, permission: 'catalog.events.reports.read' },
+  { key: 'settings', label: { vi: 'Cài đặt', en: 'Settings' }, permission: 'catalog.events.update' },
 ];
 
 const TAB_ROUTES: Record<EventWorkspaceTab, string> = {
   overview: '',
+  orders: '/orders',
   attendees: '/attendees',
+  tickets: '/tickets',
+  promotions: '/promotions',
+  finance: '/finance',
   reports: '/reports',
   gates: '/checkin',
+  team: '/team',
+  settings: '/settings',
 };
 
 interface EventWorkspaceMetadata {
@@ -139,6 +151,18 @@ function EventWorkspaceTabs({ eventId, tabs }: { eventId: string; tabs: typeof T
     ? 'gates'
     : location.pathname.endsWith('/attendees')
     ? 'attendees'
+    : location.pathname.endsWith('/orders') || (location.pathname.endsWith('/reports') && new URLSearchParams(location.search).get('tab') === 'orders')
+      ? 'orders'
+    : location.pathname.endsWith('/tickets')
+      ? 'tickets'
+    : location.pathname.endsWith('/promotions')
+      ? 'promotions'
+    : location.pathname.endsWith('/finance')
+      ? 'finance'
+    : location.pathname.endsWith('/team')
+      ? 'team'
+    : location.pathname.endsWith('/settings')
+      ? 'settings'
     : location.pathname.endsWith('/reports')
       ? 'reports'
       : 'overview';

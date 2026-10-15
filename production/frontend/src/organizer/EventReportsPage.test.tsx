@@ -52,7 +52,7 @@ describe('EventReportsPage ô tìm email theo quyền', () => {
   it('ẩn ô tìm email khi thiếu quyền người tham dự và KHÔNG gửi q', async () => {
     renderPage();
 
-    await screen.findByText('Đơn hàng');
+    await screen.findByRole('heading', { name: 'Đơn hàng' });
     expect(screen.queryByPlaceholderText(/Tìm theo email người mua/)).toBeNull();
     // Quan trọng hơn cả việc ẩn: không gửi q thì không bao giờ ăn 403.
     expect(getEventRevenueReport.mock.calls[0][1].q).toBeUndefined();

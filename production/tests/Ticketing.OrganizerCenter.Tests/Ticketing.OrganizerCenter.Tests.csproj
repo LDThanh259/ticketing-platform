@@ -30,6 +30,7 @@
     <ProjectReference Include="..\..\backend\src\Modules\Ticketing.Booking\Ticketing.Booking.csproj" />
     <ProjectReference Include="..\..\backend\src\Modules\Ticketing.Ticketing\Ticketing.Ticketing.csproj" />
     <ProjectReference Include="..\..\backend\src\Modules\Ticketing.Admission\Ticketing.Admission.csproj" />
+    <ProjectReference Include="..\..\backend\src\Modules\Ticketing.Inventory\Ticketing.Inventory.csproj" />
     <ProjectReference Include="..\..\backend\src\Modules\Ticketing.Payment\Ticketing.Payment.csproj" />
     <ProjectReference Include="..\..\backend\src\Modules\Ticketing.Identity\Ticketing.Identity.csproj" />
   </ItemGroup>

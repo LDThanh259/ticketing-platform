@@ -20,6 +20,25 @@ namespace Ticketing.Payment.Application;
 /// </summary>
 public sealed class OrganizerRefundQueries(PaymentDbContext db)
 {
+    /// <summary>Payment provider for paid orders, limited to the supplied Booking-owned order IDs.</summary>
+    public async Task<IReadOnlyDictionary<Guid, string>> GetProviderByOrderIdsAsync(
+        IReadOnlyCollection<Guid> orderIds, CancellationToken ct = default)
+    {
+        if (orderIds.Count == 0) return new Dictionary<Guid, string>();
+
+        var rows = await db.PaymentAttempts.AsNoTracking()
+            .Where(a => orderIds.Contains(a.OrderId) &&
+                        (a.Status == PaymentStatus.Paid || a.Status == PaymentStatus.Refunded))
+            .OrderByDescending(a => a.CreatedAt)
+            .Select(a => new { a.OrderId, a.Provider })
+            .ToListAsync(ct);
+
+        var providers = new Dictionary<Guid, string>();
+        foreach (var row in rows)
+            providers.TryAdd(row.OrderId, row.Provider);
+        return providers;
+    }
+
     /// <summary>Tổng đã hoàn, theo orderId. Chỉ gồm attempt ở trạng thái <c>Refunded</c>.</summary>
     public async Task<IReadOnlyDictionary<Guid, long>> GetRefundedAmountMinorByOrderAsync(
         IReadOnlyCollection<Guid> orderIds, CancellationToken ct = default)

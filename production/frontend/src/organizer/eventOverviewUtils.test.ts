@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveCheckInContext, resolveEventLifecycle } from './eventOverviewUtils';
+import { estimateSalesPace, resolveCheckInContext, resolveEventLifecycle } from './eventOverviewUtils';
 
 const now = Date.parse('2026-10-15T12:00:00Z');
 
@@ -26,5 +26,25 @@ describe('event overview state labels', () => {
     expect(resolveCheckInContext('2026-10-14T11:00:00Z', '2026-10-14T15:00:00Z', now)).toBe(
       'ended'
     );
+  });
+
+  it('estimates sellout only with at least seven calendar days of real sales history', () => {
+    expect(
+      estimateSalesPace(
+        [{ dateUtc: '2026-10-10T00:00:00Z', ticketsSold: 14 }],
+        '7d',
+        7,
+        Date.parse('2026-10-15T12:00:00Z')
+      )
+    ).toEqual({ averageTicketsPerDay: 2, daysToSellOut: 4 });
+
+    expect(
+      estimateSalesPace(
+        [{ dateUtc: '2026-10-10T00:00:00Z', ticketsSold: 14 }],
+        'all',
+        7,
+        Date.parse('2026-10-15T12:00:00Z')
+      )
+    ).toBeNull();
   });
 });
