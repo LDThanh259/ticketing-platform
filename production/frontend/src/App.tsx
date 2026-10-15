@@ -7,6 +7,7 @@ import {
   Routes,
   useLocation,
   useNavigate,
+  useParams,
   useSearchParams,
 } from 'react-router-dom';
 import Header from './components/layout/Header';
@@ -20,8 +21,10 @@ import MyEventsPage from './organizer/MyEventsPage';
 import OrganizerPortfolioOverviewPage from './organizer/OrganizerPortfolioOverviewPage';
 import EventOverviewPage from './organizer/EventOverviewPage';
 import EventAttendeesPage from './organizer/EventAttendeesPage';
-  import EventReportsPage from './organizer/EventReportsPage';
-  import OrganizerGatesPage from './organizer/OrganizerGatesPage';
+import EventReportsPage from './organizer/EventReportsPage';
+import OrganizerGatesPage from './organizer/OrganizerGatesPage';
+import EventTicketsPage from './organizer/EventTicketsPage';
+import EventComingSoonPage from './organizer/EventComingSoonPage';
 import { AdminLayout } from './layouts/admin';
 import { adminRoutes } from './routes';
 import { AuthPage } from './auth/AuthPage';
@@ -43,9 +46,15 @@ import { PaymentReturnPage } from './payment/PaymentReturnPage';
 import { PayPalPaymentTestPage } from './payment/PayPalPaymentTestPage';
 import { PayPalReturnPage } from './payment/PayPalReturnPage';
 import { CheckoutPage } from './checkout/CheckoutPage';
+
 import { TicketDetailPage, TicketQrPage, TicketWalletListPage, TicketWalletPage } from './tickets/TicketWalletPage';
 import LegacyOrganizerEventRedirect from './organizer/LegacyOrganizerEventRedirect';
 import { OrganizerLocaleProvider } from './organizer/OrganizerLocaleContext';
+
+function EventSettingsRedirect() {
+  const { eventId = '' } = useParams();
+  return <Navigate to={`/edit/${encodeURIComponent(eventId)}`} replace />;
+}
 
 const SeatingMapPage = lazy(() => import('./map/SeatingMapPage'));
 const MapEditorPage = lazy(() => import('./map/MapEditorPage'));
@@ -171,8 +180,14 @@ export function App() {
               <Route path="/org/:orgId/events/:eventId" element={<EventWorkspaceLayout />}>
                 <Route index element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventOverviewPage /></ProtectedRoute>} />
                 <Route path="reports" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventReportsPage /></ProtectedRoute>} />
+                <Route path="orders" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventReportsPage /></ProtectedRoute>} />
                 <Route path="attendees" element={<ProtectedRoute permissionKey="catalog.events.attendees.read"><EventAttendeesPage /></ProtectedRoute>} />
+                <Route path="tickets" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventTicketsPage /></ProtectedRoute>} />
+                <Route path="promotions" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventComingSoonPage section="promotions" /></ProtectedRoute>} />
+                <Route path="finance" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventComingSoonPage section="finance" /></ProtectedRoute>} />
                 <Route path="checkin" element={<ProtectedRoute permissionKey="admission.assignment.manage"><OrganizerGatesPage /></ProtectedRoute>} />
+                <Route path="team" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventComingSoonPage section="team" /></ProtectedRoute>} />
+                <Route path="settings" element={<ProtectedRoute permissionKey="catalog.events.update"><EventSettingsRedirect /></ProtectedRoute>} />
                 <Route path="gates" element={<Navigate to="../checkin" relative="path" replace />} />
               </Route>
             </Route>

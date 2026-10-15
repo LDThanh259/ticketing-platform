@@ -44,6 +44,7 @@ public static class InventoryModuleExtensions
         });
 
         services.AddScoped<IInventoryReservationService, InventoryReservationService>();
+        services.AddScoped<OrganizerInventoryQueries>();
 
         // D10a: Booking chụp metadata ghế qua contract này thay vì đọc InventoryDbContext.
         services.AddScoped<IInventoryItemMetadataReader, InventoryItemMetadataReader>();

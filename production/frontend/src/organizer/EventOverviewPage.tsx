@@ -16,12 +16,19 @@ import {
 } from 'lucide-react';
 import EventWorkspace, { WorkspaceState } from './EventWorkspace';
 import { organizerApi } from '../shared/organizerApi';
-import type { OrganizerEventOverview } from '../shared/organizerApi';
+import type {
+  OrganizerCheckInOperations,
+  OrganizerEventOverview,
+  OrganizerInventoryReport,
+  OrganizerRecentOrders,
+  OrganizerSalesRange,
+  OrganizerSalesTimeseries,
+} from '../shared/organizerApi';
 import { catalogApi } from '../shared/catalogApi';
 import type { CatalogEventDto, VenueDto } from '../shared/catalogApi';
 import { formatMinor } from '../shared/money';
 import { useOrganizerLocale } from './OrganizerLocaleContext';
-import { resolveCheckInContext, resolveEventLifecycle } from './eventOverviewUtils';
+import { estimateSalesPace, resolveCheckInContext, resolveEventLifecycle } from './eventOverviewUtils';
 
 type ClockMode = 'local' | 'utc';
 
@@ -57,6 +64,16 @@ function formatCount(value: number, locale: 'vi' | 'en'): string {
   return value.toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN');
 }
 
+function formatUtcDay(iso: string, locale: 'vi' | 'en'): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', {
+    day: '2-digit',
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(date);
+}
+
 function errorMessage(error: unknown, locale: 'vi' | 'en'): string {
   return error instanceof Error
     ? error.message
@@ -86,9 +103,14 @@ const copy = {
     needsAttention: 'Cần xử lý',
     draftAttention: 'Sự kiện đang ở trạng thái nháp.',
     finishSetup: 'Hoàn thiện sự kiện',
+    lowStockAttention: (names: string) => `Sắp hết vé: ${names}.`,
+    checkInSetupAttention: 'Sự kiện sắp diễn ra nhưng chưa đủ cổng và nhân viên check-in.',
+    openTickets: 'Mở Vé & giá',
+    openCheckIn: 'Mở Check-in',
     tickets: 'Vé đã phát hành',
     capacity: (value: number) => `Sức chứa ${value}`,
     capacityMissing: 'Chưa có dữ liệu sức chứa',
+    liveAvailable: (value: number) => `Còn ${value} vé có thể bán`,
     gross: 'Doanh thu gộp',
     paidGross: 'Tổng đơn đã thanh toán',
     net: 'Sau khi trừ hoàn',
@@ -126,6 +148,45 @@ const copy = {
     capacityLabel: 'Sức chứa',
     ticketGross: 'Doanh thu gộp',
     noTicketTypes: 'Chưa có hạng vé nào được cấu hình.',
+    inventorySold: 'Đã bán (tồn kho)',
+    held: 'Đang giữ chỗ',
+    available: 'Còn bán',
+    inventoryPending: 'Tồn kho chưa được khởi tạo',
+    trend: 'Xu hướng bán vé',
+    trendHint: 'Đơn đã thanh toán theo ngày; doanh thu gộp chưa trừ hoàn.',
+    trendRange: 'Khoảng thời gian',
+    averageSalesPace: 'Trung bình {count} vé/ngày',
+    selloutEstimate: 'Ước tính còn {days} ngày sẽ hết vé',
+    sevenDays: '7 ngày',
+    thirtyDays: '30 ngày',
+    allTime: 'Toàn thời gian',
+    revenueByDay: 'Doanh thu/ngày',
+    ticketsByDay: 'Vé bán/ngày',
+    noTrend: 'Chưa có đơn thanh toán trong khoảng này.',
+    recentOrders: 'Đơn hàng gần đây',
+    recentOrdersHint: 'Thông tin người mua được che mặc định; mã đơn kỹ thuật không hiển thị.',
+    noRecentOrders: 'Chưa có đơn hàng — hãy chia sẻ trang sự kiện.',
+    ticketCount: (count: number) => `${count} vé`,
+    unknownBuyer: 'Khách mua vé',
+    paymentProvider: 'Thanh toán',
+    orderStatus: {
+      Paid: 'Đã thanh toán',
+      PendingPayment: 'Chờ thanh toán',
+      Expired: 'Hết hạn',
+      RefundPending: 'Chờ hoàn tiền',
+      Refunded: 'Đã hoàn tiền',
+      LateSuccessRefundPending: 'Chờ xử lý hoàn tiền',
+    },
+    checkInOps: 'Vận hành check-in',
+    gates: 'Cổng',
+    activeGates: (active: number, total: number) => `${active}/${total} đang hoạt động`,
+    assignedStaff: 'Nhân viên đã phân công',
+    failedScans: 'Lượt quét lỗi (7 ngày)',
+    duplicateScans: 'Quét trùng (7 ngày)',
+    checkInsByGate: 'Check-in theo cổng',
+    hourlyCheckIns: 'Check-in theo giờ · 24 giờ',
+    noGates: 'Chưa cấu hình cổng check-in.',
+    scanRetention: 'Lượt quét lỗi chỉ được lưu trong 7 ngày.',
     checkInRate: (rate: number) => `${rate}% vé đã phát hành đã check-in`,
     issuedCount: (value: number) => `${value} vé đã phát hành`,
     definitions:
@@ -154,9 +215,14 @@ const copy = {
     needsAttention: 'Needs attention',
     draftAttention: 'This event is still a draft.',
     finishSetup: 'Complete event setup',
+    lowStockAttention: (names: string) => `Tickets are running low: ${names}.`,
+    checkInSetupAttention: 'The event is within seven days, but check-in gates or staff are missing.',
+    openTickets: 'Open Tickets & pricing',
+    openCheckIn: 'Open Check-in',
     tickets: 'Tickets issued',
     capacity: (value: number) => `Capacity ${value}`,
     capacityMissing: 'Capacity not available',
+    liveAvailable: (value: number) => `${value} tickets available`,
     gross: 'Gross revenue',
     paidGross: 'Paid orders total',
     net: 'After refunds',
@@ -194,6 +260,45 @@ const copy = {
     capacityLabel: 'Capacity',
     ticketGross: 'Gross revenue',
     noTicketTypes: 'No ticket types have been configured.',
+    inventorySold: 'Sold (inventory)',
+    held: 'On hold',
+    available: 'Available',
+    inventoryPending: 'Inventory has not been provisioned',
+    trend: 'Sales trend',
+    trendHint: 'Paid orders by day; gross revenue does not subtract refunds.',
+    trendRange: 'Time range',
+    averageSalesPace: 'Average {count} tickets/day',
+    selloutEstimate: 'Estimated sellout in {days} days',
+    sevenDays: '7 days',
+    thirtyDays: '30 days',
+    allTime: 'All time',
+    revenueByDay: 'Revenue/day',
+    ticketsByDay: 'Tickets sold/day',
+    noTrend: 'No paid orders in this range.',
+    recentOrders: 'Recent orders',
+    recentOrdersHint: 'Buyer details are masked by default; technical order IDs are hidden.',
+    noRecentOrders: 'No orders yet — share the event page.',
+    ticketCount: (count: number) => `${count} tickets`,
+    unknownBuyer: 'Ticket buyer',
+    paymentProvider: 'Payment',
+    orderStatus: {
+      Paid: 'Paid',
+      PendingPayment: 'Awaiting payment',
+      Expired: 'Expired',
+      RefundPending: 'Refund pending',
+      Refunded: 'Refunded',
+      LateSuccessRefundPending: 'Refund processing',
+    },
+    checkInOps: 'Check-in operations',
+    gates: 'Gates',
+    activeGates: (active: number, total: number) => `${active}/${total} active`,
+    assignedStaff: 'Assigned staff',
+    failedScans: 'Failed scans (7 days)',
+    duplicateScans: 'Duplicate scans (7 days)',
+    checkInsByGate: 'Check-ins by gate',
+    hourlyCheckIns: 'Check-ins by hour · 24 hours',
+    noGates: 'No check-in gates configured.',
+    scanRetention: 'Failed scan records are retained for 7 days.',
     checkInRate: (rate: number) => `${rate}% of issued tickets checked in`,
     issuedCount: (value: number) => `${value} tickets issued`,
     definitions:
@@ -262,18 +367,26 @@ function KpiCard({
 }
 
 export default function EventOverviewPage() {
-  const { eventId = '' } = useParams();
+  const { eventId = '', orgId = '' } = useParams();
+  const eventRouteBase = orgId
+    ? `/org/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}`
+    : `/my-events/${encodeURIComponent(eventId)}`;
   const navigate = useNavigate();
   const { locale } = useOrganizerLocale();
   const t = copy[locale];
   const [data, setData] = useState<OrganizerEventOverview | null>(null);
   const [catalogEvent, setCatalogEvent] = useState<CatalogEventDto | null>(null);
+  const [inventoryReport, setInventoryReport] = useState<OrganizerInventoryReport | null>(null);
+  const [salesReport, setSalesReport] = useState<OrganizerSalesTimeseries | null>(null);
+  const [recentOrders, setRecentOrders] = useState<OrganizerRecentOrders | null>(null);
+  const [checkInOps, setCheckInOps] = useState<OrganizerCheckInOperations | null>(null);
   const [venue, setVenue] = useState<VenueDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [clockMode, setClockMode] = useState<ClockMode>('local');
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [salesRange, setSalesRange] = useState<OrganizerSalesRange>('30d');
   const requestId = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
   const localeRef = useRef(locale);
@@ -289,13 +402,21 @@ export default function EventOverviewPage() {
     setError(null);
     setNotice(null);
     try {
-      const [overviewResult, eventResult] = await Promise.allSettled([
+      const [overviewResult, eventResult, inventoryResult, salesResult, ordersResult, checkInResult] = await Promise.allSettled([
         organizerApi.getEventOverview(eventId, { signal: controller.signal }),
         catalogApi.getMyEvent(eventId, controller.signal),
+        organizerApi.getEventInventory(eventId, controller.signal),
+        organizerApi.getEventSalesTimeseries(eventId, salesRange, controller.signal),
+        organizerApi.getRecentEventOrders(eventId, controller.signal),
+        organizerApi.getEventCheckInOperations(eventId, controller.signal),
       ]);
       if (currentRequest !== requestId.current || controller.signal.aborted) return;
       if (overviewResult.status === 'rejected') throw overviewResult.reason;
       setData(overviewResult.value);
+      setInventoryReport(inventoryResult.status === 'fulfilled' ? inventoryResult.value : null);
+      setSalesReport(salesResult.status === 'fulfilled' ? salesResult.value : null);
+      setRecentOrders(ordersResult.status === 'fulfilled' ? ordersResult.value : null);
+      setCheckInOps(checkInResult.status === 'fulfilled' ? checkInResult.value : null);
 
       if (eventResult.status === 'fulfilled') {
         setCatalogEvent(eventResult.value);
@@ -324,15 +445,57 @@ export default function EventOverviewPage() {
     } finally {
       if (currentRequest === requestId.current && !controller.signal.aborted) setLoading(false);
     }
-  }, [eventId]);
+  }, [eventId, salesRange]);
 
   useEffect(() => {
     setData(null);
     setCatalogEvent(null);
+    setInventoryReport(null);
+    setSalesReport(null);
+    setRecentOrders(null);
+    setCheckInOps(null);
     setVenue(null);
+  }, [eventId]);
+
+  useEffect(() => {
     void load();
     return () => controllerRef.current?.abort();
   }, [load]);
+
+  useEffect(() => {
+    if (!eventId || !data) return;
+    const startAt = Date.parse(data.event.startAt);
+    const endAt = Date.parse(data.event.endAt);
+    if (!Number.isFinite(startAt) || !Number.isFinite(endAt)) return;
+
+    const controller = new AbortController();
+    let inFlight = false;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      if (document.visibilityState !== 'visible' || now < startAt || now > endAt || inFlight) return;
+      inFlight = true;
+      void organizerApi
+        .getEventCheckInOperations(eventId, controller.signal)
+        .then((latest) => {
+          if (!controller.signal.aborted) {
+            setCheckInOps(latest);
+            setUpdatedAt(new Date());
+          }
+        })
+        .catch(() => {
+          // Keep the dashboard usable during a transient polling failure; manual refresh
+          // still exposes the normal page-level error state.
+        })
+        .finally(() => {
+          inFlight = false;
+        });
+    }, 20_000);
+
+    return () => {
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [eventId, data?.event.startAt, data?.event.endAt]);
 
   const currency = data?.currency ?? 'VND';
   const shows = useMemo(
@@ -344,7 +507,31 @@ export default function EventOverviewPage() {
   );
   const ticketTypes = useMemo(() => shows.flatMap((show) => show.ticketTypes), [shows]);
   const totalCapacity = ticketTypes.reduce((total, type) => total + type.capacity, 0);
+  const inventoryByType = new Map(
+    inventoryReport?.ticketTypes.map((item) => [`${item.showId}:${item.ticketTypeId}`, item]) ?? []
+  );
+  const liveInventory = inventoryReport?.ticketTypes.filter((item) => item.inventoryProvisioned) ?? [];
+  const liveAvailable = liveInventory.length === inventoryReport?.ticketTypes.length && liveInventory.length > 0
+    ? liveInventory.reduce((total, item) => total + (item.available ?? 0), 0)
+    : null;
+  const salesPoints = useMemo(() => {
+    const actual = new Map((salesReport?.days ?? []).map((item) => [item.dateUtc.slice(0, 10), item]));
+    if (salesRange === 'all') return [...actual.values()];
+    const count = salesRange === '7d' ? 7 : 30;
+    const today = new Date();
+    const todayUtc = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+    return Array.from({ length: count }, (_, index) => {
+      const day = new Date(todayUtc);
+      day.setUTCDate(day.getUTCDate() - (count - 1 - index));
+      const key = day.toISOString().slice(0, 10);
+      return actual.get(key) ?? { dateUtc: `${key}T00:00:00Z`, paidOrders: 0, ticketsSold: 0, grossRevenueMinor: 0 };
+    });
+  }, [salesReport, salesRange]);
   const showDates = new Map(data?.byShow.map((show) => [show.showId, show.startAt]) ?? []);
+  const salesPace = useMemo(
+    () => estimateSalesPace(salesPoints, salesRange, liveAvailable),
+    [salesPoints, salesRange, liveAvailable]
+  );
   const lifecycle = data
     ? resolveEventLifecycle(
         data.event.status,
@@ -363,13 +550,23 @@ export default function EventOverviewPage() {
   const checkInContext = data
     ? resolveCheckInContext(data.event.startAt, data.event.endAt)
     : 'upcoming';
+  const checkedInCount = checkInOps?.byGate.length
+    ? checkInOps.byGate.reduce((total, gate) => total + gate.checkedInCount, 0)
+    : data?.checkedIn ?? 0;
   const issuedProgress =
     totalCapacity > 0 && data ? (data.ticketsIssued / totalCapacity) * 100 : undefined;
   const showCount = data?.event.showCount ?? shows.length;
+  const lowStockTypes = inventoryReport?.ticketTypes.filter(
+    (item) => item.inventoryProvisioned && item.sellableCapacity != null && item.sellableCapacity > 0 &&
+      item.available != null && item.available / item.sellableCapacity < 0.1
+  ) ?? [];
   const countdownDays =
     startDate && startDate.getTime() > Date.now()
       ? Math.ceil((startDate.getTime() - Date.now()) / 86_400_000)
       : undefined;
+  const checkInSetupNeeded = checkInContext !== 'ended' &&
+    (checkInContext === 'live' || (countdownDays !== undefined && countdownDays <= 7)) && checkInOps !== null &&
+    (checkInOps.configuredGateCount === 0 || checkInOps.assignedStaffCount === 0);
   const statusLabel = t.status[lifecycle];
   const isPublic = data?.event.status === 2 || data?.event.status === 3;
   const statusTone =
@@ -541,22 +738,32 @@ export default function EventOverviewPage() {
               </button>
             </div>
 
-            {lifecycle === 'draft' && (
+            {(lifecycle === 'draft' || lowStockTypes.length > 0 || checkInSetupNeeded) && (
               <section
                 aria-label={t.needsAttention}
-                className="flex flex-col gap-3 rounded-xl border border-amber-300/30 bg-amber-300/[0.06] p-4 sm:flex-row sm:items-center sm:justify-between"
+                className="rounded-xl border border-amber-300/30 bg-amber-300/[0.06] p-4"
               >
-                <div>
-                  <h3 className="text-sm font-bold text-amber-100">{t.needsAttention}</h3>
-                  <p className="mt-1 text-sm text-[#e5e7eb]">{t.draftAttention}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigate(`/edit/${encodeURIComponent(eventId)}`)}
-                  className="min-h-10 rounded-lg border border-amber-200/30 px-3 text-xs font-bold text-amber-50 hover:bg-amber-200/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
-                >
-                  {t.finishSetup}
-                </button>
+                <h3 className="text-sm font-bold text-amber-100">{t.needsAttention}</h3>
+                <ul className="mt-2 space-y-2 text-sm text-[#e5e7eb]">
+                  {lifecycle === 'draft' && (
+                    <li className="flex flex-wrap items-center justify-between gap-3">
+                      <span>{t.draftAttention}</span>
+                      <button type="button" onClick={() => navigate(`/edit/${encodeURIComponent(eventId)}`)} className="min-h-9 rounded-lg border border-amber-200/30 px-3 text-xs font-bold text-amber-50 hover:bg-amber-200/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200">{t.finishSetup}</button>
+                    </li>
+                  )}
+                  {lowStockTypes.length > 0 && (
+                    <li className="flex flex-wrap items-center justify-between gap-3">
+                      <span>{t.lowStockAttention(lowStockTypes.map((item) => item.ticketTypeName).join(', '))}</span>
+                      <button type="button" onClick={() => navigate(`${eventRouteBase}/tickets`)} className="min-h-9 rounded-lg border border-amber-200/30 px-3 text-xs font-bold text-amber-50 hover:bg-amber-200/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200">{t.openTickets}</button>
+                    </li>
+                  )}
+                  {checkInSetupNeeded && (
+                    <li className="flex flex-wrap items-center justify-between gap-3">
+                      <span>{t.checkInSetupAttention}</span>
+                      <button type="button" onClick={() => navigate(`${eventRouteBase}/checkin`)} className="min-h-9 rounded-lg border border-amber-200/30 px-3 text-xs font-bold text-amber-50 hover:bg-amber-200/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200">{t.openCheckIn}</button>
+                    </li>
+                  )}
+                </ul>
               </section>
             )}
 
@@ -574,7 +781,7 @@ export default function EventOverviewPage() {
                 }
                 hint={
                   totalCapacity > 0
-                    ? t.capacity(totalCapacity)
+                    ? `${t.capacity(totalCapacity)}${liveAvailable === null ? '' : ` · ${t.liveAvailable(liveAvailable)}`}`
                     : catalogEvent
                       ? t.capacityMissing
                       : t.issuedCount(data.ticketsIssued)
@@ -611,7 +818,7 @@ export default function EventOverviewPage() {
                   checkInContext === 'upcoming'
                     ? t.checkInUpcoming
                     : data.ticketsIssued > 0
-                      ? `${formatCount(data.checkedIn, locale)} / ${formatCount(data.ticketsIssued, locale)}`
+                      ? `${formatCount(checkedInCount, locale)} / ${formatCount(data.ticketsIssued, locale)}`
                       : '—'
                 }
                 hint={
@@ -619,12 +826,155 @@ export default function EventOverviewPage() {
                     ? t.checkInUpcomingHint
                     : data.ticketsIssued > 0
                       ? checkInContext === 'live'
-                        ? `${t.checkInLive} · ${t.checkInRate(Math.round((data.checkedIn / data.ticketsIssued) * 100))}`
-                        : `${t.checkInEnded} · ${t.checkInRate(Math.round((data.checkedIn / data.ticketsIssued) * 100))}`
+                        ? `${t.checkInLive} · ${t.checkInRate(Math.round((checkedInCount / data.ticketsIssued) * 100))}`
+                        : `${t.checkInEnded} · ${t.checkInRate(Math.round((checkedInCount / data.ticketsIssued) * 100))}`
                       : t.noIssuedTickets
                 }
               />
             </section>
+
+            {salesReport && (
+              <section
+                className="min-w-0 overflow-hidden rounded-xl border border-[#1f2937] bg-[#1c212b]"
+                aria-labelledby="overview-sales-trend-title"
+              >
+                <div className="flex flex-col gap-3 border-b border-[#1f2937] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <div>
+                    <h3 id="overview-sales-trend-title" className="text-base font-bold text-white">
+                      {t.trend}
+                    </h3>
+                    <p className="mt-1 text-xs text-[#cbd5e1]">{t.trendHint}</p>
+                    {salesPace && (
+                      <p className="mt-1 text-xs text-[#cbd5e1]">
+                        {t.averageSalesPace.replace(
+                          '{count}',
+                          salesPace.averageTicketsPerDay.toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN', {
+                            maximumFractionDigits: 1,
+                          })
+                        )}
+                        {salesPace.daysToSellOut !== null && (
+                          <> · {t.selloutEstimate.replace('{days}', formatCount(salesPace.daysToSellOut, locale))}</>
+                        )}
+                      </p>
+                    )}
+                  </div>
+                  <div role="group" aria-label={t.trendRange} className="flex flex-wrap gap-1 rounded-lg border border-[#374151] bg-[#111419] p-1">
+                    {(['7d', '30d', 'all'] as const).map((range) => (
+                      <button
+                        key={range}
+                        type="button"
+                        aria-pressed={salesRange === range}
+                        onClick={() => setSalesRange(range)}
+                        className={`min-h-9 rounded-md px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e] ${salesRange === range ? 'bg-[#303846] text-white' : 'text-[#cbd5e1] hover:text-white'}`}
+                      >
+                        {range === '7d' ? t.sevenDays : range === '30d' ? t.thirtyDays : t.allTime}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {salesPoints.length === 0 ? (
+                  <p className="px-5 py-8 text-center text-sm text-[#d1d5db]">{t.noTrend}</p>
+                ) : (
+                  <div className="grid gap-5 p-4 sm:p-5 lg:grid-cols-2">
+                    {([
+                      { key: 'revenue' as const, title: t.revenueByDay, max: Math.max(1, ...salesPoints.map((point) => point.grossRevenueMinor)), value: (point: typeof salesPoints[number]) => point.grossRevenueMinor },
+                      { key: 'tickets' as const, title: t.ticketsByDay, max: Math.max(1, ...salesPoints.map((point) => point.ticketsSold)), value: (point: typeof salesPoints[number]) => point.ticketsSold },
+                    ]).map((series) => (
+                      <div key={series.key} className="min-w-0">
+                        <h4 className="mb-3 text-sm font-semibold text-white">{series.title}</h4>
+                        <div className="overflow-x-auto rounded-lg border border-[#374151] bg-[#151922] p-3" role="img" aria-label={series.title}>
+                          <div className="flex h-36 min-w-max items-end gap-2 border-b border-[#374151] px-1">
+                            {salesPoints.map((point) => {
+                              const value = series.value(point);
+                              const height = value === 0 ? 1 : Math.max(4, (value / series.max) * 100);
+                              return (
+                                <div key={point.dateUtc} className="flex h-full w-8 flex-col items-center justify-end gap-1" title={`${formatUtcDay(point.dateUtc, locale)}: ${series.key === 'revenue' ? formatOverviewMoney(value, currency, locale) : formatCount(value, locale)}`}>
+                                  <div className="flex h-full w-full items-end justify-center">
+                                    <span className="w-4 rounded-t bg-[#22c55e]" style={{ height: `${height}%` }} />
+                                  </div>
+                                  <span className="pb-1 text-[10px] text-[#cbd5e1]">{formatUtcDay(point.dateUtc, locale)}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    <table className="sr-only">
+                      <caption>{t.trendHint}</caption>
+                      <thead><tr><th scope="col">{t.showDate}</th><th scope="col">{t.paidOrders}</th><th scope="col">{t.ticketsByDay}</th><th scope="col">{t.revenueByDay}</th></tr></thead>
+                      <tbody>{salesPoints.map((point) => <tr key={point.dateUtc}><th scope="row">{formatUtcDay(point.dateUtc, locale)}</th><td>{point.paidOrders}</td><td>{point.ticketsSold}</td><td>{formatOverviewMoney(point.grossRevenueMinor, currency, locale)}</td></tr>)}</tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {(recentOrders || checkInOps) && (
+              <section className="grid min-w-0 gap-4 xl:grid-cols-2" aria-label={`${t.recentOrders} · ${t.checkInOps}`}>
+                {recentOrders && (
+                  <div className="min-w-0 overflow-hidden rounded-xl border border-[#1f2937] bg-[#1c212b]">
+                    <div className="border-b border-[#1f2937] px-4 py-4 sm:px-5">
+                      <h3 className="text-base font-bold text-white">{t.recentOrders}</h3>
+                      <p className="mt-1 text-xs text-[#cbd5e1]">{t.recentOrdersHint}</p>
+                    </div>
+                    {recentOrders.orders.length === 0 ? (
+                      <p className="px-5 py-8 text-center text-sm text-[#d1d5db]">{t.noRecentOrders}</p>
+                    ) : (
+                      <ul className="divide-y divide-[#303846]">
+                        {recentOrders.orders.map((order, index) => (
+                          <li key={`${order.createdAt}-${index}`} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-white">{order.buyerEmail ?? t.unknownBuyer}</p>
+                              <p className="mt-1 text-xs text-[#cbd5e1]">
+                                {order.showStartAt ? formatDateTime(order.showStartAt, locale, clockMode) : '—'} · {t.ticketCount(order.ticketQuantity)} · {order.paymentProvider ?? '—'}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center justify-between gap-3 sm:flex-col sm:items-end sm:gap-1">
+                              <span className="text-sm font-bold tabular-nums text-white">{formatOverviewMoney(order.amountMinor, order.currency, locale)}</span>
+                              <span className="text-xs text-[#cbd5e1]">{t.orderStatus[order.status as keyof typeof t.orderStatus] ?? order.status}</span>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="border-t border-[#1f2937] px-4 py-3 text-right sm:px-5">
+                      <button type="button" onClick={() => navigate(`/org/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/orders`)} className="text-xs font-bold text-[#86efac] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]">{locale === 'en' ? 'View all orders' : 'Xem tất cả đơn hàng'}</button>
+                    </div>
+                  </div>
+                )}
+                {checkInOps && (
+                  <div className="min-w-0 overflow-hidden rounded-xl border border-[#1f2937] bg-[#1c212b]">
+                    <div className="border-b border-[#1f2937] px-4 py-4 sm:px-5">
+                      <h3 className="text-base font-bold text-white">{t.checkInOps}</h3>
+                      <p className="mt-1 text-xs text-[#cbd5e1]">{t.scanRetention}</p>
+                    </div>
+                    <dl className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:px-5">
+                      <div><dt className="text-xs text-[#cbd5e1]">{t.gates}</dt><dd className="mt-1 text-sm font-semibold text-white">{t.activeGates(checkInOps.activeGateCount, checkInOps.configuredGateCount)}</dd></div>
+                      <div><dt className="text-xs text-[#cbd5e1]">{t.assignedStaff}</dt><dd className="mt-1 text-sm font-semibold tabular-nums text-white">{formatCount(checkInOps.assignedStaffCount, locale)}</dd></div>
+                      <div><dt className="text-xs text-[#cbd5e1]">{t.failedScans}</dt><dd className="mt-1 text-sm font-semibold tabular-nums text-white">{formatCount(checkInOps.failedScansLast7Days, locale)}</dd></div>
+                      <div><dt className="text-xs text-[#cbd5e1]">{t.duplicateScans}</dt><dd className="mt-1 text-sm font-semibold tabular-nums text-white">{formatCount(checkInOps.duplicateScansLast7Days, locale)}</dd></div>
+                    </dl>
+                    {checkInOps.configuredGateCount === 0 ? (
+                      <p className="px-5 pb-4 text-sm text-[#d1d5db]">{t.noGates}</p>
+                    ) : (
+                      <div className="grid gap-4 border-t border-[#1f2937] p-4 sm:p-5 md:grid-cols-2">
+                        <div>
+                          <h4 className="mb-2 text-xs font-semibold text-[#e5e7eb]">{t.checkInsByGate}</h4>
+                          <ul className="space-y-2 text-xs">
+                            {checkInOps.byGate.map((gate) => <li key={gate.gateId} className="flex justify-between gap-3"><span className="truncate text-[#cbd5e1]">{gate.name || gate.code}{gate.active ? '' : ` · ${locale === 'en' ? 'inactive' : 'ngừng hoạt động'}`}</span><span className="font-semibold tabular-nums text-white">{formatCount(gate.checkedInCount, locale)}</span></li>)}
+                          </ul>
+                        </div>
+                        <div>
+                          <h4 className="mb-2 text-xs font-semibold text-[#e5e7eb]">{t.hourlyCheckIns}</h4>
+                          {checkInOps.byHourLast24Hours.length === 0 ? <p className="text-xs text-[#cbd5e1]">—</p> : <ul className="space-y-2 text-xs">{checkInOps.byHourLast24Hours.slice(-6).map((hour) => <li key={hour.hourUtc} className="flex justify-between gap-3"><span className="text-[#cbd5e1]">{formatDateTime(hour.hourUtc, locale, clockMode)}</span><span className="font-semibold tabular-nums text-white">{formatCount(hour.checkedInCount, locale)}</span></li>)}</ul>}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
 
             {data.byShow.length >= 2 && (
               <section
@@ -770,7 +1120,7 @@ export default function EventOverviewPage() {
                       aria-label={t.ticketTypes}
                       tabIndex={0}
                     >
-                      <table className="w-full min-w-[580px] border-collapse text-left text-xs">
+                      <table className="w-full min-w-[760px] border-collapse text-left text-xs">
                         <caption className="sr-only">{t.ticketTypesHint}</caption>
                         <thead>
                           <tr className="bg-[#111419] text-[#cbd5e1]">
@@ -782,6 +1132,15 @@ export default function EventOverviewPage() {
                             </th>
                             <th scope="col" className="px-3 py-3 text-right font-semibold">
                               {t.capacityLabel}
+                            </th>
+                            <th scope="col" className="px-3 py-3 text-right font-semibold">
+                              {t.inventorySold}
+                            </th>
+                            <th scope="col" className="px-3 py-3 text-right font-semibold">
+                              {t.held}
+                            </th>
+                            <th scope="col" className="px-3 py-3 text-right font-semibold">
+                              {t.available}
                             </th>
                             <th scope="col" className="px-4 py-3 text-right font-semibold">
                               {t.ticketGross}
@@ -795,6 +1154,7 @@ export default function EventOverviewPage() {
                                 item.ticketTypeId === ticketType.id &&
                                 item.showId === ticketType.showId
                             );
+                            const inventory = inventoryByType.get(`${ticketType.showId}:${ticketType.id}`);
                             return (
                               <tr
                                 key={`${ticketType.showId}-${ticketType.id}`}
@@ -816,7 +1176,16 @@ export default function EventOverviewPage() {
                                   {formatTicketPrice(ticketType.price, currency, locale)}
                                 </td>
                                 <td className="px-3 py-3 text-right tabular-nums text-[#e5e7eb]">
-                        {formatCount(ticketType.capacity, locale)}
+                                  {formatCount(ticketType.capacity, locale)}
+                                </td>
+                                <td className="px-3 py-3 text-right tabular-nums text-[#e5e7eb]">
+                                  {inventory?.inventoryProvisioned ? formatCount(inventory.inventorySold ?? 0, locale) : '—'}
+                                </td>
+                                <td className="px-3 py-3 text-right tabular-nums text-[#e5e7eb]">
+                                  {inventory?.inventoryProvisioned ? formatCount(inventory.held ?? 0, locale) : '—'}
+                                </td>
+                                <td className="px-3 py-3 text-right tabular-nums text-[#e5e7eb]">
+                                  {inventory?.inventoryProvisioned ? formatCount(inventory.available ?? 0, locale) : '—'}
                                 </td>
                                 <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-white">
                                   {total
@@ -835,6 +1204,7 @@ export default function EventOverviewPage() {
                           (item) =>
                             item.ticketTypeId === ticketType.id && item.showId === ticketType.showId
                         );
+                        const inventory = inventoryByType.get(`${ticketType.showId}:${ticketType.id}`);
                         return (
                           <li
                             key={`${ticketType.showId}-${ticketType.id}`}
@@ -850,11 +1220,32 @@ export default function EventOverviewPage() {
                                   )
                                 : ''}
                             </p>
+                            {!inventory?.inventoryProvisioned && (
+                              <p className="mt-1 text-xs text-amber-100">{t.inventoryPending}</p>
+                            )}
                             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
                               <div>
                                 <dt className="text-[#cbd5e1]">{t.price}</dt>
                                 <dd className="mt-0.5 font-semibold text-white">
                                   {formatTicketPrice(ticketType.price, currency, locale)}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt className="text-[#cbd5e1]">{t.inventorySold}</dt>
+                                <dd className="mt-0.5 font-semibold tabular-nums text-white">
+                                  {inventory?.inventoryProvisioned ? formatCount(inventory.inventorySold ?? 0, locale) : '—'}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt className="text-[#cbd5e1]">{t.held}</dt>
+                                <dd className="mt-0.5 font-semibold tabular-nums text-white">
+                                  {inventory?.inventoryProvisioned ? formatCount(inventory.held ?? 0, locale) : '—'}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt className="text-[#cbd5e1]">{t.available}</dt>
+                                <dd className="mt-0.5 font-semibold tabular-nums text-white">
+                                  {inventory?.inventoryProvisioned ? formatCount(inventory.available ?? 0, locale) : '—'}
                                 </dd>
                               </div>
                               <div>

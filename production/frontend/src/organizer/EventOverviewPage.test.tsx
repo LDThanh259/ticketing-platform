@@ -3,13 +3,31 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EventOverviewPage from './EventOverviewPage';
 
-const { getEventOverview, getMyEvent, getVenue } = vi.hoisted(() => ({
+const {
+  getEventOverview,
+  getEventInventory,
+  getEventSalesTimeseries,
+  getRecentEventOrders,
+  getEventCheckInOperations,
+  getMyEvent,
+  getVenue,
+} = vi.hoisted(() => ({
   getEventOverview: vi.fn(),
+  getEventInventory: vi.fn(),
+  getEventSalesTimeseries: vi.fn(),
+  getRecentEventOrders: vi.fn(),
+  getEventCheckInOperations: vi.fn(),
   getMyEvent: vi.fn(),
   getVenue: vi.fn(),
 }));
 
-vi.mock('../shared/organizerApi', () => ({ organizerApi: { getEventOverview } }));
+vi.mock('../shared/organizerApi', () => ({ organizerApi: {
+  getEventOverview,
+  getEventInventory,
+  getEventSalesTimeseries,
+  getRecentEventOrders,
+  getEventCheckInOperations,
+} }));
 vi.mock('../shared/catalogApi', () => ({ catalogApi: { getMyEvent, getVenue } }));
 vi.mock('./EventWorkspace', () => ({
   default: ({ title, children }: { title: string; children: React.ReactNode }) => (
@@ -135,6 +153,23 @@ describe('EventOverviewPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getEventOverview.mockResolvedValue(overview);
+    getEventInventory.mockResolvedValue({
+      event: overview.event,
+      capturedAtUtc: '2099-10-15T00:00:00Z',
+      ticketTypes: [{
+        showId: 'show-1', showStartAt: overview.event.startAt, ticketTypeId: 'type-1',
+        ticketTypeName: 'Standard', price: 100_000, currency: 'VND', configuredCapacity: 10,
+        inventoryProvisioned: true, sellableCapacity: 10, inventorySold: 4, held: 2, available: 4,
+        blocked: 0, saleStartAt: '2099-01-01T00:00:00Z', saleEndAt: '2099-11-14T00:00:00Z', status: 1,
+      }],
+    });
+    getEventSalesTimeseries.mockResolvedValue({ window: overview.window, currency: 'VND', bucket: 'day', days: [] });
+    getRecentEventOrders.mockResolvedValue({ orders: [], limit: 5, buyerEmailIsFull: false });
+    getEventCheckInOperations.mockResolvedValue({
+      capturedAtUtc: '2099-10-15T00:00:00Z', configuredGateCount: 0, activeGateCount: 0,
+      assignedStaffCount: 0, failedScansLast7Days: 0, duplicateScansLast7Days: 0,
+      scanAttemptRetentionDays: 7, byGate: [], byHourLast24Hours: [],
+    });
     getMyEvent.mockResolvedValue(event);
     getVenue.mockResolvedValue(null);
   });
@@ -171,5 +206,22 @@ describe('EventOverviewPage', () => {
     renderPage();
 
     expect(await screen.findByRole('heading', { name: 'Theo suất diễn' })).toBeInTheDocument();
+  });
+
+  it('renders available inventory and recent orders without exposing a technical order ID', async () => {
+    getRecentEventOrders.mockResolvedValue({
+      orders: [{
+        showId: 'show-1', showStartAt: overview.event.startAt, status: 'Paid', amountMinor: 100_000,
+        currency: 'VND', ticketQuantity: 1, createdAt: '2099-10-14T00:00:00Z', paidAt: '2099-10-14T00:01:00Z',
+        buyerEmail: 'a***@example.com', paymentProvider: 'VNPay',
+      }], limit: 5, buyerEmailIsFull: false,
+    });
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'Xu hướng bán vé' })).toBeInTheDocument();
+    expect(screen.getByText('a***@example.com')).toBeInTheDocument();
+    expect(screen.getByText(/VNPay/)).toBeInTheDocument();
+    expect(screen.getAllByText('2').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/order-[0-9a-f-]+/i)).toBeNull();
   });
 });

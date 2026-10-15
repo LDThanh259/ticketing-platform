@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import EventWorkspace, { WorkspacePagination, WorkspaceState } from './EventWorkspace';
 import { organizerApi } from '../shared/organizerApi';
@@ -47,6 +47,8 @@ function isoYearAgo(): string {
 
 export default function EventReportsPage() {
   const { eventId = '' } = useParams();
+  const location = useLocation();
+  const ordersRoute = location.pathname.endsWith('/orders');
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   /**
@@ -57,7 +59,9 @@ export default function EventReportsPage() {
    */
   const canSearchByEmail = hasPermission('catalog.events.attendees.read');
   const [searchParams, setSearchParams] = useSearchParams();
-  const [tab, setTab] = useState<ReportTab>(searchParams.get('tab') === 'orders' ? 'orders' : 'revenue');
+  const [tab, setTab] = useState<ReportTab>(() =>
+    location.pathname.endsWith('/orders') || searchParams.get('tab') === 'orders' ? 'orders' : 'revenue'
+  );
   const [from, setFrom] = useState(isoYearAgo());
   const [to, setTo] = useState(todayUtcIso());
   const [query, setQuery] = useState('');
@@ -131,7 +135,7 @@ export default function EventReportsPage() {
   return (
     <EventWorkspace
       eventId={eventId}
-      activeTab="reports"
+      activeTab={ordersRoute || tab === 'orders' ? 'orders' : 'reports'}
       title={data?.event.title ?? 'Đang tải sự kiện…'}
       subtitle="Doanh thu và hiệu quả bán vé của sự kiện — khoảng ngày theo UTC."
       onLogout={() => { window.location.href = '/'; }}
@@ -165,7 +169,7 @@ export default function EventReportsPage() {
         </div>
       </div>
 
-      <div className="mt-5 flex flex-wrap gap-1.5 border-b border-[#1f2937] pb-3">
+      {!ordersRoute && <div className="mt-5 flex flex-wrap gap-1.5 border-b border-[#1f2937] pb-3">
         {(['revenue', 'orders'] as const).map((key) => (
           <button
             key={key}
@@ -181,7 +185,7 @@ export default function EventReportsPage() {
             {key === 'revenue' ? 'Doanh thu' : 'Đơn hàng'}
           </button>
         ))}
-      </div>
+      </div>}
 
       <div className="mt-5">
         <WorkspaceState
