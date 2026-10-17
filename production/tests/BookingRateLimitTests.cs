@@ -333,7 +333,7 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
     }
 
     [Fact]
-    public async Task AllSixBookingRoutes_CarryALimitPolicy()
+    public async Task AllSevenBookingRoutes_CarryALimitPolicy()
     {
         await using var factory = LimitedFactory();
         var endpoints = factory.Services
@@ -346,6 +346,7 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
         {
             "POST:/api/booking/holds",
             "GET:/api/booking/holds/{id:guid}",
+            "GET:/api/booking/holds/{id:guid}/quote",
             "DELETE:/api/booking/holds/{id:guid}",
             "POST:/api/booking/orders",
             "GET:/api/booking/orders",
@@ -360,7 +361,7 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
 
         Assert.Equal(expected.OrderBy(x => x, StringComparer.Ordinal).ToArray(), actual);
 
-        // Cả 6 route đều phải gắn policy, không route nào trần.
+        // Cả 7 route đều phải gắn policy, không route nào trần.
         foreach (var endpoint in endpoints)
         {
             var policy = endpoint.Metadata

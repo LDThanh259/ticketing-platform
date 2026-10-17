@@ -330,9 +330,9 @@ paths:
         Holds and pending/expired/cancelled orders are never counted as revenue.
         Refunds are whole-attempt: there is no partial refund, so an attempt's full
         amount moves to refunded.
-        netRevenueMinor is NOT net of fees - the product has no fee, commission or
-        payout model in any module. When one is added, expose feeMinor and redefine net;
-        do not reuse this field name for the other meaning.
+        netRevenueMinor remains gross ticket revenue minus confirmed refunds. It does
+        not subtract platform or provider fees; those are exposed separately and must
+        not change the meaning of this field.
         `currency` is always the EVENT's currency, even when the window contains no Paid
         order - an empty window must not render "0 VND" for a USD event.
 
@@ -767,6 +767,28 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/BookingConflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /api/booking/holds/{holdId}/quote:
+    servers: [{ url: / }]
+    get:
+      tags: [Booking]
+      operationId: getBookingFeeQuote
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Owner-only checkout quote using the active FeePolicy for the hold currency.
+        Checkout is unavailable when no active policy supports that currency. Pass
+        BuyerTotalMinor and FeePolicyVersion to createOrder so changed prices or
+        policies are detected before an order is written.
+      parameters: [{ $ref: '#/components/parameters/HoldId' }]
+      responses:
+        '200':
+          description: Fee and buyer-total quote
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeeQuote' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/BookingConflict' }
+        '503': { description: No active fee policy supports the hold currency. }
   /api/booking/orders:
     servers: [{ url: / }]
     post:
@@ -774,9 +796,10 @@ paths:
       operationId: createOrder
       security: [{ sessionCookie: [] }]
       description: >-
-        Turn an active hold into a PendingPayment order. Price and amountMinor are
-        recomputed server-side from Catalog; acceptedTotal is only compared, never
-        trusted. Does NOT call a payment gateway and does NOT flip the hold to
+        Turn an active hold into a PendingPayment order. Ticket subtotal and the
+        active FeePolicy are recomputed server-side. acceptedTotal must match the
+        buyer total and acceptedFeePolicyVersion must match the active policy. Does
+        NOT call a payment gateway and does NOT flip the hold to
         Converted — PaymentSettlementService owns that transition.
 
         `Idempotency-Key` is scoped to operation `orders:create` and the
@@ -1679,6 +1702,205 @@ paths:
                   data: { $ref: '#/components/schemas/NotificationConfigPreview' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /api/admin/fee-policies:
+    servers: [{ url: / }]
+    get:
+      tags: [Payments]
+      operationId: listFeePolicies
+      security: [{ bearerAuth: [] }]
+      description: Requires financial.fee-policies.manage.global.
+      responses:
+        '200':
+          description: Fee policy versions, newest first
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/FeePolicy' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Payments]
+      operationId: createFeePolicyDraft
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/CsrfToken' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeePolicyWriteRequest' }
+      responses:
+        '201':
+          description: New draft version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeePolicy' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/admin/fee-policies/{id}:
+    servers: [{ url: / }]
+    get:
+      tags: [Payments]
+      operationId: getFeePolicy
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          description: Fee policy version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeePolicy' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Payments]
+      operationId: editFeePolicyDraft
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeePolicyWriteRequest' }
+      responses:
+        '200':
+          description: Updated draft; Active and Retired policies are immutable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeePolicy' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/admin/fee-policies/{id}/validate:
+    servers: [{ url: / }]
+    post:
+      tags: [Payments]
+      operationId: validateFeePolicy
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        '200':
+          description: Validation result; action is audited
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid, errors]
+                properties:
+                  valid: { type: boolean }
+                  errors: { type: array, items: { type: string } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/admin/fee-policies/{id}/publish:
+    servers: [{ url: / }]
+    post:
+      tags: [Payments]
+      operationId: publishFeePolicy
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        '200':
+          description: Published draft; previous Active policy is retired
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeePolicy' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { description: FeePolicy validation failed. }
+  /api/admin/fee-policies/{firstId}/compare/{secondId}:
+    servers: [{ url: / }]
+    get:
+      tags: [Payments]
+      operationId: compareFeePolicies
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: firstId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: secondId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Two policy versions and their changed fields. }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/admin/financial/orders/{orderId}/payout:
+    servers: [{ url: / }]
+    get:
+      tags: [Payments]
+      operationId: getOrderPayout
+      security: [{ bearerAuth: [] }]
+      description: Requires financial.payouts.manage.global. Reference and confirmer are finance/admin-only.
+      parameters: [{ name: orderId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          description: Payout state and confirmation evidence, when present.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PayoutView' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/admin/financial/orders/{orderId}/payout/reconcile:
+    servers: [{ url: / }]
+    post:
+      tags: [Payments]
+      operationId: reconcileOrderPayout
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: orderId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        '200': { description: Transition from Calculated to Reconciled. }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/admin/financial/orders/{orderId}/payout/schedule:
+    servers: [{ url: / }]
+    post:
+      tags: [Payments]
+      operationId: scheduleOrderPayout
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: orderId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        '200': { description: Transition from Reconciled to PayoutScheduled. }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/admin/financial/orders/{orderId}/payout/confirm:
+    servers: [{ url: / }]
+    post:
+      tags: [Payments]
+      operationId: confirmOrderPayout
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: orderId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [referenceId]
+              properties:
+                referenceId: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        '200': { description: Payout confirmation includes reference and finance/admin actor. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/admin/payments/{id}/refunds:
+    servers: [{ url: / }]
+    post:
+      tags: [Payments]
+      operationId: requestPaymentRefund
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefundRequest' }
+      responses:
+        '202': { description: Full refund queued with the required reason. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { description: Refund blocked because payout is already confirmed or attempt is not refundable. }
 components:
   securitySchemes:
     bearerAuth:
@@ -2168,8 +2390,8 @@ components:
           type: integer
           format: int64
           description: >-
-            Gross minus confirmed refunds. NOT net of fees - the product has no fee
-            or commission model. Source: Payment `payment_attempts` where
+            Gross minus confirmed refunds, without subtracting platform or provider fees.
+            Source: Payment `payment_attempts` where
             `Status = Refunded`, mapped back to shows through Booking.
         byShow:
           type: array
@@ -2238,7 +2460,7 @@ components:
         status: { type: integer, description: 'ShowStatus — 0 Scheduled, 1 Ongoing, 2 Completed, 3 Cancelled.' }
     OrganizerRevenueSummary:
       type: object
-      required: [paidOrders, ticketsIssued, ticketsRevoked, checkedIn, grossRevenueMinor, refundedRevenueMinor, netRevenueMinor]
+      required: [paidOrders, ticketsIssued, ticketsRevoked, checkedIn, grossRevenueMinor, refundedRevenueMinor, netRevenueMinor, platformFeeMinor, platformFeeRefundedMinor, providerFeeMinor, providerFeeStatus, organizerPayableMinor, payoutStatus]
       properties:
         paidOrders: { type: integer }
         ticketsIssued: { type: integer }
@@ -2247,22 +2469,37 @@ components:
         grossRevenueMinor: { type: integer, format: int64 }
         refundedRevenueMinor: { type: integer, format: int64 }
         netRevenueMinor: { type: integer, format: int64 }
+        platformFeeMinor: { type: integer, format: int64, minimum: 0 }
+        platformFeeRefundedMinor: { type: integer, format: int64, minimum: 0 }
+        providerFeeMinor: { type: [integer, 'null'], format: int64, minimum: 0, description: Null while provider evidence is unknown. }
+        providerFeeStatus: { $ref: '#/components/schemas/ProviderFeeStatus' }
+        organizerPayableMinor: { type: [integer, 'null'], format: int64, description: Null for historical orders whose payout is unknown; may be negative after a refund if platform fees are retained. }
+        payoutStatus: { oneOf: [{ $ref: '#/components/schemas/PayoutStatus' }, { type: 'null' }, { type: string, enum: [Mixed] }] }
     OrganizerOrderRow:
       description: >-
         One buyer order. Carries no buyer identity — the order table is the money view; the
         attendee view (`/attendees`) is where buyer contact is exposed.
       type: object
-      required: [orderId, showId, status, amountMinor, currency, ticketQuantity, createdAt, refundedAmountMinor]
+      required: [orderId, showId, status, amountMinor, currency, ticketQuantity, createdAt, refundedAmountMinor, ticketSubtotalMinor, platformFeeMinor, platformFeeRefundedMinor, vatOnFeeMinor, buyerTotalMinor, providerFeeMinor, providerFeeStatus, organizerPayableMinor, payoutStatus]
       properties:
         orderId: { type: string, format: uuid }
         showId: { type: string, format: uuid }
         status: { type: string, description: 'PendingPayment | Paid | Expired | Cancelled | LateSuccessRefundPending' }
-        amountMinor: { type: integer, format: int64 }
+        amountMinor: { type: integer, format: int64, description: Ticket subtotal; keeps the existing meaning. }
         currency: { $ref: '#/components/schemas/Currency' }
         ticketQuantity: { type: integer }
         createdAt: { type: string, format: date-time }
         paidAt: { type: [string, 'null'], format: date-time }
         refundedAmountMinor: { type: integer, format: int64 }
+        ticketSubtotalMinor: { type: integer, format: int64, minimum: 0 }
+        platformFeeMinor: { type: integer, format: int64, minimum: 0 }
+        platformFeeRefundedMinor: { type: integer, format: int64, minimum: 0 }
+        vatOnFeeMinor: { type: integer, format: int64, minimum: 0 }
+        buyerTotalMinor: { type: integer, format: int64, minimum: 0 }
+        providerFeeMinor: { type: [integer, 'null'], format: int64, minimum: 0, description: Null while provider evidence is unknown. }
+        providerFeeStatus: { $ref: '#/components/schemas/ProviderFeeStatus' }
+        organizerPayableMinor: { type: [integer, 'null'], format: int64, description: May be negative after a refund if platform fees are retained. }
+        payoutStatus: { oneOf: [{ $ref: '#/components/schemas/PayoutStatus' }, { type: 'null' }] }
     OrganizerOrderPage:
       type: object
       required: [items, totalCount, pageNumber, pageSize, totalPages, hasNext, hasPrevious]
@@ -2302,11 +2539,18 @@ components:
         type: { type: string, format: uri, pattern: '^https://httpstatuses\.com/\d+$' }
         title: { type: string }
         status: { type: integer }
-        code: { type: integer, description: 'BusinessErrorCodes value. Booking: 1001 validation, 1002 auth, 1004 not found, 5002 hold expired, 5003 price changed, 5004 inventory unavailable, 5005 idempotency key reused, 5006 concurrent modification, 5007 duplicate seat, 5008 quantity out of range, 5009 ticket type not active, 5010 order already created, 5011 hold not active.' }
+        code: { type: integer, description: 'BusinessErrorCodes value. Booking: 1001 validation, 1002 auth, 1004 not found, 5002 hold expired, 5003 price changed, 5004 inventory unavailable, 5005 idempotency key reused, 5006 concurrent modification, 5007 duplicate seat, 5008 quantity out of range, 5009 ticket type not active, 5010 order already created, 5011 hold not active, 5013 fee policy unavailable.' }
         message: { type: string }
         detail: { type: string }
         correlationId: { type: string }
         errorCode: { type: string, description: 'Booking-only stable extension, e.g. INVENTORY_UNAVAILABLE, PRICE_CHANGED, CONCURRENT_MODIFICATION.' }
+        amountMinor: { type: integer, format: int64, description: Ticket subtotal in PRICE_CHANGED problem responses. }
+        ticketSubtotalMinor: { type: integer, format: int64 }
+        platformFeeMinor: { type: integer, format: int64 }
+        vatOnFeeMinor: { type: integer, format: int64 }
+        buyerTotalMinor: { type: integer, format: int64, description: New amount the buyer must confirm. }
+        feeBearer: { type: string, enum: [Organizer] }
+        feePolicyVersion: { type: integer }
         errors:
           type: array
           items:
@@ -2893,6 +3137,114 @@ components:
     HoldStatus:
       type: string
       enum: [Active, Converted, Expired, Cancelled]
+    FeeQuote:
+      type: object
+      required: [ticketSubtotalMinor, platformFeeMinor, vatOnFeeMinor, buyerTotalMinor, currency, feeBearer, feePolicyId, feePolicyVersion]
+      properties:
+        ticketSubtotalMinor: { type: integer, format: int64, minimum: 0 }
+        platformFeeMinor: { type: integer, format: int64, minimum: 0 }
+        vatOnFeeMinor: { type: integer, format: int64, minimum: 0 }
+        buyerTotalMinor: { type: integer, format: int64, minimum: 0 }
+        currency: { $ref: '#/components/schemas/Currency' }
+        feeBearer: { type: string, enum: [Organizer] }
+        feePolicyId: { type: string, format: uuid }
+        feePolicyVersion: { type: integer, minimum: 1 }
+    FeePolicyStatus:
+      type: string
+      enum: [Draft, Active, Retired]
+    PlatformFeeType:
+      type: string
+      enum: [Percentage, FixedPerOrder, Combined]
+    FeeBearer:
+      type: string
+      enum: [Organizer]
+    FeeRoundingMode:
+      type: string
+      enum: [HalfUp, ToEven]
+    FeePolicyWriteRequest:
+      type: object
+      required: [effectiveFrom]
+      properties:
+        effectiveFrom: { type: string, format: date-time }
+        feeType: { oneOf: [{ $ref: '#/components/schemas/PlatformFeeType' }, { type: 'null' }] }
+        percentageRate: { type: [number, 'null'], minimum: 0, maximum: 100 }
+        fixedPerOrderMinor: { type: [integer, 'null'], format: int64, minimum: 0 }
+        minimumFeeMinor: { type: [integer, 'null'], format: int64, minimum: 0 }
+        maximumFeeMinor: { type: [integer, 'null'], format: int64, minimum: 0 }
+        vatEnabled: { type: [boolean, 'null'] }
+        vatRate: { type: [number, 'null'], minimum: 0, maximum: 100 }
+        roundingMode: { $ref: '#/components/schemas/FeeRoundingMode' }
+        supportedCurrencies: { type: [array, 'null'], items: { $ref: '#/components/schemas/Currency' } }
+        feeBearer: { oneOf: [{ $ref: '#/components/schemas/FeeBearer' }, { type: 'null' }] }
+        refundFeeRules:
+          type: [object, 'null']
+          additionalProperties: { type: boolean }
+          description: Rules indexed by refund reason; every reason key is validated at publish.
+        changeNote: { type: [string, 'null'], maxLength: 1000 }
+    FeePolicy:
+      type: object
+      required: [id, version, status, effectiveFrom, effectiveTo, feeType, percentageRate, fixedPerOrderMinor, minimumFeeMinor, maximumFeeMinor, vatEnabled, vatRate, roundingMode, supportedCurrencies, feeBearer, refundFeeRules, createdBy, createdAt, publishedBy, publishedAt, changeNote]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer, minimum: 0 }
+        status: { $ref: '#/components/schemas/FeePolicyStatus' }
+        effectiveFrom: { type: string, format: date-time }
+        effectiveTo: { type: [string, 'null'], format: date-time }
+        feeType: { oneOf: [{ $ref: '#/components/schemas/PlatformFeeType' }, { type: 'null' }] }
+        percentageRate: { type: [number, 'null'] }
+        fixedPerOrderMinor: { type: [integer, 'null'], format: int64 }
+        minimumFeeMinor: { type: [integer, 'null'], format: int64 }
+        maximumFeeMinor: { type: [integer, 'null'], format: int64 }
+        vatEnabled: { type: [boolean, 'null'] }
+        vatRate: { type: [number, 'null'] }
+        roundingMode: { $ref: '#/components/schemas/FeeRoundingMode' }
+        supportedCurrencies: { type: array, items: { $ref: '#/components/schemas/Currency' } }
+        feeBearer: { oneOf: [{ $ref: '#/components/schemas/FeeBearer' }, { type: 'null' }] }
+        refundFeeRules: { type: object, additionalProperties: { type: boolean } }
+        createdBy: { type: [string, 'null'], format: uuid }
+        createdAt: { type: string, format: date-time }
+        publishedBy: { type: [string, 'null'], format: uuid }
+        publishedAt: { type: [string, 'null'], format: date-time }
+        changeNote: { type: [string, 'null'] }
+    ProviderFeeStatus:
+      type: string
+      enum: [Unknown, Reported, Reconciled]
+    ProviderFeeRecord:
+      type: object
+      required: [amountMinor, currency, status, source, referenceId, reportedAt]
+      description: Amount is null while Status is Unknown; estimates are never recorded as provider fees.
+      properties:
+        amountMinor: { type: [integer, 'null'], format: int64, minimum: 0 }
+        currency: { $ref: '#/components/schemas/Currency' }
+        status: { $ref: '#/components/schemas/ProviderFeeStatus' }
+        source: { type: [string, 'null'] }
+        referenceId: { type: [string, 'null'] }
+        reportedAt: { type: [string, 'null'], format: date-time }
+    PayoutStatus:
+      type: string
+      enum: [Calculated, Reconciled, PayoutScheduled, PayoutConfirmed, Unknown]
+    PayoutView:
+      type: object
+      required: [orderId, amountMinor, currency, status, payoutReference, confirmedBy, confirmedAt]
+      properties:
+        orderId: { type: string, format: uuid }
+        amountMinor: { type: [integer, 'null'], format: int64, description: Null when historical payable is unknown; may be negative when retained fees exceed ticket revenue after refund. }
+        currency: { $ref: '#/components/schemas/Currency' }
+        status: { oneOf: [{ $ref: '#/components/schemas/PayoutStatus' }, { type: 'null' }] }
+        payoutReference: { type: [string, 'null'] }
+        confirmedBy: { type: [string, 'null'], format: uuid }
+        confirmedAt: { type: [string, 'null'], format: date-time }
+    RefundReason:
+      type: string
+      enum: [OrganizerCancelled, SystemError, BuyerRequested]
+    RefundRequest:
+      type: object
+      required: [refundReason]
+      properties:
+        reason: { type: [string, 'null'] }
+        refundReason: { $ref: '#/components/schemas/RefundReason' }
+        overrideCheckedIn: { type: boolean, default: false }
+        overrideReason: { type: [string, 'null'] }
     CancelHoldResponse:
       type: object
       required: [holdId, status]
@@ -2905,12 +3257,13 @@ components:
         status: { $ref: '#/components/schemas/HoldStatus' }
     CreateOrderRequest:
       type: object
-      required: [holdId, buyer, termsAccepted, termsVersion, acceptedTotal]
+      required: [holdId, buyer, termsAccepted, termsVersion, acceptedTotal, acceptedFeePolicyVersion]
       description: >-
-        `acceptedTotal` is the total the buyer agreed to, used only to detect a price
-        change. The server always recomputes the price from Catalog; a mismatch is
-        reported as 409 PRICE_CHANGED with the new amountMinor. `acceptedCurrency` is
-        the optional same-idea companion for the currency.
+        `acceptedTotal` is BuyerTotalMinor, the total the buyer agreed to. The server
+        always recomputes ticket prices and the active fee policy; amount or policy
+        mismatches are reported as 409 PRICE_CHANGED with a complete new breakdown.
+        `acceptedFeePolicyVersion` is required and participates in the idempotency
+        fingerprint. `acceptedCurrency` optionally confirms the same-currency amount.
 
         `buyer` and `termsAccepted`/`termsVersion` are INPUT ONLY. They are validated,
         then written to `orders` as an immutable snapshot in the same transaction that
@@ -2933,7 +3286,8 @@ components:
             phone: { type: string, minLength: 8, maxLength: 20 }
         termsAccepted: { type: boolean, const: true, description: 'Must be true; the order is not created otherwise.' }
         termsVersion: { type: string, minLength: 1, maxLength: 64, description: 'Version of the terms the buyer accepted. Recorded as evidence of consent.' }
-        acceptedTotal: { type: integer, format: int64, minimum: 0 }
+        acceptedTotal: { type: integer, format: int64, minimum: 0, description: BuyerTotalMinor accepted by the buyer. }
+        acceptedFeePolicyVersion: { type: integer, minimum: 1, description: FeePolicy version shown in the latest quote. }
         acceptedCurrency:
           allOf: [{ $ref: '#/components/schemas/Currency' }]
           description: >-
@@ -2943,10 +3297,11 @@ components:
             always comes from the server regardless of this field.
     OrderView:
       type: object
-      required: [orderId, holdId, status, amountMinor, currency, expiresAt, createdAt, items]
+      required: [orderId, holdId, status, amountMinor, currency, expiresAt, createdAt, items, ticketSubtotalMinor, platformFeeMinor, vatOnFeeMinor, buyerTotalMinor, feeBearer, feePolicyId, feePolicyVersion]
       description: >-
         One shape shared by POST /orders, GET /orders/{id}, and each element of
-        GET /orders. `amountMinor` is an integer in the minor units of `currency`
+        GET /orders. `amountMinor` keeps its original meaning: ticket subtotal.
+        `buyerTotalMinor` is the amount charged to the buyer, in the minor units of `currency`.
         (VND has 0 decimals, so 1 đồng = 1 minor unit; a 2-decimal currency stores
         cents). Both values are captured server-side from the event's currency
         and are never taken from the request.
@@ -2961,7 +3316,7 @@ components:
         orderId: { type: string, format: uuid }
         holdId: { type: string, format: uuid }
         status: { $ref: '#/components/schemas/OrderStatus' }
-        amountMinor: { type: integer, format: int64, minimum: 0, description: 'Server-computed total in the minor units of `currency`.' }
+        amountMinor: { type: integer, format: int64, minimum: 0, description: 'Ticket subtotal; preserves its existing meaning.' }
         currency: { $ref: '#/components/schemas/Currency' }
         expiresAt: { type: string, format: date-time, description: 'Inherited from the hold; checkout does not extend the TTL.' }
         createdAt: { type: string, format: date-time }
@@ -2974,6 +3329,13 @@ components:
               ticketTypeId: { type: string, format: uuid }
               quantity: { type: integer, minimum: 1 }
               unitPriceMinor: { type: integer, format: int64, minimum: 0 }
+        ticketSubtotalMinor: { type: integer, format: int64, minimum: 0 }
+        platformFeeMinor: { type: integer, format: int64, minimum: 0 }
+        vatOnFeeMinor: { type: integer, format: int64, minimum: 0 }
+        buyerTotalMinor: { type: integer, format: int64, minimum: 0 }
+        feeBearer: { type: string, enum: [Organizer] }
+        feePolicyId: { type: string, format: uuid }
+        feePolicyVersion: { type: integer, minimum: 0 }
     OrderPageResponse:
       type: object
       required: [items, totalCount, page, pageSize]

@@ -138,6 +138,12 @@ public sealed class PaymentCancellationRefundConsumer : IOutboxMessageConsumer
         _booking.ChangeTracker.Clear();
         var attempt = await _payments.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == attemptId, ct);
         if (attempt is null || attempt.Status != PaymentStatus.Paid) return;
+        var order = await _booking.Orders.SingleOrDefaultAsync(x => x.Id == attempt.OrderId, ct);
+        if (order?.PayoutStatus == PayoutStatus.PayoutConfirmed)
+        {
+            _logger.LogError("Cancellation refund blocked because payout is confirmed for order {OrderId}.", order.Id);
+            return;
+        }
 
         var exception = await _payments.PaymentExceptions.SingleOrDefaultAsync(
             item => item.PaymentAttemptId == attempt.Id
@@ -151,6 +157,7 @@ public sealed class PaymentCancellationRefundConsumer : IOutboxMessageConsumer
                 Type = PaymentExceptionTypes.RefundPendingProviderConfirmation,
                 IdempotencyKey = requestId, ProviderRequestId = requestId,
                 Reason = Truncate($"{reasonPrefix}{reason}"), AmountMinor = attempt.AmountMinor,
+                RefundReason = RefundReason.OrganizerCancelled,
                 ProviderReference = attempt.ProviderReference, Status = PaymentExceptionStatus.Pending,
                 CreatedAt = DateTime.UtcNow
             };
@@ -160,6 +167,9 @@ public sealed class PaymentCancellationRefundConsumer : IOutboxMessageConsumer
         {
             return;
         }
+
+        exception.RefundReason ??= RefundReason.OrganizerCancelled;
+        attempt.RefundReason ??= RefundReason.OrganizerCancelled;
 
         if (exception.ProviderRefundReference is null)
             exception.Reason = Truncate($"{reasonPrefix}{reason}");
@@ -180,7 +190,6 @@ public sealed class PaymentCancellationRefundConsumer : IOutboxMessageConsumer
             exception.ReconciliationNote = "missing_provider_capture_reference";
         }
 
-        var order = await _booking.Orders.SingleOrDefaultAsync(x => x.Id == attempt.OrderId, ct);
         if (order?.Status == OrderStatus.Paid) order.Status = OrderStatus.RefundPending;
         await _payments.SaveChangesAsync(ct);
         await _booking.SaveChangesAsync(ct);

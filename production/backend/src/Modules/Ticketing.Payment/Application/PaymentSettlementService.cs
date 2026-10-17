@@ -47,6 +47,9 @@ public enum PaymentSettlementOutcome
     /// <summary>Refund cannot be applied because the attempt is not in a refundable state.</summary>
     NotRefundable,
 
+    /// <summary>Provider confirmed that no payment was captured, so the attempt was safely expired.</summary>
+    PaymentNotCaptured,
+
     NotFound
 }
 
@@ -58,7 +61,8 @@ public sealed record PaymentSettlementResult(
 {
     /// <summary>True only when this call actually changed financial state (so exactly one outbox message).</summary>
     public bool StateChanged =>
-        Outcome is PaymentSettlementOutcome.Settled or PaymentSettlementOutcome.LateSuccessRefundPending;
+        Outcome is PaymentSettlementOutcome.Settled or PaymentSettlementOutcome.LateSuccessRefundPending
+            or PaymentSettlementOutcome.PaymentNotCaptured;
 }
 
 /// <summary>
@@ -87,6 +91,10 @@ public interface IPaymentSettlementService
     Task<PaymentSettlementResult> ApplyVerifiedPaymentSuccessAsync(
         VerifiedPaymentSuccess success, CancellationToken ct);
 
+    /// <summary>Resolve a payment manual-review item only after the provider confirms no capture.</summary>
+    Task<PaymentSettlementResult> ApplyVerifiedPaymentFailureAsync(
+        Guid manualReviewExceptionId, string providerReference, string source, CancellationToken ct);
+
     /// <summary>
     /// Áp transition "refund đã xác minh" cho exception Pending. Tiền hoàn và reference do provider
     /// báo là tham số BẮT BUỘC: transition tự verify reference (non-empty, không mâu thuẫn với bản ghi cũ)
@@ -98,9 +106,8 @@ public interface IPaymentSettlementService
 }
 
 /// <summary>
-/// Nguồn DUY NHẤT của state transition Paid/Refunded cho Payment: webhook (PayPal/VNPAY),
-/// admin refund và reconciliation worker đều đi qua đây, nên không có đường nào tự viết
-/// trạng thái trực tiếp hay phát outbox trùng.
+/// Nguồn DUY NHẤT của state transition Paid/Refunded và hết hạn đã xác minh cho Payment:
+/// webhook, admin review/refund và reconciliation worker đều đi qua đây để giữ invariant.
 /// UoW là scoped và dùng một lần: mỗi lần gọi mở đúng một transaction (Begin → Commit/Rollback).
 /// </summary>
 public sealed class PaymentSettlementService(
@@ -210,6 +217,10 @@ public sealed class PaymentSettlementService(
 
         await LockAsync(uow, """SELECT "Id" FROM "orders" WHERE "Id" = @id FOR UPDATE""", attempt.OrderId, ct);
         var order = await booking.Orders.SingleAsync(x => x.Id == attempt.OrderId, ct);
+        if (attempt.AmountMinor != order.BuyerTotalMinor
+            || !string.Equals(attempt.Currency, order.Currency, StringComparison.OrdinalIgnoreCase))
+            return await RejectAsync(providerEvent, attempt, success, PaymentSettlementOutcome.AmountMismatch,
+                "payment_attempt_order_snapshot_mismatch", dbNow, ct);
 
         // Suất có thể bị hủy trong lúc khách đang thanh toán. Tiền đã về nhưng hàng
         // không còn bán được thì đi đúng nhánh late-success: không MarkSold, không
@@ -298,6 +309,87 @@ public sealed class PaymentSettlementService(
         return new PaymentSettlementResult(PaymentSettlementOutcome.Settled, attempt.Id, Detail: success.Source);
     }
 
+    public async Task<PaymentSettlementResult> ApplyVerifiedPaymentFailureAsync(
+        Guid manualReviewExceptionId, string providerReference, string source, CancellationToken ct)
+    {
+        var dbNow = await uow.BeginAsync(ct);
+        uow.Enlist(db);
+
+        var attemptId = await db.PaymentExceptions.AsNoTracking()
+            .Where(x => x.Id == manualReviewExceptionId)
+            .Select(x => (Guid?)x.PaymentAttemptId)
+            .SingleOrDefaultAsync(ct);
+        if (attemptId is not Guid id)
+        {
+            await uow.RollbackAsync(ct);
+            return new PaymentSettlementResult(PaymentSettlementOutcome.NotFound,
+                ExceptionId: manualReviewExceptionId, Detail: "manual_review_exception_not_found");
+        }
+
+        await LockAsync(uow, """SELECT "Id" FROM "payment_attempts" WHERE "Id" = @id FOR UPDATE""", id, ct);
+        await LockAsync(uow, """SELECT "Id" FROM "payment_exceptions" WHERE "Id" = @id FOR UPDATE""",
+            manualReviewExceptionId, ct);
+        var attempt = await db.PaymentAttempts.SingleAsync(x => x.Id == id, ct);
+        await db.Entry(attempt).ReloadAsync(ct);
+        var exception = await db.PaymentExceptions.SingleAsync(x => x.Id == manualReviewExceptionId, ct);
+        await db.Entry(exception).ReloadAsync(ct);
+
+        if (!string.Equals(attempt.ProviderReference, providerReference, StringComparison.Ordinal)
+            || !string.Equals(exception.ProviderReference, providerReference, StringComparison.Ordinal))
+        {
+            await uow.RollbackAsync(ct);
+            return new PaymentSettlementResult(PaymentSettlementOutcome.ReferenceMismatch, id,
+                manualReviewExceptionId, "provider_reference_mismatch");
+        }
+        if (exception.Type != PaymentExceptionTypes.PaymentRequiresManualReview
+            || exception.Status != PaymentExceptionStatus.Pending)
+        {
+            await uow.RollbackAsync(ct);
+            return new PaymentSettlementResult(PaymentSettlementOutcome.NotRefundable, id,
+                manualReviewExceptionId, "manual_review_exception_changed");
+        }
+        if (attempt.Status is PaymentStatus.Paid or PaymentStatus.Refunded)
+        {
+            await uow.RollbackAsync(ct);
+            return new PaymentSettlementResult(PaymentSettlementOutcome.AlreadyResolved, id,
+                manualReviewExceptionId, attempt.Status.ToString());
+        }
+
+        // Never let a provider failure overwrite an already recorded amount mismatch or refund flow.
+        if (await db.PaymentExceptions.AnyAsync(x => x.PaymentAttemptId == id
+                && x.Status == PaymentExceptionStatus.Pending
+                && x.Type != PaymentExceptionTypes.PaymentRequiresManualReview, ct))
+        {
+            await uow.RollbackAsync(ct);
+            return new PaymentSettlementResult(PaymentSettlementOutcome.NotRefundable, id,
+                manualReviewExceptionId, "another_payment_exception_is_pending");
+        }
+
+        attempt.Status = PaymentStatus.Expired;
+        attempt.NextReconciliationAt = null;
+        attempt.RequiresManualReview = false;
+        attempt.ReconciliationNote = "provider_reports_no_capture_confirmed";
+        attempt.LastReconciledAt = dbNow;
+        var manualReviews = await db.PaymentExceptions.Where(x => x.PaymentAttemptId == id
+                && x.Type == PaymentExceptionTypes.PaymentRequiresManualReview
+                && x.Status == PaymentExceptionStatus.Pending)
+            .ToListAsync(ct);
+        foreach (var item in manualReviews)
+        {
+            item.Status = PaymentExceptionStatus.Resolved;
+            item.RequiresManualReview = false;
+            item.NextReconciliationAt = null;
+            item.LastReconciledAt = dbNow;
+        }
+
+        await db.SaveChangesAsync(ct);
+        await uow.CommitAsync(ct);
+        logger.LogInformation("Provider confirmed no payment capture for attempt {AttemptId} source {Source}.",
+            id, source);
+        return new PaymentSettlementResult(PaymentSettlementOutcome.PaymentNotCaptured, id,
+            manualReviewExceptionId, "provider_confirmed_no_capture");
+    }
+
     public async Task<PaymentSettlementResult> ApplyVerifiedRefundAsync(
         Guid refundExceptionId, string providerRefundReference, long amountMinor, string currency,
         string source, CancellationToken ct)
@@ -371,8 +463,42 @@ public sealed class PaymentSettlementService(
             return new PaymentSettlementResult(PaymentSettlementOutcome.ReferenceMismatch, attempt.Id, exception.Id,
                 Detail: "refund_reference_mismatch");
         }
+
+        await LockAsync(uow, """SELECT "Id" FROM "orders" WHERE "Id" = @id FOR UPDATE""", attempt.OrderId, ct);
+        var order = await booking.Orders.SingleAsync(x => x.Id == attempt.OrderId, ct);
+        await booking.Entry(order).ReloadAsync(ct);
+        if (order.PayoutStatus == PayoutStatus.PayoutConfirmed)
+        {
+            await uow.RollbackAsync(ct);
+            return new PaymentSettlementResult(PaymentSettlementOutcome.NotRefundable, attempt.Id, exception.Id,
+                Detail: "payout_confirmed_refund_blocked");
+        }
+
+        var anotherPaidAttemptRemains = await db.PaymentAttempts.AnyAsync(
+            x => x.OrderId == attempt.OrderId && x.Id != attempt.Id && x.Status == PaymentStatus.Paid, ct);
+        if (!anotherPaidAttemptRemains && amountMinor != order.BuyerTotalMinor)
+        {
+            await uow.RollbackAsync(ct);
+            return new PaymentSettlementResult(PaymentSettlementOutcome.AmountMismatch, attempt.Id, exception.Id,
+                Detail: "refund_amount_does_not_match_order_buyer_total");
+        }
+
+        var refundReason = exception.RefundReason ?? attempt.RefundReason;
+        var refundFeeRules = order.RefundFeeRulesJson is null
+            ? new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
+            : JsonSerializer.Deserialize<Dictionary<string, bool>>(order.RefundFeeRulesJson)
+                ?? new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        if (!anotherPaidAttemptRemains && order.PlatformFeeMinor > 0
+            && (refundReason is null || !refundFeeRules.ContainsKey(refundReason.Value.ToString())))
+        {
+            await uow.RollbackAsync(ct);
+            return new PaymentSettlementResult(PaymentSettlementOutcome.NotRefundable, attempt.Id, exception.Id,
+                Detail: "fee_refund_rule_missing_from_order_snapshot");
+        }
+
         exception.ProviderRefundReference = providerRefundReference;
         attempt.Status = PaymentStatus.Refunded;
+        attempt.RefundReason = refundReason;
         attempt.RefundedAt ??= dbNow;
         attempt.NextReconciliationAt = null;
         attempt.RequiresManualReview = false;
@@ -392,14 +518,28 @@ public sealed class PaymentSettlementService(
             item.LastReconciledAt = dbNow;
         }
 
-        await LockAsync(uow, """SELECT "Id" FROM "orders" WHERE "Id" = @id FOR UPDATE""", attempt.OrderId, ct);
-        var order = await booking.Orders.SingleAsync(x => x.Id == attempt.OrderId, ct);
         // A late success can be the duplicate payment for an order that already has a
         // different Paid attempt. Refund only this attempt's capture and keep the order
         // Paid while the original capture remains settled.
-        var anotherPaidAttemptRemains = await db.PaymentAttempts.AnyAsync(
-            x => x.OrderId == attempt.OrderId && x.Id != attempt.Id && x.Status == PaymentStatus.Paid, ct);
         order.Status = anotherPaidAttemptRemains ? OrderStatus.Paid : OrderStatus.Refunded;
+        if (!anotherPaidAttemptRemains && order.PayoutStatus is not null)
+        {
+            order.PlatformFeeRefundedMinor = refundReason is { } reason
+                && refundFeeRules.GetValueOrDefault(reason.ToString())
+                ? order.PlatformFeeMinor
+                : 0;
+            order.OrganizerPayableMinor = checked(order.TicketSubtotalMinor
+                - (order.PlatformFeeMinor - order.PlatformFeeRefundedMinor)
+                - amountMinor);
+            order.PayoutStatus = PayoutStatus.Calculated;
+            order.PayoutReconciledAt = null;
+            order.PayoutReconciledBy = null;
+            order.PayoutScheduledAt = null;
+            order.PayoutScheduledBy = null;
+            order.PayoutReference = null;
+            order.PayoutConfirmedAt = null;
+            order.PayoutConfirmedBy = null;
+        }
 
         await outbox.WriteAsync("payment", attempt.Id.ToString(), "payment.refunded",
             new
@@ -602,6 +742,8 @@ public sealed class PaymentSettlementService(
         exception.Provider = attempt.Provider;
         exception.ProviderEventKey = success.ProviderEventKey;
         exception.CreatedBy = success.Source;
+        exception.RefundReason ??= RefundReason.SystemError;
+        attempt.RefundReason ??= RefundReason.SystemError;
         exception.Reason = source.Length <= 1000 ? source : source[..1000];
 
         attempt.Status = PaymentStatus.UnknownPendingReconciliation;

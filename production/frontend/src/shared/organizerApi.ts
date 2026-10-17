@@ -146,6 +146,12 @@ export interface OrganizerRevenueSummary {
   grossRevenueMinor: number;
   refundedRevenueMinor: number;
   netRevenueMinor: number;
+  platformFeeMinor: number;
+  platformFeeRefundedMinor: number;
+  providerFeeMinor: number | null;
+  providerFeeStatus: 'Unknown' | 'Reported' | 'Reconciled';
+  organizerPayableMinor: number | null;
+  payoutStatus: 'Calculated' | 'Reconciled' | 'PayoutScheduled' | 'PayoutConfirmed' | 'Unknown' | 'Mixed' | null;
 }
 
 export interface OrganizerOrderRow {
@@ -158,6 +164,15 @@ export interface OrganizerOrderRow {
   createdAt: string;
   paidAt?: string | null;
   refundedAmountMinor: number;
+  ticketSubtotalMinor: number;
+  platformFeeMinor: number;
+  platformFeeRefundedMinor: number;
+  vatOnFeeMinor: number;
+  buyerTotalMinor: number;
+  providerFeeMinor: number | null;
+  providerFeeStatus: 'Unknown' | 'Reported' | 'Reconciled';
+  organizerPayableMinor: number | null;
+  payoutStatus: 'Calculated' | 'Reconciled' | 'PayoutScheduled' | 'PayoutConfirmed' | null;
 }
 
 export interface OrganizerRevenueReport {

@@ -10,6 +10,7 @@ import {
   retryWithNewKey,
   unsupportedPaymentCurrency,
   type HoldView,
+  type FeeQuote,
   type OrderView,
 } from '../shared/bookingApi';
 import { ApiError } from '../shared/apiTypes';
@@ -55,7 +56,18 @@ export function CheckoutPage() {
   const [notice, setNotice] = useState('');
   const [pollingPaymentStatus, setPollingPaymentStatus] = useState(false);
   const [formError, setFormError] = useState('');
-  const [pendingPrice, setPendingPrice] = useState<{ amountMinor: number; currency: SupportedCurrency } | null>(null);
+  const [pendingPrice, setPendingPrice] = useState<{
+    buyerTotalMinor: number;
+    ticketSubtotalMinor: number;
+    platformFeeMinor: number;
+    vatOnFeeMinor: number;
+    feeBearer: 'Buyer' | 'Organizer';
+    feePolicyVersion: number;
+    currency: SupportedCurrency;
+  } | null>(null);
+  const [feeQuote, setFeeQuote] = useState<FeeQuote | null>(null);
+  const [feeQuoteError, setFeeQuoteError] = useState('');
+  const [feeQuoteLoading, setFeeQuoteLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [payingWith, setPayingWith] = useState<'vnpay' | 'paypal' | null>(null);
   const [buyer, setBuyer] = useState({ fullName: '', email: '', phone: '' });
@@ -197,6 +209,15 @@ export function CheckoutPage() {
       return;
     }
     setLoad({ phase: 'ready' });
+    setFeeQuote(null);
+    setFeeQuoteError('');
+    setFeeQuoteLoading(true);
+    void bookingApi.getFeeQuote(hold.id, signal)
+      .then((value) => { if (!signal.aborted) setFeeQuote(value); })
+      .catch(() => {
+        if (!signal.aborted) setFeeQuoteError('Chưa tải được chính sách phí. Vui lòng thử tải lại phiên giữ chỗ.');
+      })
+      .finally(() => { if (!signal.aborted) setFeeQuoteLoading(false); });
     if (pointer) {
       void priceFromCatalog(pointer, hold.items, signal);
     } else {
@@ -287,20 +308,22 @@ export function CheckoutPage() {
     return () => window.clearInterval(timer);
   }, [load.phase, loadedAt]);
 
-  const acceptedTotal = pendingPrice?.amountMinor ?? priced?.totalMinor ?? 0;
+  const acceptedTotal = pendingPrice?.buyerTotalMinor ?? feeQuote?.buyerTotalMinor ?? 0;
   // Nút "Tạo đơn" hiển thị `acceptedTotal` (minor unit) nên phải biết currency của nó:
   // khi vừa bị PRICE_CHANGED thì lấy currency server trả kèm, ngược lại lấy của sự kiện.
-  const acceptedCurrency = pendingPrice?.currency ?? priced?.currency;
+  const acceptedCurrency = pendingPrice?.currency ?? feeQuote?.currency ?? priced?.currency;
+  const acceptedFeePolicyVersion = pendingPrice?.feePolicyVersion ?? feeQuote?.feePolicyVersion;
+  const shownQuote = pendingPrice ?? feeQuote;
   const expired = load.phase === 'ready' && remainingMs <= 0;
 
   const submitOrder = useCallback(
-    async (overridePrice?: number) => {
+    async () => {
       if (submitting) return;
       const validation = validateBuyer(buyer, termsAccepted);
       setErrors(validation);
       if (Object.keys(validation).length > 0) return;
-      if (!priced?.complete) {
-        setFormError('Chưa xác định được tổng tiền từ dữ liệu vé. Vui lòng quay lại sự kiện và chọn vé lại.');
+      if (!shownQuote || acceptedFeePolicyVersion === undefined || !acceptedCurrency) {
+        setFormError(feeQuoteError || 'Chưa xác định được tổng phải trả. Vui lòng thử tải lại phiên giữ chỗ.');
         return;
       }
       if (remainingMs <= 0) {
@@ -317,10 +340,11 @@ export function CheckoutPage() {
         },
         termsAccepted,
         termsVersion: CHECKOUT_TERMS_VERSION,
-        acceptedTotal: overridePrice ?? acceptedTotal,
+        acceptedTotal,
         // Chỉ để server so sánh với giá của mình; KHÔNG phải nơi lấy tiền — số tiền và
         // currency ghi vào order luôn do server quyết định từ Catalog.
         acceptedCurrency,
+        acceptedFeePolicyVersion,
       };
       // Payload đổi (giá mới) => fingerprint đổi => key mới, tránh IDEMPOTENCY_KEY_REUSED.
       const key = orderKey.current.forRequest(orderFingerprint(request));
@@ -330,6 +354,16 @@ export function CheckoutPage() {
       try {
         const created = await bookingApi.createOrder(request, key);
         setPendingPrice(null);
+        setFeeQuote({
+          ticketSubtotalMinor: created.ticketSubtotalMinor,
+          platformFeeMinor: created.platformFeeMinor,
+          vatOnFeeMinor: created.vatOnFeeMinor,
+          buyerTotalMinor: created.buyerTotalMinor,
+          currency: created.currency,
+          feeBearer: created.feeBearer ?? 'Organizer',
+          feePolicyId: created.feePolicyId,
+          feePolicyVersion: created.feePolicyVersion,
+        });
         setOrder(created);
         checkoutStorage.rememberOrder({ orderId: created.orderId, holdId });
       } catch (error: unknown) {
@@ -337,7 +371,21 @@ export function CheckoutPage() {
         if (changed) {
           // Server gửi kèm currency; chuẩn hoá về mã hợp lệ để formatter dùng đúng
           // quy tắc thập phân thay vì tin bừa chuỗi lạ.
-          setPendingPrice({ amountMinor: changed.amountMinor, currency: resolveCurrency(changed.currency) });
+          if (changed.buyerTotalMinor === undefined || changed.ticketSubtotalMinor === undefined
+            || changed.platformFeeMinor === undefined || changed.vatOnFeeMinor === undefined
+            || changed.feeBearer === undefined || changed.feePolicyVersion === undefined) {
+            setFormError('Giá hoặc chính sách phí đã thay đổi. Vui lòng tải lại báo giá trước khi xác nhận.');
+            return;
+          }
+          setPendingPrice({
+            buyerTotalMinor: changed.buyerTotalMinor,
+            ticketSubtotalMinor: changed.ticketSubtotalMinor,
+            platformFeeMinor: changed.platformFeeMinor,
+            vatOnFeeMinor: changed.vatOnFeeMinor,
+            feeBearer: changed.feeBearer,
+            feePolicyVersion: changed.feePolicyVersion,
+            currency: resolveCurrency(changed.currency),
+          });
           setFormError('');
           return;
         }
@@ -347,7 +395,7 @@ export function CheckoutPage() {
       }
     },
 
-    [acceptedCurrency, acceptedTotal, buyer, holdId, priced, remainingMs, submitting, termsAccepted],
+    [acceptedCurrency, acceptedFeePolicyVersion, acceptedTotal, buyer, feeQuoteError, holdId, remainingMs, shownQuote, submitting, termsAccepted],
   );
 
   const startPayment = useCallback(
@@ -495,7 +543,12 @@ export function CheckoutPage() {
                 </ul> : priced?.complete ? <ul className="mt-3 space-y-2 text-sm text-muted">
                   {priced.lines.map((line) => <li key={line.label} className="flex justify-between gap-3"><span>{line.label}{line.quantity > 1 ? ` × ${line.quantity}` : ''}</span><span className="tabular-nums text-ink">{formatMinor(line.quantity * line.unitPriceMinor, priced.currency)}</span></li>)}
                 </ul> : <p className="mt-2 text-sm text-muted">{pricing === 'loading' ? 'Đang xác định giá vé…' : 'Chưa xác định được giá vé.'}</p>}
-                {priced?.complete && <p className="mt-4 flex justify-between border-t border-border pt-3 text-base font-bold text-ink"><span>Tổng tiền</span><span className="tabular-nums">{formatMinor(priced.totalMinor, priced.currency)}</span></p>}
+                {feeQuoteError && <p role="alert" className="mt-3 text-sm text-red-400">{feeQuoteError}</p>}
+                {feeQuoteLoading && <p role="status" className="mt-3 text-sm text-muted">Đang tải báo giá và chính sách phí…</p>}
+                {shownQuote && <div className="mt-4 space-y-2 border-t border-border pt-3 text-sm">
+                  <p className="flex justify-between gap-3"><span className="text-muted">Tiền vé</span><span className="tabular-nums text-ink">{formatMinor(shownQuote.ticketSubtotalMinor, shownQuote.currency)}</span></p>
+                  <p className="flex justify-between border-t border-border pt-3 text-base font-bold text-ink"><span>Tổng người mua phải trả</span><span className="tabular-nums">{formatMinor(shownQuote.buyerTotalMinor, shownQuote.currency)}</span></p>
+                </div>}
               </div>
             </div>
 
@@ -547,13 +600,14 @@ export function CheckoutPage() {
               {pendingPrice && (
                 <div role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">
                   <p>
-                    Giá vé trên máy chủ đã thay đổi:{' '}
-                    <strong className="tabular-nums">{formatMinor(pendingPrice.amountMinor, pendingPrice.currency)}</strong>. Số tiền bạn đang xác nhận trước đó không còn khớp.
+                    Giá vé hoặc chính sách phí đã thay đổi. Báo giá mới: vé{' '}
+                    <strong className="tabular-nums">{formatMinor(pendingPrice.ticketSubtotalMinor, pendingPrice.currency)}</strong>, tổng phải trả{' '}
+                    <strong className="tabular-nums">{formatMinor(pendingPrice.buyerTotalMinor, pendingPrice.currency)}</strong>. Hãy xác nhận lại.
                   </p>
                   <button
                     type="button"
                     disabled={submitting || expired}
-                    onClick={() => void submitOrder(pendingPrice.amountMinor)}
+                    onClick={() => void submitOrder()}
                     className="mt-2 rounded-lg bg-accent px-3 py-1.5 text-sm font-bold text-black disabled:opacity-50"
                   >
                     Xác nhận giá mới và tạo đơn
@@ -565,7 +619,7 @@ export function CheckoutPage() {
 
               <button
                 type="submit"
-                disabled={submitting || expired}
+                disabled={submitting || expired || !shownQuote}
                 className="w-full rounded-lg bg-accent px-5 py-3 text-sm font-bold text-black disabled:opacity-50"
               >
                 {submitting ? 'Đang tạo đơn...' : `Tạo đơn · ${formatMinor(acceptedTotal, acceptedCurrency)}`}
@@ -579,7 +633,7 @@ export function CheckoutPage() {
             <h2 className="text-sm font-bold uppercase tracking-wider text-ink">Đơn hàng đã tạo</h2>
             <p className="mt-2 text-sm text-muted">
               Mã đơn <code className="text-ink">{order.orderId}</code> ·{' '}
-              <strong className="tabular-nums text-ink">{formatMinor(order.amountMinor, order.currency)}</strong>
+              <strong className="tabular-nums text-ink">{formatMinor(order.buyerTotalMinor, order.currency)}</strong>
             </p>
             <p className="mt-1 text-sm text-muted">
               Trạng thái: <strong className="text-ink">{order.status}</strong>

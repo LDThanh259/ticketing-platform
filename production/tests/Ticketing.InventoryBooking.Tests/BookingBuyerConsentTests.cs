@@ -280,7 +280,7 @@ public class BookingBuyerConsentTests(BookingPublicApiFixture fixture) : IAsyncL
         foreach (var forbidden in new[]
                  {
                      "Nguyen Van A", "buyer@example.test", "0900123456", "2026-01",
-                     "fullName", "buyer", "email", "phone",
+                     "fullName", "buyerFullName", "buyerEmail", "buyerPhone", "email", "phone",
                      "termsAccepted", "termsVersion", "termsAcceptedAt"
                  })
         {

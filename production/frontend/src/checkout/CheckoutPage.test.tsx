@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CheckoutPage } from './CheckoutPage';
 import { checkoutStorage } from './checkoutStorage';
+import { bookingApi } from '../shared/bookingApi';
 
 const redirect = vi.hoisted(() => ({ calls: [] as string[] }));
 vi.mock('./redirect', () => ({ redirectToProvider: (url: string) => { redirect.calls.push(url); } }));
@@ -38,18 +39,25 @@ const ORDER = {
   orderId: 'order-1', holdId: 'hold-1', status: 'PendingPayment',
   amountMinor: 500000, currency: 'VND',
   expiresAt: '2026-10-01T10:15:00Z', createdAt: '2026-10-01T10:01:00Z',
+  ticketSubtotalMinor: 500000, platformFeeMinor: 0, vatOnFeeMinor: 0, buyerTotalMinor: 500000,
+  feeBearer: 'Organizer', feePolicyId: 'policy-1', feePolicyVersion: 1,
   items: [{ ticketTypeId: 'tt-vip', quantity: 1, unitPriceMinor: 500000 }],
+};
+const FEE_QUOTE = {
+  ticketSubtotalMinor: 500000, platformFeeMinor: 0, vatOnFeeMinor: 0, buyerTotalMinor: 500000,
+  currency: 'VND' as const, feeBearer: 'Organizer' as const, feePolicyId: 'policy-1', feePolicyVersion: 1,
 };
 
 const fetchMock = vi.fn();
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 beforeEach(() => {
   redirect.calls = [];
+  vi.spyOn(bookingApi, 'getFeeQuote').mockResolvedValue(FEE_QUOTE);
   document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockReset();
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 /** Mặc định: hold hợp lệ, giá đọc được từ catalog, POST /orders trả 201. */
 function defaultRoutes(order?: () => Response) {
@@ -118,6 +126,7 @@ it('sends the verified checkout contract: buyer, terms, termsVersion and the con
     termsAccepted: true,
     termsVersion: 'terms-2026-09',
     acceptedTotal: 500000,
+    acceptedFeePolicyVersion: 1,
     // Chỉ để server so sánh — tiền và currency ghi vào order vẫn do server quyết định.
     acceptedCurrency: 'VND',
   });
@@ -175,14 +184,24 @@ it('reuses one idempotency key for a retried identical checkout and blocks doubl
 it('shows the server price on PRICE_CHANGED and only re-sends after the buyer confirms, with a new key', async () => {
   let attempt = 0;
   fetchMock.mockImplementation(defaultRoutes(() => (attempt++ === 0
-    ? problem(409, { errorCode: 'PRICE_CHANGED', amountMinor: 650000, currency: 'VND' })
+    ? problem(409, {
+      errorCode: 'PRICE_CHANGED',
+      amountMinor: 650000,
+      ticketSubtotalMinor: 650000,
+      platformFeeMinor: 0,
+      vatOnFeeMinor: 0,
+      buyerTotalMinor: 650000,
+      feeBearer: 'Organizer',
+      feePolicyVersion: 1,
+      currency: 'VND',
+    })
     : raw({ ...ORDER, amountMinor: 650000, items: [{ ...ORDER.items[0], unitPriceMinor: 650000 }] }, 201))));
   open();
   await waitForPrice();
   fillBuyer();
 
   fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
-  expect(await screen.findByText(/Giá vé trên máy chủ đã thay đổi/)).toBeInTheDocument();
+  expect(await screen.findByText(/Giá vé hoặc chính sách phí đã thay đổi/)).toBeInTheDocument();
   // Giá server hiện ở cả bảng báo và nút submit nên dùng findAll.
   expect((await screen.findAllByText(NEW_PRICE)).length).toBeGreaterThan(0);
   // Chưa tự gửi lại trước khi buyer xác nhận.
@@ -692,6 +711,12 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
   // ==================================================================================
 
   it('renders and confirms a USD event in USD, not VND', async () => {
+    vi.spyOn(bookingApi, 'getFeeQuote').mockResolvedValue({
+      ...FEE_QUOTE,
+      ticketSubtotalMinor: 50000,
+      buyerTotalMinor: 50000,
+      currency: 'USD',
+    });
     const usdEvent = {
       ...EVENT,
       currency: 'USD',

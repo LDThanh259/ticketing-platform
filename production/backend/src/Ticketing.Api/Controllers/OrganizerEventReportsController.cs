@@ -327,6 +327,8 @@ public sealed class OrganizerEventReportsController(
         var money = await ReadMoneyAsync(showIds, window, ct);
         var orderPage = await orders.ListAsync(
             showIds, window.From, window.ToExclusive, q, page, pageSize, includeBuyerEmail: false, ct);
+        var providerFeesByOrder = await refunds.GetProviderFeesByOrderAsync(
+            [.. orderPage.Items.Select(order => order.OrderId)], ct);
 
         return Ok(ApiResponse<OrganizerRevenueReportDto>.Ok(new OrganizerRevenueReportDto(
             Header(scope.Event),
@@ -339,7 +341,13 @@ public sealed class OrganizerEventReportsController(
                 checkInTotals.CheckedInCount,
                 money.Gross,
                 money.Refunded,
-                money.Gross - money.Refunded),
+                money.Gross - money.Refunded,
+                money.PlatformFee,
+                money.PlatformFeeRefunded,
+                money.ProviderFee,
+                money.ProviderFeeStatus,
+                money.OrganizerPayable,
+                money.PayoutStatus),
             BuildShowBreakdown(scope.Event.Shows, ticketTotals, orderTotals, checkInTotals, money),
             new PagedResult<OrganizerOrderDto>(
                 [.. orderPage.Items.Select(o => new OrganizerOrderDto(
@@ -351,7 +359,16 @@ public sealed class OrganizerEventReportsController(
                     o.TicketQuantity,
                     o.CreatedAt,
                     o.PaidAt,
-                    money.RefundedByOrder.GetValueOrDefault(o.OrderId)))],
+                    money.RefundedByOrder.GetValueOrDefault(o.OrderId),
+                    o.TicketSubtotalMinor,
+                    o.PlatformFeeMinor,
+                    o.PlatformFeeRefundedMinor,
+                    o.VatOnFeeMinor,
+                    o.BuyerTotalMinor,
+                    providerFeesByOrder.GetValueOrDefault(o.OrderId)?.AmountMinor,
+                    providerFeesByOrder.GetValueOrDefault(o.OrderId)?.Status ?? "Unknown",
+                    o.OrganizerPayableMinor,
+                    o.PayoutStatus?.ToString()))],
                 orderPage.TotalCount,
                 orderPage.PageNumber,
                 orderPage.PageSize))));
@@ -375,19 +392,49 @@ public sealed class OrganizerEventReportsController(
     private sealed record Money(
         long Gross,
         long Refunded,
+        long PlatformFee,
+        long PlatformFeeRefunded,
+        long? ProviderFee,
+        string ProviderFeeStatus,
+        long? OrganizerPayable,
+        string? PayoutStatus,
         IReadOnlyDictionary<Guid, long> RefundedByOrder,
         IReadOnlyDictionary<Guid, Guid> ShowByOrder);
 
     private async Task<Money> ReadMoneyAsync(Guid[] showIds, OrganizerWindowDto window, CancellationToken ct)
     {
-        if (showIds.Length == 0) return new Money(0, 0, new Dictionary<Guid, long>(), new Dictionary<Guid, Guid>());
+        if (showIds.Length == 0) return new Money(0, 0, 0, 0, null, "Unknown", null, null,
+            new Dictionary<Guid, long>(), new Dictionary<Guid, Guid>());
 
         var paid = await orders.ListPaidOrdersAsync(showIds, window.From, window.ToExclusive, ct);
         var refundedByOrder = await refunds.GetRefundedAmountMinorByOrderAsync(
             [.. paid.Select(p => p.OrderId)], ct);
+        var providerFees = await refunds.GetProviderFeesByOrderAsync([.. paid.Select(p => p.OrderId)], ct);
+        var providerFeeRows = paid.Select(order => providerFees.GetValueOrDefault(order.OrderId)).ToArray();
+        var providerComplete = providerFeeRows.Length > 0 && providerFeeRows.All(fee => fee?.AmountMinor is not null);
+        var providerStatus = providerComplete
+            ? providerFeeRows.Any(fee => fee!.Status == "Reported") ? "Reported" : "Reconciled"
+            : "Unknown";
+        var payableComplete = paid.Count > 0 && paid.All(order => order.OrganizerPayableMinor is not null);
+        var payoutStatus = paid.Count == 0 ? null
+            : paid.All(order => order.PayoutStatus == global::Ticketing.Booking.Domain.PayoutStatus.PayoutConfirmed
+                && !string.IsNullOrWhiteSpace(order.PayoutReference)
+                && order.PayoutConfirmedBy is not null)
+                ? "PayoutConfirmed"
+                : paid.Any(order => order.PayoutStatus is null)
+                    ? "Unknown"
+                    : paid.Select(order => order.PayoutStatus).Distinct().Count() == 1
+                        ? paid[0].PayoutStatus?.ToString()
+                        : "Mixed";
         return new Money(
             paid.Sum(p => p.AmountMinor),
             refundedByOrder.Values.Sum(),
+            paid.Sum(p => p.PlatformFeeMinor),
+            paid.Sum(p => p.PlatformFeeRefundedMinor),
+            providerComplete ? providerFeeRows.Sum(fee => fee!.AmountMinor!.Value) : null,
+            providerStatus,
+            payableComplete ? paid.Sum(p => p.OrganizerPayableMinor!.Value) : null,
+            payoutStatus,
             refundedByOrder,
             paid.ToDictionary(p => p.OrderId, p => p.ShowId));
     }

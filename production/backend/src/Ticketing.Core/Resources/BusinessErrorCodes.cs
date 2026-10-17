@@ -80,6 +80,7 @@ public static class BusinessErrorCodes
     public const int OrderAlreadyCreated = 5010;
     public const int HoldNotActive = 5011;
     public const int ActiveHoldExists = 5012;
+    public const int FeePolicyUnavailable = 5013;
 
     // ==========================================
     // 6000 - 6999: Payment Module

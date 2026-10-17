@@ -29,6 +29,15 @@ public sealed class OrganizerOrderQueries(BookingDbContext db)
         Guid ShowId,
         OrderStatus Status,
         long AmountMinor,
+        long TicketSubtotalMinor,
+        long PlatformFeeMinor,
+        long PlatformFeeRefundedMinor,
+        long VatOnFeeMinor,
+        long BuyerTotalMinor,
+        long? OrganizerPayableMinor,
+        PayoutStatus? PayoutStatus,
+        string? PayoutReference,
+        Guid? PayoutConfirmedBy,
         string Currency,
         DateTime CreatedAt,
         DateTime? PaidAt,
@@ -71,7 +80,10 @@ public sealed class OrganizerOrderQueries(BookingDbContext db)
         int TicketQuantity);
 
     /// <summary>Đơn đã trả tiền trong khoảng thời gian — nguồn cho báo cáo hoàn tiền của Payment.</summary>
-    public sealed record PaidOrderRef(Guid OrderId, Guid ShowId, long AmountMinor, string Currency, DateTime PaidAt);
+    public sealed record PaidOrderRef(
+        Guid OrderId, Guid ShowId, long AmountMinor, string Currency, DateTime PaidAt,
+        long TicketSubtotalMinor, long PlatformFeeMinor, long PlatformFeeRefundedMinor,
+        long? OrganizerPayableMinor, PayoutStatus? PayoutStatus, string? PayoutReference, Guid? PayoutConfirmedBy);
 
     private IQueryable<Order> Scoped(IReadOnlyCollection<Guid> showIds)
         => db.Orders.AsNoTracking()
@@ -153,6 +165,15 @@ public sealed class OrganizerOrderQueries(BookingDbContext db)
                 order.Hold!.ShowId,
                 OrderStatusRules.EffectiveStatus(order.Status, order.ExpiresAt, dbNow),
                 order.AmountMinor,
+                order.TicketSubtotalMinor,
+                order.PlatformFeeMinor,
+                order.PlatformFeeRefundedMinor,
+                order.VatOnFeeMinor,
+                order.BuyerTotalMinor,
+                order.OrganizerPayableMinor,
+                order.PayoutStatus,
+                order.PayoutReference,
+                order.PayoutConfirmedBy,
                 order.Currency,
                 Utc(order.CreatedAt),
                 order.PaidAt is { } paidAt ? Utc(paidAt) : null,
@@ -328,7 +349,9 @@ public sealed class OrganizerOrderQueries(BookingDbContext db)
         return await InWindow(Scoped(showIds), fromUtc, toUtcExclusive)
             .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.RefundPending || o.Status == OrderStatus.Refunded)
             .OrderBy(o => o.Id)
-            .Select(o => new PaidOrderRef(o.Id, o.Hold!.ShowId, o.AmountMinor, o.Currency, o.PaidAt!.Value))
+            .Select(o => new PaidOrderRef(o.Id, o.Hold!.ShowId, o.AmountMinor, o.Currency, o.PaidAt!.Value,
+                o.TicketSubtotalMinor, o.PlatformFeeMinor, o.PlatformFeeRefundedMinor,
+                o.OrganizerPayableMinor, o.PayoutStatus, o.PayoutReference, o.PayoutConfirmedBy))
             .ToListAsync(ct);
     }
 

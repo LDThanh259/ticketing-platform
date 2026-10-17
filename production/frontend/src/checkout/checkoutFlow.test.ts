@@ -194,8 +194,11 @@ describe('IdempotencyKey', () => {
       termsAccepted: true,
       termsVersion: CHECKOUT_TERMS_VERSION,
       acceptedTotal: 1000,
+      acceptedFeePolicyVersion: 3,
     };
     expect(orderFingerprint(base)).toBe(orderFingerprint({ ...base }));
     expect(orderFingerprint(base)).not.toBe(orderFingerprint({ ...base, acceptedTotal: 2000 }));
+    expect(orderFingerprint(base)).not.toBe(orderFingerprint({ ...base, acceptedFeePolicyVersion: 4 }));
+    expect(orderFingerprint(base)).not.toBe(orderFingerprint({ ...base, acceptedCurrency: 'USD' }));
   });
 });

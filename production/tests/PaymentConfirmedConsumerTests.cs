@@ -171,12 +171,12 @@ public sealed class PaymentConfirmedConsumerTests
             Id = holdId, ShowId = Guid.NewGuid(), ActorId = Guid.NewGuid(), Status = HoldStatus.Active,
             ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5)
         });
-        db.Orders.Add(new Order
+        db.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order
         {
             Id = orderId, HoldId = holdId, ActorId = Guid.NewGuid(), Status = OrderStatus.Paid,
             AmountMinor = 1000, Currency = "VND", ExpiresAt = DateTime.UtcNow.AddMinutes(15),
             CreatedAt = DateTime.UtcNow.AddMinutes(-5), PaidAt = DateTime.UtcNow.AddMinutes(-1)
-        });
+        }));
         foreach (var quantity in quantities)
         {
             db.OrderItems.Add(new OrderItem

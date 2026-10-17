@@ -25,7 +25,7 @@ const report = {
   event: { id: 'e-1', title: 'Đêm nhạc', status: 2, currency: 'VND', startAt: '2099-01-01T00:00:00Z', endAt: '2099-01-02T00:00:00Z', showCount: 1 },
   window: { from: null, toExclusive: null },
   currency: 'VND',
-  summary: { paidOrders: 3, ticketsIssued: 5, ticketsRevoked: 0, checkedIn: 2, grossRevenueMinor: 100000, refundedRevenueMinor: 0, netRevenueMinor: 100000 },
+  summary: { paidOrders: 3, ticketsIssued: 5, ticketsRevoked: 0, checkedIn: 2, grossRevenueMinor: 100000, refundedRevenueMinor: 0, netRevenueMinor: 100000, platformFeeMinor: 0, platformFeeRefundedMinor: 0, providerFeeMinor: null, providerFeeStatus: 'Unknown', organizerPayableMinor: null, payoutStatus: 'Unknown' },
   byShow: [],
   orders: { items: [], totalCount: 0, pageNumber: 1, pageSize: 20, totalPages: 0, hasNext: false, hasPrevious: false },
 };
@@ -56,6 +56,38 @@ describe('EventReportsPage ô tìm email theo quyền', () => {
     expect(screen.queryByPlaceholderText(/Tìm theo email người mua/)).toBeNull();
     // Quan trọng hơn cả việc ẩn: không gửi q thì không bao giờ ăn 403.
     expect(getEventRevenueReport.mock.calls[0][1].q).toBeUndefined();
+  });
+
+  it('renders unknown provider fees and historical payout as missing data, not zero', async () => {
+    renderPage();
+
+    await screen.findByRole('heading', { name: 'Đơn hàng' });
+
+    expect(screen.getAllByText('Chưa có dữ liệu').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Chưa đối soát')).toBeInTheDocument();
+  });
+
+  it('labels a non-confirmed order as payable by policy and keeps unknown provider fee blank', async () => {
+    getEventRevenueReport.mockResolvedValue({
+      ...report,
+      orders: {
+        ...report.orders,
+        totalCount: 1,
+        totalPages: 1,
+        items: [{
+          orderId: 'o-1', showId: 's-1', status: 'Paid', amountMinor: 100, currency: 'VND', ticketQuantity: 1,
+          createdAt: '2026-10-01T00:00:00Z', paidAt: '2026-10-01T00:00:00Z', refundedAmountMinor: 0,
+          ticketSubtotalMinor: 100, platformFeeMinor: 0, platformFeeRefundedMinor: 0, vatOnFeeMinor: 0,
+          buyerTotalMinor: 100, providerFeeMinor: null, providerFeeStatus: 'Unknown', organizerPayableMinor: 100,
+          payoutStatus: 'Calculated',
+        }],
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByText(/Phải trả theo chính sách/)).toBeInTheDocument();
+    expect(screen.getAllByText('Chưa có dữ liệu').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('Đã thực nhận')).toBeNull();
   });
 
   it('hiện ô tìm email khi có quyền người tham dự', async () => {

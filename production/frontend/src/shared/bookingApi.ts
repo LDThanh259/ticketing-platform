@@ -97,11 +97,23 @@ export interface CreateOrderRequest {
   termsAccepted: boolean;
   termsVersion: string;
   acceptedTotal: number;
+  acceptedFeePolicyVersion: number;
   /**
    * Currency mà khách xác nhận — CHỈ ĐỂ SO SÁNH, giống `acceptedTotal`.
    * Server luôn lấy tiền và currency từ Catalog; lệch thì trả PRICE_CHANGED.
    */
   acceptedCurrency?: SupportedCurrency;
+}
+
+export interface FeeQuote {
+  ticketSubtotalMinor: number;
+  platformFeeMinor: number;
+  vatOnFeeMinor: number;
+  buyerTotalMinor: number;
+  currency: SupportedCurrency;
+  feeBearer: 'Organizer';
+  feePolicyId: string;
+  feePolicyVersion: number;
 }
 
 /** `OrderItemView` — snapshot giá gom theo TicketTypeId. */
@@ -128,6 +140,13 @@ export interface OrderView {
   eventName?: string | null;
   showStartAt?: string | null;
   venueName?: string | null;
+  ticketSubtotalMinor: number;
+  platformFeeMinor: number;
+  vatOnFeeMinor: number;
+  buyerTotalMinor: number;
+  feeBearer: 'Organizer';
+  feePolicyId: string;
+  feePolicyVersion: number;
 }
 
 export interface OrderPage {
@@ -201,6 +220,12 @@ interface BookingProblemBody extends ApiProblemDetails {
   /** Chỉ có trong `PRICE_CHANGED` (CreateOrderResult.AmountMinor). */
   amountMinor?: number;
   currency?: string;
+  ticketSubtotalMinor?: number;
+  platformFeeMinor?: number;
+  vatOnFeeMinor?: number;
+  buyerTotalMinor?: number;
+  feeBearer?: 'Buyer' | 'Organizer';
+  feePolicyVersion?: number;
   /** Payment module trả `Results.*({ error })` — KHÔNG phải problem+json. */
   error?: string;
   /** Chỉ có trong 409 `checkout_creation_failed`: phải gửi Idempotency-Key MỚI. */
@@ -232,6 +257,7 @@ export type BookingErrorName =
   | 'PENDING_ORDER_EXISTS'
   | 'ORDER_ALREADY_CREATED'
   | 'PRICE_CHANGED'
+  | 'FEE_POLICY_UNAVAILABLE'
   | 'IDEMPOTENCY_KEY_REUSED'
   | 'CONCURRENT_MODIFICATION'
   | 'DUPLICATE_SEAT_IN_REQUEST'
@@ -281,10 +307,28 @@ export function retryWithNewKey(error: unknown): boolean {
 }
 
 /** Giá server trả về kèm `PRICE_CHANGED`; `null` nếu lỗi khác. */
-export function priceChangedAmount(error: unknown): { amountMinor: number; currency?: string } | null {
+export function priceChangedAmount(error: unknown): {
+  amountMinor: number;
+  currency?: string;
+  ticketSubtotalMinor?: number;
+  platformFeeMinor?: number;
+  vatOnFeeMinor?: number;
+  buyerTotalMinor?: number;
+  feeBearer?: 'Buyer' | 'Organizer';
+  feePolicyVersion?: number;
+} | null {
   const body = problemBody(error);
   if (body?.errorCode !== 'PRICE_CHANGED' || typeof body.amountMinor !== 'number') return null;
-  return { amountMinor: body.amountMinor, currency: body.currency };
+  return {
+    amountMinor: body.amountMinor,
+    currency: body.currency,
+    ticketSubtotalMinor: body.ticketSubtotalMinor,
+    platformFeeMinor: body.platformFeeMinor,
+    vatOnFeeMinor: body.vatOnFeeMinor,
+    buyerTotalMinor: body.buyerTotalMinor,
+    feeBearer: body.feeBearer,
+    feePolicyVersion: body.feePolicyVersion,
+  };
 }
 
 // -------------------------------------------------------------------------------------
@@ -311,6 +355,10 @@ export const bookingApi = {
   /** Chỉ trả hold của chính actor; hold lạ và không tồn tại cùng trả 404. */
   getHold(holdId: string, signal?: AbortSignal) {
     return apiFetch<HoldView>(`${BOOKING}/holds/${encodeURIComponent(holdId)}`, { signal });
+  },
+
+  getFeeQuote(holdId: string, signal?: AbortSignal) {
+    return apiFetch<FeeQuote>(`${BOOKING}/holds/${encodeURIComponent(holdId)}/quote`, { signal });
   },
 
   /** Idempotent — nhấn hủy nhiều lần vẫn chỉ release inventory đúng một lần. */

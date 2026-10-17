@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
+using Ticketing.Booking.Domain;
+using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Payment.Application;
 using Ticketing.Payment.Contracts;
 using Ticketing.Payment.Domain;
@@ -260,10 +262,13 @@ public sealed class PaymentReconciliationWorker(
             (DateTime.SpecifyKind(dbNow, DateTimeKind.Utc)
              - DateTime.SpecifyKind(mismatchOldest.Value, DateTimeKind.Utc)).TotalSeconds);
 
-        var manualExceptions = db.PaymentExceptions.AsNoTracking()
-            .Where(x => x.Status == PaymentExceptionStatus.Pending && x.RequiresManualReview);
+        var pendingManualExceptions = db.PaymentExceptions.AsNoTracking()
+            .Where(x => x.Status == PaymentExceptionStatus.Pending
+                && (x.RequiresManualReview || x.Type == PaymentExceptionTypes.PaymentRequiresManualReview));
+        var manualExceptions = pendingManualExceptions
+            .Where(x => x.ManualReviewAcknowledgedAt == null);
         var manualAttempts = db.PaymentAttempts.AsNoTracking()
-            .Where(x => x.RequiresManualReview && !manualExceptions.Any(e => e.PaymentAttemptId == x.Id));
+            .Where(x => x.RequiresManualReview && !pendingManualExceptions.Any(e => e.PaymentAttemptId == x.Id));
         var manualCount = await manualExceptions.LongCountAsync(ct) + await manualAttempts.LongCountAsync(ct);
         var manualExceptionOldest = await manualExceptions.Select(x => (DateTime?)x.CreatedAt).MinAsync(ct);
         var manualAttemptOldest = await manualAttempts.Select(x => (DateTime?)x.CreatedAt).MinAsync(ct);
@@ -629,6 +634,18 @@ public sealed class PaymentReconciliationWorker(
 
     private async Task<ItemOutcome> ReconcileRefundAsync(RefundCandidate candidate, CancellationToken ct)
     {
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var paymentDb = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+            var bookingDb = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+            var orderId = await paymentDb.PaymentAttempts.AsNoTracking()
+                .Where(attempt => attempt.Id == candidate.PaymentAttemptId)
+                .Select(attempt => (Guid?)attempt.OrderId).SingleOrDefaultAsync(ct);
+            if (orderId is Guid id && await bookingDb.Orders.AsNoTracking()
+                    .AnyAsync(order => order.Id == id && order.PayoutStatus == PayoutStatus.PayoutConfirmed, ct))
+                return await ParkRefundForManualReviewAsync(candidate, "payout_confirmed_refund_blocked", ct);
+        }
+
         if (string.IsNullOrWhiteSpace(candidate.ProviderRefundReference))
         {
             if (!candidate.AutoSubmit && string.IsNullOrWhiteSpace(candidate.ProviderRequestId))

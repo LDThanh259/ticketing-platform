@@ -154,6 +154,13 @@ public sealed class PayPalApprovalUrlTests : IDisposable
         Assert.Equal("https://www.sandbox.paypal.com/checkoutnow?token=PP-FIRST", attempt.ProviderApprovalUrl);
         Assert.Equal(PaymentStatus.Pending, attempt.Status);
         Assert.Null(attempt.PaidAt);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var providerFee = await db.ProviderFeeRecords.SingleAsync(x => x.PaymentAttemptId == attempt.Id);
+        Assert.Equal(ProviderFeeStatus.Unknown, providerFee.Status);
+        Assert.Null(providerFee.AmountMinor);
+        Assert.Null(providerFee.Source);
+        Assert.Null(providerFee.ReferenceId);
     }
 
     // ------------------------------------------------------------------
@@ -783,12 +790,12 @@ public sealed class PayPalApprovalUrlTests : IDisposable
         var orderId = Guid.NewGuid();
         await using var scope = _factory.Services.CreateAsyncScope();
         var booking = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
-        booking.Orders.Add(new Order
+        booking.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order
         {
             Id = orderId, HoldId = Guid.NewGuid(), ActorId = actor == default ? BuyerId : actor,
             Status = OrderStatus.PendingPayment, AmountMinor = amountMinor, Currency = currency,
             CreatedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddMinutes(15)
-        });
+        }));
         await booking.SaveChangesAsync();
         return orderId;
     }
