@@ -682,6 +682,14 @@ public sealed class OrganizerSalesQueryTests
             Status = status,
             AmountMinor = amountMinor,
             Currency = "VND",
+            TicketSubtotalMinor = amountMinor,
+            PlatformFeeMinor = 0,
+            PlatformFeeRefundedMinor = 0,
+            VatOnFeeMinor = 0,
+            BuyerTotalMinor = amountMinor,
+            FeeBearer = nameof(FeeBearer.Organizer),
+            FeePolicyId = Guid.Parse("a4f13f63-8128-4cbe-a3df-4cb173ff1c20"),
+            FeePolicyVersion = 0,
             ExpiresAt = hold.ExpiresAt,
             // PaidAt chỉ tồn tại khi đơn thực sự được trả — nhờ vậy PendingPayment/
             // Expired/Cancelled không lọt vào bất kỳ khoảng thời gian nào một cách tình cờ.

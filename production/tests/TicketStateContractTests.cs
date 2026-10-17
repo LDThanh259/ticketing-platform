@@ -218,13 +218,13 @@ public sealed class TicketStateGuardPostgresTests(TicketPostgresFixture fixture)
                 Status = BookingDomain.HoldStatus.Active,
                 ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5)
             });
-            booking.Orders.Add(new BookingDomain.Order
+            booking.Orders.Add(LegacyZeroOrderSnapshot.Apply(new BookingDomain.Order
             {
                 Id = orderId, HoldId = holdId, ActorId = actorId,
                 Status = BookingDomain.OrderStatus.Paid, AmountMinor = 12500, Currency = "VND",
                 ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5),
                 PaidAt = DateTime.UtcNow.AddMinutes(-1)
-            });
+            }));
             booking.OrderItems.Add(new BookingDomain.OrderItem
             {
                 Id = itemId, OrderId = orderId, TicketTypeId = Guid.NewGuid(),

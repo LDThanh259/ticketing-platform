@@ -147,7 +147,7 @@ export default function OrganizerPortfolioOverviewPage() {
                 <Kpi icon={ClipboardList} label="Đơn đã thanh toán" value={data.paidOrders.toLocaleString('vi-VN')} />
                 <div className="min-w-0 rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
                   <div className="flex items-center justify-between gap-3 text-[#cbd5e1]">
-                    <span className="text-xs font-semibold">Doanh thu thực</span>
+                    <span className="text-xs font-semibold">Doanh thu sau hoàn</span>
                     <span className="text-xs text-[#9ca3af]">theo tiền tệ</span>
                   </div>
                   <div className="mt-2 space-y-1.5">
@@ -197,7 +197,7 @@ export default function OrganizerPortfolioOverviewPage() {
                           <th scope="col" className="px-3 py-3 text-right font-semibold">Vé hiệu lực</th>
                           <th scope="col" className="px-3 py-3 text-right font-semibold">Check-in</th>
                           <th scope="col" className="px-3 py-3 text-right font-semibold">Đơn hàng</th>
-                          <th scope="col" className="px-4 py-3 text-right font-semibold">Doanh thu thực</th>
+                          <th scope="col" className="px-4 py-3 text-right font-semibold">Doanh thu sau hoàn</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -242,7 +242,7 @@ export default function OrganizerPortfolioOverviewPage() {
                   </div>
                 )}
               </section>
-              <p className="text-xs text-[#9ca3af]">Doanh thu thực = đơn đã thanh toán trừ các khoản hoàn đã được xác nhận. Không cộng số tiền khác currency.</p>
+              <p className="text-xs text-[#9ca3af]">Doanh thu sau hoàn = đơn đã thanh toán trừ các khoản hoàn đã được xác nhận; chưa trừ phí nền tảng hoặc phí provider. Không cộng số tiền khác currency.</p>
             </>
           )}
         </WorkspaceState>

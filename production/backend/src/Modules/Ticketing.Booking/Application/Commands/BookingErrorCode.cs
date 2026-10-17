@@ -11,6 +11,7 @@ public enum BookingErrorCode
     HoldNotOwned,
     OrderAlreadyCreated,
     PriceChanged,
+    FeePolicyUnavailable,
     IdempotencyKeyReused,
     HoldExpiringTooSoon,
     ConcurrentModification,

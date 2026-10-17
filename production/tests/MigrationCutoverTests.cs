@@ -23,7 +23,7 @@ public class SeedCatalogTests
     public void Permissions_ContainExpectedKeys()
     {
         var keys = SeedCatalog.Permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(34, keys.Count); // 14 identity + 2 media + 12 catalog + 3 admission + 3 notification
+        Assert.Equal(36, keys.Count); // 14 identity + 2 media + 12 catalog + 3 admission + 3 notification + 2 finance
         foreach (var expected in new[]
                  {
                      "identity.users.read.global", "identity.users.read.org",
@@ -52,7 +52,8 @@ public class SeedCatalogTests
                      // Catalog/Users/Audit và không dùng chung quyền admin tổng quát.
                      NotificationPermissions.SystemTemplates,
                      NotificationPermissions.EventDefaultTemplates,
-                     NotificationPermissions.EventTemplates
+                     NotificationPermissions.EventTemplates,
+                     "financial.fee-policies.manage.global", "financial.payouts.manage.global"
                  })
         {
             Assert.Contains(expected, keys);
@@ -208,12 +209,12 @@ public class IdentitySeederTests
         await seeder.SeedAsync(); // lần 2 phải là no-op
 
         Assert.Equal(7, store.Roles.Count);
-        // 14 identity + 2 media + 12 catalog + 3 admission + 3 notification = 34
-        Assert.Equal(34, store.Permissions.Count);
+        // 14 identity + 2 media + 12 catalog + 3 admission + 3 notification + 2 finance = 36
+        Assert.Equal(36, store.Permissions.Count);
         Assert.Equal(7, store.Roles.Values.Count(r => r.IsSystem));
-        // admin 14 + support 3 + organizer 11 + org_owner 9 + org_admin 4 + org_staff 1 = 42
+        // admin 16 + support 3 + organizer 11 + org_owner 9 + org_admin 4 + org_staff 1 = 44
         // (notification: admin nhận 2 mã global, organizer/org_owner nhận 1 mã org-scoped)
-        Assert.Equal(42, store.RolePermissions.Values.Sum(set => set.Count));
+        Assert.Equal(44, store.RolePermissions.Values.Sum(set => set.Count));
     }
 }
 

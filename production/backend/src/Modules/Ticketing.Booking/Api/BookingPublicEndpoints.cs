@@ -41,6 +41,7 @@ public static class BookingPublicEndpoints
         // Write = thay đổi trạng thái tồn kho, ngưỡng thấp; Read = rẻ hơn, ngưỡng cao.
         group.MapPost("/holds", CreateHoldAsync).RequireRateLimiting(BookingRateLimitPolicies.Write);
         group.MapGet("/holds/{id:guid}", GetHoldAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
+        group.MapGet("/holds/{id:guid}/quote", GetQuoteAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
         group.MapDelete("/holds/{id:guid}", CancelHoldAsync).RequireRateLimiting(BookingRateLimitPolicies.Write);
         group.MapPost("/orders", CreateOrderAsync).RequireRateLimiting(BookingRateLimitPolicies.Write);
         group.MapGet("/orders", ListOrdersAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
@@ -146,6 +147,22 @@ public static class BookingPublicEndpoints
         return hold is null ? BookingProblem.NotFound(http) : Results.Ok(hold);
     }
 
+    private static async Task<IResult> GetQuoteAsync(
+        HttpContext http, Guid id, CreateOrderHandler handler,
+        ICurrentUserContext currentUser, CancellationToken ct)
+    {
+        if (currentUser.UserId is not Guid actor) return BookingProblem.Unauthorized(http);
+        var quote = await handler.GetQuoteAsync(id, actor, ct);
+        if (!quote.Success)
+        {
+            if (quote.ErrorCode == BookingErrorCode.HoldNotOwned) return BookingProblem.NotFound(http);
+            return BookingProblem.Result(http, quote.ErrorCode ?? BookingErrorCode.Validation, quote.ErrorMessage);
+        }
+        return Results.Ok(new FeeQuoteResponse(quote.TicketSubtotalMinor!.Value, quote.PlatformFeeMinor!.Value,
+            quote.VatOnFeeMinor!.Value, quote.BuyerTotalMinor!.Value, quote.Currency!, quote.FeeBearer!,
+            quote.FeePolicyId!.Value, quote.FeePolicyVersion!.Value));
+    }
+
     private static async Task<IResult> CancelHoldAsync(
         HttpContext http,
         Guid id,
@@ -216,7 +233,8 @@ public static class BookingPublicEndpoints
             body.TermsVersion?.Trim() ?? string.Empty);
 
         var command = new CreateOrderCommand(
-            body.HoldId, buyer, body.TermsAccepted, body.AcceptedTotal, key, body.AcceptedCurrency);
+            body.HoldId, buyer, body.TermsAccepted, body.AcceptedTotal, key,
+            body.AcceptedFeePolicyVersion, body.AcceptedCurrency);
         var logger = loggerFactory.CreateLogger("BookingPublicEndpoints");
         var result = await PostgresTransactionRetry.ExecuteInFreshScopeAsync<CreateOrderHandler, CreateOrderResult>(
             scopeFactory, handler => handler.HandleAsync(command, actor, ct),
@@ -230,7 +248,13 @@ public static class BookingPublicEndpoints
                 ? new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
                     ["amountMinor"] = result.AmountMinor,
-                    ["currency"] = result.Currency
+                    ["currency"] = result.Currency,
+                    ["ticketSubtotalMinor"] = result.TicketSubtotalMinor,
+                    ["platformFeeMinor"] = result.PlatformFeeMinor,
+                    ["vatOnFeeMinor"] = result.VatOnFeeMinor,
+                    ["buyerTotalMinor"] = result.BuyerTotalMinor,
+                    ["feeBearer"] = result.FeeBearer,
+                    ["feePolicyVersion"] = result.FeePolicyVersion
                 }
                 : null;
 

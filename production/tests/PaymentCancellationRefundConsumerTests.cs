@@ -37,12 +37,14 @@ public sealed class PaymentCancellationRefundConsumerTests
                 Id = holdId, ShowId = showId, ActorId = actorId, Status = HoldStatus.Converted,
                 ExpiresAt = DateTime.UtcNow.AddMinutes(-5), CreatedAt = DateTime.UtcNow.AddMinutes(-20)
             });
-            booking.Orders.Add(new Order
+            booking.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order
             {
                 Id = orderId, HoldId = holdId, ActorId = actorId, Status = OrderStatus.Paid,
                 AmountMinor = 1000, Currency = "USD", ExpiresAt = DateTime.UtcNow.AddMinutes(-5),
-                CreatedAt = DateTime.UtcNow.AddMinutes(-20)
-            });
+                CreatedAt = DateTime.UtcNow.AddMinutes(-20), TicketSubtotalMinor = 1000,
+                PlatformFeeMinor = 0, PlatformFeeRefundedMinor = 0, VatOnFeeMinor = 0,
+                BuyerTotalMinor = 1000, FeeBearer = "Organizer", FeePolicyId = Guid.Parse("a4f13f63-8128-4cbe-a3df-4cb173ff1c20"), FeePolicyVersion = 0
+            }));
             await booking.SaveChangesAsync();
         }
 
@@ -77,7 +79,9 @@ public sealed class PaymentCancellationRefundConsumerTests
         Assert.Equal(attemptId, exception.PaymentAttemptId);
         Assert.Equal(PaymentExceptionTypes.RefundPendingProviderConfirmation, exception.Type);
         Assert.Equal("event_cancelled:Venue unavailable", exception.Reason);
+        Assert.Equal(RefundReason.OrganizerCancelled, exception.RefundReason);
         Assert.False(exception.RequiresManualReview);
+        Assert.Equal(RefundReason.OrganizerCancelled, (await verify.PaymentAttempts.SingleAsync()).RefundReason);
         await using var verifyBooking = new BookingDbContext(bookingOptions);
         Assert.Equal(OrderStatus.RefundPending, (await verifyBooking.Orders.SingleAsync()).Status);
     }

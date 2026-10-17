@@ -692,13 +692,13 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
             Id = holdId, ShowId = showId, ActorId = actorId, Status = HoldStatus.Active,
             ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5)
         });
-        db.Orders.Add(new Order
+        db.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order
         {
             Id = orderId, HoldId = holdId, ActorId = actorId, Status = status,
             AmountMinor = AmountMinor, Currency = Currency,
             ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5),
             PaidAt = status == OrderStatus.Paid ? DateTime.UtcNow.AddMinutes(-1) : null
-        });
+        }));
         foreach (var quantity in quantities)
         {
             db.OrderItems.Add(new OrderItem
@@ -735,13 +735,13 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
             Id = holdId, ShowId = showId, ActorId = actorId, Status = HoldStatus.Active,
             ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5)
         });
-        db.Orders.Add(new Order
+        db.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order
         {
             Id = orderId, HoldId = holdId, ActorId = actorId, Status = OrderStatus.Paid,
             AmountMinor = AmountMinor, Currency = Currency,
             ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5),
             PaidAt = DateTime.UtcNow.AddMinutes(-1)
-        });
+        }));
         var itemId = Guid.NewGuid();
         db.OrderItems.Add(new OrderItem
         {

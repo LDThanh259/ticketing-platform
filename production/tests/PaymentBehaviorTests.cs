@@ -635,12 +635,12 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var booking = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
-            booking.Orders.Add(new Order
+            booking.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order
             {
                 Id = orderId, HoldId = Guid.NewGuid(), ActorId = ActorId,
                 Status = OrderStatus.PendingPayment, AmountMinor = AmountMinor, Currency = Currency,
                 CreatedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddMinutes(15)
-            });
+            }));
             await booking.SaveChangesAsync();
         }
         _provider.CheckoutFailure = failure switch
@@ -855,7 +855,13 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
         var client = await NewAdminClientAsync();
         using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/admin/payments/{attemptId}/refunds")
         {
-            Content = new StringContent(JsonSerializer.Serialize(new { reason, overrideCheckedIn, overrideReason }),
+            Content = new StringContent(JsonSerializer.Serialize(new
+            {
+                reason,
+                refundReason = string.IsNullOrWhiteSpace(reason) ? null : "BuyerRequested",
+                overrideCheckedIn,
+                overrideReason
+            }),
                 Encoding.UTF8, "application/json")
         };
         if (!string.IsNullOrEmpty(idempotencyKey))
@@ -891,10 +897,26 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
     {
         var attemptId = Guid.NewGuid();
         await using var scope = (factory ?? _factory).Services.CreateAsyncScope();
+        var orderId = Guid.NewGuid();
+        var booking = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+        booking.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order
+        {
+            Id = orderId,
+            HoldId = Guid.NewGuid(),
+            ActorId = ActorId,
+            Status = status is PaymentStatus.Paid or PaymentStatus.Refunded
+                ? OrderStatus.Paid
+                : OrderStatus.PendingPayment,
+            AmountMinor = AmountMinor,
+            Currency = Currency,
+            ExpiresAt = expiresAt,
+            CreatedAt = DateTime.UtcNow
+        }));
+        await booking.SaveChangesAsync();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
         db.PaymentAttempts.Add(new PaymentAttempt
         {
-            Id = attemptId, OrderId = Guid.NewGuid(), ActorId = ActorId,
+            Id = attemptId, OrderId = orderId, ActorId = ActorId,
             IdempotencyKey = $"seed-{attemptId:N}", Provider = provider,
             ProviderReference = $"PP-ORDER-{attemptId:N}",
             ProviderTransactionReference = providerTransactionReference,
@@ -983,6 +1005,7 @@ public sealed class PaymentReconciliationWorkerBehaviorTests : IDisposable
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Warning));
         services.AddDbContext<PaymentDbContext>(options => options.UseInMemoryDatabase(_database));
+        services.AddDbContext<BookingDbContext>(options => options.UseInMemoryDatabase(_database));
         services.AddSingleton<IPaymentProvider>(_provider);
         services.AddSingleton<IPaymentSettlementService>(_settlement);
         _services = services.BuildServiceProvider();
@@ -1872,6 +1895,11 @@ internal sealed class FakeSettlementService : IPaymentSettlementService
         PaymentCalls.Add(success);
         return Task.FromResult(new PaymentSettlementResult(PaymentOutcome, success.AttemptId, Detail: Detail));
     }
+
+    public Task<PaymentSettlementResult> ApplyVerifiedPaymentFailureAsync(
+        Guid manualReviewExceptionId, string providerReference, string source, CancellationToken ct) =>
+        Task.FromResult(new PaymentSettlementResult(
+            PaymentOutcome, ExceptionId: manualReviewExceptionId, Detail: Detail));
 
     public Task<PaymentSettlementResult> ApplyVerifiedRefundAsync(
         Guid refundExceptionId, string providerRefundReference, long amountMinor, string currency,

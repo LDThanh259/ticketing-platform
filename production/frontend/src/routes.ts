@@ -16,6 +16,8 @@ import NFTMarketplace from './views/admin/marketplace';
 import Profile from './views/admin/profile';
 import RTL from './views/admin/rtl';
 import { EventReviewPage } from './admin/catalog/EventReviewPage';
+import { FeePoliciesPage } from './admin/finance/FeePoliciesPage';
+import { PaymentReviewPage } from './admin/finance/PaymentReviewPage';
 
 // Identity pages follow BE permission policies; admin tools default to the admin role.
 // The notification inbox is session-scoped, matching its backend's [Authorize] policy.
@@ -50,6 +52,22 @@ export const adminRoutes: (AppRoute & {
     group: 'Vận hành',
     component: EventReviewPage,
     permissionKey: 'catalog.events.read.admin',
+  },
+  {
+    name: 'Rà soát thanh toán',
+    path: 'payment-review',
+    icon: 'wallet',
+    group: 'Vận hành',
+    component: PaymentReviewPage,
+    permissionKey: 'financial.payments.review.global',
+  },
+  {
+    name: 'Chính sách phí',
+    path: 'fee-policies',
+    icon: 'settings',
+    group: 'Hệ thống',
+    component: FeePoliciesPage,
+    permissionKey: 'financial.fee-policies.manage.global',
   },
   {
     name: 'Người dùng',

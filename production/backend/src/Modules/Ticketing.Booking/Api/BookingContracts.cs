@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace Ticketing.Booking.Api;
 
 // =====================================================================================
@@ -34,11 +36,22 @@ public sealed record CreateOrderBody(
     bool TermsAccepted,
     string? TermsVersion,
     long AcceptedTotal,
+    [property: Range(1, int.MaxValue)] int AcceptedFeePolicyVersion,
     /// <summary>
     /// Currency buyer đã xác nhận (ISO 4217). TUỲ chọn: bỏ trống thì không kiểm tra.
     /// Có giá trị mà lệch với giá máy chủ thì trả PriceChanged, y hệt acceptedTotal.
     /// </summary>
     string? AcceptedCurrency = null);
+
+public sealed record FeeQuoteResponse(
+    long TicketSubtotalMinor,
+    long PlatformFeeMinor,
+    long VatOnFeeMinor,
+    long BuyerTotalMinor,
+    string Currency,
+    string FeeBearer,
+    Guid FeePolicyId,
+    int FeePolicyVersion);
 
 public sealed record BuyerBody(string? FullName, string? Email, string? Phone);
 
@@ -89,6 +102,13 @@ public sealed record OrderView(
     DateTime ExpiresAt,
     DateTime CreatedAt,
     IReadOnlyList<OrderItemView> Items,
+    long TicketSubtotalMinor,
+    long PlatformFeeMinor,
+    long VatOnFeeMinor,
+    long BuyerTotalMinor,
+    string? FeeBearer,
+    Guid FeePolicyId,
+    int FeePolicyVersion,
     string? EventName = null,
     DateTime? ShowStartAt = null,
     string? VenueName = null,

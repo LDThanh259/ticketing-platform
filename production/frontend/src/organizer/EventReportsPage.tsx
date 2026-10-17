@@ -35,6 +35,17 @@ function formatDateTime(iso?: string | null): string {
   });
 }
 
+function providerFeeStatusLabel(status: OrganizerRevenueReport['summary']['providerFeeStatus']): string {
+  return status === 'Reconciled' ? 'Đã đối soát' : status === 'Reported' ? 'Đã ghi nhận' : 'Chưa đối soát';
+}
+
+function payoutLabel(status: OrganizerRevenueReport['summary']['payoutStatus'] | OrganizerRevenueReport['orders']['items'][number]['payoutStatus']): string {
+  if (status === 'PayoutConfirmed') return 'Đã thực nhận';
+  if (status === 'Mixed') return 'Trạng thái payout hỗn hợp';
+  if (status === null || status === 'Unknown') return 'Chưa có dữ liệu';
+  return `Phải trả theo chính sách · ${status === 'Calculated' ? 'Đã tính' : status === 'Reconciled' ? 'Đã đối soát' : 'Đã lên lịch chi'}`;
+}
+
 function todayUtcIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -200,7 +211,7 @@ export default function EventReportsPage() {
               <section aria-label="Tổng hợp doanh thu">
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                   <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
-                    <p className="text-xs font-semibold text-[#9ca3af]">Doanh thu thực</p>
+                    <p className="text-xs font-semibold text-[#9ca3af]">Doanh thu sau hoàn · chưa trừ phí</p>
                     <p className="mt-2 text-xl font-black text-white">
                       {formatMinor(summary.netRevenueMinor, currency)}
                     </p>
@@ -226,6 +237,29 @@ export default function EventReportsPage() {
                       </span>
                     </p>
                   </div>
+                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
+                    <p className="text-xs font-semibold text-[#9ca3af]">Phí nền tảng</p>
+                    <p className="mt-2 text-xl font-black text-white">{formatMinor(summary.platformFeeMinor, currency)}</p>
+                  </div>
+                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
+                    <p className="text-xs font-semibold text-[#9ca3af]">Đã hoàn phí nền tảng</p>
+                    <p className="mt-2 text-xl font-black text-white">{formatMinor(summary.platformFeeRefundedMinor, currency)}</p>
+                  </div>
+                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
+                    <p className="text-xs font-semibold text-[#9ca3af]">Phí cổng thanh toán</p>
+                    <p className="mt-2 text-xl font-black text-white">
+                      {summary.providerFeeMinor === null ? 'Chưa có dữ liệu' : formatMinor(summary.providerFeeMinor, currency)}
+                    </p>
+                    <p className="mt-1 text-xs text-[#9ca3af]">{providerFeeStatusLabel(summary.providerFeeStatus)}</p>
+                  </div>
+                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
+                    <p className="text-xs font-semibold text-[#9ca3af]">
+                      {payoutLabel(summary.payoutStatus)}
+                    </p>
+                    <p className="mt-2 text-xl font-black text-white">
+                      {summary.organizerPayableMinor === null ? 'Chưa có dữ liệu' : formatMinor(summary.organizerPayableMinor, currency)}
+                    </p>
+                  </div>
                 </div>
               </section>
 
@@ -243,7 +277,7 @@ export default function EventReportsPage() {
                             <th scope="col" className="px-3 py-2.5 text-right font-semibold">Đơn</th>
                             <th scope="col" className="px-3 py-2.5 text-right font-semibold">Tổng thu</th>
                             <th scope="col" className="px-3 py-2.5 text-right font-semibold">Đã hoàn</th>
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Thực</th>
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Sau hoàn</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -316,15 +350,21 @@ export default function EventReportsPage() {
                     </div>
                   ) : (
                     <div className="mt-3 overflow-x-auto rounded-xl border border-[#1f2937]">
-                      <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+                      <table className="w-full min-w-[1320px] border-collapse text-left text-xs">
                         <caption className="sr-only">Danh sách đơn hàng của sự kiện</caption>
                         <thead>
                           <tr className="bg-[#1c212b] text-[#9ca3af]">
                             <th scope="col" className="px-3 py-2.5 font-semibold">Thời điểm</th>
                             <th scope="col" className="px-3 py-2.5 font-semibold">Trạng thái</th>
                             <th scope="col" className="px-3 py-2.5 text-right font-semibold">Số vé</th>
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Số tiền</th>
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Tiền vé</th>
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Tổng người mua trả</th>
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Phí nền tảng</th>
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Phí cổng thanh toán</th>
                             <th scope="col" className="px-3 py-2.5 text-right font-semibold">Đã hoàn</th>
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Đã hoàn phí nền tảng</th>
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Organizer phải trả</th>
+                            <th scope="col" className="px-3 py-2.5 font-semibold">Trạng thái payout</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -336,12 +376,31 @@ export default function EventReportsPage() {
                               <td className="px-3 py-2.5 text-[#d1d5db]">{order.status}</td>
                               <td className="px-3 py-2.5 text-right text-[#d1d5db]">{order.ticketQuantity}</td>
                               <td className="px-3 py-2.5 text-right text-white">
-                                {formatMinor(order.amountMinor, order.currency)}
+                                {formatMinor(order.ticketSubtotalMinor, order.currency)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right text-white">
+                                {formatMinor(order.buyerTotalMinor, order.currency)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">
+                                {formatMinor(order.platformFeeMinor, order.currency)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">
+                                {order.providerFeeMinor === null ? 'Chưa có dữ liệu' : formatMinor(order.providerFeeMinor, order.currency)}
+                                <span className="mt-1 block text-[10px] text-[#9ca3af]">{providerFeeStatusLabel(order.providerFeeStatus)}</span>
                               </td>
                               <td className="px-3 py-2.5 text-right text-[#d1d5db]">
                                 {order.refundedAmountMinor > 0
                                   ? formatMinor(order.refundedAmountMinor, order.currency)
                                   : '—'}
+                              </td>
+                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">
+                                {formatMinor(order.platformFeeRefundedMinor, order.currency)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right text-white">
+                                {order.organizerPayableMinor === null ? 'Chưa có dữ liệu' : formatMinor(order.organizerPayableMinor, order.currency)}
+                              </td>
+                              <td className="px-3 py-2.5 text-[#d1d5db]">
+                                {payoutLabel(order.payoutStatus)}
                               </td>
                             </tr>
                           ))}
@@ -362,8 +421,8 @@ export default function EventReportsPage() {
               </section>
 
               <p className="mt-6 text-xs leading-relaxed text-[#9ca3af]">
-                Khoảng ngày tính trên thời điểm thanh toán (UTC). Doanh thu thực = tổng đơn đã
-                thanh toán trừ phần đã hoàn mà hệ thống đã xác nhận. Giữ chỗ và đơn chờ trả tiền
+                Khoảng ngày tính trên thời điểm thanh toán (UTC). Doanh thu sau hoàn = tổng đơn đã
+                thanh toán trừ phần đã hoàn mà hệ thống đã xác nhận; chỉ số này chưa trừ phí. Giữ chỗ và đơn chờ trả tiền
                 không được tính vào doanh thu.
               </p>
             </>
