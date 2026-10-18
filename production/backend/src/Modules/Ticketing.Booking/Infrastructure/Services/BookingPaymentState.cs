@@ -10,10 +10,37 @@ namespace Ticketing.Booking.Infrastructure.Services;
 public sealed class BookingPaymentState(
     BookingDbContext db, ICrossModuleUnitOfWork uow) : IBookingPaymentState
 {
+    public async Task<BookingPaymentAttemptSnapshot?> GetPaymentAttemptSnapshotAsync(
+        Guid orderId, Guid actorId, CancellationToken ct)
+    {
+        var order = await db.Orders.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == orderId && x.ActorId == actorId, ct);
+        return order is null ? null : new BookingPaymentAttemptSnapshot(
+            order.Status == OrderStatus.PendingPayment,
+            order.ExpiresAt,
+            order.BuyerTotalMinor,
+            order.Currency);
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetPaidOrderIdsByShowIdsAsync(
+        IReadOnlyCollection<Guid> showIds, CancellationToken ct) =>
+        await (from order in db.Orders.AsNoTracking()
+               join hold in db.Holds.AsNoTracking() on order.HoldId equals hold.Id
+               where order.Status == OrderStatus.Paid && showIds.Contains(hold.ShowId)
+               select order.Id).ToListAsync(ct);
+
+    public async Task<BookingRefundProtectionSnapshot?> GetRefundProtectionAsync(Guid orderId, CancellationToken ct)
+    {
+        var order = await db.Orders.AsNoTracking().SingleOrDefaultAsync(x => x.Id == orderId, ct);
+        return order is null ? null : new BookingRefundProtectionSnapshot(
+            order.PayoutStatus == PayoutStatus.PayoutConfirmed);
+    }
+
     public async Task<BookingPaymentOrderSnapshot?> LockOrderForPaymentAsync(Guid orderId, CancellationToken ct)
     {
-        Enlist();
-        await LockAsync("SELECT \"Id\" FROM \"orders\" WHERE \"Id\" = @id FOR UPDATE", orderId, ct);
+        EnlistIfTransaction();
+        if (uow.Transaction is not null)
+            await LockAsync("SELECT \"Id\" FROM \"orders\" WHERE \"Id\" = @id FOR UPDATE", orderId, ct);
 
         var order = await db.Orders
             .Include(x => x.Hold)
@@ -23,7 +50,7 @@ public sealed class BookingPaymentState(
             throw new InvalidOperationException($"Order {orderId} has no hold.");
 
         return new BookingPaymentOrderSnapshot(
-            order.Id, order.HoldId, order.ActorId, order.Status, order.ExpiresAt,
+            order.Id, order.HoldId, order.ActorId, order.Status == OrderStatus.PendingPayment, order.ExpiresAt,
             order.BuyerTotalMinor, order.Currency, order.Hold.ShowId);
     }
 
@@ -37,6 +64,31 @@ public sealed class BookingPaymentState(
             hold.ActorId,
             hold.Items.Select(item => new BookingPaymentHoldItem(
                 item.InventoryUnitId, item.BucketId, item.Quantity)).ToArray());
+    }
+
+    public async Task<BookingRefundRequestSnapshot?> LockOrderForRefundRequestAsync(
+        Guid orderId, CancellationToken ct)
+    {
+        EnlistIfTransaction();
+        if (uow.Transaction is not null)
+            await LockAsync("SELECT \"Id\" FROM \"orders\" WHERE \"Id\" = @id FOR UPDATE", orderId, ct);
+        var order = await db.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
+        return order is null ? null : new BookingRefundRequestSnapshot(
+            order.Status == OrderStatus.Paid,
+            order.PayoutStatus == PayoutStatus.PayoutConfirmed);
+    }
+
+    public async Task<bool> TryMarkRefundPendingAsync(Guid orderId, CancellationToken ct)
+    {
+        EnlistIfTransaction();
+        if (uow.Transaction is not null)
+            await LockAsync("SELECT \"Id\" FROM \"orders\" WHERE \"Id\" = @id FOR UPDATE", orderId, ct);
+        var order = await db.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
+        if (order is null || order.Status != OrderStatus.Paid
+            || order.PayoutStatus == PayoutStatus.PayoutConfirmed) return false;
+        order.Status = OrderStatus.RefundPending;
+        await db.SaveChangesAsync(ct);
+        return true;
     }
 
     public async Task MarkPaidAsync(Guid orderId, Guid holdId, DateTime paidAt, CancellationToken ct)
@@ -70,20 +122,21 @@ public sealed class BookingPaymentState(
             order.BuyerTotalMinor,
             order.TicketSubtotalMinor,
             order.PlatformFeeMinor,
-            order.PayoutStatus,
+            order.PayoutStatus == PayoutStatus.PayoutConfirmed,
+            order.PayoutStatus is not null,
             order.RefundFeeRulesJson);
     }
 
     public async Task ApplyRefundAsync(
         Guid orderId,
-        OrderStatus status,
+        bool anotherPaidAttemptRemains,
         long? platformFeeRefundedMinor,
         long? organizerPayableMinor,
         CancellationToken ct)
     {
         Enlist();
         var order = await db.Orders.SingleAsync(x => x.Id == orderId, ct);
-        order.Status = status;
+        order.Status = anotherPaidAttemptRemains ? OrderStatus.Paid : OrderStatus.Refunded;
         if (platformFeeRefundedMinor is long feeRefunded && organizerPayableMinor is long organizerPayable)
         {
             order.PlatformFeeRefundedMinor = feeRefunded;
@@ -109,10 +162,17 @@ public sealed class BookingPaymentState(
             uow.Enlist(db);
     }
 
+    private void EnlistIfTransaction()
+    {
+        if (uow.Transaction is not null && db.Database.CurrentTransaction is null)
+            uow.Enlist(db);
+    }
+
     private async Task LockAsync(string sql, Guid id, CancellationToken ct)
     {
         var connection = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
-        await using var command = new NpgsqlCommand(sql, connection, uow.Transaction);
+        var transaction = uow.Transaction ?? throw new InvalidOperationException("UoW transaction not started.");
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
         command.Parameters.AddWithValue("id", id);
         await command.ExecuteScalarAsync(ct);
     }

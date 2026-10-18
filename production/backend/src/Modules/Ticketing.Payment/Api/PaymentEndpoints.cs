@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Data.Common;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
@@ -8,8 +9,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Npgsql;
-using Ticketing.Booking.Domain;
-using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Booking.Application.PaymentSettlement;
 using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auditing;
@@ -281,7 +281,7 @@ public static class PaymentEndpoints
     }
 
     private static async Task<IResult> CreateAttempt(
-        HttpContext http, PaymentDbContext db, BookingDbContext booking, VnpayAdapter vnpay,
+        HttpContext http, PaymentDbContext db, IBookingPaymentState bookingState, VnpayAdapter vnpay,
         ICurrentUserContext user, CancellationToken ct)
     {
         if (user.UserId is not Guid actor) return Results.Unauthorized();
@@ -315,12 +315,12 @@ public static class PaymentEndpoints
             });
         }
 
-        var order = await booking.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
-        if (order is null || order.ActorId != actor) return Results.NotFound();
+        var order = await bookingState.GetPaymentAttemptSnapshotAsync(orderId, actor, ct);
+        if (order is null) return Results.NotFound();
         if (await HasUnknownAttemptAsync(db, orderId, ct))
             return PaymentPendingReconciliation();
         var now = await DatabaseNowAsync(db, ct);
-        if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= now)
+        if (!order.IsPendingPayment || order.ExpiresAt <= now)
             return Results.Conflict(new { error = "order_not_payable" });
         if (order.ExpiresAt - now < MinimumAttemptRemaining)
             return HoldExpiring();
@@ -418,7 +418,7 @@ public static class PaymentEndpoints
         });
 
     private static async Task<IResult> CreatePayPalAttempt(
-        HttpContext http, PaymentDbContext db, BookingDbContext booking, IPaymentProvider provider,
+        HttpContext http, PaymentDbContext db, IBookingPaymentState bookingState, IPaymentProvider provider,
         ICurrentUserContext user, LinkGenerator links, ILoggerFactory loggerFactory, CancellationToken ct)
     {
         // Module này không có type riêng để làm category (endpoint là static method), nên
@@ -445,11 +445,11 @@ public static class PaymentEndpoints
                 : sameKey.Status == PaymentStatus.UnknownPendingReconciliation
                     ? PaymentPendingReconciliation()
                     : await EnsurePayPalCheckoutAsync(http, db, provider, links, logger, sameKey, now, false, ct);
-        var order = await booking.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
-        if (order is null || order.ActorId != actor) return Results.NotFound();
+        var order = await bookingState.GetPaymentAttemptSnapshotAsync(orderId, actor, ct);
+        if (order is null) return Results.NotFound();
         if (await HasUnknownAttemptAsync(db, orderId, ct))
             return PaymentPendingReconciliation();
-        if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= now)
+        if (!order.IsPendingPayment || order.ExpiresAt <= now)
             return Results.Conflict(new { error = "order_not_payable" });
         if (order.ExpiresAt - now < MinimumAttemptRemaining)
             return HoldExpiring();
@@ -1105,7 +1105,7 @@ public static class PaymentEndpoints
 
     private static async Task<IResult> Refund(
         HttpContext http, Guid id, PaymentDbContext db, ICurrentUserContext user,
-        BookingDbContext booking,
+        IBookingPaymentState bookingState, ICrossModuleUnitOfWork uow,
         IPaymentProvider provider, IPaymentSettlementService settlement,
         IOrderAcceptedTicketLookup acceptedTickets, IAuditLogWriter audit,
         IOutboxRepository outbox, PaymentReconciliationOptions reconciliationOptions, ILoggerFactory loggerFactory,
@@ -1118,7 +1118,7 @@ public static class PaymentEndpoints
             new JsonSerializerOptions(JsonSerializerDefaults.Web), ct);
         if (string.IsNullOrWhiteSpace(request?.Reason))
             return Results.BadRequest(new { error = "refund_reason_required" });
-        if (!Enum.TryParse<RefundReason>(request.RefundReason, true, out var refundReason)
+        if (!Enum.TryParse<PaymentRefundReason>(request.RefundReason, true, out var refundReason)
             || !Enum.IsDefined(refundReason))
             return Results.BadRequest(new { error = "refund_reason_category_required" });
         var reason = request.Reason.Trim();
@@ -1130,9 +1130,9 @@ public static class PaymentEndpoints
 
         var attempt = await db.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (attempt is null) return Results.NotFound();
-        var order = await booking.Orders.SingleOrDefaultAsync(x => x.Id == attempt.OrderId, ct);
-        if (order is null) return Results.NotFound();
-        if (order.PayoutStatus == PayoutStatus.PayoutConfirmed)
+        var refundProtection = await bookingState.GetRefundProtectionAsync(attempt.OrderId, ct);
+        if (refundProtection is null) return Results.NotFound();
+        if (refundProtection.IsPayoutConfirmed)
             return Results.Conflict(new { error = "payout_confirmed_refund_blocked" });
 
         // Replay theo Idempotency-Key của caller: trả nguyên kết quả cũ, KHÔNG gọi provider lần nữa.
@@ -1172,30 +1172,44 @@ public static class PaymentEndpoints
                 DateTimeOffset.UtcNow), ct);
         }
 
-        // Lock payment and order together so payout confirmation cannot pass the refund request.
-        await using var requestTransaction = db.Database.IsRelational()
-            ? await db.Database.BeginTransactionAsync(ct)
-            : null;
-        var createdAt = DateTime.UtcNow;
-        if (requestTransaction is not null)
+        // Lock payment and Booking-owned order together so payout confirmation cannot pass the request.
+        var useUnitOfWork = db.Database.IsRelational();
+        var originalPaymentConnection = useUnitOfWork ? db.Database.GetDbConnection() : null;
+        void RestorePaymentConnection()
         {
-            var connection = (NpgsqlConnection)db.Database.GetDbConnection();
-            var transaction = (NpgsqlTransaction)requestTransaction.GetDbTransaction();
-            booking.Database.SetDbConnection(connection);
-            booking.Database.UseTransaction(transaction);
+            if (originalPaymentConnection is null) return;
+            db.Database.UseTransaction((DbTransaction?)null);
+            uow.Connection?.Close();
+            db.Database.SetDbConnection(originalPaymentConnection, contextOwnsConnection: false);
+        }
+        var createdAt = DateTime.UtcNow;
+        if (useUnitOfWork)
+        {
+            createdAt = await uow.BeginAsync(ct);
+            uow.Enlist(db);
+            var connection = uow.Connection!;
+            var transaction = uow.Transaction!;
             createdAt = await DatabaseNowAsync(db, ct);
             await LockAsync(connection, transaction, """SELECT "Id" FROM "payment_attempts" WHERE "Id" = @id FOR UPDATE""", id, ct);
             await db.Entry(attempt).ReloadAsync(ct);
-            await LockAsync(connection, transaction, """SELECT "Id" FROM "orders" WHERE "Id" = @id FOR UPDATE""", attempt.OrderId, ct);
-            await booking.Entry(order).ReloadAsync(ct);
         }
 
-        if (order.PayoutStatus == PayoutStatus.PayoutConfirmed)
+        var lockedOrder = await bookingState.LockOrderForRefundRequestAsync(attempt.OrderId, ct);
+        if (lockedOrder is null)
         {
-            if (requestTransaction is not null)
+            if (useUnitOfWork)
             {
-                await requestTransaction.RollbackAsync(ct);
-                booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+                await uow.RollbackAsync(ct);
+                RestorePaymentConnection();
+            }
+            return Results.NotFound();
+        }
+        if (lockedOrder.IsPayoutConfirmed)
+        {
+            if (useUnitOfWork)
+            {
+                await uow.RollbackAsync(ct);
+                RestorePaymentConnection();
             }
             return Results.Conflict(new { error = "payout_confirmed_refund_blocked" });
         }
@@ -1206,28 +1220,28 @@ public static class PaymentEndpoints
             x => x.PaymentAttemptId == id && x.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation, ct);
         if (existingRefund is not null)
         {
-            if (requestTransaction is not null)
+            if (useUnitOfWork)
             {
-                await requestTransaction.RollbackAsync(ct);
-                booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+                await uow.RollbackAsync(ct);
+                RestorePaymentConnection();
             }
             return RefundAccepted(id, attempt.Status, existingRefund.Id, existingRefund.RequiresManualReview);
         }
         if (attempt.Status is not (PaymentStatus.Paid or PaymentStatus.UnknownPendingReconciliation))
         {
-            if (requestTransaction is not null)
+            if (useUnitOfWork)
             {
-                await requestTransaction.RollbackAsync(ct);
-                booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+                await uow.RollbackAsync(ct);
+                RestorePaymentConnection();
             }
             return Results.Conflict(new { error = "payment_not_refundable" });
         }
         if (!string.Equals(attempt.Provider, provider.ProviderName, StringComparison.OrdinalIgnoreCase))
         {
-            if (requestTransaction is not null)
+            if (useUnitOfWork)
             {
-                await requestTransaction.RollbackAsync(ct);
-                booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+                await uow.RollbackAsync(ct);
+                RestorePaymentConnection();
             }
             return Results.Conflict(new { error = "refund_provider_not_supported" });
         }
@@ -1243,12 +1257,11 @@ public static class PaymentEndpoints
             CreatedAt = createdAt, CreatedBy = user.UserId?.ToString()
         };
         attempt.RefundReason = refundReason;
-        if (order.Status == OrderStatus.Paid) order.Status = OrderStatus.RefundPending;
+        await bookingState.TryMarkRefundPendingAsync(attempt.OrderId, ct);
         db.PaymentExceptions.Add(exception);
         try
         {
             await db.SaveChangesAsync(ct);
-            await booking.SaveChangesAsync(ct);
             var refundRequested = new
             {
                 exceptionId = exception.Id,
@@ -1258,7 +1271,7 @@ public static class PaymentEndpoints
                 currency = attempt.Currency,
                 reason
             };
-            if (requestTransaction is null)
+            if (!useUnitOfWork)
             {
                 await outbox.WriteAsync("payment", attempt.Id.ToString(), "payment.refund_requested",
                     refundRequested, ct);
@@ -1267,23 +1280,19 @@ public static class PaymentEndpoints
             {
                 await outbox.WriteAsync("payment", attempt.Id.ToString(), "payment.refund_requested",
                     refundRequested,
-                    (NpgsqlConnection)db.Database.GetDbConnection(),
-                    (NpgsqlTransaction)requestTransaction.GetDbTransaction(), ct);
-                await requestTransaction.CommitAsync(ct);
-                db.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
-                booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
-                await requestTransaction.DisposeAsync();
+                    uow.Connection!, uow.Transaction!, ct);
+                await uow.CommitAsync(ct);
+                RestorePaymentConnection();
             }
         }
         catch (DbUpdateException)
         {
-            if (requestTransaction is not null)
+            if (useUnitOfWork)
             {
-                await requestTransaction.RollbackAsync(ct);
-                booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+                await uow.RollbackAsync(ct);
+                RestorePaymentConnection();
             }
             db.ChangeTracker.Clear();
-            booking.ChangeTracker.Clear();
             var winner = await db.PaymentExceptions.AsNoTracking().SingleOrDefaultAsync(
                 x => x.PaymentAttemptId == id && x.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation, ct);
             if (winner is null) throw;
@@ -1292,10 +1301,10 @@ public static class PaymentEndpoints
         }
         catch
         {
-            if (requestTransaction is not null)
+            if (useUnitOfWork)
             {
-                await requestTransaction.RollbackAsync(ct);
-                booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+                await uow.RollbackAsync(ct);
+                RestorePaymentConnection();
             }
             throw;
         }

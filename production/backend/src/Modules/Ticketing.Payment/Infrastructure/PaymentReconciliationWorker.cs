@@ -1,11 +1,8 @@
 using System.Text.Json;
 using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Hosting;
-using Npgsql;
-using Ticketing.Booking.Domain;
-using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Booking.Application.PaymentSettlement;
 using Ticketing.Payment.Application;
 using Ticketing.Payment.Contracts;
 using Ticketing.Payment.Domain;
@@ -518,9 +515,14 @@ public sealed class PaymentReconciliationWorker(
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
-        await using var transaction = db.Database.IsRelational()
-            ? await db.Database.BeginTransactionAsync(ct)
-            : null;
+        var bookingState = scope.ServiceProvider.GetRequiredService<IBookingPaymentState>();
+        var uow = scope.ServiceProvider.GetRequiredService<Ticketing.Infrastructure.Persistence.ICrossModuleUnitOfWork>();
+        var useUnitOfWork = db.Database.IsRelational();
+        if (useUnitOfWork)
+        {
+            await uow.BeginAsync(ct);
+            uow.Enlist(db);
+        }
         var exception = await db.PaymentExceptions.SingleOrDefaultAsync(x => x.Id == candidate.ExceptionId, ct);
         if (exception is null || exception.Type != PaymentExceptionTypes.LateSuccessRefundPending
             || exception.Status != PaymentExceptionStatus.Pending
@@ -531,17 +533,10 @@ public sealed class PaymentReconciliationWorker(
             .Where(x => x.Id == candidate.PaymentAttemptId)
             .Select(x => x.OrderId)
             .SingleAsync(ct);
-        if (transaction is not null)
-        {
-            // Settlement takes this same row lock before deciding whether another attempt
+        if (useUnitOfWork)
+            // Settlement takes this same Booking-owned row lock before deciding whether another attempt
             // may become Paid. The check below therefore cannot race an in-flight settlement.
-            await using var lockOrder = new NpgsqlCommand(
-                "SELECT \"Id\" FROM \"orders\" WHERE \"Id\" = @order_id FOR UPDATE",
-                (NpgsqlConnection)db.Database.GetDbConnection(),
-                (NpgsqlTransaction)transaction.GetDbTransaction());
-            lockOrder.Parameters.AddWithValue("order_id", orderId);
-            await lockOrder.ExecuteScalarAsync(ct);
-        }
+            await bookingState.LockOrderForPaymentAsync(orderId, ct);
 
         if (await db.PaymentExceptions.AnyAsync(x => x.PaymentAttemptId == candidate.PaymentAttemptId
                 && x.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation
@@ -561,14 +556,20 @@ public sealed class PaymentReconciliationWorker(
         try
         {
             await db.SaveChangesAsync(ct);
-            if (transaction is not null) await transaction.CommitAsync(ct);
+            if (useUnitOfWork) await uow.CommitAsync(ct);
             return true;
         }
         catch (DbUpdateException)
         {
+            if (useUnitOfWork) await uow.RollbackAsync(ct);
             // An admin refund may have won the unique (attempt, refund-type) race. It owns
             // the single logical refund now; never submit a second provider refund.
             return false;
+        }
+        catch
+        {
+            if (useUnitOfWork) await uow.RollbackAsync(ct);
+            throw;
         }
     }
 
@@ -637,12 +638,12 @@ public sealed class PaymentReconciliationWorker(
         await using (var scope = scopes.CreateAsyncScope())
         {
             var paymentDb = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
-            var bookingDb = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+            var bookingState = scope.ServiceProvider.GetRequiredService<IBookingPaymentState>();
             var orderId = await paymentDb.PaymentAttempts.AsNoTracking()
                 .Where(attempt => attempt.Id == candidate.PaymentAttemptId)
                 .Select(attempt => (Guid?)attempt.OrderId).SingleOrDefaultAsync(ct);
-            if (orderId is Guid id && await bookingDb.Orders.AsNoTracking()
-                    .AnyAsync(order => order.Id == id && order.PayoutStatus == PayoutStatus.PayoutConfirmed, ct))
+            if (orderId is Guid id
+                && (await bookingState.GetRefundProtectionAsync(id, ct))?.IsPayoutConfirmed == true)
                 return await ParkRefundForManualReviewAsync(candidate, "payout_confirmed_refund_blocked", ct);
         }
 

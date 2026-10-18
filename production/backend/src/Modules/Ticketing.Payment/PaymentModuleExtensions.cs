@@ -4,11 +4,12 @@ using Ticketing.Payment.Infrastructure;
 using Ticketing.Payment.Persistence;
 using Ticketing.Payment.Contracts;
 using Ticketing.Core.Contracts.IntegrationEvents;
+using Ticketing.Booking.Application.PaymentSettlement;
 using Ticketing.Infrastructure.Outbox;
 
 /// <summary>
 /// Composition root extension for the Payment module.
-/// Module dependency: (no upstream dependencies)
+/// Booking dependency is limited to its owned payment state contract; Payment never resolves Booking persistence.
 ///
 /// Layer structure (to be populated as features are implemented):
 ///   Api/           - Controllers, request/response DTOs
@@ -69,10 +70,11 @@ public static class PaymentModuleExtensions
             services.AddOutboxConsumer(eventType, sp => new PaymentCancellationRefundConsumer(
                 cancellationEventType,
                 sp.GetRequiredService<PaymentDbContext>(),
-                sp.GetRequiredService<Ticketing.Booking.Infrastructure.Persistence.BookingDbContext>(),
+                sp.GetRequiredService<IBookingPaymentState>(),
                 sp.GetRequiredService<Ticketing.Core.Contracts.ICatalogEventReader>(),
                 sp.GetRequiredService<PaymentReconciliationOptions>(),
-                sp.GetRequiredService<ILogger<PaymentCancellationRefundConsumer>>()));
+                sp.GetRequiredService<ILogger<PaymentCancellationRefundConsumer>>(),
+                sp.GetRequiredService<IServiceScopeFactory>()));
         }
         services.AddHostedService<PaymentReconciliationWorker>();
         return services;

@@ -2,7 +2,6 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Ticketing.Booking.Application.PaymentSettlement;
-using Ticketing.Booking.Domain;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Infrastructure.Persistence;
@@ -235,7 +234,7 @@ public sealed class PaymentSettlementService(
         // Paid, chuyển hàng chờ refund — cùng cách xử lý order hết hạn.
         var showIsSellable = await showAccessibility.IsSubscribableAsync(order.ShowId, ct);
 
-        if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= dbNow || !showIsSellable)
+        if (!order.IsPendingPayment || order.ExpiresAt <= dbNow || !showIsSellable)
         {
             return await ParkLateSuccessAsync(attempt, order, providerEvent, success, success.Source, dbNow, ct);
         }
@@ -462,7 +461,7 @@ public sealed class PaymentSettlementService(
         }
 
         var order = await bookingState.LockOrderForRefundAsync(attempt.OrderId, ct);
-        if (order.PayoutStatus == PayoutStatus.PayoutConfirmed)
+        if (order.IsPayoutConfirmed)
         {
             await uow.RollbackAsync(ct);
             return new PaymentSettlementResult(PaymentSettlementOutcome.NotRefundable, attempt.Id, exception.Id,
@@ -517,10 +516,9 @@ public sealed class PaymentSettlementService(
         // A late success can be the duplicate payment for an order that already has a
         // different Paid attempt. Refund only this attempt's capture and keep the order
         // Paid while the original capture remains settled.
-        var orderStatus = anotherPaidAttemptRemains ? OrderStatus.Paid : OrderStatus.Refunded;
         long? platformFeeRefundedMinor = null;
         long? organizerPayableMinor = null;
-        if (!anotherPaidAttemptRemains && order.PayoutStatus is not null)
+        if (!anotherPaidAttemptRemains && order.HasPayoutStatus)
         {
             platformFeeRefundedMinor = refundReason is { } reason
                 && refundFeeRules.GetValueOrDefault(reason.ToString())
@@ -545,7 +543,7 @@ public sealed class PaymentSettlementService(
             uow.Connection!, uow.Transaction, ct);
         // Refund does not reopen inventory; that is the current platform policy (ADR-booking-inventory-consistency.md).
         await bookingState.ApplyRefundAsync(
-            attempt.OrderId, orderStatus, platformFeeRefundedMinor, organizerPayableMinor, ct);
+            attempt.OrderId, anotherPaidAttemptRemains, platformFeeRefundedMinor, organizerPayableMinor, ct);
         await db.SaveChangesAsync(ct);
         await uow.CommitAsync(ct);
         logger.LogInformation("Payment refund settled Refunded: attempt {AttemptId} order {OrderId} source {Source}",
@@ -737,8 +735,8 @@ public sealed class PaymentSettlementService(
         exception.Provider = attempt.Provider;
         exception.ProviderEventKey = success.ProviderEventKey;
         exception.CreatedBy = success.Source;
-        exception.RefundReason ??= RefundReason.SystemError;
-        attempt.RefundReason ??= RefundReason.SystemError;
+        exception.RefundReason ??= PaymentRefundReason.SystemError;
+        attempt.RefundReason ??= PaymentRefundReason.SystemError;
         exception.Reason = source.Length <= 1000 ? source : source[..1000];
 
         attempt.Status = PaymentStatus.UnknownPendingReconciliation;

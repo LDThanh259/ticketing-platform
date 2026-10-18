@@ -59,15 +59,14 @@ public sealed class CrossModuleUnitOfWork : ICrossModuleUnitOfWork, IAsyncDispos
 
     public CrossModuleUnitOfWork(IConfiguration configuration)
     {
-        var cs = configuration.GetConnectionString("Postgres");
-        ArgumentException.ThrowIfNullOrWhiteSpace(cs);
-        _connectionString = cs;
+        _connectionString = configuration.GetConnectionString("Postgres") ?? "";
     }
 
     public async Task<DateTime> BeginAsync(CancellationToken ct)
     {
         if (_state != State.NotStarted)
             throw new InvalidOperationException($"Transaction already {_state.ToString().ToLowerInvariant()}.");
+        ArgumentException.ThrowIfNullOrWhiteSpace(_connectionString);
 
         _connection = new NpgsqlConnection(_connectionString);
         await _connection.OpenAsync(ct);

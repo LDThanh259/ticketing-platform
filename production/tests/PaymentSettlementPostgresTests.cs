@@ -638,6 +638,28 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         Assert.Equal(1, outbox.CountOf("payment.late_success_refund_pending", seeded.AttemptId));
     }
 
+    [PostgresFact]
+    public async Task VerifiedSuccess_WhenInventoryWriteFails_RollsBackTheSettlementTransaction()
+    {
+        var seeded = await SeedAsync(attemptStatus: PaymentStatus.Pending, orderExpired: false);
+        var outbox = new RecordingOutbox();
+        var inventory = new StubInventoryReservation
+        {
+            MarkSoldFailure = new DbUpdateException("simulated inventory write failure")
+        };
+
+        var result = await SettleAsync(outbox, inventory, seeded, $"paypal:{Guid.NewGuid():N}");
+
+        Assert.Equal(PaymentSettlementOutcome.InventoryUnavailable, result.Outcome);
+        var state = await ReadStateAsync(seeded);
+        Assert.Equal(PaymentStatus.Pending, state.Attempt.Status);
+        Assert.Null(state.Attempt.PaidAt);
+        Assert.Equal(OrderStatus.PendingPayment, state.Order.Status);
+        await using var db = fixture.CreatePaymentDb();
+        Assert.Empty(await db.ProviderEvents.Where(x => x.PaymentAttemptId == seeded.AttemptId).ToListAsync());
+        Assert.Empty(outbox.Events);
+    }
+
     // ------------------------------------------------------------------
     // Verified refund
     // ------------------------------------------------------------------
@@ -945,7 +967,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         Assert.Equal(AmountMinor, state.Order.BuyerTotalMinor);
         Assert.Equal(refundPlatformFee ? 1_000 : 0, state.Order.PlatformFeeRefundedMinor);
         Assert.Equal(expectedOrganizerPayable, state.Order.OrganizerPayableMinor);
-        Assert.Equal(reason, state.Attempt.RefundReason);
+        Assert.Equal(reason.ToString(), state.Attempt.RefundReason?.ToString());
     }
 
     [PostgresFact]
@@ -1597,7 +1619,9 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
     {
         var exception = NewRefundException(attemptId, $"refund-{Guid.NewGuid():N}");
         exception.ProviderRefundReference = "REF-1";
-        exception.RefundReason = refundReason;
+        exception.RefundReason = refundReason is { } reason
+            ? Enum.Parse<PaymentRefundReason>(reason.ToString())
+            : null;
         await using var db = fixture.CreatePaymentDb();
         exception.ProviderReference = await db.PaymentAttempts.AsNoTracking()
             .Where(x => x.Id == attemptId)
