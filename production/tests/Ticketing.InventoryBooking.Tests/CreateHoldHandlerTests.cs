@@ -54,7 +54,7 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
         ]);
 
     /// <summary>
-    /// Tạo handler dùng CHUNG 1 InventoryDbContext cho service + handler (mirror DI Scoped).
+    /// Tạo handler dùng CHUNG 1 InventoryDbContext cho Inventory service + metadata reader (mirror DI Scoped).
     /// Handler và BookingIdempotencyStore phải dùng CHUNG đúng một ICrossModuleUnitOfWork —
     /// nếu tách, store sẽ chạy advisory lock trên connection/transaction khác với transaction
     /// ghi Hold và idempotency sẽ không cùng commit với resource.
@@ -66,11 +66,11 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
         var uow = db.CreateUow();
         return new CreateHoldHandler(
             uow,
-            new InventoryReservationService(inv, new NullAvailabilityNotifier()),
+            new InventoryReservationService(inv, new NullAvailabilityNotifier(), uow),
             CreateReader(),
             new FakeShowAccessibilityChecker(),
+            new InventoryItemMetadataReader(inv, uow),
             bk,
-            inv,
             new BookingIdempotencyStore(uow),
             NullLogger<CreateHoldHandler>.Instance);
     }
@@ -170,11 +170,11 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
         var uow = db.CreateUow();
         var handler = new CreateHoldHandler(
             uow,
-            new InventoryReservationService(inv, new NullAvailabilityNotifier()),
+            new InventoryReservationService(inv, new NullAvailabilityNotifier(), uow),
             CreateReader(DateTime.UtcNow.AddMinutes(-1)),
             new FakeShowAccessibilityChecker(),
+            new InventoryItemMetadataReader(inv, uow),
             bk,
-            inv,
             new BookingIdempotencyStore(uow),
             NullLogger<CreateHoldHandler>.Instance);
 
@@ -204,11 +204,11 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
         var uow = db.CreateUow();
         var handler = new CreateHoldHandler(
             uow,
-            new InventoryReservationService(inv, new NullAvailabilityNotifier()),
+            new InventoryReservationService(inv, new NullAvailabilityNotifier(), uow),
             CreateReader(),
             new FakeShowAccessibilityChecker(false),
+            new InventoryItemMetadataReader(inv, uow),
             bk,
-            inv,
             new BookingIdempotencyStore(uow),
             NullLogger<CreateHoldHandler>.Instance);
 
@@ -295,12 +295,12 @@ public class CreateHoldHandlerTests(BookingTestFixture db, ITestOutputHelper out
             await using var bk = db.CreateBookingDb();
             var hold = await bk.Holds.SingleAsync(h => h.Id == holdId);
             hold.Status = HoldStatus.Converted;
-            bk.Orders.Add(new Order
+            bk.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order
             {
                 Id = Guid.NewGuid(), HoldId = holdId, ActorId = actorId,
                 Status = OrderStatus.Paid, AmountMinor = 1, Currency = "VND",
                 ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow
-            });
+            }));
             await bk.SaveChangesAsync();
         }
 

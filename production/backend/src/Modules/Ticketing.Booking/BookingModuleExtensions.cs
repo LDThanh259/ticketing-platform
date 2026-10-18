@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Ticketing.Booking.Application.Commands;
 using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Application;
+using Ticketing.Booking.Application.PaymentSettlement;
 using Ticketing.Booking.Api;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Booking.Infrastructure.Services;
@@ -67,6 +68,8 @@ public static class BookingModuleExtensions
         // Cross-module contract (Booking → Ticketing): Ticketing đọc allocation ghế đã
         // chụp để ghi snapshot lên vé, không tự tra Inventory/Catalog.
         services.AddScoped<IOrderSeatAllocationReader, OrderSeatAllocationReader>();
+        services.AddScoped<IOrderTicketingReader, OrderTicketingReader>();
+        services.AddScoped<IBookingTicketDataReader, BookingTicketDataReader>();
 
         // Cross-module contract (Catalog → Booking): Catalog hỏi "show này đã có order
         // chưa" để quyết định có cho đổi Event.Currency hay không. Chiều phụ thuộc vẫn
@@ -76,6 +79,10 @@ public static class BookingModuleExtensions
         // Cross-module contract (Booking → Notification): dựng nội dung thông báo
         // booking từ dữ liệu order đã xác thực, không dựa vào payload client.
         services.AddScoped<IBookingOrderReader, BookingOrderReader>();
+
+        // Payment mutates Booking-owned order/hold state through this contract while its
+        // caller keeps the shared transaction.
+        services.AddScoped<IBookingPaymentState, BookingPaymentState>();
 
         return services;
     }

@@ -1,11 +1,9 @@
-using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Inventory.Application;
-using Ticketing.Inventory.Infrastructure.Persistence;
 
 namespace Ticketing.Booking.Application.Commands;
 
@@ -19,8 +17,8 @@ public sealed class CreateHoldHandler(
     IInventoryReservationService inventory,
     ICatalogTicketTypeReader catalogReader,
     IShowAccessibilityChecker showAccessibility,
+    IInventoryItemMetadataReader inventoryMetadata,
     BookingDbContext bookingDb,
-    InventoryDbContext inventoryDb,
     BookingIdempotencyStore idempotency,
     ILogger<CreateHoldHandler> logger)
 {
@@ -66,7 +64,6 @@ public sealed class CreateHoldHandler(
         // 3. Transaction chung Inventory + Booking (ADR-006)
         var dbNow = await uow.BeginAsync(ct);
         uow.Enlist(bookingDb);
-        uow.Enlist(inventoryDb);
 
         var holdId = Guid.NewGuid();
         DateTime expiresAt;
@@ -231,10 +228,8 @@ public sealed class CreateHoldHandler(
             // 6. Giữ ghế — all-or-nothing
             if (seatIds.Count > 0)
             {
-                var conn = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
-                var tx = uow.Transaction;
                 seatResult = await inventory.TryHoldSeatsAsync(
-                    request.ShowId, seatIds, holdId, expiresAt, dbNow, conn, tx, ct);
+                    request.ShowId, seatIds, holdId, expiresAt, dbNow, ct);
                 if (!seatResult.Success)
                 {
                     InventoryHoldMetrics.RecordUnavailable("seat");
@@ -247,10 +242,8 @@ public sealed class CreateHoldHandler(
             // 7. Giữ GA capacity — all-or-nothing
             foreach (var ga in mergedGaItems)
             {
-                var conn = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
-                var tx = uow.Transaction;
                 var gaResult = await inventory.TryHoldGaCapacityAsync(
-                    request.ShowId, ga.BucketId, ga.Quantity, holdId, expiresAt, dbNow, conn, tx, ct);
+                    request.ShowId, ga.BucketId, ga.Quantity, holdId, expiresAt, dbNow, ct);
                 if (!gaResult.Success)
                 {
                     await uow.RollbackAsync(ct);
@@ -404,16 +397,11 @@ public sealed class CreateHoldHandler(
     {
         if (seatIds.Count == 0) return new Dictionary<Guid, Guid>();
 
-        var rows = await inventoryDb.InventoryUnits
-            .AsNoTracking()
-            .Where(u => u.ShowId == showId && seatIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.TicketTypeId })
-            .ToListAsync(ct);
-
-        if (rows.Count != seatIds.Distinct().Count())
+        var rows = await inventoryMetadata.GetSeatsAsync(seatIds, ct);
+        if (rows.Count != seatIds.Distinct().Count() || rows.Values.Any(row => row.ShowId != showId))
             return null; // có ghế không thuộc show
 
-        return rows.ToDictionary(r => r.Id, r => r.TicketTypeId);
+        return rows.ToDictionary(row => row.Key, row => row.Value.TicketTypeId);
     }
 
     /// <summary>Map BucketId → TicketTypeId (từ Inventory). Trả rỗng nếu không có GA items.</summary>
@@ -423,12 +411,7 @@ public sealed class CreateHoldHandler(
         if (gaItems.Count == 0) return new Dictionary<Guid, Guid>();
 
         var bucketIds = gaItems.Select(g => g.BucketId).ToArray();
-        var rows = await inventoryDb.InventoryBuckets
-            .AsNoTracking()
-            .Where(b => b.ShowId == showId && bucketIds.Contains(b.Id))
-            .Select(b => new { b.Id, b.TicketTypeId })
-            .ToListAsync(ct);
-
-        return rows.ToDictionary(r => r.Id, r => r.TicketTypeId);
+        var rows = await inventoryMetadata.GetBucketTicketTypeIdsAsync(showId, bucketIds, ct);
+        return rows.ToDictionary(row => row.Key, row => row.Value);
     }
 }

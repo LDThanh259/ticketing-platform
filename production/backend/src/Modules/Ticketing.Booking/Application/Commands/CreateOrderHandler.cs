@@ -476,7 +476,7 @@ public sealed class CreateOrderHandler(
 
         var bucketTicketTypes = bucketIds.Length == 0
             ? new Dictionary<Guid, Guid>()
-            : await inventoryMetadata.GetBucketTicketTypeIdsAsync(bucketIds, ct);
+            : await inventoryMetadata.GetBucketTicketTypeIdsAsync(hold.ShowId, bucketIds, ct);
 
         // D10a: dòng ghế nào thiếu SelectionOrdinal là hold tạo trước migration — không
         // có căn cứ để biết vé số N là ghế nào, và đoán bằng cách sắp xếp id là sai.

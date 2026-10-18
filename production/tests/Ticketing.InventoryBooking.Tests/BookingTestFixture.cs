@@ -89,6 +89,29 @@ public sealed class BookingTestFixture : IAsyncLifetime
             });
             await inv.SaveChangesAsync();
         }
+
+        await using (var booking = new BookingDbContext(bkOptions))
+        {
+            if (!await booking.FeePolicies.AnyAsync(policy => policy.Id == LegacyZeroOrderSnapshot.FeePolicyId))
+            {
+                booking.FeePolicies.Add(new FeePolicy
+                {
+                    Id = LegacyZeroOrderSnapshot.FeePolicyId,
+                    Version = 0,
+                    Status = FeePolicyStatus.Retired,
+                    EffectiveFrom = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc),
+                    FeeType = PlatformFeeType.FixedPerOrder,
+                    FixedPerOrderMinor = 0,
+                    VatEnabled = false,
+                    RoundingMode = FeeRoundingMode.HalfUp,
+                    CurrencyCodesJson = "[]",
+                    FeeBearer = FeeBearer.Organizer,
+                    CreatedAt = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc),
+                    ChangeNote = "legacy-zero: historical test orders"
+                });
+                await booking.SaveChangesAsync();
+            }
+        }
     }
 
     public async Task<(Guid unitId1, Guid unitId2, Guid bucketId)> GetSeedIdsAsync()
