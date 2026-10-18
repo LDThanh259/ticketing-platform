@@ -184,7 +184,9 @@ public sealed class CreateHoldHandler(
                 var ticketTypes = await catalogReader.GetBatchByIdsAsync(allTicketTypeIds, ct);
                 var now = dbNow;
 
-                // Validate từng ghế theo MinPerOrder/MaxPerOrder của TicketType
+                var ticketTypeQuantities = new Dictionary<Guid, int>();
+
+                // Min/Max áp dụng cho tổng số vé của mỗi TicketType.
                 foreach (var seatId in seatIds)
                 {
                     var ttId = seatTicketTypeIds[seatId];
@@ -193,16 +195,10 @@ public sealed class CreateHoldHandler(
                         await uow.RollbackAsync(ct);
                         return CreateHoldResult.Fail(BookingErrorCode.TicketTypeNotActive, $"TicketType {ttId} not active");
                     }
-                    // Mỗi ghế = 1 vé — nằm trong Min/Max mặc định (1..N); nếu MaxPerOrder < số ghế request → reject
-                    var seatCountForType = seatTicketTypeIds.Values.Count(id => id == ttId);
-                    if (tt.MaxPerOrder is not null && seatCountForType > tt.MaxPerOrder.Value)
-                    {
-                        await uow.RollbackAsync(ct);
-                        return CreateHoldResult.Fail(BookingErrorCode.OrderQuantityOutOfRange, "Seat count exceeds MaxPerOrder");
-                    }
+                    ticketTypeQuantities[ttId] = ticketTypeQuantities.GetValueOrDefault(ttId) + 1;
                 }
 
-                // Validate GA theo MinPerOrder/MaxPerOrder
+                // Gộp GA theo TicketType để nhiều bucket cùng hạng được validate chung.
                 foreach (var ga in mergedGaItems)
                 {
                     if (!gaTicketTypeIds.TryGetValue(ga.BucketId, out var ttId)
@@ -213,13 +209,19 @@ public sealed class CreateHoldHandler(
                         return CreateHoldResult.Fail(BookingErrorCode.TicketTypeNotActive, $"TicketType {ttId} not active");
                     }
 
+                    ticketTypeQuantities[ttId] = ticketTypeQuantities.GetValueOrDefault(ttId) + ga.Quantity;
+                }
+
+                foreach (var (ttId, quantity) in ticketTypeQuantities)
+                {
+                    var tt = ticketTypes[ttId];
                     var min = tt.MinPerOrder ?? 1;
                     var max = tt.MaxPerOrder ?? int.MaxValue;
-                    if (ga.Quantity < min || ga.Quantity > max)
+                    if (quantity < min || quantity > max)
                     {
                         await uow.RollbackAsync(ct);
                         return CreateHoldResult.Fail(BookingErrorCode.OrderQuantityOutOfRange,
-                            $"GA quantity {ga.Quantity} out of range [{min}, {max}]");
+                            $"TicketType quantity {quantity} out of range [{min}, {max}]");
                     }
                 }
             }

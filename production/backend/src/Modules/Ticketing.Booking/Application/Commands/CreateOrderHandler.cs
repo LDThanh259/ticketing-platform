@@ -581,6 +581,12 @@ public sealed class CreateOrderHandler(
                 $"No active fee policy supports currency '{currency}'.");
 
         var fee = FeePolicyCalculator.Calculate(policy, amount, currency!);
+        // Payout is scheduled per order and supports positive transfers only. Do not create
+        // a negative payable until the platform has a debt collection/netting ledger.
+        if (fee.OrganizerPayableMinor < 0)
+            return Fail(BookingErrorCode.FeeExceedsTicketSubtotal,
+                "The organizer fee and VAT exceed the ticket subtotal; this order cannot be checked out.");
+
         return new PricedOrder(amount, currency!, items, catalogSnapshot, seatAllocations, fee, null, null);
     }
 

@@ -11,8 +11,8 @@ namespace Ticketing.Booking.Api;
 //                sẽ bị bỏ qua — System.Text.Json bỏ qua member lạ và DTO không khai báo nó.
 //   - Response : KHÔNG có buyer PII (tên/email/điện thoại), không có payment instrument,
 //                gateway reference/secret/token/signature, không có idempotency key và
-//                không có actorId nội bộ. Hold không lưu PII; Order hiện cũng chưa lưu
-//                buyer fields (xem docs/module-booking/03-trien-khai.md — gate còn mở).
+//                không có actorId nội bộ. Hold không lưu PII; Order lưu buyer snapshot và
+//                consent nội bộ, nhưng không trả các trường đó trong response.
 // =====================================================================================
 
 // -------------------------------------------------------------------------------------

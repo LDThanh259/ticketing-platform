@@ -2539,7 +2539,7 @@ components:
         type: { type: string, format: uri, pattern: '^https://httpstatuses\.com/\d+$' }
         title: { type: string }
         status: { type: integer }
-        code: { type: integer, description: 'BusinessErrorCodes value. Booking: 1001 validation, 1002 auth, 1004 not found, 5002 hold expired, 5003 price changed, 5004 inventory unavailable, 5005 idempotency key reused, 5006 concurrent modification, 5007 duplicate seat, 5008 quantity out of range, 5009 ticket type not active, 5010 order already created, 5011 hold not active, 5013 fee policy unavailable.' }
+        code: { type: integer, description: 'BusinessErrorCodes value. Booking: 1001 validation, 1002 auth, 1004 not found, 5002 hold expired, 5003 price changed, 5004 inventory unavailable, 5005 idempotency key reused, 5006 concurrent modification, 5007 duplicate seat, 5008 quantity out of range, 5009 ticket type not active, 5010 order already created, 5011 hold not active, 5013 fee policy unavailable, 5014 fee exceeds ticket subtotal.' }
         message: { type: string }
         detail: { type: string }
         correlationId: { type: string }

@@ -106,6 +106,8 @@ public static class BookingProblem
             (StatusCodes.Status409Conflict, BusinessErrorCodes.PriceChanged, "PRICE_CHANGED"),
         BookingErrorCode.FeePolicyUnavailable =>
             (StatusCodes.Status503ServiceUnavailable, BusinessErrorCodes.FeePolicyUnavailable, "FEE_POLICY_UNAVAILABLE"),
+        BookingErrorCode.FeeExceedsTicketSubtotal =>
+            (StatusCodes.Status409Conflict, BusinessErrorCodes.FeeExceedsTicketSubtotal, "FEE_EXCEEDS_TICKET_SUBTOTAL"),
         BookingErrorCode.IdempotencyKeyReused =>
             (StatusCodes.Status409Conflict, BusinessErrorCodes.IdempotencyKeyReused, "IDEMPOTENCY_KEY_REUSED"),
         BookingErrorCode.ConcurrentModification =>
