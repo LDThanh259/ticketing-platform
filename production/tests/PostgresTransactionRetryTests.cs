@@ -30,6 +30,11 @@ public sealed class PostgresTransactionRetryTests
     {
         var connectionString = ResolveConnectionString();
         var table = "retry_deadlock_" + Guid.NewGuid().ToString("N");
+        var blockerApplicationName = "retry_deadlock_blocker_" + Guid.NewGuid().ToString("N");
+        var blockerConnectionString = new NpgsqlConnectionStringBuilder(connectionString)
+        {
+            ApplicationName = blockerApplicationName
+        }.ConnectionString;
         var probe = new DeadlockProbe();
         await using (var setup = new NpgsqlConnection(connectionString))
         {
@@ -55,9 +60,9 @@ public sealed class PostgresTransactionRetryTests
         {
             retry = SettleThenApplyProviderEffectAsync();
             await probe.FirstLock.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            blocker = HoldSecondRowThenRequestFirstAsync(connectionString, table, probe);
+            blocker = HoldSecondRowThenRequestFirstAsync(blockerConnectionString, table, probe);
             await probe.SecondLock.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            await Task.Delay(100); // let the competing transaction block on row 1
+            await WaitForLockWaitAsync(connectionString, blockerApplicationName, TimeSpan.FromSeconds(10));
             probe.AllowSecondLock.TrySetResult(true);
 
             var result = await retry.WaitAsync(TimeSpan.FromSeconds(10));
@@ -167,6 +172,29 @@ public sealed class PostgresTransactionRetryTests
         probe.SecondLock.TrySetResult(true);
         await LockRowAsync(connection, transaction, table, 1);
         await transaction.CommitAsync();
+    }
+
+    private static async Task WaitForLockWaitAsync(
+        string connectionString, string applicationName, TimeSpan timeout)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = @applicationName " +
+            "AND wait_event_type = 'Lock' AND state = 'active')", connection);
+        command.Parameters.AddWithValue("applicationName", applicationName);
+
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if ((bool)(await command.ExecuteScalarAsync())!)
+                return;
+
+            await Task.Delay(25);
+        }
+
+        throw new TimeoutException(
+            $"PostgreSQL never reported the blocker transaction waiting on a lock (application_name={applicationName}).");
     }
 
     private static async Task LockRowAsync(

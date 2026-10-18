@@ -1,7 +1,10 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Ticketing.Booking.Application.PaymentSettlement;
 using Ticketing.Booking.Domain;
+using Ticketing.Booking.Infrastructure.Services;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Contracts;
 using Ticketing.Core.Contracts.IntegrationEvents;
@@ -9,6 +12,7 @@ using Ticketing.Infrastructure.Outbox;
 using Ticketing.Payment.Domain;
 using Ticketing.Payment.Infrastructure;
 using Ticketing.Payment.Persistence;
+using Ticketing.Infrastructure.Persistence;
 using Xunit;
 
 namespace Ticketing.Api.Tests;
@@ -64,12 +68,16 @@ public sealed class PaymentCancellationRefundConsumerTests
         var message = new OutboxMessage(Guid.NewGuid(), "event", eventId.ToString(), CatalogEventTypes.EventCancelled,
             payload, DateTimeOffset.UtcNow, null, 0, DateTimeOffset.UtcNow, null, null);
 
-        await using (var payments = new PaymentDbContext(paymentOptions))
-        await using (var booking = new BookingDbContext(bookingOptions))
+        await using (var provider = BuildServices(database))
+        await using (var scope = provider.CreateAsyncScope())
         {
             var consumer = new PaymentCancellationRefundConsumer(
-                CatalogEventTypes.EventCancelled, payments, booking, new FakeCatalogEventReader(showId),
-                new PaymentReconciliationOptions(), NullLogger<PaymentCancellationRefundConsumer>.Instance);
+                CatalogEventTypes.EventCancelled,
+                scope.ServiceProvider.GetRequiredService<PaymentDbContext>(),
+                scope.ServiceProvider.GetRequiredService<IBookingPaymentState>(),
+                new FakeCatalogEventReader(showId), new PaymentReconciliationOptions(),
+                NullLogger<PaymentCancellationRefundConsumer>.Instance,
+                scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>());
             await consumer.HandleAsync(message, CancellationToken.None);
             await consumer.HandleAsync(message, CancellationToken.None);
         }
@@ -79,9 +87,9 @@ public sealed class PaymentCancellationRefundConsumerTests
         Assert.Equal(attemptId, exception.PaymentAttemptId);
         Assert.Equal(PaymentExceptionTypes.RefundPendingProviderConfirmation, exception.Type);
         Assert.Equal("event_cancelled:Venue unavailable", exception.Reason);
-        Assert.Equal(RefundReason.OrganizerCancelled, exception.RefundReason);
+        Assert.Equal(PaymentRefundReason.OrganizerCancelled, exception.RefundReason);
         Assert.False(exception.RequiresManualReview);
-        Assert.Equal(RefundReason.OrganizerCancelled, (await verify.PaymentAttempts.SingleAsync()).RefundReason);
+        Assert.Equal(PaymentRefundReason.OrganizerCancelled, (await verify.PaymentAttempts.SingleAsync()).RefundReason);
         await using var verifyBooking = new BookingDbContext(bookingOptions);
         Assert.Equal(OrderStatus.RefundPending, (await verifyBooking.Orders.SingleAsync()).Status);
     }
@@ -138,12 +146,16 @@ public sealed class PaymentCancellationRefundConsumerTests
         var message = new OutboxMessage(Guid.NewGuid(), "event", eventId.ToString(), CatalogEventTypes.EventCancelled,
             payload, DateTimeOffset.UtcNow, null, 0, DateTimeOffset.UtcNow, null, null);
 
-        await using (var payments = new PaymentDbContext(paymentOptions))
-        await using (var booking = new BookingDbContext(bookingOptions))
+        await using (var provider = BuildServices(database))
+        await using (var scope = provider.CreateAsyncScope())
         {
             var consumer = new PaymentCancellationRefundConsumer(
-                CatalogEventTypes.EventCancelled, payments, booking, new FakeCatalogEventReader(showId),
-                new PaymentReconciliationOptions(), NullLogger<PaymentCancellationRefundConsumer>.Instance);
+                CatalogEventTypes.EventCancelled,
+                scope.ServiceProvider.GetRequiredService<PaymentDbContext>(),
+                scope.ServiceProvider.GetRequiredService<IBookingPaymentState>(),
+                new FakeCatalogEventReader(showId), new PaymentReconciliationOptions(),
+                NullLogger<PaymentCancellationRefundConsumer>.Instance,
+                scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>());
             await consumer.HandleAsync(message, CancellationToken.None);
         }
 
@@ -152,10 +164,10 @@ public sealed class PaymentCancellationRefundConsumerTests
         Assert.Equal(PaymentExceptionStatus.Pending, exception.Status);
         Assert.True(exception.RequiresManualReview);
         Assert.Equal("cancellation_refund_blocked_payout_confirmed", exception.ReconciliationNote);
-        Assert.Equal(RefundReason.OrganizerCancelled, exception.RefundReason);
+        Assert.Equal(PaymentRefundReason.OrganizerCancelled, exception.RefundReason);
         var attempt = await verify.PaymentAttempts.SingleAsync();
         Assert.True(attempt.RequiresManualReview);
-        Assert.Equal(RefundReason.OrganizerCancelled, attempt.RefundReason);
+        Assert.Equal(PaymentRefundReason.OrganizerCancelled, attempt.RefundReason);
 
         await using var verifyBooking = new BookingDbContext(bookingOptions);
         var order = await verifyBooking.Orders.SingleAsync();
@@ -177,5 +189,20 @@ public sealed class PaymentCancellationRefundConsumerTests
         public Task<IReadOnlyList<CatalogEventContextDto>> ListByOrganizationAsync(
             Guid organizationId, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<CatalogEventContextDto>>([]);
+    }
+
+    private static ServiceProvider BuildServices(string database)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        services.AddScoped(_ => new PaymentDbContext(new DbContextOptionsBuilder<PaymentDbContext>()
+            .UseInMemoryDatabase(database).Options));
+        services.AddScoped(_ => new BookingDbContext(new DbContextOptionsBuilder<BookingDbContext>()
+            .UseInMemoryDatabase(database).Options));
+        services.AddScoped<IBookingPaymentState, BookingPaymentState>();
+        services.AddScoped<ICrossModuleUnitOfWork, CrossModuleUnitOfWork>();
+        return services.BuildServiceProvider();
     }
 }

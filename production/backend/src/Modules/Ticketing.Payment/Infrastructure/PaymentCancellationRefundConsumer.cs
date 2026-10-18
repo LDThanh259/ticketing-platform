@@ -1,8 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
-using Ticketing.Booking.Domain;
-using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Booking.Application.PaymentSettlement;
 using Ticketing.Core.Contracts;
 using Ticketing.Core.Contracts.IntegrationEvents;
 using Ticketing.Infrastructure.Outbox;
@@ -21,25 +19,28 @@ public sealed class PaymentCancellationRefundConsumer : IOutboxMessageConsumer
 
     public const string ConsumerName = "payment:catalog-cancellation-refund";
     private readonly PaymentDbContext _payments;
-    private readonly BookingDbContext _booking;
+    private readonly IBookingPaymentState _bookingState;
     private readonly ICatalogEventReader _catalog;
     private readonly PaymentReconciliationOptions _options;
     private readonly ILogger<PaymentCancellationRefundConsumer> _logger;
+    private readonly IServiceScopeFactory _scopes;
 
     public PaymentCancellationRefundConsumer(
         string eventType,
         PaymentDbContext payments,
-        BookingDbContext booking,
+        IBookingPaymentState bookingState,
         ICatalogEventReader catalog,
         PaymentReconciliationOptions options,
-        ILogger<PaymentCancellationRefundConsumer> logger)
+        ILogger<PaymentCancellationRefundConsumer> logger,
+        IServiceScopeFactory scopes)
     {
         EventType = eventType;
         _payments = payments;
-        _booking = booking;
+        _bookingState = bookingState;
         _catalog = catalog;
         _options = options;
         _logger = logger;
+        _scopes = scopes;
     }
 
     public string EventType { get; }
@@ -74,11 +75,7 @@ public sealed class PaymentCancellationRefundConsumer : IOutboxMessageConsumer
 
         if (showIds.Length == 0) return;
 
-        var paidOrderIds = await (
-            from order in _booking.Orders.AsNoTracking()
-            join hold in _booking.Holds.AsNoTracking() on order.HoldId equals hold.Id
-            where order.Status == OrderStatus.Paid && showIds.Contains(hold.ShowId)
-            select order.Id).ToListAsync(ct);
+        var paidOrderIds = await _bookingState.GetPaidOrderIdsByShowIdsAsync(showIds, ct);
         if (paidOrderIds.Count == 0) return;
 
         var processed = 0;
@@ -135,46 +132,37 @@ public sealed class PaymentCancellationRefundConsumer : IOutboxMessageConsumer
 
     private async Task QueueRefundAsync(Guid attemptId, string reasonPrefix, string reason, CancellationToken ct)
     {
-        _payments.ChangeTracker.Clear();
-        _booking.ChangeTracker.Clear();
-        var attempt = await _payments.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == attemptId, ct);
-        if (attempt is null || attempt.Status != PaymentStatus.Paid) return;
-
-        var useUnitOfWork = _payments.Database.IsRelational() && _booking.Database.IsRelational();
-        await using var transaction = useUnitOfWork
-            ? await _payments.Database.BeginTransactionAsync(ct)
-            : null;
+        await using var scope = _scopes.CreateAsyncScope();
+        var payments = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var bookingState = scope.ServiceProvider.GetRequiredService<IBookingPaymentState>();
+        var uow = scope.ServiceProvider.GetRequiredService<Ticketing.Infrastructure.Persistence.ICrossModuleUnitOfWork>();
+        var useUnitOfWork = payments.Database.IsRelational();
         if (useUnitOfWork)
         {
-            _booking.Database.SetDbConnection(_payments.Database.GetDbConnection());
-            _booking.Database.UseTransaction(transaction!.GetDbTransaction());
+            await uow.BeginAsync(ct);
+            uow.Enlist(payments);
         }
 
         try
         {
+            var attempt = await payments.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == attemptId, ct);
+            if (attempt is null || attempt.Status != PaymentStatus.Paid) return;
             if (useUnitOfWork)
             {
-                await LockAsync((Npgsql.NpgsqlConnection)_payments.Database.GetDbConnection(),
-                    (Npgsql.NpgsqlTransaction)transaction!.GetDbTransaction(),
+                await LockAsync(uow.Connection!, uow.Transaction!,
                     """SELECT "Id" FROM "payment_attempts" WHERE "Id" = @id FOR UPDATE""", attempt.Id, ct);
-                await _payments.Entry(attempt).ReloadAsync(ct);
+                await payments.Entry(attempt).ReloadAsync(ct);
                 if (attempt.Status != PaymentStatus.Paid)
                 {
-                    await transaction!.RollbackAsync(ct);
-                    _booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+                    await uow.RollbackAsync(ct);
                     return;
                 }
             }
 
-            if (useUnitOfWork)
-                await LockAsync((Npgsql.NpgsqlConnection)_payments.Database.GetDbConnection(),
-                    (Npgsql.NpgsqlTransaction)transaction!.GetDbTransaction(),
-                    """SELECT "Id" FROM "orders" WHERE "Id" = @id FOR UPDATE""", attempt.OrderId, ct);
-            var order = await _booking.Orders.SingleOrDefaultAsync(x => x.Id == attempt.OrderId, ct);
-            if (order is not null && useUnitOfWork) await _booking.Entry(order).ReloadAsync(ct);
-            var payoutConfirmed = order?.PayoutStatus == PayoutStatus.PayoutConfirmed;
+            var order = await bookingState.LockOrderForRefundRequestAsync(attempt.OrderId, ct);
+            var payoutConfirmed = order?.IsPayoutConfirmed == true;
 
-            var exception = await _payments.PaymentExceptions.SingleOrDefaultAsync(
+            var exception = await payments.PaymentExceptions.SingleOrDefaultAsync(
                 item => item.PaymentAttemptId == attempt.Id
                     && item.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation, ct);
             if (exception is null)
@@ -186,24 +174,23 @@ public sealed class PaymentCancellationRefundConsumer : IOutboxMessageConsumer
                     Type = PaymentExceptionTypes.RefundPendingProviderConfirmation,
                     IdempotencyKey = requestId, ProviderRequestId = requestId,
                     Reason = Truncate($"{reasonPrefix}{reason}"), AmountMinor = attempt.AmountMinor,
-                    RefundReason = RefundReason.OrganizerCancelled,
+                    RefundReason = PaymentRefundReason.OrganizerCancelled,
                     ProviderReference = attempt.ProviderReference, Status = PaymentExceptionStatus.Pending,
                     CreatedAt = DateTime.UtcNow
                 };
-                _payments.PaymentExceptions.Add(exception);
+                payments.PaymentExceptions.Add(exception);
             }
             else if (exception.Status != PaymentExceptionStatus.Pending)
             {
                 if (useUnitOfWork)
                 {
-                    await transaction!.RollbackAsync(ct);
-                    _booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+                    await uow.RollbackAsync(ct);
                 }
                 return;
             }
 
-            exception.RefundReason ??= RefundReason.OrganizerCancelled;
-            attempt.RefundReason ??= RefundReason.OrganizerCancelled;
+            exception.RefundReason ??= PaymentRefundReason.OrganizerCancelled;
+            attempt.RefundReason ??= PaymentRefundReason.OrganizerCancelled;
 
             if (exception.ProviderRefundReference is null)
                 exception.Reason = Truncate($"{reasonPrefix}{reason}");
@@ -213,7 +200,7 @@ public sealed class PaymentCancellationRefundConsumer : IOutboxMessageConsumer
                 exception.RequiresManualReview = true;
                 exception.ReconciliationNote = "cancellation_refund_blocked_payout_confirmed";
                 attempt.RequiresManualReview = true;
-                _logger.LogError("Cancellation refund requires manual review because payout is confirmed for order {OrderId}.", order!.Id);
+                _logger.LogError("Cancellation refund requires manual review because payout is confirmed for order {OrderId}.", attempt.OrderId);
             }
             else if (!_options.AutoRefundEventCancellation)
             {
@@ -231,22 +218,15 @@ public sealed class PaymentCancellationRefundConsumer : IOutboxMessageConsumer
                 exception.ReconciliationNote = "missing_provider_capture_reference";
             }
 
-            if (!payoutConfirmed && order?.Status == OrderStatus.Paid) order.Status = OrderStatus.RefundPending;
-            await _payments.SaveChangesAsync(ct);
-            await _booking.SaveChangesAsync(ct);
+            if (!payoutConfirmed && order?.IsPaid == true)
+                await bookingState.TryMarkRefundPendingAsync(attempt.OrderId, ct);
+            await payments.SaveChangesAsync(ct);
             if (useUnitOfWork)
-            {
-                await transaction!.CommitAsync(ct);
-                _booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
-            }
+                await uow.CommitAsync(ct);
         }
         catch
         {
-            if (useUnitOfWork)
-            {
-                await transaction!.RollbackAsync(ct);
-                _booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
-            }
+            if (useUnitOfWork) await uow.RollbackAsync(ct);
             throw;
         }
     }
@@ -263,43 +243,68 @@ public sealed class PaymentCancellationRefundConsumer : IOutboxMessageConsumer
     private async Task RecordQueueFailureForManualReviewAsync(
         Guid attemptId, string reasonPrefix, string reason, Exception failure, CancellationToken ct)
     {
-        _payments.ChangeTracker.Clear();
-        _booking.ChangeTracker.Clear();
-        var attempt = await _payments.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == attemptId, ct);
-        if (attempt is null || attempt.Status != PaymentStatus.Paid) return;
-
-        var exception = await _payments.PaymentExceptions.SingleOrDefaultAsync(
-            item => item.PaymentAttemptId == attempt.Id
-                && item.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation, ct);
-        if (exception is null)
+        await using var scope = _scopes.CreateAsyncScope();
+        var payments = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        var bookingState = scope.ServiceProvider.GetRequiredService<IBookingPaymentState>();
+        var uow = scope.ServiceProvider.GetRequiredService<Ticketing.Infrastructure.Persistence.ICrossModuleUnitOfWork>();
+        var useUnitOfWork = payments.Database.IsRelational();
+        if (useUnitOfWork)
         {
-            var requestId = Guid.NewGuid().ToString("N");
-            exception = new PaymentException
+            await uow.BeginAsync(ct);
+            uow.Enlist(payments);
+        }
+
+        try
+        {
+            var attempt = await payments.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == attemptId, ct);
+            if (attempt is null || attempt.Status != PaymentStatus.Paid) return;
+            if (useUnitOfWork)
             {
-                Id = Guid.NewGuid(), PaymentAttemptId = attempt.Id,
-                Type = PaymentExceptionTypes.RefundPendingProviderConfirmation,
-                IdempotencyKey = requestId, ProviderRequestId = requestId,
-                AmountMinor = attempt.AmountMinor, ProviderReference = attempt.ProviderReference,
-                Status = PaymentExceptionStatus.Pending, CreatedAt = DateTime.UtcNow
-            };
-            _payments.PaymentExceptions.Add(exception);
-        }
-        exception.Reason = Truncate($"{reasonPrefix}{reason}");
-        exception.RefundReason ??= RefundReason.OrganizerCancelled;
-        exception.RequiresManualReview = true;
-        attempt.RefundReason ??= RefundReason.OrganizerCancelled;
-        attempt.RequiresManualReview = true;
+                await LockAsync(uow.Connection!, uow.Transaction!,
+                    """SELECT "Id" FROM "payment_attempts" WHERE "Id" = @id FOR UPDATE""", attempt.Id, ct);
+                await payments.Entry(attempt).ReloadAsync(ct);
+                if (attempt.Status != PaymentStatus.Paid) return;
+            }
 
-        var order = await _booking.Orders.SingleOrDefaultAsync(x => x.Id == attempt.OrderId, ct);
-        if (order?.PayoutStatus == PayoutStatus.PayoutConfirmed)
-            exception.ReconciliationNote = Truncate($"cancellation_refund_blocked_payout_confirmed;queue_failed:{failure.GetType().Name}");
-        else
-        {
-            exception.ReconciliationNote = Truncate($"cancellation_refund_queue_failed:{failure.GetType().Name}");
-            if (order?.Status == OrderStatus.Paid) order.Status = OrderStatus.RefundPending;
+            var exception = await payments.PaymentExceptions.SingleOrDefaultAsync(
+                item => item.PaymentAttemptId == attempt.Id
+                    && item.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation, ct);
+            if (exception is null)
+            {
+                var requestId = Guid.NewGuid().ToString("N");
+                exception = new PaymentException
+                {
+                    Id = Guid.NewGuid(), PaymentAttemptId = attempt.Id,
+                    Type = PaymentExceptionTypes.RefundPendingProviderConfirmation,
+                    IdempotencyKey = requestId, ProviderRequestId = requestId,
+                    AmountMinor = attempt.AmountMinor, ProviderReference = attempt.ProviderReference,
+                    Status = PaymentExceptionStatus.Pending, CreatedAt = DateTime.UtcNow
+                };
+                payments.PaymentExceptions.Add(exception);
+            }
+            exception.Reason = Truncate($"{reasonPrefix}{reason}");
+            exception.RefundReason ??= PaymentRefundReason.OrganizerCancelled;
+            exception.RequiresManualReview = true;
+            attempt.RefundReason ??= PaymentRefundReason.OrganizerCancelled;
+            attempt.RequiresManualReview = true;
+
+            var order = await bookingState.LockOrderForRefundRequestAsync(attempt.OrderId, ct);
+            if (order?.IsPayoutConfirmed == true)
+                exception.ReconciliationNote = Truncate($"cancellation_refund_blocked_payout_confirmed;queue_failed:{failure.GetType().Name}");
+            else
+            {
+                exception.ReconciliationNote = Truncate($"cancellation_refund_queue_failed:{failure.GetType().Name}");
+                if (order?.IsPaid == true)
+                    await bookingState.TryMarkRefundPendingAsync(attempt.OrderId, ct);
+            }
+            await payments.SaveChangesAsync(ct);
+            if (useUnitOfWork) await uow.CommitAsync(ct);
         }
-        await _payments.SaveChangesAsync(ct);
-        await _booking.SaveChangesAsync(ct);
+        catch
+        {
+            if (useUnitOfWork) await uow.RollbackAsync(ct);
+            throw;
+        }
     }
 
     private static string Truncate(string value) => value.Length <= 1000 ? value : value[..1000];

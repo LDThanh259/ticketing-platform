@@ -1,6 +1,6 @@
-using Ticketing.Booking.Domain;
-
 namespace Ticketing.Payment.Domain;
+
+public enum PaymentRefundReason { OrganizerCancelled, SystemError, BuyerRequested }
 
 public sealed class PaymentAttempt
 {
@@ -35,7 +35,7 @@ public sealed class PaymentAttempt
     public DateTime CreatedAt { get; set; }
     public DateTime? PaidAt { get; set; }
     public DateTime? RefundedAt { get; set; }
-    public RefundReason? RefundReason { get; set; }
+    public PaymentRefundReason? RefundReason { get; set; }
 
     // Reconciliation metadata (PAYMENT-005): durable scheduling/backoff lives on the row so a
     // crashed worker never loses the trail, and an exhausted item parks in the operator queue
@@ -69,7 +69,7 @@ public sealed class PaymentException
     public string? IdempotencyKey { get; set; }
     public string? ProviderRequestId { get; set; }
     public string? Reason { get; set; }
-    public RefundReason? RefundReason { get; set; }
+    public PaymentRefundReason? RefundReason { get; set; }
     public long AmountMinor { get; set; }
     public long? ActualAmountMinor { get; set; }
     public string? ActualCurrency { get; set; }
