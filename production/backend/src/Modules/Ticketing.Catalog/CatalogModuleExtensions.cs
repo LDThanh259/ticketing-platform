@@ -8,15 +8,15 @@ using Ticketing.Catalog.Infrastructure.Services;
 using Ticketing.Catalog.Infrastructure.Workers;
 using Ticketing.Catalog.Options;
 using Ticketing.Core.Contracts;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Media.Application.Abstractions;
-using Ticketing.MapDefinition.Application.Abstractions;
 
 namespace Ticketing.Catalog;
 
 /// <summary>
 /// Composition root extension cho module Catalog.
-/// Module dependency: Catalog → MapDefinition (IMapVersionReader), Catalog → Media (IMediaReader).
+/// Cross-module dependencies are expressed through Core contracts and Media.
 ///
 /// Layer structure:
 ///   Api/           - Controllers, request/response DTOs

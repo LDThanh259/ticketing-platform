@@ -4,8 +4,7 @@ using Ticketing.Catalog.Options;
 using Ticketing.Core.Contracts;
 using Ticketing.Identity.Infrastructure;
 using Ticketing.Infrastructure.Outbox;
-using Ticketing.MapDefinition.Api;
-using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Media.Application.Abstractions;
 
 namespace Ticketing.Catalog.Tests.Fakes;

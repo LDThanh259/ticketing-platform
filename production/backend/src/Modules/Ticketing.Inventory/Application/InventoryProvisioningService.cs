@@ -4,7 +4,7 @@ using Npgsql;
 using Ticketing.Inventory.Domain;
 using Ticketing.Inventory.Domain.Enums;
 using Ticketing.Inventory.Infrastructure.Persistence;
-using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
 
 namespace Ticketing.Inventory.Application;
 
@@ -17,7 +17,7 @@ namespace Ticketing.Inventory.Application;
 public sealed class InventoryProvisioningService(InventoryDbContext db) : IInventoryProvisioningService
 {
     public async Task<int> ProvisionSeatsAsync(
-        Guid showId, Guid ticketTypeId, IReadOnlyList<SeatLayoutItem> seats,
+        Guid showId, Guid ticketTypeId, IReadOnlyList<MapSeatLayout> seats,
         CancellationToken ct = default)
     {
         if (seats.Count == 0)

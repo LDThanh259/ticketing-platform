@@ -6,11 +6,9 @@ using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Application.Queries;
-using Ticketing.MapDefinition.Api;
-using Ticketing.MapDefinition.Application;
-using Ticketing.MapDefinition.Application.Abstractions;
 using Ticketing.Core.Money;
 using Ticketing.Core.Contracts;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Core.Resources;
 using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
@@ -68,7 +66,7 @@ public class ShowsController : ControllerBase
     public async Task<ActionResult<ApiResponse<VenueMapDto>>> GetPublicLegacyShowMap(
         Guid showId,
         [FromServices] PublicEventQueries queries,
-        [FromServices] VenueMapService venueMaps,
+        [FromServices] ILegacyShowMapReader venueMaps,
         CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";

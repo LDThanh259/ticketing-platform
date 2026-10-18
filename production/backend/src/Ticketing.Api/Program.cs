@@ -847,7 +847,7 @@ public class Program
                 await PublishedShowMapBackfill.RunAsync(
                     catalogDb,
                     scope.ServiceProvider.GetRequiredService<global::Ticketing.MapDefinition.Application.VenueMapService>(),
-                    scope.ServiceProvider.GetRequiredService<global::Ticketing.MapDefinition.Application.Abstractions.IMapVersionReader>(),
+                    scope.ServiceProvider.GetRequiredService<global::Ticketing.Core.Contracts.MapDefinition.IMapVersionReader>(),
                     app.Logger,
                     cancellationToken);
             }

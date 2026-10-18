@@ -1,48 +1,11 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Ticketing.MapDefinition.Api;
-using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.MapDefinition.Domain;
 using Ticketing.MapDefinition.Infrastructure.Persistence;
 
 namespace Ticketing.MapDefinition.Infrastructure.Services;
-
-/// <summary>
-/// Read-only adapter for live map data. Immutable snapshots are read through
-/// <see cref="IMapVersionReader"/> and never through the live tables.
-/// </summary>
-public sealed class MapDefinitionReader(MapDefinitionDbContext db) : IMapDefinitionReader
-{
-    public async Task<SectionLayout?> GetSectionLayoutAsync(
-        Guid sectionId, CancellationToken ct = default)
-    {
-        var section = await db.Sections
-            .AsNoTracking()
-            .Where(s => s.Id == sectionId)
-            .Select(s => new { s.Id, s.Type, s.GaCapacity })
-            .FirstOrDefaultAsync(ct);
-
-        if (section is null)
-            return null;
-
-        if (section.Type != SectionType.Seated)
-            return new SectionLayout(section.Id, section.Type, section.GaCapacity, []);
-
-        var seats = await db.Rows
-            .AsNoTracking()
-            .Where(r => r.SectionId == sectionId)
-            .OrderBy(r => r.DisplayOrder)
-            .ThenBy(r => r.RowLabel)
-            .SelectMany(r => r.Seats
-                .Where(s => s.IsActive)
-                .Select(s => new SeatLayoutItem(s.Id, r.RowLabel, s.SeatNumber)))
-            .ToListAsync(ct);
-
-        return new SectionLayout(section.Id, section.Type, section.GaCapacity, seats);
-    }
-
-}
 
 public sealed class DbMapVersionReader(MapDefinitionDbContext db) : IMapVersionReader
 {

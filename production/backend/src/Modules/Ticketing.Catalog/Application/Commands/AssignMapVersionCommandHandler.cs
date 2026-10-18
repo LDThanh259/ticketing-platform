@@ -1,5 +1,5 @@
 using Ticketing.Catalog.Application.Abstractions;
-using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
 

@@ -12,6 +12,7 @@ using Ticketing.Catalog.Options;
 using Ticketing.Catalog.Tests.Fakes;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.MapDefinition.Api;
 using Ticketing.MapDefinition.Application;
 using Ticketing.MapDefinition.Infrastructure.Persistence;

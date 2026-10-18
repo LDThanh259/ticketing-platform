@@ -4,9 +4,9 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Ticketing.MapDefinition.Api;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
-using Ticketing.MapDefinition.Application.Abstractions;
 using Ticketing.MapDefinition.Domain;
 using Ticketing.MapDefinition.Infrastructure.Persistence;
 using Ticketing.Media.Application.Abstractions;
@@ -31,7 +31,7 @@ public sealed class VenueMapService(
     MapDefinitionDbContext db,
     IMapDefinitionVenueScope scope,
     IMapVersionReader versions,
-    IMediaReader media)
+    IMediaReader media) : ILegacyShowMapReader
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 

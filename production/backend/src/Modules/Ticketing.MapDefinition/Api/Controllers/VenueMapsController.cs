@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Models.Responses;
 using Ticketing.Core.Resources;
