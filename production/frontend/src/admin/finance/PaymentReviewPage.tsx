@@ -60,6 +60,8 @@ export function PaymentReviewPage() {
   const [refundOpen, setRefundOpen] = useState(false);
   const [refundReason, setRefundReason] = useState('SystemError');
   const [refundNote, setRefundNote] = useState('');
+  const [overrideCheckedIn, setOverrideCheckedIn] = useState(false);
+  const [overrideReason, setOverrideReason] = useState('');
 
   const selected = useMemo(() => items.find((item) => item.exceptionId === selectedId) ?? null, [items, selectedId]);
 
@@ -92,6 +94,13 @@ export function PaymentReviewPage() {
   }, [load]);
 
   const refresh = () => { void load(); };
+
+  const closeRefundForm = () => {
+    setRefundOpen(false);
+    setRefundNote('');
+    setOverrideCheckedIn(false);
+    setOverrideReason('');
+  };
 
   const reconcile = async () => {
     if (!selected) return;
@@ -132,7 +141,7 @@ export function PaymentReviewPage() {
 
   const requestRefund = async (event: FormEvent) => {
     event.preventDefault();
-    if (!selected || !refundNote.trim()) return;
+    if (!selected || !refundNote.trim() || (overrideCheckedIn && !overrideReason.trim())) return;
     setWorking(true);
     setError('');
     setNotice('');
@@ -142,11 +151,15 @@ export function PaymentReviewPage() {
         {
           method: 'POST',
           headers: { 'Idempotency-Key': crypto.randomUUID() },
-          body: JSON.stringify({ reason: refundNote.trim(), refundReason }),
+          body: JSON.stringify({
+            reason: refundNote.trim(),
+            refundReason,
+            overrideCheckedIn,
+            overrideReason: overrideCheckedIn ? overrideReason.trim() : null,
+          }),
         }
       );
-      setRefundOpen(false);
-      setRefundNote('');
+      closeRefundForm();
       setNotice(result.requiresManualReview
         ? 'Yêu cầu hoàn tiền đã được ghi nhận và vẫn cần rà soát thủ công.'
         : 'Yêu cầu hoàn tiền đã được gửi; trạng thái sẽ cập nhật sau khi cổng xác nhận.');
@@ -231,7 +244,7 @@ export function PaymentReviewPage() {
                 <li key={item.exceptionId}>
                   <button
                     type="button"
-                    onClick={() => { setSelectedId(item.exceptionId); setNotice(''); setRefundOpen(false); }}
+                    onClick={() => { setSelectedId(item.exceptionId); setNotice(''); closeRefundForm(); }}
                     aria-pressed={item.exceptionId === selectedId}
                     className={`w-full rounded-lg border p-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${item.exceptionId === selectedId ? 'border-accent bg-accent/10' : 'border-border bg-base hover:border-accent/60'}`}
                   >
@@ -340,9 +353,25 @@ export function PaymentReviewPage() {
                       Lý do xử lý
                       <textarea className="min-h-24 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" value={refundNote} onChange={(event) => setRefundNote(event.target.value)} maxLength={1000} required />
                     </label>
+                    <label className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-ink">
+                      <input className="mt-0.5 size-4 shrink-0 accent-current" type="checkbox" checked={overrideCheckedIn} onChange={(event) => {
+                        setOverrideCheckedIn(event.target.checked);
+                        if (!event.target.checked) setOverrideReason('');
+                      }} />
+                      <span>
+                        <span className="block font-semibold">Cho phép hoàn dù vé đã check-in</span>
+                        <span className="mt-1 block text-muted">Chỉ bật khi đã xác minh và được phép xử lý ngoại lệ này. Lý do ghi đè sẽ được lưu vào nhật ký.</span>
+                      </span>
+                    </label>
+                    {overrideCheckedIn && (
+                      <label className="grid gap-1 text-sm font-semibold text-ink">
+                        Lý do ghi đè check-in
+                        <textarea className="min-h-20 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} maxLength={1000} required />
+                      </label>
+                    )}
                     <div className="flex flex-wrap justify-end gap-2">
-                      <button type="button" className={buttonClass} onClick={() => setRefundOpen(false)} disabled={working}>Hủy</button>
-                      <button type="submit" className="btn btn-primary min-h-11" disabled={working || !refundNote.trim()}>{working ? 'Đang gửi…' : 'Xác nhận yêu cầu hoàn'}</button>
+                      <button type="button" className={buttonClass} onClick={closeRefundForm} disabled={working}>Hủy</button>
+                      <button type="submit" className="btn btn-primary min-h-11" disabled={working || !refundNote.trim() || (overrideCheckedIn && !overrideReason.trim())}>{working ? 'Đang gửi…' : 'Xác nhận yêu cầu hoàn'}</button>
                     </div>
                   </form>
                 )}

@@ -47,8 +47,10 @@ public sealed class OrganizerPayoutsController(
             return BadRequest(new { error = "payout_reference_required" });
         if (currentUser.UserId is not Guid actor) return Unauthorized();
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockOrderAsync(orderId, ct);
+        await using var transaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
+        if (transaction is not null) await LockOrderAsync(orderId, ct);
         var order = await db.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
         if (order is null) return NotFound();
         if (order.Status is not OrderStatus.Paid and not OrderStatus.Refunded)
@@ -61,7 +63,7 @@ public sealed class OrganizerPayoutsController(
         order.PayoutConfirmedBy = actor;
         order.PayoutReference = request.ReferenceId.Trim();
         await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
         await WriteAuditAsync("payout.confirmed", order, ct);
         return Ok(View(order));
     }
@@ -70,8 +72,10 @@ public sealed class OrganizerPayoutsController(
     {
         if (currentUser.UserId is not Guid actor) return Unauthorized();
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockOrderAsync(orderId, ct);
+        await using var transaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
+        if (transaction is not null) await LockOrderAsync(orderId, ct);
         var order = await db.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
         if (order is null) return NotFound();
         if (order.Status is not OrderStatus.Paid and not OrderStatus.Refunded)
@@ -93,7 +97,7 @@ public sealed class OrganizerPayoutsController(
             order.PayoutScheduledBy = actor;
         }
         await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
         await WriteAuditAsync(to == PayoutStatus.Reconciled ? "payout.reconciled" : "payout.scheduled", order, ct);
         return Ok(View(order));
     }
