@@ -281,6 +281,7 @@ services:
       Media__StorageProvider: ${MEDIA_STORAGE_PROVIDER:-MinIO}
       Media__Local__RootPath: /app/App_Data/media
       Media__MinIO__Endpoint: minio:9000
+      Media__MinIO__PublicEndpoint: ${MINIO_PUBLIC_ENDPOINT:-127.0.0.1:9000}
       Media__MinIO__AccessKey: ${MINIO_ROOT_USER:-minioadmin}
       Media__MinIO__SecretKey: ${MINIO_ROOT_PASSWORD:-minioadmin}
       Media__MinIO__BucketName: ${MEDIA_MINIO_BUCKET:-ticketing-media}
