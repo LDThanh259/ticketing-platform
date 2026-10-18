@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Booking.Infrastructure.Services;
 using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Infrastructure.Persistence;
@@ -145,9 +146,11 @@ public sealed class PaymentConfirmedConsumerTests
         services.AddScoped<IInboxRepository>(_ => inbox);
         services.AddScoped<IOrderSeatAllocationReader>(sp =>
             new OrderSeatAllocationReader(sp.GetRequiredService<BookingDbContext>()));
+        services.AddScoped<IOrderTicketingReader>(sp => new OrderTicketingReader(
+            sp.GetRequiredService<BookingDbContext>(), sp.GetRequiredService<ICrossModuleUnitOfWork>()));
         services.AddScoped<ITicketIssuer>(sp => new TicketIssuer(
             sp.GetRequiredService<TicketingDbContext>(),
-            sp.GetRequiredService<BookingDbContext>(),
+            sp.GetRequiredService<IOrderTicketingReader>(),
             sp.GetRequiredService<IOrderSeatAllocationReader>(),
             sp.GetRequiredService<ICrossModuleUnitOfWork>(),
             new InMemoryOutboxRepository(),
