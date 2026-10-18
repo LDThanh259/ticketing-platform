@@ -55,7 +55,10 @@ public class LocalStorageOptions
 
 public class MinioOptions
 {
+    /// <summary>Endpoint used by the API to access MinIO inside its network.</summary>
     public string Endpoint { get; set; } = "minio:9000";
+    /// <summary>Endpoint included in presigned URLs returned to browsers; defaults to Endpoint.</summary>
+    public string? PublicEndpoint { get; set; }
     public string AccessKey { get; set; } = string.Empty;
     public string SecretKey { get; set; } = string.Empty;
     public string BucketName { get; set; } = "ticketing-media";
