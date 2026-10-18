@@ -229,6 +229,68 @@ public class Event
     }
 
     /// <summary>
+    /// Copies event setup into a new draft. Media IDs are deliberately omitted because
+    /// Catalog media assets are owned by exactly one event.
+    /// </summary>
+    public Event DuplicateDraft(DateTime? now = null)
+    {
+        const string suffix = " (Bản sao)";
+        var title = Title.Length + suffix.Length <= 300 ? Title : Title[..(300 - suffix.Length)];
+        var duplicate = Create(
+            title + suffix,
+            Description,
+            Category,
+            Mode,
+            VenueId,
+            bannerMediaId: null,
+            bannerMobileMediaId: null,
+            deliveryMode: DeliveryMode,
+            refundPolicy: RefundPolicy,
+            supportContactName: SupportContactName,
+            supportContactPhone: SupportContactPhone,
+            seoKeywords: SeoKeywords,
+            bankName: BankName,
+            bankAccountNumber: BankAccountNumber,
+            bankAccountHolder: BankAccountHolder,
+            bankBranch: BankBranch,
+            organizerName: OrganizerName,
+            organizerInfo: OrganizerInfo,
+            organizerLogoMediaId: null,
+            organizerId: OrganizerId,
+            startAt: StartAt,
+            endAt: EndAt,
+            now: now,
+            organizationId: OrganizationId,
+            currency: Currency);
+
+        duplicate.SetCategories(_categoryAssignments.Select(assignment => assignment.Category));
+        foreach (var sourceShow in _shows)
+        {
+            var show = duplicate.AddShow(sourceShow.StartAt, sourceShow.EndAt, now);
+            if (sourceShow.MapVersionId is { } mapVersionId)
+                show.AssignMapVersion(mapVersionId, now);
+
+            foreach (var sourceTicket in sourceShow.TicketTypes)
+            {
+                show.AddTicketType(
+                    seatMapSectionId: sourceTicket.SeatMapSectionId,
+                    name: sourceTicket.Name,
+                    price: sourceTicket.Price,
+                    capacity: sourceTicket.Capacity,
+                    minPerOrder: sourceTicket.MinPerOrder,
+                    maxPerOrder: sourceTicket.MaxPerOrder,
+                    description: sourceTicket.Description,
+                    imageMediaId: null,
+                    saleStartAt: sourceTicket.SaleStartAt,
+                    saleEndAt: sourceTicket.SaleEndAt,
+                    now: now);
+            }
+        }
+
+        return duplicate;
+    }
+
+    /// <summary>
     /// Sửa thông tin Event — chỉ cho phép khi còn Draft.
     /// </summary>
     public void UpdateDetails(
@@ -323,7 +385,7 @@ public class Event
     }
 
     /// <summary>
-    /// Chuyển Draft → PendingReview (và auto-approve nếu được bật).
+    /// Chuyển Draft → PendingReview (và auto-approve nếu được bật trong cấu hình server).
     /// Validate: có banner + ≥1 Show + mọi TicketType có capacity &gt; 0.
     /// </summary>
     public void SubmitForReview(bool autoApprove = true, DateTime? now = null)

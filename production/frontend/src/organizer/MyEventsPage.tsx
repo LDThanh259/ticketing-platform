@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Copy,
   MapPin,
   Pencil,
   PieChart,
@@ -22,6 +23,7 @@ import OrganizerLayout from './OrganizerLayout';
 import type { OrganizerNavItem } from './OrganizerLayout';
 import ScopedMediaImage from '../shared/ScopedMediaImage';
 import { catalogApi } from '../shared/catalogApi';
+import { objectApi } from '../shared/objectApi';
 import { useToast } from '../components/ui/Toast';
 
 // ============================================================
@@ -131,6 +133,8 @@ function EventCard({
   onSetupSeats,
   onSubmitEvent,
   onCancelEvent,
+  onDuplicateEvent,
+  duplicating,
   onQuickAction,
   canReadAttendees,
   canReadReports,
@@ -141,6 +145,8 @@ function EventCard({
   onSetupSeats?: (event: OrganizerEventDisplay) => void;
   onSubmitEvent?: (event: OrganizerEventDisplay) => void;
   onCancelEvent?: (event: OrganizerEventDisplay) => void;
+  onDuplicateEvent?: (event: OrganizerEventDisplay) => void;
+  duplicating: boolean;
   /** Điều hướng tới một mục cụ thể của sự kiện (tổng quan / thành viên / đơn hàng). */
   onQuickAction: (event: OrganizerEventDisplay, key: string) => void;
   canReadAttendees: boolean;
@@ -234,15 +240,27 @@ function EventCard({
             </button>
           ))}
         </div>
-        {(event.status === 'draft' || event.status === 'pending' || event.status === 'upcoming') && (
+        {(event.status === 'draft' || event.status === 'pending' || event.status === 'upcoming' || onDuplicateEvent) && (
           <div className="flex justify-end gap-2 border-t border-[#1f2937] px-4 py-2">
+            {onDuplicateEvent && (
+              <button
+                type="button"
+                onClick={() => onDuplicateEvent(event)}
+                disabled={duplicating}
+                aria-label={`Nhân bản ${event.title}`}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-xs font-bold text-[#d1d5db] transition hover:bg-[#383e4d] hover:text-white disabled:cursor-wait disabled:opacity-60"
+              >
+                <Copy className="h-4 w-4" aria-hidden="true" />
+                {duplicating ? 'Đang tạo bản sao…' : 'Nhân bản'}
+              </button>
+            )}
             {event.status === 'draft' && onSubmitEvent && (
-              <button type="button" onClick={() => onSubmitEvent(event)} className="text-[11px] font-bold text-[#22c55e]">
+              <button type="button" onClick={() => onSubmitEvent(event)} className="min-h-10 px-3 text-xs font-bold text-[#22c55e]">
                 Gửi duyệt
               </button>
             )}
             {onCancelEvent && (
-              <button type="button" onClick={() => onCancelEvent(event)} className="text-[11px] font-bold text-red-400">
+              <button type="button" onClick={() => onCancelEvent(event)} className="min-h-10 px-3 text-xs font-bold text-red-400">
                 Hủy sự kiện
               </button>
             )}
@@ -329,6 +347,7 @@ export default function MyEventsPage({
     keyword: '',
     page: 1,
   });
+  const [duplicatingEventId, setDuplicatingEventId] = useState<string | null>(null);
 
   // Lọc/phân trang gửi lên server; `page` luôn được ép về 1 khi đổi tab hoặc từ khóa.
   const {
@@ -377,9 +396,23 @@ export default function MyEventsPage({
       if (!canPublish) return;
       await catalogApi.submitEvent(event.id);
       await reload();
-      toast.success('Đã gửi sự kiện và đồng bộ trạng thái từ máy chủ.');
+      toast.success('Đã gửi sự kiện, đang chờ quản trị viên phê duyệt.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gửi duyệt sự kiện thất bại.');
+    }
+  };
+
+  const duplicateEvent = async (event: OrganizerEventDisplay) => {
+    if (!canCreate || duplicatingEventId) return;
+    setDuplicatingEventId(event.id);
+    try {
+      const duplicate = await objectApi.duplicate('events', event.id);
+      toast.success('Đã tạo bản nháp. Hãy chọn lại banner, logo ban tổ chức và ảnh hạng vé nếu cần.');
+      navigate(`/edit/${duplicate.id}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nhân bản sự kiện thất bại.');
+    } finally {
+      setDuplicatingEventId(null);
     }
   };
 
@@ -529,6 +562,8 @@ export default function MyEventsPage({
                 onSetupSeats={handleSetupSeats}
                 onSubmitEvent={canPublish ? submitEvent : undefined}
                 onCancelEvent={canCancel ? cancelEvent : undefined}
+                onDuplicateEvent={canCreate ? duplicateEvent : undefined}
+                duplicating={duplicatingEventId === event.id}
                 onQuickAction={handleQuickAction}
                 canReadAttendees={canReadAttendees}
                 canReadReports={canReadReports}

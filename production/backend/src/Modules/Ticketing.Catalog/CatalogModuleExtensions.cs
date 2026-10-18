@@ -7,6 +7,7 @@ using Ticketing.Catalog.Infrastructure.Persistence;
 using Ticketing.Catalog.Infrastructure.Services;
 using Ticketing.Catalog.Infrastructure.Workers;
 using Ticketing.Catalog.Options;
+using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
 using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Infrastructure.Outbox;
@@ -60,6 +61,7 @@ public static class CatalogModuleExtensions
         services.AddScoped<CreateEventCommandHandler>();
         services.AddScoped<UpdateEventCommandHandler>();
         services.AddScoped<SubmitEventCommandHandler>();
+        services.AddScoped<IObjectDuplicator, EventObjectDuplicator>();
         services.AddScoped<ReviewEventCommandHandler>();
         services.AddScoped<CancelEventCommandHandler>();
         services.AddScoped<CreateShowCommandHandler>();
