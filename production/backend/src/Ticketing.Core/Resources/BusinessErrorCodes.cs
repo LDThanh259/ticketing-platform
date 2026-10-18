@@ -81,6 +81,7 @@ public static class BusinessErrorCodes
     public const int HoldNotActive = 5011;
     public const int ActiveHoldExists = 5012;
     public const int FeePolicyUnavailable = 5013;
+    public const int FeeExceedsTicketSubtotal = 5014;
 
     // ==========================================
     // 6000 - 6999: Payment Module

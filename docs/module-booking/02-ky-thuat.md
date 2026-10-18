@@ -129,6 +129,7 @@ Mount tại `Program.cs` → `app.MapBookingPublicEndpoints()`; nhóm `/api/book
 | `IDEMPOTENCY_KEY_REUSED` | 409 | 5005 | Cùng key, payload khác | Dùng key mới cho payload mới |
 | `CONCURRENT_MODIFICATION` | 409 | 5006 | Attempt trước cùng key **còn đang chạy** → kết quả chưa rõ | Retry lại **cùng key** (kèm `Retry-After`) |
 | `TICKET_TYPE_NOT_ACTIVE` | 409 | 5009 | Ticket type không còn bán / không định giá được | Báo khách chọn vé khác |
+| `FEE_EXCEEDS_TICKET_SUBTOTAL` | 409 | 5014 | Phí organizer và VAT vượt subtotal; order không được tạo vì payout chưa hỗ trợ thu hoặc bù trừ khoản nợ | Báo organizer điều chỉnh chính sách phí |
 | `DUPLICATE_SEAT_IN_REQUEST` | 400 | 5007 | Ghế lặp trong một request | Sửa payload |
 | `ORDER_QUANTITY_OUT_OF_RANGE` | 400 | 5008 | Ngoài `MinPerOrder`/`MaxPerOrder` | Sửa số lượng |
 | `VALIDATION_ERROR` | 400 | 1001 | Body/header sai hình dạng | Sửa payload |
@@ -189,8 +190,8 @@ GET `/orders` (một shape duy nhất, không suy biến thể):
 
 Field **không** được trả: buyer PII (`fullName`/`email`/`phone`/`buyer`/`termsVersion`),
 `actorId`, `idempotencyKey`, payment instrument, gateway reference/secret/token/signature,
-mọi dữ liệu nội bộ ngoài contract. Bảng `orders`/`order_items` hiện **không** lưu buyer
-fields — xem phần gate chưa đạt.
+mọi dữ liệu nội bộ ngoài contract. Bảng `orders` lưu buyer snapshot và consent để đối soát
+nội bộ; `order_items` không lưu buyer PII. Chính sách lưu giữ/xóa dữ liệu vẫn là gate riêng.
 
 **`OrderPageResponse`** — `{ items, totalCount, page, pageSize }` phẳng, **không** bọc
 `ApiResponse<T>`, **không** dùng `PagedResult<T>` của `Ticketing.Core` (đó là `pageNumber`).

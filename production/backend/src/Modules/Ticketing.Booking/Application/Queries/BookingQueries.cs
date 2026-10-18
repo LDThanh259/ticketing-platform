@@ -13,8 +13,8 @@ namespace Ticketing.Booking.Application.Queries;
 ///      tải tài nguyên của actor khác rồi mới quyết định ẩn/hiện.
 ///   2. "không tồn tại" và "thuộc actor khác" trả CÙNG một kết quả null ⇒ cùng 404,
 ///      cùng body ⇒ không rò ra sự tồn tại của tài nguyên.
-///   3. Chỉ SELECT đúng các field được phép trả; không có PII buyer/payment nào tồn tại
-///      trong bảng booking_orders/holds nên không có đường rò.
+///   3. Chỉ SELECT đúng các field được phép trả; buyer PII tồn tại trên Order nhưng không
+///      được đưa vào các projection response ở đây.
 /// </summary>
 public sealed class BookingQueries(BookingDbContext db)
 {
