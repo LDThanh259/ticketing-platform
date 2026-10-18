@@ -19,7 +19,7 @@ Cross-module dependencies use `Ticketing.Core.Contracts`: Catalog reads immutabl
 
 ## Domain model (tóm tắt)
 
-- **Event**: tiêu đề, mô tả, category, mode (Offline/Online), venue, banner media, thời gian. Vòng đời: `Draft → PendingReview → Published/Rejected → Cancelled` (tự động publish khi `Catalog:AutoApproveEvents=true`).
+- **Event**: tiêu đề, mô tả, category, mode (Offline/Online), venue, banner media, thời gian. Vòng đời: `Draft → PendingReview → Published/Rejected → Cancelled`; gửi duyệt mặc định chờ admin phê duyệt.
 - **Show**: một suất diễn của Event (start/end). Trạng thái tự chuyển theo thời gian qua `ShowStatusWorker` (poll `Catalog:StatusPollSeconds`).
 - **TicketType**: loại vé của Show — GA hoặc Reserved Seating (có `SeatMapSectionId`), price, capacity, min/max per order, sale window. Có thể đóng bán sớm (close).
 - **Venue**: địa điểm offline (province/district/ward/address).
@@ -41,8 +41,10 @@ Cross-module dependencies use `Ticketing.Core.Contracts`: Catalog reads immutabl
 | GET | `/api/catalog/events/mine/{id}` | `catalog.events.read.own` | Chi tiết (mọi trạng thái) |
 | POST | `/api/catalog/events` | `catalog.events.create` | Tạo Event (Draft), bắt buộc `bannerMediaId` |
 | PUT | `/api/catalog/events/{id}` | `catalog.events.update` | Sửa (chỉ khi Draft) |
-| POST | `/api/catalog/events/{id}/submit` | `catalog.events.publish` | Submit → PendingReview → Published (nếu auto-approve) |
+| POST | `/api/catalog/events/{id}/submit` | `catalog.events.publish` | Submit → PendingReview, admin duyệt để publish |
 | POST | `/api/catalog/events/{id}/cancel` | `catalog.events.cancel` | Hủy event (kèm reason) |
+
+**Shared duplication API:** `POST /api/objects/{objectType}/{id}/duplicate`. Each module registers an `IObjectDuplicator` with its object type, permission, and copy rules; Catalog registers `events`.
 
 ### Shows (`catalog.shows.manage`)
 | Method | Route | Mô tả |
@@ -84,7 +86,7 @@ POST /api/catalog/events
 - `CatalogOptions`:
 ```json
 "Catalog": {
-  "AutoApproveEvents": true,
+  "AutoApproveEvents": false,
   "StatusPollSeconds": 60
 }
 ```

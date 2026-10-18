@@ -480,7 +480,7 @@ export const catalogApi = {
     });
   },
 
-  /** Submit event → PendingReview → (auto) Published */
+  /** Submit event → PendingReview; an admin must approve before publication. */
   submitEvent(id: string): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events/${id}/submit`, {
       method: 'POST',

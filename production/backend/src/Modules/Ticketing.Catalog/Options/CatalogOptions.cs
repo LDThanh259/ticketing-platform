@@ -10,7 +10,6 @@ public class CatalogOptions
     /// <summary>
     /// true = SubmitForReview tự động approve (Published ngay).
     /// false = chờ Admin duyệt thủ công (PendingReview giữ nguyên).
-    /// Giai đoạn hiện tại: true. Quy trình duyệt thủ công chỉ cần đổi flag này.
     /// </summary>
-    public bool AutoApproveEvents { get; set; } = true;
+    public bool AutoApproveEvents { get; set; } = false;
 }

@@ -10,7 +10,7 @@ using Npgsql;
 namespace Ticketing.Catalog.Application.Commands;
 
 /// <summary>
-/// Submit Event cho review. Auto-approve nếu Catalog:AutoApproveEvents=true (mặc định).
+/// Submit Event cho admin review. Chỉ cấu hình AutoApproveEvents mới bật auto-approve.
 /// Khi publish, ghi EventPublishedIntegrationEvent (gộp toàn bộ TicketType) vào Outbox —
 /// Inventory khởi tạo tồn kho, Notification thông báo.
 /// </summary>
