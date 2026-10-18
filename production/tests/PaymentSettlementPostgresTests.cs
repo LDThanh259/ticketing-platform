@@ -17,6 +17,7 @@ using Ticketing.Booking.Domain;
 using Ticketing.Booking.Application.Queries;
 using Ticketing.Core.Contracts;
 using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Booking.Infrastructure.Services;
 using Ticketing.Booking.Infrastructure.Workers;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Domain;
@@ -1079,9 +1080,8 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
     {
         await using var db = fixture.CreatePaymentDb();
         await using var booking = fixture.CreateBookingDb();
-        await using var inventoryDb = fixture.CreateInventoryDb();
         var uow = fixture.CreateUow();
-        var service = new PaymentSettlementService(db, booking, inventoryDb, inventory, outbox, uow,
+        var service = new PaymentSettlementService(db, new BookingPaymentState(booking, uow), inventory, outbox, uow,
             NullLogger<PaymentSettlementService>.Instance, new StubShowAccessibilityChecker(showIsSellable));
         try
         {
@@ -1108,8 +1108,8 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         await using var booking = fixture.CreateBookingDb();
         await using var inventoryDb = fixture.CreateInventoryDb();
         var uow = fixture.CreateUow();
-        var inventory = new InventoryReservationService(inventoryDb, new NullAvailabilityNotifier());
-        var service = new PaymentSettlementService(db, booking, inventoryDb, inventory, outbox, uow,
+        var inventory = new InventoryReservationService(inventoryDb, new NullAvailabilityNotifier(), uow);
+        var service = new PaymentSettlementService(db, new BookingPaymentState(booking, uow), inventory, outbox, uow,
             NullLogger<PaymentSettlementService>.Instance, new StubShowAccessibilityChecker(true));
         try
         {
@@ -1235,9 +1235,8 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
     {
         await using var db = fixture.CreatePaymentDb();
         await using var booking = fixture.CreateBookingDb();
-        await using var inventoryDb = fixture.CreateInventoryDb();
         var uow = fixture.CreateUow();
-        var service = new PaymentSettlementService(db, booking, inventoryDb,
+        var service = new PaymentSettlementService(db, new BookingPaymentState(booking, uow),
             new StubInventoryReservation(), outbox, uow, NullLogger<PaymentSettlementService>.Instance,
             new StubShowAccessibilityChecker(true));
         try
@@ -1355,7 +1354,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         await using var ticketing = fixture.CreateTicketingDb();
         await using var booking = fixture.CreateBookingDb();
         var uow = fixture.CreateUow();
-        var issuer = new TicketIssuer(ticketing, booking, new OrderSeatAllocationReader(booking), uow,
+        var issuer = new TicketIssuer(ticketing, new OrderTicketingReader(booking, uow), new OrderSeatAllocationReader(booking), uow,
             new InMemoryOutboxRepository(), new InMemoryInboxRepository(), NullLogger<TicketIssuer>.Instance);
         try
         {
@@ -1384,7 +1383,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         await using var ticketing = fixture.CreateTicketingDb();
         await using var booking = fixture.CreateBookingDb();
         var uow = fixture.CreateUow();
-        var issuer = new TicketIssuer(ticketing, booking, new OrderSeatAllocationReader(booking), uow,
+        var issuer = new TicketIssuer(ticketing, new OrderTicketingReader(booking, uow), new OrderSeatAllocationReader(booking), uow,
             new InMemoryOutboxRepository(), new InMemoryInboxRepository(), NullLogger<TicketIssuer>.Instance);
         try
         {
@@ -1485,7 +1484,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         await using var booking = fixture.CreateBookingDb();
         await using var admission = fixture.CreateAdmissionDb();
         var uow = fixture.CreateUow();
-        var revoker = new TicketRevoker(ticketing, booking, uow,
+        var revoker = new TicketRevoker(ticketing, new OrderTicketingReader(booking, uow), uow,
             new AdmissionAcceptedTicketLookup(admission), new InMemoryAuditLogWriter(),
             new InMemoryInboxRepository(), NullLogger<TicketRevoker>.Instance);
         try
@@ -1709,14 +1708,15 @@ internal sealed class StubInventoryReservation : IInventoryReservationService
     }
 
     public Task<ReserveSeatsResult> TryHoldSeatsAsync(Guid showId, IReadOnlyCollection<Guid> inventoryUnitIds,
-        Guid holdId, DateTime expiresAt, DateTime dbNow, NpgsqlConnection connection,
-        NpgsqlTransaction? transaction, CancellationToken ct) =>
+        Guid holdId, DateTime expiresAt, DateTime dbNow, CancellationToken ct) =>
         throw new NotSupportedException("Payment tests không giữ chỗ.");
 
     public Task<ReserveGaResult> TryHoldGaCapacityAsync(Guid showId, Guid bucketId, int quantity,
-        Guid holdId, DateTime expiresAt, DateTime dbNow, NpgsqlConnection connection,
-        NpgsqlTransaction? transaction, CancellationToken ct) =>
+        Guid holdId, DateTime expiresAt, DateTime dbNow, CancellationToken ct) =>
         throw new NotSupportedException("Payment tests không giữ chỗ GA.");
+
+    public Task ReleaseHoldAsync(Guid holdId, DateTime dbNow, CancellationToken ct) =>
+        throw new NotSupportedException("Payment tests không hủy hold.");
 
     public Task<int> ReleaseExpiredBatchAsync(int batchSize, DateTime dbNow, CancellationToken ct) =>
         Task.FromResult(0);

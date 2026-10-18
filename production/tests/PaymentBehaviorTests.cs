@@ -23,6 +23,10 @@ using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Outbox;
+using IIdentitySeeder = Ticketing.Identity.Infrastructure.IIdentitySeeder;
+using IRoleService = Ticketing.Identity.Infrastructure.IRoleService;
+using IUserRoleService = Ticketing.Identity.Infrastructure.IUserRoleService;
+using InMemoryUserStore = Ticketing.Identity.Infrastructure.InMemoryUserStore;
 using Ticketing.Inventory.Infrastructure.Persistence;
 using Ticketing.Payment.Application;
 using Ticketing.Payment.Contracts;
@@ -894,6 +898,14 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
     private async Task<HttpClient> NewAdminClientAsync()
     {
+        await _factory.Services.GetRequiredService<IIdentitySeeder>().SeedAsync();
+        _factory.Services.GetRequiredService<InMemoryUserStore>().Seed(
+            ActorId, externalSubject: ActorId.ToString(), email: "admin@example.com");
+        var adminRole = (await _factory.Services.GetRequiredService<IRoleService>().ListAsync("global"))
+            .Single(role => role.Name == "admin");
+        await _factory.Services.GetRequiredService<IUserRoleService>()
+            .AssignAsync(ActorId, adminRole.Id, orgId: null, assignedBy: ActorId);
+
         var client = NewClient();
         var secret = await TestSessionFactory.CreateMfaOidcSessionAsync(_factory, ActorId, roles: ["admin"]);
         var xsrf = await FetchXsrfTokenAsync(client);
