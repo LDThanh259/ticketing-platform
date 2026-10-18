@@ -1,10 +1,8 @@
-using Npgsql;
-
 namespace Ticketing.Inventory.Application;
 
 /// <summary>
 /// Service layer giữ chỗ (hold) kho hàng.
-/// Transaction do caller quản lý — service này không tự commit/rollback.
+/// Caller điều phối transaction; Inventory tự enlist context và thực hiện các thao tác nghiệp vụ.
 /// Hậu kỳ Phase 5: mỗi thao tác ghi thành công gọi <see cref="IAvailabilityNotifier.NotifyAsync"/>
 /// trong cùng transaction, trước khi return.
 /// </summary>
@@ -13,24 +11,22 @@ public interface IInventoryReservationService
     /// <summary>
     /// Giữ ghế: conditional UPDATE, all-or-nothing.
     /// Chỉ giữ ghế Available hoặc Held đã hết hạn.
-    /// Chạy TRỰC TIẾP trên connection/transaction của UoW (không qua EF context enlist —
-    /// SetDbConnection/UseTransaction làm hỏng row-lock serialization dưới tải concurrent).
     /// Trả về versions mới của các ghế đã giữ — caller gọi notify SAU commit.
     /// </summary>
     Task<ReserveSeatsResult> TryHoldSeatsAsync(
         Guid showId, IReadOnlyCollection<Guid> inventoryUnitIds, Guid holdId,
-        DateTime expiresAt, DateTime dbNow, NpgsqlConnection connection, NpgsqlTransaction? transaction,
-        CancellationToken ct);
+        DateTime expiresAt, DateTime dbNow, CancellationToken ct);
 
     /// <summary>
     /// Giữ sức chứa GA: tăng HeldQuantity nếu còn capacity.
     /// CHECK constraint chk_bucket_capacity backstop ở DB.
-    /// Chạy TRỰC TIẾP trên connection/transaction của UoW (cùng lý do TryHoldSeatsAsync).
     /// </summary>
     Task<ReserveGaResult> TryHoldGaCapacityAsync(
         Guid showId, Guid bucketId, int quantity, Guid holdId,
-        DateTime expiresAt, DateTime dbNow, NpgsqlConnection connection, NpgsqlTransaction? transaction,
-        CancellationToken ct);
+        DateTime expiresAt, DateTime dbNow, CancellationToken ct);
+
+    /// <summary>Giải phóng ghế và GA của một hold trong transaction hiện tại.</summary>
+    Task ReleaseHoldAsync(Guid holdId, DateTime dbNow, CancellationToken ct);
 
     /// <summary>
     /// Đánh dấu ghế đã bán (khi payment thành công).

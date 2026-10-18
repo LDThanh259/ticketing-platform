@@ -32,9 +32,9 @@ public class GaSettlementCounterTests(BookingTestFixture fixture, ITestOutputHel
     {
         await using var uow = fixture.CreateUow();
         var dbNow = await uow.BeginAsync(Ct);
-        var service = new InventoryReservationService(fixture.CreateInventoryDb(), new NullAvailabilityNotifier());
+        var service = new InventoryReservationService(fixture.CreateInventoryDb(), new NullAvailabilityNotifier(), uow);
         var r = await service.TryHoldGaCapacityAsync(
-            ShowId, bucketId, qty, holdId, expiresAt, dbNow, uow.Connection!, uow.Transaction, Ct);
+            ShowId, bucketId, qty, holdId, expiresAt, dbNow, Ct);
         Assert.True(r.Success, $"GA hold failed: available={r.Available}");
         await uow.CommitAsync(Ct);
     }
@@ -43,9 +43,9 @@ public class GaSettlementCounterTests(BookingTestFixture fixture, ITestOutputHel
     {
         await using var uow = fixture.CreateUow();
         var dbNow = await uow.BeginAsync(Ct);
-        var service = new InventoryReservationService(fixture.CreateInventoryDb(), new NullAvailabilityNotifier());
+        var service = new InventoryReservationService(fixture.CreateInventoryDb(), new NullAvailabilityNotifier(), uow);
         var r = await service.TryHoldSeatsAsync(
-            ShowId, new[] { unitId }, holdId, expiresAt, dbNow, uow.Connection!, uow.Transaction, Ct);
+            ShowId, new[] { unitId }, holdId, expiresAt, dbNow, Ct);
         Assert.True(r.Success, "Seat hold failed.");
         await uow.CommitAsync(Ct);
     }
@@ -85,7 +85,7 @@ public class GaSettlementCounterTests(BookingTestFixture fixture, ITestOutputHel
         db.Holds.Add(hold);
         await db.SaveChangesAsync();
 
-        var order = new Order
+        var order = LegacyZeroOrderSnapshot.Apply(new Order
         {
             Id = Guid.NewGuid(),
             HoldId = holdId,
@@ -95,7 +95,7 @@ public class GaSettlementCounterTests(BookingTestFixture fixture, ITestOutputHel
             Currency = "VND",
             ExpiresAt = expiresAt,
             CreatedAt = DateTime.UtcNow
-        };
+        });
         db.Orders.Add(order);
         await db.SaveChangesAsync();
         return order;
