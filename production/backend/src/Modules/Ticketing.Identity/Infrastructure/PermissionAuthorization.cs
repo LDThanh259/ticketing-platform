@@ -22,7 +22,8 @@ public sealed class PermissionAuthorizationHandler(IAuthorizationDecisionService
             return;
         }
 
-        var permission = httpContext.GetEndpoint()?.Metadata.GetMetadata<RequirePermissionAttribute>()?.Permission;
+        var permission = httpContext.GetEndpoint()?.Metadata
+            .GetMetadata<Ticketing.Core.Contracts.RequirePermissionAttribute>()?.Permission;
         if (string.IsNullOrWhiteSpace(permission))
         {
             context.Succeed(requirement);

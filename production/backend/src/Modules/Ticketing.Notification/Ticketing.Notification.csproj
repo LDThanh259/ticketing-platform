@@ -17,9 +17,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Ticketing.Core\Ticketing.Core.csproj" />
     <ProjectReference Include="..\..\Ticketing.Infrastructure\Ticketing.Infrastructure.csproj" />
-    <!-- Cần cho [RequirePermission] / IOrgPermissionEvaluator: quyền thông báo phải
-         được BACKEND kiểm tra, không dựa vào việc ẩn nút ở frontend. -->
-    <ProjectReference Include="..\..\Modules\Ticketing.Identity\Ticketing.Identity.csproj" />
   </ItemGroup>
 
   <ItemGroup>

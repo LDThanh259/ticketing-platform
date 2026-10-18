@@ -10,6 +10,7 @@ using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
 using Ticketing.Identity;
 using Ticketing.Identity.Infrastructure;
+using RequirePermissionAttribute = Ticketing.Identity.RequirePermissionAttribute;
 using Ticketing.Infrastructure.Auth;
 using Ticketing.Inventory.Application;
 using Ticketing.Payment.Application;

@@ -27,12 +27,6 @@ namespace Ticketing.Identity.Infrastructure;
 ///   - Global permission chỉ pass khi request có orgId nếu key nằm trong
 ///     Identity:GlobalPermissionOverrides (mặc định rỗng — không có global admin bypass).
 /// </summary>
-public interface IAuthorizationDecisionService
-{
-    Task<bool> HasPermissionAsync(Guid userId, string permissionKey, Guid? orgId, CancellationToken cancellationToken = default);
-    Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> CollectPermissionEffectsAsync(Guid userId, Guid? orgId, CancellationToken cancellationToken = default);
-}
-
 public sealed class AuthorizationDecisionService : IAuthorizationDecisionService, IOrgPermissionEvaluator
 {
     private readonly IPermissionCache _cache;

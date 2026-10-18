@@ -5,10 +5,9 @@ using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Application.Queries;
+using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
-using Ticketing.Identity;
-using Ticketing.Identity.Infrastructure;
 
 namespace Ticketing.Catalog.Api.Controllers;
 

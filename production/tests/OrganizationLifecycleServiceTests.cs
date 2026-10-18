@@ -1,4 +1,5 @@
 using Ticketing.Identity.Infrastructure;
+using IAuthorizationDecisionService = Ticketing.Core.Contracts.IAuthorizationDecisionService;
 using Xunit;
 
 public sealed class OrganizationLifecycleServiceTests

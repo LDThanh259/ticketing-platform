@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Primitives;
 using Ticketing.Core.Abstractions;
-using Ticketing.Identity.Infrastructure;
+using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auth;
 using Ticketing.MapDefinition.Api;
 using Ticketing.MapDefinition.Api.Controllers;
@@ -833,6 +833,45 @@ public sealed class VenueMapServiceTests : IDisposable
             Assert.IsType<BadRequestObjectResult>(mismatch.Result).StatusCode);
     }
 
+    [Fact]
+    public async Task OrganizerReadPermission_IsBoundToCurrentUserAndOrganization()
+    {
+        var organizationB = Guid.NewGuid();
+        var authorization = new FakeAuthorization
+        {
+            AllowedUserId = TestOwner,
+            AllowedOrganizationId = TestOrganization
+        };
+        var context = new DefaultHttpContext();
+        context.Request.Headers[OrganizationContext.HeaderName] = TestOrganization.ToString();
+        var otherUserController = new VenueMapsController(
+            new FakeControllerUser { UserId = Guid.NewGuid() },
+            NullLogger<VenueMapsController>.Instance,
+            authorization)
+        {
+            ControllerContext = new ControllerContext { HttpContext = context }
+        };
+
+        var wrongUser = await otherUserController.GetVenueMap(Guid.NewGuid(), _service, CancellationToken.None);
+
+        Assert.IsType<ForbidResult>(wrongUser.Result);
+        Assert.Equal(TestOrganization, Assert.Single(authorization.Calls).OrganizationId);
+        Assert.NotEqual(TestOwner, authorization.Calls[0].UserId);
+
+        context.Request.Headers[OrganizationContext.HeaderName] = organizationB.ToString();
+        var ownerController = new VenueMapsController(
+            new FakeControllerUser(), NullLogger<VenueMapsController>.Instance, authorization)
+        {
+            ControllerContext = new ControllerContext { HttpContext = context }
+        };
+
+        var wrongOrganization = await ownerController.GetVenueMap(Guid.NewGuid(), _service, CancellationToken.None);
+
+        Assert.IsType<ForbidResult>(wrongOrganization.Result);
+        Assert.Equal(TestOwner, authorization.Calls[1].UserId);
+        Assert.Equal(organizationB, authorization.Calls[1].OrganizationId);
+    }
+
     private sealed class FakeControllerUser : ICurrentUserContext
     {
         public Guid? UserId { get; init; } = TestOwner;
@@ -847,9 +886,18 @@ public sealed class VenueMapServiceTests : IDisposable
 
     private sealed class FakeAuthorization : IAuthorizationDecisionService
     {
+        public Guid? AllowedUserId { get; init; }
+        public Guid? AllowedOrganizationId { get; init; }
+        public List<(Guid UserId, string PermissionKey, Guid? OrganizationId)> Calls { get; } = [];
+
         public Task<bool> HasPermissionAsync(
             Guid userId, string permissionKey, Guid? orgId, CancellationToken cancellationToken = default)
-            => Task.FromResult(true);
+        {
+            Calls.Add((userId, permissionKey, orgId));
+            return Task.FromResult(
+                (AllowedUserId is null || AllowedUserId == userId)
+                && (AllowedOrganizationId is null || AllowedOrganizationId == orgId));
+        }
 
         public Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> CollectPermissionEffectsAsync(
             Guid userId, Guid? orgId, CancellationToken cancellationToken = default)

@@ -50,6 +50,40 @@ public sealed class CatalogReviewPermissionSmokeTests : IClassFixture<WebApplica
     }
 
     [Fact]
+    public async Task ReviewEndpoint_GlobalPermissionGrantedToAnotherUser_IsDenied()
+    {
+        var factory = _factory.UseInMemoryIdentity();
+        await SeedPermissionAsync(factory, "catalog.events.approve.global", Guid.NewGuid());
+        factory.Services.GetRequiredService<InMemoryUserStore>()
+            .Seed(ActorId, "active", externalSubject: ActorId.ToString());
+        var client = await CreateSessionClientAsync(factory);
+
+        var response = await client.PostAsJsonAsync($"/api/catalog/events/{Guid.NewGuid()}/review", new { approve = true });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task OrganizerReadPermission_IsLimitedToAssignedOrganization()
+    {
+        var factory = _factory.UseInMemoryIdentity();
+        var organizationA = Guid.NewGuid();
+        var organizationB = Guid.NewGuid();
+        await SeedOrganizationPermissionAsync(
+            factory, ActorId, organizationA, "catalog.events.read.own");
+        var client = await CreateSessionClientAsync(factory);
+
+        client.DefaultRequestHeaders.Add("X-Organization-Id", organizationA.ToString());
+        var allowed = await client.GetAsync("/api/catalog/events/mine");
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+
+        client.DefaultRequestHeaders.Remove("X-Organization-Id");
+        client.DefaultRequestHeaders.Add("X-Organization-Id", organizationB.ToString());
+        var denied = await client.GetAsync("/api/catalog/events/mine");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+
+    [Fact]
     public async Task ReviewEndpoint_WithGlobalPermission_Returns200()
     {
         var factory = _factory.UseInMemoryIdentity();
@@ -133,19 +167,40 @@ public sealed class CatalogReviewPermissionSmokeTests : IClassFixture<WebApplica
         return eventAggregate.Id;
     }
 
-    private static async Task SeedPermissionAsync(WebApplicationFactory<Program> factory, string permissionKey)
+    private static async Task SeedPermissionAsync(
+        WebApplicationFactory<Program> factory, string permissionKey, Guid? assignedUserId = null)
     {
+        var userId = assignedUserId ?? ActorId;
         var userStore = factory.Services.GetRequiredService<InMemoryUserStore>();
         var permissions = factory.Services.GetRequiredService<IPermissionService>();
         var roles = factory.Services.GetRequiredService<IRoleService>();
         var userRoles = factory.Services.GetRequiredService<IUserRoleService>();
 
-        userStore.Seed(ActorId, "active", externalSubject: ActorId.ToString());
+        userStore.Seed(userId, "active", externalSubject: userId.ToString());
         var permission = await permissions.GetByKeyAsync(permissionKey)
             ?? await permissions.CreateAsync(new CreatePermissionRequest(permissionKey, "catalog", "global"));
         var role = await roles.CreateAsync(new CreateRoleRequest($"catalog-review-{Guid.NewGuid():N}", null, "global", IsSystem: true));
         await roles.AddPermissionAsync(role.Id, permission.Id);
-        await userRoles.AssignAsync(ActorId, role.Id, null, null);
+        await userRoles.AssignAsync(userId, role.Id, null, null);
+    }
+
+    private static async Task SeedOrganizationPermissionAsync(
+        WebApplicationFactory<Program> factory, Guid userId, Guid organizationId, string permissionKey)
+    {
+        var userStore = factory.Services.GetRequiredService<InMemoryUserStore>();
+        var store = factory.Services.GetRequiredService<InMemoryRbacStore>();
+        var permissions = factory.Services.GetRequiredService<IPermissionService>();
+        var roles = factory.Services.GetRequiredService<IRoleService>();
+        var userRoles = factory.Services.GetRequiredService<IUserRoleService>();
+
+        userStore.Seed(userId, "active", externalSubject: userId.ToString());
+        store.AddOrgMember(organizationId, userId);
+        var permission = await permissions.GetByKeyAsync(permissionKey)
+            ?? await permissions.CreateAsync(new CreatePermissionRequest(permissionKey, "catalog", "organization"));
+        var role = await roles.CreateAsync(new CreateRoleRequest(
+            $"catalog-org-{Guid.NewGuid():N}", null, "organization", IsSystem: true));
+        await roles.AddPermissionAsync(role.Id, permission.Id);
+        await userRoles.AssignAsync(userId, role.Id, organizationId, null);
     }
 
     private static async Task<HttpClient> CreateSessionClientAsync(WebApplicationFactory<Program> factory)

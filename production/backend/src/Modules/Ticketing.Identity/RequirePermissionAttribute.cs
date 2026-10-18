@@ -6,9 +6,7 @@ namespace Ticketing.Identity;
 /// Được đọc bởi PermissionAuthorizationHandler khi policy "RequirePermission" kích hoạt.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true, Inherited = true)]
-public sealed class RequirePermissionAttribute : Attribute
+public sealed class RequirePermissionAttribute : Ticketing.Core.Contracts.RequirePermissionAttribute
 {
-    public string Permission { get; }
-
-    public RequirePermissionAttribute(string permission) => Permission = permission;
+    public RequirePermissionAttribute(string permission) : base(permission) { }
 }

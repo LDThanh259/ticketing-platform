@@ -13,8 +13,6 @@ using Ticketing.Core.Contracts;
 using Ticketing.Core.Models.Paging;
 using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
-using Ticketing.Identity;
-using Ticketing.Identity.Infrastructure;
 
 namespace Ticketing.Catalog.Api.Controllers;
 

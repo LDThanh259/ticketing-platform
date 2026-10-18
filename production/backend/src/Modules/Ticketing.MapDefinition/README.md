@@ -17,9 +17,9 @@ MapDefinitionModuleExtensions.cs
 
 ## Vai trò & dependency
 
-- Upstream: **Ticketing.Identity** (chỉ dùng `[RequirePermission]` cho API organizer),
-  Ticketing.Core / Ticketing.Infrastructure, và **Ticketing.Media** (`IMediaReader` để
-  kiểm tra/attach ảnh nền Ready đúng owner/venue).
+- Hợp đồng authorization: **Ticketing.Core.Contracts**; Identity cung cấp policy handler và
+  implementation. Các dependency khác: Ticketing.Core / Ticketing.Infrastructure và
+  **Ticketing.Media** (`IMediaReader` để kiểm tra/attach ảnh nền Ready đúng owner/venue).
 - Là dependency của **Catalog**: khi tạo `TicketType` loại Reserved Seating
   (`SeatMapSectionId`), Catalog đọc capacity của section qua `ISeatMapReader`.
 
