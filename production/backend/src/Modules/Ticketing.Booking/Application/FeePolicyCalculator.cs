@@ -61,7 +61,7 @@ public static class FeePolicyCalculator
             policy.RoundingMode,
             Currency = currency,
             policy.FeeBearer,
-            policy.RefundFeeRulesJson
+            RefundFeeRulesJson = policy.CanonicalRefundFeeRulesJson
         });
         var buyerTotal = bearer == Ticketing.Booking.Domain.FeeBearer.Organizer ? subtotal : checked(subtotal + fee);
         return new FeeCalculationSnapshot(subtotal, fee, vat, buyerTotal, subtotal - fee, bearer, policy, parameters);

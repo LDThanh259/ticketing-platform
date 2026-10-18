@@ -43,8 +43,15 @@ public sealed class FeePolicy
         {
             if (RefundFeeRulesJson is null) return new Dictionary<RefundReason, bool>();
             var stored = JsonSerializer.Deserialize<Dictionary<string, bool>>(RefundFeeRulesJson) ?? [];
-            return stored.Where(pair => Enum.TryParse<RefundReason>(pair.Key, true, out _))
-                .ToDictionary(pair => Enum.Parse<RefundReason>(pair.Key, true), pair => pair.Value);
+            var rules = new Dictionary<RefundReason, bool>();
+            foreach (var (name, enabled) in stored)
+                if (Enum.TryParse<RefundReason>(name, true, out var reason) && Enum.IsDefined(reason))
+                    rules[reason] = enabled;
+            return rules;
         }
     }
+
+    public string? CanonicalRefundFeeRulesJson => RefundFeeRulesJson is null
+        ? null
+        : JsonSerializer.Serialize(RefundFeeRules.ToDictionary(pair => pair.Key.ToString(), pair => pair.Value));
 }

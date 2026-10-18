@@ -45,8 +45,13 @@ public static class FeePolicyRules
         if (currencies.Distinct(StringComparer.OrdinalIgnoreCase).Count() != currencies.Count)
             errors.Add("Currency codes must be unique.");
 
-        var rules = policy.RefundFeeRules;
-        if (Enum.GetValues<RefundReason>().Any(reason => !rules.ContainsKey(reason)))
+        var configuredRefundRules = policy.RefundFeeRulesJson is null
+            ? new Dictionary<string, bool>()
+            : JsonSerializer.Deserialize<Dictionary<string, bool>>(policy.RefundFeeRulesJson) ?? [];
+        var canonicalRefundRuleNames = Enum.GetNames<RefundReason>().ToHashSet(StringComparer.Ordinal);
+        if (configuredRefundRules.Keys.Any(name => !canonicalRefundRuleNames.Contains(name)))
+            errors.Add("Refund fee rule names must match the RefundReason enum names exactly.");
+        if (canonicalRefundRuleNames.Any(name => !configuredRefundRules.ContainsKey(name)))
             errors.Add("A platform-fee refund rule is required for every refund reason.");
         return errors;
     }
