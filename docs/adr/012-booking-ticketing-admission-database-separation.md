@@ -1,7 +1,9 @@
 # ADR 012: Điều kiện tách database Booking, Ticketing và Admission
 
-**Status:** Proposed — chưa cho phép tách database hay bỏ FK  
-**Date:** 2026-10-18  
+**Status:** Proposed — chưa cho phép tách database hay bỏ FK
+
+**Date:** 2026-10-18
+
 **Related:** [ADR 010](010-backend-modular-monolith.md), [module dependency rules](../../production/backend/ModuleDependencyRules.md)
 
 ## Quyết định hiện tại
