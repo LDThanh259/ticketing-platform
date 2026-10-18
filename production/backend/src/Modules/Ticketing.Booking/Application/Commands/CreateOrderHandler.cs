@@ -245,7 +245,7 @@ public sealed class CreateOrderHandler(
                 FeePolicyVersion = priced.Fee.Policy.Version,
                 FeeCalculationParametersJson = priced.Fee.ParametersJson,
                 FeeRoundingMode = priced.Fee.Policy.RoundingMode.ToString(),
-                RefundFeeRulesJson = priced.Fee.Policy.RefundFeeRulesJson,
+                RefundFeeRulesJson = priced.Fee.Policy.CanonicalRefundFeeRulesJson,
                 OrganizerPayableMinor = priced.Fee.OrganizerPayableMinor,
                 PayoutStatus = Ticketing.Booking.Domain.PayoutStatus.Calculated,
                 // Currency chụp từ Catalog cùng lúc với giá. Order là bản ghi tài chính
@@ -348,14 +348,18 @@ public sealed class CreateOrderHandler(
     {
         var hold = await bookingDb.Holds.Include(h => h.Items)
             .SingleOrDefaultAsync(h => h.Id == holdId && h.ActorId == actorId, ct);
-        if (hold is null || hold.Status != HoldStatus.Active || hold.ExpiresAt <= DateTime.UtcNow)
+        if (hold is null)
+            return new CreateOrderQuote(false, BookingErrorCode.HoldNotOwned, "The hold is not active or is unavailable.");
+
+        var dbNow = await ReadDbNowAsync(ct);
+        if (hold.Status != HoldStatus.Active || hold.ExpiresAt <= dbNow)
             return new CreateOrderQuote(false, BookingErrorCode.HoldNotOwned, "The hold is not active or is unavailable.");
         if (await bookingDb.Orders.AnyAsync(order => order.HoldId == holdId, ct))
             return new CreateOrderQuote(false, BookingErrorCode.OrderAlreadyCreated, "An order already exists for this hold.");
         if (!await showAccessibility.IsSubscribableAsync(hold.ShowId, ct))
             return new CreateOrderQuote(false, BookingErrorCode.TicketTypeNotActive, "The show is no longer available.");
 
-        var priced = await PriceAsync(hold, DateTime.UtcNow, ct);
+        var priced = await PriceAsync(hold, dbNow, ct);
         if (priced.ErrorCode is not null)
             return new CreateOrderQuote(false, priced.ErrorCode, priced.ErrorMessage ?? priced.ErrorCode.ToString());
         return new CreateOrderQuote(true, TicketSubtotalMinor: priced.AmountMinor,
@@ -368,6 +372,13 @@ public sealed class CreateOrderHandler(
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
+
+    private async Task<DateTime> ReadDbNowAsync(CancellationToken ct)
+    {
+        if (!bookingDb.Database.IsRelational()) return DateTime.UtcNow;
+        var now = await bookingDb.Database.SqlQueryRaw<DateTime>("SELECT NOW() AS \"Value\"").SingleAsync(ct);
+        return DateTime.SpecifyKind(now, DateTimeKind.Utc);
+    }
 
     /// <summary>SELECT ... FOR UPDATE theo cả Id và ActorId — trả false nếu không có row của actor.</summary>
     private async Task<bool> TryLockHoldAsync(Guid holdId, Guid actorId, CancellationToken ct)

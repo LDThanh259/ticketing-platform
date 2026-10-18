@@ -486,8 +486,9 @@ public sealed class PaymentSettlementService(
         var refundReason = exception.RefundReason ?? attempt.RefundReason;
         var refundFeeRules = order.RefundFeeRulesJson is null
             ? new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
-            : JsonSerializer.Deserialize<Dictionary<string, bool>>(order.RefundFeeRulesJson)
-                ?? new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            : new Dictionary<string, bool>(
+                JsonSerializer.Deserialize<Dictionary<string, bool>>(order.RefundFeeRulesJson) ?? [],
+                StringComparer.OrdinalIgnoreCase);
         if (!anotherPaidAttemptRemains && order.PlatformFeeMinor > 0
             && (refundReason is null || !refundFeeRules.ContainsKey(refundReason.Value.ToString())))
         {
