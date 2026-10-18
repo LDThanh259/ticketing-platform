@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Ticketing.Identity;
 using Ticketing.Identity.Infrastructure;
+using IAuthorizationDecisionService = Ticketing.Core.Contracts.IAuthorizationDecisionService;
 using Xunit;
 
 public class AuthorizationDecisionServiceTests

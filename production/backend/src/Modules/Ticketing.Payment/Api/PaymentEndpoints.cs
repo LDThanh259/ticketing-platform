@@ -16,6 +16,7 @@ using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Identity;
+using RequirePermissionAttribute = Ticketing.Identity.RequirePermissionAttribute;
 using Ticketing.Payment.Application;
 using Ticketing.Payment.Contracts;
 using Ticketing.Payment.Domain;

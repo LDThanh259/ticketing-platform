@@ -10,11 +10,10 @@ using Ticketing.MapDefinition.Api;
 using Ticketing.MapDefinition.Application;
 using Ticketing.MapDefinition.Application.Abstractions;
 using Ticketing.Core.Money;
+using Ticketing.Core.Contracts;
 using Ticketing.Core.Resources;
 using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
-using Ticketing.Identity;
-using Ticketing.Identity.Infrastructure;
 
 namespace Ticketing.Catalog.Api.Controllers;
 

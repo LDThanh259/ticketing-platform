@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Ticketing.Core.Contracts;
 using Ticketing.Core.Resources;
-using Ticketing.Identity;
 using Ticketing.Notification.Application.Interfaces;
 using Ticketing.Notification.Domain.Entities;
 

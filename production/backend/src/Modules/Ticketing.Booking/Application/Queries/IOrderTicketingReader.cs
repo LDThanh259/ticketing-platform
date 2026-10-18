@@ -5,7 +5,8 @@ namespace Ticketing.Booking.Application.Queries;
 public sealed record BookingTicketOrderItemSnapshot(Guid Id, int Quantity);
 
 public sealed record BookingTicketOrderDetails(
-    Guid OrderId, string? EventName, DateTime? ShowStartAt, string? VenueName);
+    Guid OrderId, OrderStatus Status, DateTime? PaidAt,
+    string? EventName, DateTime? ShowStartAt, string? VenueName);
 
 public sealed record BookingTicketOrderSnapshot(
     Guid OrderId,
