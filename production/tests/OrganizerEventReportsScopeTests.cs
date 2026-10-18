@@ -85,6 +85,7 @@ public sealed class OrganizerEventReportsScopeTests
             orders: null!,
             payments: null!,
             checkIns: null!,
+            staffDirectory: null!,
             new ScopeTestCurrentUser(organizerA),
             new ScopeTestPermissionEvaluator(),
             new InMemoryAuditLogService())
@@ -100,6 +101,9 @@ public sealed class OrganizerEventReportsScopeTests
         Assert.DoesNotContain(
             typeof(OrganizerRecentOrderDto).GetProperties(),
             property => property.Name.Equals("OrderId", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(
+            typeof(OrganizerStaffCheckInDto).GetProperties(),
+            property => property.Name.Equals("StaffUserId", StringComparison.OrdinalIgnoreCase));
     }
 
     private static Event NewEvent(string title, Guid organizerId, Guid organizationId)

@@ -31,6 +31,8 @@ interface TicketWalletContext {
 }
 
 const PAGE_SIZE = 20;
+// Issuance is time-sensitive; cap the scan at the 60 newest orders per wallet load.
+const MAX_ORDER_SCAN_PAGES = 3;
 const ISSUANCE_SUPPORT_AFTER_MS = 10 * 60_000;
 
 /** Owner-scoped list shell shared by list, detail, and QR routes. */
@@ -39,6 +41,8 @@ export function TicketWalletPage() {
   const [tickets, setTickets] = useState<TicketView[]>([]);
   const [orders, setOrders] = useState<OrderView[]>([]);
   const [ordersLoaded, setOrdersLoaded] = useState(false);
+  const [ordersPage, setOrdersPage] = useState(0);
+  const [ordersComplete, setOrdersComplete] = useState(false);
   const [phase, setPhase] = useState<LoadPhase>('loading');
   const [error, setError] = useState('');
   const [reloadCount, setReloadCount] = useState(0);
@@ -83,19 +87,10 @@ export function TicketWalletPage() {
   }, [reloadCount]);
 
   useEffect(() => {
-    const controller = new AbortController();
+    setOrders([]);
     setOrdersLoaded(false);
-    bookingApi.listOrders(1, 20, controller.signal)
-      .then((page) => {
-        if (!controller.signal.aborted) setOrders(page.items ?? []);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setOrders([]);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setOrdersLoaded(true);
-      });
-    return () => controller.abort();
+    setOrdersPage(0);
+    setOrdersComplete(false);
   }, [reloadCount]);
 
   const loadMore = useCallback(async () => {
@@ -129,6 +124,36 @@ export function TicketWalletPage() {
   );
 
   useEffect(() => {
+    if (phase !== 'ready' || hasMore || ordersLoaded || ordersComplete) return;
+    if (pendingOrders.length) {
+      setOrdersLoaded(true);
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+    bookingApi.listOrders(ordersPage + 1, PAGE_SIZE, controller.signal)
+      .then((page) => {
+        if (!active) return;
+        setOrders((current) => {
+          const seen = new Set(current.map((order) => order.orderId));
+          return [...current, ...(page.items ?? []).filter((order) => !seen.has(order.orderId))];
+        });
+        setOrdersPage(page.page);
+        const complete = !page.items?.length || page.page * page.pageSize >= page.totalCount || page.page >= MAX_ORDER_SCAN_PAGES;
+        setOrdersComplete(complete);
+        if (complete) setOrdersLoaded(true);
+      })
+      .catch(() => {
+        if (active && !controller.signal.aborted) setOrdersLoaded(true);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [hasMore, ordersComplete, ordersLoaded, ordersPage, pendingOrders.length, phase]);
+
+  useEffect(() => {
     const timer = window.setInterval(() => setClockNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
@@ -137,32 +162,38 @@ export function TicketWalletPage() {
     if (phase !== 'ready' || !pendingOrders.length) return;
     let active = true;
     let refreshing = false;
+    let refreshController: AbortController | null = null;
     const refresh = async () => {
       if (refreshing) return;
       refreshing = true;
+      const controller = new AbortController();
+      refreshController = controller;
       try {
-        const [ticketPage, orderPage] = await Promise.all([
-          ticketApi.list(undefined, null, PAGE_SIZE),
-          bookingApi.listOrders(1, 20),
+        const [ticketPage, refreshedOrders] = await Promise.all([
+          ticketApi.list(controller.signal, null, PAGE_SIZE),
+          Promise.all(pendingOrders.map((order) => bookingApi.getOrder(order.orderId, controller.signal).catch(() => null))),
         ]);
-        if (!active) return;
+        if (!active || controller.signal.aborted) return;
         setTickets((current) => {
           const refreshedIds = new Set(ticketPage.items.map((ticket) => ticket.ticketId));
           return [...ticketPage.items, ...current.filter((ticket) => !refreshedIds.has(ticket.ticketId))];
         });
-        setOrders(orderPage.items ?? []);
+        const byId = new Map(refreshedOrders.filter((order): order is OrderView => order !== null).map((order) => [order.orderId, order]));
+        if (byId.size) setOrders((current) => current.map((order) => byId.get(order.orderId) ?? order));
       } catch {
         // Keep showing the last successful list; retry on the next interval.
       } finally {
         refreshing = false;
+        if (refreshController === controller) refreshController = null;
       }
     };
     const timer = window.setInterval(() => void refresh(), 10_000);
     return () => {
       active = false;
       window.clearInterval(timer);
+      refreshController?.abort();
     };
-  }, [phase, pendingOrders.length]);
+  }, [phase, pendingOrders]);
 
   const context: TicketWalletContext = {
     tickets, phase, error, hasMore, loadingMore, loadMoreError, loadMore,
@@ -188,19 +219,27 @@ export function TicketWalletListPage() {
   const now = wallet.now;
   const tabParam = searchParams.get('tab');
   const tab: TicketTab = isTicketTab(tabParam) ? tabParam : 'all';
+  const fromValue = searchParams.get('from');
+  const toValue = searchParams.get('to');
+  const from = validDateFilter(fromValue) ? fromValue : '';
+  const to = validDateFilter(toValue) ? toValue : '';
   const overdueOrders = wallet.orders.filter((order) =>
     !wallet.hasMore && !wallet.tickets.some((ticket) => ticket.orderId === order.orderId) &&
     order.status === 'Paid' && now - Date.parse(order.paidAt ?? order.createdAt) >= ISSUANCE_SUPPORT_AFTER_MS
   );
 
-  const counts = useMemo(() => ({
-    all: wallet.tickets.length,
-    upcoming: wallet.tickets.filter((ticket) => ticketTabFor(ticket, now) === 'upcoming').length,
-    past: wallet.tickets.filter((ticket) => ticketTabFor(ticket, now) === 'past').length,
-    cancelled: wallet.tickets.filter((ticket) => ticket.status === 'Revoked').length,
-  }), [wallet.tickets, now]);
+  const dateFilteredTickets = useMemo(() => wallet.tickets.filter((ticket) =>
+    matchesShowDateRange(ticket, from, to)
+  ), [wallet.tickets, from, to]);
 
-  const visibleTickets = wallet.tickets.filter((ticket) => tab === 'all' || ticketTabFor(ticket, now) === tab);
+  const counts = useMemo(() => ({
+    all: dateFilteredTickets.length,
+    upcoming: dateFilteredTickets.filter((ticket) => ticketTabFor(ticket, now) === 'upcoming').length,
+    past: dateFilteredTickets.filter((ticket) => ticketTabFor(ticket, now) === 'past').length,
+    cancelled: dateFilteredTickets.filter((ticket) => ticket.status === 'Revoked').length,
+  }), [dateFilteredTickets, now]);
+
+  const visibleTickets = dateFilteredTickets.filter((ticket) => tab === 'all' || ticketTabFor(ticket, now) === tab);
   const groups = groupTickets(visibleTickets);
 
   const selectTab = (value: TicketTab) => {
@@ -255,6 +294,27 @@ export function TicketWalletListPage() {
         ))}
       </nav>
 
+      <div className="mb-5 flex flex-wrap items-end gap-3">
+        <div>
+          <label htmlFor="ticket-date-from" className="mb-1 block text-xs font-semibold text-[#c4c9ce]">{messages.tickets.fromDate}</label>
+          <input id="ticket-date-from" type="date" value={from} max={to || undefined}
+            onChange={(event) => updateWalletDate(searchParams, setSearchParams, 'from', event.target.value)}
+            className="min-h-11 rounded-lg border border-[#303846] bg-[#171b22] px-3 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e] sm:text-sm" />
+        </div>
+        <div>
+          <label htmlFor="ticket-date-to" className="mb-1 block text-xs font-semibold text-[#c4c9ce]">{messages.tickets.toDate}</label>
+          <input id="ticket-date-to" type="date" value={to} min={from || undefined}
+            onChange={(event) => updateWalletDate(searchParams, setSearchParams, 'to', event.target.value)}
+            className="min-h-11 rounded-lg border border-[#303846] bg-[#171b22] px-3 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e] sm:text-sm" />
+        </div>
+        {(from || to) && (
+          <button type="button" className="min-h-11 rounded-lg border border-[#303846] px-3 text-sm font-semibold text-[#c4c9ce] hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
+            onClick={() => { const next = new URLSearchParams(searchParams); next.delete('from'); next.delete('to'); setSearchParams(next); }}>
+            {messages.tickets.clearDates}
+          </button>
+        )}
+      </div>
+
       {groups.length === 0 ? (
         <section className="ticket-wallet-empty-tab">
           <p>{messages.tickets.emptyTab[tab]}</p>
@@ -288,7 +348,7 @@ export function TicketWalletListPage() {
                     </summary>
                     <ul className="ticket-wallet-ticket-list">
                       {order.tickets.map((ticket) => (
-                        <TicketRow key={ticket.ticketId} ticket={ticket} />
+                        <TicketRow key={ticket.ticketId} ticket={ticket} searchParams={searchParams} />
                       ))}
                     </ul>
                   </details>
@@ -309,10 +369,14 @@ export function TicketWalletListPage() {
   );
 }
 
-function TicketRow({ ticket }: { ticket: TicketView }) {
+function TicketRow({ ticket, searchParams }: { ticket: TicketView; searchParams: URLSearchParams }) {
   const { messages } = useAccountLanguage();
   const issued = ticket.status === 'Issued';
   const ticketLabel = messages.tickets.ticketNumber(ticket.ordinal);
+  const query = searchParams.toString();
+  const ticketPath = `/account/tickets/${encodeURIComponent(ticket.ticketId)}`;
+  const detailUrl = `${ticketPath}${query ? `?${query}` : ''}`;
+  const qrUrl = `${ticketPath}/qr${query ? `?${query}` : ''}`;
   return (
     <li className={`ticket-wallet-row${issued ? '' : ' is-revoked'}`}>
       <div className="ticket-wallet-row-main">
@@ -327,11 +391,11 @@ function TicketRow({ ticket }: { ticket: TicketView }) {
         </div>
       </div>
       <div className="ticket-wallet-row-actions">
-        <Link to={`/account/tickets/${encodeURIComponent(ticket.ticketId)}`} aria-label={`${messages.tickets.details}: ${ticketLabel}`}>
+        <Link to={detailUrl} aria-label={`${messages.tickets.details}: ${ticketLabel}`}>
           {messages.tickets.details}
         </Link>
         {issued && (
-          <Link className="ticket-wallet-qr-link" to={`/account/tickets/${encodeURIComponent(ticket.ticketId)}/qr`}>
+          <Link className="ticket-wallet-qr-link" to={qrUrl}>
             <QrCode aria-hidden="true" />{messages.tickets.openQr}
           </Link>
         )}
@@ -344,6 +408,7 @@ export function TicketDetailPage() {
   const wallet = useTicketWallet();
   const { messages, locale } = useAccountLanguage();
   const { ticketId = '' } = useParams();
+  const [searchParams] = useSearchParams();
   const ticket = wallet.tickets.find((item) => item.ticketId === ticketId);
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
@@ -375,7 +440,12 @@ export function TicketDetailPage() {
 
   const issued = ticket.status === 'Issued';
   const ticketLabel = messages.tickets.ticketNumber(ticket.ordinal);
-  const back = `/account/tickets?tab=${ticketTabFor(ticket, Date.now()) ?? 'all'}`;
+  const backParams = new URLSearchParams(searchParams);
+  backParams.set('tab', ticketTabFor(ticket, Date.now()) ?? 'all');
+  const back = `/account/tickets?${backParams.toString()}`;
+  const ticketPath = `/account/tickets/${encodeURIComponent(ticket.ticketId)}`;
+  const query = searchParams.toString();
+  const qrUrl = `${ticketPath}/qr${query ? `?${query}` : ''}`;
 
   return (
     <>
@@ -402,7 +472,7 @@ export function TicketDetailPage() {
           </button>
         </div>
         {issued ? (
-          <Link className="ticket-wallet-primary-link" to={`/account/tickets/${encodeURIComponent(ticket.ticketId)}/qr`}>
+          <Link className="ticket-wallet-primary-link" to={qrUrl}>
             <QrCode aria-hidden="true" />{messages.tickets.openQr}
           </Link>
         ) : <p className="ticket-wallet-revoked-note">{messages.tickets.revokedNote}</p>}
@@ -420,6 +490,7 @@ export function TicketQrPage() {
   const wallet = useTicketWallet();
   const { messages } = useAccountLanguage();
   const { ticketId = '' } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const ticket = wallet.tickets.find((item) => item.ticketId === ticketId);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -429,7 +500,10 @@ export function TicketQrPage() {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
 
-  const close = useCallback(() => navigate(`/account/tickets/${encodeURIComponent(ticketId)}`, { replace: true }), [navigate, ticketId]);
+  const close = useCallback(() => {
+    const query = searchParams.toString();
+    navigate(`/account/tickets/${encodeURIComponent(ticketId)}${query ? `?${query}` : ''}`, { replace: true });
+  }, [navigate, searchParams, ticketId]);
 
   useEffect(() => {
     const element = dialog.current;
@@ -545,6 +619,35 @@ export function TicketQrPage() {
 
 function useTicketWallet() {
   return useOutletContext<TicketWalletContext>();
+}
+
+function updateWalletDate(
+  current: URLSearchParams,
+  setSearchParams: (next: URLSearchParams) => void,
+  key: 'from' | 'to',
+  value: string,
+) {
+  const next = new URLSearchParams(current);
+  if (validDateFilter(value)) next.set(key, value);
+  else next.delete(key);
+  setSearchParams(next);
+}
+
+function validDateFilter(value: string | null): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00`);
+  if (!Number.isFinite(date.getTime())) return false;
+  const localValue = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  return localValue === value;
+}
+
+function matchesShowDateRange(ticket: TicketView, from: string, to: string) {
+  if (!from && !to) return true;
+  if (!ticket.showStartAt) return false;
+  const showDate = new Date(ticket.showStartAt);
+  if (!Number.isFinite(showDate.getTime())) return false;
+  const localDate = `${showDate.getFullYear()}-${String(showDate.getMonth() + 1).padStart(2, '0')}-${String(showDate.getDate()).padStart(2, '0')}`;
+  return (!from || localDate >= from) && (!to || localDate <= to);
 }
 
 function ticketTabFor(ticket: TicketView, now: number): Exclude<TicketTab, 'all'> | null {

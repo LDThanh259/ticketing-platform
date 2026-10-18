@@ -65,7 +65,9 @@ public sealed record OrganizerCheckInOperationsDto(
     int DuplicateScansLast7Days,
     int ScanAttemptRetentionDays,
     IReadOnlyList<OrganizerGateCheckInDto> ByGate,
-    IReadOnlyList<OrganizerCheckInHourDto> ByHourLast24Hours);
+    IReadOnlyList<OrganizerCheckInHourDto> ByHourLast24Hours,
+    IReadOnlyList<OrganizerStaffCheckInDto> ByStaff,
+    IReadOnlyList<OrganizerCheckInOutcomeDto> ByOutcomeLast7Days);
 
 public sealed record OrganizerGateCheckInDto(
     Guid GateId,
@@ -75,3 +77,7 @@ public sealed record OrganizerGateCheckInDto(
     int CheckedInCount);
 
 public sealed record OrganizerCheckInHourDto(DateTime HourUtc, int CheckedInCount);
+
+public sealed record OrganizerStaffCheckInDto(string StaffLabel, int CheckedInCount);
+
+public sealed record OrganizerCheckInOutcomeDto(string Outcome, int ScanCount);

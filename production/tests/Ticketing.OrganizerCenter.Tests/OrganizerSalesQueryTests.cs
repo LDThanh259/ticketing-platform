@@ -568,6 +568,7 @@ public sealed class OrganizerSalesQueryTests
         var show = Guid.NewGuid();
         var gateId = Guid.NewGuid();
         var staffId = Guid.NewGuid();
+        var otherStaffId = Guid.NewGuid();
         db.Gates.Add(new Gate
         {
             Id = gateId, ShowId = show, Code = "A", Name = "Cổng A", Status = GateStatus.Active,
@@ -584,10 +585,25 @@ public sealed class OrganizerSalesQueryTests
             Id = Guid.NewGuid(), TicketId = Guid.NewGuid(), ShowId = show, GateId = gateId,
             StaffUserId = staffId, Outcome = CheckInOutcome.Accepted, CheckedInAt = Now.AddMinutes(-30),
         });
+        db.CheckIns.Add(new CheckIn
+        {
+            Id = Guid.NewGuid(), TicketId = Guid.NewGuid(), ShowId = show, GateId = gateId,
+            StaffUserId = otherStaffId, Outcome = CheckInOutcome.Accepted, CheckedInAt = Now.AddHours(-25),
+        });
         db.ScanAttempts.Add(new ScanAttempt
         {
             Id = Guid.NewGuid(), ShowId = show, GateId = gateId, StaffUserId = staffId,
             Outcome = nameof(CheckInResultCode.AlreadyUsed), TokenFingerprint = "fingerprint", AttemptedAt = Now.AddMinutes(-5),
+        });
+        db.ScanAttempts.Add(new ScanAttempt
+        {
+            Id = Guid.NewGuid(), ShowId = show, GateId = gateId, StaffUserId = otherStaffId,
+            Outcome = nameof(CheckInResultCode.Accepted), TokenFingerprint = "accepted", AttemptedAt = Now.AddMinutes(-4),
+        });
+        db.ScanAttempts.Add(new ScanAttempt
+        {
+            Id = Guid.NewGuid(), ShowId = show, GateId = gateId, StaffUserId = otherStaffId,
+            Outcome = nameof(CheckInResultCode.InvalidToken), TokenFingerprint = "invalid", AttemptedAt = Now.AddMinutes(-3),
         });
         db.ScanAttempts.Add(new ScanAttempt
         {
@@ -601,10 +617,14 @@ public sealed class OrganizerSalesQueryTests
         Assert.Equal(1, result.ConfiguredGateCount);
         Assert.Equal(1, result.ActiveGateCount);
         Assert.Equal(1, result.AssignedStaffCount);
-        Assert.Equal(0, result.FailedScansLast7Days);
+        Assert.Equal(1, result.FailedScansLast7Days);
         Assert.Equal(1, result.DuplicateScansLast7Days);
-        Assert.Equal(1, Assert.Single(result.ByGate).CheckedInCount);
+        Assert.Equal(2, Assert.Single(result.ByGate).CheckedInCount);
         Assert.Equal(1, Assert.Single(result.ByHourLast24Hours).CheckedInCount);
+        Assert.Equal(2, result.ByStaff.Count);
+        Assert.Equal(2, result.ByStaff.Sum(x => x.CheckedInCount));
+        Assert.Equal(3, result.ByOutcomeLast7Days.Sum(x => x.ScanCount));
+        Assert.Contains(result.ByOutcomeLast7Days, x => x.Outcome == nameof(CheckInResultCode.InvalidToken) && x.ScanCount == 1);
     }
 
     // ============================================================
