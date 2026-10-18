@@ -299,6 +299,16 @@ export interface OrganizerCheckInHour {
   checkedInCount: number;
 }
 
+export interface OrganizerStaffCheckIn {
+  staffLabel: string;
+  checkedInCount: number;
+}
+
+export interface OrganizerCheckInOutcome {
+  outcome: string;
+  scanCount: number;
+}
+
 export interface OrganizerCheckInOperations {
   capturedAtUtc: string;
   configuredGateCount: number;
@@ -309,6 +319,8 @@ export interface OrganizerCheckInOperations {
   scanAttemptRetentionDays: number;
   byGate: OrganizerGateCheckIn[];
   byHourLast24Hours: OrganizerCheckInHour[];
+  byStaff: OrganizerStaffCheckIn[];
+  byOutcomeLast7Days: OrganizerCheckInOutcome[];
 }
 
 function queryString(params: Record<string, string | number | undefined | null>): string {

@@ -5,6 +5,7 @@ using Ticketing.Booking.Application.Queries;
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Application.Queries;
 using Ticketing.Core.Abstractions;
+using Ticketing.Core.Contracts;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
 using Ticketing.Identity;
@@ -28,6 +29,7 @@ public sealed class OrganizerEventAnalyticsController(
     OrganizerOrderQueries orders,
     OrganizerRefundQueries payments,
     OrganizerCheckInQueries checkIns,
+    IOrganizationStaffDirectory staffDirectory,
     ICurrentUserContext currentUser,
     IOrgPermissionEvaluator permissions,
     IAuditLogService auditLog) : ControllerBase
@@ -153,6 +155,25 @@ public sealed class OrganizerEventAnalyticsController(
         var scope = await ResolveAsync(eventId, ct);
         var capturedAt = DateTime.UtcNow;
         var summary = await checkIns.GetOperationsSummaryAsync(scope.ShowIds, capturedAt, ct);
+        var staffNames = (await staffDirectory.ListActiveAsync(scope.OrganizationId, ct))
+            .Where(staff => !string.IsNullOrWhiteSpace(staff.DisplayName))
+            .ToDictionary(staff => staff.UserId, staff => staff.DisplayName!.Trim());
+        var namedStaffCounts = summary.ByStaff
+            .Where(staff => staffNames.ContainsKey(staff.StaffUserId))
+            .GroupBy(staff => staffNames[staff.StaffUserId], StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
+        var repeatedNames = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var anonymousStaffNumber = 0;
+        var byStaff = summary.ByStaff.Select(staff =>
+        {
+            if (!staffNames.TryGetValue(staff.StaffUserId, out var name))
+                return new OrganizerStaffCheckInDto($"Nhân viên {++anonymousStaffNumber}", staff.CheckedInCount);
+
+            var label = name;
+            if (namedStaffCounts[name] > 1)
+                label = $"{name} · {repeatedNames[name] = repeatedNames.GetValueOrDefault(name) + 1}";
+            return new OrganizerStaffCheckInDto(label, staff.CheckedInCount);
+        }).ToArray();
 
         return Ok(ApiResponse<OrganizerCheckInOperationsDto>.Ok(new OrganizerCheckInOperationsDto(
             capturedAt,
@@ -164,7 +185,9 @@ public sealed class OrganizerEventAnalyticsController(
             7,
             [.. summary.ByGate.Select(g => new OrganizerGateCheckInDto(
                 g.GateId, g.Code, g.Name, g.Active, g.CheckedInCount))],
-            [.. summary.ByHourLast24Hours.Select(h => new OrganizerCheckInHourDto(h.HourUtc, h.CheckedInCount))])));
+            [.. summary.ByHourLast24Hours.Select(h => new OrganizerCheckInHourDto(h.HourUtc, h.CheckedInCount))],
+            byStaff,
+            [.. summary.ByOutcomeLast7Days.Select(x => new OrganizerCheckInOutcomeDto(x.Outcome, x.ScanCount))])));
     }
 
     private sealed record Scope(

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccountLanguageProvider } from '../auth/AccountSettingsContext';
@@ -90,6 +90,102 @@ describe('TicketWalletPage', () => {
     expect(screen.getByTestId('location').textContent).toContain('tab=upcoming');
   });
 
+  it('filters by the show date and keeps date filters while opening the ticket and QR', async () => {
+    const showDate = new Date(TICKET.showStartAt);
+    const dateValue = `${showDate.getFullYear()}-${String(showDate.getMonth() + 1).padStart(2, '0')}-${String(showDate.getDate()).padStart(2, '0')}`;
+    renderWallet(`/account/tickets?tab=all&from=${dateValue}&to=${dateValue}`);
+
+    expect(await screen.findByText('Concert night')).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Chi tiết: Vé số 1' }));
+    await screen.findByText('ticket-1');
+    expect(screen.getByTestId('location').textContent).toContain(`from=${dateValue}`);
+    fireEvent.click(screen.getByRole('link', { name: 'Mở mã QR' }));
+    await screen.findByTestId('qr-value');
+    expect(screen.getByTestId('location').textContent).toContain(`/ticket-1/qr?tab=all&from=${dateValue}&to=${dateValue}`);
+  });
+
+  it('filters the wallet by show date and can clear the range', async () => {
+    renderWallet();
+    await screen.findByText('Concert night');
+    fireEvent.change(screen.getByLabelText('Suất diễn từ ngày'), { target: { value: '2099-01-01' } });
+    expect(await screen.findByText('Không có vé nào.')).toBeTruthy();
+    expect(screen.getByTestId('location').textContent).toContain('from=2099-01-01');
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa ngày lọc' }));
+    expect(await screen.findByText('Concert night')).toBeTruthy();
+  });
+
+  it('refreshes the wallet while a paid order is waiting for ticket issuance', async () => {
+    let ticketRequests = 0;
+    const intervals: (() => void)[] = [];
+    vi.spyOn(window, 'setInterval').mockImplementation((handler: TimerHandler) => {
+      if (typeof handler === 'function') intervals.push(handler as () => void);
+      return intervals.length as unknown as number;
+    });
+    vi.spyOn(window, 'clearInterval').mockImplementation(() => undefined);
+    const paidAt = new Date().toISOString();
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v1/me/tickets')) {
+        ticketRequests += 1;
+        return ticketRequests === 1 ? raw({ items: [], hasMore: false }) : raw({ items: [TICKET], hasMore: false });
+      }
+      if (url.includes('/api/booking/orders')) {
+        return raw({ items: [{ orderId: 'order-1', status: 'Paid', createdAt: paidAt, paidAt }], totalCount: 1, page: 1, pageSize: 20 });
+      }
+      return raw({});
+    });
+    renderWallet();
+
+    expect(await screen.findByText('Đơn đã thanh toán. Ví sẽ tự làm mới khi vé được cấp.')).toBeTruthy();
+    await act(async () => { intervals[intervals.length - 1]?.(); });
+    expect(await screen.findByText('Concert night')).toBeTruthy();
+    expect(ticketRequests).toBe(2);
+  });
+
+  it('checks later order pages before deciding no paid order is waiting for ticket issuance', async () => {
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v1/me/tickets')) return raw({ items: [], hasMore: false });
+      if (url.includes('/api/booking/orders')) {
+        const page = Number(new URL(url, window.location.origin).searchParams.get('page'));
+        const items = page === 1
+          ? Array.from({ length: 20 }, (_, index) => ({ orderId: `cancelled-${index}`, status: 'Cancelled' }))
+          : [{ orderId: 'paid-order-later-page', status: 'Paid', createdAt: new Date().toISOString() }];
+        return raw({ items, totalCount: 21, page, pageSize: 20 });
+      }
+      return raw({});
+    });
+
+    renderWallet();
+
+    expect(await screen.findByText('Đơn đã thanh toán. Ví sẽ tự làm mới khi vé được cấp.')).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/booking/orders?page=2&pageSize=20'))).toBe(true);
+  });
+
+  it('bounds issuance lookup to the 60 newest orders', async () => {
+    const requestedPages: number[] = [];
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v1/me/tickets')) return raw({ items: [], hasMore: false });
+      if (url.includes('/api/booking/orders')) {
+        const page = Number(new URL(url, window.location.origin).searchParams.get('page'));
+        requestedPages.push(page);
+        return raw({
+          items: Array.from({ length: 20 }, (_, index) => ({ orderId: `cancelled-${page}-${index}`, status: 'Cancelled' })),
+          totalCount: 1000,
+          page,
+          pageSize: 20,
+        });
+      }
+      return raw({});
+    });
+
+    renderWallet();
+
+    expect(await screen.findByRole('link', { name: 'Khám phá sự kiện' })).toBeTruthy();
+    expect(requestedPages).toEqual([1, 2, 3]);
+  });
+
   it('shows ticket details from a direct link and loads older pages until found', async () => {
     const older = { ...TICKET, ticketId: 'ticket-older', ordinal: 2 };
     let requests = 0;
@@ -126,6 +222,40 @@ describe('TicketWalletPage', () => {
     expect(storedValues).not.toContain(QR_TOKEN);
     expect(screen.getByTestId('location').textContent).not.toContain(QR_TOKEN);
     expect(fetchMock.mock.calls.every(([url]) => !String(url).includes(QR_TOKEN))).toBe(true);
+  });
+
+  it('retries QR loading after a server error', async () => {
+    let qrRequests = 0;
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/qr')) {
+        qrRequests += 1;
+        return qrRequests === 1
+          ? raw({ errorCode: 'QR_NOT_CONFIGURED' }, 503)
+          : raw({ ticketId: TICKET.ticketId, showId: TICKET.showId, token: QR_TOKEN, kid: 'k1', expiresAt: '2026-10-01T09:00:00Z' });
+      }
+      if (url.includes('/api/v1/me/tickets')) return raw({ items: [TICKET], hasMore: false });
+      if (url.includes('/api/booking/orders')) return raw({ items: [], totalCount: 0, page: 1, pageSize: 100 });
+      return raw({});
+    });
+    renderWallet('/account/tickets/ticket-1/qr');
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Tải mã QR mới' }));
+    expect(await screen.findByTestId('qr-value')).toBeTruthy();
+    expect(qrRequests).toBe(2);
+  });
+
+  it('hides the QR in the background and requires a fresh code on return', async () => {
+    renderWallet('/account/tickets/ticket-1/qr');
+    expect(await screen.findByTestId('qr-value')).toBeTruthy();
+    const hidden = vi.spyOn(document, 'hidden', 'get');
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.queryByTestId('qr-value')).toBeNull();
+    expect(screen.getByText(/mã QR đã được ẩn/i)).toBeTruthy();
+    hidden.mockRestore();
+    fireEvent.click(screen.getByRole('button', { name: 'Tải mã QR mới' }));
+    expect(await screen.findByTestId('qr-value')).toBeTruthy();
   });
 
   it('does not offer QR for a revoked ticket', async () => {

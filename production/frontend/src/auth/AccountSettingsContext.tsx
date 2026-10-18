@@ -84,6 +84,7 @@ const accountMessages = {
     tickets: {
       eyebrow: 'VÍ VÉ', title: 'Vé của tôi', description: 'Xem vé đã cấp và mở mã QR khi đến sự kiện.',
       tabsLabel: 'Lọc vé', tabs: { all: 'Tất cả', upcoming: 'Sắp tới', past: 'Đã bắt đầu', cancelled: 'Đã thu hồi' },
+      fromDate: 'Suất diễn từ ngày', toDate: 'Đến ngày', clearDates: 'Xóa ngày lọc',
       showSession: 'Suất diễn', unknownEvent: 'Chưa có tên sự kiện', dateUnavailable: 'Chưa có giờ bắt đầu', venueUnavailable: 'Chưa có địa điểm', seatUnavailable: 'Chưa có dữ liệu ghế',
       ticketCount: (count: number) => `${count} vé`, orderLabel: 'Đơn hàng', ticketNumber: (ordinal: number) => `Vé số ${ordinal}`,
       issued: 'Đã cấp', revoked: 'Đã thu hồi', revokedNote: 'Vé đã bị thu hồi nên không thể dùng để vào cổng.',
@@ -187,6 +188,7 @@ const accountMessages = {
     tickets: {
       eyebrow: 'TICKET WALLET', title: 'My tickets', description: 'View issued tickets and open the QR code at the event.',
       tabsLabel: 'Filter tickets', tabs: { all: 'All', upcoming: 'Upcoming', past: 'Started', cancelled: 'Revoked' },
+      fromDate: 'Show date from', toDate: 'Through date', clearDates: 'Clear dates',
       showSession: 'Show time', unknownEvent: 'Event name unavailable', dateUnavailable: 'Start time unavailable', venueUnavailable: 'Venue unavailable', seatUnavailable: 'Seat details unavailable',
       ticketCount: (count: number) => `${count} tickets`, orderLabel: 'Order', ticketNumber: (ordinal: number) => `Ticket ${ordinal}`,
       issued: 'Issued', revoked: 'Revoked', revokedNote: 'This ticket was revoked and cannot be used for entry.',

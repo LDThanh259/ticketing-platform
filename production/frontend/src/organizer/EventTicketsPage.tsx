@@ -74,8 +74,10 @@ export default function EventTicketsPage() {
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
+    setData(null);
     try {
-      setData(await organizerApi.getEventInventory(eventId, signal));
+      const next = await organizerApi.getEventInventory(eventId, signal);
+      if (!signal?.aborted) setData(next);
     } catch (reason) {
       if (!signal?.aborted) setError(reason instanceof Error ? reason.message : t.error);
     } finally {
