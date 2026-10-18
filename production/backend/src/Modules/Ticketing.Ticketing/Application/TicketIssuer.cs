@@ -1,10 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Domain;
-using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Outbox;
@@ -47,7 +45,7 @@ public interface ITicketIssuer
 /// </summary>
 public sealed class TicketIssuer(
     TicketingDbContext db,
-    BookingDbContext booking,
+    IOrderTicketingReader orderReader,
     IOrderSeatAllocationReader allocations,
     ICrossModuleUnitOfWork uow,
     IOutboxRepository outbox,
@@ -65,20 +63,12 @@ public sealed class TicketIssuer(
         await using var unit = uow;
         var dbNow = await uow.BeginAsync(ct);
         uow.Enlist(db);
-        uow.Enlist(booking);
 
         // Serialize mọi lần phát hành cho order này: consumer thứ hai (message khác, replica
         // khác) chờ ở đây rồi đọc thấy vé đã có và không ghi gì thêm.
         // PaymentSettlementService cũng khoá orders nhưng đã commit trước khi message tới
         // đây, nên không có deadlock với nó.
-        if (booking.Database.IsRelational())
-            await LockOrderAsync(orderId, ct);
-
-        var order = await booking.Orders
-            .AsNoTracking()
-            .Include(x => x.Items)
-            .Include(x => x.Hold)
-            .SingleOrDefaultAsync(x => x.Id == orderId, ct);
+        var order = await orderReader.LockForTicketingAsync(orderId, ct);
         if (order is null)
             throw new OutboxPermanentException(
                 $"payment.confirmed references order {orderId} which does not exist.");
@@ -99,7 +89,7 @@ public sealed class TicketIssuer(
         if (order.Status != OrderStatus.Paid || order.PaidAt is null)
             throw new OutboxPermanentException(
                 $"Order {orderId} is {order.Status}, not Paid. Refusing to issue tickets.");
-        if (order.Hold is null)
+        if (order.ShowId is null)
             throw new OutboxPermanentException(
                 $"Order {orderId} has no hold; the ticket show cannot be resolved.");
         if (order.Items.Count == 0)
@@ -145,7 +135,7 @@ public sealed class TicketIssuer(
                     Id = TicketId(item.Id, ordinal),
                     OrderItemId = item.Id,
                     Ordinal = ordinal,
-                    ShowId = order.Hold.ShowId,
+                    ShowId = order.ShowId.Value,
                     EventName = order.EventName,
                     ShowStartAt = order.ShowStartAt,
                     VenueName = order.VenueName,
@@ -185,7 +175,7 @@ public sealed class TicketIssuer(
             // KHÔNG log actor/tokens/URL provider — chỉ id nội bộ đã chuẩn hoá.
             logger.LogInformation(
                 "Issued {Created} tickets for order {OrderId} (show {ShowId}); {Existing} already existed.",
-                created, orderId, order.Hold.ShowId, taken.Count - created);
+                created, orderId, order.ShowId, taken.Count - created);
         }
 
         return new TicketIssuanceResult(created, taken.Count - created);
@@ -205,13 +195,5 @@ public sealed class TicketIssuer(
         bytes[6] = (byte)((bytes[6] & 0x0F) | 0x50);   // version 5
         bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);   // variant RFC 4122
         return new Guid(bytes);
-    }
-
-    private async Task LockOrderAsync(Guid orderId, CancellationToken ct)
-    {
-        await using var command = new NpgsqlCommand(
-            """SELECT "Id" FROM "orders" WHERE "Id" = @id FOR UPDATE""", uow.Connection, uow.Transaction);
-        command.Parameters.Add(new NpgsqlParameter("id", orderId));
-        await command.ExecuteNonQueryAsync(ct);
     }
 }
