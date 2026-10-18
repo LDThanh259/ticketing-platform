@@ -2,6 +2,8 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Abstractions;
@@ -43,23 +45,33 @@ public sealed class OrganizerPayoutsController(
     {
         if (string.IsNullOrWhiteSpace(request.ReferenceId) || request.ReferenceId.Trim().Length > 200)
             return BadRequest(new { error = "payout_reference_required" });
+        if (currentUser.UserId is not Guid actor) return Unauthorized();
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockOrderAsync(orderId, ct);
         var order = await db.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
         if (order is null) return NotFound();
+        if (order.Status is not OrderStatus.Paid and not OrderStatus.Refunded)
+            return Conflict(new { error = "order_not_settled" });
         if (order.PayoutStatus != PayoutStatus.PayoutScheduled)
             return Conflict(new { error = "invalid_payout_transition", currentStatus = order.PayoutStatus?.ToString() });
-        if (currentUser.UserId is not Guid actor) return Unauthorized();
 
         order.PayoutStatus = PayoutStatus.PayoutConfirmed;
         order.PayoutConfirmedAt = DateTime.UtcNow;
         order.PayoutConfirmedBy = actor;
         order.PayoutReference = request.ReferenceId.Trim();
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         await WriteAuditAsync("payout.confirmed", order, ct);
         return Ok(View(order));
     }
 
     private async Task<IActionResult> Transition(Guid orderId, PayoutStatus from, PayoutStatus to, CancellationToken ct)
     {
+        if (currentUser.UserId is not Guid actor) return Unauthorized();
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockOrderAsync(orderId, ct);
         var order = await db.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
         if (order is null) return NotFound();
         if (order.Status is not OrderStatus.Paid and not OrderStatus.Refunded)
@@ -68,7 +80,6 @@ public sealed class OrganizerPayoutsController(
             return Conflict(new { error = order.PayoutStatus is null ? "payout_unknown" : "invalid_payout_transition", currentStatus = order.PayoutStatus?.ToString() });
         if (to == PayoutStatus.PayoutScheduled && order.OrganizerPayableMinor <= 0)
             return Conflict(new { error = "no_positive_payout_amount" });
-        if (currentUser.UserId is not Guid actor) return Unauthorized();
 
         order.PayoutStatus = to;
         if (to == PayoutStatus.Reconciled)
@@ -82,8 +93,21 @@ public sealed class OrganizerPayoutsController(
             order.PayoutScheduledBy = actor;
         }
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         await WriteAuditAsync(to == PayoutStatus.Reconciled ? "payout.reconciled" : "payout.scheduled", order, ct);
         return Ok(View(order));
+    }
+
+    private async Task LockOrderAsync(Guid orderId, CancellationToken ct)
+    {
+        var transaction = db.Database.CurrentTransaction
+            ?? throw new InvalidOperationException("Payout transaction has not started.");
+        await using var command = new NpgsqlCommand(
+            """SELECT "Id" FROM "orders" WHERE "Id" = @id FOR UPDATE""",
+            (NpgsqlConnection)db.Database.GetDbConnection(),
+            (NpgsqlTransaction)transaction.GetDbTransaction());
+        command.Parameters.AddWithValue("id", orderId);
+        await command.ExecuteScalarAsync(ct);
     }
 
     private static object View(Order order) => new

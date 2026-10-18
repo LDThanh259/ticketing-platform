@@ -1172,8 +1172,66 @@ public static class PaymentEndpoints
                 DateTimeOffset.UtcNow), ct);
         }
 
+        // Lock payment and order together so payout confirmation cannot pass the refund request.
+        await using var requestTransaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
+        var createdAt = DateTime.UtcNow;
+        if (requestTransaction is not null)
+        {
+            var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+            var transaction = (NpgsqlTransaction)requestTransaction.GetDbTransaction();
+            booking.Database.SetDbConnection(connection);
+            booking.Database.UseTransaction(transaction);
+            createdAt = await DatabaseNowAsync(db, ct);
+            await LockAsync(connection, transaction, """SELECT "Id" FROM "payment_attempts" WHERE "Id" = @id FOR UPDATE""", id, ct);
+            await db.Entry(attempt).ReloadAsync(ct);
+            await LockAsync(connection, transaction, """SELECT "Id" FROM "orders" WHERE "Id" = @id FOR UPDATE""", attempt.OrderId, ct);
+            await booking.Entry(order).ReloadAsync(ct);
+        }
+
+        if (order.PayoutStatus == PayoutStatus.PayoutConfirmed)
+        {
+            if (requestTransaction is not null)
+            {
+                await requestTransaction.RollbackAsync(ct);
+                booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+            }
+            return Results.Conflict(new { error = "payout_confirmed_refund_blocked" });
+        }
+
         // Unique (PaymentAttemptId, Type) chọn đúng MỘT logical refund cho mỗi payment:
         // caller dùng key khác cũng không tạo refund thứ hai và không gọi provider lần hai.
+        var existingRefund = await db.PaymentExceptions.AsNoTracking().SingleOrDefaultAsync(
+            x => x.PaymentAttemptId == id && x.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation, ct);
+        if (existingRefund is not null)
+        {
+            if (requestTransaction is not null)
+            {
+                await requestTransaction.RollbackAsync(ct);
+                booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+            }
+            return RefundAccepted(id, attempt.Status, existingRefund.Id, existingRefund.RequiresManualReview);
+        }
+        if (attempt.Status is not (PaymentStatus.Paid or PaymentStatus.UnknownPendingReconciliation))
+        {
+            if (requestTransaction is not null)
+            {
+                await requestTransaction.RollbackAsync(ct);
+                booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+            }
+            return Results.Conflict(new { error = "payment_not_refundable" });
+        }
+        if (!string.Equals(attempt.Provider, provider.ProviderName, StringComparison.OrdinalIgnoreCase))
+        {
+            if (requestTransaction is not null)
+            {
+                await requestTransaction.RollbackAsync(ct);
+                booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+            }
+            return Results.Conflict(new { error = "refund_provider_not_supported" });
+        }
+
         var exceptionId = Guid.NewGuid();
         var providerRequestId = $"refund-{exceptionId:N}";
         var exception = new PaymentException
@@ -1182,16 +1240,15 @@ public static class PaymentEndpoints
             IdempotencyKey = key, ProviderRequestId = providerRequestId, Reason = reason, AmountMinor = attempt.AmountMinor,
             RefundReason = refundReason,
             ProviderReference = attempt.ProviderReference, Status = PaymentExceptionStatus.Pending,
-            CreatedAt = DateTime.UtcNow, CreatedBy = user.UserId?.ToString()
+            CreatedAt = createdAt, CreatedBy = user.UserId?.ToString()
         };
-        await using var requestTransaction = db.Database.IsRelational()
-            ? await db.Database.BeginTransactionAsync(ct)
-            : null;
         attempt.RefundReason = refundReason;
+        if (order.Status == OrderStatus.Paid) order.Status = OrderStatus.RefundPending;
         db.PaymentExceptions.Add(exception);
         try
         {
             await db.SaveChangesAsync(ct);
+            await booking.SaveChangesAsync(ct);
             var refundRequested = new
             {
                 exceptionId = exception.Id,
@@ -1213,15 +1270,34 @@ public static class PaymentEndpoints
                     (NpgsqlConnection)db.Database.GetDbConnection(),
                     (NpgsqlTransaction)requestTransaction.GetDbTransaction(), ct);
                 await requestTransaction.CommitAsync(ct);
+                db.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+                booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+                await requestTransaction.DisposeAsync();
             }
         }
         catch (DbUpdateException)
         {
+            if (requestTransaction is not null)
+            {
+                await requestTransaction.RollbackAsync(ct);
+                booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+            }
             db.ChangeTracker.Clear();
-            var winner = await db.PaymentExceptions.AsNoTracking().SingleAsync(
+            booking.ChangeTracker.Clear();
+            var winner = await db.PaymentExceptions.AsNoTracking().SingleOrDefaultAsync(
                 x => x.PaymentAttemptId == id && x.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation, ct);
+            if (winner is null) throw;
             var current = await db.PaymentAttempts.AsNoTracking().SingleAsync(x => x.Id == id, ct);
             return RefundAccepted(id, current.Status, winner.Id, winner.RequiresManualReview);
+        }
+        catch
+        {
+            if (requestTransaction is not null)
+            {
+                await requestTransaction.RollbackAsync(ct);
+                booking.Database.UseTransaction((System.Data.Common.DbTransaction?)null);
+            }
+            throw;
         }
 
         await WriteRefundAuditAsync(audit, http, user.UserId, attempt, reason,
@@ -1317,6 +1393,14 @@ public static class PaymentEndpoints
         await WriteRefundAuditAsync(audit, http, user.UserId, attempt, reason,
             "provider_pending_reconciliation_scheduled", refund.ProviderRefundReference, refund.Status.ToString(), ct);
         return RefundAccepted(id, attempt.Status, exception.Id, requiresManualReview: false);
+    }
+
+    private static async Task LockAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, string sql, Guid id, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.Add(new NpgsqlParameter("id", id));
+        await command.ExecuteScalarAsync(ct);
     }
 
     private static Task WriteRefundAuditAsync(
