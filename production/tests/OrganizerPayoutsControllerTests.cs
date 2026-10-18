@@ -60,6 +60,24 @@ public sealed class OrganizerPayoutsControllerTests
     }
 
     [Fact]
+    public async Task ConfirmRejectsOrderWhileRefundIsPending()
+    {
+        await using var db = CreateDb();
+        var orderId = await SeedOrderAsync(db, PayoutStatus.PayoutScheduled, payableMinor: 900);
+        var order = await db.Orders.SingleAsync(item => item.Id == orderId);
+        order.Status = OrderStatus.RefundPending;
+        await db.SaveChangesAsync();
+        var controller = CreateController(db, new InMemoryAuditLogService(), Guid.NewGuid());
+
+        var conflict = Assert.IsType<ConflictObjectResult>(await controller.Confirm(
+            orderId, new ConfirmPayoutRequest("bank-ref-123"), CancellationToken.None));
+        using var response = JsonDocument.Parse(JsonSerializer.Serialize(conflict.Value));
+        Assert.Equal("order_not_settled", response.RootElement.GetProperty("error").GetString());
+        Assert.Equal(PayoutStatus.PayoutScheduled,
+            (await db.Orders.SingleAsync(item => item.Id == orderId)).PayoutStatus);
+    }
+
+    [Fact]
     public void ControllerRequiresTheDedicatedGlobalPayoutPermission()
     {
         var permission = Assert.Single(typeof(OrganizerPayoutsController)

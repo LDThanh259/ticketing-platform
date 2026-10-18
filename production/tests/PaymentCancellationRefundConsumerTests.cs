@@ -86,6 +86,83 @@ public sealed class PaymentCancellationRefundConsumerTests
         Assert.Equal(OrderStatus.RefundPending, (await verifyBooking.Orders.SingleAsync()).Status);
     }
 
+    [Fact]
+    public async Task EventCancelled_AfterPayoutConfirmation_CreatesManualReviewItem()
+    {
+        var database = Guid.NewGuid().ToString("N");
+        var paymentOptions = new DbContextOptionsBuilder<PaymentDbContext>()
+            .UseInMemoryDatabase(database).Options;
+        var bookingOptions = new DbContextOptionsBuilder<BookingDbContext>()
+            .UseInMemoryDatabase(database).Options;
+        var eventId = Guid.NewGuid();
+        var showId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        var holdId = Guid.NewGuid();
+        var orderId = Guid.NewGuid();
+        var attemptId = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+
+        await using (var booking = new BookingDbContext(bookingOptions))
+        {
+            booking.Holds.Add(new Hold
+            {
+                Id = holdId, ShowId = showId, ActorId = actorId, Status = HoldStatus.Converted,
+                ExpiresAt = now.AddMinutes(-5), CreatedAt = now.AddMinutes(-20)
+            });
+            booking.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order
+            {
+                Id = orderId, HoldId = holdId, ActorId = actorId, Status = OrderStatus.Paid,
+                AmountMinor = 1000, Currency = "USD", ExpiresAt = now.AddMinutes(-5),
+                CreatedAt = now.AddMinutes(-20), TicketSubtotalMinor = 1000,
+                PlatformFeeMinor = 0, PlatformFeeRefundedMinor = 0, VatOnFeeMinor = 0,
+                BuyerTotalMinor = 1000, FeeBearer = "Organizer", FeePolicyId = Guid.Parse("a4f13f63-8128-4cbe-a3df-4cb173ff1c20"), FeePolicyVersion = 0,
+                OrganizerPayableMinor = 1000, PayoutStatus = PayoutStatus.PayoutConfirmed,
+                PayoutReference = "payout-123", PayoutConfirmedBy = actorId, PayoutConfirmedAt = now
+            }));
+            await booking.SaveChangesAsync();
+        }
+
+        await using (var payments = new PaymentDbContext(paymentOptions))
+        {
+            payments.PaymentAttempts.Add(new PaymentAttempt
+            {
+                Id = attemptId, OrderId = orderId, ActorId = actorId, IdempotencyKey = "payment-key",
+                Provider = "PayPal", ProviderReference = "PP-1", ProviderTransactionReference = "CAP-1",
+                AmountMinor = 1000, Currency = "USD", Status = PaymentStatus.Paid,
+                ExpiresAt = now.AddMinutes(-5), CreatedAt = now.AddMinutes(-20)
+            });
+            await payments.SaveChangesAsync();
+        }
+
+        var payload = JsonSerializer.Serialize(new EventCancelledIntegrationEvent(eventId, "Venue unavailable", DateTimeOffset.UtcNow));
+        var message = new OutboxMessage(Guid.NewGuid(), "event", eventId.ToString(), CatalogEventTypes.EventCancelled,
+            payload, DateTimeOffset.UtcNow, null, 0, DateTimeOffset.UtcNow, null, null);
+
+        await using (var payments = new PaymentDbContext(paymentOptions))
+        await using (var booking = new BookingDbContext(bookingOptions))
+        {
+            var consumer = new PaymentCancellationRefundConsumer(
+                CatalogEventTypes.EventCancelled, payments, booking, new FakeCatalogEventReader(showId),
+                new PaymentReconciliationOptions(), NullLogger<PaymentCancellationRefundConsumer>.Instance);
+            await consumer.HandleAsync(message, CancellationToken.None);
+        }
+
+        await using var verify = new PaymentDbContext(paymentOptions);
+        var exception = await verify.PaymentExceptions.SingleAsync();
+        Assert.Equal(PaymentExceptionStatus.Pending, exception.Status);
+        Assert.True(exception.RequiresManualReview);
+        Assert.Equal("cancellation_refund_blocked_payout_confirmed", exception.ReconciliationNote);
+        Assert.Equal(RefundReason.OrganizerCancelled, exception.RefundReason);
+        var attempt = await verify.PaymentAttempts.SingleAsync();
+        Assert.True(attempt.RequiresManualReview);
+        Assert.Equal(RefundReason.OrganizerCancelled, attempt.RefundReason);
+
+        await using var verifyBooking = new BookingDbContext(bookingOptions);
+        var order = await verifyBooking.Orders.SingleAsync();
+        Assert.Equal(OrderStatus.Paid, order.Status);
+        Assert.Equal(PayoutStatus.PayoutConfirmed, order.PayoutStatus);
+    }
+
     private sealed class FakeCatalogEventReader(Guid showId) : ICatalogEventReader
     {
         public Task<CatalogEventContextDto?> GetByEventAsync(Guid eventId, CancellationToken cancellationToken = default)

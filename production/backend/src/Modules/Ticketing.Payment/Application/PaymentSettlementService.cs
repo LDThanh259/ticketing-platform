@@ -199,8 +199,20 @@ public sealed class PaymentSettlementService(
         // Recheck sau khi khóa: attempt đã ở trạng thái tài chính cuối thì chỉ ACK,
         // không đổi state, không phát outbox lần hai.
         if (attempt.Status is PaymentStatus.Paid or PaymentStatus.Refunded)
+        {
+            await ResolveManualReviewArtifactsAsync(attempt.Id, dbNow, ct);
+            attempt.RequiresManualReview = await db.PaymentExceptions.AnyAsync(x =>
+                x.PaymentAttemptId == attempt.Id && x.Status == PaymentExceptionStatus.Pending
+                    && x.Type != PaymentExceptionTypes.PaymentRequiresManualReview
+                    && x.Type != PaymentExceptionTypes.AmountMismatch
+                    && x.RequiresManualReview, ct);
+            attempt.NextReconciliationAt = null;
+            if (!attempt.RequiresManualReview)
+                attempt.ReconciliationNote = null;
+            attempt.LastReconciledAt = dbNow;
             return await AcknowledgeAsync(providerEvent, attempt, PaymentSettlementOutcome.AlreadyResolved,
-                attempt.Status.ToString(), ct);
+                attempt.Status.ToString(), ct, persistWithoutProviderEvent: true);
+        }
 
         // Chỉ LateSuccess/Refund đang chờ mới chặn settle: hai loại này đã giữ khoản tiền đó cho một
         // quy trình khác. Discrepancy cần người xem (PaymentRequiresManualReview) KHÔNG chặn — nếu không,
@@ -598,11 +610,13 @@ public sealed class PaymentSettlementService(
     /// <summary>ACK idempotent: ghi dấu provider event rồi commit, hoặc rollback khi không có event.</summary>
     private async Task<PaymentSettlementResult> AcknowledgeAsync(
         PaymentProviderEvent? providerEvent, PaymentAttempt attempt,
-        PaymentSettlementOutcome outcome, string detail, CancellationToken ct)
+        PaymentSettlementOutcome outcome, string detail, CancellationToken ct,
+        bool persistWithoutProviderEvent = false)
     {
-        if (providerEvent is not null)
+        if (providerEvent is not null || persistWithoutProviderEvent)
         {
-            providerEvent.ResponseJson = JsonSerializer.Serialize(new { status = "acknowledged" }, Json);
+            if (providerEvent is not null)
+                providerEvent.ResponseJson = JsonSerializer.Serialize(new { status = "acknowledged" }, Json);
             await db.SaveChangesAsync(ct);
             await uow.CommitAsync(ct);
         }
@@ -655,6 +669,8 @@ public sealed class PaymentSettlementService(
                 exception.CreatedAt = dbNow;
             exception.Status = PaymentExceptionStatus.Pending;
             exception.RequiresManualReview = true;
+            exception.ManualReviewAcknowledgedAt = null;
+            exception.ManualReviewAcknowledgedBy = null;
             exception.ReconciliationNote = "verified_provider_money_mismatch";
         }
 

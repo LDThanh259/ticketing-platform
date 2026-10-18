@@ -534,6 +534,29 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
     }
 
     [Fact]
+    public async Task Refund_RequestStoresReasonAndMovesOrderToRefundPending()
+    {
+        var attemptId = await SeedAttemptAsync(PaymentStatus.Paid, OrderExpiry(TimeSpan.FromMinutes(15)),
+            providerTransactionReference: "CAP-SEEDED-1");
+        _provider.RefundResult = new PaymentProviderRefundResult(
+            "REF-UNCONFIRMED", PaymentProviderStatus.Pending, "{}");
+
+        var response = await PostRefundAsync(attemptId, "refund-key-1", "customer request");
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var attempt = await ReadAttemptAsync(attemptId);
+        Assert.Equal(RefundReason.BuyerRequested, attempt.RefundReason);
+        var exception = await ReadSingleExceptionAsync(attemptId);
+        Assert.Equal(RefundReason.BuyerRequested, exception.RefundReason);
+        Assert.Equal(PaymentExceptionStatus.Pending, exception.Status);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var booking = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+        var order = await booking.Orders.AsNoTracking().SingleAsync(x => x.Id == attempt.OrderId);
+        Assert.Equal(OrderStatus.RefundPending, order.Status);
+    }
+
+    [Fact]
     public async Task Refund_VerifiedProviderSuccess_DelegatesTransitionOnceWithRefundReference()
     {
         var attemptId = await SeedAttemptAsync(PaymentStatus.Paid, OrderExpiry(TimeSpan.FromMinutes(15)),
