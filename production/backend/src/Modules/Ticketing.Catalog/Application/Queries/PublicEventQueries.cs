@@ -2,9 +2,7 @@ using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Core.Models.Paging;
-using Ticketing.MapDefinition.Api;
-using Ticketing.MapDefinition.Application;
-using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
 
 namespace Ticketing.Catalog.Application.Queries;
 
@@ -106,7 +104,7 @@ public sealed class PublicEventQueries
     /// <c>MapVersionId == null</c> (legacy/unassigned compatibility; no age cutoff).
     /// </summary>
     public async Task<VenueMapDto?> GetPublicLegacyShowMapAsync(
-        Guid showId, VenueMapService venueMaps, CancellationToken ct = default)
+        Guid showId, ILegacyShowMapReader venueMaps, CancellationToken ct = default)
     {
         var eventAggregate = await _repository.GetEventByShowIdAsync(showId, ct);
         if (eventAggregate is null || !eventAggregate.Status.IsPubliclyVisible())

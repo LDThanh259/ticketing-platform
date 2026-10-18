@@ -2,8 +2,7 @@ using System.Text.Json;
 using Ticketing.Core.Contracts.IntegrationEvents;
 using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Outbox;
-using Ticketing.MapDefinition.Api;
-using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Inventory.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -59,7 +58,7 @@ public sealed class EventPublishedConsumer(
             throw new OutboxPermanentException($"Cannot deserialize EventPublishedIntegrationEvent from message {message.Id}.");
         ValidateLegacyCompatibility(evt);
         var mapCache = new Dictionary<Guid, VenueMapDto?>();
-        var validated = new List<(TicketTypePayload Ticket, SectionLayout? Layout)>();
+        var validated = new List<(TicketTypePayload Ticket, MapSectionLayout? Layout)>();
         var ticketIds = new HashSet<Guid>();
 
         // Validate the complete message before provisioning anything. A later
@@ -106,7 +105,7 @@ public sealed class EventPublishedConsumer(
                     $"Section {tt.SeatMapSectionId.Value} for TicketType {tt.TicketTypeId} was not found in MapDefinition.");
             }
 
-            if (layout.Type == Ticketing.MapDefinition.Domain.SectionType.Seated)
+            if (layout.Type == MapSectionType.Seated)
             {
                 if (tt.Capacity <= 0 || layout.Seats.Count != tt.Capacity)
                 {
@@ -149,7 +148,7 @@ public sealed class EventPublishedConsumer(
                     continue;
                 }
 
-                if (layout!.Type == Ticketing.MapDefinition.Domain.SectionType.Seated)
+                if (layout!.Type == MapSectionType.Seated)
                 {
                     var count = await provisioning.ProvisionSeatsAsync(tt.ShowId, tt.TicketTypeId, layout.Seats, ct);
                     logger.LogInformation(

@@ -3,7 +3,7 @@ using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Money;
 using Ticketing.Core.Resources;
-using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Media.Application.Abstractions;
 
 namespace Ticketing.Catalog.Application.Commands;

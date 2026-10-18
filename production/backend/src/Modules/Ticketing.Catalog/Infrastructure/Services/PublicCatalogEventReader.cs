@@ -1,6 +1,6 @@
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Enums;
-using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Media.Application.Abstractions;
 
 namespace Ticketing.Catalog.Infrastructure.Services;

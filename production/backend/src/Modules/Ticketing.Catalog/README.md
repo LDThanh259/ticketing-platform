@@ -15,7 +15,7 @@ Infrastructure/        CatalogDbContext (EF Core), CatalogRepository, Workers/Sh
 Options/               CatalogOptions
 ```
 
-Module dependency: Catalog → MapDefinition (`ISeatMapReader` để lấy section capacity), Catalog → Media (`IMediaReader` cho banner).
+Cross-module dependencies use `Ticketing.Core.Contracts`: Catalog reads immutable map snapshots through `IMapVersionReader` and provides `IMapDefinitionVenueScope` for MapDefinition lifecycle checks. Catalog does not reference the MapDefinition project. Media remains a direct dependency for banner reads (`IMediaReader`).
 
 ## Domain model (tóm tắt)
 

@@ -2,10 +2,11 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Catalog.Domain.Enums;
+using Ticketing.Catalog.Infrastructure.Persistence;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.MapDefinition.Application;
-using Ticketing.MapDefinition.Application.Abstractions;
 
-namespace Ticketing.Catalog.Infrastructure.Persistence;
+namespace Ticketing.Api;
 
 /// <summary>
 /// Development-only recovery for legacy published offline shows that predate immutable map snapshots.
