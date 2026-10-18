@@ -10,7 +10,7 @@ namespace Ticketing.Inventory;
 
 /// <summary>
 /// Composition root extension for the Inventory module.
-/// Module dependency: Ticketing.Core, Ticketing.Infrastructure, Ticketing.MapDefinition.
+/// Module dependencies: Ticketing.Core and Ticketing.Infrastructure.
 ///
 /// Layer structure:
 ///   Api/           - Controllers, request/response DTOs, SignalR AvailabilityHub

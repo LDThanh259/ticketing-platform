@@ -13,7 +13,7 @@ public class InventoryUnit
     public Guid ShowId { get; set; }
     public Guid TicketTypeId { get; set; }
 
-    /// <summary>FK logic sang Ticketing.MapDefinition.SeatDefinition — KHÔNG có FK constraint xuyên module.</summary>
+    /// <summary>MapDefinition-owned seat identifier; no cross-module FK constraint.</summary>
     public Guid SeatDefinitionId { get; set; }
 
     /// <summary>Denormalized từ SeatDefinition lúc Provision — bất biến sau đó.</summary>

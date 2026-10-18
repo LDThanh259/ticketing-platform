@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
-using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Catalog.Infrastructure.Persistence;
 
 namespace Ticketing.Catalog.Infrastructure.Services;

@@ -3,9 +3,9 @@ using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
 using Ticketing.Core.Contracts.IntegrationEvents;
 using Ticketing.Core.Exceptions;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Core.Resources;
 using Ticketing.Identity.Infrastructure;
-using Ticketing.MapDefinition.Application.Abstractions;
 using Ticketing.Infrastructure.Outbox;
 using Npgsql;
 

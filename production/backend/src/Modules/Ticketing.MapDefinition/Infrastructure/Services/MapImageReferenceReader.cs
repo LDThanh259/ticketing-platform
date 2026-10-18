@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Ticketing.MapDefinition.Api;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Media.Application.Abstractions;
 using Ticketing.MapDefinition.Infrastructure.Persistence;
 

@@ -10,7 +10,7 @@ using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Infrastructure.Persistence;
 using Ticketing.Catalog.Tests.Fakes;
 using Ticketing.Core.Contracts.IntegrationEvents;
-using Ticketing.MapDefinition.Api;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
 using Ticketing.Identity.Infrastructure;

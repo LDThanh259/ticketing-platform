@@ -5,6 +5,7 @@ using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Infrastructure.Persistence;
+using Ticketing.MapDefinition.Domain;
 using Ticketing.MapDefinition.Infrastructure.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -345,6 +346,38 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
             CreateMessage(messageId, evt), CancellationToken.None));
 
         Assert.Contains(missingMapVersionId.ToString(), error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId)));
+        Assert.False(await inbox.IsProcessedAsync(
+            EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Handle_InvalidMapVersionSchema_IsPermanentAndDoesNotMarkProcessed()
+    {
+        var invalidMapVersionId = Guid.NewGuid();
+        await using (var mapDb = db.CreateMapDb())
+        {
+            mapDb.MapVersions.Add(MapVersion.Create(
+                invalidMapVersionId,
+                Guid.Parse(MapDefinitionTestFixture.VenueId),
+                2,
+                2,
+                "{}",
+                DateTime.UtcNow));
+            await mapDb.SaveChangesAsync();
+        }
+
+        var inbox = new InMemoryInboxRepository();
+        var messageId = Guid.NewGuid();
+        var evt = CreateEvent() with
+        {
+            TicketTypes = [CreateEvent().TicketTypes[0] with { MapVersionId = invalidMapVersionId }]
+        };
+
+        var error = await Assert.ThrowsAsync<OutboxPermanentException>(() => CreateConsumer(inbox).HandleAsync(
+            CreateMessage(messageId, evt), CancellationToken.None));
+
+        Assert.Contains("not found or is invalid", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId)));
         Assert.False(await inbox.IsProcessedAsync(
             EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));

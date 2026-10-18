@@ -1,0 +1,160 @@
+using System.Text.Json.Serialization;
+
+namespace Ticketing.Core.Contracts.MapDefinition;
+
+/// <summary>Stable cross-module contract for immutable venue map snapshots.</summary>
+public sealed record VenueMapDto(
+    [property: JsonPropertyName("venueId")] Guid VenueId,
+    [property: JsonPropertyName("mapImageUrl")] string? MapImageUrl,
+    [property: JsonPropertyName("mapImageRotation")] int MapImageRotation,
+    [property: JsonPropertyName("updatedAt")] DateTime? UpdatedAt,
+    [property: JsonPropertyName("version")] long Version,
+    [property: JsonPropertyName("sections")] IReadOnlyList<MapSectionDto> Sections);
+
+public sealed record MapSectionDto(
+    [property: JsonPropertyName("id")] Guid Id,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("type")] int Type,
+    [property: JsonPropertyName("points")] double[]? Points,
+    [property: JsonPropertyName("color")] string? Color,
+    [property: JsonPropertyName("gaCapacity")] int? GaCapacity,
+    [property: JsonPropertyName("seatCount")] int SeatCount,
+    [property: JsonPropertyName("rows")] IReadOnlyList<MapRowDto> Rows);
+
+public sealed record MapRowDto(
+    [property: JsonPropertyName("id")] Guid Id,
+    [property: JsonPropertyName("rowLabel")] string RowLabel,
+    [property: JsonPropertyName("displayOrder")] int DisplayOrder,
+    [property: JsonPropertyName("seatCount")] int SeatCount,
+    [property: JsonPropertyName("seats")] IReadOnlyList<MapSeatDto> Seats,
+    [property: JsonPropertyName("isGenerated")] bool IsGenerated = false);
+
+public sealed record MapSeatDto(
+    [property: JsonPropertyName("id")] Guid Id,
+    [property: JsonPropertyName("seatNumber")] string SeatNumber,
+    [property: JsonPropertyName("positionX")] decimal? PositionX,
+    [property: JsonPropertyName("positionY")] decimal? PositionY,
+    [property: JsonPropertyName("isActive")] bool IsActive);
+
+/// <summary>Wire values for section types in a map snapshot.</summary>
+public enum MapSectionType
+{
+    Ga = 0,
+    Seated = 1
+}
+
+/// <summary>Provisioning layout read from a validated immutable map snapshot.</summary>
+public sealed record MapSectionLayout(
+    Guid SectionId,
+    MapSectionType Type,
+    int? GaCapacity,
+    IReadOnlyList<MapSeatLayout> Seats);
+
+/// <summary>Seat fields Inventory stores on a provisioned unit.</summary>
+public sealed record MapSeatLayout(Guid SeatDefinitionId, string RowLabel, string SeatNumber);
+
+public interface IMapVersionReader
+{
+    /// <summary>Read a validated immutable map snapshot; missing or invalid versions return null.</summary>
+    Task<VenueMapDto?> GetMapAsync(Guid versionId, CancellationToken ct = default);
+
+    /// <summary>Read the current live-map revision used as a publish consistency token.</summary>
+    Task<long> GetLiveRevisionAsync(Guid venueId, CancellationToken ct = default);
+}
+
+/// <summary>Catalog data MapDefinition consults for ownership and lifecycle checks.</summary>
+public interface IMapDefinitionVenueScope
+{
+    Task<Guid?> GetVenueOwnerIdAsync(Guid venueId, CancellationToken ct = default);
+    Task<Guid?> GetVenueOrganizationIdAsync(Guid venueId, CancellationToken ct = default);
+    Task<bool> HasPublishedEventAsync(Guid venueId, CancellationToken ct = default);
+    Task<bool> HasTicketTypeReferenceAsync(Guid sectionId, CancellationToken ct = default);
+    Task<bool> IsVenuePublicAsync(Guid venueId, CancellationToken ct = default);
+    Task<bool> IsVersionAssignedToPublicShowAsync(Guid versionId, CancellationToken ct = default);
+    Task<bool> IsLegacyPublicShowAsync(Guid showId, Guid venueId, CancellationToken ct = default);
+    Task<int?> GetMaxTicketTypeCapacityAsync(Guid sectionId, CancellationToken ct = default);
+    Task<T> ExecuteWithVenueWriteLockAsync<T>(
+        Guid venueId, Func<Task<T>> action, CancellationToken ct = default);
+}
+
+/// <summary>MapDefinition-owned read path for explicitly supported legacy show maps.</summary>
+public interface ILegacyShowMapReader
+{
+    Task<VenueMapDto?> GetPublicLegacyShowMapAsync(
+        Guid showId, Guid venueId, CancellationToken ct = default);
+}
+
+public static class MapSnapshotExtensions
+{
+    public static bool IsTicketCapacityValid(this VenueMapDto? map, Guid sectionId, int capacity)
+    {
+        if (map is null || capacity <= 0) return false;
+        var section = map.Sections.FirstOrDefault(candidate => candidate.Id == sectionId);
+        var sectionCapacity = map.GetSectionCapacity(sectionId);
+        return section is not null
+            && sectionCapacity is { } limit
+            && (section.Type == (int)MapSectionType.Seated
+                ? capacity == limit
+                : capacity <= limit);
+    }
+
+    public static int? GetSectionCapacity(this VenueMapDto? map, Guid sectionId)
+    {
+        var section = map?.Sections.FirstOrDefault(candidate => candidate.Id == sectionId);
+        if (section is null || !IsKnownSectionType(section.Type)) return null;
+        if (section.Type == (int)MapSectionType.Ga)
+            return section.GaCapacity is >= 0 and <= 100_000 ? section.GaCapacity : null;
+
+        return TryReadActiveSeats(section, out var seats) ? seats.Count : null;
+    }
+
+    public static MapSectionLayout? GetSectionLayout(this VenueMapDto? map, Guid sectionId)
+    {
+        var section = map?.Sections.FirstOrDefault(candidate => candidate.Id == sectionId);
+        if (section is null || !IsKnownSectionType(section.Type)) return null;
+
+        if (section.Type == (int)MapSectionType.Ga)
+        {
+            return section.GaCapacity is >= 0 and <= 100_000
+                ? new MapSectionLayout(section.Id, MapSectionType.Ga, section.GaCapacity, [])
+                : null;
+        }
+
+        return TryReadActiveSeats(section, out var seats)
+            ? new MapSectionLayout(section.Id, MapSectionType.Seated, null, seats)
+            : null;
+    }
+
+    private static bool IsKnownSectionType(int type)
+        => type == (int)MapSectionType.Ga || type == (int)MapSectionType.Seated;
+
+    private static bool TryReadActiveSeats(MapSectionDto section, out List<MapSeatLayout> seats)
+    {
+        seats = [];
+        if (section.Rows is null || section.SeatCount < 0)
+            return false;
+
+        var activeCount = 0;
+        foreach (var row in section.Rows)
+        {
+            if (row is null || row.Seats is null || string.IsNullOrWhiteSpace(row.RowLabel) || row.SeatCount < 0)
+                return false;
+
+            var rowActiveCount = 0;
+            foreach (var seat in row.Seats)
+            {
+                if (seat is null || seat.Id == Guid.Empty || string.IsNullOrWhiteSpace(seat.SeatNumber))
+                    return false;
+                if (!seat.IsActive) continue;
+
+                seats.Add(new MapSeatLayout(seat.Id, row.RowLabel, seat.SeatNumber));
+                activeCount++;
+                rowActiveCount++;
+            }
+            if (rowActiveCount != row.SeatCount)
+                return false;
+        }
+
+        return activeCount == section.SeatCount;
+    }
+}
