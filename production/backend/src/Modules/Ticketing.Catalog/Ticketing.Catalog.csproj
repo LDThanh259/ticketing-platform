@@ -23,7 +23,6 @@
     <ProjectReference Include="..\..\Ticketing.Infrastructure\Ticketing.Infrastructure.csproj" />
     <ProjectReference Include="..\Ticketing.Identity\Ticketing.Identity.csproj" />
     <ProjectReference Include="..\Ticketing.Media\Ticketing.Media.csproj" />
-    <ProjectReference Include="..\Ticketing.MapDefinition\Ticketing.MapDefinition.csproj" />
   </ItemGroup>
 
   <ItemGroup>

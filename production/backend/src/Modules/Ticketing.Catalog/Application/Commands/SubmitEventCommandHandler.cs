@@ -3,7 +3,7 @@ using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Options;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
-using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Infrastructure.Outbox;
 using Npgsql;
 
