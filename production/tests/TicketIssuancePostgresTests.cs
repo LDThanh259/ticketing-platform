@@ -5,6 +5,7 @@ using Npgsql;
 using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Booking.Infrastructure.Services;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Inbox;
@@ -205,7 +206,7 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
         await using var booking = fixture.CreateBookingDb();
         var uow = fixture.CreateUow();
         var issuer = new TicketIssuer(
-            ticketing, booking, new OrderSeatAllocationReader(booking), uow,
+            ticketing, new OrderTicketingReader(booking, uow), new OrderSeatAllocationReader(booking), uow,
             new InMemoryOutboxRepository(), inbox, NullLogger<TicketIssuer>.Instance);
         try
         {
@@ -414,7 +415,7 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
     {
         await using var ticketing = fixture.CreateTicketingDb();
         await using var booking = fixture.CreateBookingDb();
-        var queries = new TicketQueries(ticketing, booking);
+        var queries = new TicketQueries(ticketing, new BookingTicketDataReader(booking));
         return await queries.ListMyTicketsAsync(actorId, limit, cursor, CancellationToken.None);
     }
 
@@ -623,7 +624,7 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
         // Không bật Admission trong suite này ⇒ không vé nào "đã vào cổng" (D15), và audit log ghi
         // vào bộ nhớ là đủ — chỉ cần chữ ký đúng kiểu để DI không nổ lúc test.
         var revoker = new TicketRevoker(
-            ticketing, booking, uow,
+            ticketing, new OrderTicketingReader(booking, uow), uow,
             new EmptyAcceptedTicketLookup(),
             new UnavailableAuditLogWriter(NullLogger<UnavailableAuditLogWriter>.Instance),
             new InMemoryInboxRepository(),
@@ -645,7 +646,7 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
         await using var booking = fixture.CreateBookingDb();
         var uow = fixture.CreateUow();
         var issuer = new TicketIssuer(
-            ticketing, booking, new OrderSeatAllocationReader(booking), uow,
+            ticketing, new OrderTicketingReader(booking, uow), new OrderSeatAllocationReader(booking), uow,
             new InMemoryOutboxRepository(), new InMemoryInboxRepository(), NullLogger<TicketIssuer>.Instance);
         try
         {

@@ -4,6 +4,7 @@ using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Persistence;
+using Ticketing.Booking.Infrastructure.Services;
 using Ticketing.Ticketing.Application;
 using Ticketing.Ticketing.Domain;
 using Ticketing.Ticketing.Persistence;
@@ -255,7 +256,7 @@ public sealed class TicketStateGuardPostgresTests(TicketPostgresFixture fixture)
         // D15: test này không bật Admission nên "vé nào đã vào cổng" là tập rỗng, và audit không cần
         // ghi thật — đường ghi thật được kiểm ở Ticketing.Admission.Tests.
         var revoker = new TicketRevoker(
-            ticketing, booking, uow,
+            ticketing, new OrderTicketingReader(booking, uow), uow,
             new EmptyAcceptedTicketLookup(),
             new UnavailableAuditLogWriter(NullLogger<UnavailableAuditLogWriter>.Instance),
             new InMemoryInboxRepository(),
