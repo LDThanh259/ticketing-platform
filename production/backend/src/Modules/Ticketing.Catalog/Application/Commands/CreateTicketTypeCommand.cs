@@ -14,4 +14,5 @@ public sealed record CreateTicketTypeCommand(
     DateTime SaleStartAt,
     DateTime SaleEndAt,
     Guid OrganizationId = default,
-    Guid? ClientId = null);
+    Guid? ClientId = null,
+    IReadOnlyList<Guid>? SeatDefinitionIds = null);

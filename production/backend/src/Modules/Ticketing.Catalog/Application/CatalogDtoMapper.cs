@@ -30,6 +30,7 @@ public static class CatalogDtoMapper
         Id = ticketType.Id,
         ShowId = ticketType.ShowId,
         SeatMapSectionId = ticketType.SeatMapSectionId,
+        SeatDefinitionIds = ticketType.SeatAllocations.Select(allocation => allocation.SeatDefinitionId).ToList(),
         Name = ticketType.Name,
         Price = ticketType.Price,
         Currency = currency,

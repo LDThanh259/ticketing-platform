@@ -20,11 +20,35 @@ export interface TicketTypeData {
    * Bỏ trống = vé GA thuần (không hiển thị trên sơ đồ).
    */
   seatMapSectionId?: string;
+  /** Ghế cụ thể được mở bán trong suất này; rỗng ở vé GA hoặc map legacy. */
+  seatDefinitionIds?: string[];
+  /** TicketTypeStatus: 3 = Closed. */
+  status?: number;
   /** Optimistic token from the last API response; required for ticket PUTs. */
   revision?: number;
   /** Snapshot from the last API response; used to avoid no-op PUTs. */
   persistedCapacity?: number;
   persistedSeatMapSectionId?: string;
+  persistedSeatDefinitionIds?: string[];
+  persistedDetails?: string;
+}
+
+export function ticketDetailsSignature(ticket: Pick<TicketTypeData,
+  'name' | 'price' | 'minPerOrder' | 'maxPerOrder' | 'saleStartAt' | 'saleEndAt' | 'description' | 'image'>): string {
+  return JSON.stringify([
+    ticket.name,
+    ticket.price,
+    ticket.minPerOrder,
+    ticket.maxPerOrder,
+    ticket.saleStartAt,
+    ticket.saleEndAt,
+    ticket.description ?? '',
+    ticket.image ?? '',
+  ]);
+}
+
+function activeSeatIds(section?: MapSectionDto): string[] {
+  return section?.rows.flatMap((row) => row.seats?.filter((seat) => seat.isActive).map((seat) => seat.id) ?? []) ?? [];
 }
 
 export interface ShowData {
@@ -88,6 +112,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
     description: '',
     image: '',
     seatMapSectionId: '',
+    seatDefinitionIds: [],
   });
   const [isFree, setIsFree] = useState(false);
 
@@ -146,6 +171,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
       description: '',
       image: '',
       seatMapSectionId: '',
+      seatDefinitionIds: [],
     });
     setIsTicketModalOpen(true);
   };
@@ -156,10 +182,17 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
     setIsFree(ticket.price === 0);
     setTicketImagePreview(ticket.image || undefined);
 
+    const section = mapSections.find((candidate) => candidate.id === ticket.seatMapSectionId);
+    const sectionSeats = activeSeatIds(section);
+    const hasPersistedSeatAllocation = (ticket.persistedSeatDefinitionIds?.length ?? 0) > 0;
+    const allocation = ticket.seatDefinitionIds?.length
+      ? ticket.seatDefinitionIds
+      : hasPersistedSeatAllocation ? [] : sectionSeats.length > 0 ? sectionSeats : undefined;
+
     setTicketForm({
       name: ticket.name,
       price: ticket.price,
-      capacity: ticket.capacity,
+      capacity: allocation?.length ?? ticket.capacity,
       minPerOrder: ticket.minPerOrder,
       maxPerOrder: ticket.maxPerOrder,
       saleStartAt: ticket.saleStartAt,
@@ -167,6 +200,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
       description: ticket.description || '',
       image: ticket.image || '',
       seatMapSectionId: ticket.seatMapSectionId ?? '',
+      seatDefinitionIds: allocation,
     });
     setIsTicketModalOpen(true);
   };
@@ -198,15 +232,21 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
     ? shows.find((s) => s.id === targetShowIdForTicket)?.ticketTypes.find((t) => t.id === editingTicketId)
     : undefined;
   const isExistingBackendTicket = !!editingTicket?.backendId;
-  // Catalog giữ unique (ShowId, SeatMapSectionId): 2 vé cùng suất không được
-  // trỏ vào một khu vực. Vé đang sửa giữ quyền với khu vực của chính nó.
-  const usedSectionIds = new Set(
-    (shows.find((s) => s.id === targetShowIdForTicket)?.ticketTypes ?? [])
-      .filter((t) => t.id !== editingTicketId)
-      .map((t) => t.seatMapSectionId)
-      .filter((id): id is string => Boolean(id)),
-  );
-  const selectableSections = mapSections.filter((s) => !usedSectionIds.has(s.id));
+  const targetShow = shows.find((show) => show.id === targetShowIdForTicket);
+  const selectableSections = mapSections;
+  const selectedMapSection = mapSections.find((section) => section.id === ticketForm.seatMapSectionId);
+  const selectedSectionSeatIds = activeSeatIds(selectedMapSection);
+  const siblingTicketsInSection = targetShow?.ticketTypes.filter((ticket) =>
+    ticket.id !== editingTicketId && ticket.status !== 3 && ticket.seatMapSectionId === ticketForm.seatMapSectionId,
+  ) ?? [];
+  const seatsAllocatedToSiblingTickets = new Set(siblingTicketsInSection.flatMap((ticket) => {
+    if (ticket.seatDefinitionIds?.length) return ticket.seatDefinitionIds;
+    const siblingSection = mapSections.find((section) => section.id === ticket.seatMapSectionId);
+    return siblingSection?.type === 1 ? activeSeatIds(siblingSection) : [];
+  }));
+  const availableSectionSeatIds = selectedSectionSeatIds.filter((id) => !seatsAllocatedToSiblingTickets.has(id));
+  const isReservedSeatSection = selectedMapSection?.type === 1;
+  const capacityDisabled = isReservedSeatSection || (isExistingBackendTicket ? !canEditTicketLinks : !canEditEvent);
 
   const saveTicket = () => {
     if (!targetShowIdForTicket) return;
@@ -214,8 +254,8 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
       alert('Vui lòng nhập tên loại vé');
       return;
     }
-    if (ticketForm.seatMapSectionId && usedSectionIds.has(ticketForm.seatMapSectionId)) {
-      alert('Khu vực này đã được gán cho một hạng vé khác trong cùng suất.');
+    if (isReservedSeatSection && selectedSectionSeatIds.length > 0 && !ticketForm.seatDefinitionIds?.length) {
+      alert('Hãy chọn ít nhất một ghế để mở bán.');
       return;
     }
 
@@ -235,11 +275,10 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
             updatedTickets = s.ticketTypes.map((t) => {
               if (t.id === editingTicketId) {
                 if (t.backendId) {
-                  // Với vé đã lưu backend: chỉ cập nhật capacity và khu vực sơ đồ ghế
+                  // Draft ticket details and map allocation are persisted together on save.
                   return {
                     ...t,
-                    capacity: finalTicket.capacity,
-                    seatMapSectionId: finalTicket.seatMapSectionId,
+                    ...finalTicket,
                   };
                 }
                 return { ...t, ...finalTicket };
@@ -511,7 +550,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   type="text"
                   maxLength={50}
                   value={ticketForm.name}
-                  disabled={isExistingBackendTicket || !canEditEvent}
+                  disabled={!canEditEvent}
                   onChange={(e) => setTicketForm({ ...ticketForm, name: e.target.value })}
                   placeholder="Nhập tên loại vé..."
                   className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50"
@@ -530,7 +569,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                       type="number"
                       step={priceStep}
                       min={0}
-                      disabled={isFree || isExistingBackendTicket || !canEditEvent}
+                      disabled={isFree || !canEditEvent}
                       value={isFree ? '' : ticketForm.price}
                       onChange={(e) => setTicketForm({ ...ticketForm, price: Number(e.target.value) })}
                       placeholder="0"
@@ -540,7 +579,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                       <input
                         type="checkbox"
                         checked={isFree}
-                        disabled={isExistingBackendTicket || !canEditEvent}
+                        disabled={!canEditEvent}
                         onChange={(e) => {
                           setIsFree(e.target.checked);
                           if (e.target.checked) setTicketForm({ ...ticketForm, price: 0 });
@@ -559,10 +598,11 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   <input
                     type="number"
                     value={ticketForm.capacity}
-                    disabled={isExistingBackendTicket ? !canEditTicketLinks : !canEditEvent}
+                    disabled={capacityDisabled}
                     onChange={(e) => setTicketForm({ ...ticketForm, capacity: Number(e.target.value) })}
                     className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50"
                   />
+                  {isReservedSeatSection && <p className="mt-1 text-[10px] text-muted">Số lượng được tính theo số ghế đã chọn bên dưới.</p>}
                 </div>
 
                 <div>
@@ -572,7 +612,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   <input
                     type="number"
                     value={ticketForm.minPerOrder}
-                    disabled={isExistingBackendTicket || !canEditEvent}
+                    disabled={!canEditEvent}
                     onChange={(e) => setTicketForm({ ...ticketForm, minPerOrder: Number(e.target.value) })}
                     className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50"
                   />
@@ -585,7 +625,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   <input
                     type="number"
                     value={ticketForm.maxPerOrder}
-                    disabled={isExistingBackendTicket || !canEditEvent}
+                    disabled={!canEditEvent}
                     onChange={(e) => setTicketForm({ ...ticketForm, maxPerOrder: Number(e.target.value) })}
                     className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50"
                   />
@@ -605,7 +645,29 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                     <select
                       value={ticketForm.seatMapSectionId ?? ''}
                       disabled={!canEditTicketLinks}
-                      onChange={(e) => setTicketForm({ ...ticketForm, seatMapSectionId: e.target.value })}
+                      onChange={(e) => {
+                        const section = mapSections.find((candidate) => candidate.id === e.target.value);
+                        const seats = activeSeatIds(section);
+                        const siblingSeatIds = new Set((targetShow?.ticketTypes ?? [])
+                          .filter((ticket) => ticket.id !== editingTicketId && ticket.status !== 3 && ticket.seatMapSectionId === e.target.value)
+                          .flatMap((ticket) => {
+                            if (ticket.seatDefinitionIds?.length) return ticket.seatDefinitionIds;
+                            const siblingSection = mapSections.find((candidate) => candidate.id === ticket.seatMapSectionId);
+                            return siblingSection?.type === 1 ? activeSeatIds(siblingSection) : [];
+                          }));
+                        const availableSeats = seats.filter((id) => !siblingSeatIds.has(id));
+                        const selectedSeats = e.target.value === ticketForm.seatMapSectionId
+                          ? ticketForm.seatDefinitionIds
+                          : availableSeats;
+                        setTicketForm({
+                          ...ticketForm,
+                          seatMapSectionId: e.target.value,
+                          seatDefinitionIds: seats.length > 0 ? selectedSeats : undefined,
+                          capacity: section?.type === 1
+                            ? (seats.length > 0 ? (selectedSeats?.length ?? seats.length) : section.seatCount)
+                            : ticketForm.capacity,
+                        });
+                      }}
                       className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50 [color-scheme:dark]"
                     >
                       <option value="">— Không gắn (vé tự do / GA) —</option>
@@ -619,7 +681,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                       })}
                     </select>
                     <p className="mt-1.5 text-[10px] leading-relaxed text-muted">
-                      Gắn khu vực để khách chọn chỗ theo sơ đồ ở trang sự kiện. Tổng số lượng vé nên khớp sức chứa khu vực — backend sẽ từ chối nếu vượt.
+                      Có thể tạo nhiều hạng vé trong cùng khu vực: mỗi ghế chỉ thuộc một hạng; tổng sức chứa các hạng GA không vượt sức chứa khu vực.
                     </p>
                   </>
                 ) : (
@@ -631,6 +693,62 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                 )}
               </div>
 
+              {isReservedSeatSection && selectedMapSection && (
+                <fieldset className="rounded-lg border border-[#1f2937] bg-[#0c0f12]/50 p-3">
+                  <legend className="px-1 text-xs font-bold text-white">Ghế được mở bán</legend>
+                  {selectedSectionSeatIds.length === 0 ? (
+                    <p className="text-xs leading-relaxed text-muted">
+                      Map này chưa trả về mã từng ghế; hệ thống sẽ phân bổ toàn bộ {selectedMapSection.seatCount} ghế của khu vực.
+                    </p>
+                  ) : (
+                    <>
+                      <p className="mb-3 text-xs text-muted">
+                        Chọn ghế riêng cho hạng vé này trong suất diễn. Ghế đã gán cho hạng vé khác sẽ không xuất hiện để tránh bán trùng.
+                      </p>
+                      <div className="max-h-56 space-y-3 overflow-y-auto pr-1">
+                        {selectedMapSection.rows.map((row) => {
+                          const seats = row.seats?.filter((seat) => seat.isActive) ?? [];
+                          if (seats.length === 0) return null;
+                          return (
+                            <div key={row.id} className="flex flex-wrap items-center gap-2">
+                              <span className="w-10 text-xs font-semibold text-muted">{row.rowLabel}</span>
+                              {seats.map((seat) => {
+                                const checked = ticketForm.seatDefinitionIds?.includes(seat.id) ?? false;
+                                const assignedToAnotherType = seatsAllocatedToSiblingTickets.has(seat.id);
+                                const inputId = `seat-${targetShowIdForTicket}-${seat.id}`;
+                                if (assignedToAnotherType) return null;
+                                return (
+                                  <label key={seat.id} htmlFor={inputId} className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-md border border-[#1f2937] px-2 text-xs text-white hover:border-[#38bdf8]">
+                                    <input
+                                      id={inputId}
+                                      type="checkbox"
+                                      checked={checked}
+                                      disabled={isExistingBackendTicket ? !canEditTicketLinks : !canEditEvent}
+                                      onChange={(event) => {
+                                        const current = ticketForm.seatDefinitionIds ?? [];
+                                        const next = event.target.checked
+                                          ? [...current, seat.id]
+                                          : current.filter((id) => id !== seat.id);
+                                        setTicketForm({ ...ticketForm, seatDefinitionIds: next, capacity: next.length });
+                                      }}
+                                      className="h-3.5 w-3.5 accent-[#00b156]"
+                                    />
+                                    {seat.seatNumber}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <p aria-live="polite" className="mt-3 text-xs font-semibold text-[#38bdf8]">
+                        Đã chọn {ticketForm.seatDefinitionIds?.length ?? 0} / {availableSectionSeatIds.length} ghế còn trống trong khu vực
+                      </p>
+                    </>
+                  )}
+                </fieldset>
+              )}
+
               {/* Row 3: Thời gian bắt đầu và kết thúc bán vé */}
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
@@ -640,7 +758,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   <input
                     type="datetime-local"
                     value={ticketForm.saleStartAt}
-                    disabled={isExistingBackendTicket || !canEditEvent}
+                    disabled={!canEditEvent}
                     onChange={(e) => setTicketForm({ ...ticketForm, saleStartAt: e.target.value })}
                     className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50 [color-scheme:dark]"
                   />
@@ -652,7 +770,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   <input
                     type="datetime-local"
                     value={ticketForm.saleEndAt}
-                    disabled={isExistingBackendTicket || !canEditEvent}
+                    disabled={!canEditEvent}
                     onChange={(e) => setTicketForm({ ...ticketForm, saleEndAt: e.target.value })}
                     className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50 [color-scheme:dark]"
                   />
@@ -667,7 +785,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                     rows={4}
                     maxLength={1000}
                     value={ticketForm.description}
-                    disabled={isExistingBackendTicket || !canEditEvent}
+                    disabled={!canEditEvent}
                     onChange={(e) => setTicketForm({ ...ticketForm, description: e.target.value })}
                     placeholder="Mô tả chi tiết về đặc quyền hoặc thông tin cần lưu ý của loại vé..."
                     className="w-full resize-none rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50"
@@ -687,7 +805,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                           setTicketForm((f) => ({ ...f, image: '' }));
                         }}
                         className="absolute top-2 right-2 p-1 rounded-full bg-black/70 text-white hover:bg-black transition disabled:opacity-50"
-                        disabled={isExistingBackendTicket || !canEditEvent}
+                        disabled={!canEditEvent}
                         aria-label="Xoá ảnh vé"
                       >
                         <X className="h-3.5 w-3.5" />
@@ -697,7 +815,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                     <button
                       type="button"
                       onClick={() => ticketImageRef.current?.click()}
-                      disabled={uploadingTicket || isExistingBackendTicket || !canEditEvent}
+                      disabled={uploadingTicket || !canEditEvent}
                       className="flex flex-col items-center justify-center w-full border-2 border-dashed border-[#1f2937] rounded-xl py-6 bg-[#0c0f12] text-center cursor-pointer hover:border-[#00b156]/50 transition disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       {uploadingTicket ? (

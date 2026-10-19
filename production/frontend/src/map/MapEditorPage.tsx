@@ -662,7 +662,7 @@ export default function MapEditorPage() {
         const tickets: EventTicketLink[] = (ev.shows ?? [])
           .filter((show) => !closedShowIdsFromServer.has(show.id))
           .flatMap((s) =>
-            (s.ticketTypes ?? []).map((t) => ({
+            (s.ticketTypes ?? []).filter((t) => t.status !== 3).map((t) => ({
               id: t.id,
               showId: s.id,
               mapVersionId: s.mapVersionId ?? undefined,
@@ -784,29 +784,13 @@ export default function MapEditorPage() {
           persistPendingRelinks(eventId, scope, pendingRelinksRef.current);
         }
 
-        // Catalog is the source of truth for the published-event guard.  The
-        // extra read is deliberately best-effort; a 409 from MapDefinition still
-        // locks the editor if this list is unavailable.
-        //
-        // `/events/mine` phân trang ở server nên phải đi hết các trang thay vì đợi một
-        // mảng duy nhất — bỏ sót trang thì bỏ sót sự kiện và mở khóa nhầm venue đã publish.
-        let venueIsPublished = false;
-        try {
-          const locksVenue = (candidate: { venueId?: string; status: number; approvedAt?: string | null }) =>
-            candidate.venueId === vid
-            && (candidate.status === 2 || candidate.status === 3 || (candidate.status === 4 && candidate.approvedAt != null));
-          for (let page = 1; ; page += 1) {
-            const result = await catalogApi.getMyEventsPaged({ status: 'all', page, pageSize: 100 });
-            if (result.items.some(locksVenue)) { venueIsPublished = true; break; }
-            if (!result.hasNext) break;
-          }
-        } catch {
-          // Optional lock hint; the authoritative MapDefinition 409 is handled on save.
-        }
-        if (!cancelled && (venueIsPublished || ev.status >= 2)) {
+        // Public shows read immutable map snapshots. A draft duplicate may safely
+        // edit the venue's live successor; the server blocks only legacy public
+        // shows that still depend on the mutable live map.
+        if (!cancelled && ev.status >= 2) {
           setMapLocked(true);
           setMapLockReason(
-            'Sơ đồ venue đã được dùng cho event published nên bất biến. Hãy tạo venue/sơ đồ successor mới rồi rebase từ bản live; chưa thể ghi version mới vào venue đã publish.',
+            'Sự kiện đã phát hành; sơ đồ chỗ ngồi ở trạng thái chỉ xem.',
           );
         }
         setDirty(pendingRelinksRef.current.size > 0 || !!restoredDraft?.mapDirty);
@@ -1330,6 +1314,19 @@ export default function MapEditorPage() {
     };
     if (!dirty && pendingRelinksRef.current.size === 0 && !versionResourceIdRef.current) {
       toast.info('Không có thay đổi để lưu.');
+      return;
+    }
+    const seatedRelinkNames = [...pendingRelinksRef.current.keys()].flatMap((ticketId) => {
+      const ticket = eventTickets.find((candidate) => candidate.id === ticketId);
+      if (!ticket) return [];
+      const sectionKey = effectiveSectionOf(ticket);
+      if (!sectionKey) return [];
+      return zones.some((zone) => zone.type === 1 && (zone.id === sectionKey || zone.clientId === sectionKey))
+        ? [ticket.name]
+        : [];
+    });
+    if (seatedRelinkNames.length > 0) {
+      toast.error(`Hạng vé ghế cố định cần được gán ghế trong Lịch suất diễn: ${seatedRelinkNames.join(', ')}.`);
       return;
     }
     if (!mapDirty && pendingRelinksRef.current.size > 0
@@ -2676,13 +2673,12 @@ function ZoneFormCard({
 
   // ===== Liên kết khu vực ↔ hạng vé + auto-validate capacity =====
   const zoneKey = zone.id || zone.clientId;
-  // Catalog giữ unique (ShowId, SeatMapSectionId): trừng vé trùng id chỉ làm sai
-  // phép tính sức chứa, và gắn 2 vé của cùng suất vào 1 khu vực sẽ bị backend từ chối.
+  // Loại bỏ ticket trùng id để phép tính sức chứa không bị cộng lặp.
   const uniqueTickets = [...new Map((tickets ?? []).map((t) => [t.id, t] as const)).values()];
   const linkedTickets = uniqueTickets.filter((t) => effectiveSectionOf?.(t) === zoneKey);
-  const linkedShowIds = new Set(linkedTickets.map((t) => t.showId));
-  const availableTickets = uniqueTickets.filter((t) =>
-    effectiveSectionOf?.(t) !== zoneKey && !linkedShowIds.has(t.showId));
+  const availableTickets = zone.type === 0
+    ? uniqueTickets.filter((t) => effectiveSectionOf?.(t) !== zoneKey)
+    : [];
   const linkedByShow = new Map<string, number>();
   for (const ticket of linkedTickets) {
     linkedByShow.set(ticket.showId, (linkedByShow.get(ticket.showId) ?? 0) + ticket.capacity);
@@ -2863,7 +2859,13 @@ function ZoneFormCard({
             </p>
           )}
 
-          {availableTickets.length > 0 && onRelinkTicket && (
+          {zone.type === 1 && (
+            <p className="mb-2 text-[10px] leading-relaxed text-[#94a3b8]">
+              Với khu ghế cố định, hãy chọn khu vực và ghế trong phần Lịch suất diễn. Tại đây chỉ có thể gắn hạng vé GA.
+            </p>
+          )}
+
+          {zone.type === 0 && availableTickets.length > 0 && onRelinkTicket && (
             <select
               value=""
               onChange={(e) => {

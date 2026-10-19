@@ -6,19 +6,22 @@ namespace Ticketing.Catalog.Domain.Entities;
 /// Loại vé bán cho một Show.
 /// <para>
 /// - SeatMapSectionId null = General Admission (GA), chỉ quản lý số lượng (capacity).
-/// - SeatMapSectionId có giá trị = Reserved Seating, tham chiếu lỏng tới MapDefinition
-///   section; số ghế cụ thể được gán ở Booking khi giao dịch thành công.
+/// - SeatMapSectionId có giá trị = Reserved Seating hoặc GA section.
+///   Ghế cụ thể cho reserved seating nằm trong SeatAllocations.
 /// - Capacity phải dương; có thể chỉnh trong Draft/PendingReview qua
 ///   SetCapacityBeforePublish, sau đó bất biến khi event publish.
 /// </para>
 /// </summary>
 public class TicketType
 {
+    private readonly List<TicketTypeSeatAllocation> _seatAllocations = [];
+
     public Guid Id { get; private set; }
     public Guid ShowId { get; private set; }
 
     /// <summary>null = GA; có giá trị = Reserved Seating (tham chiếu lỏng tới MapDefinition section).</summary>
     public Guid? SeatMapSectionId { get; private set; }
+    public IReadOnlyList<TicketTypeSeatAllocation> SeatAllocations => _seatAllocations.AsReadOnly();
 
     public string Name { get; private set; } = null!;
     public decimal Price { get; private set; }
@@ -120,13 +123,13 @@ public class TicketType
     /// </summary>
     public void Close(DateTime? now = null)
     {
-        if (Status == TicketTypeStatus.Closed)
+        if (Status != TicketTypeStatus.Closed)
         {
-            return;
+            Status = TicketTypeStatus.Closed;
+            Touch(now);
         }
 
-        Status = TicketTypeStatus.Closed;
-        Touch(now);
+        ReplaceSeatAllocations([], incrementRevision: false);
     }
 
     /// <summary>
@@ -159,6 +162,66 @@ public class TicketType
 
         Capacity = capacity;
         Touch(now);
+    }
+
+    /// <summary>Edits descriptive and sale fields while the owning event is a draft.</summary>
+    public void UpdateDetailsBeforePublish(
+        string name,
+        decimal price,
+        int minPerOrder,
+        int maxPerOrder,
+        string? description,
+        Guid? imageMediaId,
+        DateTime saleStartAt,
+        DateTime saleEndAt,
+        DateTime? now = null)
+    {
+        if (Status == TicketTypeStatus.Closed)
+            throw new InvalidOperationException("Cannot update a closed ticket type.");
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Ticket type name is required.", nameof(name));
+        if (price < 0)
+            throw new ArgumentException("Ticket type price cannot be negative.", nameof(price));
+        if (minPerOrder < 1)
+            throw new ArgumentException("MinPerOrder must be at least 1.", nameof(minPerOrder));
+        if (maxPerOrder < minPerOrder)
+            throw new ArgumentException("MaxPerOrder must be greater than or equal to MinPerOrder.", nameof(maxPerOrder));
+        if (saleEndAt <= saleStartAt)
+            throw new ArgumentException("SaleEndAt must be after SaleStartAt.", nameof(saleEndAt));
+
+        var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
+        Name = name.Trim();
+        Price = price;
+        MinPerOrder = minPerOrder;
+        MaxPerOrder = maxPerOrder;
+        Description = description;
+        ImageMediaId = imageMediaId;
+        SaleStartAt = saleStartAt.ToUniversalTime();
+        SaleEndAt = saleEndAt.ToUniversalTime();
+        if (Status is TicketTypeStatus.Scheduled or TicketTypeStatus.OnSale)
+            Status = SaleStartAt > utcNow ? TicketTypeStatus.Scheduled : TicketTypeStatus.OnSale;
+        Touch(utcNow);
+    }
+
+    public void ReplaceSeatAllocations(IEnumerable<Guid> seatDefinitionIds, DateTime? now = null, bool incrementRevision = true)
+    {
+        ArgumentNullException.ThrowIfNull(seatDefinitionIds);
+        var ids = seatDefinitionIds.ToArray();
+        if (ids.Any(id => id == Guid.Empty) || ids.Distinct().Count() != ids.Length)
+            throw new ArgumentException("Seat allocations must contain unique, non-empty seat IDs.", nameof(seatDefinitionIds));
+        if (SeatMapSectionId is null && ids.Length > 0)
+            throw new ArgumentException("A ticket type without a map section cannot allocate reserved seats.", nameof(seatDefinitionIds));
+
+        var nextIds = ids.ToHashSet();
+        if (_seatAllocations.Count == nextIds.Count &&
+            _seatAllocations.All(allocation => nextIds.Contains(allocation.SeatDefinitionId))) return;
+
+        _seatAllocations.RemoveAll(allocation => !nextIds.Contains(allocation.SeatDefinitionId));
+        var currentIds = _seatAllocations.Select(allocation => allocation.SeatDefinitionId).ToHashSet();
+        _seatAllocations.AddRange(ids
+            .Where(id => !currentIds.Contains(id))
+            .Select(id => new TicketTypeSeatAllocation(ShowId, Id, id)));
+        if (incrementRevision) Touch(now);
     }
 
     /// <summary>

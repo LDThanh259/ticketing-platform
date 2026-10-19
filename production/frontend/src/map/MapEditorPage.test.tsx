@@ -810,7 +810,7 @@ describe('MapEditorPage relink state', () => {
     expect(toast.error).not.toHaveBeenCalledWith(expect.stringContaining('vượt'));
   });
 
-  it('does not offer a ticket from a show that already has another ticket on this zone', async () => {
+  it('offers another ticket type from the same show for this zone', async () => {
     const twoSectionEvent = {
       ...event,
       shows: [
@@ -843,10 +843,9 @@ describe('MapEditorPage relink state', () => {
     const combo = await screen.findByRole('combobox');
     const offered = Array.from(combo.querySelectorAll('option')).map((o) => o.getAttribute('value'));
 
-    // Catalog giữ unique (ShowId, SeatMapSectionId): show-1 đã có vé trên
-    // 'section-a' nên vé còn lại của show-1 không được đề xuất thêm; vé show-2 thì vẫn dùng được.
+    // A show can have multiple ticket categories linked to the same map section.
     expect(offered).toContain('ticket-3');
-    expect(offered).not.toContain('ticket-2');
+    expect(offered).toContain('ticket-2');
   });
 
   it('retries a resolved relink without another map PUT', async () => {

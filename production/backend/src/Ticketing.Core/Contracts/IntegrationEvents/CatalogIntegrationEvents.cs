@@ -75,4 +75,5 @@ public sealed record TicketTypePayload(
     /// </summary>
     Guid? MapVersionId,
     DateTime SaleStartAt,
-    DateTime SaleEndAt);
+    DateTime SaleEndAt,
+    IReadOnlyList<Guid>? SeatDefinitionIds = null);

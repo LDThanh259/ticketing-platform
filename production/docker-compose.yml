@@ -121,6 +121,15 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command: ["chown -R 1654:1654 /keys"]
 
+  # Keep OpenIddict development certificates across container replacement;
+  # refresh tokens encrypted with an old certificate otherwise become invalid.
+  auth-certificate-store-init:
+    image: alpine:3.20
+    volumes:
+      - auth-certificate-store:/certs
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["chown -R 1654:1654 /certs"]
+
   qr-key-init:
     build:
       context: ..
@@ -159,6 +168,8 @@ services:
       minio-init:
         condition: service_completed_successfully
       data-protection-keys-init:
+        condition: service_completed_successfully
+      auth-certificate-store-init:
         condition: service_completed_successfully
       qr-key-init:
         condition: service_completed_successfully
@@ -299,6 +310,7 @@ services:
     volumes:
       - media-data:/app/App_Data/media     # media local sống sót qua restart
       - data-protection-keys:/app/App_Data/keys
+      - auth-certificate-store:/home/app/.dotnet/corefx/cryptography/x509stores
       - qr-signing-key:/run/secrets:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health/live || exit 1"]
@@ -361,6 +373,7 @@ volumes:
   rabbitmq-data:
   media-data:
   data-protection-keys:
+  auth-certificate-store:
   qr-signing-key:
   minio-data:
   prometheus-data:

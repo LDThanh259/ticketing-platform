@@ -84,7 +84,10 @@ public sealed class ReviewEventCommandHandler
                                 .Where(t => t.Status is not TicketTypeStatus.Closed)
                                 .Select(t => new TicketTypePayload(
                                     t.Id, t.ShowId, t.Name, t.Price, t.Capacity, t.MinPerOrder, t.MaxPerOrder,
-                                    t.SeatMapSectionId, s.MapVersionId, t.SaleStartAt, t.SaleEndAt))).ToList(), DateTimeOffset.UtcNow)
+                                    t.SeatMapSectionId, s.MapVersionId, t.SaleStartAt, t.SaleEndAt,
+                                    t.SeatAllocations.Count == 0
+                                        ? null
+                                        : t.SeatAllocations.Select(allocation => allocation.SeatDefinitionId).ToList()))).ToList(), DateTimeOffset.UtcNow)
                     : new EventRejectedIntegrationEvent(
                         current.Id, current.OrganizerId, command.ReviewerId, command.Reason?.Trim() ?? string.Empty, DateTimeOffset.UtcNow);
                 var audit = new AuditLogEntry(
@@ -121,12 +124,14 @@ public sealed class ReviewEventCommandHandler
             .Where(show => show.Status is not (ShowStatus.Cancelled or ShowStatus.Completed))
             .ToList();
         var hasReservedTickets = activeShows.Any(show =>
-            show.TicketTypes.Any(ticket => ticket.SeatMapSectionId is not null));
+            show.TicketTypes.Any(ticket => ticket.SeatMapSectionId is not null
+                && ticket.Status is not TicketTypeStatus.Closed));
         if (aggregate.Mode != EventMode.Offline && !hasReservedTickets) return;
         foreach (var show in activeShows)
         {
             var needsSnapshot = aggregate.Mode == EventMode.Offline
-                || show.TicketTypes.Any(ticket => ticket.SeatMapSectionId is not null);
+                || show.TicketTypes.Any(ticket => ticket.SeatMapSectionId is not null
+                    && ticket.Status is not TicketTypeStatus.Closed);
             if (!needsSnapshot) continue;
             if (show.MapVersionId is not { } versionId)
                 throw new InvalidOperationException("Mọi suất có reserved seating cần map version trước khi publish.");
@@ -138,13 +143,30 @@ public sealed class ReviewEventCommandHandler
                 : 0;
             if (map.Version != liveRevision)
                 throw new InvalidOperationException("Bản đồ live đã thay đổi; hãy tạo lại snapshot trước khi publish.");
-            foreach (var ticket in show.TicketTypes.Where(t => t.SeatMapSectionId is not null))
+            foreach (var ticket in show.TicketTypes.Where(t =>
+                         t.SeatMapSectionId is not null
+                         && t.Status is not TicketTypeStatus.Closed))
             {
                 var sectionId = ticket.SeatMapSectionId!.Value;
                 var capacity = map.GetSectionCapacity(sectionId);
-                if (capacity is null || !map.IsTicketCapacityValid(sectionId, ticket.Capacity))
+                var seatIds = ticket.SeatAllocations.Select(allocation => allocation.SeatDefinitionId).ToArray();
+                if (capacity is null || !map.IsTicketCapacityValid(sectionId, ticket.Capacity, seatIds.Length == 0 ? null : seatIds))
                     throw new InvalidOperationException($"Hạng vé {ticket.Id} không còn hợp lệ với map version.");
             }
+
+            var showAllocations = show.TicketTypes
+                .Where(ticket => ticket.Status is not TicketTypeStatus.Closed)
+                .Select(ticket =>
+                {
+                    var seatIds = ticket.SeatAllocations.Select(allocation => allocation.SeatDefinitionId).ToArray();
+                    return new ShowTicketAllocation(
+                        ticket.SeatMapSectionId,
+                        ticket.Capacity,
+                        seatIds.Length == 0 ? null : seatIds);
+                });
+            if (!map.AreShowTicketAllocationsValid(showAllocations))
+                throw new InvalidOperationException(
+                    "Các hạng vé phải dùng ghế riêng biệt và tổng sức chứa mỗi khu vực không được vượt quá map.");
         }
     }
 

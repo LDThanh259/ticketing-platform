@@ -363,15 +363,11 @@ public sealed class CatalogRepository : ICatalogRepository
         {
             await _db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
-            {
-                SqlState: "23505",
-                ConstraintName: "IX_ticket_types_ShowId_SeatMapSectionId",
-            })
+        catch (DbUpdateException ex) when (IsTicketConstraintCollision(ex))
         {
             throw new ConflictException(
                 BusinessErrorCodes.ShowNotEditable,
-                "A show can only have one ticket type per seat-map section.");
+                "Ticket type identifier or seat allocation is already in use.");
         }
     }
 
@@ -477,7 +473,7 @@ public sealed class CatalogRepository : ICatalogRepository
         exception.InnerException is PostgresException
         {
             SqlState: "23505",
-            ConstraintName: "PK_ticket_types" or "ticket_types_pkey" or "IX_ticket_types_ShowId_SeatMapSectionId"
+            ConstraintName: "PK_ticket_types" or "ticket_types_pkey" or "PK_ticket_type_seat_allocations"
         };
 
     private static bool IsRetryablePostgresFailure(Exception exception) =>

@@ -288,7 +288,6 @@ export default function VenueSeatingMapView({
                 (ticketsBySection[section.id]?.every((t) => t.status === 2) ?? false) &&
                 (ticketsBySection[section.id]?.length ?? 0) > 0;
               const baseFill = hexToRgba(section.color ?? '#3b82f6', isSelected ? 0.62 : 0.38);
-              const ticket = ticketsBySection[section.id]?.[0];
               const positions = generateSeatPositions(section.points ?? [], section.rows.map((row) => ({ label: row.rowLabel, seatCount: row.seatCount })));
               const seats = section.rows.flatMap((row) => {
                 const fallback = positions.find((position) => position.rowLabel === row.rowLabel)?.seats ?? [];
@@ -297,7 +296,8 @@ export default function VenueSeatingMapView({
                   .filter((seat) => seat.isActive)
                   .map((seat, index) => {
                     const unit = availability?.seats.find((item) => item.seatDefinitionId === seat.id)
-                      ?? availability?.seats.find((item) => item.ticketTypeId === ticket?.id && item.rowLabel === row.rowLabel && item.seatNumber === seat.seatNumber);
+                      ?? availability?.seats.find((item) => ticketsBySection[section.id]?.some((candidate) => candidate.id === item.ticketTypeId)
+                        && item.rowLabel === row.rowLabel && item.seatNumber === seat.seatNumber);
                     const x = seat.positionX ?? fallback[index]?.x;
                     const y = seat.positionY ?? fallback[index]?.y;
                     return x != null && y != null ? { unit, x, y, rowLabel: row.rowLabel, seatNumber: seat.seatNumber, key: `${section.id}:${row.rowLabel}:${seat.seatNumber}` } : null;
@@ -340,12 +340,14 @@ export default function VenueSeatingMapView({
                   }}
                 />
                 {seats.map(({ unit, x, y, rowLabel, seatNumber, key }) => {
-                  const matchingTicket = unit?.ticketTypeId === ticket?.id;
-                  const selected = !!unit && unit.status === 0 && ticket?.status === 1 && selectedInventoryUnitIds.includes(unit.id);
-                  const countForTicket = selectedInventoryUnitIds.filter((id) => availability?.seats.find((seat) => seat.id === id)?.ticketTypeId === ticket?.id).length;
-                  const canSelect = !!unit && matchingTicket && unit.status === 0 && ticket?.status === 1 && (selected || countForTicket < ticket.maxPerOrder);
-                  const reason = !unit ? 'Không có inventory cho ghế này ở suất diễn' : !matchingTicket ? 'Ghế không thuộc hạng vé của khu vực' : unit.status === 1 ? 'Đang được giữ' : unit.status === 2 ? 'Đã bán' : unit.status === 3 ? 'Bị chặn' : unit.status !== 0 ? 'Không khả dụng' : ticket?.status !== 1 ? 'Hạng vé chưa mở bán hoặc đã đóng' : 'Đã đủ giới hạn vé mỗi đơn';
-                  return <Circle key={key} x={x} y={y} radius={Math.max(4, 7 / scale)} fill={selected ? '#fbbf24' : unit && matchingTicket && unit.status === 0 ? '#22c55e' : '#64748b'} stroke={selected ? '#fff' : '#0f172a'} strokeWidth={1 / scale} onClick={(event) => {
+                  const seatTicket = unit
+                    ? ticketsBySection[section.id]?.find((candidate) => candidate.id === unit.ticketTypeId)
+                    : undefined;
+                  const selected = !!unit && unit.status === 0 && seatTicket?.status === 1 && selectedInventoryUnitIds.includes(unit.id);
+                  const countForTicket = selectedInventoryUnitIds.filter((id) => availability?.seats.find((seat) => seat.id === id)?.ticketTypeId === seatTicket?.id).length;
+                  const canSelect = !!unit && !!seatTicket && unit.status === 0 && seatTicket.status === 1 && (selected || countForTicket < seatTicket.maxPerOrder);
+                  const reason = !unit || !seatTicket ? 'Không có inventory cho hạng vé của ghế này ở suất diễn' : unit.status === 1 ? 'Đang được giữ' : unit.status === 2 ? 'Đã bán' : unit.status === 3 ? 'Bị chặn' : unit.status !== 0 ? 'Không khả dụng' : seatTicket.status !== 1 ? 'Hạng vé chưa mở bán hoặc đã đóng' : 'Đã đủ giới hạn vé mỗi đơn';
+                  return <Circle key={key} x={x} y={y} radius={Math.max(4, 7 / scale)} fill={selected ? '#fbbf24' : unit && unit.status === 0 && seatTicket ? '#22c55e' : '#64748b'} stroke={selected ? '#fff' : '#0f172a'} strokeWidth={1 / scale} onClick={(event) => {
                     event.cancelBubble = true;
                     if (!canSelect || !unit) return;
                     onSelectionChange?.(selected ? selectedInventoryUnitIds.filter((id) => id !== unit.id) : [...selectedInventoryUnitIds, unit.id]);
@@ -357,7 +359,7 @@ export default function VenueSeatingMapView({
                     const stage = event.target.getStage();
                     if (stage) stage.container().style.cursor = canSelect ? 'pointer' : 'not-allowed';
                     const pos = stage?.getPointerPosition();
-                    if (pos) setTooltip({ section, x: pos.x, y: pos.y, seat: `${rowLabel}${seatNumber}`, seatStatus: selected ? 'Đã chọn' : unit && matchingTicket && unit.status === 0 ? 'Còn trống' : reason });
+                    if (pos) setTooltip({ section, x: pos.x, y: pos.y, seat: `${rowLabel}${seatNumber}`, seatStatus: selected ? 'Đã chọn' : unit && unit.status === 0 && seatTicket ? `Còn trống · ${seatTicket.name}` : reason });
                   }} />;
                 })}
                 </Fragment>

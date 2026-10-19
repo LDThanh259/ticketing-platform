@@ -11,6 +11,7 @@ public sealed record TicketTypeDto
     public Guid Id { get; init; }
     public Guid ShowId { get; init; }
     public Guid? SeatMapSectionId { get; init; }
+    public List<Guid> SeatDefinitionIds { get; init; } = new();
     public string Name { get; init; } = null!;
     public decimal Price { get; init; }
 

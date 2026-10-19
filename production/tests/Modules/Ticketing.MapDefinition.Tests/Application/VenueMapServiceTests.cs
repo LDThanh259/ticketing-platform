@@ -961,7 +961,7 @@ public sealed class VenueMapServiceTests : IDisposable
             => Task.FromResult<Guid?>(owner);
         public Task<Guid?> GetVenueOrganizationIdAsync(Guid venueId, CancellationToken ct = default)
             => Task.FromResult<Guid?>(Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc"));
-        public Task<bool> HasPublishedEventAsync(Guid venueId, CancellationToken ct = default)
+        public Task<bool> HasLegacyPublicEventAsync(Guid venueId, CancellationToken ct = default)
             => Task.FromResult(Published);
         public Task<bool> HasTicketTypeReferenceAsync(Guid sectionId, CancellationToken ct = default)
             => Task.FromResult(ReferencedSections.Contains(sectionId));

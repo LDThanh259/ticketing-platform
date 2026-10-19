@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
 using Ticketing.Catalog.Infrastructure.Persistence;
 using Ticketing.Core.Contracts.MapDefinition;
@@ -20,9 +21,21 @@ public static class PublishedShowMapBackfill
         ILogger logger,
         CancellationToken cancellationToken)
     {
-        var events = await catalog.Events
+        // This backfill must precede its rollout gate, while the allocations table may still be pending.
+        var seatAllocationsMigrationApplied = (await catalog.Database.GetAppliedMigrationsAsync(cancellationToken))
+            .Any(migration => migration.EndsWith("_AddShowSeatAllocations", StringComparison.Ordinal));
+        IQueryable<Event> eventsQuery = catalog.Events
+            .IgnoreAutoIncludes()
             .AsSplitQuery()
-            .Include(e => e.Shows).ThenInclude(show => show.TicketTypes)
+            .Include(e => e.Shows).ThenInclude(show => show.TicketTypes);
+        if (seatAllocationsMigrationApplied)
+        {
+            eventsQuery = eventsQuery
+                .Include(e => e.Shows).ThenInclude(show => show.TicketTypes)
+                .ThenInclude(ticket => ticket.SeatAllocations);
+        }
+
+        var events = await eventsQuery
             .Where(e => e.Mode == EventMode.Offline
                 && (e.Status == EventStatus.Published || e.Status == EventStatus.Completed)
                 && e.VenueId != null
@@ -54,7 +67,9 @@ public static class PublishedShowMapBackfill
                 foreach (var ticket in item.Show.TicketTypes.Where(ticket => ticket.SeatMapSectionId != null))
                 {
                     var sectionId = ticket.SeatMapSectionId!.Value;
-                    if (!linkedSections.Add(sectionId) || !map.IsTicketCapacityValid(sectionId, ticket.Capacity))
+                    var seatIds = ticket.SeatAllocations.Select(allocation => allocation.SeatDefinitionId).ToArray();
+                    if (!linkedSections.Add(sectionId)
+                        || !map.IsTicketCapacityValid(sectionId, ticket.Capacity, seatIds.Length == 0 ? null : seatIds))
                     {
                         throw new InvalidOperationException(
                             $"Cannot backfill show {item.Show.Id}: ticket type {ticket.Id} does not match the current venue map.");

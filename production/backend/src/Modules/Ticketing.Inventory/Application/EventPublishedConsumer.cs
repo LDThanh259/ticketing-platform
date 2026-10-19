@@ -60,6 +60,8 @@ public sealed class EventPublishedConsumer(
         var mapCache = new Dictionary<Guid, VenueMapDto?>();
         var validated = new List<(TicketTypePayload Ticket, MapSectionLayout? Layout)>();
         var ticketIds = new HashSet<Guid>();
+        var allocatedSeatIdsByShow = new Dictionary<Guid, HashSet<Guid>>();
+        var allocatedGaCapacityBySection = new Dictionary<(Guid ShowId, Guid SectionId), long>();
 
         // Validate the complete message before provisioning anything. A later
         // invalid ticket must not leave an earlier ticket partially applied.
@@ -70,6 +72,9 @@ public sealed class EventPublishedConsumer(
 
             if (!tt.SeatMapSectionId.HasValue)
             {
+                if (tt.SeatDefinitionIds is { Count: > 0 })
+                    throw new OutboxPermanentException(
+                        $"TicketType {tt.TicketTypeId} allocates seats but has no seat-map section.");
                 if (tt.Capacity <= 0)
                 {
                     throw new OutboxPermanentException(
@@ -107,18 +112,55 @@ public sealed class EventPublishedConsumer(
 
             if (layout.Type == MapSectionType.Seated)
             {
-                if (tt.Capacity <= 0 || layout.Seats.Count != tt.Capacity)
+                var activeSeatIds = layout.Seats.Select(seat => seat.SeatDefinitionId).ToHashSet();
+                IReadOnlyList<MapSeatLayout> allocatedSeats;
+                if (tt.SeatDefinitionIds is { } requestedSeatIds)
                 {
-                    throw new OutboxPermanentException(
-                        $"Section {tt.SeatMapSectionId.Value} for TicketType {tt.TicketTypeId} must reserve exactly its active seat count.");
+                    var requestedSet = requestedSeatIds.ToHashSet();
+                    if (requestedSeatIds.Count == 0
+                        || requestedSet.Count != requestedSeatIds.Count
+                        || requestedSeatIds.Count != tt.Capacity
+                        || requestedSeatIds.Any(id => !activeSeatIds.Contains(id)))
+                    {
+                        throw new OutboxPermanentException(
+                            $"TicketType {tt.TicketTypeId} allocation must contain exactly Capacity active seats from section {tt.SeatMapSectionId}.");
+                    }
+
+                    allocatedSeats = layout.Seats.Where(seat => requestedSet.Contains(seat.SeatDefinitionId)).ToArray();
                 }
+                else
+                {
+                    if (tt.Capacity <= 0 || layout.Seats.Count != tt.Capacity)
+                        throw new OutboxPermanentException(
+                            $"Legacy TicketType {tt.TicketTypeId} must reserve the complete active seat count in section {tt.SeatMapSectionId}.");
+                    allocatedSeats = layout.Seats;
+                }
+
+                if (!allocatedSeatIdsByShow.TryGetValue(tt.ShowId, out var showSeatIds))
+                    allocatedSeatIdsByShow[tt.ShowId] = showSeatIds = [];
+                if (allocatedSeats.Any(seat => !showSeatIds.Add(seat.SeatDefinitionId)))
+                    throw new OutboxPermanentException(
+                        $"Show {tt.ShowId} allocates the same physical seat to more than one ticket type.");
+
+                layout = layout with { Seats = allocatedSeats };
             }
-            else if (layout.GaCapacity is not > 0
+            else if (tt.SeatDefinitionIds is { Count: > 0 }
+                || layout.GaCapacity is not > 0
                 || tt.Capacity <= 0
                 || tt.Capacity > layout.GaCapacity.Value)
             {
                 throw new OutboxPermanentException(
                     $"Section {tt.SeatMapSectionId.Value} for TicketType {tt.TicketTypeId} has invalid GA capacity.");
+            }
+            else
+            {
+                var key = (tt.ShowId, tt.SeatMapSectionId.Value);
+                allocatedGaCapacityBySection.TryGetValue(key, out var allocatedCapacity);
+                allocatedCapacity += tt.Capacity;
+                if (allocatedCapacity > layout.GaCapacity!.Value)
+                    throw new OutboxPermanentException(
+                        $"GA ticket types exceed section {tt.SeatMapSectionId.Value} capacity for show {tt.ShowId}.");
+                allocatedGaCapacityBySection[key] = allocatedCapacity;
             }
 
             validated.Add((tt, layout));
