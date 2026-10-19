@@ -16,7 +16,7 @@ import type { OrganizerNavItem } from '../organizer/OrganizerLayout';
 import { useToast } from '../components/ui/Toast';
 import { LoadingState } from '../components/ui/LoadingState';
 import StepBasicInfo, { type BasicInfoData } from './StepBasicInfo';
-import StepSchedule, { type ShowData, type TicketTypeData } from './StepSchedule';
+import StepSchedule, { ticketDetailsSignature, type ShowData, type TicketTypeData } from './StepSchedule';
 import StepSettings, { type SettingsData } from './StepVenue';
 import StepReview, { type BankInfoData } from './StepReview';
 
@@ -209,9 +209,22 @@ export default function CreateEventPage() {
           description: ticket.description ?? '',
           image: ticket.imageMediaId ?? '',
           seatMapSectionId: ticket.seatMapSectionId ?? undefined,
+          seatDefinitionIds: ticket.seatDefinitionIds ?? [],
+          status: ticket.status,
            revision: ticket.revision,
           persistedCapacity: ticket.capacity,
           persistedSeatMapSectionId: ticket.seatMapSectionId ?? undefined,
+          persistedSeatDefinitionIds: ticket.seatDefinitionIds ?? [],
+          persistedDetails: ticketDetailsSignature({
+            name: ticket.name,
+            price: Number(ticket.price) || 0,
+            minPerOrder: ticket.minPerOrder,
+            maxPerOrder: ticket.maxPerOrder,
+            saleStartAt: toDatetimeLocal(ticket.saleStartAt),
+            saleEndAt: toDatetimeLocal(ticket.saleEndAt),
+            description: ticket.description ?? '',
+            image: ticket.imageMediaId ?? '',
+          }),
         })) as TicketTypeData[],
       }));
       setShows(showsData);
@@ -232,6 +245,29 @@ export default function CreateEventPage() {
           throw new Error('Các suất đang dùng nhiều map version; cần đồng bộ trước khi chỉnh sửa.');
         }
         setMapSections(map?.sections ?? []);
+        if (map) {
+          const activeSeatsBySection = new Map(map.sections.map((section) => [
+            section.id,
+            new Set(section.rows.flatMap((row) => row.seats?.filter((seat) => seat.isActive).map((seat) => seat.id) ?? [])),
+          ] as const));
+          setShows((current) => current.map((show) => ({
+            ...show,
+            ticketTypes: show.ticketTypes.map((ticket) => {
+              if (!ticket.seatMapSectionId || !ticket.seatDefinitionIds?.length) return ticket;
+              const activeSeats = activeSeatsBySection.get(ticket.seatMapSectionId);
+              const seatDefinitionIds = activeSeats
+                ? ticket.seatDefinitionIds.filter((seatId) => activeSeats.has(seatId))
+                : [];
+              return seatDefinitionIds.length === ticket.seatDefinitionIds.length
+                ? ticket
+                : {
+                    ...ticket,
+                    seatDefinitionIds,
+                    capacity: seatDefinitionIds.length || ticket.capacity,
+                  };
+            }),
+          })));
+        }
       } catch (error) {
         setMapSections([]);
         if (!silent) setSubmitError(error instanceof Error ? error.message : 'Không thể tải sơ đồ ghế.');
@@ -438,7 +474,6 @@ export default function CreateEventPage() {
 
         if (canEditEvent) {
           if (!basic.title.trim()) throw new Error('Vui lòng nhập tên sự kiện.');
-          if (!basic.bannerPcMediaId) throw new Error('Vui lòng tải ảnh bìa sự kiện trước khi lưu.');
           if (basic.mode === 'Offline' && !existingVenueId && !basic.venueName.trim()) {
             throw new Error('Sự kiện offline cần nhập thông tin địa điểm.');
           }
@@ -464,6 +499,7 @@ export default function CreateEventPage() {
         }
 
         if (submit) {
+          if (!basic.bannerPcMediaId) throw new Error('Vui lòng tải ảnh bìa sự kiện trước khi gửi duyệt.');
           if (!basic.category) throw new Error('Vui lòng chọn danh mục sự kiện.');
           if (shows.length === 0) throw new Error('Sự kiện cần ít nhất một suất diễn.');
           for (const show of shows) {
@@ -486,12 +522,13 @@ export default function CreateEventPage() {
             ward: basic.ward || undefined,
             addressDetail: basic.addressDetail || undefined,
           };
-          const venueChanged = !loadedVenue
-            || loadedVenue.name !== venuePayload.name
+          const venueChanged = !!loadedVenue && (
+            loadedVenue.name !== venuePayload.name
             || (loadedVenue.province ?? undefined) !== venuePayload.province
             || (loadedVenue.district ?? undefined) !== venuePayload.district
             || (loadedVenue.ward ?? undefined) !== venuePayload.ward
-            || (loadedVenue.addressDetail ?? undefined) !== venuePayload.addressDetail;
+            || (loadedVenue.addressDetail ?? undefined) !== venuePayload.addressDetail
+          );
           if (existingVenueId && venueChanged) {
             // Sự kiện đã có venue → CẬP NHẬT venue đó, giữ nguyên venueId
             // để sơ đồ ghế theo CatalogVenueId không bị "mất".
@@ -699,7 +736,10 @@ export default function CreateEventPage() {
           for (const ticket of show.ticketTypes) {
             if (ticket.backendId) {
               const ticketChanged = ticket.capacity !== ticket.persistedCapacity
-                || (ticket.seatMapSectionId ?? undefined) !== ticket.persistedSeatMapSectionId;
+                || (ticket.seatMapSectionId ?? undefined) !== ticket.persistedSeatMapSectionId
+                || JSON.stringify([...(ticket.seatDefinitionIds ?? [])].sort())
+                  !== JSON.stringify([...(ticket.persistedSeatDefinitionIds ?? [])].sort())
+                || ticketDetailsSignature(ticket) !== ticket.persistedDetails;
               if (canEditTicketLinks && ticketChanged) {
                 const expectedRevision = ticket.revision;
                 if (expectedRevision === undefined) {
@@ -709,16 +749,47 @@ export default function CreateEventPage() {
                   seatMapSectionSpecified: true,
                   seatMapSectionId: ticket.seatMapSectionId,
                   capacity: ticket.capacity,
+                  seatDefinitionIds: ticket.seatDefinitionIds,
+                  seatDefinitionIdsSpecified: ticket.seatDefinitionIds !== undefined,
+                  ...(canEditEvent ? {
+                    name: ticket.name,
+                    price: ticket.price,
+                    minPerOrder: ticket.minPerOrder,
+                    maxPerOrder: ticket.maxPerOrder,
+                    description: ticket.description?.trim() || null,
+                    descriptionSpecified: true,
+                    imageMediaId: ticket.image || null,
+                    imageMediaIdSpecified: true,
+                    saleStartAt: new Date(ticket.saleStartAt).toISOString(),
+                    saleEndAt: new Date(ticket.saleEndAt).toISOString(),
+                  } : {}),
                   expectedRevision,
                 });
                 persistedUpdatesCount++;
+                const persistedTicket: TicketTypeData = {
+                  ...ticket,
+                  name: updatedTicket.name,
+                  price: updatedTicket.price,
+                  capacity: updatedTicket.capacity,
+                  minPerOrder: updatedTicket.minPerOrder,
+                  maxPerOrder: updatedTicket.maxPerOrder,
+                  saleStartAt: toDatetimeLocal(updatedTicket.saleStartAt),
+                  saleEndAt: toDatetimeLocal(updatedTicket.saleEndAt),
+                  description: updatedTicket.description ?? '',
+                  image: updatedTicket.imageMediaId ?? '',
+                  seatMapSectionId: updatedTicket.seatMapSectionId ?? undefined,
+                  seatDefinitionIds: updatedTicket.seatDefinitionIds ?? [],
+                };
                 setShows((current) => current.map((item) => item.id !== show.id ? item : {
                   ...item,
                   ticketTypes: item.ticketTypes.map((itemTicket) => itemTicket.id !== ticket.id ? itemTicket : {
-                    ...itemTicket,
+                    ...persistedTicket,
+                    status: updatedTicket.status,
                     revision: updatedTicket.revision ?? expectedRevision + 1,
-                    persistedCapacity: ticket.capacity,
-                    persistedSeatMapSectionId: ticket.seatMapSectionId,
+                    persistedCapacity: updatedTicket.capacity,
+                    persistedSeatMapSectionId: updatedTicket.seatMapSectionId ?? undefined,
+                    persistedSeatDefinitionIds: updatedTicket.seatDefinitionIds ?? [],
+                    persistedDetails: ticketDetailsSignature(persistedTicket),
                   }),
                 }));
               }
@@ -739,6 +810,7 @@ export default function CreateEventPage() {
               saleStartAt: new Date(ticket.saleStartAt).toISOString(),
               saleEndAt: new Date(ticket.saleEndAt).toISOString(),
               clientId: ticket.id,
+              seatDefinitionIds: ticket.seatDefinitionIds,
             });
             persistedUpdatesCount++;
             setShows((current) => current.map((item) => item.id !== show.id ? item : {
@@ -747,9 +819,31 @@ export default function CreateEventPage() {
               itemTicket.id === ticket.id ? {
                 ...itemTicket,
                 backendId: createdTicket.id,
+                name: createdTicket.name,
+                price: createdTicket.price,
+                seatDefinitionIds: createdTicket.seatDefinitionIds ?? ticket.seatDefinitionIds,
+                minPerOrder: createdTicket.minPerOrder,
+                maxPerOrder: createdTicket.maxPerOrder,
+                saleStartAt: toDatetimeLocal(createdTicket.saleStartAt),
+                saleEndAt: toDatetimeLocal(createdTicket.saleEndAt),
+                description: createdTicket.description ?? '',
+                image: createdTicket.imageMediaId ?? '',
+                status: createdTicket.status,
                 revision: createdTicket.revision,
-                persistedCapacity: ticket.capacity,
-                persistedSeatMapSectionId: ticket.seatMapSectionId,
+                persistedCapacity: createdTicket.capacity,
+                persistedSeatMapSectionId: createdTicket.seatMapSectionId ?? undefined,
+                persistedSeatDefinitionIds: createdTicket.seatDefinitionIds ?? ticket.seatDefinitionIds,
+                persistedDetails: ticketDetailsSignature({
+                  ...ticket,
+                  name: createdTicket.name,
+                  price: createdTicket.price,
+                  minPerOrder: createdTicket.minPerOrder,
+                  maxPerOrder: createdTicket.maxPerOrder,
+                  saleStartAt: toDatetimeLocal(createdTicket.saleStartAt),
+                  saleEndAt: toDatetimeLocal(createdTicket.saleEndAt),
+                  description: createdTicket.description ?? '',
+                  image: createdTicket.imageMediaId ?? '',
+                }),
               } : itemTicket
               ),
             }));
@@ -829,12 +923,6 @@ export default function CreateEventPage() {
     // Map Editor can load the same event/venue instead of losing the wizard.
     if (!basic.title.trim()) {
       const message = 'Vui lòng nhập tên sự kiện trước khi cấu hình sơ đồ ghế.';
-      setSubmitError(message);
-      toast.error(message);
-      return;
-    }
-    if (!basic.bannerPcMediaId) {
-      const message = 'Vui lòng tải ảnh bìa sự kiện trước khi cấu hình sơ đồ ghế.';
       setSubmitError(message);
       toast.error(message);
       return;

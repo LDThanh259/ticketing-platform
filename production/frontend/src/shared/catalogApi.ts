@@ -87,6 +87,7 @@ export interface TicketTypeDto {
   id: string;
   showId: string;
   seatMapSectionId?: string;
+  seatDefinitionIds?: string[];
   name: string;
   price: number;
   /** Currency của event sở hữu hạng vé — `price` vô nghĩa nếu thiếu nó. */
@@ -468,6 +469,18 @@ export const catalogApi = {
       seatMapSectionSpecified: boolean;
       seatMapSectionId?: string;
       capacity?: number;
+      seatDefinitionIds?: string[];
+      seatDefinitionIdsSpecified?: boolean;
+      name?: string;
+      price?: number;
+      minPerOrder?: number;
+      maxPerOrder?: number;
+      description?: string | null;
+      descriptionSpecified?: boolean;
+      imageMediaId?: string | null;
+      imageMediaIdSpecified?: boolean;
+      saleStartAt?: string;
+      saleEndAt?: string;
       expectedRevision: number;
     },
     signal?: AbortSignal
@@ -525,6 +538,7 @@ export const catalogApi = {
       saleStartAt: string;
       saleEndAt: string;
       clientId?: string;
+      seatDefinitionIds?: string[];
     }
   ): Promise<TicketTypeDto> {
     return apiFetch<TicketTypeDto>(`${BASE}/shows/${showId}/ticket-types`, {

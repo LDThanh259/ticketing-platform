@@ -428,9 +428,9 @@ public sealed class VenueMapService(
     private async Task EnsureWriteScopeAsync(Guid venueId, Guid actorId, Guid organizationId, CancellationToken ct)
     {
         await EnsureVenueScopeAsync(venueId, actorId, organizationId, ct);
-        if (await scope.HasPublishedEventAsync(venueId, ct))
+        if (await scope.HasLegacyPublicEventAsync(venueId, ct))
             throw new ConflictException(BusinessErrorCodes.MapImmutable,
-                "Không thể sửa sơ đồ của venue đã có event published/completed; tạo map/version mới theo quy trình versioning.");
+                "Không thể sửa sơ đồ live khi còn event public chưa được gắn map version bất biến.");
     }
 
     // ============================================================

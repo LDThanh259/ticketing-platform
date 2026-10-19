@@ -13,8 +13,7 @@ using Ticketing.Infrastructure.Middleware;
 namespace Ticketing.Catalog.Api.Controllers;
 
 /// <summary>
-/// Quản lý TicketType — tạo (GA/Reserved Seating) và đóng bán sớm.
-/// KHÔNG có endpoint sửa capacity (quyết định 5).
+/// Quản lý TicketType — tạo/cập nhật (GA/Reserved Seating) và đóng bán sớm.
 /// </summary>
 [ApiController]
 [Authorize(Policy = "RequirePermission")]
@@ -63,7 +62,7 @@ public class TicketTypesController : ControllerBase
             request.MinPerOrder, request.MaxPerOrder,
             request.Description, request.ImageMediaId,
             request.SaleStartAt, request.SaleEndAt,
-            organizationId.Value, request.ClientId);
+            organizationId.Value, request.ClientId, request.SeatDefinitionIds);
 
         var ticketType = await handler.HandleAsync(command, ct);
         var currency = await ResolveCurrencyAsync(ticketType.Id, ct);
@@ -92,7 +91,19 @@ public class TicketTypesController : ControllerBase
             request.SeatMapSectionId, request.SeatMapSectionSpecified,
             request.Capacity,
             organizationId.Value,
-            request.ExpectedRevision), ct);
+            request.ExpectedRevision,
+            request.SeatDefinitionIds,
+            request.SeatDefinitionIdsSpecified,
+            request.Name,
+            request.Price,
+            request.MinPerOrder,
+            request.MaxPerOrder,
+            request.Description,
+            request.DescriptionSpecified,
+            request.ImageMediaId,
+            request.ImageMediaIdSpecified,
+            request.SaleStartAt,
+            request.SaleEndAt), ct);
         var currency = await ResolveCurrencyAsync(ticketType.Id, ct);
         return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(currency), "Ticket type updated."));
     }

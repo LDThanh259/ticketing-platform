@@ -15,19 +15,30 @@ public sealed class CatalogMapDefinitionVenueScope(CatalogDbContext db) : IMapDe
             .Select(v => v.OrganizerId)
             .FirstOrDefaultAsync(ct);
 
-    public Task<bool> HasPublishedEventAsync(Guid venueId, CancellationToken ct = default)
+    public Task<bool> HasLegacyPublicEventAsync(Guid venueId, CancellationToken ct = default)
         => db.Events.AsNoTracking()
             .AnyAsync(e => e.VenueId == venueId
+                && e.Mode == Domain.Enums.EventMode.Offline
                 && (e.Status == Domain.Enums.EventStatus.Published
                     || e.Status == Domain.Enums.EventStatus.Completed
-                    || (e.Status == Domain.Enums.EventStatus.Cancelled && e.ApprovedAt != null)), ct);
+                    || (e.Status == Domain.Enums.EventStatus.Cancelled && e.ApprovedAt != null))
+                && e.Shows.Any(show => show.MapVersionId == null
+                    && show.Status != Domain.Enums.ShowStatus.Cancelled), ct);
 
     public Task<bool> HasTicketTypeReferenceAsync(Guid sectionId, CancellationToken ct = default)
-        => db.TicketTypes.AsNoTracking().AnyAsync(t => t.SeatMapSectionId == sectionId, ct);
+        => db.TicketTypes.AsNoTracking().AnyAsync(t => t.SeatMapSectionId == sectionId
+            && db.Shows.Any(show => show.Id == t.ShowId && show.MapVersionId == null
+                && db.Events.Any(e => e.Id == show.EventId
+                    && (e.Status == Domain.Enums.EventStatus.Draft
+                        || e.Status == Domain.Enums.EventStatus.PendingReview))), ct);
 
     public async Task<int?> GetMaxTicketTypeCapacityAsync(Guid sectionId, CancellationToken ct = default)
         => await db.TicketTypes.AsNoTracking()
             .Where(t => t.SeatMapSectionId == sectionId)
+            .Where(t => db.Shows.Any(show => show.Id == t.ShowId && show.MapVersionId == null
+                && db.Events.Any(e => e.Id == show.EventId
+                    && (e.Status == Domain.Enums.EventStatus.Draft
+                        || e.Status == Domain.Enums.EventStatus.PendingReview))))
             .GroupBy(t => t.ShowId)
             .Select(group => (int?)group.Sum(t => t.Capacity))
             .MaxAsync(ct);

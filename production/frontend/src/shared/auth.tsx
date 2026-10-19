@@ -9,6 +9,7 @@ export interface UserSessionData {
   authenticated: boolean;
   authStrength: string;
   isMfa?: boolean;
+  privilegedMfaRequired?: boolean;
   subject?: string;
   userName?: string | null;
   /** Chưa phát hành trong token; BFF/session mới có. Dùng làm fallback cho displayName. */
@@ -90,6 +91,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (signal.aborted) return;
       if (!data || typeof data.authenticated !== 'boolean' || typeof data.authStrength !== 'string'
         || (data.isMfa != null && typeof data.isMfa !== 'boolean')
+        || (data.privilegedMfaRequired != null && typeof data.privilegedMfaRequired !== 'boolean')
         || (data.authenticated && (data.authStrength !== 'oidc' || !data.expiresAt || !Number.isFinite(Date.parse(data.expiresAt))))
         || (data.roles != null && (!Array.isArray(data.roles) || !data.roles.every(role => typeof role === 'string')))
         || (data.permissions != null && (!Array.isArray(data.permissions) || !data.permissions.every(key => typeof key === 'string')))) {

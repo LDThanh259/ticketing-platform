@@ -118,12 +118,13 @@ public sealed record CreateTicketTypeRequest
     public DateTime SaleStartAt { get; init; }
     public DateTime SaleEndAt { get; init; }
     public Guid? ClientId { get; init; }
+    public List<Guid>? SeatDefinitionIds { get; init; }
 }
 
 /// <summary>
-/// PUT /api/catalog/ticket-types/{id} — gắn/bỏ khu vực sơ đồ ghế và/hoặc
-/// điều chỉnh capacity khi sự kiện chưa xuất bản (luồng Map Editor liên kết
-/// khu vực ↔ hạng vé). null = giữ nguyên giá trị cũ.
+/// PUT /api/catalog/ticket-types/{id} — cập nhật draft ticket details, map
+/// allocation, and capacity. Null details are applied only when their specified
+/// flags are set; otherwise null means keep the current value.
 /// </summary>
 public sealed record UpdateTicketTypeRequest
 {
@@ -133,6 +134,20 @@ public sealed record UpdateTicketTypeRequest
     public bool SeatMapSectionSpecified { get; init; }
 
     public int? Capacity { get; init; }
+    public List<Guid>? SeatDefinitionIds { get; init; }
+    public bool SeatDefinitionIdsSpecified { get; init; }
+
+    public string? Name { get; init; }
+    public decimal? Price { get; init; }
+    public int? MinPerOrder { get; init; }
+    public int? MaxPerOrder { get; init; }
+    public string? Description { get; init; }
+    public bool DescriptionSpecified { get; init; }
+    public Guid? ImageMediaId { get; init; }
+    public bool ImageMediaIdSpecified { get; init; }
+    public DateTime? SaleStartAt { get; init; }
+    public DateTime? SaleEndAt { get; init; }
+
     /// <summary>Revision returned by the last ticket read; stale writes fail closed.</summary>
     public int? ExpectedRevision { get; init; }
 }

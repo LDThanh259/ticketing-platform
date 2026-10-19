@@ -183,9 +183,20 @@ function EventDetail({ eventId }: { eventId: string }) {
       }
     }).catch(() => setAvailabilityError(true));
   };
-  const ticketsBySection = useMemo(() => Object.fromEntries((selectedShow?.ticketTypes ?? [])
-    .filter((ticket) => ticket.seatMapSectionId)
-    .map((ticket) => [ticket.seatMapSectionId!, [{ id: ticket.id, name: ticket.name, price: ticket.price, status: ticket.status, maxPerOrder: ticket.maxPerOrder }]])), [selectedShow]);
+  const ticketsBySection = useMemo(() => {
+    const grouped: Record<string, Array<{ id: string; name: string; price: number; status: number; maxPerOrder: number }>> = {};
+    for (const ticket of selectedShow?.ticketTypes ?? []) {
+      if (!ticket.seatMapSectionId) continue;
+      (grouped[ticket.seatMapSectionId] ??= []).push({
+        id: ticket.id,
+        name: ticket.name,
+        price: ticket.price,
+        status: ticket.status,
+        maxPerOrder: ticket.maxPerOrder,
+      });
+    }
+    return grouped;
+  }, [selectedShow]);
 
   useEffect(() => {
     const selectedShowId = selectedShow?.id;

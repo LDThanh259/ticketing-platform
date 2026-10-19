@@ -525,10 +525,10 @@ public class CatalogFlowIntegrationTests
         show.AddTicketType(SectionA1, "VIP B", 300m, 100, 1, 4, null, null,
             EvStart.AddDays(-1), EvStart.AddDays(1));
 
-        var ex = await Assert.ThrowsAsync<ConflictException>(() => AssignMapVersion(h).HandleAsync(
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => AssignMapVersion(h).HandleAsync(
             new AssignMapVersionCommand(show.Id, OrganizerA, mapVersionId, OrganizationA)));
 
-        Assert.Equal(BusinessErrorCodes.ShowNotEditable, ex.ErrorCode);
+        Assert.Equal(BusinessErrorCodes.SeatMapSectionCapacityExceeded, ex.ErrorCode);
         Assert.Null(show.MapVersionId);
     }
 

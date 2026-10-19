@@ -10,8 +10,8 @@ namespace Ticketing.Catalog.Application.Commands;
 
 /// <summary>
 /// Creates a ticket type while holding the same event/venue locks used by
-/// map assignment and publish. Reserved capacity is a hard sellable cap: a
-/// section-backed ticket must reserve every active seat in that section.
+/// map assignment and publish. Reserved capacity matches the seats allocated
+/// to the ticket type.
 /// </summary>
 public sealed class CreateTicketTypeCommandHandler
 {
@@ -60,6 +60,7 @@ public sealed class CreateTicketTypeCommandHandler
         }
 
         Guid ticketTypeId = Guid.Empty;
+        Guid[] seatDefinitionIds = [];
         var imageToAttach = command.ImageMediaId;
         await _repository.CommitEventAsync(
             initial.Id,
@@ -82,7 +83,7 @@ public sealed class CreateTicketTypeCommandHandler
                     var existing = show.TicketTypes.FirstOrDefault(t => t.Id == clientId);
                     if (existing is not null)
                     {
-                        if (!MatchesCreateRequest(existing, command))
+                        if (!await MatchesCreateRequestAsync(existing, command, current, show, ct))
                             throw new ConflictException(BusinessErrorCodes.EventNotEditable, "Client ticket id is already in use with a different request.");
                         if (imageToAttach is { } replayImageMediaId)
                         {
@@ -118,10 +119,6 @@ public sealed class CreateTicketTypeCommandHandler
                         $"Ticket type image media {imageMediaId} does not exist or is not ready.");
                 }
 
-                if (command.SeatMapSectionId is { } existingSection
-                    && show.TicketTypes.Any(t => t.SeatMapSectionId == existingSection))
-                    throw new ConflictException(BusinessErrorCodes.ShowNotEditable, "A show can only have one ticket type per seat-map section.");
-
                 if (command.SeatMapSectionId is { } sectionId)
                 {
                     if (current.VenueId is null)
@@ -136,14 +133,49 @@ public sealed class CreateTicketTypeCommandHandler
                         throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
                             "Map version không hợp lệ hoặc không thuộc venue của event.");
 
-                    var sectionCapacity = map.GetSectionCapacity(sectionId);
-                    if (sectionCapacity is null)
+                    var layout = map.GetSectionLayout(sectionId);
+                    if (layout is null)
                         throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
                             "Seat map section does not exist in the selected map.");
-                    if (!map.IsTicketCapacityValid(sectionId, command.Capacity))
+
+                    if (layout.Type == MapSectionType.Seated)
+                    {
+                        seatDefinitionIds = command.SeatDefinitionIds?.ToArray()
+                            ?? layout.Seats.Select(seat => seat.SeatDefinitionId).ToArray();
+                    }
+                    else if (command.SeatDefinitionIds is { Count: > 0 })
+                    {
+                        throw new ValidationException(BusinessErrorCodes.ValidationError,
+                            "GA ticket types cannot allocate individual seats.");
+                    }
+
+                    if (!map.IsTicketCapacityValid(sectionId, command.Capacity,
+                            layout.Type == MapSectionType.Seated ? seatDefinitionIds : null))
                         throw new ValidationException(BusinessErrorCodes.SeatMapSectionCapacityExceeded,
-                            $"Ticket type capacity ({command.Capacity}) không hợp lệ với sức chứa section ({sectionCapacity.Value}).");
+                            $"Ticket type capacity ({command.Capacity}) must match its allocated seats and stay within the map section capacity.");
+
+                    var showAllocations = show.TicketTypes
+                        .Where(ticket => ticket.Status is not Domain.Enums.TicketTypeStatus.Closed)
+                        .Select(ticket =>
+                        {
+                            var existingSeatIds = ticket.SeatAllocations
+                                .Select(allocation => allocation.SeatDefinitionId).ToArray();
+                            return new ShowTicketAllocation(
+                                ticket.SeatMapSectionId,
+                                ticket.Capacity,
+                                existingSeatIds.Length == 0 ? null : existingSeatIds);
+                        })
+                        .Append(new ShowTicketAllocation(
+                            command.SeatMapSectionId,
+                            command.Capacity,
+                            layout.Type == MapSectionType.Seated ? seatDefinitionIds : null));
+                    if (!map.AreShowTicketAllocationsValid(showAllocations))
+                        throw new ValidationException(BusinessErrorCodes.SeatMapSectionCapacityExceeded,
+                            "Ticket types must use distinct seats and their combined capacity must fit each map section.");
                 }
+                else if (command.SeatDefinitionIds is { Count: > 0 })
+                    throw new ValidationException(BusinessErrorCodes.ValidationError,
+                        "Ticket types without a map section cannot allocate individual seats.");
 
                 try
                 {
@@ -159,6 +191,8 @@ public sealed class CreateTicketTypeCommandHandler
                         command.SaleStartAt,
                         command.SaleEndAt,
                         id: requestedTicketId).Id;
+                    show.TicketTypes.First(ticket => ticket.Id == ticketTypeId)
+                        .ReplaceSeatAllocations(seatDefinitionIds, incrementRevision: false);
                 }
                 catch (ArgumentException ex)
                 {
@@ -200,7 +234,41 @@ public sealed class CreateTicketTypeCommandHandler
             throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
     }
 
-    private static bool MatchesCreateRequest(TicketType existing, CreateTicketTypeCommand command) =>
+    private async Task<bool> MatchesCreateRequestAsync(
+        TicketType existing,
+        CreateTicketTypeCommand command,
+        Event aggregate,
+        Show show,
+        CancellationToken ct)
+    {
+        if (!MatchesCreateRequestFields(existing, command)) return false;
+
+        var existingSeatIds = existing.SeatAllocations
+            .Select(allocation => allocation.SeatDefinitionId).Order().ToArray();
+        if (command.SeatMapSectionId is null)
+            return existingSeatIds.Length == 0 && command.SeatDefinitionIds is not { Count: > 0 };
+
+        // Before per-seat allocations existed, a section-backed ticket implicitly
+        // owned the complete section. Preserve those retries when both sides omit IDs.
+        if (command.SeatDefinitionIds is null && existingSeatIds.Length == 0) return true;
+        if (command.SeatDefinitionIds is not null && existingSeatIds.Length > 0)
+            return existingSeatIds.SequenceEqual(command.SeatDefinitionIds.Order());
+
+        if (aggregate.VenueId is null || show.MapVersionId is not { } mapVersionId) return false;
+        var map = await _mapVersions.GetMapAsync(mapVersionId, ct);
+        if (map is null || map.VenueId != aggregate.VenueId) return false;
+        var layout = map.GetSectionLayout(command.SeatMapSectionId.Value);
+        if (layout is null) return false;
+
+        var defaultSeatIds = layout.Type == MapSectionType.Seated
+            ? layout.Seats.Select(seat => seat.SeatDefinitionId).Order().ToArray()
+            : [];
+        var requestedSeatIds = (command.SeatDefinitionIds ?? defaultSeatIds).Order();
+        var allocatedSeatIds = existingSeatIds.Length > 0 ? existingSeatIds : defaultSeatIds;
+        return allocatedSeatIds.SequenceEqual(requestedSeatIds);
+    }
+
+    private static bool MatchesCreateRequestFields(TicketType existing, CreateTicketTypeCommand command) =>
         existing.ShowId == command.ShowId
         && existing.SeatMapSectionId == command.SeatMapSectionId
         && string.Equals(existing.Name, command.Name?.Trim(), StringComparison.Ordinal)

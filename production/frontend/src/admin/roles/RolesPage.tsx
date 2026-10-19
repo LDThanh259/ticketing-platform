@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Ban, Check, Info, Lock, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
-import { ApiError } from '../../shared/auth';
+import { ApiError, useAuth } from '../../shared/auth';
 import { InputField } from '../../components/fields/InputField';
 import { SwitchField } from '../../components/fields/SwitchField';
 import { identityScopeLabel } from '../identityLabels';
@@ -205,6 +205,8 @@ function PermissionMatrix({
 }
 
 export function RolesPage() {
+  const { session } = useAuth();
+  const privilegedMfaRequired = session?.privilegedMfaRequired !== false;
   const [roles, setRoles] = useState<RoleDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -537,7 +539,7 @@ export function RolesPage() {
             <div className="t-panel-hd">
               <div>
                 <div className="t-panel-t">Nguyên tắc nghiệp vụ</div>
-                <div className="t-panel-x">Ba ràng buộc không tắt được.</div>
+                <div className="t-panel-x">Trạng thái policy đang áp dụng trên máy chủ.</div>
               </div>
             </div>
             <div className="t-panel-bd">
@@ -546,16 +548,20 @@ export function RolesPage() {
                   <ShieldCheck className="t-ic t-ic-s" />
                 </span>
                 <div>
-                  <div className="t-rule-t">Duyệt sự kiện bắt buộc có MFA</div>
+                  <div className="t-rule-t">
+                    {privilegedMfaRequired ? 'Duyệt sự kiện bắt buộc có MFA' : 'Policy MFA khi duyệt đang tắt'}
+                  </div>
                   <div className="t-rule-d">
-                    Ký hiệu <code>catalog.events.approve.global</code> chỉ chạy trên phiên đã xác
-                    thực hai lớp.
+                    {privilegedMfaRequired
+                      ? <>Quyền <code>catalog.events.approve.global</code> chỉ chạy trên phiên đã xác thực hai lớp.</>
+                      : <>Quyền <code>catalog.events.approve.global</code> không yêu cầu MFA theo cấu hình máy chủ hiện tại.</>}
                   </div>
                 </div>
                 <span
                   className="t-sw t-sw-strong"
                   role="switch"
-                  aria-checked="true"
+                  aria-checked={privilegedMfaRequired}
+                  aria-disabled="true"
                   aria-label="Bắt buộc MFA"
                   tabIndex={-1}
                 />

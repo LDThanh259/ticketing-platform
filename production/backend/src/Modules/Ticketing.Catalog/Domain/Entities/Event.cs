@@ -229,7 +229,8 @@ public class Event
     }
 
     /// <summary>
-    /// Copies event setup into a new draft. Media IDs are deliberately omitted because
+    /// Copies active event setup into a new draft. Closed ticket types are omitted because
+    /// their released seat allocations cannot be restored. Media IDs are omitted because
     /// Catalog media assets are owned by exactly one event.
     /// </summary>
     public Event DuplicateDraft(DateTime? now = null)
@@ -270,9 +271,10 @@ public class Event
             if (sourceShow.MapVersionId is { } mapVersionId)
                 show.AssignMapVersion(mapVersionId, now);
 
-            foreach (var sourceTicket in sourceShow.TicketTypes)
+            foreach (var sourceTicket in sourceShow.TicketTypes
+                         .Where(ticket => ticket.Status != TicketTypeStatus.Closed))
             {
-                show.AddTicketType(
+                var duplicatedTicket = show.AddTicketType(
                     seatMapSectionId: sourceTicket.SeatMapSectionId,
                     name: sourceTicket.Name,
                     price: sourceTicket.Price,
@@ -284,6 +286,10 @@ public class Event
                     saleStartAt: sourceTicket.SaleStartAt,
                     saleEndAt: sourceTicket.SaleEndAt,
                     now: now);
+                duplicatedTicket.ReplaceSeatAllocations(
+                    sourceTicket.SeatAllocations.Select(allocation => allocation.SeatDefinitionId),
+                    now,
+                    incrementRevision: false);
             }
         }
 

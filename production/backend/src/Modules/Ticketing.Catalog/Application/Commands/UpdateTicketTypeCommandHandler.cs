@@ -13,11 +13,23 @@ public sealed record UpdateTicketTypeCommand(
     bool SeatMapSectionSpecified,
     int? Capacity,
     Guid OrganizationId = default,
-    int? ExpectedRevision = null);
+    int? ExpectedRevision = null,
+    IReadOnlyList<Guid>? SeatDefinitionIds = null,
+    bool SeatDefinitionIdsSpecified = false,
+    string? Name = null,
+    decimal? Price = null,
+    int? MinPerOrder = null,
+    int? MaxPerOrder = null,
+    string? Description = null,
+    bool DescriptionSpecified = false,
+    Guid? ImageMediaId = null,
+    bool ImageMediaIdSpecified = false,
+    DateTime? SaleStartAt = null,
+    DateTime? SaleEndAt = null);
 
 /// <summary>
-/// Updates a ticket's section/capacity under the same event/venue lock as
-/// assignment and publish. A section-backed capacity is a hard sellable cap.
+/// Updates a draft ticket's details or a draft/pending ticket's map allocation
+/// under the same event/venue lock as assignment and publish.
 /// </summary>
 public sealed class UpdateTicketTypeCommandHandler
 {
@@ -75,12 +87,45 @@ public sealed class UpdateTicketTypeCommandHandler
                 if (show.Status is Domain.Enums.ShowStatus.Cancelled or Domain.Enums.ShowStatus.Completed)
                     throw new ConflictException(BusinessErrorCodes.ShowNotEditable, "Closed show cannot mutate ticket types.");
 
+                var nextName = command.Name ?? ticketType.Name;
+                var nextPrice = command.Price ?? ticketType.Price;
+                var nextMinPerOrder = command.MinPerOrder ?? ticketType.MinPerOrder;
+                var nextMaxPerOrder = command.MaxPerOrder ?? ticketType.MaxPerOrder;
+                var nextDescription = command.DescriptionSpecified ? command.Description : ticketType.Description;
+                var nextImageMediaId = command.ImageMediaIdSpecified ? command.ImageMediaId : ticketType.ImageMediaId;
+                var nextSaleStartAt = command.SaleStartAt ?? ticketType.SaleStartAt;
+                var nextSaleEndAt = command.SaleEndAt ?? ticketType.SaleEndAt;
+                var detailsSpecified = command.Name is not null
+                    || command.Price is not null
+                    || command.MinPerOrder is not null
+                    || command.MaxPerOrder is not null
+                    || command.DescriptionSpecified
+                    || command.ImageMediaIdSpecified
+                    || command.SaleStartAt is not null
+                    || command.SaleEndAt is not null;
+                var ticketDetailsChanged = detailsSpecified && (
+                    nextName.Trim() != ticketType.Name
+                    || nextPrice != ticketType.Price
+                    || nextMinPerOrder != ticketType.MinPerOrder
+                    || nextMaxPerOrder != ticketType.MaxPerOrder
+                    || nextDescription != ticketType.Description
+                    || nextImageMediaId != ticketType.ImageMediaId
+                    || nextSaleStartAt.ToUniversalTime() != ticketType.SaleStartAt
+                    || nextSaleEndAt.ToUniversalTime() != ticketType.SaleEndAt);
+                if (ticketDetailsChanged && current.Status != Domain.Enums.EventStatus.Draft)
+                    throw new ConflictException(BusinessErrorCodes.ShowNotEditable,
+                        "Thông tin chi tiết của hạng vé chỉ được chỉnh sửa khi sự kiện còn nháp.");
+
                 var targetSectionId = command.SeatMapSectionSpecified ? command.SeatMapSectionId : ticketType.SeatMapSectionId;
-                var targetCapacity = command.Capacity ?? ticketType.Capacity;
+                var targetCapacity = command.Capacity
+                    ?? (command.SeatDefinitionIdsSpecified && command.SeatDefinitionIds is { Count: > 0 }
+                        ? command.SeatDefinitionIds.Count
+                        : ticketType.Capacity);
                 if (targetCapacity <= 0)
                     throw new ValidationException(BusinessErrorCodes.ValidationError,
                         "Ticket type capacity must be greater than zero.");
 
+                var targetSeatDefinitionIds = Array.Empty<Guid>();
                 if (targetSectionId is { } sectionId)
                 {
                     if (current.VenueId is null)
@@ -89,29 +134,76 @@ public sealed class UpdateTicketTypeCommandHandler
                     if (show.MapVersionId is not { } mapVersionId)
                         throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
                             "Show chưa được gán map version; hãy đồng bộ sơ đồ trước khi cập nhật ticket.");
-                    if (show.TicketTypes.Any(t => t.Id != ticketType.Id && t.SeatMapSectionId == sectionId))
-                        throw new ConflictException(BusinessErrorCodes.ShowNotEditable,
-                            "A show can only have one ticket type per seat-map section.");
-
                     var map = await _mapVersions.GetMapAsync(mapVersionId, ct);
                     if (map is null || map.VenueId != current.VenueId)
                         throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
                             $"Map version không hợp lệ hoặc không thuộc venue của event.");
-                    var sectionCapacity = map.GetSectionCapacity(sectionId);
-                    if (sectionCapacity is null)
+                    var layout = map.GetSectionLayout(sectionId);
+                    if (layout is null)
                         throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
                             $"Khu vực {sectionId} không tồn tại trong map version của show.");
-                    if (!map.IsTicketCapacityValid(sectionId, targetCapacity))
+
+                    if (layout.Type == MapSectionType.Seated)
+                    {
+                        targetSeatDefinitionIds = command.SeatDefinitionIdsSpecified
+                            ? command.SeatDefinitionIds?.ToArray() ?? []
+                            : targetSectionId == ticketType.SeatMapSectionId && ticketType.SeatAllocations.Count > 0
+                                ? ticketType.SeatAllocations.Select(allocation => allocation.SeatDefinitionId).ToArray()
+                                : layout.Seats.Select(seat => seat.SeatDefinitionId).ToArray();
+                    }
+                    else if (command.SeatDefinitionIdsSpecified && command.SeatDefinitionIds is { Count: > 0 })
+                    {
+                        throw new ValidationException(BusinessErrorCodes.ValidationError,
+                            "GA ticket types cannot allocate individual seats.");
+                    }
+
+                    if (!map.IsTicketCapacityValid(sectionId, targetCapacity,
+                            layout.Type == MapSectionType.Seated ? targetSeatDefinitionIds : null))
                         throw new ValidationException(BusinessErrorCodes.SeatMapSectionCapacityExceeded,
-                            $"Ticket type capacity ({targetCapacity}) không hợp lệ với sức chứa section ({sectionCapacity.Value}).");
+                            "Ticket type capacity must match its allocated seats and stay within the map section capacity.");
+
+                    var showAllocations = show.TicketTypes
+                        .Where(existing => existing.Id != ticketType.Id
+                            && existing.Status is not Domain.Enums.TicketTypeStatus.Closed)
+                        .Select(existing =>
+                        {
+                            var existingSeatIds = existing.SeatAllocations
+                                .Select(allocation => allocation.SeatDefinitionId).ToArray();
+                            return new ShowTicketAllocation(
+                                existing.SeatMapSectionId,
+                                existing.Capacity,
+                                existingSeatIds.Length == 0 ? null : existingSeatIds);
+                        })
+                        .Append(new ShowTicketAllocation(
+                            targetSectionId,
+                            targetCapacity,
+                            layout.Type == MapSectionType.Seated ? targetSeatDefinitionIds : null));
+                    if (!map.AreShowTicketAllocationsValid(showAllocations))
+                        throw new ValidationException(BusinessErrorCodes.SeatMapSectionCapacityExceeded,
+                            "Ticket types must use distinct seats and their combined capacity must fit each map section.");
                 }
+                else if (command.SeatDefinitionIdsSpecified && command.SeatDefinitionIds is { Count: > 0 })
+                    throw new ValidationException(BusinessErrorCodes.ValidationError,
+                        "Ticket types without a map section cannot allocate individual seats.");
 
                 try
                 {
                     if (command.SeatMapSectionSpecified)
                         ticketType.RelinkSeatMap(command.SeatMapSectionId);
-                    if (command.Capacity is { } capacity && capacity != ticketType.Capacity)
-                        ticketType.SetCapacityBeforePublish(capacity);
+                    if (command.SeatMapSectionSpecified || command.SeatDefinitionIdsSpecified)
+                        ticketType.ReplaceSeatAllocations(targetSeatDefinitionIds);
+                    if (targetCapacity != ticketType.Capacity)
+                        ticketType.SetCapacityBeforePublish(targetCapacity);
+                    if (ticketDetailsChanged)
+                        ticketType.UpdateDetailsBeforePublish(
+                            nextName,
+                            nextPrice,
+                            nextMinPerOrder,
+                            nextMaxPerOrder,
+                            nextDescription,
+                            nextImageMediaId,
+                            nextSaleStartAt,
+                            nextSaleEndAt);
                 }
                 catch (ArgumentException ex)
                 {

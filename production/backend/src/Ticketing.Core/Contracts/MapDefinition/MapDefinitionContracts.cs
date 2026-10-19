@@ -50,6 +50,11 @@ public sealed record MapSectionLayout(
     int? GaCapacity,
     IReadOnlyList<MapSeatLayout> Seats);
 
+public sealed record ShowTicketAllocation(
+    Guid? SeatMapSectionId,
+    int Capacity,
+    IReadOnlyCollection<Guid>? SeatDefinitionIds = null);
+
 /// <summary>Seat fields Inventory stores on a provisioned unit.</summary>
 public sealed record MapSeatLayout(Guid SeatDefinitionId, string RowLabel, string SeatNumber);
 
@@ -67,7 +72,7 @@ public interface IMapDefinitionVenueScope
 {
     Task<Guid?> GetVenueOwnerIdAsync(Guid venueId, CancellationToken ct = default);
     Task<Guid?> GetVenueOrganizationIdAsync(Guid venueId, CancellationToken ct = default);
-    Task<bool> HasPublishedEventAsync(Guid venueId, CancellationToken ct = default);
+    Task<bool> HasLegacyPublicEventAsync(Guid venueId, CancellationToken ct = default);
     Task<bool> HasTicketTypeReferenceAsync(Guid sectionId, CancellationToken ct = default);
     Task<bool> IsVenuePublicAsync(Guid venueId, CancellationToken ct = default);
     Task<bool> IsVersionAssignedToPublicShowAsync(Guid versionId, CancellationToken ct = default);
@@ -86,16 +91,75 @@ public interface ILegacyShowMapReader
 
 public static class MapSnapshotExtensions
 {
-    public static bool IsTicketCapacityValid(this VenueMapDto? map, Guid sectionId, int capacity)
+    public static bool AreShowTicketAllocationsValid(
+        this VenueMapDto? map,
+        IEnumerable<ShowTicketAllocation> ticketAllocations)
+    {
+        if (map is null) return false;
+
+        var allocations = ticketAllocations.ToArray();
+        if (allocations.Any(ticket => ticket.Capacity <= 0
+            || (ticket.SeatMapSectionId is null && ticket.SeatDefinitionIds is { Count: > 0 })))
+            return false;
+
+        foreach (var sectionGroup in allocations
+            .Where(ticket => ticket.SeatMapSectionId is not null)
+            .GroupBy(ticket => ticket.SeatMapSectionId!.Value))
+        {
+            var layout = map.GetSectionLayout(sectionGroup.Key);
+            if (layout is null) return false;
+
+            if (layout.Type == MapSectionType.Seated)
+            {
+                var allocatedSeatIds = new HashSet<Guid>();
+                foreach (var ticket in sectionGroup)
+                {
+                    var seatIds = ticket.SeatDefinitionIds ?? layout.Seats
+                        .Select(seat => seat.SeatDefinitionId).ToArray();
+                    if (!map.IsTicketCapacityValid(sectionGroup.Key, ticket.Capacity, seatIds)
+                        || seatIds.Any(id => !allocatedSeatIds.Add(id)))
+                        return false;
+                }
+            }
+            else if (sectionGroup.Any(ticket => ticket.SeatDefinitionIds is { Count: > 0 })
+                || layout.GaCapacity is not { } gaCapacity
+                || sectionGroup.Sum(ticket => (long)ticket.Capacity) > gaCapacity)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static bool IsTicketCapacityValid(
+        this VenueMapDto? map,
+        Guid sectionId,
+        int capacity,
+        IReadOnlyCollection<Guid>? seatDefinitionIds = null)
     {
         if (map is null || capacity <= 0) return false;
         var section = map.Sections.FirstOrDefault(candidate => candidate.Id == sectionId);
-        var sectionCapacity = map.GetSectionCapacity(sectionId);
-        return section is not null
-            && sectionCapacity is { } limit
-            && (section.Type == (int)MapSectionType.Seated
-                ? capacity == limit
-                : capacity <= limit);
+        var layout = map.GetSectionLayout(sectionId);
+        if (section is null || layout is null) return false;
+
+        if (layout.Type == MapSectionType.Seated)
+        {
+            if (seatDefinitionIds is null)
+                return capacity == layout.Seats.Count;
+
+            if (seatDefinitionIds.Count != capacity
+                || seatDefinitionIds.Count == 0
+                || seatDefinitionIds.Distinct().Count() != seatDefinitionIds.Count)
+                return false;
+
+            var activeSeatIds = layout.Seats.Select(seat => seat.SeatDefinitionId).ToHashSet();
+            return seatDefinitionIds.All(activeSeatIds.Contains);
+        }
+
+        return seatDefinitionIds is not { Count: > 0 }
+            && layout.GaCapacity is { } limit
+            && capacity <= limit;
     }
 
     public static int? GetSectionCapacity(this VenueMapDto? map, Guid sectionId)

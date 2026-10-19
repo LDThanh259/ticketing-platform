@@ -130,13 +130,34 @@ public sealed class CatalogDbContext : DbContext
             e.HasIndex(x => x.ShowId);
             e.HasIndex(x => x.SeatMapSectionId);
             e.HasIndex(x => new { x.ShowId, x.SeatMapSectionId })
-                .IsUnique()
                 .HasFilter("\"SeatMapSectionId\" IS NOT NULL");
 
             e.HasOne<Show>()
                 .WithMany(s => s.TicketTypes)
                 .HasForeignKey(x => x.ShowId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasAlternateKey(x => new { x.Id, x.ShowId });
+
+            e.HasMany(x => x.SeatAllocations)
+                .WithOne()
+                .HasForeignKey(x => new { x.TicketTypeId, x.ShowId })
+                .HasPrincipalKey(x => new { x.Id, x.ShowId })
+                .OnDelete(DeleteBehavior.Cascade);
+            e.Navigation(x => x.SeatAllocations)
+                .HasField("_seatAllocations")
+                .UsePropertyAccessMode(PropertyAccessMode.Field)
+                .AutoInclude();
+        });
+
+        modelBuilder.Entity<TicketTypeSeatAllocation>(e =>
+        {
+            e.ToTable("ticket_type_seat_allocations");
+            e.HasKey(x => new { x.ShowId, x.SeatDefinitionId });
+            e.Property(x => x.ShowId).IsRequired();
+            e.Property(x => x.TicketTypeId).IsRequired();
+            e.Property(x => x.SeatDefinitionId).IsRequired();
+            e.HasIndex(x => x.TicketTypeId);
         });
     }
 }
