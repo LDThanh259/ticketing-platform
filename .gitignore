@@ -52,6 +52,9 @@ local-nuget-feed
 # Agent scratch (build logs, diag dumps, probe scripts)
 .codex-scratch/
 
+# CodeGraph local index (machine-generated SQLite graph)
+.codegraph/
+
 # Project-local agent skills - not committed to VCS.
 # Kept local for the same reason AGENTS.md is: .git/info/exclude keeps AGENTS.md
 # out of the repo, so no shared file references these and teammates get nothing
