@@ -280,6 +280,10 @@ jobs:
           cd production/frontend
           npm ci
 
+      - name: Run frontend tests
+        working-directory: production/frontend
+        run: npm test
+
       - name: Lint + Typecheck
         run: |
           cd production/frontend

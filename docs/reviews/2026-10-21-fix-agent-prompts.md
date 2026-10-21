@@ -2,6 +2,10 @@
 
 Dùng cùng [kế hoạch ưu tiên](2026-10-21-remediation-plan.md) và [câu hỏi owner](2026-10-21-owner-questions.md). Mỗi mục dưới đây là một prompt độc lập; copy cả quy tắc chung vào phiên agent nhận việc. Đây là nội dung bàn giao, chưa dispatch agent và chưa sửa runtime.
 
+## Ưu tiên payment tạm thời
+
+Theo cập nhật ngày 21/10/2026, môi trường PayPal sandbox hiện đủ để tiếp tục kiểm thử; ưu tiên xử lý luồng PayPal sandbox và ghi bằng chứng cho từng case. VNPAY tạm ngưng các bước tích hợp/acceptance cần provider vì hiện chưa có môi trường sandbox. Không gọi VNPAY live. Đây là thứ tự thực hiện tạm thời, không tự đổi quyết định sản phẩm PD-002/PD-003 (VNPAY/VND), provider mặc định, currency production hoặc phạm vi go-live. Chỉ dùng currency được provider chấp nhận cho fixture PayPal; không gửi VND vào PayPal hay tự quy đổi. Không ghi test sandbox thành staging/production evidence.
+
 ## Quy tắc chung cho mọi prompt
 
 ```text
@@ -93,11 +97,11 @@ Hoàn thành/test: chạy npm ci, npm test và các checks hiện có; chứng m
 ## FIX-005 — P2: sửa k6 mixed checkout khớp contract
 
 ```text
-Bối cảnh: k6 order payload thiếu acceptedFeePolicyVersion; payment endpoint mặc định là VNPAY route có thể tắt. File: production/load-tests/inventory-holds.k6.js; docs/runbooks/inventory-load-test.md; production/backend/src/Modules/Ticketing.Booking/Api/BookingContracts.cs, BookingPublicEndpoints.cs; Application/Commands/CreateOrderHandler.cs; production/frontend/src/shared/bookingApi.ts; Payment/Api/PaymentEndpoints.cs.
+Bối cảnh: k6 order payload thiếu acceptedFeePolicyVersion; payment endpoint mặc định là VNPAY route có thể tắt. Ưu tiên dùng PayPal sandbox cho kiểm thử payment attempt vì môi trường sandbox hiện có; VNPAY đang tạm ngưng do chưa có sandbox. File: production/load-tests/inventory-holds.k6.js; docs/runbooks/inventory-load-test.md; production/backend/src/Modules/Ticketing.Booking/Api/BookingContracts.cs, BookingPublicEndpoints.cs; Application/Commands/CreateOrderHandler.cs; production/frontend/src/shared/bookingApi.ts; Payment/Api/PaymentEndpoints.cs.
 
-Yêu cầu: lấy quote cho hold, dùng đúng buyerTotal/currency/feePolicyVersion server trả về; provider chọn explicit theo Q2 và cấu hình test, báo lỗi preflight nếu route/provider/currency không hỗ trợ. Đọc CSRF/bearer contract để kịch bản HTTP thực sự được chấp nhận; không nới auth backend cho k6. Không capture hoặc refund tiền thật. Token, buyer và show đều synthetic/disposable.
+Yêu cầu: lấy quote cho hold, dùng đúng buyerTotal/currency/feePolicyVersion server trả về; chọn PayPal explicit cho bounded sandbox smoke với currency được hỗ trợ. Q2 không chặn kiểm thử sandbox, nhưng vẫn bắt buộc trước khi đổi policy/provider/currency production. VNPAY sandbox branch để BLOCKED/DEFERRED, không gọi endpoint live. Không bắn tải lặp vào provider sandbox: k6 load dùng stub/disposable provider; tách một số lượng hữu hạn PayPal sandbox E2E case để kiểm chứng tích hợp. Đọc CSRF/bearer contract để kịch bản HTTP thực sự được chấp nhận; không nới auth backend cho k6. Không capture hoặc refund tiền thật. Token, buyer, order và show đều synthetic/disposable.
 
-Hoàn thành/test: mixed scenario đi qua hold → quote → order → payment-attempt trên sandbox; đổi phí/giá giữa quote và checkout có xử lý/report 409 có giới hạn, không che lỗi thành success. Cancel branch và tranh ghế/GA còn đúng. Báo riêng sold-out/rate-limit/validation/upstream errors; assertion/check fail làm run thất bại theo threshold thích hợp. Kiểm tra invariants SQL cuối run; ghi RPS/latency/dataset thực đo, không suy SLA khi Q4 chưa chốt. Runbook lệnh/env đúng script và không lộ token.
+Hoàn thành/test: mixed scenario đi qua hold → quote → order → PayPal sandbox payment-attempt; ghi nhận rõ case nào chỉ tạo approval order và case nào capture/webhook đã kiểm thử. Đổi phí/giá giữa quote và checkout có xử lý/report 409 có giới hạn, không che lỗi thành success. Cancel branch và tranh ghế/GA còn đúng. Báo riêng sold-out/rate-limit/validation/upstream errors; assertion/check fail làm run thất bại theo threshold thích hợp. Kiểm tra invariants SQL cuối run; ghi RPS/latency/dataset thực đo, không suy SLA khi Q4 chưa chốt. Báo VNPAY là deferred vì thiếu sandbox, không phải pass/skip. Runbook lệnh/env đúng script và không lộ token.
 ```
 
 ## FIX-006 — P2: sửa verify và rollback rehearsal
@@ -137,13 +141,13 @@ Kiểm chứng tài liệu: kiểm tra link tương đối tới file tồn tạ
 ## FIX-009 — P2: thống nhất provider và currency
 
 ```text
-Bối cảnh: PD-002/003 chốt VNPAY/VND, registration IPaymentProvider mặc định PayPal và PayPal adapter từ chối VND. Không được giả vờ đây chắc chắn là lỗi code thay vì quyết định sản phẩm chưa được cập nhật.
+Bối cảnh: PD-002/003 chốt VNPAY/VND; registration hiện mặc định PayPal và PayPal adapter từ chối VND. Theo thứ tự xử lý tạm thời ngày 21/10/2026, PayPal sandbox được ưu tiên vì có môi trường kiểm thử; VNPAY tạm ngưng cho đến khi có sandbox. Đây không phải quyết định thay thế PD-002/003.
 
 File: docs/product/decision-backlog.md, docs/product/mvp-scope.md; production/backend/src/Modules/Ticketing.Payment/PaymentModuleExtensions.cs; Api/PaymentEndpoints.cs; Infrastructure/PayPalAdapter.cs, VnpayAdapter.cs; production/frontend/src/checkout/CheckoutPage.tsx, shared/bookingApi.ts; production/.env.example, docker-compose.yml; tests PayPalApprovalUrlTests.cs và currency tests.
 
-Yêu cầu: nhận câu trả lời Q2 trước khi đổi default provider/currency hoặc thêm chuyển đổi tiền tệ. Trong lúc chờ có thể lập matrix implementation/current config/unsupported cases và test baseline. Không bật VNPAY live hoặc thêm FX fallback tự động.
+Yêu cầu: xử lý PayPal sandbox trước bằng fixture/currency được PayPal hỗ trợ, kiểm chứng rõ supported/unsupported mapping và ghi sandbox evidence. Không để Q2 chặn công việc sandbox này. Tuyệt đối không gửi VND qua PayPal, không thêm FX fallback, không đổi default provider/currency production hoặc cập nhật PD-002/003 khi chưa có quyết định Q2. VNPAY provider acceptance/integration để deferred cho tới khi owner cung cấp sandbox; không bật VNPAY live. Có thể duy trì static/unit tests hiện có, nhưng không báo sandbox acceptance.
 
-Hoàn thành/test: policy có version/ngày/owner và mapping provider-currency explicit; event/quote/order/attempt dùng cùng currency/minor units. Unsupported currency hoặc provider disabled bị từ chối rõ trước external checkout; VND không bị gửi PayPal hoặc chia 100 sai. Test accepted/rejected currency, feature flag, retry/idempotency, UI error và webhook amount mismatch. Chạy backend/FE impacted suites; ghi sandbox evidence, không gọi live money APIs. Không có Q2 thì báo phần policy chưa đóng.
+Hoàn thành/test: với PayPal sandbox, mapping currency được hỗ trợ phải explicit, event/quote/order/attempt giữ cùng currency/minor units, unsupported currency bị từ chối trước external checkout; VND không bị gửi PayPal hoặc chia 100 sai. Test accepted/rejected currency, feature flag, retry/idempotency, UI error và webhook amount mismatch. Chạy backend/FE impacted suites; ghi sandbox evidence, không gọi live money APIs. Giữ Q2 mở cho policy provider/currency lâu dài; VNPAY sandbox tests được ghi DEFERRED/NOT RUN do chưa có môi trường. Không xem quyết định tạm thời này là cho phép go-live PayPal.
 ```
 
 ## FIX-010 — P3: giảm code di sản/phức tạp có bằng chứng
