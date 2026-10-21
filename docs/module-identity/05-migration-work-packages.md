@@ -67,7 +67,7 @@ Không merge `IDENTITY-MIG-005` và `007` đồng thời nếu cả hai cùng s�
 - **File ownership:** `Ticketing.Identity.csproj`, `Infrastructure/Persistence/Auth*`, migration AuthDbContext, DI tối thiểu trong `IdentityModuleExtensions.cs`.
 - **Kết quả:** Có `AuthDbContext` schema `auth`, `ApplicationUser<Guid>`, OpenIddict EF stores và mapping UUID 1:1 với `public.users`.
 - **Công việc:**
-  1. Thêm đúng package tương thích .NET 9, pin version trong project.
+  1. Thêm package tương thích runtime hiện hành và pin version trong project.
   2. Tạo entities/context/factory; không đổi tên context nghiệp vụ hiện tại.
   3. Đổi `Ticketing.Identity.IdentityOptions` thành `TicketingIdentityOptions` để tránh xung đột framework.
   4. Sinh migration forward; review index unique normalized email, legacy subject và FK/mapping user.

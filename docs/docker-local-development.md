@@ -9,7 +9,7 @@ bằng Docker Compose. Stack chính (duy nhất cho dev) nằm ở
 | File | Vai trò |
 | --- | --- |
 | `production/docker-compose.yml` | **Stack chính local/development** (postgres + rabbitmq + backend + frontend). |
-| `production/backend/Dockerfile` | Image API — multi-stage: SDK `9.0` restore/publish → runtime `aspnet:9.0` chạy non-root (`USER app`), healthcheck `/health/live`. |
+| `production/backend/Dockerfile` | Image API — SDK `10.0.402` restore/publish → runtime `aspnet:10.0.13` chạy non-root (`USER app`), healthcheck `/health/live`. |
 | `production/frontend/Dockerfile` | Image frontend — multi-stage: Node `24-alpine` build (`npm ci` + `npm run build`) → `nginx:1.27-alpine` serve static. |
 | `production/frontend/nginx.conf` | Reverse proxy: `/api`, `/auth`, `/hubs` (SignalR/WebSocket), `/api/inventory/` (SSE), `/health` → `backend:8080`; `/internal/*` chặn. |
 | `production/.env.example` | Mẫu biến môi trường; copy thành `production/.env` để override. |
@@ -374,10 +374,10 @@ cho local, module integration và CI; không còn stack integration riêng.
 
 ## 14. Chạy test
 
-Test backend (unit, không cần Docker) — cần .NET SDK 9 trên host:
+Backend test — cần .NET SDK `10.0.402`; các suite cần PostgreSQL phải dùng DB test riêng. Chạy bằng PowerShell từ repository root:
 
-```bash
-dotnet test production/tests/Ticketing.Api.Tests.csproj -c Release
+```powershell
+./scripts/test.ps1
 ```
 
 Smoke test toàn stack (giống CI) — vẫn dùng compose duy nhất, override port để khớp smoke:

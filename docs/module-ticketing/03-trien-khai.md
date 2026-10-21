@@ -4,7 +4,7 @@
 
 ## Điều kiện và cấu hình
 
-- Runtime: .NET 9 cho backend; Node 24/nginx cho frontend; PostgreSQL 16 và RabbitMQ 3.13 theo compose production.
+- Runtime: .NET 10 cho backend; Node 24/nginx cho frontend; PostgreSQL 16 và RabbitMQ 3.13 theo compose production.
 - Cấu hình liên quan: ConnectionStrings__Default, Ticketing__QrSigningKeyId, Ticketing__QrSigningPrivateKey (đề xuất qua secret store).
 - Secret chỉ cấp qua secret manager/environment ở thời điểm chạy; không commit và không in ra log.
 - Database/context: TicketingDbContext (đề xuất).

@@ -4,7 +4,7 @@
 
 ## Kiến trúc module
 
-Mục tiêu kỹ thuật: Build, migrate, triển khai, smoke, rollback và seed có kiểm soát. Dependency chung: Docker Compose, PostgreSQL 16, RabbitMQ 3.13, .NET 9, Node 24, nginx, GitHub Actions.
+Mục tiêu kỹ thuật: Build, migrate, triển khai, smoke, rollback và seed có kiểm soát. Dependency chung: Docker Compose, PostgreSQL 16, RabbitMQ 3.13, .NET 10, Node 24, nginx, GitHub Actions.
 
 ~~~mermaid
 flowchart LR
@@ -33,7 +33,7 @@ Module không có EF model snapshot hiện hữu trong production. Schema đề 
 
 ### Dependency và cấu hình
 
-- Thư viện/service/module: Docker Compose, PostgreSQL 16, RabbitMQ 3.13, .NET 9, Node 24, nginx, GitHub Actions.
+- Thư viện/service/module: Docker Compose, PostgreSQL 16, RabbitMQ 3.13, .NET 10, Node 24, nginx, GitHub Actions.
 - Biến môi trường/cấu hình: POSTGRES_*, RabbitMQ credentials, ASPNETCORE_ENVIRONMENT và secret của từng module.
 - Secret phải đến từ secret manager hoặc environment tại runtime, không ghi trong repo/log.
 
@@ -78,7 +78,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Xử lý
 
 1. Khôi phục dependencies theo project đúng.
-2. Build API net9.0 và TypeScript frontend.
+2. Build API net10.0 và TypeScript frontend.
 3. Đóng gói immutable artifact.
 4. Chạy smoke tương thích API/SPA.
 

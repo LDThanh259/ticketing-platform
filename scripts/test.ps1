@@ -1,9 +1,8 @@
 # Chạy toàn bộ test suite backend .NET — MỖI SUITE MỘT PROCESS RIÊNG.
 #
 # Vì sao không gộp: nhiều test assembly trong một process dùng chung một
-# AssemblyLoadContext, các package cùng family với shared framework lệch
-# version (SignalR.Common 9.0.2 của package vs 9.0.0 của Microsoft.AspNetCore.App
-# 9.0) sẽ fail giả. Một process cho mỗi suite thì xanh hoàn toàn.
+# AssemblyLoadContext; các phiên bản package và shared framework lệch nhau có
+# thể gây lỗi giả. Một process cho mỗi suite tránh xung đột assembly.
 # Vì sao không tự chạy test bằng reflection: runner tự viết hay `await` thẳng
 # kết quả của method `void` đồng bộ và báo fail giả. `dotnet test` là VSTest,
 # xử lý cả sync lẫn async — cứ để nó lo.

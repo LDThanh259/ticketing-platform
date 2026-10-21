@@ -99,17 +99,17 @@ function Stop-Application {
 }
 
 function Assert-CandidateMigration {
-    $version = (& docker exec $pg psql --username ticketing --dbname ticketing --tuples-only --no-align --command "SELECT version FROM schema_migrations WHERE version = 'V001';").Trim()
-    if ($version -ne 'V001') {
-        throw "V001 was not recorded in schema_migrations: '$version'"
+    $migration = (& docker exec $pg psql --username ticketing --dbname ticketing --tuples-only --no-align --command 'SELECT count(*) FROM public."__EFMigrationsHistory" WHERE "MigrationId" = ''20261021144553_OpenIddictTokenTypeMaxLength150'';').Trim()
+    if ($migration -ne '1') {
+        throw "OpenIddictTokenTypeMaxLength150 was not recorded in __EFMigrationsHistory: '$migration'"
     }
 
-    $column = (& docker exec $pg psql --username ticketing --dbname ticketing --tuples-only --no-align --command "SELECT 1 FROM information_schema.columns WHERE table_name = 'organizations' AND column_name = 'slug';").Trim()
-    if ($column -ne '1') {
-        throw "organizations.slug column is missing after candidate deploy"
+    $columnLength = (& docker exec $pg psql --username ticketing --dbname ticketing --tuples-only --no-align --command "SELECT character_maximum_length FROM information_schema.columns WHERE table_schema = 'auth' AND table_name = 'openiddict_tokens' AND column_name = 'Type';").Trim()
+    if ($columnLength -ne '150') {
+        throw "auth.openiddict_tokens.Type length is '$columnLength' after candidate deploy; expected 150"
     }
 
-    Write-Host '[rehearsal] Verified V001 schema_migrations row and organizations.slug column'
+    Write-Host '[rehearsal] Verified auth migration history and openiddict_tokens.Type varchar(150)'
 }
 
 try {
