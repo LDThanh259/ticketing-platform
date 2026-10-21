@@ -194,9 +194,11 @@ public sealed class BookingDbContext : DbContext
                 .HasForeignKey(x => x.OrderItemId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            // Vé số N của dòng order là đúng một ghế, và một ghế chỉ được bán một lần.
+            // Historical snapshots can share a seat across expired and replacement orders.
+            // Current ownership is serialized by Inventory; tickets retain their seat unique index.
             e.HasIndex(x => new { x.OrderItemId, x.TicketOrdinal }).IsUnique();
-            e.HasIndex(x => x.InventoryUnitId).IsUnique();
+            e.HasIndex(x => new { x.OrderItemId, x.InventoryUnitId }).IsUnique();
+            e.HasIndex(x => x.InventoryUnitId);
         });
 
         modelBuilder.Entity<IdempotencyRecord>(e =>

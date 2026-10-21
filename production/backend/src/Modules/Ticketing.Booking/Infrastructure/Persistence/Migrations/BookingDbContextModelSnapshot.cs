@@ -462,7 +462,9 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("InventoryUnitId")
+                    b.HasIndex("InventoryUnitId");
+
+                    b.HasIndex("OrderItemId", "InventoryUnitId")
                         .IsUnique();
 
                     b.HasIndex("OrderItemId", "TicketOrdinal")

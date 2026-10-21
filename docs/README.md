@@ -1,6 +1,13 @@
 # Tài liệu hệ thống — nguồn tin cậy chính thức
 
-Ngày cập nhật: 2026-09-06. Phạm vi audit: mã nguồn trong `production/`.
+Ngày cập nhật điều hướng: 2026-10-21. Phạm vi kiến trúc: mã nguồn trong `production/`; chưa phải bằng chứng runtime.
+
+## Bàn giao tiếp quản 21/10/2026
+
+- [Kiến trúc hiện tại](00-tong-quan/kien-truc-tong-the.md) đã đối chiếu lại source tại `382ea5c43c7d0bf0aa4a9964627d2cc8810b7552`.
+- [Kế hoạch P1/P2/P3](reviews/2026-10-21-remediation-plan.md), [prompt agent sửa từng mục](reviews/2026-10-21-fix-agent-prompts.md), [prompt xác minh vòng 2](reviews/2026-10-21-verification-prompts.md), [câu hỏi owner và hạn đề xuất](reviews/2026-10-21-owner-questions.md).
+- [README frontend](../production/frontend/README.md) và [README tests](../production/tests/README.md) đã cập nhật implementation/commands. Đợt này chưa chạy build/test, chưa sửa các lỗi runtime.
+- Báo cáo 184 chức năng, kiểm kê/schema và nhiều module docs vẫn mang snapshot cũ. Kiểm tra ngày/commit từng file; khi mâu thuẫn ưu tiên source hiện tại và quyết định đã duyệt. Không coi toàn bộ tài liệu bên dưới đã được làm mới.
 
 ## Nguồn tin cậy chính thức
 
@@ -23,7 +30,7 @@ Các feature có nhãn **CHƯA TRIỂN KHAI** hoặc **TRIỂN KHAI DỞ DANG/TH
 - Bắt đầu tại [kiến trúc tổng thể](00-tong-quan/kien-truc-tong-the.md).
 - Tra cứu trạng thái theo ID tại [báo cáo rà soát tổng hợp](00-tong-quan/bao-cao-ra-soat-tong-hop.md).
 - Giao việc theo [184 work package](00-tong-quan/goi-viec.md).
-- Theo dõi thứ tự triển khai toàn project tại [kế hoạch triển khai](00-tong-quan/ke-hoach-trien-khai-toan-project.md); MEDIA-007/008 là mốc lập kế hoạch hiện tại.
+- Kế hoạch xử lý phát hiện mới tại [bàn giao 21/10](reviews/2026-10-21-remediation-plan.md); [kế hoạch triển khai cũ](00-tong-quan/ke-hoach-trien-khai-toan-project.md) giữ để truy vết, không tự suy MEDIA-007/008 còn là mốc hiện tại.
 - Xem cột/fk/index của model snapshot tại [schema dữ liệu production](00-tong-quan/schema-du-lieu-production.md).
 - Khi cần biết vì sao kết luận thay đổi, đọc [đối chiếu báo cáo cũ](00-tong-quan/doi-chieu-bao-cao-cu.md).
 - Quy trình phát hành chung nằm ở [runbook vận hành](00-tong-quan/van-hanh-chung.md).
