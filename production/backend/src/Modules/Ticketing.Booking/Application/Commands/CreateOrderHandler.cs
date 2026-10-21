@@ -310,7 +310,8 @@ public sealed class CreateOrderHandler(
             {
                 await bookingDb.SaveChangesAsync(ct);
             }
-            catch (DbUpdateException ex)
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+                { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_orders_HoldId" })
             {
                 // UNIQUE (HoldId) — hai checkout đồng thời cùng hold: chỉ một thắng.
                 await uow.RollbackAsync(ct);

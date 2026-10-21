@@ -29,9 +29,9 @@ public sealed class OrderItemSeatAllocation
     public int TicketOrdinal { get; set; }
 
     /// <summary>
-    /// Ghế được bán cho vé này. FK logic sang Inventory — KHÔNG có FK constraint xuyên module
-    /// (giống <see cref="HoldItem.InventoryUnitId"/>), nhưng UNIQUE để một ghế chỉ được
-    /// gán cho một vé.
+    /// Historical seat snapshot, unique within this order item. Expired orders retain it
+    /// when another hold reclaims the seat. Inventory owns current hold/sale state;
+    /// Ticketing enforces one issued ticket per show/seat.
     /// </summary>
     public Guid InventoryUnitId { get; set; }
 

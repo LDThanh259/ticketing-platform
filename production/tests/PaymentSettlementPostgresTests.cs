@@ -1123,6 +1123,134 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
         }
     }
 
+    [PostgresFact]
+    public async Task LateSettlement_AfterSeatReclaimedAndExpirySweep_DoesNotSellOrIssueToOldBuyer()
+    {
+        var now = await ReadDatabaseUtcNowAsync();
+        var old = Assert.Single(await SeedSeatRaceBatchAsync(1, now.AddMinutes(-1)));
+        var replacementHoldId = Guid.NewGuid();
+        var oldItemId = Guid.NewGuid();
+        await using (var booking = fixture.CreateBookingDb())
+        {
+            var oldHold = await booking.Holds.SingleAsync(h => h.Id == old.HoldId);
+            booking.OrderItems.Add(new OrderItem
+            {
+                Id = oldItemId, OrderId = old.OrderId, TicketTypeId = Guid.NewGuid(),
+                Quantity = 1, UnitPriceMinor = AmountMinor,
+                SeatAllocations = [new OrderItemSeatAllocation
+                {
+                    Id = Guid.NewGuid(), InventoryUnitId = old.InventoryUnitId,
+                    TicketOrdinal = 1, SeatLabel = "A-1", SectionId = Guid.NewGuid(), MapVersionId = Guid.NewGuid()
+                }]
+            });
+            booking.Holds.Add(new Hold
+            {
+                Id = replacementHoldId, ActorId = Guid.NewGuid(), ShowId = oldHold.ShowId,
+                Status = HoldStatus.Active, ExpiresAt = now.AddMinutes(15), CreatedAt = now
+            });
+            await booking.SaveChangesAsync();
+        }
+        await using (var inventoryDb = fixture.CreateInventoryDb())
+        await using (var uow = fixture.CreateUow())
+        {
+            var dbNow = await uow.BeginAsync(CancellationToken.None);
+            var unit = await inventoryDb.InventoryUnits.AsNoTracking().SingleAsync(i => i.Id == old.InventoryUnitId);
+            var inventory = new InventoryReservationService(inventoryDb, new NullAvailabilityNotifier(), uow);
+            var held = await inventory.TryHoldSeatsAsync(unit.ShowId, [unit.Id], replacementHoldId,
+                dbNow.AddMinutes(15), dbNow, CancellationToken.None);
+            Assert.True(held.Success);
+            await uow.CommitAsync(CancellationToken.None);
+        }
+
+        var services = new ServiceCollection();
+        services.AddScoped(_ => fixture.CreateBookingDb());
+        await using var provider = services.BuildServiceProvider();
+        var worker = new OrderExpiryWorker(provider.GetRequiredService<IServiceScopeFactory>(),
+            new ConfigurationBuilder().Build(), NullLogger<OrderExpiryWorker>.Instance);
+        var outbox = new RecordingOutbox();
+        // Independent connections: order sweeper and settlement serialize on the order lock.
+        var expiry = worker.RunCycleAsync(CancellationToken.None);
+        var settlement = SettleWithRealInventoryAsync(outbox, old);
+        await Task.WhenAll(expiry, settlement);
+        Assert.Equal(PaymentSettlementOutcome.LateSuccessRefundPending, (await settlement).Outcome);
+        var state = await ReadRaceStateAsync(old);
+        Assert.Equal(InventoryUnitStatus.Held, state.Inventory.Status);
+        Assert.Equal(replacementHoldId, state.Inventory.ActiveHoldId);
+        Assert.Equal(OrderStatus.LateSuccessRefundPending, state.Order.Status);
+        Assert.Equal(PaymentStatus.UnknownPendingReconciliation, state.Attempt.Status);
+        Assert.Equal(0, outbox.CountOf("payment.confirmed", old.AttemptId));
+        Assert.Equal(1, outbox.CountOf("payment.late_success_refund_pending", old.AttemptId));
+        await using var tickets = fixture.CreateTicketingDb();
+        await using var bookingRead = fixture.CreateBookingDb();
+        await using var issuerUow = fixture.CreateUow();
+        var issuer = new TicketIssuer(tickets, new OrderTicketingReader(bookingRead, issuerUow),
+            new OrderSeatAllocationReader(bookingRead), issuerUow, outbox,
+            new InMemoryInboxRepository(), NullLogger<TicketIssuer>.Instance);
+        await Assert.ThrowsAsync<OutboxPermanentException>(() => issuer.IssueForPaidOrderAsync(old.OrderId, CancellationToken.None));
+        await using var verifyTickets = fixture.CreateTicketingDb();
+        Assert.Empty(await verifyTickets.Tickets.Where(t => t.OrderItemId == oldItemId).ToListAsync());
+        await using var verifyBooking = fixture.CreateBookingDb();
+        Assert.Equal(old.InventoryUnitId, (await verifyBooking.OrderItemSeatAllocations.SingleAsync(a => a.OrderItemId == oldItemId)).InventoryUnitId);
+    }
+
+    [PostgresFact]
+    public async Task SeatSnapshotMigration_PreservesHistoricalOrdersAndTickets_AndGuardsDowngrade()
+    {
+        var connection = new NpgsqlConnectionStringBuilder(fixture.ConnectionString)
+        { Database = $"fix001_upgrade_{Guid.NewGuid():N}", Pooling = false }.ConnectionString;
+        await using var booking = new BookingDbContext(new DbContextOptionsBuilder<BookingDbContext>().UseNpgsql(connection).Options);
+        await using var ticketing = new TicketingDbContext(new DbContextOptionsBuilder<TicketingDbContext>().UseNpgsql(connection).Options);
+        try
+        {
+            await booking.GetService<IMigrator>().MigrateAsync("20261015155451_TrackPlatformFeeRefund");
+            await ticketing.Database.MigrateAsync();
+            var now = DateTime.UtcNow;
+            var allocations = new List<OrderItemSeatAllocation>();
+            foreach (var status in new[] { OrderStatus.Paid, OrderStatus.Expired, OrderStatus.Refunded })
+            {
+                var hold = new Hold { Id = Guid.NewGuid(), ActorId = Guid.NewGuid(), ShowId = Guid.NewGuid(),
+                    Status = HoldStatus.Converted, ExpiresAt = now, CreatedAt = now };
+                var item = new OrderItem { Id = Guid.NewGuid(), TicketTypeId = Guid.NewGuid(), Quantity = 1, UnitPriceMinor = AmountMinor };
+                var allocation = new OrderItemSeatAllocation { Id = Guid.NewGuid(), OrderItemId = item.Id,
+                    InventoryUnitId = Guid.NewGuid(), TicketOrdinal = 1, SeatLabel = "A-1",
+                    SectionId = Guid.NewGuid(), MapVersionId = Guid.NewGuid() };
+                item.SeatAllocations.Add(allocation);
+                allocations.Add(allocation);
+                booking.Holds.Add(hold);
+                booking.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order { Id = Guid.NewGuid(),
+                    HoldId = hold.Id, ActorId = hold.ActorId, Status = status, AmountMinor = AmountMinor,
+                    Currency = Currency, CreatedAt = now, ExpiresAt = now,
+                    PaidAt = status == OrderStatus.Expired ? null : now, Items = [item] }));
+                await booking.SaveChangesAsync();
+                if (status != OrderStatus.Expired)
+                    ticketing.Tickets.Add(new Ticket { Id = Guid.NewGuid(), OrderItemId = item.Id, Ordinal = 1,
+                        ActorId = hold.ActorId, ShowId = hold.ShowId, InventoryUnitId = allocation.InventoryUnitId,
+                        SeatLabel = allocation.SeatLabel, SectionId = allocation.SectionId, MapVersionId = allocation.MapVersionId,
+                        Status = status == OrderStatus.Paid ? TicketStatus.Issued : TicketStatus.Revoked,
+                        TokenVersion = 1, CreatedAt = now });
+            }
+            await ticketing.SaveChangesAsync();
+            var before = await booking.OrderItemSeatAllocations.AsNoTracking().OrderBy(a => a.Id).Select(a => new { a.Id, a.InventoryUnitId, a.SeatLabel, a.SectionId, a.MapVersionId }).ToListAsync();
+            await booking.Database.MigrateAsync();
+            Assert.Equal(before, await booking.OrderItemSeatAllocations.AsNoTracking().OrderBy(a => a.Id).Select(a => new { a.Id, a.InventoryUnitId, a.SeatLabel, a.SectionId, a.MapVersionId }).ToListAsync());
+            Assert.Equal(3, await booking.Orders.CountAsync());
+            Assert.Equal(2, await ticketing.Tickets.CountAsync());
+            // A historical seat may now appear in another item. Downgrade must refuse without deleting either row.
+            var expired = allocations[1];
+            booking.OrderItemSeatAllocations.Add(new OrderItemSeatAllocation { Id = Guid.NewGuid(),
+                OrderItemId = expired.OrderItemId, TicketOrdinal = 2, InventoryUnitId = allocations[0].InventoryUnitId,
+                SeatLabel = "A-1", SectionId = allocations[0].SectionId, MapVersionId = allocations[0].MapVersionId });
+            await booking.SaveChangesAsync();
+            await Assert.ThrowsAsync<PostgresException>(() => booking.GetService<IMigrator>().MigrateAsync("20261015155451_TrackPlatformFeeRefund"));
+            Assert.Equal(4, await booking.OrderItemSeatAllocations.CountAsync());
+            Assert.Equal(2, await ticketing.Tickets.CountAsync());
+        }
+        finally
+        {
+            await booking.Database.EnsureDeletedAsync();
+        }
+    }
+
     private async Task<PaymentSettlementResult> SettleWithRealInventoryAsync(
         RecordingOutbox outbox, Seeded seeded)
     {
