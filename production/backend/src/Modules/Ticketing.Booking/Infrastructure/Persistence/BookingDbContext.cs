@@ -121,7 +121,7 @@ public sealed class BookingDbContext : DbContext
                        AND ("TermsAccepted" IS NULL) AND ("TermsVersion" IS NULL) AND ("TermsAcceptedAt" IS NULL))
                     OR (("BuyerFullName" IS NOT NULL) AND ("BuyerEmail" IS NOT NULL) AND ("BuyerPhone" IS NOT NULL)
                        AND ("TermsVersion" IS NOT NULL) AND ("TermsAcceptedAt" IS NOT NULL) AND ("TermsAccepted" IS TRUE))
-                    """);
+                    """.ReplaceLineEndings("\n"));
             });
 
             e.HasIndex(x => x.HoldId).IsUnique();
