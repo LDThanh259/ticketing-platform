@@ -2,6 +2,8 @@
 
 Baseline audit: `382ea5c43c7d0bf0aa4a9964627d2cc8810b7552`. Dùng [kế hoạch](2026-10-21-remediation-plan.md) và [prompt sửa](2026-10-21-fix-agent-prompts.md). Các prompt dưới đây chưa được thực thi trong đợt viết tài liệu. Mỗi prompt cần cả quy tắc chung.
 
+Ưu tiên payment theo cập nhật 21/10/2026: xác minh PayPal bằng sandbox hiện có; VNPAY tạm hoãn các bước cần môi trường provider vì chưa có sandbox. Đây là thứ tự test tạm thời, không thay PD-002/PD-003 hay phê duyệt provider/currency production. Q2 không chặn PayPal sandbox verification.
+
 ## Quy tắc chung
 
 ```text
@@ -79,6 +81,20 @@ Mục tiêu: phát hiện secret trong working tree và lịch sử, không ch�
 6. Nếu nghi secret thật: đề xuất owner rotate/revoke, kiểm access logs, cập nhật secret store/deployment, cân nhắc history rewrite có phối hợp sau. Không tự thực hiện các hành động này trong nhiệm vụ xác minh và không công bố raw finding lên issue/PR public.
 
 Hoàn thành: commands/version/ref/time/commit scope, số finding theo loại, redacted evidence, canary detection kết quả và phạm vi chưa kiểm tra. Zero finding chỉ có nghĩa không phát hiện trong phạm vi/rules đã chạy, không bảo đảm không từng lộ secret. Bản nháp escalation gắn Q1/Q7; chưa gửi ai.
+```
+
+## VERIFY-05 — PayPal sandbox payment E2E
+
+```text
+Mục tiêu: tạo bằng chứng sandbox cho luồng payment PayPal theo ưu tiên ngày 21/10/2026. Chỉ dùng PayPal sandbox credentials/accounts, synthetic buyer/order và dữ liệu disposable. Không gọi live API, không dùng tiền thật, không đưa credentials/raw provider payload vào repo, terminal hoặc report. VNPAY hiện không có sandbox: không gọi VNPAY live; đánh dấu provider sandbox acceptance DEFERRED/NOT RUN cho tới khi sandbox được cấp.
+
+1. Đọc PayPalAdapter, PaymentEndpoints, PaymentSettlementService, reconciliation worker, webhook config, tests hiện có, payment runbook và FIX-005/FIX-009. Xác nhận PayPal BaseUrl là sandbox, currency của order được PayPal chấp nhận và credentials/webhook ID cùng sandbox environment. Nếu điều kiện thực tế thiếu hoặc không thể xác minh, dừng sandbox calls và ghi BLOCKED/NOT RUN, không đổi sang live.
+2. Chạy unit/integration suites liên quan qua scripts/test.ps1 theo quy tắc chung. Tách kết quả local doubles/PostgreSQL khỏi provider sandbox evidence. Đảm bảo sandbox flag/route không làm đổi production default hoặc bypass validation/auth.
+3. Với số lượng hữu hạn giao dịch disposable, thực hiện bounded E2E: create approval order; approve qua sandbox buyer; capture; nhận verified webhook; verify order/payment/inventory/ticket/outbox invariant. Kiểm tra duplicate event, invalid signature và amount/reference mismatch không gây state change sai. Thực hiện cancel và một failure/timeout case nếu sandbox hỗ trợ. Refund chỉ được thực hiện trên capture sandbox tạo bởi chính run này, rồi xác minh provider status, local state và idempotent retry; không gửi refund live.
+4. Chạy một late-success/expiry case trên fixture riêng nếu sandbox/webhook tooling cho phép; chứng minh không phát vé/bán lại ghế sai và exception/reconciliation được ghi. Không tạo load bằng cách lặp provider calls: stress/load run dùng stub/disposable provider; sandbox chỉ dành cho số E2E case đã giới hạn.
+5. Ghi commit, thời gian, environment label, test order IDs/correlation IDs đã mask, lệnh/cwd, exit code, pass/fail/skip, state before/after và evidence location có quyền truy cập phù hợp. Không ghi secret, access token, buyer PII, raw webhook hay raw provider response. Sandbox pass không phải staging/production readiness.
+
+Hoàn thành: PayPal cases có evidence sandbox; unit/integration evidence được phân biệt; VNPAY được ghi DEFERRED/NOT RUN do thiếu sandbox chứ không tính pass/skip; PD-002/003 và Q2 không bị tự sửa.
 ```
 
 ## Mẫu báo cáo vòng 2

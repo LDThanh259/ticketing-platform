@@ -1,6 +1,16 @@
 # Product decision backlog
 
-**Cập nhật:** 2026-10-11
+**Cập nhật:** 2026-10-21
+
+## Ưu tiên thực hiện payment — chỉ thị ngày 21/10/2026
+
+Theo yêu cầu trực tiếp của owner trong phiên bàn giao: **ưu tiên xử lý và kiểm thử PayPal vì đã có đủ môi trường sandbox; tạm ngưng tích hợp/acceptance VNPAY cần provider vì chưa có môi trường sandbox**. Đây là thông tin môi trường do owner cung cấp, chưa phải kết quả xác minh kết nối hoặc test pass.
+
+- PayPal: tiếp tục sửa lỗi và test sandbox create/approve/capture, verified webhook, cancel, refund, idempotency và settlement → inventory → ticket. Dùng currency được PayPal hỗ trợ; không tự chuyển VND sang PayPal hoặc thêm FX.
+- VNPAY: ghi `DEFERRED — thiếu sandbox`, không tính là đã nghiệm thu. Không dùng live thay sandbox. Có thể tiếp tục chạy static/unit tests hiện có; mở lại tích hợp khi owner cung cấp sandbox và cấu hình cần thiết, sau đó xác minh môi trường trước khi gọi provider.
+- Không chờ quyết định provider/currency production để tiến hành PayPal sandbox. PD-002/PD-003 bên dưới giữ lịch sử baseline sản phẩm; chỉ thị này thay thứ tự triển khai/kiểm thử, chưa phê duyệt đổi currency, provider production hoặc go-live.
+
+Áp dụng cho [kế hoạch remediation](../reviews/2026-10-21-remediation-plan.md), [FIX-005/FIX-009](../reviews/2026-10-21-fix-agent-prompts.md) và [VERIFY-05 PayPal sandbox](../reviews/2026-10-21-verification-prompts.md#verify-05--paypal-sandbox-payment-e2e).
 
 ## Quyết định đã chốt
 

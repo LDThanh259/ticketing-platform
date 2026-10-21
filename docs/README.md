@@ -4,6 +4,7 @@ Ngày cập nhật điều hướng: 2026-10-21. Phạm vi kiến trúc: mã ngu
 
 ## Bàn giao tiếp quản 21/10/2026
 
+- **Ưu tiên payment:** xử lý/test **PayPal sandbox trước** vì đã có môi trường; **VNPAY tạm ngưng do chưa có sandbox**. Đây là chỉ thị owner về thứ tự thực hiện; xem [cập nhật yêu cầu](product/decision-backlog.md), [MVP scope](product/mvp-scope.md) và [VERIFY-05](reviews/2026-10-21-verification-prompts.md). Chưa phải phê duyệt go-live hay đổi provider/currency production.
 - [Kiến trúc hiện tại](00-tong-quan/kien-truc-tong-the.md) đã đối chiếu lại source tại `382ea5c43c7d0bf0aa4a9964627d2cc8810b7552`.
 - [Kế hoạch P1/P2/P3](reviews/2026-10-21-remediation-plan.md), [prompt agent sửa từng mục](reviews/2026-10-21-fix-agent-prompts.md), [prompt xác minh vòng 2](reviews/2026-10-21-verification-prompts.md), [câu hỏi owner và hạn đề xuất](reviews/2026-10-21-owner-questions.md).
 - [README frontend](../production/frontend/README.md) và [README tests](../production/tests/README.md) đã cập nhật implementation/commands. Đợt này chưa chạy build/test, chưa sửa các lỗi runtime.
