@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -12,6 +13,7 @@ using Microsoft.Extensions.Hosting;
 using Ticketing.Api;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Inventory.Infrastructure.Persistence;
 using Ticketing.Payment.Application;
@@ -19,6 +21,7 @@ using Ticketing.Payment.Contracts;
 using Ticketing.Payment.Domain;
 using Ticketing.Payment.Infrastructure;
 using Ticketing.Payment.Persistence;
+using Ticketing.Ticketing.Application.Qr;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -129,6 +132,189 @@ public sealed class PayPalApprovalUrlTests : IDisposable
 
         Assert.Contains("VNPay:HashSecret must be set to a non-default secret.", error.Message);
         Assert.Contains("Enabled VNPay cannot use a sandbox URL in Production.", error.Message);
+    }
+
+    [Fact]
+    public void ProductionStartup_AcceptsFileOnlyQrKey_AndSignsVerifiableTokens()
+    {
+        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"ticketing-qr-{Guid.NewGuid():N}.pem");
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        File.WriteAllText(path, key.ExportPkcs8PrivateKeyPem());
+        try
+        {
+            var configuration = ProductionConfiguration(new Dictionary<string, string?>
+            {
+                ["Ticketing:Qr:Keys:0:Kid"] = "file-key",
+                ["Ticketing:Qr:Keys:0:PrivateKeyFile"] = path,
+                // When both sources are configured, the file wins.
+                ["Ticketing:Qr:Keys:0:PrivateKeyPem"] = "malformed-pem"
+            });
+
+            AssertProductionQrKeyWorks(configuration);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void ProductionStartup_AcceptsPemOnlyQrKey_AndSignsVerifiableTokens()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var configuration = ProductionConfiguration(new Dictionary<string, string?>
+        {
+            ["Ticketing:Qr:Keys:0:Kid"] = "pem-key",
+            ["Ticketing:Qr:Keys:0:PrivateKeyPem"] = key.ExportPkcs8PrivateKeyPem()
+        });
+
+        AssertProductionQrKeyWorks(configuration);
+    }
+
+    [Fact]
+    public void ProductionStartup_RejectsMissingQrKey()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            Program.ValidateRuntimeConfiguration(ProductionConfiguration(), new ProductionHostEnvironment()));
+
+        Assert.Contains("Ticketing:Qr key ring is invalid", error.Message);
+        Assert.Contains("No QR signing key configured", error.Message);
+    }
+
+    [Fact]
+    public void ProductionStartup_RejectsMalformedQrPem()
+    {
+        var configuration = ProductionConfiguration(new Dictionary<string, string?>
+        {
+            ["Ticketing:Qr:Keys:0:Kid"] = "bad-pem",
+            ["Ticketing:Qr:Keys:0:PrivateKeyPem"] = "not-a-private-key"
+        });
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            Program.ValidateRuntimeConfiguration(configuration, new ProductionHostEnvironment()));
+
+        Assert.Contains("Ticketing:Qr key ring is invalid", error.Message);
+        Assert.Contains("unreadable private key", error.Message);
+    }
+
+    [Fact]
+    public void ProductionStartup_RejectsMissingOrEmptyQrFileWithoutPemFallback()
+    {
+        var directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"ticketing-qr-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var path = System.IO.Path.Combine(directory, "missing.pem");
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var validPem = key.ExportPkcs8PrivateKeyPem();
+        try
+        {
+            var values = new Dictionary<string, string?>
+            {
+                ["Ticketing:Qr:Keys:0:Kid"] = "file-precedence",
+                ["Ticketing:Qr:Keys:0:PrivateKeyFile"] = path,
+                ["Ticketing:Qr:Keys:0:PrivateKeyPem"] = validPem
+            };
+
+            AssertQrFileRejected(values);
+
+            File.WriteAllText(path, string.Empty);
+            AssertQrFileRejected(values);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ProductionStartup_RejectsMultipleActiveQrKeys()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var pem = key.ExportPkcs8PrivateKeyPem();
+        var configuration = ProductionConfiguration(new Dictionary<string, string?>
+        {
+            ["Ticketing:Qr:Keys:0:Kid"] = "active-a",
+            ["Ticketing:Qr:Keys:0:PrivateKeyPem"] = pem,
+            ["Ticketing:Qr:Keys:1:Kid"] = "active-b",
+            ["Ticketing:Qr:Keys:1:PrivateKeyPem"] = pem
+        });
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            Program.ValidateRuntimeConfiguration(configuration, new ProductionHostEnvironment()));
+
+        Assert.Contains("Exactly one QR key must be Active; found 2", error.Message);
+    }
+
+    [Fact]
+    public void ProductionStartup_RejectsDuplicateQrKeyIds()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var pem = key.ExportPkcs8PrivateKeyPem();
+        var configuration = ProductionConfiguration(new Dictionary<string, string?>
+        {
+            ["Ticketing:Qr:Keys:0:Kid"] = "duplicate",
+            ["Ticketing:Qr:Keys:0:PrivateKeyPem"] = pem,
+            ["Ticketing:Qr:Keys:1:Kid"] = "duplicate",
+            ["Ticketing:Qr:Keys:1:PrivateKeyPem"] = pem,
+            ["Ticketing:Qr:Keys:1:Status"] = nameof(QrKeyStatus.Retired),
+            ["Ticketing:Qr:Keys:1:NotAfter"] = DateTimeOffset.UtcNow.AddDays(1).ToString("O")
+        });
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            Program.ValidateRuntimeConfiguration(configuration, new ProductionHostEnvironment()));
+
+        Assert.Contains("Duplicate QR key kid 'duplicate'", error.Message);
+    }
+
+    private static void AssertQrFileRejected(Dictionary<string, string?> qrSettings)
+    {
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            Program.ValidateRuntimeConfiguration(ProductionConfiguration(qrSettings), new ProductionHostEnvironment()));
+
+        Assert.Contains("Ticketing:Qr key ring is invalid", error.Message);
+        Assert.Contains("unreadable private key", error.Message);
+    }
+
+    private static void AssertProductionQrKeyWorks(IConfiguration configuration)
+    {
+        Program.ValidateRuntimeConfiguration(configuration, new ProductionHostEnvironment());
+
+        var options = Options.Create(configuration.GetSection(QrSigningOptions.SectionName).Get<QrSigningOptions>()!);
+        var ring = new QrKeyRing(options);
+        var signed = new TicketQrSigner(ring, options).Sign(
+            Guid.NewGuid(), Guid.NewGuid(), 1, DateTimeOffset.UtcNow.AddHours(1));
+
+        Assert.Equal(TicketQrVerificationOutcome.Valid,
+            TicketQrVerifier.Verify(signed.Token, ring.VerificationKeys(), options.Value.Issuer, options.Value.Audience).Outcome);
+    }
+
+    private static IConfiguration ProductionConfiguration(Dictionary<string, string?>? qrSettings = null)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Deployment:Tier"] = "production",
+            ["GIT_SHA"] = new string('a', 40),
+            ["Identity:Mfa:Enabled"] = "true",
+            ["ReverseProxy:KnownProxies:0"] = "127.0.0.2",
+            ["ConnectionStrings:Postgres"] = "Host=postgres;Database=ticketing;Username=ticketing_app;Password=synthetic-db-password",
+            ["AuthServer:MachineClientSecret"] = "synthetic-machine-secret",
+            ["Notification:Email:ApiKey"] = "synthetic-email-key",
+            ["PayPal:WebhookId"] = "WH-SYNTHETIC",
+            ["PayPal:BaseUrl"] = "https://api-m.paypal.com",
+            ["Jwt:RequireHttpsMetadata"] = "true",
+            ["Jwt:Authority"] = "https://identity.example.test/",
+            ["AuthServer:Issuer"] = "https://api.example.test/",
+            ["AuthServer:AllowedRedirectUris:0"] = "https://app.example.test/auth/callback",
+            ["Cors:AllowedOrigins:0"] = "https://app.example.test",
+            ["Identity:BootstrapAdminEmail"] = "admin@example.test",
+            ["Ticketing:Qr:Issuer"] = "https://api.example.test/",
+            ["Ticketing:Qr:Audience"] = "ticketing-admission"
+        };
+
+        if (qrSettings is not null)
+            foreach (var setting in qrSettings)
+                settings[setting.Key] = setting.Value;
+
+        return new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
     }
 
     // ------------------------------------------------------------------
