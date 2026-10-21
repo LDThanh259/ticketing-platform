@@ -15,7 +15,7 @@
 # ---------------------------------------------------------------------------
 # Stage SDK: restore (layer cache) + publish
 # ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.402 AS build
 WORKDIR /src
 
 # Layer 1 — chỉ copy các file *.csproj, giữ nguyên cây thư mục để
@@ -48,9 +48,9 @@ RUN dotnet publish production/backend/src/Ticketing.Api/Ticketing.Api.csproj \
     /p:UseAppHost=false
 
 # ---------------------------------------------------------------------------
-# Stage runtime — image ASP.NET nhỏ nhất phù hợp (net9.0), chạy non-root
+# Stage runtime — image ASP.NET nhỏ nhất phù hợp (net10.0), chạy non-root
 # ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.13 AS final
 WORKDIR /app
 ARG GIT_SHA=unknown
 LABEL org.opencontainers.image.revision=$GIT_SHA

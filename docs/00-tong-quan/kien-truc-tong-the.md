@@ -10,7 +10,7 @@ Xem [kế hoạch 21/10](../reviews/2026-10-21-remediation-plan.md), [prompt s�
 
 ## Runtime và điểm vào
 
-- Backend modular monolith ASP.NET Core target net9.0, EF Core/Npgsql 9.0.3: [project](../../production/backend/src/Ticketing.Api/Ticketing.Api.csproj).
+- Backend modular monolith ASP.NET Core target `net10.0`, EF Core `10.0.13`, Npgsql EF provider `10.0.3`: [project](../../production/backend/src/Ticketing.Api/Ticketing.Api.csproj).
 - Host thật: [Program.Main](../../production/backend/src/Ticketing.Api/Program.cs); [Dockerfile](../../production/backend/Dockerfile) publish project trong src/Ticketing.Api. File production/backend/Program.cs là legacy, không phải composition root image.
 - Frontend React 18 + TypeScript, Vite 5, Router 6, Tailwind 3, Konva/react-konva, SignalR: [manifest](../../production/frontend/package.json). [main.tsx](../../production/frontend/src/main.tsx) gắn router/auth; [App.tsx](../../production/frontend/src/App.tsx) sở hữu routes.
 - Android là Java WebView shell mở /scanner và dùng web session/camera page: [README](../../production/android-scanner/README.md).

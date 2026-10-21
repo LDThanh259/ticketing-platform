@@ -388,8 +388,11 @@ public class Program
             .Where(ip => ip is not null)
             .ToList();
         var trustedNetworks = configuredNetworks
-            .Select(n => Microsoft.AspNetCore.HttpOverrides.IPNetwork.TryParse(n?.Trim(), out var net) ? net : null)
-            .Where(net => net is not null)
+            .Select(n => System.Net.IPNetwork.TryParse(n?.Trim(), out var net)
+                ? (System.Net.IPNetwork?)net
+                : null)
+            .Where(net => net.HasValue)
+            .Select(net => net!.Value)
             .ToList();
 
         var hasTrustedProxy = trustedProxies.Count > 0 || trustedNetworks.Count > 0;
@@ -403,7 +406,7 @@ public class Program
                 : ForwardedHeaders.XForwardedProto
         };
         foreach (var ip in trustedProxies) forwarded.KnownProxies.Add(ip!);
-        foreach (var net in trustedNetworks) forwarded.KnownNetworks.Add(net!);
+        foreach (var net in trustedNetworks) forwarded.KnownIPNetworks.Add(net!);
 
         app.UseForwardedHeaders(forwarded);
 
@@ -586,7 +589,7 @@ public class Program
         var trustedProxyCount = (configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [])
             .Count(value => IPAddress.TryParse(value?.Trim(), out _));
         var trustedNetworkCount = (configuration.GetSection("ReverseProxy:KnownNetworks").Get<string[]>() ?? [])
-            .Count(value => Microsoft.AspNetCore.HttpOverrides.IPNetwork.TryParse(value?.Trim(), out _));
+            .Count(value => System.Net.IPNetwork.TryParse(value?.Trim(), out _));
         if (trustedProxyCount + trustedNetworkCount == 0)
             errors.Add("Production requires at least one valid ReverseProxy:KnownProxies or ReverseProxy:KnownNetworks entry so client IP rate limits cannot collapse to the proxy address.");
 

@@ -4,7 +4,7 @@
 
 ## Điều kiện và cấu hình
 
-- Runtime: .NET 9 cho backend; Node 24/nginx cho frontend; PostgreSQL 16 và RabbitMQ 3.13 theo compose production.
+- Runtime: .NET 10 cho backend; Node 24/nginx cho frontend; PostgreSQL 16 và RabbitMQ 3.13 theo compose production.
 - Cấu hình liên quan: ConnectionStrings__Default, Brevo__ApiKey, Firebase__*, RabbitMQ__*, Telegram__* (SMS hiện chỉ mô phỏng).
 - Secret chỉ cấp qua secret manager/environment ở thời điểm chạy; không commit và không in ra log.
 - Database/context: NotificationDbContext.

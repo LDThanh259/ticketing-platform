@@ -3,7 +3,7 @@
 
 $ErrorActionPreference = 'Stop'
 
-Write-Host "== Verify: Backend (.NET 9) =="
+Write-Host "== Verify: Backend (.NET 10) =="
 Push-Location "$(Resolve-Path ..)\production\backend"
 try {
     dotnet restore Ticketing.Api.csproj

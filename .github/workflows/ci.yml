@@ -20,7 +20,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.402'
 
       - name: Restore solution
         run: dotnet restore production/Ticketing.sln
@@ -74,7 +74,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.402'
       - name: Restore backend tests
         run: dotnet restore production/Ticketing.sln
       - name: Create isolated PostgreSQL test databases
@@ -117,7 +117,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.402'
 
       - name: Restore Catalog tests
         run: dotnet restore production/tests/Modules/Ticketing.Catalog.Tests/Ticketing.Catalog.Tests.csproj
@@ -153,7 +153,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.402'
       - name: Require the PostgreSQL connection
         shell: pwsh
         run: if (-not $env:TEST_POSTGRES) { throw 'TEST_POSTGRES is required for outbox integration tests.' }
@@ -189,7 +189,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.402'
       - name: Prepare PostgreSQL schema for API tests
         working-directory: production/backend/src/Ticketing.Api
         run: |
@@ -230,7 +230,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.402'
 
       - name: Apply migrations twice
         working-directory: production/backend/src/Ticketing.Api
