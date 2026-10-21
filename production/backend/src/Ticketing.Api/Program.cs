@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using System.Net;
 using System.Threading.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.OpenApi.Models;
 using Npgsql;
 using Ticketing.Core.Resources;
@@ -635,7 +636,11 @@ public class Program
         }
 
         RequireSecret("AuthServer:MachineClientSecret", "development-only-machine-secret");
-        RequireSecret("Ticketing:Qr:Keys:0:PrivateKeyPem");
+        var qrOptions = configuration.GetSection(QrSigningOptions.SectionName).Get<QrSigningOptions>()
+            ?? new QrSigningOptions();
+        var qrConfigurationError = new QrKeyRing(Options.Create(qrOptions)).ConfigurationError;
+        if (qrConfigurationError is not null)
+            errors.Add($"Ticketing:Qr key ring is invalid: {qrConfigurationError}");
 
         if (string.Equals(configuration["Media:StorageProvider"], "MinIO", StringComparison.OrdinalIgnoreCase))
         {

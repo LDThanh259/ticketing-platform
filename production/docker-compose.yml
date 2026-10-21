@@ -207,6 +207,9 @@ services:
       AuthServer__InternalIssuer: "http://backend:8080/"
       AuthServer__DataProtectionKeyPath: "/app/App_Data/keys"
       AuthServer__MachineClientSecret: ${AUTH_SERVER_MACHINE_CLIENT_SECRET:-development-only-machine-secret}
+      # Production OpenIddict PFX; mounted separately from the QR key volume below.
+      AuthServer__SigningCertificatePath: /run/auth-secrets/openiddict-signing.pfx
+      AuthServer__SigningCertificatePassword: ${AUTH_SERVER_SIGNING_CERTIFICATE_PASSWORD:-}
       AuthServer__AllowedRedirectUris__0: ${AUTH_SERVER_ALLOWED_REDIRECT_URI_0:-http://localhost:5173/auth/callback}
       AuthServer__AllowedRedirectUris__1: ${AUTH_SERVER_ALLOWED_REDIRECT_URI_1:-http://localhost:5174/auth/callback}
       AuthServer__AllowedRedirectUris__2: ${AUTH_SERVER_ALLOWED_REDIRECT_URI_2:-http://localhost:3000/auth/callback}
@@ -314,6 +317,8 @@ services:
       - data-protection-keys:/app/App_Data/keys
       - auth-certificate-store:/home/app/.dotnet/corefx/cryptography/x509stores
       - qr-signing-key:/run/secrets:ro
+      # Production certificate directory, read-only; provide openiddict-signing.pfx there.
+      - ${AUTH_SERVER_SIGNING_CERTIFICATE_DIRECTORY:-./secrets/auth-server}:/run/auth-secrets:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health/live || exit 1"]
       interval: 10s
