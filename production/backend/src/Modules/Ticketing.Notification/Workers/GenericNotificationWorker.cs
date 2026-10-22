@@ -53,42 +53,64 @@ public sealed class GenericNotificationWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var connection = _connectionFactory.GetConnection();
-        if (connection == null)
+        if (!_connectionFactory.Enabled) return;
+        var attempt = 0;
+        while (!stoppingToken.IsCancellationRequested)
         {
-            _logger.LogWarning("RabbitMQ unavailable; GenericNotificationWorker disabled.");
-            return;
-        }
+            var stage = "connection";
+            try
+            {
+                var connection = await _connectionFactory.GetConnectionAsync(stoppingToken);
+                if (connection is null)
+                    throw new IOException("RabbitMQ is disabled or unavailable.");
+                stage = "channel";
+                await using var channel = await connection.CreateChannelAsync(
+                    new CreateChannelOptions(
+                        publisherConfirmationsEnabled: true,
+                        publisherConfirmationTrackingEnabled: true),
+                    stoppingToken);
 
-        var channel = await connection.CreateChannelAsync(
-            new CreateChannelOptions(
-                publisherConfirmationsEnabled: true,
-                publisherConfirmationTrackingEnabled: true),
-            stoppingToken);
+                var closed = new TaskCompletionSource<ShutdownEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+                channel.ChannelShutdownAsync += (_, reason) => { closed.TrySetResult(reason); return Task.CompletedTask; };
 
-        await DeclareQueuesAsync(channel, stoppingToken);
+                stage = "topology";
+                await DeclareQueuesAsync(channel, stoppingToken);
+                stage = "consume";
 
-        var consumer = new AsyncEventingBasicConsumer(channel);
-        consumer.ReceivedAsync += async (_, ea) =>
-            await HandleMessageAsync(channel, ea, stoppingToken);
+                var consumer = new AsyncEventingBasicConsumer(channel);
+                consumer.ReceivedAsync += async (_, ea) =>
+                    await HandleMessageAsync(channel, ea, stoppingToken);
 
-        await channel.BasicConsumeAsync(
-            queue: NotificationQueues.GenericRequest,
-            autoAck: false,
-            consumer: consumer,
-            cancellationToken: stoppingToken);
+                await channel.BasicConsumeAsync(
+                    queue: NotificationQueues.GenericRequest,
+                    autoAck: false,
+                    consumer: consumer,
+                    cancellationToken: stoppingToken);
 
-        _logger.LogInformation(
-            "Generic Notification Worker started on queue {Queue}",
-            NotificationQueues.GenericRequest);
+                _logger.LogInformation("Generic Notification Worker started on queue {Queue}", NotificationQueues.GenericRequest);
 
-        try
-        {
-            await Task.Delay(Timeout.Infinite, stoppingToken);
-        }
-        catch (OperationCanceledException)
-        {
-            // Expected khi stop.
+                attempt = 0;
+                // Automatic recovery handles connection loss. A channel exception needs a
+                // fresh channel/consumer; topology/configuration errors are fatal below.
+                var reason = channel.CloseReason ?? await closed.Task.WaitAsync(stoppingToken);
+                if (reason.ReplyCode is 403 or 404 or 405 or 406 or 530)
+                    throw new InvalidOperationException($"RabbitMQ channel configuration failure ({reason.ReplyCode}).");
+                throw new IOException($"RabbitMQ channel closed ({reason.ReplyCode}).");
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) when (!RabbitMqFailure.IsPermanent(ex))
+            {
+                var delay = TimeSpan.FromSeconds(Math.Min(30, Math.Pow(2, Math.Min(attempt++, 5))));
+                _logger.LogWarning("Notification worker RabbitMQ {Stage} failed ({ErrorType}); retrying in {DelaySeconds}s.",
+                    stage, ex.GetType().Name, delay.TotalSeconds);
+                try { await Task.Delay(delay, stoppingToken); }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogCritical(ex, "Notification worker RabbitMQ {Stage} has a permanent configuration error.", stage);
+                throw;
+            }
         }
     }
 
@@ -147,7 +169,8 @@ public sealed class GenericNotificationWorker : BackgroundService
                 (NotificationType)(request.NotificationType ?? (int)NotificationType.System),
                 actionCode: request.ActionCode,
                 payload: request.Payload,
-                dedupKey: BuildDedupKey(ea));
+                dedupKey: BuildDedupKey(ea),
+                cancellationToken: cancellationToken);
 
             _logger.LogInformation(
                 "Processed generic notification request. User: {UserId}, Template: {Template}",
@@ -234,6 +257,7 @@ public sealed class GenericNotificationWorker : BackgroundService
                 Persistent = true,
                 ContentType = ea.BasicProperties.ContentType,
                 MessageId = ea.BasicProperties.MessageId,
+                Timestamp = ea.BasicProperties.Timestamp,
                 CorrelationId = ea.BasicProperties.CorrelationId,
                 Headers = headers
             };
@@ -273,6 +297,7 @@ public sealed class GenericNotificationWorker : BackgroundService
                 Persistent = true,
                 ContentType = ea.BasicProperties.ContentType,
                 MessageId = ea.BasicProperties.MessageId,
+                Timestamp = ea.BasicProperties.Timestamp,
                 CorrelationId = ea.BasicProperties.CorrelationId,
                 Headers = headers
             };

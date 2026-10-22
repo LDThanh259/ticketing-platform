@@ -8,5 +8,7 @@ namespace Ticketing.Infrastructure.RabbitMq;
 /// </summary>
 public interface IRabbitMqConnectionFactory
 {
+    bool Enabled => true;
     IConnection? GetConnection();
+    Task<IConnection?> GetConnectionAsync(CancellationToken ct = default) => Task.FromResult(GetConnection());
 }

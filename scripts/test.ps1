@@ -14,6 +14,7 @@
 param(
     [string[]] $Project,
     [string]   $Filter,
+    [string]   $Logger,
     [string]   $Configuration = 'Release'
 )
 
@@ -26,6 +27,7 @@ if (-not $projects) { throw "Không tìm thấy test project nào khớp: $Proje
 
 $extra = @('--nologo', '-v', 'q')
 if ($Filter) { $extra += @('--filter', $Filter) }
+if ($Logger) { $extra += @('--logger', $Logger) }
 
 $failed = @()
 foreach ($p in $projects) {

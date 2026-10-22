@@ -123,7 +123,7 @@ public class PermissionCacheTests
     }
 
     [Fact]
-    public async Task CacheHit_DoesNotRebuildUserOverrides()
+    public async Task CacheHit_RevalidatesUserOverridesAgainstSource()
     {
         var countingPermissions = new CountingUserPermissionService(_userPermissions);
         var cache = new TwoLayerPermissionCache(_roles, _userRoles, countingPermissions, new TicketingIdentityOptions());
@@ -132,7 +132,7 @@ public class PermissionCacheTests
         _ = await cache.GetUserPermissionSetAsync(user, null);
         _ = await cache.GetUserPermissionSetAsync(user, null);
 
-        Assert.Equal(1, countingPermissions.ListAtScopeCalls);
+        Assert.Equal(2, countingPermissions.ListAtScopeCalls);
     }
 
     [Fact]

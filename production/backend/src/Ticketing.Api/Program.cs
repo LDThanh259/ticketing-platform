@@ -65,6 +65,7 @@ public class Program
         builder.Services.AddOpenTelemetry()
             .WithMetrics(metrics => metrics
                 .AddMeter("Ticketing.Infrastructure.Outbox")
+                .AddMeter("Ticketing.Infrastructure.Cache")
                 .AddMeter("Ticketing.Transactions")
                 .AddMeter("Ticketing.Payment.Reconciliation")
                 .AddMeter("Ticketing.Ticketing.Reconciliation")
@@ -1149,6 +1150,10 @@ public class Program
             CREATE INDEX IF NOT EXISTS outbox_messages_quarantine_idx
                 ON outbox_messages (quarantined_at)
                 WHERE published_at IS NULL AND quarantined_at IS NOT NULL AND dismissed_at IS NULL;
+
+            CREATE INDEX IF NOT EXISTS outbox_messages_published_retention_idx
+                ON outbox_messages (published_at, id)
+                WHERE published_at IS NOT NULL AND quarantined_at IS NULL AND lease_until IS NULL AND dismissed_at IS NULL;
 
             CREATE TABLE IF NOT EXISTS outbox_admin_actions (
                 id uuid PRIMARY KEY,
