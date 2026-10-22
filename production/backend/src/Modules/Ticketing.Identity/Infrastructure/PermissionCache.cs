@@ -40,8 +40,8 @@ public interface IPermissionCache
 /// đang giữ tại scope đó. Mỗi lần đọc, cache so sánh version hiện tại (lấy từ
 /// IUserRoleService.ListForUserAsync) với version đã lưu: có thay đổi → miss → rebuild.
 /// user_roles / user_permissions đổi → InvalidateUserAsync xóa entry trực tiếp.
-/// TTL (Identity:CacheTtlSeconds, mặc định 120s) là lưới an toàn cuối cùng cho các
-/// nguồn thay đổi chưa nối invalidation (multi-instance, v.v.).
+/// Quyền trực tiếp cũng được đối chiếu với DB trên cache hit để invalidation thất bại
+/// trong lúc Redis lỗi không giữ quyền cũ sau reconnect. TTL mặc định là 120s.
 ///
 /// Session validity KHÔNG đi qua cache — luôn đọc DB (SessionStore).
 /// </summary>
@@ -49,7 +49,8 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
 {
     private sealed record UserSetEntry(
         UserPermissionSet Set,
-        IReadOnlyList<(Guid RoleId, int Version)> RoleVersions);
+        IReadOnlyList<(Guid RoleId, int Version)> RoleVersions,
+        IReadOnlyList<string> PermissionOverrides);
 
     private readonly IRoleService _roles;
     private readonly IUserRoleService _userRoles;
@@ -88,7 +89,7 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
         var key = KeyFor(userId, orgId);
 
         var cached = await _cacheStore.GetAsync<UserSetEntry>(key, cancellationToken);
-        if (cached is not null && await VersionsMatchAsync(cached.RoleVersions, userId, orgId, cancellationToken))
+        if (cached is not null && await VersionsMatchAsync(cached, userId, orgId, cancellationToken))
         {
             return cached.Set;
         }
@@ -96,13 +97,13 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
         await using var lease = await _lockProvider.AcquireAsync(key, cancellationToken);
 
         var doubleChecked = await _cacheStore.GetAsync<UserSetEntry>(key, cancellationToken);
-        if (doubleChecked is not null && await VersionsMatchAsync(doubleChecked.RoleVersions, userId, orgId, cancellationToken))
+        if (doubleChecked is not null && await VersionsMatchAsync(doubleChecked, userId, orgId, cancellationToken))
         {
             return doubleChecked.Set;
         }
 
         var built = await BuildAsync(userId, orgId, cancellationToken);
-        var entry = new UserSetEntry(built.Set, built.RoleVersions);
+        var entry = new UserSetEntry(built.Set, built.RoleVersions, built.PermissionOverrides);
 
         await _cacheStore.SetAsync(
             key,
@@ -122,8 +123,9 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
         _cacheStore.RemoveByTagAsync(TagForUser(userId)).GetAwaiter().GetResult();
     }
 
-    private async Task<bool> VersionsMatchAsync(IReadOnlyList<(Guid RoleId, int Version)> stored, Guid userId, Guid? orgId, CancellationToken cancellationToken)
+    private async Task<bool> VersionsMatchAsync(UserSetEntry entry, Guid userId, Guid? orgId, CancellationToken cancellationToken)
     {
+        var stored = entry.RoleVersions;
         var current = await CurrentRoleVersionsAsync(userId, orgId, cancellationToken);
         if (stored.Count != current.Count)
         {
@@ -138,7 +140,10 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
             }
         }
 
-        return true;
+        // A failed Redis invalidation can leave old entries after recovery. Verify direct
+        // grants/denies from the DB too; DB errors propagate and authorization fails closed.
+        var overrides = await _userPermissions.ListAtScopeAsync(userId, orgId, cancellationToken);
+        return entry.PermissionOverrides.SequenceEqual(OverrideKeys(overrides), StringComparer.Ordinal);
     }
 
     private async Task<IReadOnlyList<(Guid RoleId, int Version)>> CurrentRoleVersionsAsync(Guid userId, Guid? orgId, CancellationToken cancellationToken)
@@ -151,7 +156,7 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
             .ToList();
     }
 
-    private async Task<(UserPermissionSet Set, IReadOnlyList<(Guid RoleId, int Version)> RoleVersions)> BuildAsync(Guid userId, Guid? orgId, CancellationToken cancellationToken)
+    private async Task<(UserPermissionSet Set, IReadOnlyList<(Guid RoleId, int Version)> RoleVersions, IReadOnlyList<string> PermissionOverrides)> BuildAsync(Guid userId, Guid? orgId, CancellationToken cancellationToken)
     {
         var effects = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var versionMap = new Dictionary<Guid, int>();
@@ -188,8 +193,11 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
             .Select(kv => (kv.Key, kv.Value))
             .ToList();
 
-        return (set, versions);
+        return (set, versions, OverrideKeys(overrides));
     }
+
+    private static string[] OverrideKeys(IReadOnlyList<UserPermissionAssignment> overrides) => overrides
+        .Select(a => a.PermissionKey + "\0" + a.Effect).OrderBy(key => key, StringComparer.Ordinal).ToArray();
 
     private async Task<IReadOnlyList<string>> GetRoleKeysAsync(Guid roleId, int version, CancellationToken cancellationToken)
     {

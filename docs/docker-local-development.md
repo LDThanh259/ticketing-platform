@@ -4,11 +4,14 @@ Tài liệu này mô tả cách chạy **toàn bộ hệ thống** Ticketing Pla
 bằng Docker Compose. Stack chính (duy nhất cho dev) nằm ở
 [`production/docker-compose.yml`](../production/docker-compose.yml).
 
+Redis/RedisInsight, cache khi lỗi, retention opt-in và giới hạn replay được mô tả tại
+[runbook Cache/Outbox/RabbitMQ](runbooks/cache-outbox-readiness.md).
+
 ## 1. Cấu trúc Docker hiện tại
 
 | File | Vai trò |
 | --- | --- |
-| `production/docker-compose.yml` | **Stack chính local/development** (postgres + rabbitmq + backend + frontend). |
+| `production/docker-compose.yml` | **Stack chính local/development** (postgres + rabbitmq + redis + redisinsight + backend + frontend). |
 | `production/backend/Dockerfile` | Image API — SDK `10.0.402` restore/publish → runtime `aspnet:10.0.13` chạy non-root (`USER app`), healthcheck `/health/live`. |
 | `production/frontend/Dockerfile` | Image frontend — multi-stage: Node `24-alpine` build (`npm ci` + `npm run build`) → `nginx:1.27-alpine` serve static. |
 | `production/frontend/nginx.conf` | Reverse proxy: `/api`, `/auth`, `/hubs` (SignalR/WebSocket), `/api/inventory/` (SSE), `/health` → `backend:8080`; `/internal/*` chặn. |
@@ -30,22 +33,22 @@ bằng Docker Compose. Stack chính (duy nhất cho dev) nằm ở
   ```
   Compose cần ≥ v2.17.0 để dùng `up --wait` (`docker compose` — có space, không phải `docker-compose` cũ).
 - Các port mặc định (đều bind **loopback `127.0.0.1`**): `5000` (API), `3000` (FE),
-  `5433` (Postgres), `5672`/`15672` (RabbitMQ). Xem [§8](#8-cách-thay-đổi-port).
+  `5433` (Postgres), `5672`/`15672` (RabbitMQ), `5540` (RedisInsight). Redis `6379` chỉ dùng nội bộ Compose. Xem [§8](#8-cách-thay-đổi-port).
 
 ## 3. Khởi động hệ thống
 
 Từ **repository root**:
 
 ```bash
-# (tùy chọn) tạo file override — copy mẫu trước
+# Tạo file cấu hình nếu chưa có; điền REDIS_PASSWORD riêng trong .env bị ignore.
 #   Windows: copy production\.env.example production\.env
 #   Linux/macOS: cp production/.env.example production/.env
 
-docker compose -f production/docker-compose.yml up -d --build
+docker compose --env-file production/.env -f production/docker-compose.yml up -d --build
 ```
 
-Stack local tự tạo khóa ký QR trong Docker volume `qr-signing-key`, nên không cần file secret trên host
-hay phải copy `.env`. Khóa vẫn dùng được sau khi restart; `docker compose down -v` sẽ xóa khóa cùng dữ liệu local.
+Stack local tự tạo khóa ký QR trong Docker volume `qr-signing-key`, nên không cần tạo file secret QR trên host.
+Redis yêu cầu `REDIS_PASSWORD` từ `.env` hoặc shell environment. Khóa QR vẫn dùng được sau khi restart; `docker compose down -v` sẽ xóa khóa cùng dữ liệu local.
 
 Lần đầu sẽ pull image + restore NuGet + `npm ci` nên có thể mất vài phút.
 Chờ đến khi tất cả container healthy:

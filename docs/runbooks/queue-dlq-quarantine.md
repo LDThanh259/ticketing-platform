@@ -8,8 +8,8 @@
 | Luồng | Nơi lưu | Retry hiện tại | Cảnh báo hiện có |
 | --- | --- | --- | --- |
 | Outbox quarantine | PostgreSQL `outbox_messages` | Retry tăng dần, tối đa 8 lần theo mặc định; lỗi vĩnh viễn vào quarantine ngay | Có metric và alert theo nhóm `money`, `notification`, `other` |
-| Generic notification | RabbitMQ | `30s` → `2m` → `10m`, sau đó vào DLQ; lỗi vĩnh viễn vào DLQ ngay | Chưa có metric/alert DLQ trong Prometheus hiện tại |
-| Video transcode | RabbitMQ | Queue retry TTL `60s`; mặc định tối đa 5 lần, sau đó vào DLQ | Chưa có metric/alert DLQ trong Prometheus hiện tại |
+| Generic notification | RabbitMQ | `30s` → `2m` → `10m`, sau đó vào DLQ; lỗi vĩnh viễn vào DLQ ngay | Có scrape broker và alert DLQ depth/head age/unknown age |
+| Video transcode | RabbitMQ | Queue retry TTL `60s`; mặc định tối đa 5 lần, sau đó vào DLQ | Có scrape broker và alert DLQ depth/head age/unknown age |
 | Payment events | RabbitMQ `ticketing.payment.events` | Outbox PostgreSQL retry việc publish sang RabbitMQ | Không phải DLQ; không purge hoặc replay queue trực tiếp |
 
 Outbox quarantine và RabbitMQ DLQ là hai cơ chế khác nhau. Outbox replay qua API sẽ mở lại cùng bản ghi PostgreSQL. RabbitMQ replay chuyển message từ DLQ về queue chính. Không sửa trực tiếp bảng hoặc xóa message để “dọn cảnh báo”.
@@ -101,7 +101,7 @@ Không dùng `purge_queue`, không xóa queue, và không lấy message với ch
 
 Prometheus hiện có các alert outbox: `OutboxWorkerDisabled`, `OutboxWorkerPollStale`, `OutboxWorkerMetricMissing`, `OutboxOldestPendingTooOld`, `OutboxMoneyMessageQuarantined` (critical), và `OutboxNonMoneyMessageQuarantined` (warning). Metric quarantine được nhóm thành `money`, `notification`, `other`.
 
-Broker local đã bật plugin `rabbitmq_prometheus`, nhưng Prometheus hiện chỉ scrape OpenTelemetry Collector và chưa scrape endpoint RabbitMQ; chưa có DLQ depth metric hoặc alert riêng cho RabbitMQ DLQ. Vì vậy queue depth cần được kiểm tra trực tiếp ở broker trong khi incident; không suy ra DLQ rỗng chỉ từ việc không có alert.
+Compose cấu hình plugin `rabbitmq_prometheus` và Prometheus scrape trực tiếp `rabbitmq:15692/metrics/detailed`. Alert mới gồm `RabbitMqDlqMessagesPresent`, `RabbitMqDlqHeadMessageTooOld`, `RabbitMqDlqHeadAgeUnknown`, `RabbitMqDlqScrapeUnavailable`. Head age tính từ AMQP timestamp của producer, không phải tuổi chính xác trong DLQ; message legacy thiếu timestamp cần kiểm tra thủ công. Xác nhận target `ticketing-rabbitmq-dlq` đang UP trước khi suy ra DLQ rỗng. Xem [cache/Outbox readiness](cache-outbox-readiness.md) để biết metric, retention và giới hạn replay.
 
 Incident chỉ đóng khi nguyên nhân đã được khắc phục, backlog/queue depth ổn định hoặc đang giảm, worker tiếp tục xử lý, side effect nghiệp vụ được xác nhận, và actor/lý do/kết quả thao tác đã được lưu trong incident. Với payment, hoàn tất đối chiếu order, ticket và refund trước khi đóng.
 

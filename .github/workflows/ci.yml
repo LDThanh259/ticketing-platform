@@ -336,6 +336,13 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Generate integration Redis password
+        shell: bash
+        run: |
+          redis_password=$(openssl rand -hex 32)
+          echo "::add-mask::$redis_password"
+          printf 'REDIS_PASSWORD=%s\n' "$redis_password" >> "$GITHUB_ENV"
+
       - name: Build and start integrated environment
         run: docker compose -f production/docker-compose.yml up -d --build
 
@@ -445,6 +452,7 @@ jobs:
           scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes production/docker-compose.yml "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/docker-compose.yml"
           scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes production/observability/*.yml "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/observability/"
           scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes production/observability/*.yaml "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/observability/"
+          scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes production/observability/rabbitmq-enabled-plugins "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/observability/"
           scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes "$RUNNER_TEMP/production-secrets/telegram_token" "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/secrets/telegram_token"
 
       - name: Pull and deploy immutable image digest, then smoke-check release SHA

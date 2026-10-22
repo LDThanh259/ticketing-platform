@@ -15,9 +15,10 @@
 #
 # Các service:
 #   postgres  : database chính (mọi module, migrations chạy lúc backend start)
-#   rabbitmq  : messaging (outbox → broker; publisher tự disable nếu broker chưa sẵn sàng)
+#   rabbitmq  : messaging (worker retry transient failures; payment fanout remains off)
+#   redis / redisinsight: shared rebuildable cache + loopback dashboard (REDIS_PASSWORD required)
 #   qr-key-init: tạo khóa ký QR local và lưu trong named volume, không cần secret file trên host
-#   backend   : Ticketing API (ASP.NET Core 9) — migrations + seed + swagger
+#   backend   : Ticketing API (ASP.NET Core 10) — migrations + seed + swagger
 #   frontend  : Nginx serve static + reverse proxy /api /hubs /auth /health → backend
 #   minio     : object storage used by media/integration smoke (same stack)
 #
@@ -32,6 +33,7 @@
 #   Frontend : http://localhost:3000
 #   API      : http://localhost:5000   (Swagger: /swagger; health: /health/live, /health/ready)
 #   RabbitMQ : http://localhost:15672  (ticketing / ticketing)
+#   RedisInsight: http://localhost:5540 (loopback only; Redis has no published host port)
 # =============================================================================
 
 name: ticketing-platform
@@ -73,12 +75,40 @@ services:
       - "127.0.0.1:${RABBITMQ_MGMT_PORT:-15672}:15672"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
+      - ./observability/rabbitmq-enabled-plugins:/etc/rabbitmq/enabled_plugins:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 20s
+
+  # Rebuildable cache: no disk persistence, no published Redis port.
+  redis:
+    image: redis:7.4.6-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in ignored production/.env}
+    command: ["sh", "-ec", 'exec redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory 128mb --maxmemory-policy allkeys-lru --save "" --appendonly no']
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redisinsight:
+    image: redis/redisinsight:3.8.0
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      RI_REDIS_HOST: redis
+      RI_REDIS_PORT: "6379"
+      RI_REDIS_ALIAS: ticketing-development-cache
+      RI_REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in ignored production/.env}
+    ports:
+      - "127.0.0.1:${REDISINSIGHT_HOST_PORT:-5540}:5540"
 
   minio:
     image: minio/minio:latest
@@ -163,6 +193,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        # Cache availability must not gate authoritative database reads.
+        condition: service_started
       rabbitmq:
         condition: service_healthy
       minio:
@@ -224,7 +257,12 @@ services:
       Frontend__BaseUrl: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
       Identity__BootstrapAdminEmail: ${BOOTSTRAP_ADMIN_EMAIL:-admin1@example.com}
 
-      # RabbitMQ — graceful disable nếu broker chưa sẵn sàng
+      # Shared rebuildable cache. Redis errors bypass cache and read source data.
+      Cache__Provider: Redis
+      Cache__Redis__Configuration: redis:6379
+      Cache__Redis__Password: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in ignored production/.env}
+
+      # RabbitMQ — worker retries transient startup failures.
       RabbitMq__Enabled: "true"
       RabbitMq__HostName: rabbitmq
       RabbitMq__Port: "5672"
@@ -234,6 +272,12 @@ services:
       # The outbox worker issues tickets and reconciles critical payment events.
       Outbox__Enabled: "${OUTBOX_ENABLED:-true}"
       Outbox__DemoEvents__Enabled: "${OUTBOX_DEMO_EVENTS_ENABLED:-true}"
+      Outbox__RabbitCopyEnabled: "false"
+      Outbox__Retention__Enabled: "${OUTBOX_RETENTION_ENABLED:-false}"
+      Outbox__Retention__PublishedDays: "${OUTBOX_RETENTION_PUBLISHED_DAYS:-30}"
+      Outbox__Retention__BatchSize: "${OUTBOX_RETENTION_BATCH_SIZE:-500}"
+      Outbox__Retention__MaxBatchesPerRun: "${OUTBOX_RETENTION_MAX_BATCHES_PER_RUN:-10}"
+      Outbox__Retention__IntervalSeconds: "${OUTBOX_RETENTION_INTERVAL_SECONDS:-3600}"
 
       # JWT/OIDC ngoài (Keycloak). Không có Keycloak chạy thì app vẫn boot và
       # vẫn nhận token do AuthServer nhúng cấp (BearerMode=Dual).
