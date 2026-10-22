@@ -37,6 +37,9 @@ production/secrets/
 production/backups/
 backups/
 
+# Local k6 session cookies (never commit)
+production/load-tests/sessions.local.json
+
 # Temporary logs
 *.log
 

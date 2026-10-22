@@ -533,6 +533,14 @@ public class Program
         var errors = new List<string>();
         var tier = configuration["Deployment:Tier"]?.Trim();
         var isProductionTier = string.Equals(tier, "production", StringComparison.OrdinalIgnoreCase);
+        if (configuration.GetValue<bool>("Payment:LoadTestStub:Enabled")
+            && (!environment.IsDevelopment()
+                || !string.Equals(tier, "development", StringComparison.OrdinalIgnoreCase)
+                || configuration.GetValue<bool>("Payment:SimulateWebhook:Enabled")))
+        {
+            throw new InvalidOperationException(
+                "Payment:LoadTestStub:Enabled requires ASPNETCORE_ENVIRONMENT=Development, Deployment:Tier=development, and Payment:SimulateWebhook:Enabled=false.");
+        }
         var isDevelopment = IsDevelopmentDeployment(configuration, environment);
         if (isDevelopment) return;
 

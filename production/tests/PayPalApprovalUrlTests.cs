@@ -134,6 +134,54 @@ public sealed class PayPalApprovalUrlTests : IDisposable
         Assert.Contains("Enabled VNPay cannot use a sandbox URL in Production.", error.Message);
     }
 
+    [Theory]
+    [InlineData("Production", "production")]
+    [InlineData("Staging", "staging")]
+    public void Startup_RejectsLoadTestPaymentStubOutsideDevelopment(string environmentName, string tier)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Deployment:Tier"] = tier,
+            ["Payment:LoadTestStub:Enabled"] = "true"
+        }).Build();
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            Program.ValidateRuntimeConfiguration(configuration,
+                new ProductionHostEnvironment { EnvironmentName = environmentName }));
+
+        Assert.Contains("Payment:LoadTestStub:Enabled requires ASPNETCORE_ENVIRONMENT=Development", error.Message);
+    }
+
+    [Fact]
+    public void Startup_AllowsLoadTestPaymentStubOnlyForExplicitDevelopmentTier()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Deployment:Tier"] = "development",
+            ["Payment:LoadTestStub:Enabled"] = "true"
+        }).Build();
+
+        Program.ValidateRuntimeConfiguration(configuration,
+            new ProductionHostEnvironment { EnvironmentName = Environments.Development });
+    }
+
+    [Fact]
+    public void Startup_RejectsLoadTestStubWithSimulatedWebhookEnabled()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Deployment:Tier"] = "development",
+            ["Payment:LoadTestStub:Enabled"] = "true",
+            ["Payment:SimulateWebhook:Enabled"] = "true"
+        }).Build();
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            Program.ValidateRuntimeConfiguration(configuration,
+                new ProductionHostEnvironment { EnvironmentName = Environments.Development }));
+
+        Assert.Contains("Payment:SimulateWebhook:Enabled=false", error.Message);
+    }
+
     [Fact]
     public void ProductionStartup_AcceptsFileOnlyQrKey_AndSignsVerifiableTokens()
     {
