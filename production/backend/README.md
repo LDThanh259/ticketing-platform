@@ -43,7 +43,7 @@ production/
     └── Ticketing.Api.Tests.csproj       ← Một trong tám test suite (.NET 10)
 ```
 
-> ⚠️ Entry point thật của Web API host là `src/Ticketing.Api/Program.cs`. Bỏ qua các file scaffold cũ ở `production/backend/Program.cs`.
+> Entry point của Web API host là `src/Ticketing.Api/Program.cs`.
 
 ---
 
