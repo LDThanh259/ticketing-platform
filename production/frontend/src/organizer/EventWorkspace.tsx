@@ -31,7 +31,7 @@ const TABS: { key: EventWorkspaceTab; label: { vi: string; en: string }; permiss
   { key: 'finance', label: { vi: 'Tài chính', en: 'Finance' }, permission: 'catalog.events.reports.read' },
   { key: 'gates', label: { vi: 'Check-in', en: 'Check-in' }, permission: 'admission.assignment.manage' },
   { key: 'reports', label: { vi: 'Báo cáo', en: 'Reports' }, permission: 'catalog.events.reports.read' },
-  { key: 'team', label: { vi: 'Thành viên', en: 'Team' }, permission: 'catalog.events.reports.read' },
+  { key: 'team', label: { vi: 'Thành viên', en: 'Team' }, permission: 'identity.roles.manage.org' },
   { key: 'settings', label: { vi: 'Cài đặt', en: 'Settings' }, permission: 'catalog.events.update' },
 ];
 

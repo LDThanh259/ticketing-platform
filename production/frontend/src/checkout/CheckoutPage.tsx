@@ -637,10 +637,16 @@ export function CheckoutPage() {
             </p>
             <p className="mt-1 text-sm text-muted">
               Trạng thái: <strong className="text-ink">{order.status}</strong>
-              {isAwaitingVerification(order.status) ? ' — chờ xác nhận từ nhà cung cấp thanh toán.' : '.'}
+              {isAwaitingVerification(order.status) ? ' — chờ xác nhận thanh toán.' : '.'}
             </p>
 
             <div className="mt-4 space-y-2">
+              {order.status === 'PendingPayment' && <div className="mb-4 space-y-3 rounded-xl border border-border bg-base p-4">
+                <h3 className="text-sm font-semibold text-ink">Thanh toán trực tiếp với ban tổ chức</h3>
+                <p className="text-sm text-muted">Nếu ban tổ chức đã hướng dẫn trả tiền mặt hoặc chuyển khoản, hãy cung cấp mã đơn ở trên để xác nhận trước khi hết hạn giữ chỗ. Vé chỉ được phát hành sau khi ban tổ chức xác nhận tiền thực nhận. Không mở thêm phiên thanh toán online cho cùng khoản tiền.</p>
+                <button type="button" disabled={payingWith !== null || pollingPaymentStatus} onClick={() => { setNotice('Đang theo dõi xác nhận thanh toán cho đơn hàng.'); setPollingPaymentStatus(true); }} className="min-h-11 w-full rounded-lg border border-border px-4 py-2 text-sm font-semibold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50">{pollingPaymentStatus ? 'Đang chờ xác nhận thanh toán…' : 'Theo dõi xác nhận thanh toán'}</button>
+              </div>}
+              {order.status === 'Paid' && <Link to="/account/tickets" className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-accent px-4 py-2 text-sm font-bold text-black">Mở ví vé của tôi</Link>}
               <button
                 type="button"
                 disabled={payingWith !== null || pollingPaymentStatus || !isAwaitingVerification(order.status)}

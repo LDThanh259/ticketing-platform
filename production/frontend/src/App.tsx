@@ -24,6 +24,9 @@ import EventAttendeesPage from './organizer/EventAttendeesPage';
 import EventReportsPage from './organizer/EventReportsPage';
 import OrganizerGatesPage from './organizer/OrganizerGatesPage';
 import EventTicketsPage from './organizer/EventTicketsPage';
+import OrganizerOrdersPage from './operations/OrdersPage';
+import EventFinancePage from './organizer/EventFinancePage';
+import EventTeamPage from './organizer/EventTeamPage';
 import EventComingSoonPage from './organizer/EventComingSoonPage';
 import { AdminLayout } from './layouts/admin';
 import { adminRoutes } from './routes';
@@ -89,6 +92,7 @@ function AdminIndex() {
   const { hasPermission, hasRole } = useAuth();
   const first = adminRoutes.find((route) =>
     (!route.permissionKey || hasPermission(route.permissionKey)) &&
+    (!route.permissionKeys?.length || route.permissionKeys.some(hasPermission)) &&
     (!route.roleName || hasRole(route.roleName)));
   return first ? <Navigate to={first.path} replace /> : <ForbiddenPage />;
 }
@@ -180,13 +184,13 @@ export function App() {
               <Route path="/org/:orgId/events/:eventId" element={<EventWorkspaceLayout />}>
                 <Route index element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventOverviewPage /></ProtectedRoute>} />
                 <Route path="reports" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventReportsPage /></ProtectedRoute>} />
-                <Route path="orders" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventReportsPage /></ProtectedRoute>} />
+                <Route path="orders" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><OrganizerOrdersPage /></ProtectedRoute>} />
                 <Route path="attendees" element={<ProtectedRoute permissionKey="catalog.events.attendees.read"><EventAttendeesPage /></ProtectedRoute>} />
                 <Route path="tickets" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventTicketsPage /></ProtectedRoute>} />
                 <Route path="promotions" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventComingSoonPage section="promotions" /></ProtectedRoute>} />
-                <Route path="finance" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventComingSoonPage section="finance" /></ProtectedRoute>} />
+                <Route path="finance" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventFinancePage /></ProtectedRoute>} />
                 <Route path="checkin" element={<ProtectedRoute permissionKey="admission.assignment.manage"><OrganizerGatesPage /></ProtectedRoute>} />
-                <Route path="team" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventComingSoonPage section="team" /></ProtectedRoute>} />
+                <Route path="team" element={<ProtectedRoute permissionKey="identity.roles.manage.org"><EventTeamPage /></ProtectedRoute>} />
                 <Route path="settings" element={<ProtectedRoute permissionKey="catalog.events.update"><EventSettingsRedirect /></ProtectedRoute>} />
                 <Route path="gates" element={<Navigate to="../checkin" relative="path" replace />} />
               </Route>
