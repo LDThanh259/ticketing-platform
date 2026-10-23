@@ -108,7 +108,7 @@ public interface IPaymentSettlementService
 /// webhook, admin review/refund và reconciliation worker đều đi qua đây để giữ invariant.
 /// UoW là scoped và dùng một lần: mỗi lần gọi mở đúng một transaction (Begin → Commit/Rollback).
 /// </summary>
-public sealed class PaymentSettlementService(
+public sealed partial class PaymentSettlementService(
     PaymentDbContext db,
     IBookingPaymentState bookingState,
     IInventoryReservationService inventory,

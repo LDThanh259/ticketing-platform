@@ -6,6 +6,8 @@ namespace Ticketing.Media.Application;
 /// </summary>
 public static class MediaPermissions
 {
+    /// <summary>Liệt kê metadata media của tổ chức đang chọn.</summary>
+    public const string ReadOrg = "media.assets.read.org";
     /// <summary>Đọc và quản lý mọi asset của tổ chức. Scope: <c>global</c>.</summary>
     public const string ReadGlobal = "media.assets.read.global";
 

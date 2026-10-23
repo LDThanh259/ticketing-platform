@@ -1901,6 +1901,771 @@ paths:
         '202': { description: Full refund queued with the required reason. }
         '400': { $ref: '#/components/responses/ValidationError' }
         '409': { description: Refund blocked because payout is already confirmed or attempt is not refundable. }
+  /api/admin/orders:
+    servers:
+    - url: /
+    get:
+      tags:
+      - Payments
+      operationId: adminListOrders
+      description: Requires financial.payments.review.global.
+      security:
+      - sessionCookie: []
+      - bearerAuth: []
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100000
+          default: 1
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+      - name: q
+        in: query
+        schema:
+          type: string
+          maxLength: 100
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - PendingPayment
+          - Paid
+          - Expired
+          - LateSuccessRefundPending
+          - RefundPending
+          - Refunded
+      responses:
+        '200':
+          description: Order page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperatorOrderPage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/admin/orders/{orderId}/manual-payment:
+    servers:
+    - url: /
+    post:
+      tags:
+      - Payments
+      operationId: adminManualPaymentOrders
+      description: Requires financial.payments.confirm.manual.global. Mutations require PrivilegedMfa and CSRF for browser sessions.
+        Receipt, Paid transition, inventory sale, payment.confirmed and audit commit atomically. Rejects expired orders or any
+        existing payment attempt. Reference is unique per organization and method; replay with matching order and money is idempotent.
+        No payment provider is contacted.
+      security:
+      - sessionCookie: []
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Operation result
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - method
+              - reference
+              - amountMinor
+              - currency
+              - reason
+              properties:
+                method:
+                  type: string
+                  enum:
+                  - Cash
+                  - BankTransfer
+                reference:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                amountMinor:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                currency:
+                  type: string
+                  enum:
+                  - VND
+                  - USD
+                  - EUR
+                  - GBP
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+  /api/admin/orders/{orderId}/issue-tickets:
+    servers:
+    - url: /
+    post:
+      tags:
+      - Payments
+      operationId: adminIssueTicketsOrders
+      description: Requires ticketing.tickets.issue.global. Mutations require PrivilegedMfa and CSRF for browser sessions. Uses
+        the existing idempotent issuer; only paid orders receive tickets. This does not create an order or bypass payment.
+      security:
+      - sessionCookie: []
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Operation result
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+  /api/admin/orders/{orderId}/reconcile-payment:
+    servers:
+    - url: /
+    post:
+      tags:
+      - Payments
+      operationId: adminReconcilePaymentOrders
+      description: Requires financial.payments.review.global. Mutations require PrivilegedMfa and CSRF for browser sessions.
+        Queries the configured provider server-to-server and uses the verified settlement path. Failed or pending queries do
+        not manually set Paid.
+      security:
+      - sessionCookie: []
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/OrderId'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Operation result
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+  /api/catalog/events/mine/{eventId}/orders:
+    servers:
+    - url: /
+    get:
+      tags:
+      - Payments
+      operationId: organizerListOrders
+      description: Requires catalog.events.reports.read. Organization membership and event ownership are checked on the server.
+      security:
+      - sessionCookie: []
+      - bearerAuth: []
+      parameters:
+      - &id001
+        $ref: '#/components/parameters/EventId'
+      - &id002
+        $ref: '#/components/parameters/OrganizationId'
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100000
+          default: 1
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+      - name: q
+        in: query
+        schema:
+          type: string
+          maxLength: 100
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - PendingPayment
+          - Paid
+          - Expired
+          - LateSuccessRefundPending
+          - RefundPending
+          - Refunded
+      responses:
+        '200':
+          description: Order page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperatorOrderPage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/catalog/events/mine/{eventId}/orders/{orderId}/manual-payment:
+    servers:
+    - url: /
+    post:
+      tags:
+      - Payments
+      operationId: organizerManualPaymentOrders
+      description: Requires financial.payments.confirm.manual.org. Mutations require PrivilegedMfa and CSRF for browser sessions.
+        Organization membership and event ownership are checked on the server. Receipt, Paid transition, inventory sale, payment.confirmed
+        and audit commit atomically. Rejects expired orders or any existing payment attempt. Reference is unique per organization
+        and method; replay with matching order and money is idempotent. No payment provider is contacted.
+      security:
+      - sessionCookie: []
+      - bearerAuth: []
+      parameters:
+      - *id001
+      - *id002
+      - $ref: '#/components/parameters/OrderId'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Operation result
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - method
+              - reference
+              - amountMinor
+              - currency
+              - reason
+              properties:
+                method:
+                  type: string
+                  enum:
+                  - Cash
+                  - BankTransfer
+                reference:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                amountMinor:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                currency:
+                  type: string
+                  enum:
+                  - VND
+                  - USD
+                  - EUR
+                  - GBP
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+  /api/catalog/events/mine/{eventId}/orders/{orderId}/issue-tickets:
+    servers:
+    - url: /
+    post:
+      tags:
+      - Payments
+      operationId: organizerIssueTicketsOrders
+      description: Requires ticketing.tickets.issue.org. Mutations require PrivilegedMfa and CSRF for browser sessions. Organization
+        membership and event ownership are checked on the server. Uses the existing idempotent issuer; only paid orders receive
+        tickets. This does not create an order or bypass payment.
+      security:
+      - sessionCookie: []
+      - bearerAuth: []
+      parameters:
+      - *id001
+      - *id002
+      - $ref: '#/components/parameters/OrderId'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Operation result
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+  /api/catalog/events/mine/{eventId}/orders/{orderId}/reconcile-payment:
+    servers:
+    - url: /
+    post:
+      tags:
+      - Payments
+      operationId: organizerReconcilePaymentOrders
+      description: Requires financial.payments.review.org. Mutations require PrivilegedMfa and CSRF for browser sessions. Organization
+        membership and event ownership are checked on the server. Queries the configured provider server-to-server and uses
+        the verified settlement path. Failed or pending queries do not manually set Paid.
+      security:
+      - sessionCookie: []
+      - bearerAuth: []
+      parameters:
+      - *id001
+      - *id002
+      - $ref: '#/components/parameters/OrderId'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Operation result
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+  /api/admin/financial/events:
+    servers:
+    - url: /
+    get:
+      tags:
+      - Payments
+      operationId: listPayoutEvents
+      description: Requires financial.payouts.manage.global. Search event metadata without requiring catalog administrator permission.
+      security: &id002
+      - sessionCookie: []
+      - bearerAuth: []
+      parameters:
+      - &id003
+        name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100000
+          default: 1
+      - &id004
+        name: pageSize
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+      - name: q
+        in: query
+        schema:
+          type: string
+          maxLength: 100
+      responses:
+        '200':
+          description: Payout data
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                - total
+                - page
+                - pageSize
+                properties:
+                  total: &id001
+                    type: integer
+                  page: *id001
+                  pageSize: *id001
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - eventId
+                      - title
+                      - currency
+                      - startAt
+                      properties:
+                        eventId: &id005
+                          type: string
+                          format: uuid
+                        title:
+                          type: string
+                        currency:
+                          type: string
+                        startAt:
+                          type: string
+                          format: date-time
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/admin/financial/events/{eventId}/payout:
+    servers:
+    - url: /
+    get:
+      tags:
+      - Payments
+      operationId: getEventPayout
+      description: Requires financial.payouts.manage.global. Aggregates financial orders across all event shows; unpaid orders
+        are excluded. Groups preserve per-order payout state. Null amounts are unknown, not zero. The version fingerprints event
+        currency, show IDs and the financial order snapshot.
+      security: *id002
+      parameters:
+      - $ref: '#/components/parameters/EventId'
+      - *id003
+      - *id004
+      responses:
+        '200':
+          description: Payout data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPayoutSummary'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Event not found
+  /api/admin/financial/events/{eventId}/payout/reconcile:
+    servers:
+    - url: /
+    post:
+      tags:
+      - Payments
+      operationId: reconcileEventPayout
+      description: Requires financial.payouts.manage.global and PrivilegedMfa. Browser writes require CSRF. Moves only the selected
+        source group (Calculated -> Reconciled -> PayoutScheduled -> PayoutConfirmed). Locks financial orders, checks the preview
+        version/count/total, and commits all selected order changes plus audit together. Already confirmed orders are untouched.
+        A changed preview, pending refund, unknown/negative amount or currency mismatch returns 409 without partial writes.
+        Confirmation records a single payment reference on every order in this group. This records an externally completed payout;
+        it does not initiate a bank transfer.
+      security: *id002
+      parameters:
+      - $ref: '#/components/parameters/EventId'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - expectedVersion
+              - expectedOrderCount
+              - expectedAmountMinor
+              properties:
+                expectedVersion:
+                  type: string
+                  minLength: 64
+                  maxLength: 64
+                  pattern: ^[0-9A-F]{64}$
+                expectedOrderCount:
+                  type: integer
+                  minimum: 1
+                expectedAmountMinor:
+                  type: integer
+                  format: int64
+                  minimum: 0
+                referenceId:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 200
+      responses:
+        '200':
+          description: Payout data
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - eventId
+                - orderCount
+                - amountMinor
+                - currency
+                - status
+                - referenceId
+                properties:
+                  eventId: *id005
+                  orderCount: *id001
+                  amountMinor: &id006
+                    type:
+                    - integer
+                    - 'null'
+                    format: int64
+                  currency:
+                    type: string
+                  status: &id007
+                    type: string
+                    enum:
+                    - Calculated
+                    - Reconciled
+                    - PayoutScheduled
+                    - PayoutConfirmed
+                  referenceId:
+                    type:
+                    - string
+                    - 'null'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Event not found
+        '409':
+          description: Preview changed or payout blocked; reload and verify totals before retrying.
+  /api/admin/financial/events/{eventId}/payout/schedule:
+    servers:
+    - url: /
+    post:
+      tags:
+      - Payments
+      operationId: scheduleEventPayout
+      description: Requires financial.payouts.manage.global and PrivilegedMfa. Browser writes require CSRF. Moves only the selected
+        source group (Calculated -> Reconciled -> PayoutScheduled -> PayoutConfirmed). Locks financial orders, checks the preview
+        version/count/total, and commits all selected order changes plus audit together. Already confirmed orders are untouched.
+        A changed preview, pending refund, unknown/negative amount or currency mismatch returns 409 without partial writes.
+        Confirmation records a single payment reference on every order in this group. This records an externally completed payout;
+        it does not initiate a bank transfer.
+      security: *id002
+      parameters:
+      - $ref: '#/components/parameters/EventId'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - expectedVersion
+              - expectedOrderCount
+              - expectedAmountMinor
+              properties:
+                expectedVersion:
+                  type: string
+                  minLength: 64
+                  maxLength: 64
+                  pattern: ^[0-9A-F]{64}$
+                expectedOrderCount:
+                  type: integer
+                  minimum: 1
+                expectedAmountMinor:
+                  type: integer
+                  format: int64
+                  minimum: 0
+                referenceId:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 200
+      responses:
+        '200':
+          description: Payout data
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - eventId
+                - orderCount
+                - amountMinor
+                - currency
+                - status
+                - referenceId
+                properties:
+                  eventId: *id005
+                  orderCount: *id001
+                  amountMinor: *id006
+                  currency:
+                    type: string
+                  status: *id007
+                  referenceId:
+                    type:
+                    - string
+                    - 'null'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Event not found
+        '409':
+          description: Preview changed or payout blocked; reload and verify totals before retrying.
+  /api/admin/financial/events/{eventId}/payout/confirm:
+    servers:
+    - url: /
+    post:
+      tags:
+      - Payments
+      operationId: confirmEventPayout
+      description: Requires financial.payouts.manage.global and PrivilegedMfa. Browser writes require CSRF. Moves only the selected
+        source group (Calculated -> Reconciled -> PayoutScheduled -> PayoutConfirmed). Locks financial orders, checks the preview
+        version/count/total, and commits all selected order changes plus audit together. Already confirmed orders are untouched.
+        A changed preview, pending refund, unknown/negative amount or currency mismatch returns 409 without partial writes.
+        Confirmation records a single payment reference on every order in this group. This records an externally completed payout;
+        it does not initiate a bank transfer.
+      security: *id002
+      parameters:
+      - $ref: '#/components/parameters/EventId'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - expectedVersion
+              - expectedOrderCount
+              - expectedAmountMinor
+              - referenceId
+              properties:
+                expectedVersion:
+                  type: string
+                  minLength: 64
+                  maxLength: 64
+                  pattern: ^[0-9A-F]{64}$
+                expectedOrderCount:
+                  type: integer
+                  minimum: 1
+                expectedAmountMinor:
+                  type: integer
+                  format: int64
+                  minimum: 0
+                referenceId:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+      responses:
+        '200':
+          description: Payout data
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - eventId
+                - orderCount
+                - amountMinor
+                - currency
+                - status
+                - referenceId
+                properties:
+                  eventId: *id005
+                  orderCount: *id001
+                  amountMinor: *id006
+                  currency:
+                    type: string
+                  status: *id007
+                  referenceId:
+                    type:
+                    - string
+                    - 'null'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Event not found
+        '409':
+          description: Preview changed or payout blocked; reload and verify totals before retrying.
 components:
   securitySchemes:
     bearerAuth:
@@ -2111,6 +2876,193 @@ components:
             bookingWrite:
               value: { type: 'https://httpstatuses.com/429', title: Too Many Requests, status: 429, code: 1429, message: 'Too many requests. Please try again later.', correlationId: '0f2c...' }
   schemas:
+    EventPayoutGroup:
+      type: object
+      required:
+      - status
+      - orderCount
+      - amountMinor
+      - canTransition
+      properties:
+        status:
+          type: string
+          enum:
+          - Calculated
+          - Reconciled
+          - PayoutScheduled
+          - PayoutConfirmed
+        orderCount: &id003
+          type: integer
+        amountMinor: &id001
+          type:
+          - integer
+          - 'null'
+          format: int64
+        canTransition:
+          type: boolean
+    EventPayoutOrder:
+      type: object
+      required:
+      - orderId
+      - orderStatus
+      - status
+      - amountMinor
+      - currency
+      - referenceId
+      - confirmedAt
+      properties:
+        orderId: &id002
+          type: string
+          format: uuid
+        orderStatus:
+          type: string
+        status:
+          type:
+          - string
+          - 'null'
+        amountMinor: *id001
+        currency:
+          type: string
+        referenceId:
+          type:
+          - string
+          - 'null'
+        confirmedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+    EventPayoutSummary:
+      type: object
+      required:
+      - eventId
+      - title
+      - organizationId
+      - currency
+      - version
+      - blockedReason
+      - totalOrders
+      - outstandingAmountMinor
+      - confirmedAmountMinor
+      - unknownOrderCount
+      - groups
+      - orders
+      properties:
+        eventId: *id002
+        title:
+          type: string
+        organizationId: *id002
+        currency:
+          type: string
+        version:
+          type: string
+        blockedReason:
+          type:
+          - string
+          - 'null'
+        totalOrders: *id003
+        outstandingAmountMinor: *id001
+        confirmedAmountMinor: *id001
+        unknownOrderCount: *id003
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventPayoutGroup'
+        orders:
+          type: object
+          required:
+          - total
+          - page
+          - pageSize
+          - items
+          properties:
+            total: *id003
+            page: *id003
+            pageSize: *id003
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/EventPayoutOrder'
+    OperatorOrder:
+      type: object
+      required:
+      - orderId
+      - eventName
+      - status
+      - amountMinor
+      - currency
+      - expiresAt
+      - createdAt
+      - paidAt
+      - showStartAt
+      - ticketQuantity
+      - issuedTickets
+      - paymentProvider
+      - paymentStatus
+      - hasPaymentAttempt
+      properties:
+        orderId:
+          type: string
+          format: uuid
+        eventName:
+          type:
+          - string
+          - 'null'
+        status:
+          type: string
+        amountMinor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        paidAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        showStartAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        ticketQuantity:
+          type: integer
+        issuedTickets:
+          type: integer
+        paymentProvider:
+          type:
+          - string
+          - 'null'
+        paymentStatus:
+          type:
+          - string
+          - 'null'
+        hasPaymentAttempt:
+          type: boolean
+    OperatorOrderPage:
+      type: object
+      required:
+      - items
+      - total
+      - page
+      - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OperatorOrder'
+        total:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
     # ============================================================
     # Cấu hình thông báo theo phạm vi.
     # ============================================================

@@ -309,6 +309,8 @@ public static class PaymentEndpoints
                 return IdempotencyKeyProviderConflict(sameKey.Provider);
             if (!vnpay.SupportsCurrency(sameKey.Currency))
                 return CurrencyNotSupported("VNPay", sameKey.Currency);
+            if (!await RecheckPayableOrderAsync(db, bookingState, sameKey, ct))
+                return Results.Conflict(new { error = "order_not_payable" });
             return Results.Ok(new
             {
                 attemptId = sameKey.Id,
@@ -371,6 +373,8 @@ public static class PaymentEndpoints
                     return IdempotencyKeyProviderConflict(concurrent.Provider);
                 if (!vnpay.SupportsCurrency(concurrent.Currency))
                     return CurrencyNotSupported("VNPay", concurrent.Currency);
+                if (!await RecheckPayableOrderAsync(db, bookingState, concurrent, ct))
+                    return Results.Conflict(new { error = "order_not_payable" });
                 return Results.Ok(new
                 {
                     attemptId = concurrent.Id,
@@ -385,6 +389,8 @@ public static class PaymentEndpoints
                 return PaymentPendingReconciliation();
             return Results.Conflict(new { error = "payment_attempt_active", provider = raced?.Provider });
         }
+        if (!await RecheckPayableOrderAsync(db, bookingState, attempt, ct))
+            return Results.Conflict(new { error = "order_not_payable" });
         return Results.Created($"/api/payments/attempts/{attempt.Id}", new
         {
             attemptId = attempt.Id,
@@ -445,7 +451,7 @@ public static class PaymentEndpoints
                 ? IdempotencyKeyProviderConflict(sameKey.Provider)
                 : sameKey.Status == PaymentStatus.UnknownPendingReconciliation
                     ? PaymentPendingReconciliation()
-                    : await EnsurePayPalCheckoutAsync(http, db, provider, links, logger, sameKey, now, false, ct);
+                    : await EnsurePayPalCheckoutAsync(http, db, bookingState, provider, links, logger, sameKey, now, false, ct);
         var order = await bookingState.GetPaymentAttemptSnapshotAsync(orderId, actor, ct);
         if (order is null) return Results.NotFound();
         if (await HasUnknownAttemptAsync(db, orderId, ct))
@@ -473,7 +479,7 @@ public static class PaymentEndpoints
             if (pending.ActorId == actor
                 && string.Equals(pending.Provider, "PayPal", StringComparison.OrdinalIgnoreCase)
                 && pending.ExpiresAt > now)
-                return await EnsurePayPalCheckoutAsync(http, db, provider, links, logger, pending, now, false, ct);
+                return await EnsurePayPalCheckoutAsync(http, db, bookingState, provider, links, logger, pending, now, false, ct);
             return Results.Conflict(new { error = "payment_attempt_active", provider = pending.Provider });
         }
 
@@ -518,20 +524,33 @@ public static class PaymentEndpoints
                 if (raced.ActorId == actor
                     && string.Equals(raced.Provider, "PayPal", StringComparison.OrdinalIgnoreCase)
                     && raced.ExpiresAt > now)
-                    return await EnsurePayPalCheckoutAsync(http, db, provider, links, logger, raced, now, false, ct);
+                    return await EnsurePayPalCheckoutAsync(http, db, bookingState, provider, links, logger, raced, now, false, ct);
                 return Results.Conflict(new { error = "payment_attempt_active", provider = raced.Provider });
             }
             return Results.Conflict(new { error = "payment_attempt_active" });
         }
-        return await EnsurePayPalCheckoutAsync(http, db, provider, links, logger, attempt, now, true, ct);
+        return await EnsurePayPalCheckoutAsync(http, db, bookingState, provider, links, logger, attempt, now, true, ct);
+    }
+
+    private static async Task<bool> RecheckPayableOrderAsync(PaymentDbContext db,
+        IBookingPaymentState bookingState, PaymentAttempt attempt, CancellationToken ct)
+    {
+        if (attempt.Status != PaymentStatus.Pending) return false;
+        var order = await bookingState.GetPaymentAttemptSnapshotAsync(attempt.OrderId, attempt.ActorId, ct);
+        // A changed order is not proof that a provider did not capture payment. Leave
+        // the attempt for reconciliation instead of falsely expiring a live checkout.
+        return order is { IsPendingPayment: true } && order.ExpiresAt > await DatabaseNowAsync(db, ct);
     }
 
     private static async Task<IResult> EnsurePayPalCheckoutAsync(
-        HttpContext http, PaymentDbContext db, IPaymentProvider provider, LinkGenerator links,
+        HttpContext http, PaymentDbContext db, IBookingPaymentState bookingState, IPaymentProvider provider, LinkGenerator links,
         ILogger logger, PaymentAttempt attempt, DateTime now, bool created, CancellationToken ct)
     {
         if (attempt.Status != PaymentStatus.Pending || attempt.ExpiresAt <= now)
             return AttemptResponse(attempt, now);
+
+        if (!await RecheckPayableOrderAsync(db, bookingState, attempt, ct))
+            return Results.Conflict(new { error = "order_not_payable" });
 
         if (!string.IsNullOrWhiteSpace(attempt.ProviderApprovalUrl))
             return AttemptResponse(attempt, now);
