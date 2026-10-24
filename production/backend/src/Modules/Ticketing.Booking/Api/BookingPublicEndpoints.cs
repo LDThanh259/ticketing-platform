@@ -118,7 +118,14 @@ public static class BookingPublicEndpoints
 
         if (!result.Success)
         {
-            return BookingProblem.Result(http, result.ErrorCode ?? BookingErrorCode.Validation, result.ErrorMessage);
+            var extensions = result.ExistingHoldId is { } existingHoldId
+                ? new Dictionary<string, object?> { ["existingHoldId"] = existingHoldId }
+                : null;
+            return BookingProblem.Result(
+                http,
+                result.ErrorCode ?? BookingErrorCode.Validation,
+                result.ErrorMessage,
+                extensions);
         }
 
         var response = new CreateHoldResponse(

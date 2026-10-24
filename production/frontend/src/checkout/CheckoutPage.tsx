@@ -22,6 +22,7 @@ import { formatMinor, resolveCurrency, toMinor, type SupportedCurrency } from '.
 import {
   CHECKOUT_TERMS_VERSION,
   IdempotencyKey,
+  ORDER_STATUS_LABEL,
   formatRemaining,
   holdRemainingMs,
   isAwaitingVerification,
@@ -43,7 +44,8 @@ type LoadState =
 type CheckoutEventContext = {
   title: string;
   showTime: string;
-  location: string;
+  locationName: string;
+  locationAddress: string;
 };
 
 type CheckoutTicketLine = { ticketTypeId: string; name: string; quantity: number; unitPriceMinor: number; seats: string[] };
@@ -131,17 +133,20 @@ export function CheckoutPage() {
     const abort = new AbortController();
     catalogApi.getPublicEvent(pointer.eventId, abort.signal).then(async (event) => {
       const show = event.shows.find((candidate) => candidate.id === pointer.showId);
-      let location = event.mode === 1 ? 'Sự kiện online' : 'Địa điểm đang cập nhật';
+      let locationName = event.mode === 1 ? 'Sự kiện trực tuyến' : 'Địa điểm đang cập nhật';
+      let locationAddress = '';
       if (event.venueId) {
         try {
           const venue = await catalogApi.getVenue(event.venueId, abort.signal);
-          location = [venue.name, venue.addressDetail, venue.ward, venue.district, venue.province].filter(Boolean).join(', ');
+          locationName = venue.name;
+          locationAddress = [venue.addressDetail, venue.ward, venue.district, venue.province].filter(Boolean).join(', ');
         } catch { /* Event and show details remain useful if venue lookup is unavailable. */ }
       }
       if (!abort.signal.aborted && show) setEventContext({
         title: event.title,
         showTime: `${formatDateOnly(show.startAt)} · ${formatTimeOnly(show.startAt)} – ${formatTimeOnly(show.endAt)}`,
-        location,
+        locationName,
+        locationAddress,
       });
     }).catch(() => { /* The payment flow remains usable if event metadata is unavailable. */ });
     return () => abort.abort();
@@ -185,7 +190,7 @@ export function CheckoutPage() {
       if (!signal.aborted) {
         setPriced(null);
         setPricing('unavailable');
-        setNotice('Không tải được giá vé từ máy chủ. Vui lòng quay lại sự kiện và chọn vé lại.');
+        setNotice('Không tải được giá vé. Vui lòng quay lại sự kiện và chọn lại.');
       }
     }
   }, []);
@@ -200,7 +205,7 @@ export function CheckoutPage() {
         phase: 'unavailable',
         message:
           hold.effectiveStatus === 'Expired'
-            ? 'Phiên giữ chỗ đã hết hạn. Vé đã được trả về tồn kho — vui lòng chọn lại.'
+            ? 'Thời gian giữ vé đã hết. Ghế đã được mở bán lại — vui lòng chọn lại.'
             : 'Phiên giữ chỗ không còn hiệu lực. Vui lòng chọn vé lại.',
       });
       return;
@@ -216,7 +221,7 @@ export function CheckoutPage() {
     void bookingApi.getFeeQuote(hold.id, signal)
       .then((value) => { if (!signal.aborted) setFeeQuote(value); })
       .catch(() => {
-        if (!signal.aborted) setFeeQuoteError('Chưa tải được chính sách phí. Vui lòng thử tải lại phiên giữ chỗ.');
+        if (!signal.aborted) setFeeQuoteError('Chưa tải được thông tin phí. Vui lòng thử lại.');
       })
       .finally(() => { if (!signal.aborted) setFeeQuoteLoading(false); });
     if (pointer) {
@@ -224,7 +229,7 @@ export function CheckoutPage() {
     } else {
       setPriced(null);
       setPricing('unavailable');
-      setNotice('Không có dữ liệu giá đã lưu cho phiên giữ chỗ này. Vui lòng quay lại sự kiện và chọn vé để xem tổng tiền.');
+      setNotice('Không tìm thấy giá vé cho lựa chọn này. Vui lòng quay lại sự kiện và chọn vé để xem tổng tiền.');
     }
   }, [pointer, priceFromCatalog]);
 
@@ -316,6 +321,14 @@ export function CheckoutPage() {
   const acceptedFeePolicyVersion = pendingPrice?.feePolicyVersion ?? feeQuote?.feePolicyVersion;
   const shownQuote = pendingPrice ?? feeQuote;
   const expired = load.phase === 'ready' && remainingMs <= 0;
+  const buyerCanContinue = Object.keys(validateBuyer(buyer, termsAccepted)).length === 0;
+  const countdownTone = expired
+    ? 'bg-red-500/20 text-red-300'
+    : remainingMs <= 60_000
+      ? 'bg-red-500/20 text-red-300'
+      : remainingMs <= 180_000
+        ? 'bg-amber-500/20 text-amber-300'
+        : 'bg-accent-soft text-accent';
 
   const submitOrder = useCallback(
     async () => {
@@ -438,6 +451,7 @@ export function CheckoutPage() {
   );
 
   const cancelHold = useCallback(async () => {
+    if (!window.confirm('Hủy lượt giữ vé và quay lại chọn vé? Ghế sẽ được mở bán lại cho người khác.')) return;
     setCancelling(true);
     try {
       await bookingApi.cancelHold(holdId);
@@ -480,37 +494,23 @@ export function CheckoutPage() {
   return (
     <main className="page">
       <div className="mx-auto max-w-3xl space-y-5">
-        <header className="rounded-2xl border border-border bg-surface p-5">
+        <header className="sticky top-0 z-20 rounded-2xl border border-border bg-surface/95 p-4 shadow-card backdrop-blur lg:static lg:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 className="text-lg font-bold text-ink">Hoàn tất đơn hàng</h1>
-            {order ? (
-              <span
-                role="timer"
-                aria-live="off"
-                className={`rounded-lg px-3 py-1 text-sm font-bold tabular-nums ${expired ? 'bg-red-500/20 text-red-400' : 'bg-accent-soft text-accent'}`}
-              >
-                {expired ? 'Đơn đã hết hạn' : `Còn ${formatRemaining(remainingMs)} để thanh toán`}
-              </span>
-            ) : (
-              <span
-                role="timer"
-                aria-live="off"
-                className={`rounded-lg px-3 py-1 text-sm font-bold tabular-nums ${expired ? 'bg-red-500/20 text-red-400' : 'bg-accent-soft text-accent'}`}
-              >
-                {expired ? 'Hết hạn' : `Còn ${formatRemaining(remainingMs)}`}
-              </span>
-            )}
+            <span role="timer" aria-live="off" className={`rounded-lg px-3 py-1 text-sm font-bold tabular-nums ${countdownTone}`}>
+              {expired ? (order ? 'Đơn đã hết hạn' : 'Hết hạn') : `Còn ${formatRemaining(remainingMs)}${order ? ' để thanh toán' : ''}`}
+            </span>
           </div>
-          <p className="mt-2 text-xs text-muted">
-            Mã giữ chỗ <code className="text-ink">{holdId}</code> · thời hạn do máy chủ quyết định, trang này không gia hạn.
+          <p className="mt-2 text-sm text-muted">
+            Vé được giữ trong 15 phút. Hết giờ, ghế sẽ được mở bán lại.
           </p>
         </header>
 
         {expired && (
           <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
             {order
-              ? 'Đơn hàng đã hết hạn. Vui lòng giữ chỗ lại để bắt đầu một phiên thanh toán mới.'
-              : 'Phiên giữ chỗ đã hết hạn. Không thể tạo đơn với chỗ này.'}
+              ? 'Đơn hàng đã hết hạn. Vui lòng quay lại chọn vé để bắt đầu lượt thanh toán mới.'
+              : 'Thời gian giữ vé đã hết. Ghế không còn được giữ — vui lòng chọn vé lại.'}
           </div>
         )}
 
@@ -532,7 +532,7 @@ export function CheckoutPage() {
               {eventContext ? <>
                 <p className="mt-3 text-base font-bold leading-snug text-ink">{eventContext.title}</p>
                 <p className="mt-3 flex items-start gap-2 text-sm text-muted"><CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />{eventContext.showTime}</p>
-                <p className="mt-2 flex items-start gap-2 text-sm text-muted"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />{eventContext.location}</p>
+                <p className="mt-2 flex items-start gap-2 text-sm text-muted"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" /><span>{eventContext.locationName}{eventContext.locationAddress && <span className="mt-1 block text-sm text-muted">{eventContext.locationAddress}</span>}</span></p>
               </> : <p className="mt-3 text-sm text-muted">{pointer ? 'Đang tải thông tin sự kiện…' : 'Không có thông tin sự kiện trong phiên này.'}</p>}
               <div className="mt-4 border-t border-border pt-3">
                 <h3 className="text-sm font-semibold text-ink">Vé đang giữ</h3>
@@ -545,10 +545,12 @@ export function CheckoutPage() {
                   {priced.lines.map((line) => <li key={line.label} className="flex justify-between gap-3"><span>{line.label}{line.quantity > 1 ? ` × ${line.quantity}` : ''}</span><span className="tabular-nums text-ink">{formatMinor(line.quantity * line.unitPriceMinor, priced.currency)}</span></li>)}
                 </ul> : <p className="mt-2 text-sm text-muted">{pricing === 'loading' ? 'Đang xác định giá vé…' : 'Chưa xác định được giá vé.'}</p>}
                 {feeQuoteError && <p role="alert" className="mt-3 text-sm text-red-400">{feeQuoteError}</p>}
-                {feeQuoteLoading && <p role="status" className="mt-3 text-sm text-muted">Đang tải báo giá và chính sách phí…</p>}
+                {feeQuoteLoading && <p role="status" className="mt-3 text-sm text-muted">Đang tính tổng thanh toán…</p>}
                 {shownQuote && <div className="mt-4 space-y-2 border-t border-border pt-3 text-sm">
-                  <p className="flex justify-between gap-3"><span className="text-muted">Tiền vé</span><span className="tabular-nums text-ink">{formatMinor(shownQuote.ticketSubtotalMinor, shownQuote.currency)}</span></p>
-                  <p className="flex justify-between border-t border-border pt-3 text-base font-bold text-ink"><span>Tổng người mua phải trả</span><span className="tabular-nums">{formatMinor(shownQuote.buyerTotalMinor, shownQuote.currency)}</span></p>
+                  {shownQuote.feeBearer === 'Buyer' && (shownQuote.platformFeeMinor > 0 || shownQuote.vatOnFeeMinor > 0) && <p className="flex justify-between gap-3"><span className="text-muted">Tiền vé</span><span className="tabular-nums text-ink">{formatMinor(shownQuote.ticketSubtotalMinor, shownQuote.currency)}</span></p>}
+                  {shownQuote.feeBearer === 'Buyer' && shownQuote.platformFeeMinor > 0 && <p className="flex justify-between gap-3"><span className="text-muted">Phí dịch vụ</span><span className="tabular-nums text-ink">{formatMinor(shownQuote.platformFeeMinor, shownQuote.currency)}</span></p>}
+                  {shownQuote.feeBearer === 'Buyer' && shownQuote.vatOnFeeMinor > 0 && <p className="flex justify-between gap-3"><span className="text-muted">Thuế trên phí dịch vụ</span><span className="tabular-nums text-ink">{formatMinor(shownQuote.vatOnFeeMinor, shownQuote.currency)}</span></p>}
+                  <p className="flex justify-between border-t border-border pt-3 text-base font-bold text-ink"><span>Tổng thanh toán</span><span className="tabular-nums">{formatMinor(shownQuote.buyerTotalMinor, shownQuote.currency)}</span></p>
                 </div>}
               </div>
             </div>
@@ -567,6 +569,9 @@ export function CheckoutPage() {
                   value={buyer.fullName}
                   error={errors.fullName}
                   onChange={(value) => setBuyer((state) => ({ ...state, fullName: value }))}
+                  onBlur={() => setErrors((current) => ({ ...current, fullName: validateBuyer(buyer, termsAccepted).fullName }))}
+                  placeholder="Nguyễn Văn A"
+                  autoComplete="name"
                 />
                 <Field
                   id="buyer-email"
@@ -575,6 +580,11 @@ export function CheckoutPage() {
                   value={buyer.email}
                   error={errors.email}
                   onChange={(value) => setBuyer((state) => ({ ...state, email: value }))}
+                  onBlur={() => setErrors((current) => ({ ...current, email: validateBuyer(buyer, termsAccepted).email }))}
+                  placeholder="ban@email.com"
+                  autoComplete="email"
+                  inputMode="email"
+                  helper="Vé điện tử sẽ được gửi tới email này."
                 />
               </div>
               <Field
@@ -583,36 +593,43 @@ export function CheckoutPage() {
                 value={buyer.phone}
                 error={errors.phone}
                 onChange={(value) => setBuyer((state) => ({ ...state, phone: value }))}
+                onBlur={() => setErrors((current) => ({ ...current, phone: validateBuyer(buyer, termsAccepted).phone }))}
+                placeholder="09xx xxx xxx"
+                autoComplete="tel"
+                inputMode="tel"
               />
 
-              <label className="flex items-start gap-2 text-sm text-muted">
+              <label htmlFor="checkout-terms" className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg py-2 text-sm text-muted">
                 <input
+                  id="checkout-terms"
                   type="checkbox"
-                  className="mt-1"
+                  required
+                  aria-invalid={errors.terms ? true : undefined}
+                  aria-describedby={errors.terms ? 'checkout-terms-error' : !termsAccepted ? 'checkout-terms-help' : undefined}
+                  className="mt-1 h-5 w-5 shrink-0 accent-accent"
                   checked={termsAccepted}
-                  onChange={(event) => setTermsAccepted(event.target.checked)}
+                  onChange={(event) => {
+                    const accepted = event.target.checked;
+                    setTermsAccepted(accepted);
+                    setErrors((current) => ({ ...current, terms: accepted ? undefined : validateBuyer(buyer, accepted).terms }));
+                  }}
                 />
                 <span>
-                  Tôi đồng ý với điều khoản mua vé phiên bản <code className="text-ink">{CHECKOUT_TERMS_VERSION}</code>.
+                  Tôi đồng ý với{' '}
+                  <Link to="/terms" target="_blank" rel="noreferrer" className="font-semibold text-accent underline underline-offset-2 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+                    Điều khoản mua vé
+                  </Link>.
                 </span>
               </label>
-              {errors.terms && <p role="alert" className="text-sm text-red-400">{errors.terms}</p>}
+              {errors.terms ? <p id="checkout-terms-error" role="alert" className="text-sm text-red-400">{errors.terms}</p> : !termsAccepted && <p id="checkout-terms-help" className="text-sm text-muted">Đánh dấu đồng ý để tiếp tục.</p>}
 
               {pendingPrice && (
                 <div role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">
                   <p>
-                    Giá vé hoặc chính sách phí đã thay đổi. Báo giá mới: vé{' '}
+                    Giá vé hoặc phí đã thay đổi. Báo giá mới: vé{' '}
                     <strong className="tabular-nums">{formatMinor(pendingPrice.ticketSubtotalMinor, pendingPrice.currency)}</strong>, tổng phải trả{' '}
                     <strong className="tabular-nums">{formatMinor(pendingPrice.buyerTotalMinor, pendingPrice.currency)}</strong>. Hãy xác nhận lại.
                   </p>
-                  <button
-                    type="button"
-                    disabled={submitting || expired}
-                    onClick={() => void submitOrder()}
-                    className="mt-2 rounded-lg bg-accent px-3 py-1.5 text-sm font-bold text-black disabled:opacity-50"
-                  >
-                    Xác nhận giá mới và tạo đơn
-                  </button>
                 </div>
               )}
 
@@ -620,10 +637,27 @@ export function CheckoutPage() {
 
               <button
                 type="submit"
-                disabled={submitting || expired || !shownQuote}
-                className="w-full rounded-lg bg-accent px-5 py-3 text-sm font-bold text-black disabled:opacity-50"
+                disabled={submitting || expired || !shownQuote || !buyerCanContinue}
+                className="w-full rounded-lg bg-accent px-5 py-3 text-sm font-bold text-black transition-[filter] hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {submitting ? 'Đang tạo đơn...' : `Tạo đơn · ${formatMinor(acceptedTotal, acceptedCurrency)}`}
+                {submitting ? 'Đang xử lý...' : shownQuote ? `Tiếp tục thanh toán · ${formatMinor(acceptedTotal, acceptedCurrency)}` : 'Đang tính tổng thanh toán…'}
+              </button>
+              <p className="text-sm text-muted">
+                {!buyerCanContinue
+                  ? 'Nhập đủ họ tên, email, số điện thoại và đồng ý điều khoản để tiếp tục.'
+                  : shownQuote
+                    ? 'Bạn sẽ chọn phương thức thanh toán ở bước tiếp theo.'
+                    : feeQuoteLoading
+                      ? 'Đang tải tổng thanh toán để bạn kiểm tra.'
+                      : feeQuoteError || 'Chưa xác định được tổng thanh toán. Vui lòng tải lại trang để thử lại.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => void cancelHold()}
+                disabled={cancelling || expired}
+                className="min-h-11 rounded-lg px-2 text-sm font-semibold text-muted underline underline-offset-4 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+              >
+                {cancelling ? 'Đang hủy...' : 'Hủy và quay lại chọn vé'}
               </button>
             </form>
           </section>
@@ -637,7 +671,7 @@ export function CheckoutPage() {
               <strong className="tabular-nums text-ink">{formatMinor(order.buyerTotalMinor, order.currency)}</strong>
             </p>
             <p className="mt-1 text-sm text-muted">
-              Trạng thái: <strong className="text-ink">{order.status}</strong>
+              Trạng thái: <strong className="text-ink">{ORDER_STATUS_LABEL[order.status]}</strong>
               {isAwaitingVerification(order.status) ? ' — chờ xác nhận thanh toán.' : '.'}
             </p>
 
@@ -667,21 +701,11 @@ export function CheckoutPage() {
             </div>
 
             <p className="mt-4 text-xs text-muted">
-              Số tiền và loại tiền luôn do máy chủ đọc từ đơn — trang này không thể sửa.
+              Số tiền được giữ theo thông tin của đơn hàng.
             </p>
           </section>
         )}
 
-        {!order && (
-          <button
-            type="button"
-            onClick={() => void cancelHold()}
-            disabled={cancelling || expired}
-            className="w-full rounded-lg border border-border px-5 py-2.5 text-sm font-semibold text-muted disabled:opacity-50"
-          >
-            {cancelling ? 'Đang hủy...' : 'Hủy giữ chỗ và trả vé lại tồn kho'}
-          </button>
-        )}
       </div>
     </main>
   );
@@ -694,6 +718,11 @@ function Field({
   onChange,
   error,
   type = 'text',
+  placeholder,
+  autoComplete,
+  inputMode,
+  helper,
+  onBlur,
 }: {
   id: string;
   label: string;
@@ -701,18 +730,32 @@ function Field({
   onChange: (value: string) => void;
   error?: string;
   type?: string;
+  placeholder?: string;
+  autoComplete?: string;
+  inputMode?: 'email' | 'tel';
+  helper?: string;
+  onBlur: () => void;
 }) {
+  const descriptionId = [helper && `${id}-help`, error && `${id}-error`].filter(Boolean).join(' ') || undefined;
   return (
     <div>
-      <label htmlFor={id} className="block text-sm font-semibold text-ink">{label}</label>
+      <label htmlFor={id} className="block text-sm font-semibold text-ink">{label}<span aria-hidden="true" className="text-red-400"> *</span><span className="sr-only"> (bắt buộc)</span></label>
       <input
         id={id}
         type={type}
+        required
+        autoComplete={autoComplete}
+        inputMode={inputMode}
+        placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="mt-1 w-full rounded-lg border border-border bg-base px-3 py-2.5 text-sm text-ink outline-none focus:border-accent"
+        onBlur={onBlur}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={descriptionId}
+        className="mt-1 min-h-11 w-full scroll-mt-32 rounded-lg border border-muted/60 bg-base-light px-3 py-2.5 text-base text-ink outline-none placeholder:text-muted focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent"
       />
-      {error && <p className="mt-1 text-sm text-red-400">{error}</p>}
+      {helper && <p id={`${id}-help`} className="mt-1 text-sm text-muted">{helper}</p>}
+      {error && <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-red-400">{error}</p>}
     </div>
   );
 }
