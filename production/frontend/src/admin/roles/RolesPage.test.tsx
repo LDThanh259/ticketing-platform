@@ -5,6 +5,10 @@ import { RolesPage } from './RolesPage';
 const apiFetch = vi.hoisted(() => vi.fn());
 
 vi.mock('../../shared/apiClient.v2', () => ({ apiFetch }));
+vi.mock('../../shared/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../shared/auth')>(),
+  useAuth: () => ({ session: { privilegedMfaRequired: false } }),
+}));
 
 const roles = [
   { id: 'role-admin', name: 'admin', scope: 'global', isSystem: true, permissionVersion: 3, rowVersion: 1, description: 'System administrator' },
