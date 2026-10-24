@@ -36,6 +36,7 @@ using Ticketing.Payment.Contracts;
 using Ticketing.Payment.Domain;
 using Ticketing.Payment.Infrastructure;
 using Ticketing.Payment.Persistence;
+using Ticketing.Media.Infrastructure.Workers;
 using Xunit;
 
 namespace Ticketing.Api.Tests;
@@ -72,6 +73,7 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
             builder.UseSetting("Payment:Reconciliation:Enabled", "false");
             builder.ConfigureServices(services =>
             {
+                RemoveTranscodeWorker(services);
                 // Payment/Booking/Inventory contexts: InMemory (app không có Postgres).
                 ReplaceContext<PaymentDbContext>(services, database);
                 ReplaceContext<BookingDbContext>(services, database);
@@ -924,6 +926,7 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
             builder.ConfigureServices(services =>
             {
+                RemoveTranscodeWorker(services);
                 ReplaceContext<PaymentDbContext>(services, database);
                 ReplaceContext<BookingDbContext>(services, database);
                 ReplaceContext<InventoryDbContext>(services, database);
@@ -941,6 +944,14 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
     }
 
     private readonly List<WebApplicationFactory<Program>> _simulatedFactories = [];
+
+    private static void RemoveTranscodeWorker(IServiceCollection services)
+    {
+        var worker = services.FirstOrDefault(service =>
+            service.ServiceType == typeof(IHostedService)
+            && service.ImplementationType == typeof(VideoTranscodeWorker));
+        if (worker is not null) services.Remove(worker);
+    }
 
     private HttpClient NewClient() =>
         _factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });

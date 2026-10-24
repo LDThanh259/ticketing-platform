@@ -340,27 +340,26 @@ Lịch sử Phase 9/MVP bên dưới vẫn đúng với readiness tại thời �
 
 **Liên kết PD-010:** mục D2 (Undo check-in) trong PD-010 **đã chốt 2026-10-02** — câu "đề xuất không triển khai undo trong Phase 9" ở trên là đề xuất, không phải quyết định của owner.
 
-### PD-008: Refund có mở lại inventory không?
+### PD-008: Ma trận refund và mở lại inventory
 
-**Mặc định tạm thời:** Không tự động mở lại.
+**Trạng thái:** Còn mở. Các hành vi hiện có không thay thế quyết định policy.
 
-Cần quyết định theo các yếu tố:
+Code hiện chỉ gửi refund bằng toàn bộ `PaymentAttempt.AmountMinor` của một attempt. Partial refund chưa được hỗ trợ. Vé đã check-in chặn refund nếu request không có `OverrideCheckedIn` và `OverrideReason`; khi override được dùng, hệ thống ghi audit. Inventory không tự mở lại theo refund hiện tại.
 
-- Show đã bắt đầu hay chưa.
-- Ticket là GA hay reserved seating.
-- Lý do refund: customer request, event cancellation, fraud hoặc operational correction.
-- Sales window còn mở không.
-- Có hold/waitlist hoặc price revision mới không.
+Owner cần chốt ma trận theo các yếu tố:
 
-Phương án đề xuất để xem xét:
+- Lý do: buyer request, organizer/event cancellation, system error, fraud/chargeback hoặc operational correction.
+- Trạng thái event/show và ticket: trước/sau khi show bắt đầu, vé đã/ chưa check-in, GA hay reserved seating.
+- Phạm vi tiền: giữ full-attempt-only hay cho partial refund; xử lý platform fee và provider fee, bên nào chịu phí.
+- Vận hành: SLA hoàn tiền và manual review, điều kiện operator override sau check-in.
+- Inventory: GA capacity/ghế có được mở lại không, theo sales window, waitlist/hold và price revision; cách bảo vệ khi refund và booking xảy ra đồng thời.
 
-- Event cancelled: không mở lại.
-- Fraud/chargeback: block inventory để operator review.
-- Customer refund trước sales end: có thể mở lại theo event policy.
-- Refund sau show start: không mở lại.
+**Phương án:** (1) giữ full-attempt-only, không tự mở inventory, dùng guard/override hiện hành; (2) chốt policy riêng theo từng reason và trạng thái show/ticket trước khi mở rộng; (3) đưa refund sau check-in, fraud và trường hợp ngoài ma trận vào manual review.
 
-**Owner cần chỉ định:** Product + Finance + Operations.
-**Hạn chốt:** Trước khi triển khai refund production.
+**Đề xuất:** giữ giới hạn và guard hiện tại trong MVP; chưa thêm partial refund hoặc tự động mở lại inventory cho đến khi ma trận được duyệt. Đây là đề xuất kỹ thuật, chưa phải quyết định nghiệp vụ.
+
+**Người quyết:** Product + Finance + Operations; Security/Admission/Ticketing tham vấn phần quyền override, audit và trạng thái vé.
+**Hạn chốt:** Trước khi mở rộng refund policy hoặc bật reopen inventory tự động.
 
 ### PD-009: Quy mô và lịch pilot
 
