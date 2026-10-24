@@ -27,21 +27,9 @@ public static class BookingModuleExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // Persistence — Postgres khi có connection string, InMemory fallback cho dev/test
+        services.AddTicketIssuanceReaders(configuration);
         var postgresConnection = configuration.GetConnectionString("Postgres");
         var hasPostgres = !string.IsNullOrWhiteSpace(postgresConnection);
-
-        services.AddDbContext<BookingDbContext>(options =>
-        {
-            if (hasPostgres)
-            {
-                options.UseNpgsql(postgresConnection);
-            }
-            else
-            {
-                options.UseInMemoryDatabase("booking_inmemory");
-            }
-        });
 
         if (hasPostgres)
         {
@@ -67,8 +55,6 @@ public static class BookingModuleExtensions
 
         // Cross-module contract (Booking → Ticketing): Ticketing đọc allocation ghế đã
         // chụp để ghi snapshot lên vé, không tự tra Inventory/Catalog.
-        services.AddScoped<IOrderSeatAllocationReader, OrderSeatAllocationReader>();
-        services.AddScoped<IOrderTicketingReader, OrderTicketingReader>();
         services.AddScoped<IBookingTicketDataReader, BookingTicketDataReader>();
 
         // Cross-module contract (Catalog → Booking): Catalog hỏi "show này đã có order
@@ -84,6 +70,25 @@ public static class BookingModuleExtensions
         // caller keeps the shared transaction.
         services.AddScoped<IBookingPaymentState, BookingPaymentState>();
 
+        return services;
+    }
+
+    /// <summary>Registers Booking persistence and the two read contracts required to issue tickets.</summary>
+    public static IServiceCollection AddTicketIssuanceReaders(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        var postgresConnection = configuration.GetConnectionString("Postgres");
+        services.AddDbContext<BookingDbContext>(options =>
+        {
+            if (!string.IsNullOrWhiteSpace(postgresConnection))
+                options.UseNpgsql(postgresConnection);
+            else
+                options.UseInMemoryDatabase("booking_inmemory");
+        });
+
+        services.AddScoped<IOrderSeatAllocationReader, OrderSeatAllocationReader>();
+        services.AddScoped<IOrderTicketingReader, OrderTicketingReader>();
         return services;
     }
 }

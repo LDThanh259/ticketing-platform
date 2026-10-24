@@ -1,9 +1,12 @@
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Infrastructure.RabbitMq;
+using Ticketing.Ticketing;
 using Ticketing.Ticketing.Application;
 using Xunit;
 
@@ -11,6 +14,75 @@ namespace Ticketing.Api.Tests;
 
 public sealed class PaymentEventRabbitMqOutboxConsumerTests
 {
+    [Fact]
+    public void TicketingModule_RegistersDedicatedPublisherWithoutDirectIssuanceConsumer()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddTicketingModule(new ConfigurationBuilder().Build());
+
+        Assert.Contains(services, descriptor =>
+            descriptor.ServiceType == typeof(IOutboxMessageConsumer)
+            && descriptor.ImplementationType == typeof(PaymentConfirmedOutboxPublisher));
+        Assert.DoesNotContain(services, descriptor =>
+            descriptor.ServiceType == typeof(IOutboxMessageConsumer)
+            && descriptor.ImplementationType == typeof(PaymentConfirmedConsumer));
+    }
+
+    [Fact]
+    public async Task TicketIssuancePublisher_UsesDedicatedQueueAndStableOutboxId()
+    {
+        var orderId = Guid.NewGuid();
+        var rabbit = new RecordingRabbitPublisher(true);
+        var options = Options.Create(new TicketIssuanceRabbitOptions { Queue = "ticketing.test-issuance" });
+        var publisher = new PaymentConfirmedOutboxPublisher(
+            rabbit, options, NullLogger<PaymentConfirmedOutboxPublisher>.Instance);
+        var message = CreateMessage("payment.confirmed", JsonSerializer.Serialize(new { orderId }));
+
+        await publisher.HandleAsync(message, CancellationToken.None);
+
+        var sent = Assert.Single(rabbit.Messages);
+        Assert.Equal("ticketing.test-issuance", sent.Queue);
+        Assert.Equal(message.Id.ToString("N"), sent.BrokerMessageId);
+        var envelope = Assert.IsType<TicketIssuanceEnvelope>(sent.Message);
+        Assert.Equal(message.Id.ToString("N"), envelope.MessageId);
+        Assert.Equal("payment.confirmed", envelope.EventType);
+        Assert.Equal(1, envelope.SchemaVersion);
+        Assert.Equal(message.OccurredAt, envelope.OccurredAt);
+        Assert.Equal(message.AggregateId, envelope.AggregateId);
+        Assert.Equal(orderId, envelope.OrderId);
+        Assert.Equal(orderId, envelope.Payload.GetProperty("orderId").GetGuid());
+    }
+
+    [Fact]
+    public async Task TicketIssuancePublisher_RabbitFailureLeavesOutboxConsumerUnprocessed()
+    {
+        var rabbit = new RecordingRabbitPublisher(false);
+        var publisher = new PaymentConfirmedOutboxPublisher(
+            rabbit, Options.Create(new TicketIssuanceRabbitOptions()),
+            NullLogger<PaymentConfirmedOutboxPublisher>.Instance);
+        var message = CreateMessage("payment.confirmed", JsonSerializer.Serialize(new { orderId = Guid.NewGuid() }));
+
+        await Assert.ThrowsAsync<IOException>(() => publisher.HandleAsync(message, CancellationToken.None));
+
+        Assert.Single(rabbit.Messages);
+        Assert.Equal(message.Id.ToString("N"), rabbit.Messages[0].BrokerMessageId);
+    }
+
+    [Fact]
+    public async Task TicketIssuancePublisher_InvalidPayloadIsPermanentAndDoesNotPublish()
+    {
+        var rabbit = new RecordingRabbitPublisher(true);
+        var publisher = new PaymentConfirmedOutboxPublisher(
+            rabbit, Options.Create(new TicketIssuanceRabbitOptions()),
+            NullLogger<PaymentConfirmedOutboxPublisher>.Instance);
+        var message = CreateMessage("payment.confirmed", "{\"orderId\":\"not-a-guid\"}");
+
+        await Assert.ThrowsAsync<OutboxPermanentException>(() => publisher.HandleAsync(message, CancellationToken.None));
+
+        Assert.Empty(rabbit.Messages);
+    }
+
     [Theory]
     [InlineData(PaymentEventOutboxConsumer.PaymentConfirmed)]
     [InlineData(PaymentEventOutboxConsumer.PaymentRefunded)]
@@ -35,45 +107,41 @@ public sealed class PaymentEventRabbitMqOutboxConsumerTests
     }
 
     [Fact]
-    public async Task RabbitFailure_RetriesWithoutRepeatingTicketIssuance()
+    public async Task RabbitFailure_RetriesDedicatedPublishWithStableMessageId()
     {
         var orderId = Guid.NewGuid();
         var message = CreateMessage("payment.confirmed", JsonSerializer.Serialize(new { orderId }));
         var inbox = new InMemoryInboxRepository();
         var rabbit = new RecordingRabbitPublisher(false, true);
-        var issuer = new RecordingIssuer();
         var services = new ServiceCollection();
         services.AddSingleton<IRabbitMqMessagePublisher>(rabbit);
-        services.AddSingleton<IOutboxMessageConsumer>(
-            new PaymentConfirmedConsumer(issuer, NullLogger<PaymentConfirmedConsumer>.Instance));
-        services.AddScoped<IOutboxMessageConsumer>(sp => new PaymentEventOutboxConsumer(
-            sp.GetRequiredService<IRabbitMqMessagePublisher>(), "payment.confirmed"));
+        services.AddScoped<IOutboxMessageConsumer>(sp => new PaymentConfirmedOutboxPublisher(
+            sp.GetRequiredService<IRabbitMqMessagePublisher>(),
+            Options.Create(new TicketIssuanceRabbitOptions()),
+            NullLogger<PaymentConfirmedOutboxPublisher>.Instance));
         using var provider = services.BuildServiceProvider();
         var publisher = new RoutingOutboxPublisher(
             provider.GetRequiredService<IServiceScopeFactory>(),
             inbox,
             NullLogger<RoutingOutboxPublisher>.Instance);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<IOException>(
             () => publisher.PublishAsync(message, CancellationToken.None));
 
-        Assert.Single(issuer.Calls);
-        Assert.True(await inbox.IsProcessedAsync(
-            PaymentConfirmedConsumer.ConsumerName, message.Id.ToString("n"), CancellationToken.None));
         Assert.False(await inbox.IsProcessedAsync(
-            PaymentEventOutboxConsumer.ConsumerName, message.Id.ToString("n"), CancellationToken.None));
+            PaymentConfirmedOutboxPublisher.ConsumerNameValue, message.Id.ToString("n"), CancellationToken.None));
 
         await publisher.PublishAsync(message, CancellationToken.None);
 
-        Assert.Single(issuer.Calls);
         Assert.True(await inbox.IsProcessedAsync(
-            PaymentEventOutboxConsumer.ConsumerName, message.Id.ToString("n"), CancellationToken.None));
+            PaymentConfirmedOutboxPublisher.ConsumerNameValue, message.Id.ToString("n"), CancellationToken.None));
         Assert.Equal(2, rabbit.Messages.Count);
-        Assert.Equal(message.Id.ToString("N"), rabbit.Messages[0].BrokerMessageId);
-        Assert.Equal(rabbit.Messages[0].BrokerMessageId, rabbit.Messages[1].BrokerMessageId);
-        Assert.Equal(
-            JsonSerializer.Serialize(rabbit.Messages[0].Message),
-            JsonSerializer.Serialize(rabbit.Messages[1].Message));
+        Assert.All(rabbit.Messages, sent =>
+        {
+            Assert.Equal("ticketing.ticket-issuance", sent.Queue);
+            Assert.Equal(message.Id.ToString("N"), sent.BrokerMessageId);
+            Assert.Equal(orderId, Assert.IsType<TicketIssuanceEnvelope>(sent.Message).OrderId);
+        });
     }
 
     [Fact]
@@ -135,17 +203,6 @@ public sealed class PaymentEventRabbitMqOutboxConsumerTests
         {
             Messages.Add((queue, messageId, message!));
             return Task.FromResult(results[_calls++]);
-        }
-    }
-
-    private sealed class RecordingIssuer : ITicketIssuer
-    {
-        public List<Guid> Calls { get; } = [];
-
-        public Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct)
-        {
-            Calls.Add(orderId);
-            return Task.FromResult(new TicketIssuanceResult(1, 0));
         }
     }
 

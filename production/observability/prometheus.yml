@@ -20,7 +20,7 @@ scrape_configs:
       - targets: [rabbitmq:15692]
     metric_relabel_configs:
       - source_labels: [queue]
-        regex: '(notification\.generic-request\.dlq|media\.video\.transcode\.dlq)'
+        regex: '.*\.dlq'
         action: keep
   - job_name: ticketing-otel-collector
     static_configs:

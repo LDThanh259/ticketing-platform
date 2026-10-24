@@ -12,7 +12,10 @@ using Ticketing.Ticketing.Persistence;
 namespace Ticketing.Ticketing.Application;
 
 /// <summary>Kết quả một lần phát hành — `Created` là số vé mới thực sự được ghi.</summary>
-public sealed record TicketIssuanceResult(int Created, int AlreadyIssued);
+public sealed record TicketIssuanceResult(int Created, int AlreadyIssued)
+{
+    public bool WasInboxDuplicate { get; init; }
+}
 
 public interface ITicketIssuer
 {
@@ -23,6 +26,9 @@ public interface ITicketIssuer
     Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct);
     Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct, Guid sourceMessageId) =>
         IssueForPaidOrderAsync(orderId, ct);
+    Task<TicketIssuanceResult> IssueForPaidOrderAsync(
+        Guid orderId, CancellationToken ct, string consumerName, Guid sourceMessageId) =>
+        IssueForPaidOrderAsync(orderId, ct, sourceMessageId);
 }
 
 /// <summary>
@@ -53,16 +59,29 @@ public sealed class TicketIssuer(
     ILogger<TicketIssuer> logger) : ITicketIssuer
 {
     public Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct) =>
-        IssueCoreAsync(orderId, ct, null);
+        IssueCoreAsync(orderId, ct, null, null, false);
 
     public Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct, Guid sourceMessageId) =>
-        IssueCoreAsync(orderId, ct, sourceMessageId);
+        IssueCoreAsync(orderId, ct, sourceMessageId, PaymentConfirmedConsumer.ConsumerName, false);
 
-    private async Task<TicketIssuanceResult> IssueCoreAsync(Guid orderId, CancellationToken ct, Guid? sourceMessageId)
+    public Task<TicketIssuanceResult> IssueForPaidOrderAsync(
+        Guid orderId, CancellationToken ct, string consumerName, Guid sourceMessageId) =>
+        IssueCoreAsync(orderId, ct, sourceMessageId, consumerName, true);
+
+    private async Task<TicketIssuanceResult> IssueCoreAsync(
+        Guid orderId, CancellationToken ct, Guid? sourceMessageId, string? consumerName, bool claimInbox)
     {
         await using var unit = uow;
         var dbNow = await uow.BeginAsync(ct);
         uow.Enlist(db);
+
+        if (claimInbox && sourceMessageId is Guid claimedMessageId && consumerName is not null
+            && !await inbox.TryClaimInTransactionAsync(
+                consumerName, claimedMessageId.ToString("n"), uow.Connection!, uow.Transaction, ct))
+        {
+            await uow.CommitAsync(ct);
+            return new TicketIssuanceResult(0, 0) { WasInboxDuplicate = true };
+        }
 
         // Serialize mọi lần phát hành cho order này: consumer thứ hai (message khác, replica
         // khác) chờ ở đây rồi đọc thấy vé đã có và không ghi gì thêm.
@@ -77,10 +96,11 @@ public sealed class TicketIssuer(
             if (sourceMessageId is Guid refundedMessageId)
             {
                 await inbox.MarkProcessedAsync(
-                    PaymentConfirmedConsumer.ConsumerName, refundedMessageId.ToString("n"), null,
+                    consumerName ?? PaymentConfirmedConsumer.ConsumerName, refundedMessageId.ToString("n"), null,
                     uow.Connection!, uow.Transaction, ct);
             }
 
+            await ClearFailureStateAsync(orderId, ct);
             await uow.CommitAsync(ct);
             logger.LogInformation(
                 "Skipping late payment.confirmed for refunded order {OrderId}; no tickets issued.", orderId);
@@ -165,9 +185,10 @@ public sealed class TicketIssuer(
         if (sourceMessageId is Guid messageId)
         {
             await inbox.MarkProcessedAsync(
-                PaymentConfirmedConsumer.ConsumerName, messageId.ToString("n"), null,
+                consumerName ?? PaymentConfirmedConsumer.ConsumerName, messageId.ToString("n"), null,
                 uow.Connection!, uow.Transaction, ct);
         }
+        await ClearFailureStateAsync(orderId, ct);
         await uow.CommitAsync(ct);
 
         if (created > 0)
@@ -179,6 +200,18 @@ public sealed class TicketIssuer(
         }
 
         return new TicketIssuanceResult(created, taken.Count - created);
+    }
+
+    private async Task ClearFailureStateAsync(Guid orderId, CancellationToken ct)
+    {
+        var failures = db.TicketIssuanceFailures.Where(failure => failure.OrderId == orderId);
+        if (db.Database.IsRelational())
+        {
+            await failures.ExecuteDeleteAsync(ct);
+            return;
+        }
+
+        db.TicketIssuanceFailures.RemoveRange(await failures.ToListAsync(ct));
     }
 
     /// <summary>

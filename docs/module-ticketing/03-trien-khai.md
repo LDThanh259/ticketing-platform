@@ -12,7 +12,7 @@
 
 ## Môi trường mẫu
 
-- Local: Windows/macOS/Linux có Docker; hoặc .NET SDK 9 và Node.js 24 cài trực tiếp. Dependency dùng PostgreSQL 16, RabbitMQ 3.13 và Keycloak theo cấu hình dự án.
+- Local: Windows/macOS/Linux có Docker; hoặc .NET SDK 10 và Node.js 24 cài trực tiếp. Dependency dùng PostgreSQL 16, RabbitMQ 3.13 và Keycloak theo cấu hình dự án.
 - Staging/production: Linux container, filesystem/bucket bền vững cho media, TLS tại ingress, đồng bộ UTC/NTP, secret manager, backup và telemetry tập trung.
 - Không dùng credential mặc định của compose cho staging/production.
 
@@ -27,8 +27,8 @@ Chưa có DbContext production hoàn chỉnh cho module này; không được ch
 
 ## Local, staging và production
 
-1. Local: tạo file environment riêng đã bị ignore, khởi động dependency bằng compose, migrate database phát triển, chạy API/frontend và smoke các ID của module.
-2. Staging: build image đúng commit, restore bản sao dữ liệu đã che, chạy migration job, deploy API/worker/frontend và lưu bằng chứng acceptance.
+1. Local: tạo file environment riêng đã bị ignore, khởi động dependency bằng compose, để API áp dụng migrations hiện có, chạy API/ticket-issuance worker/frontend và smoke các ID của module.
+2. Staging: build image đúng commit, restore bản sao dữ liệu đã che, xác nhận schema hiện có, deploy API/worker/frontend và lưu bằng chứng acceptance.
 3. Production: backup/restore-check, deploy canary bằng image digest đã qua staging, chạy smoke chỉ với dữ liệu kiểm soát rồi tăng traffic theo chỉ số.
 
 ## CI/CD
@@ -38,10 +38,10 @@ Pipeline phải build artefact production, chạy test phù hợp, kiểm tra mi
 
 ## Build, migration và khởi động
 
-1. Restore/build từ project thật `production/backend/src/Ticketing.Api/Ticketing.Api.csproj`; không dùng đường dẫn solution gốc đang trỏ project cũ.
-2. Chưa được tự động migrate module này: TicketingDbContext (đề xuất). Tạo/review migration production và thử restore trước khi mở chức năng.
-3. Build image bằng [Dockerfile](../../production/backend/Dockerfile), gắn digest và SBOM; khởi động sau PostgreSQL/RabbitMQ/Keycloak theo dependency.
-4. Chờ `/health/live` và `/health/ready`, sau đó chạy smoke qua nginx/reverse proxy thực.
+1. Restore/build `Ticketing.Api.csproj` và `Ticketing.TicketIssuance.Worker.csproj`; worker là target riêng trong [Dockerfile](../../production/backend/Dockerfile). Không dùng đường dẫn solution gốc đang trỏ project cũ.
+2. Nhánh này không thêm schema migration: `inbox_messages`, `outbox_messages`, `tickets` và `ticket_issuance_failures` đã có. API bootstrap tiếp tục quản lý migrations; worker đợi schema trước khi consume.
+3. Gắn digest/SBOM và khởi động PostgreSQL, RabbitMQ, API cùng `ticket-issuance-worker`. API không phụ thuộc health của worker; Outbox giữ message nếu broker/worker tạm thời không sẵn sàng.
+4. Chờ API `/health/live` và `/health/ready`, worker `/health/ready`, sau đó chạy smoke qua nginx/reverse proxy thực. Worker chỉ báo ready khi đã consume queue.
 
 ## Smoke và quan sát
 
@@ -51,14 +51,14 @@ Smoke bắt buộc: paid event lặp, số vé đúng admission units, QR verify
 
 | ID | Smoke tối thiểu | Gate trước go-live | Rollback chức năng |
 |---|---|---|---|
-| <a id="TICKETING-001"></a>[TICKETING-001](02-ky-thuat.md#TICKETING-001) | Consumer `payment.confirmed`, không có public POST phát vé: happy path, owner scoping, chỉ khi Paid, duplicate + concurrent (PostgreSQL thật) — **đã chạy local 2026-09-27**; thêm smoke snapshot ghế D9/D10a (vé reserved có `InventoryUnitId`/`SeatLabel`/`SectionId`/`MapVersionId`, vé GA để null, allocation lệch số vé thì không phát vé) — **đã chạy local 2026-10-01** | Đã đóng ở mức **local** cho cả write-side snapshot ghế. **Còn thiếu:** staging evidence, migration/rollback trên DB dùng chung, tương thích N-1, smoke 2 replica, phần **đọc** ghế ở check-in (Prompt 9), và consumer `payment.refunded` để thu hồi vé (TICKETING-003) | Bảng `tickets` rỗng; `Down` migration đã rehearsal pass trên PostgreSQL 16 local. `Down` của `20260930163229_AddTicketSeatSnapshot` và `20261001155110_AddOrderItemSeatAllocation` **xóa cột/bảng có dữ liệu thật** ⇒ chỉ chạy trên DB scratch rỗng, production ưu tiên rollback binary giữ schema hoặc roll-forward |
+| <a id="TICKETING-001"></a>[TICKETING-001](02-ky-thuat.md#TICKETING-001) | Outbox → dedicated RabbitMQ ticket queue → worker: happy path, chỉ khi Paid, duplicate + concurrent (PostgreSQL thật), durable retry/DLQ; không có public POST phát vé | Cần chạy suite local/CI, sau đó staging evidence, tương thích N-1, smoke 2 replica, phần **đọc** ghế ở check-in (Prompt 9), và consumer `payment.refunded` để thu hồi vé (TICKETING-003) | Giữ schema và queue bền vững; rollback binary API theo quy trình dưới đây, không xóa Outbox/Inbox hoặc purge RabbitMQ queue |
 | <a id="TICKETING-002"></a>[TICKETING-002](02-ky-thuat.md#TICKETING-002) | GET /api/tickets; GET /api/tickets/{id}: happy path, auth, validation, retry/concurrency | Đóng thiếu sót P0; test integration PostgreSQL và security pass | Giữ feature flag/route tắt; không tạo dữ liệu mới |
 | <a id="TICKETING-003"></a>[TICKETING-003](02-ky-thuat.md#TICKETING-003) | POST /api/admin/tickets/{id}/revoke: happy path, auth, validation, retry/concurrency | Acceptance và regression luồng phụ thuộc pass | Giữ feature flag/route tắt; không tạo dữ liệu mới |
 
 ## Rollback và go-live
 
-1. Trước deploy: xác nhận backup/restore, migration forward/down, tương thích N-1, quota và dashboard/alert.
-2. Canary một instance/nhóm actor; kiểm tra smoke và chỉ số trên.
-3. Nếu vượt ngưỡng lỗi hoặc sai dữ liệu: ngừng traffic/worker tạo mới, thực hiện dừng phát hành mới; giữ dữ liệu vé đã phát hành và khóa signing key cũ để verify.
-4. Sau rollback: giữ ledger/outbox/inbox/audit, đối soát tác dụng phụ ngoài hệ thống và viết incident record.
-5. Chỉ đánh dấu chức năng “đầy đủ” khi bằng chứng runtime được liên kết vào đúng ID trong tài liệu.
+1. Trước deploy: xác nhận backup/restore, schema hiện có, tương thích N-1, quota và dashboard/alert. Không có migration mới trong nhánh này.
+2. Deploy worker cùng image với API; xác nhận `/health/ready` và queue durable đã được khai báo trước khi bật nhận traffic phiên bản mới.
+3. Canary; theo dõi Outbox backlog, RabbitMQ backlog/unacked/DLQ, latency và số ticket theo order.
+4. Nếu rollback API về direct Outbox consumer cũ, để worker mới chạy tới khi queue chính/retry/unacked đã drain. Không xóa queue hoặc ledger; event chưa publish có thể do API cũ tiếp tục xử lý.
+5. Sau rollback giữ Outbox/Inbox/audit, đối soát order/ticket/refund và ghi incident. Chỉ đánh dấu chức năng “đầy đủ” khi có bằng chứng runtime staging.

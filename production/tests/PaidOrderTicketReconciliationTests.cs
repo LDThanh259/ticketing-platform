@@ -1,4 +1,5 @@
 using System.Diagnostics.Metrics;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +15,7 @@ using Ticketing.Infrastructure.Persistence;
 using Ticketing.Ticketing.Application;
 using Ticketing.Ticketing.Domain;
 using Ticketing.Ticketing.Persistence;
+using Ticketing.Ticketing.Workers;
 using Xunit;
 
 namespace Ticketing.Api.Tests;
@@ -33,7 +35,7 @@ public sealed class PaidOrderTicketReconciliationTests(TicketPostgresFixture fix
     public Task DisposeAsync() => Task.CompletedTask;
 
     [PostgresFact]
-    public async Task Reconciliation_LeavesCompleteOrdersAndRepairsMissingAndQuantityMismatchedOrders()
+    public async Task Reconciliation_QueuesMissingAndQuantityMismatchedOrdersForTheDedicatedWorker()
     {
         var complete = await SeedPaidOrderAsync(2);
         var missing = await SeedPaidOrderAsync(2);
@@ -42,40 +44,46 @@ public sealed class PaidOrderTicketReconciliationTests(TicketPostgresFixture fix
         await AddTicketAsync(complete, 2);
         await AddTicketAsync(mismatched, 1);
 
-        await RunWorkerAsync();
+        var outbox = new InMemoryOutboxRepository();
+        await RunWorkerAsync(outbox: outbox);
 
         Assert.Equal(2, await CountTicketsAsync(complete.ItemId));
-        Assert.Equal(2, await CountTicketsAsync(missing.ItemId));
-        Assert.Equal(2, await CountTicketsAsync(mismatched.ItemId));
+        Assert.Empty(await TicketIdsAsync(missing.ItemId));
+        Assert.Equal([TicketIssuer.TicketId(mismatched.ItemId, 1)], await TicketIdsAsync(mismatched.ItemId));
         Assert.Equal(TicketIssuer.TicketId(mismatched.ItemId, 1), await TicketIdAsync(mismatched.ItemId, 1));
-        Assert.Equal(TicketIssuer.TicketId(mismatched.ItemId, 2), await TicketIdAsync(mismatched.ItemId, 2));
+        var messages = await outbox.ClaimPendingAsync(10);
+        Assert.Equal(2, messages.Count);
+        Assert.All(messages, message => Assert.Equal("payment.confirmed", message.EventType));
+        Assert.Equal(
+            new[] { missing.OrderId, mismatched.OrderId }.OrderBy(id => id),
+            messages.Select(message => JsonDocument.Parse(message.PayloadJson).RootElement.GetProperty("orderId").GetGuid()).OrderBy(id => id));
     }
 
     [PostgresFact]
-    public async Task Reconciliation_RetriesFailureAndCompletesPartialIssuanceIdempotently()
+    public async Task Reconciliation_QueuesOnceUntilTheTicketWorkerClearsItsScheduledMarker()
     {
         var order = await SeedPaidOrderAsync(2);
         await AddTicketAsync(order, 1);
-        var calls = 0;
+        var outbox = new InMemoryOutboxRepository();
 
-        await RunWorkerAsync(issuerFactory: services => new FailOnceTicketIssuer(
-            () => Interlocked.Increment(ref calls), CreateIssuer(services)));
+        await RunWorkerAsync(outbox: outbox);
+        await RunWorkerAsync(outbox: outbox);
         await using (var ticketing = fixture.CreateTicketingDb())
         {
-            var failure = await ticketing.TicketIssuanceFailures.SingleAsync();
-            Assert.Equal(1, failure.AttemptCount);
+            var scheduled = await ticketing.TicketIssuanceFailures.SingleAsync();
+            Assert.Equal(1, scheduled.AttemptCount);
+            Assert.Equal("ticket_issuance_outbox_scheduled", scheduled.LastErrorCode);
         }
 
-        await RunWorkerAsync(issuerFactory: services => new FailOnceTicketIssuer(
-            () => Interlocked.Increment(ref calls), CreateIssuer(services)));
-        await RunWorkerAsync(issuerFactory: services => new FailOnceTicketIssuer(
-            () => Interlocked.Increment(ref calls), CreateIssuer(services)));
-
-        Assert.Equal(2, calls);
+        var message = Assert.Single(await outbox.ClaimPendingAsync(10));
+        await IssueThroughRabbitInboxAsync(order.OrderId, message.Id);
         Assert.Equal(2, await CountTicketsAsync(order.ItemId));
+        await using (var ticketing = fixture.CreateTicketingDb())
+            Assert.Empty(await ticketing.TicketIssuanceFailures.ToListAsync());
+
         Assert.Equal(2, (await TicketIdsAsync(order.ItemId)).Distinct().Count());
-        await using var finalTicketing = fixture.CreateTicketingDb();
-        Assert.Empty(await finalTicketing.TicketIssuanceFailures.ToListAsync());
+        await RunWorkerAsync(outbox: outbox);
+        Assert.Empty(await outbox.ClaimPendingAsync(10));
     }
 
     [PostgresFact]
@@ -93,14 +101,18 @@ public sealed class PaidOrderTicketReconciliationTests(TicketPostgresFixture fix
             await booking.SaveChangesAsync();
         }
 
-        await RunWorkerAsync(
-            bookingReader: new StaleBookingTicketDataReader(staleSnapshot));
+        var outbox = new InMemoryOutboxRepository();
+        await RunWorkerAsync(outbox: outbox, bookingReader: new StaleBookingTicketDataReader(staleSnapshot));
 
         Assert.Empty(await TicketIdsAsync(order.ItemId));
+        var message = Assert.Single(await outbox.ClaimPendingAsync(10));
+        Assert.Equal("payment.confirmed", message.EventType);
+        await Assert.ThrowsAsync<OutboxPermanentException>(
+            () => IssueThroughRabbitInboxAsync(order.OrderId, message.Id));
         await using var ticketing = fixture.CreateTicketingDb();
-        var failure = await ticketing.TicketIssuanceFailures.SingleAsync();
-        Assert.Equal(order.OrderId, failure.OrderId);
-        Assert.Equal(nameof(OutboxPermanentException), failure.LastErrorCode);
+        var scheduled = await ticketing.TicketIssuanceFailures.SingleAsync();
+        Assert.Equal(order.OrderId, scheduled.OrderId);
+        Assert.Equal("ticket_issuance_outbox_scheduled", scheduled.LastErrorCode);
     }
 
     [PostgresFact]
@@ -136,10 +148,10 @@ public sealed class PaidOrderTicketReconciliationTests(TicketPostgresFixture fix
     }
 
     private async Task RunWorkerAsync(
-        Func<IServiceProvider, ITicketIssuer>? issuerFactory = null,
+        InMemoryOutboxRepository? outbox = null,
         IBookingTicketDataReader? bookingReader = null)
     {
-        await using var provider = CreateServices(issuerFactory, bookingReader);
+        await using var provider = CreateServices(outbox ?? new InMemoryOutboxRepository(), bookingReader);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Ticketing:PaidWithoutTicketsAgeMinutes"] = "1",
@@ -154,7 +166,7 @@ public sealed class PaidOrderTicketReconciliationTests(TicketPostgresFixture fix
     }
 
     private ServiceProvider CreateServices(
-        Func<IServiceProvider, ITicketIssuer>? issuerFactory,
+        InMemoryOutboxRepository outbox,
         IBookingTicketDataReader? bookingReader)
     {
         var services = new ServiceCollection();
@@ -169,20 +181,35 @@ public sealed class PaidOrderTicketReconciliationTests(TicketPostgresFixture fix
             provider.GetRequiredService<ICrossModuleUnitOfWork>()));
         services.AddScoped<IOrderSeatAllocationReader>(provider => new OrderSeatAllocationReader(
             provider.GetRequiredService<BookingDbContext>()));
-        services.AddScoped<IOutboxRepository>(_ => new InMemoryOutboxRepository());
+        services.AddScoped<IOutboxRepository>(_ => outbox);
         services.AddScoped<IInboxRepository>(_ => new InMemoryInboxRepository());
-        services.AddScoped<ITicketIssuer>(provider => issuerFactory?.Invoke(provider) ?? CreateIssuer(provider));
         return services.BuildServiceProvider(validateScopes: true);
     }
 
-    private static TicketIssuer CreateIssuer(IServiceProvider services) => new(
-        services.GetRequiredService<TicketingDbContext>(),
-        services.GetRequiredService<IOrderTicketingReader>(),
-        services.GetRequiredService<IOrderSeatAllocationReader>(),
-        services.GetRequiredService<ICrossModuleUnitOfWork>(),
-        services.GetRequiredService<IOutboxRepository>(),
-        services.GetRequiredService<IInboxRepository>(),
-        NullLogger<TicketIssuer>.Instance);
+    private async Task IssueThroughRabbitInboxAsync(Guid orderId, Guid messageId)
+    {
+        await using var ticketing = fixture.CreateTicketingDb();
+        await using var booking = fixture.CreateBookingDb();
+        var uow = fixture.CreateUow();
+        var inbox = new PostgresInboxRepository(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Postgres"] = fixture.ConnectionString
+            })
+            .Build());
+        var issuer = new TicketIssuer(
+            ticketing, new OrderTicketingReader(booking, uow), new OrderSeatAllocationReader(booking), uow,
+            new InMemoryOutboxRepository(), inbox, NullLogger<TicketIssuer>.Instance);
+        try
+        {
+            await issuer.IssueForPaidOrderAsync(
+                orderId, CancellationToken.None, PaymentConfirmedRabbitMqWorker.ConsumerName, messageId);
+        }
+        finally
+        {
+            await uow.DisposeAsync();
+        }
+    }
 
     private async Task<SeededOrder> SeedPaidOrderAsync(int quantity)
     {
@@ -245,14 +272,6 @@ public sealed class PaidOrderTicketReconciliationTests(TicketPostgresFixture fix
     }
 
     private sealed record SeededOrder(Guid OrderId, Guid ItemId, Guid ShowId, Guid ActorId, int Quantity);
-
-    private sealed class FailOnceTicketIssuer(Func<int> nextAttempt, ITicketIssuer inner) : ITicketIssuer
-    {
-        public Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct) =>
-            nextAttempt() == 1
-                ? Task.FromException<TicketIssuanceResult>(new InvalidOperationException("transient failure"))
-                : inner.IssueForPaidOrderAsync(orderId, ct);
-    }
 
     private sealed class StaleBookingTicketDataReader(BookingOrderTicketSnapshot snapshot)
         : IBookingTicketDataReader
