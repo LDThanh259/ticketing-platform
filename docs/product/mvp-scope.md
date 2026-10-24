@@ -3,15 +3,15 @@
 **Trạng thái:** Partially approved — còn hai quyết định mở  
 **Chủ sở hữu:** Product Owner  
 **Đối tượng đọc:** Product, Engineering, Design, QA, Operations  
-**Cập nhật:** 2026-10-21 (bổ sung ưu tiên payment; baseline sản phẩm từ 13/08)
+**Cập nhật:** 2026-10-24 (payment MVP PayPal/USD; baseline phần còn lại từ 13/08)
 
-## Cập nhật ưu tiên payment ngày 21/10/2026
+## Quyết định payment MVP ngày 24/10/2026
 
-**Ưu tiên xử lý PayPal vì owner xác nhận đã có đủ môi trường sandbox để test. VNPAY tạm ngưng các bước tích hợp/acceptance cần provider do chưa có sandbox.** Thông tin sẵn sàng môi trường do owner cung cấp, chưa thay bằng chứng test thực tế.
+**MVP dùng PayPal và USD làm currency mặc định cho event mới. VNPAY/VND được hoãn; `Payment:Vnpay:Enabled=false`.** Đây là scope MVP, không phải phê duyệt production go-live.
 
-Luồng PayPal sandbox được phép tiếp tục sửa/test ngay, không bị chặn bởi câu hỏi provider production. Chỉ dùng currency PayPal hỗ trợ và giao dịch sandbox; không tự quy đổi VND, không dùng live thay sandbox. Các bước VNPAY chưa chạy phải ghi `DEFERRED — thiếu sandbox`; mở lại khi owner cấp sandbox và môi trường được xác minh. Static/unit tests VNPAY hiện có vẫn được duy trì.
+PayPal chỉ chạy với currency được provider hỗ trợ; không tự quy đổi VND. PayPal sandbox E2E chưa chạy trong đợt remediation này. VNPAY/VND provider integration và acceptance giữ trạng thái `DEFERRED`; static/unit tests VNPAY hiện có vẫn được duy trì.
 
-Các dòng VNPAY/VND bên dưới là baseline sản phẩm đã ghi trước đây, không còn là thứ tự ưu tiên triển khai/kiểm thử hiện tại. Chưa có quyết định đổi provider/currency production hoặc go-live từ cập nhật này. Xem [chỉ thị và quyết định](decision-backlog.md#ưu-tiên-thực-hiện-payment--chỉ-thị-ngày-21102026), [kế hoạch](../reviews/2026-10-21-remediation-plan.md) và [prompt xác minh](../reviews/2026-10-21-verification-prompts.md).
+Event VND hiện hữu chưa được kiểm kê; không migrate tự động. Cần inventory chỉ đọc và quyết định owner trước khi xử lý dữ liệu cũ. Xem [quyết định](decision-backlog.md#quyết-định-providercurrency-mvp--chỉ-thị-owner-trong-đợt-remediation), [kế hoạch](../reviews/2026-10-21-remediation-plan.md) và [prompt xác minh](../reviews/2026-10-21-verification-prompts.md).
 
 ## 1. Mục tiêu
 
@@ -51,8 +51,8 @@ Các giá trị dưới đây là baseline cần Product và Engineering xác nh
 | Chủ đề | Quyết định |
 |---|---|
 | Guest checkout | **Tắt trong MVP**; Booking API yêu cầu đăng nhập. Default, phương thức xác minh và liên kết order với account cho guest là quyết định còn mở; chưa có toggle. |
-| Payment provider baseline sản phẩm | **VNPAY**; thứ tự xử lý/test hiện tại: **PayPal sandbox trước**, VNPAY deferred vì thiếu sandbox |
-| Thị trường/currency | **Việt Nam, VND** |
+| Payment provider MVP | **PayPal**; VNPAY deferred (`Payment:Vnpay:Enabled=false`) |
+| Currency mặc định event MVP | **USD**; VND/VNPAY deferred |
 | Inventory mode | Hỗ trợ cả **General Admission** và **Reserved Seating** trong MVP |
 | Hold TTL | **15 phút**, tính theo database/server time |
 | Payment thành công sau expiry | Không phát hành vé tự động; ghi nhận exception và chuyển sang **chờ hoàn tiền** |
@@ -127,7 +127,7 @@ Các giá trị dưới đây là baseline cần Product và Engineering xác nh
 
 ### 4.8. Payment
 
-- Baseline sản phẩm trước cập nhật là **VNPAY**. Theo chỉ thị 21/10/2026, xử lý và kiểm thử **PayPal sandbox trước**; VNPAY provider integration/acceptance tạm ngưng vì thiếu sandbox. Không xem PayPal sandbox pass là phê duyệt provider production.
+- MVP dùng **PayPal** và event mới mặc định **USD**. VNPAY/VND integration deferred; không xem PayPal sandbox test là phê duyệt production go-live.
 - Tạo payment attempt với idempotency key.
 - Xác minh chữ ký webhook và lưu raw event an toàn để audit/replay.
 - Redirect từ provider không được xem là bằng chứng thanh toán thành công.

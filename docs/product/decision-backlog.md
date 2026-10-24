@@ -1,6 +1,17 @@
 # Product decision backlog
 
-**Cập nhật:** 2026-10-21
+**Cập nhật:** 2026-10-24
+
+## Quyết định provider/currency MVP — chỉ thị owner trong đợt remediation
+
+MVP dùng PayPal làm provider mặc định và USD làm currency mặc định cho event mới. VNPAY/VND được hoãn; giữ `Payment:Vnpay:Enabled=false` và không xóa code VNPAY. Quyết định này ghi nhận scope MVP, không phải phê duyệt production go-live.
+
+- Existing event có currency VND chưa được thống kê; cần inventory chỉ đọc rồi owner quyết cách xử lý trước migration dữ liệu. Không đổi VND âm thầm.
+- PayPal sandbox E2E chưa chạy trong đợt này do sandbox credentials/environment không được cấu hình ở workspace.
+
+**Người duyệt:** ____________________
+
+**Ngày hiệu lực:** ____________________
 
 ## Ưu tiên thực hiện payment — chỉ thị ngày 21/10/2026
 
@@ -8,7 +19,7 @@ Theo yêu cầu trực tiếp của owner trong phiên bàn giao: **ưu tiên x�
 
 - PayPal: tiếp tục sửa lỗi và test sandbox create/approve/capture, verified webhook, cancel, refund, idempotency và settlement → inventory → ticket. Dùng currency được PayPal hỗ trợ; không tự chuyển VND sang PayPal hoặc thêm FX.
 - VNPAY: ghi `DEFERRED — thiếu sandbox`, không tính là đã nghiệm thu. Không dùng live thay sandbox. Có thể tiếp tục chạy static/unit tests hiện có; mở lại tích hợp khi owner cung cấp sandbox và cấu hình cần thiết, sau đó xác minh môi trường trước khi gọi provider.
-- Không chờ quyết định provider/currency production để tiến hành PayPal sandbox. PD-002/PD-003 bên dưới giữ lịch sử baseline sản phẩm; chỉ thị này thay thứ tự triển khai/kiểm thử, chưa phê duyệt đổi currency, provider production hoặc go-live.
+- Cập nhật 24/10 ở trên chốt provider/currency cho MVP. Chỉ thị 21/10 bên dưới là lịch sử ưu tiên sandbox; không thay thế quyết định mới hoặc điều kiện production go-live.
 
 Áp dụng cho [kế hoạch remediation](../reviews/2026-10-21-remediation-plan.md), [FIX-005/FIX-009](../reviews/2026-10-21-fix-agent-prompts.md) và [VERIFY-05 PayPal sandbox](../reviews/2026-10-21-verification-prompts.md#verify-05--paypal-sandbox-payment-e2e).
 
@@ -16,8 +27,8 @@ Theo yêu cầu trực tiếp của owner trong phiên bàn giao: **ưu tiên x�
 
 | ID | Quyết định | Trạng thái |
 |---|---|---|
-| PD-002 | Payment provider MVP là VNPAY | Decided |
-| PD-003 | Thị trường/currency MVP là Việt Nam/VND | Decided |
+| PD-002 | Payment provider mặc định MVP là PayPal; VNPAY deferred | Decided |
+| PD-003 | Currency mặc định event MVP là USD; VND/VNPAY deferred | Decided |
 | PD-004 | MVP hỗ trợ cả GA và reserved seating | Decided |
 | PD-005 | Hold TTL là 15 phút theo database time | Decided |
 | PD-006 | Late payment success không phát hành vé; chuyển `LateSuccessRefundPending` | Decided |
