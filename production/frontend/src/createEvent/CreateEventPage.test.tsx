@@ -340,7 +340,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     expect(deleteShowBtn).toBeDisabled();
   });
 
-  it('trong modal cập nhật loại vé đã lưu: khóa tên, giá, ngày bán; mở capacity và section', async () => {
+  it('trong modal cập nhật loại vé đã lưu: cho sửa chi tiết khi sự kiện còn nháp', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(mockEventDraft);
       if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
@@ -360,14 +360,19 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 
     // Modal opens with existing ticket notice
     expect(await screen.findByText(/Lưu ý về hạng vé đã lưu:/i)).toBeInTheDocument();
-    expect(screen.getAllByText((_content, el) => !!el && (el.textContent ?? '').includes('Backend hiện chỉ hỗ trợ cập nhật')).length).toBeGreaterThan(0);
+    expect(screen.getByText(/chỉ được chỉnh sửa khi sự kiện còn nháp/i)).toBeInTheDocument();
 
-    // Name and price are disabled
+    // The backend accepts ticket details while the event remains a draft.
     const nameInput = screen.getByDisplayValue('Vé VIP');
-    expect(nameInput).toBeDisabled();
+    expect(nameInput).toBeEnabled();
 
     const priceInput = screen.getByDisplayValue('500000');
-    expect(priceInput).toBeDisabled();
+    expect(priceInput).toBeEnabled();
+
+    const saleStart = screen.getByText('Thời gian bắt đầu bán vé').parentElement?.querySelector('input');
+    const saleEnd = screen.getByText('Thời gian kết thúc bán vé').parentElement?.querySelector('input');
+    expect(saleStart).toBeEnabled();
+    expect(saleEnd).toBeEnabled();
 
     // Capacity is ENABLED
     const capacityInput = screen.getByDisplayValue('100');
