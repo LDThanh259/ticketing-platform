@@ -17,12 +17,12 @@ describe('OrganizationManagementPage', () => {
     });
     render(<OrganizationManagementPage />);
     expect(await screen.findByText('Acme Ltd')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Create organization' }));
-    fireEvent.change(screen.getByLabelText('Legal name'), { target: { value: 'New Ltd' } });
-    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'New' } });
-    fireEvent.change(screen.getByLabelText('Slug'), { target: { value: 'new' } });
-    fireEvent.change(screen.getByLabelText('Owner'), { target: { value: 'user-1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Tạo tổ chức' })[0]);
+    fireEvent.change(screen.getByLabelText('Tên pháp lý'), { target: { value: 'New Ltd' } });
+    fireEvent.change(screen.getByLabelText('Tên hiển thị'), { target: { value: 'New' } });
+    fireEvent.change(screen.getByLabelText(/Slug/), { target: { value: 'new' } });
+    fireEvent.change(screen.getByLabelText('Người sở hữu'), { target: { value: 'user-1' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Tạo tổ chức' })[1]);
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/v1/identity/organizations', expect.objectContaining({ method: 'POST', body: expect.stringContaining('user-1') })));
   });
 
