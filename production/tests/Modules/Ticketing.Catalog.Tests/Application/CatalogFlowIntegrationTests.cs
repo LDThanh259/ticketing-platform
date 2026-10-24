@@ -976,10 +976,11 @@ public class CatalogFlowIntegrationTests
         var h = NewHarness();
         var firstVersionId = Guid.NewGuid();
         var secondVersionId = Guid.NewGuid();
+        var sectionSnapshot = SeatedSnapshotSection(SectionA1, 100);
         h.MapVersions.Seed(firstVersionId, new VenueMapDto(
-            VenueA, null, 0, null, 1, [SeatedSnapshotSection(SectionA1, 100)]));
+            VenueA, null, 0, null, 1, [sectionSnapshot]));
         h.MapVersions.Seed(secondVersionId, new VenueMapDto(
-            VenueA, null, 0, null, 1, [SeatedSnapshotSection(SectionA1, 100)]));
+            VenueA, null, 0, null, 1, [sectionSnapshot]));
 
         var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
         var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
@@ -1050,10 +1051,11 @@ public class CatalogFlowIntegrationTests
         var h = NewHarness();
         var firstVersionId = Guid.NewGuid();
         var secondVersionId = Guid.NewGuid();
+        var sectionSnapshot = SeatedSnapshotSection(SectionA1, 100);
         h.MapVersions.Seed(firstVersionId, new VenueMapDto(
-            VenueA, null, 0, null, 1, [SeatedSnapshotSection(SectionA1, 100)]));
+            VenueA, null, 0, null, 1, [sectionSnapshot]));
         h.MapVersions.Seed(secondVersionId, new VenueMapDto(
-            VenueA, null, 0, null, 1, [SeatedSnapshotSection(SectionA1, 100)]));
+            VenueA, null, 0, null, 1, [sectionSnapshot]));
 
         var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
         var show = await CreateShow(h).HandleAsync(new CreateShowCommand(

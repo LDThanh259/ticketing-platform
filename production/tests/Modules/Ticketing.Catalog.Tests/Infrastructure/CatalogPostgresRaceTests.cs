@@ -524,12 +524,13 @@ public sealed class CatalogPostgresRaceTests
     }
 
     [CatalogPostgresFact]
-    public async Task SubmitAndMapSave_AreSerializedOnVenueLock()
+    public async Task SubmitAndMapSave_AreSerializedAndKeepAssignedSnapshot()
     {
         await using var fixture = await PostgresCatalogFixture.CreateAsync();
         var aggregate = await fixture.SeedAsync(includeTicket: true, offline: true);
         var venueId = aggregate.VenueId!.Value;
         long initialVersion;
+        Guid assignedSnapshotId;
         await using (var setupMapDb = fixture.CreateMapContext())
         await using (var setupCatalogDb = fixture.CreateContext())
         {
@@ -546,6 +547,7 @@ public sealed class CatalogPostgresRaceTests
             var snapshot = await setupService.CreateMapVersionAsync(
                 venueId, Organizer, Guid.NewGuid(), Organization, firstPut.Version);
             initialVersion = firstPut.Version;
+            assignedSnapshotId = snapshot.VersionId;
             await new AssignMapVersionCommandHandler(
                     new CatalogRepository(setupCatalogDb), new DbMapVersionReader(setupMapDb))
                 .HandleAsync(new AssignMapVersionCommand(aggregate.Shows[0].Id, Organizer, snapshot.VersionId, Organization));
@@ -584,15 +586,16 @@ public sealed class CatalogPostgresRaceTests
         release.TrySetResult();
         var results = await CaptureAsync(submitTask, saveTask);
 
-        Assert.Single(results, result => result.Succeeded);
-        Assert.Single(results, result => result.FailedWith is ConflictException);
+        Assert.Equal(2, results.Count(result => result.Succeeded));
         await using var verifyDb = fixture.CreateContext();
         var savedEvent = await verifyDb.Events.AsNoTracking().SingleAsync(catalogEvent => catalogEvent.Id == aggregate.Id);
         Assert.Equal(EventStatus.Published, savedEvent.Status);
+        var publishedShow = await verifyDb.Shows.AsNoTracking().SingleAsync(show => show.Id == aggregate.Shows[0].Id);
+        Assert.Equal(assignedSnapshotId, publishedShow.MapVersionId);
         await using var verifyMapDb = fixture.CreateMapContext();
         var revision = await verifyMapDb.VenueMapRevisions.AsNoTracking()
             .SingleAsync(mapRevision => mapRevision.CatalogVenueId == venueId);
-        Assert.Equal(initialVersion, revision.Version);
+        Assert.Equal(initialVersion + 1, revision.Version);
     }
 
     [CatalogPostgresFact]
