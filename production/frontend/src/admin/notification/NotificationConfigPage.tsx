@@ -793,6 +793,17 @@ export function NotificationConfigPage() {
                   </div>
                 </fieldset>
 
+                {config?.preview && (
+                  <section className="ntfc-preview" aria-labelledby="ntfc-preview-title">
+                    <h3 id="ntfc-preview-title" className="t-lab">Xem trước theo cấu hình hiệu lực</h3>
+                    {config.preview.pushTitle && <p className="ntfc-preview-title">{config.preview.pushTitle}</p>}
+                    {config.preview.pushContent && <p>{config.preview.pushContent}</p>}
+                    {config.preview.emailSubject && <p><strong>Email:</strong> {config.preview.emailSubject}</p>}
+                    {config.preview.emailBody && <pre className="ntfc-preview-body">{config.preview.emailBody}</pre>}
+                    {config.preview.smsContent && <p><strong>SMS:</strong> {config.preview.smsContent}</p>}
+                  </section>
+                )}
+
                 {saveError && (
                   <div className="ui-error-banner" role="alert">
                     {saveError}
