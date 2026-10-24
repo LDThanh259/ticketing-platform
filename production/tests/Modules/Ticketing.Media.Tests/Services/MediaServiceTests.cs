@@ -5,6 +5,7 @@ using Ticketing.Media.Application;
 using Ticketing.Media.Application.Abstractions;
 using Ticketing.Media.Application.Dtos;
 using Ticketing.Media.Application.Services;
+using Ticketing.Media.Api.DTOs;
 using Ticketing.Media.Domain.Entities;
 using Ticketing.Media.Domain.Enums;
 using Ticketing.Media.Domain.Events;
@@ -96,6 +97,30 @@ public class MediaServiceTests
         Assert.True(_mediaRepo.Assets.ContainsKey(asset.Id));
         // Thumbnail variant được tạo cho ảnh.
         Assert.Contains(asset.Variants, v => v.VariantType == MediaVariantType.Thumbnail_200);
+    }
+
+    [Fact]
+    public async Task CreateDirectUpload_Video_QueuesTranscodeAndStaysProcessing()
+    {
+        var svc = CreateService();
+        var content = new MemoryStream(new byte[] { 0x01, 0x02, 0x03 });
+
+        var asset = await svc.CreateDirectUploadAsync(new DirectUploadCommand
+        {
+            OwnerModule = "Catalog",
+            OrganizationId = _organizationId,
+            OwnerEntityId = Guid.NewGuid(),
+            FileName = "movie.mp4",
+            ContentType = "video/mp4",
+            SizeBytes = content.Length,
+            Content = content
+        });
+
+        Assert.Equal(MediaStatus.Processing, asset.Status);
+        Assert.Same(asset, Assert.Single(_mediaRepo.Assets.Values));
+        var published = Assert.Single(_rabbit.Published);
+        Assert.Equal("media.video.transcode", published.Queue);
+        Assert.Equal(asset.Id, Assert.IsType<VideoTranscodeRequest>(published.Message).MediaId);
     }
 
     [Fact]
@@ -367,6 +392,26 @@ public class MediaServiceTests
     }
 
     [Fact]
+    public async Task ConfirmPresignedUpload_Video_QueuesTranscodeAndStaysProcessing()
+    {
+        var svc = CreateService();
+        var bytes = new byte[] { 0x01, 0x02, 0x03 };
+        var key = "catalog/2026/08/movie.mp4";
+        await _storage.SaveAsync(key, new MemoryStream(bytes), "video/mp4", CancellationToken.None);
+
+        var asset = MediaAsset.New("Catalog", null, "movie.mp4", "video/mp4", bytes.Length, MediaKind.Video, "Local", key, _currentUser.UserId, _organizationId);
+        _mediaRepo.Assets[asset.Id] = asset;
+
+        var result = await svc.ConfirmPresignedUploadAsync(asset.Id);
+
+        Assert.Equal(MediaStatus.Processing, result.Status);
+        Assert.Equal(1, _mediaRepo.UpdateCount);
+        var published = Assert.Single(_rabbit.Published);
+        Assert.Equal("media.video.transcode", published.Queue);
+        Assert.Equal(asset.Id, Assert.IsType<VideoTranscodeRequest>(published.Message).MediaId);
+    }
+
+    [Fact]
     public async Task ConfirmPresignedUpload_MismatchedObjectMarksFailed()
     {
         var svc = CreateService();
@@ -565,6 +610,33 @@ public class MediaServiceTests
         Assert.Equal(MediaStatus.Processing, asset.Status); // video chờ transcode
         var published = Assert.Single(_rabbit.Published);
         Assert.Equal("media.video.transcode", published.Queue);
+        var request = Assert.IsType<VideoTranscodeRequest>(published.Message);
+        Assert.Equal(asset.Id, request.MediaId);
+        Assert.Equal(asset.SizeBytes, request.SizeBytes);
+        Assert.Equal(1, _mediaRepo.UpdateCount); // Processing persisted before the message is sent
+    }
+
+    [Fact]
+    public async Task CreateDirectUpload_Video_WhenQueueRejectsRequest_MarksFailedWithReason()
+    {
+        _rabbit.PublishResult = false;
+        var svc = CreateService();
+        var content = new MemoryStream(new byte[] { 0x01, 0x02, 0x03 });
+
+        var asset = await svc.CreateDirectUploadAsync(new DirectUploadCommand
+        {
+            OwnerModule = "Catalog",
+            OrganizationId = _organizationId,
+            FileName = "movie.mp4",
+            ContentType = "video/mp4",
+            SizeBytes = content.Length,
+            Content = content
+        });
+
+        Assert.Equal(MediaStatus.Failed, asset.Status);
+        Assert.Contains("Could not queue video transcoding", asset.FailureReason);
+        Assert.Contains("RabbitMQ did not accept", asset.FailureReason);
+        Assert.Same(asset, Assert.Single(_mediaRepo.Assets.Values));
     }
 
     [Fact]
@@ -635,5 +707,43 @@ public class MediaServiceTests
 
         Assert.Equal(MediaStatus.Processing, asset.Status);
         Assert.Empty(_outbox.Written);
+    }
+
+    [Fact]
+    public async Task MarkFailedAsync_StoresReasonAndDoesNotOverwriteReadyAsset()
+    {
+        var asset = MediaAsset.New("Catalog", null, "movie.mp4", "video/mp4", 10, MediaKind.Video, "Local", "cat/movie.mp4", _currentUser.UserId, _organizationId);
+        asset.MarkUploaded(null);
+        _mediaRepo.Assets[asset.Id] = asset;
+        var service = new MediaTranscodeService(
+            _storage,
+            _mediaRepo,
+            _outbox,
+            Microsoft.Extensions.Options.Options.Create(_options),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<MediaTranscodeService>.Instance);
+
+        await service.MarkFailedAsync(asset.Id, "transcode failed after retry limit");
+
+        Assert.Equal(MediaStatus.Failed, asset.Status);
+        Assert.Equal("transcode failed after retry limit", asset.FailureReason);
+        Assert.Equal(asset.FailureReason, MediaAssetResponse.From(asset).FailureReason);
+
+        asset.MarkReady();
+        await service.MarkFailedAsync(asset.Id, "stale failure message");
+
+        Assert.Equal(MediaStatus.Ready, asset.Status);
+        Assert.Null(asset.FailureReason);
+    }
+
+    [Fact]
+    public async Task VerifyFfmpegAvailableAsync_ThrowsWhenExecutableIsMissing()
+    {
+        var missingExecutable = Path.Combine(Path.GetTempPath(), $"ffmpeg-missing-{Guid.NewGuid():N}");
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => MediaTranscodeService.VerifyFfmpegAvailableAsync(missingExecutable));
+
+        Assert.Contains("Required ffmpeg executable", exception.Message);
+        Assert.Contains("unavailable", exception.Message);
     }
 }
