@@ -46,9 +46,9 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.BankAccountHolder).HasMaxLength(300);
             e.Property(x => x.BankBranch).HasMaxLength(300);
             e.Property(x => x.Mode).HasConversion<string>().HasMaxLength(32);
-            // NOT NULL + default 'VND': sự kiện cũ đọc ra là VND mà không cần backfill
-            // riêng, và một INSERT thiếu cột vẫn ra VND thay vì NULL.
-            e.Property(x => x.Currency).IsRequired().HasMaxLength(10).HasDefaultValue("VND");
+            // NOT NULL + USD default cho event mới. Event cũ vẫn giữ giá trị VND đã được
+            // gán ở migration AddEventCurrency; migration đổi default không cập nhật dòng cũ.
+            e.Property(x => x.Currency).IsRequired().HasMaxLength(10).HasDefaultValue("USD");
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.IsFeatured).HasDefaultValue(false);
             e.Property(x => x.CancelReason).HasMaxLength(1000);

@@ -67,10 +67,10 @@ public class CatalogFlowIntegrationTests
         => new(h.Repository, h.Media, h.TransactionProbe, NullLogger<UpdateEventCommandHandler>.Instance);
 
     private static SubmitEventCommandHandler SubmitEvent(CatalogTestHarness h)
-        => new(h.Repository, h.Outbox, h.Options, h.MapVersions, NullLogger<SubmitEventCommandHandler>.Instance);
+        => new(h.Repository, h.Outbox, h.Options, h.MapVersions, h.CurrencySupport, NullLogger<SubmitEventCommandHandler>.Instance);
 
     private static ReviewEventCommandHandler ReviewEvent(CatalogTestHarness h)
-        => new(h.Repository, h.Outbox, h.Audit, h.MapVersions);
+        => new(h.Repository, h.Outbox, h.Audit, h.MapVersions, h.CurrencySupport);
 
     private static CancelEventCommandHandler CancelEvent(CatalogTestHarness h)
         => new(h.Repository, h.Outbox, NullLogger<CancelEventCommandHandler>.Instance);
@@ -324,7 +324,7 @@ public class CatalogFlowIntegrationTests
     public async Task CreateTicketType_VndFractionalPrice_IsRejected()
     {
         var h = NewHarness();
-        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()) with { Currency = "VND" });
         var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
             ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
 
@@ -749,7 +749,7 @@ public class CatalogFlowIntegrationTests
 
     // ======================= 5. Submit → Published + Outbox =======================
 
-    private async Task<(CatalogTestHarness H, Guid EventId, Guid ShowId, Guid GaId, Guid ReservedId)> BuildPublishableEventAsync()
+    private async Task<(CatalogTestHarness H, Guid EventId, Guid ShowId, Guid GaId, Guid ReservedId)> BuildPublishableEventAsync(string? currency = null)
     {
         var h = NewHarness();
         var venueId = VenueA;
@@ -757,7 +757,7 @@ public class CatalogFlowIntegrationTests
         h.MapVersions.Seed(mapVersionId, new VenueMapDto(
             venueId, null, 0, null, 1,
             [SeatedSnapshotSection(SectionA1, 100)]));
-        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), venueId));
+        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), venueId) with { Currency = currency });
         var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
         var ga = await CreateTicketType(h).HandleAsync(NewGaCommand(show.Id, OrganizerA, capacity: 50));
         await AssignMapVersion(h).HandleAsync(new AssignMapVersionCommand(show.Id, OrganizerA, mapVersionId, OrganizationA));
@@ -774,6 +774,7 @@ public class CatalogFlowIntegrationTests
         var ev = await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
 
         Assert.Equal(EventStatus.Published, ev.Status);
+        Assert.Equal("USD", ev.Currency);
         Assert.NotNull(ev.ApprovedAt);
 
         // Chỉ đúng 1 outbox message: EventPublishedIntegrationEvent gộp toàn bộ TicketType
@@ -791,6 +792,38 @@ public class CatalogFlowIntegrationTests
         var versionId = show!.Shows.Single().MapVersionId;
         Assert.Equal(versionId, payload.TicketTypes.Single(t => t.TicketTypeId == gaId).MapVersionId);
         Assert.Equal(versionId, payload.TicketTypes.Single(t => t.TicketTypeId == reservedId).MapVersionId);
+    }
+
+    [Fact]
+    public async Task Submit_RejectsEventCurrencyUnsupportedByEnabledProviders()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync("VND");
+        h.Options.AutoApproveEvents = true;
+        h.CurrencySupport = new StubEventPaymentCurrencySupport("USD");
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() =>
+            SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA)));
+
+        Assert.Equal(BusinessErrorCodes.EventCurrencyNotSupported, error.ErrorCode);
+        Assert.Contains("not supported by any enabled payment provider", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(EventStatus.Draft, (await h.Repository.GetEventByIdAsync(eventId))!.Status);
+        Assert.Empty(h.Outbox.Written);
+    }
+
+    [Fact]
+    public async Task Review_RejectsEventCurrencyUnsupportedByEnabledProviders()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync("VND");
+        h.Options.AutoApproveEvents = false;
+        h.CurrencySupport = new StubEventPaymentCurrencySupport("USD");
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => ReviewEvent(h).HandleAsync(
+            new ReviewEventCommand(eventId, Approve: true, Reason: null, ExpectedUpdatedAt: null, ReviewerId: OrganizerB)));
+
+        Assert.Equal(BusinessErrorCodes.EventCurrencyNotSupported, error.ErrorCode);
+        Assert.Equal(EventStatus.PendingReview, (await h.Repository.GetEventByIdAsync(eventId))!.Status);
+        Assert.DoesNotContain(h.Outbox.Written, message => message.EventType == CatalogEventTypes.EventPublished);
     }
 
     [Fact]

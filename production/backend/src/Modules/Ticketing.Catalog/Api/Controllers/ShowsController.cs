@@ -38,9 +38,9 @@ public class ShowsController : ControllerBase
     }
 
     // Price của hạng vé thuộc event, không thuộc show: mapper cần đơn vị đó. Handler đã
-    // bảo đảm show tồn tại; null là dữ liệu hỏng nên trả VND cho đúng dữ liệu cũ.
+    // bảo đảm show tồn tại; null là dữ liệu hỏng nên trả currency legacy.
     private async Task<string> ResolveCurrencyAsync(Guid showId, CancellationToken ct) =>
-        await _repository.GetEventCurrencyByShowIdAsync(showId, ct) ?? CurrencyCatalog.DefaultCode;
+        await _repository.GetEventCurrencyByShowIdAsync(showId, ct) ?? CurrencyCatalog.LegacyDefaultCode;
 
     /// <summary>GET /api/catalog/shows/{showId}/map — public show-scoped immutable map.</summary>
     [AllowAnonymous]

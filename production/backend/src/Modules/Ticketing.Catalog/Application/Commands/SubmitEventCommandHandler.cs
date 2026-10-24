@@ -2,6 +2,7 @@ using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Options;
 using Ticketing.Core.Exceptions;
+using Ticketing.Core.Contracts;
 using Ticketing.Core.Resources;
 using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Infrastructure.Outbox;
@@ -20,6 +21,7 @@ public sealed class SubmitEventCommandHandler
     private readonly IOutboxRepository _outbox;
     private readonly CatalogOptions _options;
     private readonly IMapVersionReader _mapVersions;
+    private readonly IEventPaymentCurrencySupport _paymentCurrencySupport;
     private readonly ILogger<SubmitEventCommandHandler> _logger;
 
     public SubmitEventCommandHandler(
@@ -27,12 +29,14 @@ public sealed class SubmitEventCommandHandler
         IOutboxRepository outbox,
         CatalogOptions options,
         IMapVersionReader mapVersions,
+        IEventPaymentCurrencySupport paymentCurrencySupport,
         ILogger<SubmitEventCommandHandler> logger)
     {
         _repository = repository;
         _outbox = outbox;
         _options = options;
         _mapVersions = mapVersions;
+        _paymentCurrencySupport = paymentCurrencySupport;
         _logger = logger;
     }
 
@@ -63,6 +67,8 @@ public sealed class SubmitEventCommandHandler
                     throw new ConflictException(BusinessErrorCodes.EventAlreadyPublished, "Event is already published.");
 
                 await ValidateMapSnapshotsAsync(current, ct);
+                if (_options.AutoApproveEvents)
+                    EventCurrencyPolicy.EnsureSupportedForPublishing(current.Currency, _paymentCurrencySupport);
                 try
                 {
                     current.SubmitForReview(autoApprove: _options.AutoApproveEvents);

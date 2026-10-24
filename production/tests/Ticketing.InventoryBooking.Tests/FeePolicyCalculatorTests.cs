@@ -19,6 +19,19 @@ public sealed class FeePolicyCalculatorTests
     }
 
     [Fact]
+    public void Usd_fee_calculates_from_cents_without_scaling_the_minor_units_again()
+    {
+        var policy = Policy(PlatformFeeType.Percentage, percentage: 10m);
+        policy.CurrencyCodesJson = JsonSerializer.Serialize(new[] { "USD" });
+
+        var result = FeePolicyCalculator.Calculate(policy, 1_234, "USD");
+
+        Assert.Equal(123, result.PlatformFeeMinor);
+        Assert.Equal(1_234, result.BuyerTotalMinor);
+        Assert.Equal(1_111, result.OrganizerPayableMinor);
+    }
+
+    [Fact]
     public void Fixed_and_combined_fees_are_applied_to_the_whole_order()
     {
         var fixedResult = FeePolicyCalculator.Calculate(Policy(PlatformFeeType.FixedPerOrder, fixedFee: 37), 500, "VND");

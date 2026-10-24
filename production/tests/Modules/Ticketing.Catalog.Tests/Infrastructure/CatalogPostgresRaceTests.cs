@@ -54,7 +54,8 @@ public sealed class CatalogPostgresRaceTests
         };
         var submit = new SubmitEventCommandHandler(
             second, submitOutbox, new CatalogOptions { AutoApproveEvents = true },
-            new StubMapVersionReader(), NullLogger<SubmitEventCommandHandler>.Instance);
+            new StubMapVersionReader(), StubEventPaymentCurrencySupport.All,
+            NullLogger<SubmitEventCommandHandler>.Instance);
 
         var submitTask = submit.HandleAsync(new SubmitEventCommand(aggregate.Id, Organizer, Organization));
         await submitEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -121,7 +122,8 @@ public sealed class CatalogPostgresRaceTests
         };
         var submit = new SubmitEventCommandHandler(
             new CatalogRepository(publishDb), outbox, new CatalogOptions { AutoApproveEvents = true },
-            mapReader, NullLogger<SubmitEventCommandHandler>.Instance);
+            mapReader, StubEventPaymentCurrencySupport.All,
+            NullLogger<SubmitEventCommandHandler>.Instance);
         var update = new UpdateVenueCommandHandler(
             new CatalogRepository(updateDb), NullLogger<UpdateVenueCommandHandler>.Instance);
 
@@ -200,7 +202,8 @@ public sealed class CatalogPostgresRaceTests
         };
         var submit = new SubmitEventCommandHandler(
             new CatalogRepository(secondDb), submitOutbox, new CatalogOptions { AutoApproveEvents = true },
-            new StubMapVersionReader(), NullLogger<SubmitEventCommandHandler>.Instance);
+            new StubMapVersionReader(), StubEventPaymentCurrencySupport.All,
+            NullLogger<SubmitEventCommandHandler>.Instance);
         var ticketId = aggregate.Shows[0].TicketTypes[0].Id;
         var seedCapacity = aggregate.Shows[0].TicketTypes[0].Capacity;
 
@@ -447,10 +450,12 @@ public sealed class CatalogPostgresRaceTests
         var first = new SubmitEventCommandHandler(
             new CatalogRepository(firstDb), firstOutbox,
             new CatalogOptions { AutoApproveEvents = true }, new StubMapVersionReader(),
+            StubEventPaymentCurrencySupport.All,
             NullLogger<SubmitEventCommandHandler>.Instance);
         var second = new SubmitEventCommandHandler(
             new CatalogRepository(secondDb), new FakeOutboxRepository(),
             new CatalogOptions { AutoApproveEvents = true }, new StubMapVersionReader(),
+            StubEventPaymentCurrencySupport.All,
             NullLogger<SubmitEventCommandHandler>.Instance);
 
         var firstTask = first.HandleAsync(new SubmitEventCommand(aggregate.Id, Organizer, Organization));
@@ -477,6 +482,7 @@ public sealed class CatalogPostgresRaceTests
             await new SubmitEventCommandHandler(
                     new CatalogRepository(setupDb), new FakeOutboxRepository(),
                     new CatalogOptions { AutoApproveEvents = false }, new StubMapVersionReader(),
+                    StubEventPaymentCurrencySupport.All,
                     NullLogger<SubmitEventCommandHandler>.Instance)
                 .HandleAsync(new SubmitEventCommand(aggregate.Id, Organizer, Organization));
         }
@@ -496,7 +502,7 @@ public sealed class CatalogPostgresRaceTests
         };
         var review = new ReviewEventCommandHandler(
             new CatalogRepository(reviewDb), reviewOutbox, new InMemoryAuditLogService(),
-            new StubMapVersionReader());
+            new StubMapVersionReader(), StubEventPaymentCurrencySupport.All);
         var ticketId = aggregate.Shows[0].TicketTypes[0].Id;
 
         var reviewTask = review.HandleAsync(new ReviewEventCommand(
@@ -560,6 +566,7 @@ public sealed class CatalogPostgresRaceTests
         var submit = new SubmitEventCommandHandler(
             new CatalogRepository(submitCatalogDb), submitOutbox,
             new CatalogOptions { AutoApproveEvents = true }, new DbMapVersionReader(submitMapDb),
+            StubEventPaymentCurrencySupport.All,
             NullLogger<SubmitEventCommandHandler>.Instance);
         var saveService = new VenueMapService(
             saveMapDb,

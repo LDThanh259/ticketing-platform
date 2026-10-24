@@ -38,10 +38,10 @@ export const CURRENCY_OPTIONS: ReadonlyArray<{ code: SupportedCurrency; label: s
 ];
 
 /**
- * Currency mặc định. Khớp `CurrencyCatalog.DefaultCode` và với cột
- * `events.Currency NOT NULL DEFAULT 'VND'`, nên sự kiện cũ đọc ra cũng là VND.
+ * Currency mặc định cho event mới. Payload cũ thiếu currency vẫn được đọc là VND.
  */
-export const DEFAULT_CURRENCY: SupportedCurrency = 'VND';
+export const DEFAULT_CURRENCY: SupportedCurrency = 'USD';
+export const LEGACY_DEFAULT_CURRENCY: SupportedCurrency = 'VND';
 
 const FALLBACK_LOCALE = 'vi-VN';
 
@@ -51,15 +51,15 @@ const isSupported = (code: string): code is SupportedCurrency =>
 /**
  * Chuẩn hoá currency đến từ API về một mã hợp lệ.
  *
- * <p>Thiếu/rỗng → {@link DEFAULT_CURRENCY}, vì đó là giá trị server ghi cho sự kiện
- * không có cột currency. Mã lạ cũng rơi về mặc định: `Intl.NumberFormat` ném
+ * <p>Thiếu/rỗng → {@link LEGACY_DEFAULT_CURRENCY}, vì API cũ có thể không gửi currency.
+ * Mã lạ cũng rơi về giá trị lịch sử để `Intl.NumberFormat` không ném
  * `RangeError` với mã không hợp lệ, và một nhãn sai còn hơn một trang trắng. Mã hợp lệ
  * đã được backend kiểm tra rồi, nên nhánh này chỉ là lưới an toàn cho dữ liệu bẩn.
  */
 export function resolveCurrency(code?: string | null): SupportedCurrency {
-  if (!code) return DEFAULT_CURRENCY;
+  if (!code) return LEGACY_DEFAULT_CURRENCY;
   const normalized = code.trim().toUpperCase();
-  return isSupported(normalized) ? normalized : DEFAULT_CURRENCY;
+  return isSupported(normalized) ? normalized : LEGACY_DEFAULT_CURRENCY;
 }
 
 type NumberFormatOptions = Intl.NumberFormatOptions;

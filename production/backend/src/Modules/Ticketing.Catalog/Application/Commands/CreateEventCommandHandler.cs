@@ -33,7 +33,7 @@ public sealed class CreateEventCommandHandler
         if (command.OrganizationId == Guid.Empty)
             throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
 
-        // null/blank = VND. Mã lạ bị từ chối với mã lỗi riêng để client hiện thông báo
+        // null/blank = USD. Mã lạ bị từ chối với mã lỗi riêng để client hiện thông báo
         // đúng nguyên nhân, thay vì lỗi validation chung chung.
         var currency = EventCurrencyPolicy.Resolve(command.Currency);
 

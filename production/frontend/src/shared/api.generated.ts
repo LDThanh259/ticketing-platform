@@ -1729,9 +1729,9 @@ export interface components {
         };
         UpdateEventRequest: components["schemas"]["CreateEventRequest"];
         /**
-         * @description ISO 4217 code of the event's single ticket-pricing currency. One event prices every ticket type in one currency. Omit on create to get the default VND; on update, omit or send the current value to keep it. An unknown code is rejected with error code 3019 (EventCurrencyNotSupported) and is never silently replaced by VND. Once the event has orders or payments, changing it is rejected with error code 3020 (EventCurrencyChangeLocked) because orders captured their currency at checkout. There is no FX conversion: the code is the unit, not a rate.
-         * @default VND
-         * @example VND
+         * @description ISO 4217 code of the event's single ticket-pricing currency. One event prices every ticket type in one currency. Omit on create to get the default USD. Existing events keep their stored currency, including VND. On update, omit or send the current value to keep it. An unknown code is rejected with error code 3019 (EventCurrencyNotSupported). Once the event has orders or payments, changing it is rejected with error code 3020 (EventCurrencyChangeLocked) because orders captured their currency at checkout. There is no FX conversion: the code is the unit, not a rate.
+         * @default USD
+         * @example USD
          * @enum {string}
          */
         Currency: "VND" | "USD" | "EUR" | "GBP";

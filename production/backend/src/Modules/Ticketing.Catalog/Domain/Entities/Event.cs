@@ -76,8 +76,8 @@ public class Event
     /// currency — TicketType KHÔNG tự mang currency, nên "hai hạng vé khác currency" là
     /// điều không thể biểu diễn, không phải thứ phải validate.
     ///
-    /// <para>Null/blank khi tạo = <see cref="CurrencyCatalog.DefaultCode"/>. Dữ liệu cũ
-    /// đọc ra là VND vì cột NOT NULL default 'VND'.</para>
+    /// <para>Null/blank khi tạo = <see cref="CurrencyCatalog.DefaultCode"/> (USD).
+    /// Event cũ giữ nguyên currency đã lưu, gồm cả VND.</para>
     /// </summary>
     public string Currency { get; private set; } = CurrencyCatalog.DefaultCode;
 
@@ -134,9 +134,9 @@ public class Event
     private Event() { }
 
     /// <summary>
-    /// null/blank = mặc định VND. Mã không nằm trong danh sách cho phép thì ném
+    /// null/blank = mặc định USD. Mã không nằm trong danh sách cho phép thì ném
     /// ArgumentException để tầng trên đổi thành ValidationException — không lặng lẽ
-    /// thay bằng VND, vì làm vậy là ghi sai tiền tệ vào một sự kiện đã chọn.
+    /// thay bằng mặc định, vì làm vậy là ghi sai tiền tệ vào một sự kiện đã chọn.
     /// </summary>
     private static string ResolveCurrency(string? currency)
     {

@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Payment.Application;
 using Ticketing.Payment.Infrastructure;
+using Ticketing.Core.Contracts;
+using Microsoft.Extensions.Hosting;
 using Ticketing.Payment.Persistence;
 using Ticketing.Payment.Contracts;
 using Ticketing.Core.Contracts.IntegrationEvents;
@@ -53,6 +55,14 @@ public static class PaymentModuleExtensions
             services.AddSingleton<PayPalAdapter>();
             services.AddSingleton<IPaymentProvider>(sp => sp.GetRequiredService<PayPalAdapter>());
         }
+
+        services.AddSingleton<PaymentCurrencySupport>(sp => new PaymentCurrencySupport(
+            sp.GetRequiredService<IPaymentProvider>(),
+            configuration.GetValue<bool>("Payment:Vnpay:Enabled", false)
+                ? sp.GetRequiredService<VnpayAdapter>()
+                : null));
+        services.AddSingleton<IEventPaymentCurrencySupport>(sp => sp.GetRequiredService<PaymentCurrencySupport>());
+        services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<PaymentCurrencySupport>());
         services.Configure<PaymentReconciliationOptions>(
             configuration.GetSection(PaymentReconciliationOptions.SectionName));
         // Worker nhận trực tiếp instance đã bind từ config (một nguồn duy nhất: section cấu hình).
