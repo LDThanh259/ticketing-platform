@@ -91,8 +91,8 @@ TicketType là cấu hình hạng/giá; InventoryUnit là ghế theo show; Inven
 
 ## Vận hành và giới hạn xác minh
 
-- [Compose](../../production/docker-compose.yml)/environment cấp cấu hình; guard production kiểm HTTPS, secret, MFA, proxy, release SHA. P1 QR file-vs-PEM còn cần sửa, Compose parse không chứng minh boot.
+- [Compose](../../production/docker-compose.yml)/environment cấp cấu hình; guard production kiểm HTTPS, secret, MFA, proxy, release SHA. QR key file-only được hỗ trợ qua startup guard và test; Compose parse vẫn không chứng minh deployment boot.
 - Có Serilog/correlation và metrics OTel → Prometheus → Alertmanager. Readiness không thay purchase E2E: [health](../../production/backend/src/Ticketing.Api/Controllers/HealthController.cs), [collector](../../production/observability/otel-collector.yaml), [alerts](../../production/observability/alerts.yml).
 - Có backend unit/integration/PostgreSQL/concurrency và frontend Vitest. Backend chạy [scripts/test.ps1](../../scripts/test.ps1), mỗi suite một process: [README tests](../../production/tests/README.md).
-- P1 đang mở: mua lại ghế sau expired order, guard QR và nâng .NET trước 10/11/2026. P2/P3 và acceptance tại [kế hoạch](../reviews/2026-10-21-remediation-plan.md).
-- Đợt cập nhật tài liệu không chạy build/test/migration/provider call; không tuyên bố pass, coverage hoặc staging readiness. [Vòng 2](../reviews/2026-10-21-verification-prompts.md) phải có evidence thực thi gắn commit.
+- FIX-001 đã có migration `20261021125947_PreserveHistoricalSeatAllocations` để giữ allocation lịch sử và cho phép mua lại ghế đã release; chưa áp dụng/rehearse migration trên production data. P1 còn lại gồm rollout runtime .NET 10 trước 10/11/2026. P2/P3 và acceptance tại [kế hoạch](../reviews/2026-10-21-remediation-plan.md).
+- Frontend test chạy trong CI workflow; đợt audit hiện tại chạy local 464/464. Đây không thay cho rehearsal migration trên PostgreSQL production-like hoặc PayPal sandbox E2E. Xem [FIX_REPORT](../../FIX_REPORT.md) và [vòng 2](../reviews/2026-10-21-verification-prompts.md).
