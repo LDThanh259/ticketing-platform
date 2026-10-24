@@ -35,6 +35,7 @@ public static class BookingPublicEndpoints
 
     public static IEndpointRouteBuilder MapBookingPublicEndpoints(this IEndpointRouteBuilder app)
     {
+        // Guest checkout remains off for the MVP until the owner decides its default and verification policy.
         var group = app.MapGroup("/api/booking").RequireAuthorization().WithTags("Booking");
 
         // Mỗi policy gộp ngân sách theo actor VÀ theo IP: request phải vượt cả hai.

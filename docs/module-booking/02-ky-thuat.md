@@ -67,6 +67,10 @@ Mount tại `Program.cs` → `app.MapBookingPublicEndpoints()`; nhóm `/api/book
 `.RequireAuthorization()`. Không route nào nằm trong allow-list admin-only và
 `POST /internal/holds/{holdId}/confirm` **không** thay đổi.
 
+Guest checkout đang tắt trong MVP. `RequireAuthorization()` trên toàn bộ group là
+chủ đích cho đến khi owner chốt default guest và phương thức xác minh; chưa có
+feature toggle để bật guest.
+
 ### Bảng route
 
 | Method | Path | 200/201 | Lỗi nghiệp vụ |

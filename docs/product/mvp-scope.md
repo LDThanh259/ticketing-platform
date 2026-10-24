@@ -50,7 +50,7 @@ Các giá trị dưới đây là baseline cần Product và Engineering xác nh
 
 | Chủ đề | Quyết định |
 |---|---|
-| Guest checkout | **Có thể cấu hình**; event/platform policy quyết định cho phép khách mua không cần account |
+| Guest checkout | **Tắt trong MVP**; Booking API yêu cầu đăng nhập. Default, phương thức xác minh và liên kết order với account cho guest là quyết định còn mở; chưa có toggle. |
 | Payment provider baseline sản phẩm | **VNPAY**; thứ tự xử lý/test hiện tại: **PayPal sandbox trước**, VNPAY deferred vì thiếu sandbox |
 | Thị trường/currency | **Việt Nam, VND** |
 | Inventory mode | Hỗ trợ cả **General Admission** và **Reserved Seating** trong MVP |
@@ -228,7 +228,7 @@ Các giá trị dưới đây là baseline cần Product và Engineering xác nh
 - Quy mô pilot: số seat/event, concurrent viewers và booking requests/second.
 - Chính sách refund, xuất hóa đơn và thời hạn lưu PII.
 - SLA webhook/settlement và quy trình refund của VNPAY.
-- Policy cụ thể bật guest checkout theo platform/event và phương thức xác minh guest.
+- Guest checkout có bật về sau không, default ở platform/event là gì, xác minh bằng email hay OTP điện thoại, và order được liên kết với account ra sao. Trong MVP guest checkout đang tắt.
 - Rule/risk threshold để auto-publish organizer/event khi review optional.
 
 ## 10. Definition of Done cho một capability
