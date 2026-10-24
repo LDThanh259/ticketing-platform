@@ -151,12 +151,20 @@ describe('real application route matching', () => {
   it.each([
     ['/catalog?q=music', 'Catalog page'],
     ['/event/abc', 'Event detail'],
-    ['/auth/confirm-email', 'Confirm email'],
-    ['/auth/reset-password', 'Reset password'],
   ])('opens public deep link %s', (path, heading) => {
     open(path);
     expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
     expect(screen.getByText('Public header')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['/auth/confirm-email', 'Confirm email'],
+    ['/auth/reset-password', 'Reset password'],
+  ])('opens auth deep link %s with the auth header', (path, heading) => {
+    open(path);
+    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'ticketbox' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Về trang chủ' })).toHaveAttribute('href', '/');
   });
 
   it('replaces the legacy wallet URL with the account wallet route', () => {
@@ -196,7 +204,7 @@ describe('real application route matching', () => {
 
   // `/my-events/:eventId` GIỜ là route thật (Tổng quan của một sự kiện), nên nó không còn
   // thuộc danh sách 404 — dùng một sub-path không tồn tại để giữ nguyên ý của test.
-  it.each(['/missing', '/admin/not-real', '/admin/users/extra', '/my-events/unknown/extra'])(
+  it.each(['/missing', '/admin/not-real', '/admin/users/extra', '/not-a-real-route/extra'])(
     'shows 404 at %s without fallback navigation',
     (path) => {
       open(path);
@@ -282,7 +290,7 @@ describe('real application route matching', () => {
       signIn([permissionKey!]);
       open(`/admin/${path}`);
       expect(screen.queryByText('403 — Không có quyền truy cập')).not.toBeInTheDocument();
-      expect(screen.getByRole('heading')).toBeInTheDocument();
+      expect(screen.getAllByRole('heading').length).toBeGreaterThan(0);
       expect(screen.queryByText('Public header')).not.toBeInTheDocument();
     }
   );

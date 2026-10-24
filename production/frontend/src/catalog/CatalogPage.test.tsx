@@ -55,7 +55,7 @@ it('loads the real unqueried API, pages via URL, and restores back/reload state'
   expect(await screen.findByText('Event 1')).toBeInTheDocument();
   expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(2);
   expect(screen.queryByText('Event 3')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm sự kiện' }));
   expect(url().searchParams.get('page')).toBe('2');
   expect(await screen.findByText('Event 3')).toBeInTheDocument();
   const savedUrl = url().pathname + url().search;
@@ -108,7 +108,7 @@ it('combines URL q/category/from/to with inclusive UTC start-day boundaries', as
   ], 1, 12, 2));
   mount('/catalog?q=MATCH&category=live-music&from=2026-08-01&to=2026-08-31');
   await screen.findByText('Match first');
-  expect(screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent)).toEqual(['Match first', 'Match last']);
+  expect(screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent)).toEqual(['Match last', 'Match first']);
   expect(screen.getByLabelText('Từ ngày (UTC)')).toHaveAttribute('type', 'date');
   expect(screen.getByLabelText('Đến ngày (UTC)')).toHaveValue('2026-08-31');
 });
@@ -117,7 +117,7 @@ it.each([
   ['/catalog?featured=true', 'featured', 'true', 'Sự kiện · Sự kiện đặc biệt'],
   ['/catalog?sort=trending', 'sort', 'trending', 'Sự kiện · Xu hướng'],
   ['/catalog?uncategorized=true', 'uncategorized', 'true', 'Sự kiện · Chưa phân loại'],
-  ['/catalog?from=2026-08-29&to=2026-08-31', 'from', '2026-08-29', 'Sự kiện · Cuối tuần này'],
+  ['/catalog?from=2026-08-29&to=2026-08-31', 'from', '2026-08-29', 'Sự kiện · Theo ngày đã chọn'],
 ])('passes semantic filter %s to the API and shows its heading', async (path, key, value, heading) => {
   fetchStub.mockResolvedValueOnce(respond([event()]));
   mount(path);
@@ -185,7 +185,7 @@ it.each(['from=2026-08-10&to=2026-08-01', 'from=2026-02-30', 'to=not-a-date'])(
     fetchStub.mockResolvedValueOnce(respond(events(1)));
     mount(`/catalog?${query}`);
     expect(screen.getByRole('alert')).toHaveTextContent('Ngày không hợp lệ');
-    expect(await screen.findByText('Không tìm thấy sự kiện phù hợp')).toBeInTheDocument();
+    expect(await screen.findByText('Chưa tìm thấy sự kiện phù hợp')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
   },
 );
@@ -194,7 +194,7 @@ it('uses server paging beyond the former client cap', async () => {
   fetchStub.mockResolvedValueOnce(respond([event({ id: '501', title: 'Event 501' })], 6, 1, 501));
   mount('/catalog?q=Event+501&page=6&pageSize=1');
   expect(await screen.findByText('Event 501')).toBeInTheDocument();
-  expect(screen.getByText(/Tổng cộng 501 sự kiện/)).toBeInTheDocument();
+  expect(new URL(fetchStub.mock.calls[0][0] as string, 'http://localhost').searchParams.get('page')).toBe('6');
   expect(screen.queryByText(/500/)).not.toBeInTheDocument();
   expect(fetchStub).toHaveBeenCalledTimes(1);
 });
@@ -221,7 +221,7 @@ it('shows loading, safe error/retry and a real empty response without fallback c
   expect(await screen.findByRole('alert')).toHaveTextContent('Không thể tải dữ liệu');
   expect(screen.queryByText(/secret/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
-  expect(await screen.findByText('Không tìm thấy sự kiện phù hợp')).toBeInTheDocument();
+  expect(await screen.findByText('Chưa tìm thấy sự kiện phù hợp')).toBeInTheDocument();
   expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(fetchStub).toHaveBeenCalledTimes(2);

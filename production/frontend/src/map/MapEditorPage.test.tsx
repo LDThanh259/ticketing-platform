@@ -148,7 +148,7 @@ describe('MapEditorPage relink state', () => {
   it('locks a published event with a server reason', async () => {
     vi.mocked(catalogApi.getMyEvent).mockResolvedValue({ ...event, status: 2 });
     renderEditor();
-    expect(await screen.findByText(/bất biến/)).toBeInTheDocument();
+    expect(await screen.findByText(/trạng thái chỉ xem/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Lưu sơ đồ' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Nhập JSON' })).toBeDisabled();
   });
