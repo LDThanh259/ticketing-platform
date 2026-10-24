@@ -133,7 +133,7 @@ Các giá trị dưới đây là baseline cần Product và Engineering xác nh
 - Redirect từ provider không được xem là bằng chứng thanh toán thành công.
 - Vé chỉ phát hành sau khi server xử lý payment success hợp lệ.
 - Nếu VNPAY báo thành công sau khi order/hold đã hết hạn, hệ thống không tự phát hành vé hoặc chiếm lại inventory; tạo payment exception `LateSuccessRefundPending` và chờ hoàn tiền.
-- Refund toàn phần do Platform Admin khởi tạo; partial refund ngoài MVP.
+- Refund toàn phần do Platform Admin khởi tạo: số tiền bằng toàn bộ `PaymentAttempt.AmountMinor` của attempt; API chưa hỗ trợ partial refund. Vé đã check-in chặn refund mặc định; override cần reason và audit. Policy refund sau check-in và việc mở lại inventory vẫn chờ owner quyết.
 
 ### 4.9. Ticket và check-in
 
