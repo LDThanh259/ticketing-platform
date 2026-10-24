@@ -11,7 +11,7 @@ groups:
           description: Check rabbitmq_prometheus on internal port 15692 before assuming DLQs are empty.
 
       - alert: RabbitMqDlqMessagesPresent
-        expr: rabbitmq_detailed_queue_messages{queue=~"notification.generic-request.dlq|media.video.transcode.dlq"} > 0
+        expr: rabbitmq_detailed_queue_messages{queue=~".*\\.dlq"} > 0
         for: 1m
         labels:
           severity: warning

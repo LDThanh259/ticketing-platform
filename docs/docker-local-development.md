@@ -178,16 +178,20 @@ Khi backend start lần đầu, nó **tự chạy migration** (`Migrations__Appl
 tất cả EF migration của các module, tạo bảng `outbox_messages`/`inbox_messages`,
 seed OpenIddict applications. Không cần chạy migration bằng tay.
 
-Outbox worker mặc định tắt. Để opt-in payment event RabbitMQ POC, đặt
-`OUTBOX_ENABLED=true` trong `production/.env` rồi khởi động lại backend:
+Outbox worker xử lý event và publisher `payment.confirmed` được bật mặc định trong Compose.
+Ticket issuance chạy ở service riêng `ticket-issuance-worker`; khởi động API và worker:
 
 ```bash
-docker compose -f production/docker-compose.yml up -d backend
+docker compose -f production/docker-compose.yml up -d backend ticket-issuance-worker
 ```
 
-Worker sao chép `payment.confirmed`, `payment.refunded` và
-`payment.late_success_refund_pending` vào queue durable `ticketing.payment.events`.
-Queue chỉ nhận bản sao; xử lý Ticketing hiện tại vẫn chạy qua outbox và Inbox.
+API ghi `payment.confirmed` vào transactional Outbox cùng trạng thái Paid. Outbox publisher gửi
+envelope persistent với stable message ID vào `ticketing.ticket-issuance`; worker ACK sau khi vé
+và Inbox commit trong cùng PostgreSQL transaction. Queue chính, retry và DLQ là durable.
+
+Queue copy tổng quát `ticketing.payment.events` vẫn tùy chọn và mặc định tắt. Có thể bật các
+event refund/late-success copy bằng `OUTBOX_RABBIT_COPY_ENABLED=true` trong `production/.env`;
+queue này không phải nguồn phát hành vé.
 
 ## 4. Xem log
 
@@ -214,6 +218,9 @@ curl http://localhost:5000/health/live
 
 # ready — kiểm tra kết nối PostgreSQL + cấu hình AuthServer
 curl http://localhost:5000/health/ready
+
+# readiness của consumer ticketing (port chỉ mở trong mạng Compose)
+docker compose -f production/docker-compose.yml exec ticket-issuance-worker curl -fsS http://127.0.0.1:8081/health/ready
 ```
 
 `/health/ready` trả `200 {"status":"ready"}` khi DB kết nối được; trả `503` khi chưa.

@@ -69,6 +69,7 @@ public class Program
                 .AddMeter("Ticketing.Transactions")
                 .AddMeter("Ticketing.Payment.Reconciliation")
                 .AddMeter("Ticketing.Ticketing.Reconciliation")
+                .AddMeter("Ticketing.Ticketing.Issuance")
                 .AddMeter(CheckInMetrics.MeterName)
                 .AddMeter("Ticketing.Inventory")
                 .AddMeter("Ticketing.Booking")
@@ -143,14 +144,12 @@ public class Program
             builder.Services.AddHostedService<FinancialOrderReconciliationWorker>();
         }
 
-        // RabbitMQ payment fanout is opt-in until a downstream consumer is deployed.
-        // A broker outage must not keep payment/ticketing outbox rows pending after the
-        // local money side effect has committed.
+        // Optional payment-event copy for the legacy/general feed. payment.confirmed
+        // always uses its dedicated ticket-issuance queue, independent of this switch.
         if (builder.Configuration.GetValue("Outbox:RabbitCopyEnabled", false))
         {
             foreach (var eventType in new[]
             {
-                PaymentEventOutboxConsumer.PaymentConfirmed,
                 PaymentEventOutboxConsumer.PaymentRefunded,
                 PaymentEventOutboxConsumer.PaymentLateSuccessRefundPending
             })

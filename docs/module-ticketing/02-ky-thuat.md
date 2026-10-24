@@ -78,33 +78,33 @@ Response thành công minh họa:
 | Thuộc tính | Giá trị |
 |---|---|
 | Trạng thái | TRIỂN KHAI — evidence LOCAL 2026-09-27, chưa staging |
-| HTTP/event/job | Outbox consumer `payment.confirmed` (`ticketing:payment-confirmed`); **không** có public POST phát vé. Read-only: `GET /api/v1/me/tickets` |
+| HTTP/event/job | Transactional Outbox → durable RabbitMQ queue `ticketing.ticket-issuance` → standalone worker `ticketing:payment-confirmed:rabbitmq`; **không** có public POST phát vé. Read-only: `GET /api/v1/me/tickets` |
 | Auth | Endpoint đọc vé `RequireAuthorization`, owner resolve từ session — **không** nhận `actorId` từ client |
-| Điểm vào | [PaymentConfirmedConsumer.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Ticketing/Application/PaymentConfirmedConsumer.cs:1) + [TicketIssuer.cs](F:/Learn/ticketing-platform/production/backend/src/Modules/Ticketing.Ticketing/Application/TicketIssuer.cs:1) |
+| Điểm vào | [PaymentConfirmedOutboxPublisher.cs](../../production/backend/src/Modules/Ticketing.Ticketing/Application/PaymentConfirmedOutboxPublisher.cs) → [PaymentConfirmedRabbitMqWorker.cs](../../production/backend/src/Modules/Ticketing.Ticketing/Workers/PaymentConfirmedRabbitMqWorker.cs) → [TicketIssuer.cs](../../production/backend/src/Modules/Ticketing.Ticketing/Application/TicketIssuer.cs) |
 | Chữ ký | `Task<TicketIssuanceResult> IssueForPaidOrderAsync(Guid orderId, CancellationToken ct)` (thực tế, thay chữ ký đề xuất `IssueTicketsAsync`) |
 | Schema liên quan | `tickets` (migration `20260927103809_InitialTicketingSchema`): FK → `order_items` ON DELETE RESTRICT, CHECK `Ordinal>0`, UNIQUE `(OrderItemId, Ordinal)` |
 | Snapshot ghế (D9/D10a) | 4 cột nullable `InventoryUnitId`/`SeatLabel`/`SectionId`/`MapVersionId` (migration `20260930163229_AddTicketSeatSnapshot`), UNIQUE `(ShowId, InventoryUnitId)`. Issuer **không** tự tra Inventory/Catalog: đọc allocation qua contract Booking `IOrderSeatAllocationReader` rồi chép; dòng có allocation là vé reserved và số allocation phải bằng số vé, lệch thì dừng issuance (`OutboxPermanentException`). Vé GA giữ cả bốn cột NULL. |
 
 ### Request
 
-Payload `payment.confirmed` do `PaymentSettlementService` ghi **cùng transaction** với transition `order → Paid`: `new { attemptId, orderId }` (camelCase — consumer deserialize `PropertyNameCaseInsensitive`). Consumer chỉ lấy `orderId`; **mọi** dữ liệu còn lại đọc từ DB (order, hold, order_items), không tin payload/frontend/provider.
+Payload `payment.confirmed` do online và manual settlement ghi **cùng transaction** với transition `order → Paid`. Outbox publisher gửi persistent envelope tới `ticketing.ticket-issuance` bằng Outbox ID làm AMQP `MessageId`; Outbox chỉ được hoàn tất sau publisher confirm. Worker kiểm tra `messageId`, `eventType`, `schemaVersion` và `orderId`; chỉ lấy `orderId` làm tham chiếu, **mọi** dữ liệu còn lại đọc từ DB (order, hold, order_items), không tin payload/frontend/provider. Refund/late-success events vẫn có thể đi qua queue copy tùy chọn; ticket issuance không phụ thuộc queue copy đó.
 
 ### Response
 
 `TicketIssuanceResult(int Created, int AlreadyIssued)` — nội bộ, không lộ ra HTTP. Vé lưu: `{id, orderItemId, ordinal, showId, actorId, status:'Issued', tokenVersion, createdAt}` với `id` = UUIDv5-SHA256 ổn định từ `(orderItemId, ordinal)`.
 
-Lỗi: order không tồn tại / `Status != Paid || PaidAt == null` / thiếu hold / thiếu order item / `Quantity <= 0` → `OutboxPermanentException` (**quarantine**, không retry vô ích). Lỗi hạ tầng → nổi lên để `OutboxWorker` backoff-retry. Idempotency: khoá `SELECT ... FOR UPDATE` trên `orders` + UNIQUE `(OrderItemId, Ordinal)` ở DB.
+Lỗi nghiệp vụ hoặc envelope sai → RabbitMQ DLQ sau ACK-safe publish; lỗi tạm thời → retry queue (mặc định TTL 10s, tối đa 5 lần), sau đó DLQ. Lỗi khi Outbox publish → Outbox retry/quarantine. Idempotency: claim Inbox mới theo worker name, `SELECT ... FOR UPDATE` trên `orders`, insert vé và đánh Inbox processed cùng PostgreSQL transaction, cộng UNIQUE `(OrderItemId, Ordinal)` ở DB. Rabbit ACK chỉ sau khi transaction commit.
 
 Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; response thành công dùng envelope hoặc hình dạng đã nêu; response lỗi dùng `application/problem+json` với `code`, `status`, `traceId`. Không dùng ví dụ này làm dữ liệu seed.
 
 ### Xử lý
 
-1. Nhận order.paid qua inbox.
+1. Nhận `payment.confirmed` từ RabbitMQ bằng manual ACK.
 2. Đọc order/items authoritative.
 3. Với mỗi quantity tạo ticket unit ordinal.
 4. Unique OrderItemId/Ordinal tránh vé trùng.
-5. Lưu tickets và delivery event cùng transaction.
-6. Đánh inbox đã xử lý.
+5. Lưu tickets, `ticket.issued` Outbox event và Inbox đã xử lý cùng transaction.
+6. ACK RabbitMQ sau commit; duplicate delivery trả về thành công mà không tạo vé trùng.
 
 ### Lỗi và edge case
 

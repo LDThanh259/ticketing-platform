@@ -226,7 +226,7 @@ services:
       ReverseProxy__KnownNetworks__0: ${REVERSE_PROXY_KNOWN_NETWORK_0:-}
 
       # PostgreSQL — migrations apply khi backend start (Migrations__ApplyOnStartup)
-      ConnectionStrings__Postgres: "${POSTGRES_CONNECTION_STRING:-Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing_dev};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true}"
+      ConnectionStrings__Postgres: &ticketing-postgres-connection "${POSTGRES_CONNECTION_STRING:-Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing_dev};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true}"
       Migrations__ApplyOnStartup: "${MIGRATIONS_APPLY_ON_STARTUP:-true}"
 
       # Brevo transactional email. Set BREVO_API_KEY in the host environment;
@@ -266,13 +266,13 @@ services:
       RabbitMq__Enabled: "true"
       RabbitMq__HostName: rabbitmq
       RabbitMq__Port: "5672"
-      RabbitMq__UserName: ${RABBITMQ_USER:-ticketing}
-      RabbitMq__Password: ${RABBITMQ_PASSWORD:-ticketing}
+      RabbitMq__UserName: &ticketing-rabbit-user ${RABBITMQ_USER:-ticketing}
+      RabbitMq__Password: &ticketing-rabbit-password ${RABBITMQ_PASSWORD:-ticketing}
 
-      # The outbox worker issues tickets and reconciles critical payment events.
+      # The API outbox worker publishes payment events; the dedicated worker issues tickets.
       Outbox__Enabled: "${OUTBOX_ENABLED:-true}"
       Outbox__DemoEvents__Enabled: "${OUTBOX_DEMO_EVENTS_ENABLED:-true}"
-      Outbox__RabbitCopyEnabled: "false"
+      Outbox__RabbitCopyEnabled: "${OUTBOX_RABBIT_COPY_ENABLED:-false}"
       Outbox__Retention__Enabled: "${OUTBOX_RETENTION_ENABLED:-false}"
       Outbox__Retention__PublishedDays: "${OUTBOX_RETENTION_PUBLISHED_DAYS:-30}"
       Outbox__Retention__BatchSize: "${OUTBOX_RETENTION_BATCH_SIZE:-500}"
@@ -369,6 +369,50 @@ services:
       timeout: 5s
       retries: 12
       start_period: 40s
+
+  ticket-issuance-worker:
+    build:
+      context: ..
+      dockerfile: production/backend/Dockerfile
+      target: ticket-issuance-worker
+      args:
+        GIT_SHA: ${GIT_SHA:-local}
+    image: ${TICKET_ISSUANCE_WORKER_IMAGE:-ticketing-ticket-issuance-worker:local}
+    container_name: ticketing-ticket-issuance-worker
+    restart: unless-stopped
+    stop_grace_period: 75s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    environment:
+      DOTNET_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_URLS: http://+:8081
+      OTEL_SERVICE_NAME: ticketing-ticket-issuance-worker
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      ConnectionStrings__Postgres: *ticketing-postgres-connection
+      RabbitMq__Enabled: "true"
+      RabbitMq__HostName: rabbitmq
+      RabbitMq__Port: "5672"
+      RabbitMq__UserName: *ticketing-rabbit-user
+      RabbitMq__Password: *ticketing-rabbit-password
+      RabbitMq__TicketIssuance__Queue: ${TICKET_ISSUANCE_QUEUE:-ticketing.ticket-issuance}
+      RabbitMq__TicketIssuance__RetryQueue: ${TICKET_ISSUANCE_RETRY_QUEUE:-ticketing.ticket-issuance.retry}
+      RabbitMq__TicketIssuance__DeadLetterQueue: ${TICKET_ISSUANCE_DLQ:-ticketing.ticket-issuance.dlq}
+      RabbitMq__TicketIssuance__Prefetch: "${TICKET_ISSUANCE_PREFETCH:-16}"
+      RabbitMq__TicketIssuance__Concurrency: "${TICKET_ISSUANCE_CONCURRENCY:-4}"
+      RabbitMq__TicketIssuance__MaxRetries: "${TICKET_ISSUANCE_MAX_RETRIES:-5}"
+      RabbitMq__TicketIssuance__RetryDelaySeconds: "${TICKET_ISSUANCE_RETRY_DELAY_SECONDS:-10}"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/health/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
 
   frontend:
     build:

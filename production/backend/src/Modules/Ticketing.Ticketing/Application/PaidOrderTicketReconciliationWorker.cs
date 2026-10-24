@@ -1,20 +1,24 @@
 using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
+using Npgsql;
 using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Domain;
+using Ticketing.Infrastructure.Outbox;
+using Ticketing.Infrastructure.Persistence;
 using Ticketing.Ticketing.Domain;
 using Ticketing.Ticketing.Persistence;
 
 namespace Ticketing.Ticketing.Application;
 
-/// <summary>Reissues missing tickets for paid orders; TicketIssuer serializes and is idempotent.</summary>
+/// <summary>Schedules Outbox nudges for paid orders missing tickets; the RabbitMQ worker issues them.</summary>
 public sealed class PaidOrderTicketReconciliationWorker(
     IServiceScopeFactory scopeFactory,
     IConfiguration configuration,
     ILogger<PaidOrderTicketReconciliationWorker> logger) : BackgroundService
 {
     private const int BookingReadBatchSize = 500;
+    private const string OutboxScheduled = "ticket_issuance_outbox_scheduled";
     private static readonly Meter Meter = new("Ticketing.Ticketing.Reconciliation");
     private static long _overdueOrders;
     private static double _maxPaidToTicketDelaySeconds;
@@ -92,6 +96,10 @@ public sealed class PaidOrderTicketReconciliationWorker(
             .Where(failure => failure.AttemptCount >= _maxAttempts)
             .Select(failure => failure.OrderId)
             .ToHashSetAsync(ct);
+        var scheduledOrderIds = await ticketing.TicketIssuanceFailures.AsNoTracking()
+            .Where(failure => failure.LastErrorCode == OutboxScheduled)
+            .Select(failure => failure.OrderId)
+            .ToHashSetAsync(ct);
         var issuedForNonPaidOrders = await CountIssuedForNonPaidOrdersAsync(ticketing, booking, ct);
         var revokedTicketsWithCheckIns = await ScalarLongAsync(ticketing, RevokedTicketCheckInsSql, ct);
 
@@ -129,7 +137,7 @@ public sealed class PaidOrderTicketReconciliationWorker(
                 if (order.Status == OrderStatus.Paid && paidAt <= overdueBefore && required > issued)
                 {
                     count++;
-                    if (!parkedOrderIds.Contains(order.OrderId))
+                    if (!parkedOrderIds.Contains(order.OrderId) && !scheduledOrderIds.Contains(order.OrderId))
                     {
                         candidates.Add(new OrderCandidate(paidAt, order.OrderId));
                         if (candidates.Count > _batchSize) candidates.Remove(candidates.Last());
@@ -161,19 +169,8 @@ public sealed class PaidOrderTicketReconciliationWorker(
             ct.ThrowIfCancellationRequested();
             try
             {
-                await using var issueScope = scopeFactory.CreateAsyncScope();
-                var issuer = issueScope.ServiceProvider.GetRequiredService<ITicketIssuer>();
-                var result = await issuer.IssueForPaidOrderAsync(orderId, ct);
-                // TicketIssuer owns and disposes the cross-module unit of work, including its
-                // enlisted TicketingDbContext connection. Clear retry state with a fresh scope.
-                await using var cleanupScope = scopeFactory.CreateAsyncScope();
-                var cleanupTicketing = cleanupScope.ServiceProvider.GetRequiredService<TicketingDbContext>();
-                await cleanupTicketing.TicketIssuanceFailures
-                    .Where(failure => failure.OrderId == orderId)
-                    .ExecuteDeleteAsync(ct);
-                logger.LogInformation(
-                    "Reconciled paid order {OrderId}: created {Created} ticket(s), found {Existing} existing.",
-                    orderId, result.Created, result.AlreadyIssued);
+                if (await QueueReconciliationAsync(orderId, ct))
+                    logger.LogInformation("Queued ticket issuance reconciliation for paid order {OrderId}.", orderId);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -182,8 +179,51 @@ public sealed class PaidOrderTicketReconciliationWorker(
             catch (Exception ex)
             {
                 await RecordFailureAsync(orderId, ex.GetType().Name, ct);
-                logger.LogError(ex, "Could not issue missing tickets for paid order {OrderId}.", orderId);
+                logger.LogError(ex, "Could not queue missing ticket issuance for paid order {OrderId}.", orderId);
             }
+        }
+    }
+
+    private async Task<bool> QueueReconciliationAsync(Guid orderId, CancellationToken ct)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var db = services.GetRequiredService<TicketingDbContext>();
+        var uow = services.GetRequiredService<ICrossModuleUnitOfWork>();
+        var outbox = services.GetRequiredService<IOutboxRepository>();
+        await uow.BeginAsync(ct);
+        uow.Enlist(db);
+
+        try
+        {
+            await using var command = new NpgsqlCommand("""
+                INSERT INTO ticket_issuance_failures ("OrderId", "AttemptCount", "LastErrorCode", "LastFailedAt")
+                VALUES (@order_id, 1, @scheduled, now())
+                ON CONFLICT ("OrderId") DO UPDATE SET
+                    "LastErrorCode" = EXCLUDED."LastErrorCode",
+                    "LastFailedAt" = now()
+                WHERE ticket_issuance_failures."AttemptCount" < @max_attempts
+                  AND ticket_issuance_failures."LastErrorCode" <> @scheduled
+                RETURNING "OrderId"
+                """, uow.Connection!, uow.Transaction);
+            command.Parameters.AddWithValue("order_id", orderId);
+            command.Parameters.AddWithValue("scheduled", OutboxScheduled);
+            command.Parameters.AddWithValue("max_attempts", _maxAttempts);
+            if (await command.ExecuteScalarAsync(ct) is not Guid)
+            {
+                await uow.RollbackAsync(ct);
+                return false;
+            }
+
+            await outbox.WriteAsync("order", orderId.ToString("D"), "payment.confirmed",
+                new { orderId }, uow.Connection!, uow.Transaction, ct);
+            await uow.CommitAsync(ct);
+            return true;
+        }
+        catch
+        {
+            await uow.RollbackAsync(CancellationToken.None);
+            throw;
         }
     }
 

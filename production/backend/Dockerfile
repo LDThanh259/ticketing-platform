@@ -34,8 +34,10 @@ COPY production/backend/src/Modules/Ticketing.Media/*.csproj         ./productio
 COPY production/backend/src/Modules/Ticketing.Notification/*.csproj  ./production/backend/src/Modules/Ticketing.Notification/
 COPY production/backend/src/Modules/Ticketing.Payment/*.csproj       ./production/backend/src/Modules/Ticketing.Payment/
 COPY production/backend/src/Modules/Ticketing.Ticketing/*.csproj     ./production/backend/src/Modules/Ticketing.Ticketing/
+COPY production/backend/src/Ticketing.TicketIssuance.Worker/*.csproj ./production/backend/src/Ticketing.TicketIssuance.Worker/
 
 RUN dotnet restore production/backend/src/Ticketing.Api/Ticketing.Api.csproj
+RUN dotnet restore production/backend/src/Ticketing.TicketIssuance.Worker/Ticketing.TicketIssuance.Worker.csproj
 
 # Layer 2 — toàn bộ source (chỉ cây src/; tests/tools không nằm trong image)
 # rồi publish. --no-restore để tái dùng restore ở layer trên.
@@ -44,13 +46,19 @@ COPY production/backend/src ./production/backend/src
 RUN dotnet publish production/backend/src/Ticketing.Api/Ticketing.Api.csproj \
     --configuration Release \
     --no-restore \
-    --output /app/publish \
+    --output /app/publish/api \
+    /p:UseAppHost=false
+
+RUN dotnet publish production/backend/src/Ticketing.TicketIssuance.Worker/Ticketing.TicketIssuance.Worker.csproj \
+    --configuration Release \
+    --no-restore \
+    --output /app/publish/ticket-issuance \
     /p:UseAppHost=false
 
 # ---------------------------------------------------------------------------
 # Stage runtime — image ASP.NET nhỏ nhất phù hợp (net10.0), chạy non-root
 # ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.13 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.13 AS api-runtime
 WORKDIR /app
 ARG GIT_SHA=unknown
 LABEL org.opencontainers.image.revision=$GIT_SHA
@@ -61,7 +69,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=build /app/publish .
+COPY --from=build /app/publish/api .
 
 # Non-root: user 'app' (UID 1654) có sẵn trong aspnet image.
 # Tạo trước logs/ + App_Data/media rồi chown để Serilog file sink và Media
@@ -83,3 +91,26 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/health/live || exit 1
 
 ENTRYPOINT ["dotnet", "Ticketing.Api.dll"]
+
+# The worker image is an explicit target; keep it before the API's default target.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.13 AS ticket-issuance-worker
+WORKDIR /app
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.revision=$GIT_SHA
+ENV GIT_SHA=$GIT_SHA
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=build /app/publish/ticket-issuance .
+USER app
+ENV ASPNETCORE_URLS=http://+:8081
+EXPOSE 8081
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=6 \
+    CMD curl -fsS http://127.0.0.1:8081/health/ready || exit 1
+ENTRYPOINT ["dotnet", "Ticketing.TicketIssuance.Worker.dll"]
+
+# The API is the default target for plain `docker build` and compose services
+# that do not set an explicit target.
+FROM api-runtime AS final
