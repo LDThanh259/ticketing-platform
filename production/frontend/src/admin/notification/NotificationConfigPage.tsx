@@ -131,6 +131,11 @@ export function NotificationConfigPage() {
   const [scope, setScope] = useState<number>(SCOPE_SYSTEM);
   const [eventId, setEventId] = useState<string>('');
   const [selectedKey, setSelectedKey] = useState<string>('');
+  const selectedKeyRef = useRef(selectedKey);
+
+  useEffect(() => {
+    selectedKeyRef.current = selectedKey;
+  }, [selectedKey]);
 
   const [config, setConfig] = useState<NotificationConfig | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
@@ -231,7 +236,7 @@ export function NotificationConfigPage() {
         // Chọn key VÀ phạm vi hợp lệ của key đó trong cùng một lần cập nhật. Nếu để
         // scope ban đầu lọt qua một nhịp rồi mới nhảy sang phạm vi đúng, `loadConfig`
         // chạy hai lần và lần thứ hai xoá mất thay đổi người dùng vừa gõ.
-        if (!selectedKey && first) {
+        if (!selectedKeyRef.current && first) {
           setScope(
             first.group === 0
               ? SCOPE_SYSTEM

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Building2, CirclePlus, Pencil, Ban, Users } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
@@ -32,8 +32,8 @@ export function OrganizationManagementPage() {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const fail = (e: unknown) => setError(e instanceof Error ? e.message : 'Yêu cầu API thất bại');
-  const load = async () => {
+  const fail = useCallback((e: unknown) => setError(e instanceof Error ? e.message : 'Yêu cầu API thất bại'), []);
+  const load = useCallback(async () => {
     try {
       setError('');
       setOrgs(await apiFetch<Org[]>('/api/v1/identity/organizations'));
@@ -42,11 +42,11 @@ export function OrganizationManagementPage() {
     } catch (e) {
       fail(e);
     }
-  };
+  }, [canManage, fail]);
 
   useEffect(() => {
     void load();
-  }, [canManage]);
+  }, [load]);
 
   const edit = (org: Org | null) => {
     setSelected(org);

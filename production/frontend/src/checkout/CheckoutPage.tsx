@@ -90,15 +90,16 @@ export function CheckoutPage() {
     paypal: new IdempotencyKey(),
   });
   const holdRef = useRef<{ expiresAt: string; serverTime: string } | null>(null);
+  const orderId = order?.orderId;
 
   useEffect(() => {
-    if (!pollingPaymentStatus || !order) return;
+    if (!pollingPaymentStatus || !orderId) return;
     const controller = new AbortController();
     let timer: number | undefined;
 
     const poll = async () => {
       try {
-        const latest = await bookingApi.getOrder(order.orderId, controller.signal);
+        const latest = await bookingApi.getOrder(orderId, controller.signal);
         if (controller.signal.aborted) return;
         setOrder(latest);
         if (!isAwaitingVerification(latest.status)) {
@@ -123,7 +124,7 @@ export function CheckoutPage() {
       controller.abort();
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [order?.orderId, pollingPaymentStatus]);
+  }, [orderId, pollingPaymentStatus]);
 
   useEffect(() => {
     if (!pointer) return;
@@ -148,11 +149,11 @@ export function CheckoutPage() {
 
   // Định giá lại lựa chọn từ đúng nguồn server dùng: inventory → ticket type → giá Catalog.
   // Không đọc được (mất sessionStorage, sự kiện không còn công khai…) thì báo thay vì đoán.
-  async function priceFromCatalog(
+  const priceFromCatalog = useCallback(async (
     target: { showId: string; eventId: string },
     items: { inventoryUnitId: string | null; bucketId: string | null; quantity: number }[],
     signal: AbortSignal,
-  ) {
+  ) => {
     try {
       const [availability, event] = await Promise.all([
         inventoryApi.getAvailability(target.showId, signal),
@@ -187,13 +188,13 @@ export function CheckoutPage() {
         setNotice('Không tải được giá vé từ máy chủ. Vui lòng quay lại sự kiện và chọn vé lại.');
       }
     }
-  }
+  }, []);
 
   /**
    * Nhánh chưa tạo order: kiểm tra hold rồi định giá lựa chọn.
    * Tách riêng để nhánh khôi phục đơn có thể quay lại đây khi con trỏ đơn không dùng được.
    */
-  function continueWithHold(hold: HoldView, signal: AbortSignal) {
+  const continueWithHold = useCallback((hold: HoldView, signal: AbortSignal) => {
     if (hold.effectiveStatus !== 'Active') {
       setLoad({
         phase: 'unavailable',
@@ -225,7 +226,7 @@ export function CheckoutPage() {
       setPricing('unavailable');
       setNotice('Không có dữ liệu giá đã lưu cho phiên giữ chỗ này. Vui lòng quay lại sự kiện và chọn vé để xem tổng tiền.');
     }
-  }
+  }, [pointer, priceFromCatalog]);
 
   /**
    * Khôi phục đơn đã tạo của chính phiên này.
@@ -240,7 +241,7 @@ export function CheckoutPage() {
    * Con trỏ hỏng (404) thì bỏ đi và rơi về luồng hold bình thường. Lỗi tạm thời thì
    * GIỮ con trỏ và cho buyer thử lại — xem `restoreMessage`.
    */
-  function restoreOrder(orderId: string, hold: HoldView, signal: AbortSignal) {
+  const restoreOrder = useCallback((orderId: string, hold: HoldView, signal: AbortSignal) => {
     return bookingApi
       .getOrder(orderId, signal)
       .then((value) => {
@@ -263,7 +264,7 @@ export function CheckoutPage() {
         }
         setLoad({ phase: 'unavailable', message: restoreMessage(error), retryable: true });
       });
-  }
+  }, [continueWithHold]);
 
   // Hold là nguồn sự thật cho việc còn hạn hay không; client chỉ đếm ngược từ nó.
   useEffect(() => {
@@ -295,7 +296,7 @@ export function CheckoutPage() {
       });
     return () => abort.abort();
 
-  }, [holdId, reload]);
+  }, [holdId, reload, pointer, continueWithHold, restoreOrder]);
 
   // Đếm ngược theo đồng hồ server. Không có đường nào gia hạn TTL ở client.
   useEffect(() => {

@@ -133,7 +133,7 @@ function EventDetail({ eventId }: { eventId: string }) {
       if (availabilityRealtime.current === client) availabilityRealtime.current = null;
       void client.stop();
     };
-  }, [selectedShow?.id]);
+  }, [selectedShow?.id, selectedShow?.ticketTypes]);
 
   useEffect(() => {
     let active = true;

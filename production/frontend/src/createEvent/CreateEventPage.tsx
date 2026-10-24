@@ -907,7 +907,7 @@ export default function CreateEventPage() {
         setSavingDraft(false);
       }
     },
-    [isAuthenticated, login, basic, shows, settings, bank, editingEventId, existingVenueId, loadedVenue, canEditEvent, canEditTicketLinks, onCreated, getCreateEventClientId]
+    [isAuthenticated, login, basic, shows, settings, bank, editingEventId, existingVenueId, loadedVenue, canEditEvent, canEditTicketLinks, onCreated, getCreateEventClientId, toast]
   );
 
   const handleSubmit = useCallback(() => saveEvent(true), [saveEvent]);

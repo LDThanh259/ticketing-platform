@@ -812,7 +812,7 @@ export default function MapEditorPage() {
     return () => {
       cancelled = true;
     };
-  }, [eventId, organizationId]);
+  }, [eventId, organizationId, setVersionSyncStage]);
 
   // Persist the complete unsaved aggregate, not only the Catalog retry queue.
   // A remount can therefore restore geometry/background and still fail safely
@@ -1303,7 +1303,7 @@ export default function MapEditorPage() {
     // Keep the operation id until the whole save/relink sequence succeeds.
     // A retry must replay this snapshot instead of creating a new version.
     return version.versionId;
-  }, [eventShows, closedShowIds, mapVersionId, expectedVersion, venueId, storageScope]);
+  }, [eventShows, closedShowIds, mapVersionId, expectedVersion, venueId]);
 
   const saveMap = useCallback(async () => {
     if (!venueId || mapLocked || tokenConflict || uploadingBg || saving) return;
@@ -1710,7 +1710,7 @@ export default function MapEditorPage() {
       if (isCurrentSave()) setSaving(false);
       if (saveAbortControllerRef.current === controller) saveAbortControllerRef.current = null;
     }
-  }, [eventId, storageScope, venueId, mapLocked, tokenConflict, uploadingBg, saving, dirty, mapDirty, mapVersionId, zones, expectedVersion, bgImageUrl, bgRotation, eventTickets, effectiveSectionOf, runPendingRelinks, syncAssignedMapVersion, mixedAssignedVersions, closedShowIds, toast]);
+  }, [eventId, storageScope, venueId, mapLocked, tokenConflict, uploadingBg, saving, dirty, mapDirty, mapVersionId, zones, expectedVersion, bgImageUrl, bgRotation, eventTickets, eventShows, effectiveSectionOf, runPendingRelinks, syncAssignedMapVersion, mixedAssignedVersions, closedShowIds, setVersionSyncStage, toast]);
 
   const exportJson = useCallback(() => {
     if (!venueId) {
