@@ -227,7 +227,9 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
         SeatPriceOverride = null;
         ShowIsSubscribable = true;
         SeatIsActive = true;
-        Currency = CurrencyCatalog.DefaultCode;
+        // The fixture prices below are VND major-unit values (500,000 / 200,000).
+        // Keep this synthetic Catalog on VND; currency-specific tests override it explicitly.
+        Currency = "VND";
         ShowMapVersionIdOverride = Guid.Parse(ShowMapVersionId);
         SeatSectionIdOverride = Guid.Parse(SeatSectionId);
 
