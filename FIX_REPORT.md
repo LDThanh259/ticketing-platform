@@ -19,8 +19,11 @@
 | F-03 — guest checkout | `8caa220` | Sửa một phần | `UnderLimit_KeepsAuthAndOwnerScopeBehaviour` 1/1 pass; Booking API tiếp tục yêu cầu đăng nhập và trả 401 cho request không xác thực. | Không thêm hoặc test guest flow/toggle theo yêu cầu; chờ Product/Security chốt default và xác minh email/OTP/account linking. |
 | F-05 — partial refund/refund sau check-in | `326245b` | Sửa một phần | `PaymentEndpointBehaviorTests` 38/38 pass với in-memory contexts và fake provider; đã xác minh test hiện hành chặn refund vé đã check-in nếu không có `OverrideCheckedIn` + `OverrideReason`, và audit override. | Không thêm endpoint/policy mới. Không test refund qua provider sandbox; partial refund, post-check-in policy và inventory reopen chờ owner. |
 | P3 — đồng bộ tài liệu với source | `0ee3c06` (docs); báo cáo này được commit riêng cùng ID `[P3]` | Đã sửa | Đối chiếu migration FIX-001, QR file-only guard/test, CI frontend gate, PayPal/USD decision; `git diff --check` pass. Kết quả test hiện hành ở bảng dưới. | QR key production boot, production migration rehearsal, VND inventory và PayPal sandbox vẫn chưa có evidence vì không dùng secret/dữ liệu thật/provider. |
+| BE-CAT — Catalog race test fixtures | `c812c94` | Đã sửa test | Catalog 182/182 pass; cùng seat snapshot được dùng ở hai map version và PostgreSQL test giữ invariant snapshot đã gán. | Hosted CI chưa chạy. |
+| BE-AUTH — expected permission graph | `e6d379a` | Đã sửa test | Bốn test seeder/permission 4/4 pass; organizer giữ quyền payment org-scoped theo quyết định của user. | Full API suite còn lỗi vòng đời WebApplicationFactory, xem kết quả rerun bên dưới. |
+| BE-INV — rollback scenario | `31cdc08` | Đã sửa test | InventoryBooking 227/227 pass; failure được tiêm ở lần provision thứ hai trên payload hợp lệ. | Hosted CI chưa chạy. |
 
-## Kết quả chạy toàn bộ backend
+## Lần chạy backend ban đầu trước khi sửa các test mismatch
 
 Lệnh: `scripts/test.ps1` từ repository root, chạy trong .NET 10 container với PostgreSQL 16 sandbox và `REQUIRE_TEST_POSTGRES=true`.
 
@@ -38,11 +41,22 @@ Lệnh: `scripts/test.ps1` từ repository root, chạy trong .NET 10 container 
 
 Skip không tính là pass. Runner quiet không in tên/lý do từng skip; không dùng số skip để kết luận các luồng tương ứng đã được kiểm chứng.
 
-### Failure còn lại trong full backend runner
+### Phân loại 8 failure ở lần chạy ban đầu
 
-- **Catalog, 3 test:** `ConcurrentAssignBeforePublish_UsesLockedAggregateForOutbox` và `ConcurrentAssignBeforeReviewApproval_UsesLockedAggregateForOutbox` dừng ở `ConflictException` vì ticket type không hợp lệ với map snapshot. `SubmitAndMapSave_AreSerializedOnVenueLock` cho cả hai attempt cùng thành công, trong khi test đòi hỏi serialization. Failure race PostgreSQL này cần được xử lý/triage riêng trước khi coi concurrency gate Catalog là xanh.
-- **API, 4 test seeder:** `Permissions_ContainExpectedKeys` và `InMemorySeeder_IsIdempotent_AndSeedsExpectedGraph` kỳ vọng 38 permissions nhưng source trả 44; hai test role còn lại kỳ vọng danh sách permissions cũ, thiếu các quyền hiện có như `media.assets.read.org` và financial permissions. Không thay seeder/assertion ngoài phạm vi các finding này.
-- **InventoryBooking, 1 test:** `EventPublishedConsumerTests.Handle_ProvisioningFailure_RollsBackEarlierTicketsAndInboxMark` mong exact type `InvalidOperationException`, nhưng consumer hiện pre-validate và trả `OutboxPermanentException` khi phát hiện hai ticket type cùng cấp một physical seat. Đây là mismatch giữa test scenario/expectation và validation hiện tại; không sửa hoặc skip trong các finding này.
+- **Catalog, 3 test:** hai test assign dùng lại cùng section nhưng helper sinh ID ghế mới ở mỗi lần gọi; ticket type vì thế không khớp với snapshot thứ hai. Test PostgreSQL còn lại đòi map-save phải thất bại sau submit, dù hành vi được thiết kế là serialize hai thao tác và giữ snapshot đã gán bất biến.
+- **API, 4 test seeder:** assertion vẫn kỳ vọng graph quyền cũ (38 permission) trong khi seed hiện hành có 44 permission; danh sách role thiếu quyền đã được seed, bao gồm finance org-scoped và media org-scoped.
+- **InventoryBooking, 1 test:** fixture gửi hai ticket type trùng ghế nên consumer dừng ở pre-validation trước khi chạm nhánh rollback mà test muốn kiểm tra.
+
+## Kết quả sau khi sửa các test mismatch
+
+| Suite / nhóm | Kết quả | Ghi chú |
+|---|---:|---|
+| Ticketing.Catalog.Tests | 182/182 pass | Sửa fixture dùng cùng physical-seat snapshot; race test xác nhận cả hai thao tác serialized thành công, show vẫn giữ map snapshot cũ và map revision tăng. |
+| Ticketing.Api.Tests — 4 test seeder/permission liên quan | 4/4 pass | Cập nhật expected graph lên 44 permission; organizer giữ quyền confirm/review theo organization như user đã chốt. |
+| Ticketing.InventoryBooking.Tests | 227/227 pass | Dùng payload hợp lệ và inject lỗi ở lần provision thứ hai để thực sự kiểm tra rollback. |
+| Ticketing.Api.Tests — chạy lại toàn suite | 565 pass, 151 fail, 10 skip / 726 | Phần lớn failure có `ObjectDisposedException` cho `IServiceProvider` trong lúc `WebApplicationFactory` khởi động. Thử tắt xUnit parallelism không đổi kết quả và đã gỡ cấu hình thử nghiệm đó. Root cause của full-suite failure này chưa xác định; không gộp nó với bốn assertion permission đã sửa. |
+
+Các lần chạy suite Catalog và InventoryBooking, cùng bốn test API liên quan, dùng `scripts/test.ps1` trong SDK .NET 10 container và PostgreSQL sandbox. Full API suite hiện vẫn chưa xanh; không được coi 10 skip là pass.
 
 ### Các test trọng yếu chạy riêng với .NET 10 + PostgreSQL 16
 
@@ -63,10 +77,10 @@ Skip không tính là pass. Runner quiet không in tên/lý do từng skip; khô
 
 ## Rủi ro và việc tiếp theo
 
-1. Khôi phục Catalog concurrency gate: điều tra test PostgreSQL nơi submit và map-save cùng thành công; xác minh lại hai flow assign-before-publish/review trên PostgreSQL 16.
-2. Cập nhật hoặc sửa thiết kế của ba nhóm backend test mismatch sau khi maintainer xác nhận intent: permission graph seeder, validation `OutboxPermanentException`, và map snapshot concurrency. Sau đó chạy lại `scripts/test.ps1` và hosted CI.
+1. Điều tra 151 lỗi `ObjectDisposedException` trong full `Ticketing.Api.Tests` runner; tái hiện bằng `scripts/test.ps1` với cùng cấu hình PostgreSQL sandbox và tìm nguyên nhân vòng đời `WebApplicationFactory`.
+2. Chạy lại toàn bộ backend `scripts/test.ps1` sau khi xử lý API test-host failure; các suite Catalog và InventoryBooking cùng bốn test permission mục tiêu hiện đã pass.
 3. Rehearse migration `20261021125947_PreserveHistoricalSeatAllocations` trên dữ liệu production-like có sao lưu; đo lock/index rebuild và xác minh rollback guard. Chưa suy ra production đã migrate.
 4. Inventory event VND bằng truy vấn chỉ đọc, để owner duyệt phương án trước khi đổi/cancel dữ liệu; xác minh USD fee policy trong deployment config.
 5. Chạy PayPal sandbox E2E create/approve/capture, duplicate/reordered webhook, refund và reconciliation khi có sandbox credentials. Không dùng kết quả fake-provider/unit test thay cho sandbox.
 6. Duy trì kiểm tra size runtime image (khoảng 712 MB sau khi thêm FFmpeg) và theo dõi dependency audit warnings: ImageSharp 3.1.8 (NU1903), AngleSharp 0.17.1 và HtmlSanitizer 8.0.744 (NU1902).
-7. Sau khi sửa các backend failures, rerun các luồng concurrency, expiry/late-payment và duplicate webhook trên hosted CI với .NET 10 + PostgreSQL; các targeted test hiện tại pass trong sandbox nhưng full backend gate chưa xanh.
+7. Sau khi full API suite xanh, rerun các luồng concurrency, expiry/late-payment và duplicate webhook trên hosted CI với .NET 10 + PostgreSQL; các targeted test hiện tại pass trong sandbox nhưng full backend gate chưa xanh.
