@@ -533,7 +533,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
               {editingTicketId && isExistingBackendTicket && (
                 <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
                   <p className="font-bold">Lưu ý về hạng vé đã lưu:</p>
-                  <span className="mt-0.5 text-[11px] text-amber-300/90 leading-relaxed">Hạng vé đã được tạo trên hệ thống. </span><span>Backend hiện chỉ hỗ trợ</span>{' '}<span>cập nhật <strong>Số lượng vé (Capacity)</strong> và <strong>Khu vực sơ đồ ghế</strong>. Các thông tin khác (tên vé, giá vé, thời gian mở bán...) được khóa cố định để đảm bảo tính toàn vẹn dữ liệu.</span>
+                  <span className="mt-0.5 text-[11px] text-amber-300/90 leading-relaxed">Hạng vé đã được tạo trên hệ thống. </span><span>Tên, giá và lịch bán chỉ được chỉnh sửa khi sự kiện còn nháp. Sau khi phát hành, một số thay đổi về số lượng vé hoặc khu vực ghế có thể vẫn được phép theo trạng thái bán và tồn kho.</span>
                 </div>
               )}
               {editingTicketId && !canEditTicketLinks && (
