@@ -217,6 +217,8 @@ export interface PaypalCaptureResult {
 /** Extension members RFC 7807 do BookingProblem/PaymentEndpoints thêm vào. */
 interface BookingProblemBody extends ApiProblemDetails {
   errorCode?: string;
+  /** Only present when the same buyer already has an active hold for the show. */
+  existingHoldId?: string;
   /** Chỉ có trong `PRICE_CHANGED` (CreateOrderResult.AmountMinor). */
   amountMinor?: number;
   currency?: string;
@@ -267,6 +269,13 @@ export type BookingErrorName =
 
 export function bookingErrorCode(error: unknown): BookingErrorName | undefined {
   return problemBody(error)?.errorCode as BookingErrorName | undefined;
+}
+
+export function existingHoldId(error: unknown): string | undefined {
+  const body = problemBody(error);
+  return body?.errorCode === 'ACTIVE_HOLD_EXISTS' && typeof body.existingHoldId === 'string'
+    ? body.existingHoldId
+    : undefined;
 }
 
 /** `error` của Payment module (không phải problem+json). */

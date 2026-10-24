@@ -141,7 +141,8 @@ public sealed class CreateHoldHandler(
                     ? CreateHoldResult.Fail(BookingErrorCode.PendingOrderExists,
                         "A pending order already uses your hold for this show. Continue that checkout or wait for it to expire.")
                     : CreateHoldResult.Fail(BookingErrorCode.ActiveHoldExists,
-                        "Cancel or finish the existing hold for this show before creating another.");
+                        "Cancel or finish the existing hold for this show before creating another.",
+                        usage.ActiveHoldId);
             }
             if (usage.Tickets + requestedTickets > MaxTicketsPerActorPerShow)
             {
@@ -349,7 +350,7 @@ public sealed class CreateHoldHandler(
         return value is DateTime expiresAt ? DateTime.SpecifyKind(expiresAt, DateTimeKind.Utc) : null;
     }
 
-    private async Task<(int ActiveHolds, long Tickets, bool HasPendingOrder)> ReadActorShowUsageAsync(
+    private async Task<(int ActiveHolds, long Tickets, bool HasPendingOrder, Guid? ActiveHoldId)> ReadActorShowUsageAsync(
         Guid actorId, Guid showId, DateTime dbNow, CancellationToken ct)
     {
         var connection = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
@@ -372,7 +373,9 @@ public sealed class CreateHoldHandler(
                           OR (o."Status" = 'PendingPayment' AND o."ExpiresAt" > @dbNow)
                           OR o."Status" = 'Paid'), 0)::bigint AS tickets,
                    COALESCE(BOOL_OR(o."Status" = 'PendingPayment' AND o."ExpiresAt" > @dbNow), FALSE)
-                       AS has_pending_order
+                       AS has_pending_order,
+                   (ARRAY_AGG(h."Id" ORDER BY h."CreatedAt" DESC, h."Id" DESC)
+                       FILTER (WHERE h."Status" = 'Active' AND h."ExpiresAt" > @dbNow))[1] AS active_hold_id
             FROM "holds" h
             JOIN "hold_items" hi ON hi."HoldId" = h."Id"
             LEFT JOIN "orders" o ON o."HoldId" = h."Id"
@@ -383,8 +386,12 @@ public sealed class CreateHoldHandler(
         command.Parameters.AddWithValue("showId", showId);
         command.Parameters.AddWithValue("dbNow", dbNow);
         await using var reader = await command.ExecuteReaderAsync(ct);
-        if (!await reader.ReadAsync(ct)) return (0, 0, false);
-        return (reader.GetInt32(0), reader.GetInt64(1), reader.GetBoolean(2));
+        if (!await reader.ReadAsync(ct)) return (0, 0, false, null);
+        return (
+            reader.GetInt32(0),
+            reader.GetInt64(1),
+            reader.GetBoolean(2),
+            reader.IsDBNull(3) ? null : reader.GetGuid(3));
     }
 
     // ------------------------------------------------------------------

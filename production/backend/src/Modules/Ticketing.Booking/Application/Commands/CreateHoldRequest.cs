@@ -26,7 +26,8 @@ public sealed record CreateHoldResult(
     BookingErrorCode? ErrorCode = null,
     string? ErrorMessage = null,
     bool IdempotentReplay = false,
-    DateTime? ServerTime = null)
+    DateTime? ServerTime = null,
+    Guid? ExistingHoldId = null)
 {
     public static CreateHoldResult Ok(Guid holdId, DateTime expiresAt, DateTime serverTime) =>
         new(true, holdId, expiresAt, ServerTime: serverTime);
@@ -40,6 +41,9 @@ public sealed record CreateHoldResult(
     public static CreateHoldResult Replay(Guid holdId, DateTime expiresAt, DateTime serverTime) =>
         new(true, holdId, expiresAt, IdempotentReplay: true, ServerTime: serverTime);
 
-    public static CreateHoldResult Fail(BookingErrorCode code, string? message = null) =>
-        new(false, ErrorCode: code, ErrorMessage: message);
+    public static CreateHoldResult Fail(
+        BookingErrorCode code,
+        string? message = null,
+        Guid? existingHoldId = null) =>
+        new(false, ErrorCode: code, ErrorMessage: message, ExistingHoldId: existingHoldId);
 }

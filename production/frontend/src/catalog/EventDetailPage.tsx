@@ -15,7 +15,7 @@ import { getCategoryName } from '../shared/eventCategories';
 import { inventoryApi, type AvailabilitySnapshot } from '../shared/inventoryApi';
 import { createAvailabilityRealtime, type AvailabilityChangedMessage, type AvailabilityRealtime } from '../shared/realtime/availabilityRealtime';
 import { useAuth } from '../shared/auth';
-import { bookingApi, bookingErrorCode } from '../shared/bookingApi';
+import { bookingApi, bookingErrorCode, existingHoldId } from '../shared/bookingApi';
 import { IdempotencyKey, buildHoldRequest } from '../checkout/checkoutFlow';
 import { checkoutStorage } from '../checkout/checkoutStorage';
 
@@ -41,6 +41,7 @@ function EventDetail({ eventId }: { eventId: string }) {
   const [expandedTicketIds, setExpandedTicketIds] = useState<string[]>([]);
   const [holding, setHolding] = useState(false);
   const [holdError, setHoldError] = useState('');
+  const [recoverableHoldId, setRecoverableHoldId] = useState('');
   const availabilityRealtime = useRef<AvailabilityRealtime | null>(null);
   const availabilityRef = useRef<AvailabilitySnapshot | null>(null);
   const periodicSnapshotInFlight = useRef(false);
@@ -86,6 +87,8 @@ function EventDetail({ eventId }: { eventId: string }) {
     setRealtimeError(false);
     setSelectedSeatIds([]);
     setGaQuantities({});
+    setHoldError('');
+    setRecoverableHoldId('');
     availabilityRef.current = null;
     if (!id) return;
     const abort = new AbortController();
@@ -264,6 +267,7 @@ function EventDetail({ eventId }: { eventId: string }) {
     const key = holdKey.current.forRequest(JSON.stringify(selection.request));
     setHolding(true);
     setHoldError('');
+    setRecoverableHoldId('');
     try {
       const hold = await bookingApi.createHold(selection.request, key);
       // Chỉ lưu resource id để khôi phục qua redirect — không có PII buyer.
@@ -272,6 +276,16 @@ function EventDetail({ eventId }: { eventId: string }) {
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 401) {
         navigate(`/auth?redirect=${encodeURIComponent(`/event/${eventId}`)}`);
+        return;
+      }
+      const existingHold = checkoutStorage.hold();
+      const holdId = existingHoldId(err)
+        ?? (bookingErrorCode(err) === 'ACTIVE_HOLD_EXISTS' && existingHold?.showId === selectedShow.id
+          ? existingHold.holdId
+          : undefined);
+      if (holdId) {
+        setRecoverableHoldId(holdId);
+        setHoldError('Bạn đã có một phiên giữ vé cho suất diễn này. Hãy mở phiên đó để tiếp tục thanh toán hoặc hủy trước khi chọn ghế khác.');
         return;
       }
       setHoldError(holdErrorMessage(err));
@@ -450,9 +464,21 @@ function EventDetail({ eventId }: { eventId: string }) {
           </div>
 
           {holdError && (
-            <p role="alert" className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-              {holdError}
-            </p>
+            <div role="alert" className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-3 text-sm text-red-300">
+              <p>{holdError}</p>
+              {recoverableHoldId && selectedShow && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    checkoutStorage.rememberHold({ holdId: recoverableHoldId, showId: selectedShow.id, eventId });
+                    navigate(`/checkout/${recoverableHoldId}`);
+                  }}
+                  className="mt-2 min-h-11 rounded-lg border border-red-300/40 px-3 font-semibold text-white transition hover:bg-red-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  Mở phiên giữ vé
+                </button>
+              )}
+            </div>
           )}
 
           <div className="mt-6 flex items-center gap-3">
@@ -543,7 +569,7 @@ function holdErrorMessage(error: unknown): string {
     case 'INVENTORY_UNAVAILABLE':
       return 'Vé vừa được người khác giữ. Vui lòng chọn lại trên sơ đồ.';
     case 'ACTIVE_HOLD_EXISTS':
-      return 'Bạn đã có một phiên giữ chỗ cho suất diễn này. Hãy hủy hoặc hoàn tất phiên đó trước.';
+      return 'Bạn đã có một phiên giữ vé cho suất diễn này. Hãy mở phiên đó để tiếp tục hoặc hủy trước khi chọn ghế khác.';
     case 'PENDING_ORDER_EXISTS':
       return 'Bạn đã có đơn đang chờ thanh toán cho suất diễn này. Hãy tiếp tục thanh toán hoặc đợi đơn hết hạn rồi chọn vé lại.';
     case 'TICKET_TYPE_NOT_ACTIVE':

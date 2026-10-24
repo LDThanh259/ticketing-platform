@@ -28,7 +28,9 @@ export function ProtectedRoute({
   const { isAuthenticated, isLoading, sessionError, reloadSession, hasPermission, hasRole, session } = useAuth();
   const location = useLocation();
 
-  if (isLoading && !session?.authenticated) {
+  // `session` can become authenticated before AuthProvider finishes its initial load.
+  // Keep the route here until `isAuthenticated` is resolved to avoid a false /auth redirect.
+  if (isLoading && !isAuthenticated) {
     return <main className="page"><LoadingState label="Đang kiểm tra phiên..." /></main>;
   }
   if (sessionError != null && !isAuthenticated) {

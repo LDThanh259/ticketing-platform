@@ -49,6 +49,7 @@ import { PaymentReturnPage } from './payment/PaymentReturnPage';
 import { PayPalPaymentTestPage } from './payment/PayPalPaymentTestPage';
 import { PayPalReturnPage } from './payment/PayPalReturnPage';
 import { CheckoutPage } from './checkout/CheckoutPage';
+import { TermsPage } from './checkout/TermsPage';
 
 import { TicketDetailPage, TicketQrPage, TicketWalletListPage, TicketWalletPage } from './tickets/TicketWalletPage';
 import LegacyOrganizerEventRedirect from './organizer/LegacyOrganizerEventRedirect';
@@ -84,7 +85,13 @@ function PublicLayout() {
 function AuthPageWithRedirect() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { isAuthenticated, isLoading } = useAuth();
   const target = safeLocalPath(searchParams.get('redirect'));
+
+  if (!isLoading && isAuthenticated) {
+    return <Navigate to={target} replace />;
+  }
+
   return <AuthPage onContinue={() => navigate(target, { replace: true })} />;
 }
 
@@ -107,6 +114,7 @@ export function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/catalog" element={<CatalogPage />} />
             <Route path="/event/:id" element={<EventDetailPage />} />
+            <Route path="/terms" element={<TermsPage />} />
             <Route path="/auth" element={<AuthPageWithRedirect />} />
             <Route path="/auth/confirm-email" element={<ConfirmEmailPage />} />
             <Route path="/auth/resend-confirmation" element={<ResendConfirmationPage />} />
