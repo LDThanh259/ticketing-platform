@@ -42,13 +42,13 @@ export function MediaAssetsPage() {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [page, status, module, session]
+    [page, status, module]
   );
   useEffect(() => {
     const c = new AbortController();
     void load(c.signal);
     return () => c.abort();
-  }, [load]);
+  }, [load, session]);
   return (
     <section className="space-y-5 text-ink">
       <header>

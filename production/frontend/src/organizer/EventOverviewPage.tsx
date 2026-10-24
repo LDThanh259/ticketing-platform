@@ -462,10 +462,13 @@ export default function EventOverviewPage() {
     return () => controllerRef.current?.abort();
   }, [load]);
 
+  const checkInStartAt = data?.event.startAt;
+  const checkInEndAt = data?.event.endAt;
+
   useEffect(() => {
-    if (!eventId || !data) return;
-    const startAt = Date.parse(data.event.startAt);
-    const endAt = Date.parse(data.event.endAt);
+    if (!eventId || !checkInStartAt || !checkInEndAt) return;
+    const startAt = Date.parse(checkInStartAt);
+    const endAt = Date.parse(checkInEndAt);
     if (!Number.isFinite(startAt) || !Number.isFinite(endAt)) return;
 
     const controller = new AbortController();
@@ -495,7 +498,7 @@ export default function EventOverviewPage() {
       window.clearInterval(timer);
       controller.abort();
     };
-  }, [eventId, data?.event.startAt, data?.event.endAt]);
+  }, [eventId, checkInStartAt, checkInEndAt]);
 
   const currency = data?.currency ?? 'VND';
   const shows = useMemo(

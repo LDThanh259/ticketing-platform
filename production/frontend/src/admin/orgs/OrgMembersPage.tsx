@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { UserPlus, Users, Shield, KeyRound, UserRoundCheck, UserRoundX } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import type { UserDto, UserRoleAssignment, UserPermissionAssignment } from '../users/UsersPage';
@@ -29,16 +29,16 @@ export function OrgMembersPage() {
   const [effect, setEffect] = useState<'allow' | 'deny'>('allow');
   const [error, setError] = useState<string | null>(null);
 
-  const fail = (e: unknown) => setError(e instanceof Error ? e.message : 'Yêu cầu API thất bại');
-  const loadMembers = async (id = orgId) => {
+  const fail = useCallback((e: unknown) => setError(e instanceof Error ? e.message : 'Yêu cầu API thất bại'), []);
+  const loadMembers = useCallback(async (id = orgId) => {
     if (!id) return;
     try {
       setMembers(await apiFetch<Member[]>(`/api/v1/orgs/${id}/members`));
     } catch (e) {
       fail(e);
     }
-  };
-  const loadAssignments = async (userId = selectedUserId) => {
+  }, [orgId, fail]);
+  const loadAssignments = useCallback(async (userId = selectedUserId) => {
     if (!orgId || !userId) return;
     try {
       const [nextRoles, nextPermissions] = await Promise.all([
@@ -50,7 +50,7 @@ export function OrgMembersPage() {
     } catch (e) {
       fail(e);
     }
-  };
+  }, [orgId, selectedUserId, fail]);
 
   useEffect(() => {
     apiFetch<Org[]>('/api/v1/identity/organizations')
@@ -59,7 +59,7 @@ export function OrgMembersPage() {
         setOrgId(items[0]?.id ?? '');
       })
       .catch(fail);
-  }, []);
+  }, [fail]);
 
   useEffect(() => {
     if (!orgId) return;
@@ -78,11 +78,11 @@ export function OrgMembersPage() {
         setPermissions(nextPermissions);
       })
       .catch(fail);
-  }, [orgId]);
+  }, [orgId, fail, loadMembers]);
 
   useEffect(() => {
     loadAssignments();
-  }, [selectedUserId]);
+  }, [loadAssignments]);
 
   const addMember = async (userId: string) => {
     try {

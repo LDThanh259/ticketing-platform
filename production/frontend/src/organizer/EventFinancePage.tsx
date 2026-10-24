@@ -38,7 +38,7 @@ export default function EventFinancePage() {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [eventId, orgId, page]
+    [eventId, page]
   );
   useEffect(() => {
     const controller = new AbortController();

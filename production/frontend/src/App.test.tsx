@@ -31,7 +31,7 @@ vi.mock('./components/footer/FooterAdmin', () => ({ FooterAdmin: () => null }));
 vi.mock('./home/HomePage', () => ({ HomePage: () => <h1>Home page</h1> }));
 vi.mock('./catalog/CatalogPage', () => ({ default: () => <h1>Catalog page</h1> }));
 vi.mock('./catalog/EventDetailPage', () => ({
-  default: () => {
+  default: function EventDetailPageMock() {
     const navigate = useNavigate();
     if (state.crash) throw new Error('secret internal exception');
     return (

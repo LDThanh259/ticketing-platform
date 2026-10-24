@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Image as KonvaImage, Layer, Line, Stage } from 'react-konva';
 import type Konva from 'konva';
 import { MapPin, ZoomIn, ZoomOut, Maximize } from 'lucide-react';
@@ -153,7 +153,7 @@ export default function VenueSeatingMapView({
   }, [bgImage, height, bgRotation]);
 
   // ── Fit map vào container khi load xong / resize ──
-  const fitToContainer = () => {
+  const fitToContainer = useCallback(() => {
     if (!containerRef.current) return;
     const cw = containerRef.current.clientWidth || 800;
     const ch = height;
@@ -163,11 +163,11 @@ export default function VenueSeatingMapView({
       x: (cw - canvasSize.width * s) / 2,
       y: (ch - canvasSize.height * s) / 2,
     });
-  };
+  }, [canvasSize.width, canvasSize.height, height]);
 
   useEffect(() => {
     fitToContainer();
-  }, [canvasSize.width, canvasSize.height, containerWidth, height]);
+  }, [fitToContainer, containerWidth]);
 
   // ── Wheel zoom (giữ điểm dưới con trỏ đứng yên — giống PoC) ──
   const handleWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {

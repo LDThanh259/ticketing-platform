@@ -410,14 +410,15 @@ export function TicketDetailPage() {
   const { ticketId = '' } = useParams();
   const [searchParams] = useSearchParams();
   const ticket = wallet.tickets.find((item) => item.ticketId === ticketId);
+  const { phase, hasMore, loadingMore, loadMoreError, loadMore } = wallet;
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (!ticket && wallet.phase === 'ready' && wallet.hasMore && !wallet.loadingMore && !wallet.loadMoreError) {
-      void wallet.loadMore();
+    if (!ticket && phase === 'ready' && hasMore && !loadingMore && !loadMoreError) {
+      void loadMore();
     }
-  }, [ticket, wallet.phase, wallet.hasMore, wallet.loadingMore, wallet.loadMoreError, wallet.loadMore]);
+  }, [ticket, phase, hasMore, loadingMore, loadMoreError, loadMore]);
 
   const copyTicketId = async () => {
     try {

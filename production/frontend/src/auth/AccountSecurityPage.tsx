@@ -166,12 +166,14 @@ export function AccountSecurityPage() {
     onBlocked: () => setCloseBlocked(true),
   });
 
-  const setPanel = (value: string | null) => {
-    const next = new URLSearchParams(searchParams);
-    if (value) next.set('panel', value);
-    else next.delete('panel');
-    setSearchParams(next, { replace: !value });
-  };
+  const setPanel = useCallback((value: string | null) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set('panel', value);
+      else next.delete('panel');
+      return next;
+    }, { replace: !value });
+  }, [setSearchParams]);
 
   const closePanel = () => {
     if (recoveryCodes.length > 0 && !codesAcknowledged) {
@@ -309,7 +311,7 @@ export function AccountSecurityPage() {
     } finally {
       setMfaBusy(false);
     }
-  }, [mfaBusy, mfaCopy.disabledToast, mfaCopy.stepUp, toast, withActionError]);
+  }, [mfaBusy, mfaCopy.disabledToast, mfaCopy.stepUp, setPanel, toast, withActionError]);
 
   useEffect(() => {
     if (!isAuthenticated || handledPending.current || mfaLoading || mfaError || mfaEnabled !== true) return;
