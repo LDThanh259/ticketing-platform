@@ -48,7 +48,7 @@ export interface BasicInfoData {
   bannerMobilePreview?: string;
   organizerLogoMediaId?: string;
   organizerLogoPreview?: string;
-  /** Tiền tệ của MỌI giá vé sự kiện. Mặc định VND — khớp `events.Currency` phía server. */
+  /** Tiền tệ của MỌI giá vé sự kiện. Event mới mặc định USD. */
   currency: SupportedCurrency;
 }
 

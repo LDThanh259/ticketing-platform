@@ -68,7 +68,7 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(10)
                         .HasColumnType("character varying(10)")
-                        .HasDefaultValue("VND");
+                        .HasDefaultValue("USD");
 
                     b.Property<string>("DeliveryMode")
                         .HasMaxLength(32)

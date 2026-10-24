@@ -2,6 +2,7 @@ using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
 using Ticketing.Core.Contracts.IntegrationEvents;
+using Ticketing.Core.Contracts;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Core.Resources;
@@ -19,17 +20,20 @@ public sealed class ReviewEventCommandHandler
     private readonly IOutboxRepository _outbox;
     private readonly IAuditLogService _audit;
     private readonly IMapVersionReader _mapVersions;
+    private readonly IEventPaymentCurrencySupport _paymentCurrencySupport;
 
     public ReviewEventCommandHandler(
         ICatalogRepository repository,
         IOutboxRepository outbox,
         IAuditLogService audit,
-        IMapVersionReader mapVersions)
+        IMapVersionReader mapVersions,
+        IEventPaymentCurrencySupport paymentCurrencySupport)
     {
         _repository = repository;
         _outbox = outbox;
         _audit = audit;
         _mapVersions = mapVersions;
+        _paymentCurrencySupport = paymentCurrencySupport;
     }
 
     public async Task<Event> HandleAsync(ReviewEventCommand command, CancellationToken ct = default)
@@ -64,6 +68,7 @@ public sealed class ReviewEventCommandHandler
                     if (command.Approve)
                     {
                         await ValidateMapSnapshotsAsync(current, ct);
+                        EventCurrencyPolicy.EnsureSupportedForPublishing(current.Currency, _paymentCurrencySupport);
                         current.Approve();
                     }
                     else current.RejectReview(command.Reason ?? string.Empty);

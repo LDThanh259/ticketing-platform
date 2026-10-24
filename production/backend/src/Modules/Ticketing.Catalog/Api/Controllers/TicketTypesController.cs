@@ -36,9 +36,9 @@ public class TicketTypesController : ControllerBase
 
     // Hạng vé không tự mang currency — nó thuộc event. Mapper cần đơn vị đó để price
     // trong response không bị đọc sai. Handler đã bảo đảm hạng vé tồn tại; null ở đây
-    // là dữ liệu hỏng, nên trả VND cho đúng hành vi của dữ liệu cũ thay vì 500.
+    // là dữ liệu hỏng, nên dùng currency legacy thay vì trả 500.
     private async Task<string> ResolveCurrencyAsync(Guid ticketTypeId, CancellationToken ct) =>
-        await _repository.GetEventCurrencyByTicketTypeIdAsync(ticketTypeId, ct) ?? CurrencyCatalog.DefaultCode;
+        await _repository.GetEventCurrencyByTicketTypeIdAsync(ticketTypeId, ct) ?? CurrencyCatalog.LegacyDefaultCode;
 
     /// <summary>
     /// POST /api/catalog/shows/{showId}/ticket-types — tạo TicketType (GA hoặc Reserved).

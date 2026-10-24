@@ -122,7 +122,7 @@ export default function CreateEventPage() {
     addressDetail: '',
     organizerName: '',
     organizerInfo: '',
-    // Mặc định VND ngay từ form: người tổ chức không phải chọn gì để ra giá cũ.
+    // Event mới mặc định USD; event cũ thiếu currency được resolve riêng về VND.
     currency: DEFAULT_CURRENCY,
   });
   const [shows, setShows] = useState<ShowData[]>([]);

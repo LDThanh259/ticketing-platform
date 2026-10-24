@@ -31,8 +31,8 @@ public sealed record CreateEventRequest
     public DateTime EndAt { get; init; }
 
     /// <summary>
-    /// ISO 4217 của toàn bộ giá vé sự kiện. Bỏ trống = VND.
-    /// Server là nguồn chuẩn: mã không hợp lệ bị từ chối, KHÔNG bị thay bằng VND.
+    /// ISO 4217 của toàn bộ giá vé sự kiện. Bỏ trống = USD cho event mới.
+    /// Event cũ giữ currency đã lưu; mã không hợp lệ bị từ chối.
     /// </summary>
     public string? Currency { get; init; }
 

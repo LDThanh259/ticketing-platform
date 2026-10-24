@@ -5,6 +5,7 @@ using Ticketing.Core.Contracts;
 using Ticketing.Identity.Infrastructure;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Core.Contracts.MapDefinition;
+using Ticketing.Core.Money;
 using Ticketing.Media.Application.Abstractions;
 
 namespace Ticketing.Catalog.Tests.Fakes;
@@ -168,6 +169,17 @@ public sealed class StubEventTransactionProbe : IEventTransactionProbe
     }
 }
 
+public sealed class StubEventPaymentCurrencySupport(params string[] supportedCurrencies) : IEventPaymentCurrencySupport
+{
+    private readonly HashSet<string> _supportedCurrencies = supportedCurrencies.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    public static StubEventPaymentCurrencySupport All { get; } = new(
+        CurrencyCatalog.Supported.Select(currency => currency.Code).ToArray());
+
+    public bool SupportsCurrency(string currency) =>
+        !string.IsNullOrWhiteSpace(currency) && _supportedCurrencies.Contains(currency.Trim());
+}
+
 /// <summary>Bộ phụ thuộc dùng chung cho integration tests của Catalog.</summary>
 public sealed class CatalogTestHarness
 {
@@ -178,7 +190,8 @@ public sealed class CatalogTestHarness
     public FakeOutboxRepository Outbox { get; } = new();
     public InMemoryAuditLogService Audit { get; } = new();
     public StubEventTransactionProbe TransactionProbe { get; } = new();
-    public CatalogOptions Options { get; set; } = new();
+    public IEventPaymentCurrencySupport CurrencySupport { get; set; } = StubEventPaymentCurrencySupport.All;
+    public CatalogOptions Options { get; set; } = new() { AutoApproveEvents = true };
 
     public CatalogTestHarness(string databaseName, ICatalogRepository repository)
     {
