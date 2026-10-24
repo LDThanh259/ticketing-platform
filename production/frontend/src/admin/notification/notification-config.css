@@ -120,6 +120,29 @@
   opacity: 0.65;
 }
 
+.admin-layout.admin-theme-tbx .ntfc-preview {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--t-rule);
+  border-radius: var(--t-r);
+  background: var(--t-bg);
+  color: var(--t-ink);
+  overflow-wrap: anywhere;
+}
+
+.admin-layout.admin-theme-tbx .ntfc-preview-title {
+  font-weight: 700;
+}
+
+.admin-layout.admin-theme-tbx .ntfc-preview-body {
+  max-height: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font: inherit;
+}
+
 .admin-layout.admin-theme-tbx .ntfc-channels {
   margin: 0;
   padding: 0;
