@@ -38,6 +38,7 @@ public sealed record MediaAssetResponse
     public long SizeBytes { get; init; }
     public MediaKind Kind { get; init; }
     public MediaStatus Status { get; init; }
+    public string? FailureReason { get; init; }
     public string StorageProvider { get; init; } = null!;
     public DateTime CreatedAt { get; init; }
     public List<MediaVariantResponse> Variants { get; init; } = new();
@@ -52,6 +53,7 @@ public sealed record MediaAssetResponse
         SizeBytes = asset.SizeBytes,
         Kind = asset.Kind,
         Status = asset.Status,
+        FailureReason = asset.FailureReason,
         StorageProvider = asset.StorageProvider,
         CreatedAt = asset.CreatedAt,
         Variants = asset.Variants.Select(MediaVariantResponse.From).ToList()

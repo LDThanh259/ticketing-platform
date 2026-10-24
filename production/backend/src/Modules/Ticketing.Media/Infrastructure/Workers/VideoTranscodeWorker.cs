@@ -43,6 +43,8 @@ public sealed class VideoTranscodeWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await MediaTranscodeService.VerifyFfmpegAvailableAsync(_options.Transcode.FfmpegPath, stoppingToken);
+
         var connection = _connectionFactory.GetConnection();
         if (connection == null)
         {
@@ -138,6 +140,26 @@ public sealed class VideoTranscodeWorker : BackgroundService
             var attempts = GetDeathCount(ea.BasicProperties.Headers, MediaQueues.VideoTranscode) + 1;
             if (attempts >= _options.Transcode.MaxAttempts)
             {
+                if (request is not null)
+                {
+                    try
+                    {
+                        using var scope = _serviceProvider.CreateScope();
+                        var service = scope.ServiceProvider.GetRequiredService<MediaTranscodeService>();
+                        await service.MarkFailedAsync(
+                            request.MediaId,
+                            $"Video transcoding failed after {attempts} attempts: {ex.GetType().Name}: {ex.Message}",
+                            CancellationToken.None);
+                    }
+                    catch (Exception failureUpdateException)
+                    {
+                        _logger.LogCritical(
+                            failureUpdateException,
+                            "Could not persist terminal transcode failure for media {MediaId}.",
+                            request.MediaId);
+                    }
+                }
+
                 await SendToDeadLetterAsync(channel, ea, body, cancellationToken);
                 _logger.LogError(ex, "Failed to transcode video after {Attempts} attempts; sent to {Queue}.", attempts, MediaQueues.VideoTranscodeDeadLetter);
                 await channel.BasicAckAsync(ea.DeliveryTag, false, cancellationToken);

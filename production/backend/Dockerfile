@@ -66,7 +66,8 @@ ENV GIT_SHA=$GIT_SHA
 
 # curl cho HEALTHCHECK (image aspnet không kèm sẵn curl)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
+    && apt-get install -y --no-install-recommends curl ffmpeg=7:6.1.1-3ubuntu5 \
+    && ffmpeg -version | head -n 1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /app/publish/api .

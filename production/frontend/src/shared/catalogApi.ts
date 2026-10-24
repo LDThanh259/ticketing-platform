@@ -242,6 +242,7 @@ export interface MediaAssetResponse {
   contentType: string;
   sizeBytes: number;
   status: MediaStatusNumber | string;
+  failureReason?: string | null;
   /** Storage provider is metadata; raw storage keys are intentionally not exposed. */
   storageProvider?: string;
   url?: string;

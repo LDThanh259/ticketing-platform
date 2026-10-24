@@ -45,8 +45,12 @@ public sealed class MediaTranscodeService
             return;
         }
 
-        if (asset.Status == MediaStatus.Ready)
+        if (asset.Status != MediaStatus.Processing)
         {
+            _logger.LogInformation(
+                "Skipping video transcode for media {MediaId} in status {Status}.",
+                request.MediaId,
+                asset.Status);
             return;
         }
 
@@ -112,6 +116,72 @@ public sealed class MediaTranscodeService
         _logger.LogInformation(
             "Video {MediaId} transcoded to 720p and marked ready.",
             request.MediaId);
+    }
+
+    public async Task MarkFailedAsync(Guid mediaId, string reason, CancellationToken ct = default)
+    {
+        var asset = await _mediaRepository.GetByIdAsync(mediaId, ct);
+        if (asset is null)
+        {
+            _logger.LogWarning("Cannot mark missing media {MediaId} failed after transcode retries.", mediaId);
+            return;
+        }
+
+        // A delayed terminal retry must never overwrite a newer Ready or Deleted state.
+        if (asset.Status != MediaStatus.Processing)
+            return;
+
+        asset.MarkFailed(reason);
+        await _mediaRepository.UpdateAsync(asset, ct);
+    }
+
+    public static async Task VerifyFfmpegAvailableAsync(string executable, CancellationToken ct = default)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = executable,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        startInfo.ArgumentList.Add("-version");
+
+        Process process;
+        try
+        {
+            process = Process.Start(startInfo)
+                ?? throw new InvalidOperationException($"Required ffmpeg executable '{executable}' could not start.");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or FileNotFoundException)
+        {
+            throw new InvalidOperationException($"Required ffmpeg executable '{executable}' is unavailable.", ex);
+        }
+
+        using (process)
+        using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+        using (var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token))
+        {
+            var outputTask = process.StandardOutput.ReadToEndAsync();
+            var errorTask = process.StandardError.ReadToEndAsync();
+            try
+            {
+                await process.WaitForExitAsync(linked.Token);
+            }
+            catch (OperationCanceledException ex)
+            {
+                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                if (ct.IsCancellationRequested)
+                    throw;
+                throw new InvalidOperationException($"Required ffmpeg executable '{executable}' timed out.", ex);
+            }
+
+            var output = await outputTask;
+            var error = await errorTask;
+            if (process.ExitCode != 0 || !output.StartsWith("ffmpeg version", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(
+                    $"Required ffmpeg executable '{executable}' failed its -version check: {error}");
+        }
     }
 
     private async Task RunFfmpegAsync(string arguments, CancellationToken ct)
