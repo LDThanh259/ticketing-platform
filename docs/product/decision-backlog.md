@@ -16,7 +16,6 @@ Theo yêu cầu trực tiếp của owner trong phiên bàn giao: **ưu tiên x�
 
 | ID | Quyết định | Trạng thái |
 |---|---|---|
-| PD-001 | Guest checkout có thể bật/tắt theo platform/event policy | Decided |
 | PD-002 | Payment provider MVP là VNPAY | Decided |
 | PD-003 | Thị trường/currency MVP là Việt Nam/VND | Decided |
 | PD-004 | MVP hỗ trợ cả GA và reserved seating | Decided |
@@ -25,6 +24,15 @@ Theo yêu cầu trực tiếp của owner trong phiên bàn giao: **ưu tiên x�
 | PD-007 | Organizer/event review có thể cấu hình Required/Optional | Decided |
 
 ## Quyết định còn mở
+
+### PD-001: Guest checkout và xác minh guest
+
+**Trạng thái:** Còn mở. Guest checkout đang tắt trong MVP; Booking API yêu cầu session của account.
+
+- **Câu hỏi:** Nếu mở guest checkout, guest bị tắt mặc định hay bật theo platform/event? Xác minh bằng email, OTP điện thoại hay cả hai? Order được liên kết hoặc chuyển sang account như thế nào?
+- **Phương án:** (1) tiếp tục tắt guest; (2) chỉ bật sau xác minh email; (3) bật theo policy với xác minh email/OTP được cấu hình.
+- **Đề xuất:** giữ guest tắt cho đến khi owner chọn default, phương thức xác minh và quy tắc liên kết account.
+- **Người quyết:** Product/owner, cùng Security/Identity cho phương thức xác minh.
 
 ### PD-010: Contract, key và vận hành Admission Phase 9
 
@@ -373,8 +381,6 @@ Cần xác định:
 
 ## Các chi tiết cần làm rõ từ quyết định đã chốt
 
-- Guest checkout được bật mặc định hay organizer phải opt-in?
-- Guest xác minh bằng email, OTP điện thoại hay cả hai?
 - Auto-publish áp dụng cho organizer đã trusted hay cho mọi organizer qua risk rules?
 - SLA hoàn tiền của `LateSuccessRefundPending` và ai chịu phí.
 - VNPAY integration mode, webhook/IPN contract và reconciliation schedule.
