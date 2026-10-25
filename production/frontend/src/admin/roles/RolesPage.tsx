@@ -5,6 +5,7 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { ApiError, useAuth } from '../../shared/auth';
 import { InputField } from '../../components/fields/InputField';
 import { SwitchField } from '../../components/fields/SwitchField';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { identityScopeLabel } from '../identityLabels';
 
 export interface RoleDto {
@@ -205,6 +206,7 @@ function PermissionMatrix({
 }
 
 export function RolesPage() {
+  const confirm = useConfirm();
   const { session } = useAuth();
   const privilegedMfaRequired = session?.privilegedMfaRequired !== false;
   const [roles, setRoles] = useState<RoleDto[]>([]);
@@ -315,7 +317,7 @@ export function RolesPage() {
   };
 
   const handleDelete = async (role: RoleDto) => {
-    if (!window.confirm(`Delete role ${role.name}?`)) return;
+    if (!(await confirm({ title: 'Delete role?', description: `Delete the role “${role.name}”?`, confirmLabel: 'Delete role', tone: 'danger' }))) return;
     try {
       await apiFetch(`/api/v1/identity/roles/${role.id}`, { method: 'DELETE' });
       await loadRoles();

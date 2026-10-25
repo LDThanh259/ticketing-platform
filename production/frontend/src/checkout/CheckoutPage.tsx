@@ -17,6 +17,7 @@ import { ApiError } from '../shared/apiTypes';
 import { catalogApi, type PublicTicketTypeDto } from '../shared/catalogApi';
 import { inventoryApi } from '../shared/inventoryApi';
 import { LoadingState } from '../components/ui/LoadingState';
+import { useConfirm } from '../components/ui/ConfirmDialog';
 import { formatDateOnly, formatTimeOnly } from '../catalog/catalogUtils';
 import { formatMinor, resolveCurrency, toMinor, type SupportedCurrency } from '../shared/money';
 import {
@@ -53,6 +54,7 @@ type CheckoutTicketLine = { ticketTypeId: string; name: string; quantity: number
 export function CheckoutPage() {
   const { holdId = '' } = useParams<{ holdId: string }>();
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const [load, setLoad] = useState<LoadState>({ phase: 'loading' });
   const [order, setOrder] = useState<OrderView | null>(null);
   const [notice, setNotice] = useState('');
@@ -451,7 +453,7 @@ export function CheckoutPage() {
   );
 
   const cancelHold = useCallback(async () => {
-    if (!window.confirm('Hủy lượt giữ vé và quay lại chọn vé? Ghế sẽ được mở bán lại cho người khác.')) return;
+    if (cancelling) return;
     setCancelling(true);
     try {
       await bookingApi.cancelHold(holdId);
@@ -461,11 +463,10 @@ export function CheckoutPage() {
       setNotice(cancelMessage(error));
       setCancelling(false);
     }
-  }, [holdId, navigate, pointer]);
+  }, [cancelling, holdId, navigate, pointer]);
 
   const cancelOrder = useCallback(async () => {
     if (!order || order.status !== 'PendingPayment' || cancelling) return;
-    if (!window.confirm('Hủy đơn này và mở bán lại các vé đã giữ? Nếu bạn đã hoàn tất giao dịch ở cổng thanh toán, giao dịch vẫn cần được xác minh; hủy đơn không đồng nghĩa với xác nhận hoàn tiền.')) return;
     setCancelling(true);
     setNotice('');
     try {
@@ -486,6 +487,26 @@ export function CheckoutPage() {
       setCancelling(false);
     }
   }, [cancelling, navigate, order, pointer]);
+
+  const requestCancelHold = async () => {
+    if (cancelling) return;
+    if (await confirm({
+      title: 'Hủy lượt giữ vé?',
+      description: 'Lượt giữ vé sẽ kết thúc và ghế được mở bán lại cho người khác.',
+      confirmLabel: 'Hủy lượt giữ vé',
+      tone: 'danger',
+    })) await cancelHold();
+  };
+
+  const requestCancelOrder = async () => {
+    if (!order || order.status !== 'PendingPayment' || cancelling) return;
+    if (await confirm({
+      title: 'Hủy đơn hàng?',
+      description: 'Các vé trong đơn sẽ được mở bán lại. Nếu bạn đã thanh toán tại cổng, giao dịch vẫn cần được xác minh; hủy đơn không đồng nghĩa với xác nhận hoàn tiền.',
+      confirmLabel: 'Hủy đơn hàng',
+      tone: 'danger',
+    })) await cancelOrder();
+  };
 
   if (load.phase === 'loading') return <main className="page"><LoadingState label="Đang tải phiên giữ chỗ..." /></main>;
 
@@ -677,7 +698,7 @@ export function CheckoutPage() {
               </p>
               <button
                 type="button"
-                onClick={() => void cancelHold()}
+                onClick={() => void requestCancelHold()}
                 disabled={cancelling || expired}
                 className="min-h-11 rounded-lg px-2 text-sm font-semibold text-muted underline underline-offset-4 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
               >
@@ -726,7 +747,7 @@ export function CheckoutPage() {
                 <button
                   type="button"
                   disabled={cancelling || payingWith !== null || pollingPaymentStatus}
-                  onClick={() => void cancelOrder()}
+                  onClick={() => void requestCancelOrder()}
                   className="min-h-11 w-full rounded-lg border border-red-400/40 px-5 py-2 text-sm font-semibold text-red-300 hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
                 >
                   {cancelling ? 'Đang hủy đơn…' : 'Hủy đơn hàng'}
@@ -741,6 +762,7 @@ export function CheckoutPage() {
         )}
 
       </div>
+
     </main>
   );
 }

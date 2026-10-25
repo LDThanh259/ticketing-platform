@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState, useCall
 import { ApiError } from './apiTypes';
 import { apiFetch, SESSION_UNAUTHORIZED_EVENT } from './apiClient.v2';
 import { getCurrentOrganizationId, setCurrentOrganizationId } from './organizationContext';
+import { useConfirm } from '../components/ui/ConfirmDialog';
 
 export { ApiError, type ApiProblemDetails } from './apiTypes';
 
@@ -39,6 +40,7 @@ const guest: UserSessionData = { authenticated: false, authStrength: 'guest' };
 const ORGANIZATION_SUBJECT_KEY = 'ticketing.currentOrganizationSubject';
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const confirm = useConfirm();
   const [session, setSession] = useState<UserSessionData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [sessionError, setSessionError] = useState<unknown | null>(null);
@@ -215,8 +217,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(async (): Promise<boolean> => {
-    request.current?.abort();
-    setIsLoading(true);
     try {
       let pendingOfflineScans = 0;
       try {
@@ -225,12 +225,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // Auth logout must work even where IndexedDB is unavailable.
       }
-      if (pendingOfflineScans > 0 && !window.confirm(
-        `Còn ${pendingOfflineScans} lượt quét offline chưa đồng bộ. Đăng xuất sẽ xóa hàng đợi trên thiết bị. Bạn vẫn muốn tiếp tục?`
-      )) {
-        setIsLoading(false);
-        return false;
-      }
+      if (pendingOfflineScans > 0 && !(await confirm({
+        title: 'Đăng xuất khi còn lượt quét chưa đồng bộ?',
+        description: `Còn ${pendingOfflineScans} lượt quét offline chưa đồng bộ. Đăng xuất sẽ xóa hàng đợi trên thiết bị.`,
+        confirmLabel: 'Đăng xuất',
+        cancelLabel: 'Tiếp tục làm việc',
+        tone: 'danger',
+      }))) return false;
+      request.current?.abort();
+      setIsLoading(true);
       await apiFetch('/auth/logout', { method: 'POST' });
       try {
         const { clearOfflineData } = await import('../scanner/offlineScanner');
@@ -247,7 +250,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsLoading(false);
       return false;
     }
-  }, [invalidate]);
+  }, [confirm, invalidate]);
 
   useEffect(() => {
     if (!session?.authenticated || !session.expiresAt) return;

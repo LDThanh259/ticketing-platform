@@ -25,6 +25,7 @@ import ScopedMediaImage from '../shared/ScopedMediaImage';
 import { catalogApi } from '../shared/catalogApi';
 import { objectApi } from '../shared/objectApi';
 import { useToast } from '../components/ui/Toast';
+import { useConfirm } from '../components/ui/ConfirmDialog';
 
 // ============================================================
 // Types
@@ -333,6 +334,7 @@ export default function MyEventsPage({
   onSetupSeats,
 }: MyEventsPageProps) {
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const { logout: authLogout, hasPermission } = useAuth();
   const toast = useToast();
   const canRead = hasPermission('catalog.events.read.own');
@@ -417,7 +419,12 @@ export default function MyEventsPage({
   };
 
   const cancelEvent = async (event: OrganizerEventDisplay) => {
-    if (!window.confirm(`Hủy sự kiện “${event.title}”?`)) return;
+    if (!(await confirm({
+      title: 'Hủy sự kiện?',
+      description: `Bạn có chắc chắn muốn hủy sự kiện “${event.title}”?`,
+      confirmLabel: 'Hủy sự kiện',
+      tone: 'danger',
+    }))) return;
     try {
       if (!canCancel) return;
       await catalogApi.cancelEvent(event.id, 'Organizer cancelled event.');

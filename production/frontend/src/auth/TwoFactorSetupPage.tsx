@@ -5,6 +5,7 @@ import { Check } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../shared/auth';
 import { useToast } from '../components/ui/Toast';
+import { useConfirm } from '../components/ui/ConfirmDialog';
 import { AuthAlert } from './AuthForm';
 import { getMfaStatus, mfaConfirm, mfaSetup } from './accountApi';
 import type { MfaSetupResult } from './accountApi';
@@ -14,6 +15,7 @@ import { useAccountNavigationWarning } from './useAccountNavigationWarning';
 export function TwoFactorSetupPage() {
   const navigate = useNavigate();
   const toast = useToast();
+  const confirm = useConfirm();
   const { isAuthenticated, session } = useAuth();
   const { messages } = useAccountLanguage();
   const copy = messages.setup;
@@ -89,12 +91,18 @@ export function TwoFactorSetupPage() {
     }
   };
 
-  const goBack = () => {
+  const goBack = async () => {
     if (lockedOnCodes) {
       setCloseBlocked(true);
       return;
     }
-    if (step === 2 && !window.confirm(copy.leaveWarning)) return;
+    if (step === 2 && !(await confirm({
+      title: 'Rời bước thiết lập xác thực hai lớp?',
+      description: copy.leaveWarning,
+      confirmLabel: 'Rời bước thiết lập',
+      cancelLabel: 'Tiếp tục thiết lập',
+      tone: 'danger',
+    }))) return;
     if (step === 2) {
       setStep(1);
       setSetup(null);
