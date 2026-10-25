@@ -90,6 +90,11 @@ function fillBuyer() {
   fireEvent.click(screen.getByRole('checkbox'));
 }
 
+async function paymentButton(provider: 'VNPay' | 'PayPal') {
+  fireEvent.click(await screen.findByRole('radio', { name: new RegExp(provider) }));
+  return screen.findByRole('button', { name: new RegExp(`Thanh toán .* qua ${provider}`) });
+}
+
 const orderCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/booking/orders'));
 const initOf = (call: unknown[]) => call[1] as RequestInit;
 const bodyOf = (call: unknown[]) => JSON.parse(String(initOf(call).body));
@@ -227,9 +232,9 @@ it('redirects to the VNPay redirectUrl and sends no amount the client could tamp
   await waitForPrice();
   fillBuyer();
   fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
-  await screen.findByRole('button', { name: 'Thanh toán bằng VNPay' });
+  await paymentButton('VNPay');
 
-  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng VNPay' }));
+  fireEvent.click(await paymentButton('VNPay'));
   await waitFor(() => expect(redirect.calls).toEqual(['https://sandbox.vnpay.vn/pay?abc']));
 
   const attempt = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/api/payments/attempts'))!;
@@ -258,9 +263,9 @@ it('continues the SAME PayPal approval when the server replays the attempt', asy
   await waitForPrice();
   fillBuyer();
   fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
-  await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
+  await paymentButton('PayPal');
 
-  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  fireEvent.click(await paymentButton('PayPal'));
   await waitFor(() =>
     expect(redirect.calls).toEqual(['https://www.sandbox.paypal.com/checkoutnow?token=PAYPAL-1']));
   const attempt = fetchMock.mock.calls.find(([url]) =>
@@ -288,9 +293,9 @@ it('does not invent a PayPal approval URL when the attempt is no longer usable',
   await waitForPrice();
   fillBuyer();
   fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
-  await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
+  await paymentButton('PayPal');
 
-  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  fireEvent.click(await paymentButton('PayPal'));
   expect(await screen.findByText(/đang ở trạng thái "Paid"/)).toBeInTheDocument();
   expect(redirect.calls).toEqual([]);
 });
@@ -310,9 +315,9 @@ it('reports approval_url_unavailable instead of inventing a URL or claiming succ
   await waitForPrice();
   fillBuyer();
   fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
-  await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
+  await paymentButton('PayPal');
 
-  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  fireEvent.click(await paymentButton('PayPal'));
   expect(await screen.findByText(/không còn lưu đường dẫn phê duyệt/)).toBeInTheDocument();
   expect(redirect.calls).toEqual([]);
 });
@@ -341,14 +346,14 @@ it('rotates the PayPal idempotency key after checkout_creation_failed so the ret
   await waitForPrice();
   fillBuyer();
   fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
-  const paypal = await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
+  const paypal = await paymentButton('PayPal');
 
   fireEvent.click(paypal);
   expect(await screen.findByText(/bắt đầu phiên mới/i)).toBeInTheDocument();
   expect(redirect.calls).toEqual([]);
 
   // Dùng lại đúng key cũ sẽ fail mãi; lần bấm sau phải dùng key MỚI.
-  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  fireEvent.click(await paymentButton('PayPal'));
   await waitFor(() =>
     expect(redirect.calls).toEqual(['https://www.sandbox.paypal.com/checkoutnow?token=PAYPAL-3']));
   expect(keys).toHaveLength(2);
@@ -368,14 +373,14 @@ it('surfaces the payment conflict instead of retrying blindly', async () => {
   await waitForPrice();
   fillBuyer();
   fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
-  await screen.findByRole('button', { name: 'Thanh toán bằng VNPay' });
-  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng VNPay' }));
+  await paymentButton('VNPay');
+  fireEvent.click(await paymentButton('VNPay'));
 
   expect(await screen.findByText(/Đang có một yêu cầu thanh toán chưa hoàn tất/)).toBeInTheDocument();
   expect(redirect.calls).toEqual([]);
 });
 
-it('polls the order after an unresolved payment and displays the server status', async () => {
+it('lets the buyer manually refresh the order after an unresolved payment', async () => {
   const paidOrder = { ...ORDER, status: 'Paid' };
   fetchMock.mockImplementation(async (url: string) => {
     if (url.endsWith('/api/booking/holds/hold-1')) return raw(HOLD);
@@ -391,8 +396,9 @@ it('polls the order after an unresolved payment and displays the server status',
   await waitForPrice();
   fillBuyer();
   fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Thanh toán bằng VNPay' }));
+  fireEvent.click(await paymentButton('VNPay'));
 
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra trạng thái' }));
   expect(await screen.findByText('Thanh toán đã được xác nhận.')).toBeInTheDocument();
   expect(screen.getByText('Paid', { exact: true })).toBeInTheDocument();
   expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/booking/orders/order-1'))).toBe(true);
@@ -414,8 +420,8 @@ it('names the blocking provider when another one is still in progress', async ()
   await waitForPrice();
   fillBuyer();
   fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
-  await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
-  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  await paymentButton('PayPal');
+  fireEvent.click(await paymentButton('PayPal'));
 
   expect(await screen.findByText(/phiên thanh toán VNPay chưa hoàn tất/)).toBeInTheDocument();
   // KHÔNG điều hướng tới PayPal khi phiên của provider khác vẫn đang mở.
@@ -436,8 +442,8 @@ it('falls back to the generic conflict message for an unrecognised provider', as
   await waitForPrice();
   fillBuyer();
   fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
-  await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
-  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  await paymentButton('PayPal');
+  fireEvent.click(await paymentButton('PayPal'));
 
   expect(await screen.findByText(/Đang có một yêu cầu thanh toán chưa hoàn tất/)).toBeInTheDocument();
   expect(redirect.calls).toEqual([]);
@@ -462,14 +468,14 @@ it('explains an unsupported currency instead of inviting a pointless retry', asy
   await waitForPrice();
   fillBuyer();
   fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
-  await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
+  await paymentButton('PayPal');
 
-  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  fireEvent.click(await paymentButton('PayPal'));
   expect(await screen.findByText(/Cổng PayPal không hỗ trợ loại tiền tệ/)).toBeInTheDocument();
   expect(redirect.calls).toEqual([]);
   // Bấm lại sẽ dùng CÙNG một khoá (không có cờ retry) — thông điệp không được hứa là bấm
   // lại được, và cũng không được tự xoay khoá trong lúc này.
-  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  fireEvent.click(await paymentButton('PayPal'));
   await waitFor(() => expect(calls).toBe(2));
   expect(await screen.findByText(/Cổng PayPal không hỗ trợ loại tiền tệ/)).toBeInTheDocument();
 });
@@ -488,7 +494,7 @@ it('explains that a zero-total order cannot start a payment session', async () =
   await waitForPrice();
   fillBuyer();
   fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  fireEvent.click(await paymentButton('PayPal'));
 
   expect(await screen.findByText(/không có số tiền cần thanh toán/)).toBeInTheDocument();
   expect(redirect.calls).toEqual([]);
@@ -527,13 +533,13 @@ it('explains a key already consumed by the other provider and recovers on retry'
   await waitForPrice();
   fillBuyer();
   fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
-  await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' });
+  await paymentButton('PayPal');
 
-  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  fireEvent.click(await paymentButton('PayPal'));
   expect(await screen.findByText(/đã được dùng cho VNPay/)).toBeInTheDocument();
   expect(redirect.calls).toEqual([]);
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Thanh toán bằng PayPal' }));
+  fireEvent.click(await paymentButton('PayPal'));
   await waitFor(() =>
     expect(redirect.calls).toEqual(['https://www.sandbox.paypal.com/checkoutnow?token=PAYPAL-KEY']));
 });
@@ -602,7 +608,7 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
     open();
 
     expect(await screen.findByText(/Mã đơn/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Thanh toán bằng VNPay' })).toBeInTheDocument();
+    expect(await paymentButton('VNPay')).toBeInTheDocument();
     // Không bắt buyer tạo đơn thứ hai — server sẽ trả ORDER_ALREADY_CREATED.
     expect(screen.queryByRole('button', { name: /Tạo đơn/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Họ và tên')).not.toBeInTheDocument();
@@ -622,7 +628,7 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
     expect(await screen.findByText('Paid')).toBeInTheDocument();
     expect(screen.queryByText(/không thể tiếp tục|Không thể tiếp tục thanh toán/)).not.toBeInTheDocument();
     // Đã trả tiền thì không còn cho chọn cổng thanh toán.
-    expect(screen.getByRole('button', { name: 'Thanh toán bằng VNPay' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Thanh toán .* qua VNPay/ })).not.toBeInTheDocument();
   });
 
   it('ignores a stored order that belongs to a different hold', async () => {
@@ -689,7 +695,7 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
     failing = false;
     fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
 
-    expect(await screen.findByRole('button', { name: 'Thanh toán bằng VNPay' })).toBeInTheDocument();
+    expect(await paymentButton('VNPay')).toBeInTheDocument();
     expect(screen.queryByLabelText('Họ và tên')).not.toBeInTheDocument();
   });
 
@@ -796,7 +802,7 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
       raw({ error: 'currency_not_supported', provider: 'VNPay', currency: 'USD' }, 409),
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Thanh toán bằng VNPay' }));
+    fireEvent.click(await paymentButton('VNPay'));
 
     // Thông báo phải nói rõ CỔNG nào không dùng được và vì sao, không phải lỗi chung.
     expect(await screen.findByText(/VNPay/)).toBeInTheDocument();
