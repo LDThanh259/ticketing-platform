@@ -115,6 +115,12 @@ public sealed record OrderView(
     string? VenueAddress = null,
     DateTime? PaidAt = null);
 
+/// <summary>
+/// Contact details for the paid order's own receipt view. This PII is returned only by the
+/// owner-scoped, no-store receipt endpoint; it is intentionally excluded from OrderView.
+/// </summary>
+public sealed record OrderReceiptView(string? BuyerFullName, string? BuyerEmail, string? BuyerPhone);
+
 /// <summary>Snapshot giá tại thời điểm checkout, gom theo TicketTypeId.</summary>
 public sealed record OrderItemView(Guid TicketTypeId, int Quantity, long UnitPriceMinor, string? TicketTypeName = null);
 

@@ -19,7 +19,7 @@ import type { SupportedCurrency } from './money';
 // đối chiếu lại trước khi dùng type generated cho module này.
 //
 // Lưu ý PII: KHÔNG có endpoint nào ở đây nhận `actorId`; server luôn resolve actor từ
-// session. Response không chứa PII buyer hay dữ liệu thanh toán.
+// session. OrderView không chứa PII; contact chỉ lấy qua endpoint receipt owner-scoped.
 // =====================================================================================
 
 const BOOKING = '/api/booking';
@@ -153,6 +153,12 @@ export interface OrderView {
   feeBearer: 'Organizer';
   feePolicyId: string;
   feePolicyVersion: number;
+}
+
+export interface OrderReceiptView {
+  buyerFullName: string | null;
+  buyerEmail: string | null;
+  buyerPhone: string | null;
 }
 
 export interface OrderPage {
@@ -410,6 +416,10 @@ export const bookingApi = {
   /** Nguồn hiển thị trạng thái sau khi quay lại từ provider. */
   getOrder(orderId: string, signal?: AbortSignal) {
     return apiFetch<OrderView>(`${BOOKING}/orders/${encodeURIComponent(orderId)}`, { signal });
+  },
+
+  getOrderReceipt(orderId: string, signal?: AbortSignal) {
+    return apiFetch<OrderReceiptView>(`${BOOKING}/orders/${encodeURIComponent(orderId)}/receipt`, { signal, cache: 'no-store' });
   },
 
   listOrders(page = 1, pageSize = 100, signal?: AbortSignal) {
