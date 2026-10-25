@@ -21,6 +21,7 @@ namespace Ticketing.Booking.Api;
 ///   POST   /api/booking/orders       201 tạo mới / 200 idempotent replay
 ///   GET    /api/booking/orders       200 { items, totalCount, page, pageSize }
 ///   GET    /api/booking/orders/{id}  200 (chỉ owner; đơn lạ và không tồn tại cùng 404)
+///   GET    /api/booking/orders/{id}/receipt  200 (chỉ owner, đơn Paid; contact fields, no-store)
 ///
 /// Auth: RequireAuthorization() trên cả group + resolve actor từ ICurrentUserContext.
 /// Body KHÔNG bao giờ mang actor/user id — client gửi thêm cũng bị bỏ qua.
@@ -48,6 +49,7 @@ public static class BookingPublicEndpoints
         group.MapPost("/orders/{id:guid}/cancel", CancelOrderAsync).RequireRateLimiting(BookingRateLimitPolicies.Write);
         group.MapGet("/orders", ListOrdersAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
         group.MapGet("/orders/{id:guid}", GetOrderAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
+        group.MapGet("/orders/{id:guid}/receipt", GetOrderReceiptAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
 
         return app;
     }
@@ -351,6 +353,20 @@ public static class BookingPublicEndpoints
 
         var order = await queries.GetOrderAsync(id, actor, ct);
         return order is null ? BookingProblem.NotFound(http) : Results.Ok(order);
+    }
+
+    private static async Task<IResult> GetOrderReceiptAsync(
+        HttpContext http,
+        Guid id,
+        BookingQueries queries,
+        ICurrentUserContext currentUser,
+        CancellationToken ct)
+    {
+        if (currentUser.UserId is not Guid actor) return BookingProblem.Unauthorized(http);
+        var receipt = await queries.GetPaidOrderReceiptAsync(id, actor, ct);
+        if (receipt is null) return BookingProblem.NotFound(http);
+        http.Response.Headers.CacheControl = "no-store";
+        return Results.Ok(receipt);
     }
 
     private static DateTime Utc(DateTime value) =>

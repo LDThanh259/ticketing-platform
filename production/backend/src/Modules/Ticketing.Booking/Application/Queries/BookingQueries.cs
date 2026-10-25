@@ -59,6 +59,12 @@ public sealed class BookingQueries(BookingDbContext db)
         return order is null ? null : ToView(order, await ReadDbNowAsync(ct));
     }
 
+    public Task<OrderReceiptView?> GetPaidOrderReceiptAsync(Guid orderId, Guid actorId, CancellationToken ct) =>
+        db.Orders.AsNoTracking()
+            .Where(order => order.Id == orderId && order.ActorId == actorId && order.Status == OrderStatus.Paid)
+            .Select(order => new OrderReceiptView(order.BuyerFullName, order.BuyerEmail, order.BuyerPhone))
+            .SingleOrDefaultAsync(ct);
+
     /// <summary>
     /// Lịch sử đơn của actor. Owner scope lọc TRƯỚC rồi mới đếm và phân trang — totalCount
     /// chỉ đếm trong scope của actor, không bao giờ lộ tổng số đơn của hệ thống.

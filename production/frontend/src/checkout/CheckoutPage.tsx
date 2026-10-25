@@ -12,14 +12,17 @@ import {
   type HoldView,
   type FeeQuote,
   type OrderView,
+  type OrderReceiptView,
 } from '../shared/bookingApi';
 import { ApiError } from '../shared/apiTypes';
 import { catalogApi, type PublicTicketTypeDto } from '../shared/catalogApi';
 import { inventoryApi } from '../shared/inventoryApi';
+import { ticketApi, type TicketQr, type TicketView } from '../shared/ticketApi';
 import { LoadingState } from '../components/ui/LoadingState';
 import { useConfirm } from '../components/ui/ConfirmDialog';
 import { formatDateOnly, formatTimeOnly, mediaUrl } from '../catalog/catalogUtils';
 import { formatMinor, resolveCurrency, toMinor, type SupportedCurrency } from '../shared/money';
+import { QRCodeCanvas } from 'qrcode.react';
 import {
   CHECKOUT_TERMS_VERSION,
   IdempotencyKey,
@@ -39,12 +42,14 @@ import {
   ArrowRight,
   Building2,
   CalendarDays,
+  CalendarPlus,
   Check,
   ChevronDown,
   ChevronLeft,
   CircleAlert,
   Clock3,
   CreditCard,
+  Download,
   Info,
   LockKeyhole,
   Loader2,
@@ -841,6 +846,16 @@ export function CheckoutPage() {
 
         <div className="mt-6 grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(320px,0.96fr)] lg:gap-6">
           {isPaypalVerification && order && paypalReturn ? (
+            paypalPaid ? (
+              <PaidTicketReceipt
+                order={order}
+                eventTitle={eventTitle}
+                showTime={showTime}
+                locationName={locationName}
+                locationAddress={locationAddress}
+                ticketName={summaryLines[0]?.name}
+              />
+            ) : (
             <section className="rounded-[20px] border border-border bg-surface p-5 sm:p-7 lg:p-8">
               <div className={`mx-auto flex h-[72px] w-[72px] items-center justify-center rounded-2xl ${paypalPaid ? 'bg-accent/15 text-accent' : paypalAwaiting ? 'bg-amber-400/10 text-amber-300' : 'bg-red-400/10 text-red-300'}`}>
                 {paypalPaid ? <Check className="h-8 w-8" aria-hidden="true" /> : paypalAwaiting ? <Loader2 className="h-8 w-8 animate-spin" aria-hidden="true" /> : <CircleAlert className="h-8 w-8" aria-hidden="true" />}
@@ -912,6 +927,7 @@ export function CheckoutPage() {
                 </dl>
               </details>
             </section>
+            )
           ) : !order || showInformationStep ? (
             <section className="rounded-[20px] border border-border bg-surface p-5 sm:p-7 lg:p-8">
               <div className="mb-6">
@@ -1154,6 +1170,195 @@ export function CheckoutPage() {
       </div>
     </main>
   );
+}
+
+function PaidTicketReceipt({
+  order,
+  eventTitle,
+  showTime,
+  locationName,
+  locationAddress,
+  ticketName,
+}: {
+  order: OrderView;
+  eventTitle: string;
+  showTime: string;
+  locationName: string;
+  locationAddress: string;
+  ticketName?: string;
+}) {
+  const [tickets, setTickets] = useState<TicketView[]>([]);
+  const [qr, setQr] = useState<TicketQr | null>(null);
+  const [receipt, setReceipt] = useState<OrderReceiptView | null>(null);
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'pending' | 'error'>('loading');
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setPhase('loading');
+    setTickets([]);
+    setQr(null);
+    setReceipt(null);
+
+    void bookingApi.getOrderReceipt(order.orderId, controller.signal)
+      .then((value) => { if (!controller.signal.aborted) setReceipt(value); })
+      .catch(() => { /* Receipt details stay optional; the ticket and order remain visible. */ });
+
+    void (async () => {
+      try {
+        let issued: TicketView[] = [];
+        const delays = [0, 2_000, 5_000, 10_000];
+        for (const delay of delays) {
+          if (delay > 0) await waitFor(delay, controller.signal);
+          if (controller.signal.aborted) return;
+          const page = await ticketApi.list(controller.signal, undefined, 100);
+          issued = page.items.filter((ticket) => ticket.orderId === order.orderId && ticket.status === 'Issued');
+          if (issued.length > 0) break;
+        }
+        if (controller.signal.aborted) return;
+        setTickets(issued);
+        if (issued.length === 0) { setPhase('pending'); return; }
+        const ticketQr = await ticketApi.qr(issued[0].ticketId, controller.signal);
+        if (controller.signal.aborted) return;
+        setQr(ticketQr);
+        setPhase('ready');
+      } catch {
+        if (!controller.signal.aborted) setPhase('error');
+      }
+    })();
+
+    return () => controller.abort();
+  }, [attempt, order.orderId]);
+
+  const ticket = tickets[0];
+  const email = receipt?.buyerEmail || 'email nhận vé đã cung cấp';
+  const orderCode = order.orderId.slice(0, 8).toUpperCase();
+
+  return (
+    <section className="rounded-[20px] border border-border bg-surface p-5 sm:p-7 lg:p-8">
+      <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-accent/15 text-accent">
+        <Check className="h-8 w-8" aria-hidden="true" />
+      </div>
+      <h2 className="mt-4 text-center text-2xl font-extrabold tracking-tight text-ink sm:text-[28px]">Đặt vé thành công!</h2>
+      <p className="mx-auto mt-2 max-w-xl text-center text-sm leading-6 text-muted">
+        Vé điện tử đã được gửi tới <strong className="font-bold text-ink">{email}</strong>. Bạn cũng có thể dùng vé bên dưới để vào cổng.
+      </p>
+
+      <div className="mt-6 overflow-hidden rounded-2xl border border-border bg-[#0d1013]">
+        <div className="grid sm:grid-cols-[minmax(0,1fr)_190px]">
+          <div className="relative overflow-hidden bg-[radial-gradient(ellipse_at_0%_0%,rgba(34,197,94,0.23),transparent_68%),radial-gradient(ellipse_at_100%_100%,rgba(14,165,233,0.14),transparent_58%),#111519] p-5 sm:p-6">
+            <span className="inline-flex rounded-lg bg-[#07120d]/90 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-accent">
+              Vé điện tử · {ticketName || order.items[0]?.ticketTypeName || 'Vé'}
+            </span>
+            <h3 className="mt-4 text-xl font-extrabold leading-snug text-ink">{eventTitle}</h3>
+            <p className="mt-4 flex items-start gap-3 text-sm font-semibold text-ink">
+              <CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+              <span>{showTime || (order.showStartAt ? `${formatDateOnly(order.showStartAt)} · ${formatTimeOnly(order.showStartAt)}` : 'Thời gian đang cập nhật')}</span>
+            </p>
+            <p className="mt-3 flex items-start gap-3 text-sm text-ink">
+              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+              <span>{locationName}{locationAddress && <span className="mt-1 block leading-5 text-muted">{locationAddress}</span>}</span>
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-4 border-t border-white/10 pt-4 text-sm sm:grid-cols-3">
+              <div><p className="text-xs font-bold uppercase tracking-wide text-muted">Hạng vé</p><p className="mt-1 font-extrabold text-ink">{ticketName || order.items[0]?.ticketTypeName || 'Vé điện tử'}</p></div>
+              <div><p className="text-xs font-bold uppercase tracking-wide text-muted">Ghế</p><p className="mt-1 font-extrabold text-ink">{ticket?.seatLabel || '—'}</p></div>
+              <div className="col-span-2 sm:col-span-1"><p className="text-xs font-bold uppercase tracking-wide text-muted">Người nhận</p><p className="mt-1 font-extrabold text-ink">{receipt?.buyerFullName || 'Người mua vé'}</p></div>
+            </div>
+          </div>
+
+          <div className="flex min-h-[220px] flex-col items-center justify-center border-t border-dashed border-border p-5 text-center sm:border-l sm:border-t-0">
+            {phase === 'ready' && qr ? (
+              <div className="rounded-2xl bg-white p-3" role="img" aria-label={`Mã QR vé ${eventTitle}`}>
+                <QRCodeCanvas value={qr.token} size={148} marginSize={1} />
+              </div>
+            ) : phase === 'loading' ? (
+              <div role="status" className="flex h-[172px] items-center justify-center text-sm text-muted">Đang tải vé…</div>
+            ) : (
+              <div className="flex h-[172px] flex-col items-center justify-center gap-2 text-sm text-muted">
+                <QrCode className="h-8 w-8 text-accent" aria-hidden="true" />
+                {phase === 'pending' ? 'Vé đang được phát hành' : 'Chưa tải được mã QR'}
+                <button type="button" onClick={() => setAttempt((value) => value + 1)} className="font-bold text-accent underline underline-offset-4">Thử lại</button>
+              </div>
+            )}
+            {ticket && <><p className="mt-3 text-sm font-bold text-ink">Quét mã tại cổng soát vé</p><p className="mt-1 font-mono text-xs tracking-wide text-muted">{orderCode} · {ticket.seatLabel || 'GA'}</p></>}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-2 sm:grid-cols-3">
+        <button type="button" onClick={() => window.print()} title="Chọn Lưu thành PDF trong hộp thoại in" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-extrabold text-black transition-[filter] hover:brightness-110">
+          <Download className="h-4 w-4" aria-hidden="true" /> Tải vé (PDF)
+        </button>
+        <button type="button" disabled={!order.showStartAt} onClick={() => downloadCalendarEvent(eventTitle, order.showStartAt!, locationName, order.orderId)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border px-3 text-sm font-bold text-ink transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50">
+          <CalendarPlus className="h-4 w-4" aria-hidden="true" /> Thêm vào lịch
+        </button>
+        <button type="button" disabled title="Hệ thống chưa hỗ trợ gửi lại email từ màn này. Email vé được gửi tự động sau khi thanh toán." className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border px-3 text-sm font-bold text-ink disabled:cursor-not-allowed disabled:opacity-60">
+          <Mail className="h-4 w-4" aria-hidden="true" /> Gửi lại email
+        </button>
+      </div>
+      <p className="mt-2 text-center text-xs leading-5 text-muted">Email vé được gửi tự động sau khi thanh toán. Nếu chưa nhận, hãy kiểm tra thư rác hoặc mở ví vé.</p>
+
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <section className="rounded-2xl border border-border bg-[#111519] p-4">
+          <h3 className="font-extrabold text-ink">Chi tiết đơn hàng</h3>
+          <dl className="mt-3 space-y-2.5 text-sm">
+            <ReceiptRow label="Mã đơn" value={order.orderId} />
+            <ReceiptRow label="Email nhận vé" value={receipt?.buyerEmail || 'Email đã cung cấp lúc đặt vé'} />
+            {receipt?.buyerPhone && <ReceiptRow label="Số điện thoại" value={receipt.buyerPhone} />}
+            <ReceiptRow label="Phương thức" value="PayPal" />
+            <div className="flex items-center justify-between gap-3 border-t border-border pt-3 font-extrabold text-ink"><dt>Đã thanh toán</dt><dd className="text-lg tabular-nums">{formatMinor(order.buyerTotalMinor, order.currency)}</dd></div>
+          </dl>
+        </section>
+
+        <section className="rounded-2xl border border-border bg-[#111519] p-4">
+          <h3 className="font-extrabold text-ink">Lưu ý khi vào cổng</h3>
+          <ul className="mt-3 space-y-3 text-sm leading-5 text-muted">
+            <li className="flex gap-2.5"><Check className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />Xuất trình mã QR trên điện thoại hoặc bản in tại cổng soát vé.</li>
+            <li className="flex gap-2.5"><Check className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />Không chia sẻ ảnh mã QR công khai để tránh bị người khác dùng trước.</li>
+            <li className="flex gap-2.5"><Check className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />Chưa thấy email? Kiểm tra thư rác hoặc mở ví vé để xem vé đã cấp.</li>
+          </ul>
+          <p className="mt-4 text-sm leading-5 text-muted">Cần hỗ trợ? Hãy liên hệ ban tổ chức và cung cấp mã đơn ở bên cạnh.</p>
+        </section>
+      </div>
+
+      <Link to="/catalog" className="mt-5 block min-h-11 text-center text-sm font-semibold text-muted underline underline-offset-4 transition-colors hover:text-ink">Về danh sách sự kiện</Link>
+    </section>
+  );
+}
+
+function ReceiptRow({ label, value }: { label: string; value: string }) {
+  return <div className="flex items-start justify-between gap-3"><dt className="shrink-0 text-muted">{label}</dt><dd className="break-all text-right font-medium text-ink">{value}</dd></div>;
+}
+
+function downloadCalendarEvent(title: string, startsAt: string, location: string, orderId: string) {
+  const escape = (value: string) => value.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+  const start = new Date(startsAt);
+  if (!Number.isFinite(start.getTime())) return;
+  const date = start.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  const content = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Ticketing//Checkout//VI', 'BEGIN:VEVENT',
+    `UID:${orderId}@ticketing`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}`,
+    `DTSTART:${date}`, `SUMMARY:${escape(title)}`, `LOCATION:${escape(location)}`, 'END:VEVENT', 'END:VCALENDAR', '',
+  ].join('\r\n');
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/calendar;charset=utf-8' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `ticket-${orderId.slice(0, 8)}.ics`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function waitFor(delayMs: number, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      window.clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, delayMs);
+    signal.addEventListener('abort', finish, { once: true });
+    if (signal.aborted) finish();
+  });
 }
 
 function Field({
