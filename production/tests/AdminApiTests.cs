@@ -372,7 +372,7 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
         var userRoles = factory.Services.GetRequiredService<IUserRoleService>();
 
         userStore.Seed(ActorId, "active", externalSubject: "11111111-1111-1111-1111-111111111111");
-        var role = await roles.CreateAsync(new CreateRoleRequest($"global-admin-{Guid.NewGuid():N}", null, "global", IsSystem: true));
+        var role = await roles.CreateAsync(new CreateRoleRequest($"global-admin-{Guid.NewGuid():N}", null, "global", IsSystem: false));
         foreach (var key in permissionKeys)
         {
             var perm = await permissions.GetByKeyAsync(key)

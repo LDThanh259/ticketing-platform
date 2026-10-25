@@ -32,6 +32,11 @@ public static class BusinessErrorCodes
     public const int AccountConfirmationInvalid = 2009;
     public const int PasswordResetInvalid = 2010;
     public const int LoginFailed = 2011;
+    public const int MembershipVersionConflict = 2012;
+    public const int OrganizationOwnerInvariantViolation = 2013;
+    public const int MembershipSelfChangeForbidden = 2014;
+    public const int SystemRoleReadOnly = 2015;
+    public const int OrganizationAlreadyHasValidOwner = 2016;
 
     // ==========================================
     // 3000 - 3999: Catalog Module

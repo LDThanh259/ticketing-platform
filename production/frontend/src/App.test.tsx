@@ -276,7 +276,7 @@ describe('real application route matching', () => {
     expect(state.reloadSession).toHaveBeenCalledOnce();
   });
 
-  it.each(adminRoutes.filter((route) => !route.authenticatedOnly))(
+  it.each(adminRoutes.filter((route) => !route.authenticatedOnly && route.path !== 'orgs'))(
     'denies unauthorized direct admin route $path',
     ({ path }) => {
       // A different identity permission grants console entry, not this page.
@@ -297,6 +297,14 @@ describe('real application route matching', () => {
       expect(screen.queryByText('Public header')).not.toBeInTheDocument();
     }
   );
+
+  it('admits the common org members route to an organization reader without an admin role', () => {
+    signIn(['identity.users.read.org']);
+    open('/admin/orgs?orgId=org-1');
+
+    expect(screen.getByRole('heading', { name: 'Org members' })).toBeInTheDocument();
+    expect(screen.queryByText('403 — Không có quyền truy cập')).not.toBeInTheDocument();
+  });
 
   it('routes the admin index to the first permitted page, not a hidden dashboard', () => {
     signIn(['identity.users.read.global']);

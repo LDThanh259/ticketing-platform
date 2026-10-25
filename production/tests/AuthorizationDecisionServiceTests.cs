@@ -95,6 +95,7 @@ public class AuthorizationDecisionServiceTests
         var orgB = Guid.NewGuid();
         _store.Organizations[orgA] = ("Org A", "org-a", "active");
         _store.Organizations[orgB] = ("Org B", "org-b", "active");
+        _store.AddOrgMember(orgA, user, "active");
         _orgAuth.ActiveOrgs.Add(orgA);
         var role = await _roles.CreateAsync(new CreateRoleRequest("org_admin", null, "organization"));
         var perm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.lock.org", "identity", "organization"));
@@ -107,11 +108,29 @@ public class AuthorizationDecisionServiceTests
     }
 
     [Fact]
+    public async Task LegacyGlobalRoleAssignmentAtOrganizationScopeDoesNotGrantOrganizationPermission()
+    {
+        var user = NewUser();
+        var orgId = Guid.NewGuid();
+        _store.Organizations[orgId] = ("Org", "org", "active");
+        _store.AddOrgMember(orgId, user, "active");
+        _orgAuth.ActiveOrgs.Add(orgId);
+        var globalRole = await _roles.CreateAsync(new CreateRoleRequest("legacy_global_role", null, "global"));
+        var permission = await _permissions.CreateAsync(new CreatePermissionRequest("identity.roles.manage.org", "identity", "organization"));
+        await _roles.AddPermissionAsync(globalRole.Id, permission.Id);
+        _store.UserRolesByUser.GetOrAdd(user, _ => new())[(globalRole.Id, orgId)] =
+            new InMemoryRbacStore.UserRoleRow(Guid.NewGuid(), user, globalRole.Id, orgId, null, DateTime.UtcNow);
+
+        Assert.False(await _decisions.HasPermissionAsync(user, "identity.roles.manage.org", orgId));
+    }
+
+    [Fact]
     public async Task ScopeBoth_GlobalAssignment_DoesNotApply_WhenOrgIdPresent()
     {
         var user = NewUser();
         var orgA = Guid.NewGuid();
         _store.Organizations[orgA] = ("Org A", "org-a", "active");
+        _store.AddOrgMember(orgA, user, "active");
         _orgAuth.ActiveOrgs.Add(orgA);
         var role = await _roles.CreateAsync(new CreateRoleRequest("support", null, "global"));
         var perm = await _permissions.CreateAsync(new CreatePermissionRequest("events.manage", "events", "both"));
@@ -134,6 +153,7 @@ public class AuthorizationDecisionServiceTests
         var user = NewUser();
         var orgA = Guid.NewGuid();
         _store.Organizations[orgA] = ("Org A", "org-a", "active");
+        _store.AddOrgMember(orgA, user, "active");
         _orgAuth.ActiveOrgs.Add(orgA);
         var role = await _roles.CreateAsync(new CreateRoleRequest("admin", null, "global"));
         var perm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.lock.global", "identity", "global"));
@@ -165,6 +185,7 @@ public class AuthorizationDecisionServiceTests
         var user = NewUser();
         var orgA = Guid.NewGuid();
         _store.Organizations[orgA] = ("Org A", "org-a", "active");
+        _store.AddOrgMember(orgA, user, "suspended");
         // orgA không nằm trong ActiveOrgs → coi như suspended/left.
         var role = await _roles.CreateAsync(new CreateRoleRequest("org_admin", null, "organization"));
         var perm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.lock.org", "identity", "organization"));
@@ -180,6 +201,7 @@ public class AuthorizationDecisionServiceTests
         var user = NewUser();
         var orgA = Guid.NewGuid();
         _store.Organizations[orgA] = ("Org A", "org-a", "active");
+        _store.AddOrgMember(orgA, user, "suspended");
         var role = await _roles.CreateAsync(new CreateRoleRequest("global_admin", null, "global"));
         var permission = await _permissions.CreateAsync(new CreatePermissionRequest("identity.organizations.manage.global", "identity", "global"));
         await _roles.AddPermissionAsync(role.Id, permission.Id);

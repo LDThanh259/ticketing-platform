@@ -21,15 +21,23 @@ public class RbacServiceTests
     [Fact]
     public async Task CreateRole_ThenGet_ReturnsMatchingRole()
     {
-        var role = await _roles.CreateAsync(new CreateRoleRequest("admin", "System admin", "global", IsSystem: true));
+        var role = await _roles.CreateAsync(new CreateRoleRequest("admin", "Admin test role", "global"));
 
         var loaded = await _roles.GetAsync(role.Id);
 
         Assert.NotNull(loaded);
         Assert.Equal("admin", loaded.Name);
         Assert.Equal("global", loaded.Scope);
-        Assert.True(loaded.IsSystem);
+        Assert.False(loaded.IsSystem);
         Assert.Equal(1, loaded.PermissionVersion);
+    }
+
+    [Fact]
+    public async Task CreateRole_ClientCannotMarkRoleAsSystem()
+    {
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            _roles.CreateAsync(new CreateRoleRequest("admin", null, "global", IsSystem: true)));
+        Assert.Empty(_store.Roles);
     }
 
     [Fact]
@@ -63,9 +71,28 @@ public class RbacServiceTests
     [Fact]
     public async Task DeleteRole_SystemRole_Throws()
     {
-        var role = await _roles.CreateAsync(new CreateRoleRequest("admin", null, "global", IsSystem: true));
+        var role = await _roles.CreateAsync(new CreateRoleRequest("admin", null, "global"));
+        _store.Roles[role.Id] = _store.Roles[role.Id] with { IsSystem = true };
 
-        await Assert.ThrowsAsync<DomainException>(() => _roles.DeleteAsync(role.Id));
+        await Assert.ThrowsAsync<ConflictException>(() => _roles.DeleteAsync(role.Id));
+    }
+
+    [Fact]
+    public async Task SystemRoleIsReadOnlyForUserMetadataAndPermissionChanges()
+    {
+        var role = await _roles.CreateAsync(new CreateRoleRequest("seeded", null, "global"));
+        _store.Roles[role.Id] = _store.Roles[role.Id] with { IsSystem = true };
+        var permission = await _permissions.CreateAsync(new CreatePermissionRequest("events.read", "events", "both"));
+
+        var update = await Assert.ThrowsAsync<ConflictException>(() =>
+            _roles.UpdateAsync(role.Id, new UpdateRoleRequest("seeded", "changed", role.RowVersion)));
+        var add = await Assert.ThrowsAsync<ConflictException>(() => _roles.AddPermissionAsync(role.Id, permission.Id));
+        var remove = await Assert.ThrowsAsync<ConflictException>(() => _roles.RemovePermissionAsync(role.Id, permission.Id));
+        var delete = await Assert.ThrowsAsync<ConflictException>(() => _roles.DeleteAsync(role.Id));
+
+        Assert.All(new[] { update, add, remove, delete }, error => Assert.Equal(Ticketing.Core.Resources.BusinessErrorCodes.SystemRoleReadOnly, error.ErrorCode));
+        Assert.False(_store.RolePermissions.ContainsKey(role.Id));
+        Assert.Equal("seeded", _store.Roles[role.Id].Name);
     }
 
     [Fact]
@@ -179,6 +206,8 @@ public class RbacServiceTests
         var orgB = Guid.NewGuid();
         _store.Organizations[orgA] = ("Org A", "org-a", "active");
         _store.Organizations[orgB] = ("Org B", "org-b", "active");
+        _store.AddOrgMember(orgA, user, "active");
+        _store.AddOrgMember(orgB, user, "active");
         var role = await _roles.CreateAsync(new CreateRoleRequest("org_admin", null, "organization"));
 
         await _userRoles.AssignAsync(user, role.Id, orgA, null);

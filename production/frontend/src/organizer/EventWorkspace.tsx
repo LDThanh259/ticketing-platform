@@ -18,10 +18,10 @@ export type EventWorkspaceTab = 'overview' | 'orders' | 'attendees' | 'tickets' 
 
 /**
  * Mỗi tab bị route guard bằng một quyền RIÊNG (xem `App.tsx`): Tổng quan và Báo cáo cần
- * `catalog.events.reports.read`, Thành viên cần `catalog.events.attendees.read`. Hiện tab
+ * `catalog.events.reports.read`, Thành viên cần quyền đọc hoặc quản lý thành viên tổ chức. Hiện tab
  * mà người dùng không mở được là một cái bẫy: bấm vào thì bị chặn, tệ hơn là không thấy.
  */
-const TABS: { key: EventWorkspaceTab; label: { vi: string; en: string }; permission: string }[] = [
+const TABS: { key: EventWorkspaceTab; label: { vi: string; en: string }; permission: string | string[] }[] = [
   { key: 'overview', label: { vi: 'Tổng quan', en: 'Overview' }, permission: 'catalog.events.reports.read' },
   { key: 'orders', label: { vi: 'Đơn hàng', en: 'Orders' }, permission: 'catalog.events.reports.read' },
   { key: 'attendees', label: { vi: 'Khách tham dự', en: 'Attendees' }, permission: 'catalog.events.attendees.read' },
@@ -30,7 +30,7 @@ const TABS: { key: EventWorkspaceTab; label: { vi: string; en: string }; permiss
   { key: 'finance', label: { vi: 'Tài chính', en: 'Finance' }, permission: 'catalog.events.reports.read' },
   { key: 'gates', label: { vi: 'Check-in', en: 'Check-in' }, permission: 'admission.assignment.manage' },
   { key: 'reports', label: { vi: 'Báo cáo', en: 'Reports' }, permission: 'catalog.events.reports.read' },
-  { key: 'team', label: { vi: 'Thành viên', en: 'Team' }, permission: 'identity.roles.manage.org' },
+  { key: 'team', label: { vi: 'Thành viên', en: 'Team' }, permission: ['identity.users.read.org', 'identity.roles.manage.org', 'identity.organizations.read.global', 'identity.organizations.manage.global'] },
   { key: 'settings', label: { vi: 'Cài đặt', en: 'Settings' }, permission: 'catalog.events.update' },
 ];
 
@@ -110,10 +110,12 @@ export function EventWorkspaceLayout() {
     if (orgId) setCurrentOrganizationId(orgId);
   }, [orgId]);
   const [metadata, setMetadata] = useState<{ eventId: string; title: string; subtitle?: ReactNode }>({ eventId, title: 'Đang tải sự kiện…' });
-  const tabs = useMemo(() => TABS.filter((tab) => hasPermission(tab.permission)), [hasPermission]);
+  const tabs = useMemo(() => TABS.filter((tab) => (Array.isArray(tab.permission) ? tab.permission.some(hasPermission) : hasPermission(tab.permission))), [hasPermission]);
   const onNavigate = useCallback((item: OrganizerNavItem) => {
-    navigateRef.current(ORGANIZER_NAV_ROUTES[item]);
-  }, []);
+    navigateRef.current(item === 'members' && orgId
+      ? `/admin/orgs?orgId=${encodeURIComponent(orgId)}`
+      : ORGANIZER_NAV_ROUTES[item]);
+  }, [orgId]);
   const onNavigateAccount = useCallback(() => navigateRef.current('/admin'), []);
   const setWorkspaceMetadata = useCallback((title: string, subtitle?: ReactNode) => {
     setMetadata((current) => current.eventId === eventId && current.title === title && current.subtitle === subtitle
@@ -211,7 +213,7 @@ export default function EventWorkspace({
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const { locale } = useOrganizerLocale();
-  const tabs = TABS.filter((tab) => hasPermission(tab.permission));
+  const tabs = TABS.filter((tab) => (Array.isArray(tab.permission) ? tab.permission.some(hasPermission) : hasPermission(tab.permission)));
 
   useEffect(() => {
     if (sharedMetadata && title !== 'Đang tải sự kiện…') sharedMetadata.setMetadata(title, subtitle);

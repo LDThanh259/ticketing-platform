@@ -4,7 +4,6 @@ import { Ban, Check, Info, Lock, Plus, ShieldCheck, Trash2, X } from 'lucide-rea
 import { apiFetch } from '../../shared/apiClient.v2';
 import { ApiError, useAuth } from '../../shared/auth';
 import { InputField } from '../../components/fields/InputField';
-import { SwitchField } from '../../components/fields/SwitchField';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { identityScopeLabel } from '../identityLabels';
 
@@ -218,7 +217,6 @@ export function RolesPage() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [scope, setScope] = useState('global');
-  const [isSystem, setIsSystem] = useState(false);
   const [rolePermissionStates, setRolePermissionStates] = useState<
     Record<string, RolePermissionState>
   >({});
@@ -283,13 +281,12 @@ export function RolesPage() {
     try {
       await apiFetch('/api/v1/identity/roles', {
         method: 'POST',
-        body: JSON.stringify({ name, description, scope, isSystem }),
+        body: JSON.stringify({ name, description, scope }),
       });
       setActiveModal(null);
       setName('');
       setDescription('');
       setScope('global');
-      setIsSystem(false);
       await loadRoles();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create role');
@@ -386,7 +383,6 @@ export function RolesPage() {
             setName('');
             setDescription('');
             setScope('global');
-            setIsSystem(false);
             setActiveModal('create');
           }}
         >
@@ -494,25 +490,27 @@ export function RolesPage() {
                                 </div>
                               </details>
                               <div className="admin-tree-role-actions">
-                                <button
-                                  className="btn btn-secondary btn-sm"
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedRole(role);
-                                    setName(role.name);
-                                    setDescription(role.description || '');
-                                    setActiveModal('edit');
-                                  }}
-                                >
-                                  Sửa
-                                </button>
-                                <button
-                                  className="btn btn-secondary btn-sm"
-                                  type="button"
-                                  onClick={() => openPermissions(role)}
-                                >
-                                  Phân quyền
-                                </button>
+                                {role.isSystem ? <span className="t-hint">Do seed catalog quản lý · tạo role tùy chỉnh để thay đổi quyền</span> : <>
+                                  <button
+                                    className="btn btn-secondary btn-sm"
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedRole(role);
+                                      setName(role.name);
+                                      setDescription(role.description || '');
+                                      setActiveModal('edit');
+                                    }}
+                                  >
+                                    Sửa
+                                  </button>
+                                  <button
+                                    className="btn btn-secondary btn-sm"
+                                    type="button"
+                                    onClick={() => openPermissions(role)}
+                                  >
+                                    Phân quyền
+                                  </button>
+                                </>}
                                 {!role.isSystem && (
                                   <button
                                     className="btn btn-danger btn-sm"
@@ -683,14 +681,7 @@ export function RolesPage() {
                   <option value="organization">Tổ chức</option>
                 </select>
               </div>
-              <div className="form-group">
-                <SwitchField
-                  id="role-system"
-                  label="Vai trò hệ thống"
-                  checked={isSystem}
-                  onChange={setIsSystem}
-                />
-              </div>
+              <p className="t-hint">Vai trò hệ thống do seed catalog quản lý. Tạo vai trò tùy chỉnh để thiết lập tập quyền riêng.</p>
               <div className="modal-actions">
                 <button
                   type="button"

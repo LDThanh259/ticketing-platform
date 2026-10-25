@@ -1,82 +1,37 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PropsWithChildren } from 'react';
 import EventTeamPage from './EventTeamPage';
 
-const state = vi.hoisted(() => ({ permissions: [] as string[], apiFetch: vi.fn() }));
-vi.mock('../shared/apiClient.v2', () => ({ apiFetch: state.apiFetch }));
-vi.mock('../shared/auth', () => ({ useAuth: () => ({ hasPermission: (key: string) => state.permissions.includes(key) }) }));
 vi.mock('../shared/organizationContext', () => ({ getCurrentOrganizationId: () => 'org-1' }));
-vi.mock('../components/ui/ConfirmDialog', () => ({ useConfirm: () => vi.fn(async () => true) }));
-vi.mock('./OrganizerLayout', () => ({ default: ({ children }: PropsWithChildren) => <>{children}</> }));
 
-const member = { userId: 'user-1', email: 'member@example.test', displayName: 'Member', status: 'active', rowVersion: 1 };
-
-function renderPage() {
-  return render(
-    <MemoryRouter initialEntries={['/my-events/members']}>
-      <EventTeamPage />
-    </MemoryRouter>
-  );
+let currentLocation = '';
+function LocationProbe() {
+  const location = useLocation();
+  currentLocation = `${location.pathname}${location.search}`;
+  return <span>Common organization members</span>;
 }
 
-describe('EventTeamPage membership controls', () => {
-  beforeEach(() => {
-    state.permissions = [];
-    state.apiFetch.mockReset();
-    state.apiFetch.mockImplementation((path: string) =>
-      Promise.resolve(path.endsWith('/members') ? [member] : [])
-    );
+describe('EventTeamPage compatibility redirect', () => {
+  beforeEach(() => { currentLocation = ''; });
+
+  it('redirects the legacy organizer members route to the common page for the selected org', async () => {
+    render(<MemoryRouter initialEntries={['/my-events/members']}><Routes>
+      <Route path="/my-events/members" element={<EventTeamPage />} />
+      <Route path="/admin/orgs" element={<LocationProbe />} />
+    </Routes></MemoryRouter>);
+
+    expect(await screen.findByText('Common organization members')).toBeInTheDocument();
+    await waitFor(() => expect(currentLocation).toBe('/admin/orgs?orgId=org-1'));
   });
 
-  it('shows global status controls to a global manager', async () => {
-    state.permissions = ['identity.organizations.manage.global'];
-    renderPage();
+  it('redirects an old event Team URL to the common page for the route organization', async () => {
+    render(<MemoryRouter initialEntries={['/org/org-2/events/event-4/team']}><Routes>
+      <Route path="/org/:orgId/events/:eventId/team" element={<EventTeamPage />} />
+      <Route path="/admin/orgs" element={<LocationProbe />} />
+    </Routes></MemoryRouter>);
 
-    expect(await screen.findByText(/member@example\.test/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Rời tổ chức' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Tạm ngừng' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Quản lý vai trò và quyền' })).not.toBeInTheDocument();
-  });
-
-  it('shows org-scoped controls without any transition involving left', async () => {
-    state.permissions = ['identity.roles.manage.org'];
-    renderPage();
-
-    expect(await screen.findByText(/member@example\.test/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Tạm ngừng' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Rời tổ chức' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Quản lý vai trò và quyền' })).toBeInTheDocument();
-  });
-
-  it('hides reactivation from an org-scoped manager for a left member', async () => {
-    state.permissions = ['identity.roles.manage.org'];
-    state.apiFetch.mockImplementation((path: string) =>
-      Promise.resolve(path.endsWith('/members') ? [{ ...member, status: 'left' }] : [])
-    );
-    renderPage();
-
-    expect(await screen.findByText(/member@example\.test/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Kích hoạt' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Quản lý vai trò và quyền' })).toBeDisabled();
-  });
-
-  it('shows the backend conflict message when a status change is rejected', async () => {
-    state.permissions = ['identity.organizations.manage.global'];
-    state.apiFetch.mockImplementation((path: string, options?: RequestInit) => {
-      if (options?.method === 'PATCH') return Promise.reject(new Error('Tổ chức phải còn ít nhất một owner đang hoạt động.'));
-      return Promise.resolve(path.endsWith('/members') ? [member] : []);
-    });
-    renderPage();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Rời tổ chức' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('Tổ chức phải còn ít nhất một owner đang hoạt động.');
-    await waitFor(() => expect(state.apiFetch).toHaveBeenCalledWith(
-      '/api/v1/orgs/org-1/members/user-1',
-      expect.objectContaining({ method: 'PATCH' })
-    ));
+    expect(await screen.findByText('Common organization members')).toBeInTheDocument();
+    await waitFor(() => expect(currentLocation).toBe('/admin/orgs?orgId=org-2'));
   });
 });

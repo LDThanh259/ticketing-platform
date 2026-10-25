@@ -179,7 +179,7 @@ public sealed class CatalogReviewPermissionSmokeTests : IClassFixture<WebApplica
         userStore.Seed(userId, "active", externalSubject: userId.ToString());
         var permission = await permissions.GetByKeyAsync(permissionKey)
             ?? await permissions.CreateAsync(new CreatePermissionRequest(permissionKey, "catalog", "global"));
-        var role = await roles.CreateAsync(new CreateRoleRequest($"catalog-review-{Guid.NewGuid():N}", null, "global", IsSystem: true));
+        var role = await roles.CreateAsync(new CreateRoleRequest($"catalog-review-{Guid.NewGuid():N}", null, "global", IsSystem: false));
         await roles.AddPermissionAsync(role.Id, permission.Id);
         await userRoles.AssignAsync(userId, role.Id, null, null);
     }
@@ -198,7 +198,7 @@ public sealed class CatalogReviewPermissionSmokeTests : IClassFixture<WebApplica
         var permission = await permissions.GetByKeyAsync(permissionKey)
             ?? await permissions.CreateAsync(new CreatePermissionRequest(permissionKey, "catalog", "organization"));
         var role = await roles.CreateAsync(new CreateRoleRequest(
-            $"catalog-org-{Guid.NewGuid():N}", null, "organization", IsSystem: true));
+            $"catalog-org-{Guid.NewGuid():N}", null, "organization", IsSystem: false));
         await roles.AddPermissionAsync(role.Id, permission.Id);
         await userRoles.AssignAsync(userId, role.Id, organizationId, null);
     }

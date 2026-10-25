@@ -104,6 +104,7 @@ public class PermissionCacheTests
         var user = NewUser();
         var org = Guid.NewGuid();
         _store.Organizations[org] = ("Org", "org", "active");
+        _store.AddOrgMember(org, user, "active");
         var globalPerm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.read.global", "identity", "global"));
         var orgPerm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.lock.org", "identity", "organization"));
         var globalRole = await _roles.CreateAsync(new CreateRoleRequest("admin", null, "global"));

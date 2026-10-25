@@ -33,6 +33,11 @@ export function operationError(error: unknown): string {
     no_positive_payout_amount: 'Nhóm đơn không có khoản tiền dương để chi trả.',
     payout_reference_required: 'Vui lòng nhập mã giao dịch chi trả, tối đa 200 ký tự.',
     payout_preview_required: 'Hãy tải lại khoản chi trả để xác nhận đúng số đơn và tổng tiền.',
+    '2012': 'Thành viên vừa thay đổi ở nơi khác. Hãy tải lại danh sách rồi thử lại.',
+    '2013': 'Không thể thực hiện vì tổ chức phải còn ít nhất một owner hợp lệ.',
+    '2014': 'Bạn không thể tự tạm đình chỉ hoặc rời khỏi tổ chức.',
+    '2015': 'Vai trò hệ thống chỉ được quản lý bởi seed catalog. Hãy tạo vai trò tùy chỉnh.',
+    '2016': 'Tổ chức hiện đã có owner hợp lệ. Không thể thay thế owner.',
   };
   if (error instanceof ApiError && error.status === 403)
     return 'Bạn thiếu quyền hoặc cần xác thực hai bước. Vào Tài khoản → Bảo mật rồi đăng nhập lại bằng MFA.';
