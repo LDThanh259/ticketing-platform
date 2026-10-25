@@ -192,6 +192,7 @@ export function App() {
               <Route path="/my-events/overview" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><OrganizerPortfolioOverviewPage /></ProtectedRoute>} />
               <Route path="/my-events/orders" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><OrganizerOrderPortfolioPage /></ProtectedRoute>} />
               <Route path="/my-events/tickets" element={<ProtectedRoute permissionKey="catalog.events.attendees.read"><OrganizerTicketsManagementPage /></ProtectedRoute>} />
+              <Route path="/my-events/members" element={<ProtectedRoute permissionKey="identity.roles.manage.org"><EventTeamPage /></ProtectedRoute>} />
               <Route path="/my-events/:eventId/*" element={<LegacyOrganizerEventRedirect />} />
               <Route path="/org/:orgId/events/:eventId" element={<EventWorkspaceLayout />}>
                 <Route index element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventOverviewPage /></ProtectedRoute>} />

@@ -1,10 +1,12 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import EventWorkspace from './EventWorkspace';
 import { apiFetch } from '../shared/apiClient.v2';
 import { operationError } from '../shared/operationErrors';
 import { useConfirm } from '../components/ui/ConfirmDialog';
-import type { UserDto, UserRoleAssignment } from '../admin/users/UsersPage';
+import type { UserPermissionAssignment, UserRoleAssignment } from '../admin/users/UsersPage';
+import { getCurrentOrganizationId } from '../shared/organizationContext';
+import OrganizerLayout from './OrganizerLayout';
 
 type Member = {
   userId: string;
@@ -14,41 +16,62 @@ type Member = {
   rowVersion: number;
 };
 type Role = { id: string; name: string };
+type Permission = { id: string; key: string; description?: string };
 const field =
   'min-h-11 rounded-lg border border-border bg-base px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent';
 const button =
-  'min-h-11 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-ink hover:border-accent disabled:opacity-50';
+  'min-h-11 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-ink hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50';
+
 export default function EventTeamPage() {
   const confirm = useConfirm();
-  const { orgId = '', eventId = '' } = useParams();
+  const { orgId: routeOrgId = '', eventId = '' } = useParams();
+  const [currentOrganizationId, setCurrentOrganizationId] = useState(() => getCurrentOrganizationId() ?? '');
+  const orgId = routeOrgId || currentOrganizationId;
   const [members, setMembers] = useState<Member[]>([]);
-  const [candidates, setCandidates] = useState<UserDto[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
+  const [permissions, setPermissions] = useState<Permission[]>([]);
   const [assigned, setAssigned] = useState<UserRoleAssignment[]>([]);
+  const [memberPermissions, setMemberPermissions] = useState<UserPermissionAssignment[]>([]);
   const [selected, setSelected] = useState<Member | null>(null);
-  const [userId, setUserId] = useState('');
   const [roleId, setRoleId] = useState('');
+  const [permissionId, setPermissionId] = useState('');
+  const [effect, setEffect] = useState<'allow' | 'deny'>('allow');
   const [loading, setLoading] = useState(true);
+  const [assignmentsLoading, setAssignmentsLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [change, setChange] = useState<{ member: Member; status: Member['status'] } | null>(null);
   const base = `/api/v1/orgs/${encodeURIComponent(orgId)}`;
+
+  useEffect(() => {
+    const onOrganizationChanged = () => setCurrentOrganizationId(getCurrentOrganizationId() ?? '');
+    window.addEventListener('ticketing:organization-changed', onOrganizationChanged);
+    return () => window.removeEventListener('ticketing:organization-changed', onOrganizationChanged);
+  }, []);
+
   const load = useCallback(
     async (signal?: AbortSignal) => {
+      if (!orgId) {
+        setMembers([]);
+        setRoles([]);
+        setPermissions([]);
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       setError('');
       try {
-        const [next, users, availableRoles] = await Promise.all([
+        const [nextMembers, availableRoles, availablePermissions] = await Promise.all([
           apiFetch<Member[]>(`${base}/members`, { signal }),
-          apiFetch<UserDto[]>(`${base}/members/candidates`, { signal }),
           apiFetch<Role[]>(`${base}/roles`, { signal }),
+          apiFetch<Permission[]>(`${base}/permissions`, { signal }),
         ]);
         if (!signal?.aborted) {
-          setMembers(next);
-          setCandidates(users);
+          setMembers(nextMembers);
           setRoles(availableRoles);
+          setPermissions(availablePermissions);
         }
       } catch (e) {
         if (!signal?.aborted) setError(operationError(e));
@@ -56,30 +79,54 @@ export default function EventTeamPage() {
         if (!signal?.aborted) setLoading(false);
       }
     },
+    [base, orgId]
+  );
+
+  const loadAssignments = useCallback(
+    async (userId: string, signal?: AbortSignal) => {
+      try {
+        const [nextRoles, nextPermissions] = await Promise.all([
+          apiFetch<UserRoleAssignment[]>(`${base}/members/${userId}/roles`, { signal }),
+          apiFetch<UserPermissionAssignment[]>(`${base}/members/${userId}/permissions`, { signal }),
+        ]);
+        if (!signal?.aborted) {
+          setAssigned(nextRoles);
+          setMemberPermissions(nextPermissions);
+        }
+      } catch (e) {
+        if (!signal?.aborted) setError(operationError(e));
+      } finally {
+        if (!signal?.aborted) setAssignmentsLoading(false);
+      }
+    },
     [base]
   );
+
   useEffect(() => {
-    const c = new AbortController();
+    const controller = new AbortController();
     setSelected(null);
     setAssigned([]);
-    void load(c.signal);
-    return () => c.abort();
+    setMemberPermissions([]);
+    void load(controller.signal);
+    return () => controller.abort();
   }, [load]);
+
   useEffect(() => {
     setAssigned([]);
+    setMemberPermissions([]);
     setRoleId('');
-    if (!selected) return;
-    const c = new AbortController();
-    apiFetch<UserRoleAssignment[]>(`${base}/members/${selected.userId}/roles`, { signal: c.signal })
-      .then((items) => {
-        if (!c.signal.aborted) setAssigned(items);
-      })
-      .catch((e) => {
-        if (!c.signal.aborted) setError(operationError(e));
-      });
-    return () => c.abort();
-  }, [base, selected]);
-  const mutate = async (path: string, method: string, body?: unknown) => {
+    setPermissionId('');
+    if (!selected) {
+      setAssignmentsLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setAssignmentsLoading(true);
+    void loadAssignments(selected.userId, controller.signal);
+    return () => controller.abort();
+  }, [loadAssignments, selected]);
+
+  const mutate = async (path: string, method: string, body?: unknown, keepSelection = false) => {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -90,12 +137,17 @@ export default function EventTeamPage() {
         method,
         body: body === undefined ? undefined : JSON.stringify(body),
       });
-      setNotice('Đã cập nhật thành viên tổ chức.');
-      setSelected(null);
-      setAssigned([]);
+      setNotice('Đã lưu thay đổi.');
       setChange(null);
-      setUserId('');
-      await load();
+      if (!keepSelection) {
+        setSelected(null);
+        setAssigned([]);
+        setMemberPermissions([]);
+        await load();
+      } else if (selected) {
+        setAssignmentsLoading(true);
+        await loadAssignments(selected.userId);
+      }
     } catch (e) {
       setError(operationError(e));
     } finally {
@@ -103,22 +155,21 @@ export default function EventTeamPage() {
       setBusy(false);
     }
   };
-  const add = (event: FormEvent) => {
-    event.preventDefault();
-    if (userId) void mutate('members', 'POST', { userId, status: 'active' });
-  };
-  return (
-    <EventWorkspace eventId={eventId} title="Thành viên tổ chức" activeTab="team">
+
+  const selectedName = selected?.displayName ?? selected?.email ?? selected?.userId;
+
+  const content = (
       <section className="space-y-5 text-ink">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold">Đội ngũ tổ chức</h1>
             <p className="mt-2 text-sm text-muted">
-              Thành viên và vai trò áp dụng cho toàn tổ chức. Phân công quét vé theo suất/cổng nằm
-              trong mục Check-in.
+              Danh sách chỉ gồm thành viên của ban tổ chức này. Quản lý vai trò và quyền riêng cho
+              từng thành viên tại đây; việc thêm user do quản trị viên thực hiện.
             </p>
           </div>
           <button
+            type="button"
             className={button}
             disabled={busy || loading}
             onClick={() => {
@@ -130,41 +181,19 @@ export default function EventTeamPage() {
             Tải lại
           </button>
         </header>
+
         {error && (
           <p className="ui-error-banner" role="alert">
             {error}
           </p>
         )}
         {notice && <p role="status">{notice}</p>}
-        <form onSubmit={add} className="flex flex-wrap gap-3">
-          <label className="grid min-w-0 flex-1 gap-1 text-sm">
-            Thêm thành viên
-            <select
-              className={field}
-              required
-              value={userId}
-              disabled={busy || loading}
-              onChange={(e) => setUserId(e.target.value)}
-            >
-              <option value="">Chọn người dùng</option>
-              {candidates
-                .filter((u) => !members.some((m) => m.userId === u.id))
-                .map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.displayName || u.email}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <button className={button + ' self-end'} disabled={!userId || busy || loading}>
-            Thêm vào tổ chức
-          </button>
-        </form>
+
         {change && (
           <form
             className="space-y-3 rounded-xl border border-border bg-surface p-4"
-            onSubmit={(e) => {
-              e.preventDefault();
+            onSubmit={(event) => {
+              event.preventDefault();
               void mutate(`members/${change.member.userId}`, 'PATCH', {
                 status: change.status,
                 expectedRowVersion: change.member.rowVersion,
@@ -195,109 +224,297 @@ export default function EventTeamPage() {
             </div>
           </form>
         )}
+
         {loading ? (
           <p role="status">Đang tải thành viên…</p>
         ) : members.length === 0 ? (
-          <p>Chưa có thành viên.</p>
+          <p>Chưa có thành viên. Hãy liên hệ quản trị viên để thêm user vào ban tổ chức.</p>
         ) : (
-          members.map((m) => (
-            <article
-              key={m.userId}
-              className="space-y-3 rounded-xl border border-border bg-surface p-4"
-            >
-              <h2 className="font-semibold">{m.displayName ?? m.email ?? m.userId}</h2>
-              <p className="text-sm text-muted">
-                {m.email} ·{' '}
-                {m.status === 'active'
-                  ? 'Hoạt động'
-                  : m.status === 'suspended'
-                    ? 'Tạm ngừng'
-                    : 'Đã rời tổ chức'}
-              </p>
-              <div className="flex flex-wrap gap-3">
-                <button className={button} disabled={busy} onClick={() => setSelected(m)}>
-                  Quản lý vai trò
-                </button>
-                {(['active', 'suspended', 'left'] as const)
-                  .filter((s) => s !== m.status)
-                  .map((status) => (
+          <div className="space-y-3">
+            {members.map((member) => (
+              <article
+                key={member.userId}
+                className="space-y-3 rounded-xl border border-border bg-surface p-4"
+              >
+                <h2 className="font-semibold">
+                  {member.displayName ?? member.email ?? member.userId}
+                </h2>
+                <p className="text-sm text-muted">
+                  {member.email || member.userId} ·{' '}
+                  {member.status === 'active'
+                    ? 'Hoạt động'
+                    : member.status === 'suspended'
+                      ? 'Tạm ngừng'
+                      : 'Đã rời tổ chức'}
+                </p>
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    className={button}
+                    disabled={busy || member.status === 'left'}
+                    title={
+                      member.status === 'left'
+                        ? 'Kích hoạt thành viên để quản lý quyền.'
+                        : undefined
+                    }
+                    aria-pressed={selected?.userId === member.userId}
+                    onClick={() => setSelected(member)}
+                  >
+                    {selected?.userId === member.userId
+                      ? 'Đang quản lý quyền'
+                      : 'Quản lý vai trò và quyền'}
+                  </button>
+                  {(['active', 'suspended', 'left'] as const)
+                    .filter((status) => status !== member.status)
+                    .map((status) => (
+                      <button
+                        type="button"
+                        className={button}
+                        key={status}
+                        disabled={busy}
+                        onClick={() => setChange({ member, status })}
+                      >
+                        {status === 'active'
+                          ? 'Kích hoạt'
+                          : status === 'suspended'
+                            ? 'Tạm ngừng'
+                            : 'Rời tổ chức'}
+                      </button>
+                    ))}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+
+        {selected && (
+          <section
+            className="space-y-5 rounded-xl border border-border bg-surface p-4"
+            aria-labelledby="member-access-title"
+          >
+            <h2 className="text-lg font-bold" id="member-access-title">
+              Quyền truy cập: {selectedName}
+            </h2>
+            {assignmentsLoading ? (
+              <p role="status">Đang tải vai trò và quyền…</p>
+            ) : (
+              <>
+                <div className="space-y-3">
+                  <div>
+                    <h3 className="font-semibold">Vai trò tổ chức</h3>
+                    <p className="text-sm text-muted">Vai trò cấp quyền theo nhóm chức năng.</p>
+                  </div>
+                  {assigned.length === 0 ? (
+                    <p className="text-sm text-muted">Thành viên chưa được gán vai trò.</p>
+                  ) : (
+                    assigned.map((role) => (
+                      <div
+                        key={role.roleId}
+                        className="flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <span>{role.roleName}</span>
+                        <button
+                          type="button"
+                          className={button}
+                          disabled={busy}
+                          onClick={async () => {
+                            if (
+                              await confirm({
+                                title: 'Gỡ vai trò thành viên?',
+                                description: `Gỡ vai trò “${role.roleName}” của thành viên này?`,
+                                confirmLabel: 'Gỡ vai trò',
+                                tone: 'danger',
+                              })
+                            )
+                              await mutate(
+                                `members/${selected.userId}/roles/${role.roleId}`,
+                                'DELETE',
+                                undefined,
+                                true
+                              );
+                          }}
+                        >
+                          Gỡ vai trò
+                        </button>
+                      </div>
+                    ))
+                  )}
+                  <form
+                    className="flex flex-wrap items-end gap-3"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      if (!roleId || selected.status !== 'active') return;
+                      const nextRoleId = roleId;
+                      setRoleId('');
+                      void mutate(
+                        `members/${selected.userId}/roles`,
+                        'POST',
+                        { roleId: nextRoleId },
+                        true
+                      );
+                    }}
+                  >
+                    <label className="grid min-w-0 flex-1 gap-1 text-sm" htmlFor="member-role">
+                      Vai trò mới
+                      <select
+                        id="member-role"
+                        className={field}
+                        required
+                        value={roleId}
+                        disabled={busy || selected.status !== 'active'}
+                        onChange={(event) => setRoleId(event.target.value)}
+                      >
+                        <option value="">Chọn vai trò</option>
+                        {roles
+                          .filter((role) => !assigned.some((current) => current.roleId === role.id))
+                          .map((role) => (
+                            <option value={role.id} key={role.id}>
+                              {role.name}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
                     <button
                       className={button}
-                      key={status}
-                      disabled={busy}
-                      onClick={() => setChange({ member: m, status })}
+                      disabled={busy || !roleId || selected.status !== 'active'}
                     >
-                      {status === 'active'
-                        ? 'Kích hoạt'
-                        : status === 'suspended'
-                          ? 'Tạm ngừng'
-                          : 'Rời tổ chức'}
+                      Gán vai trò
                     </button>
-                  ))}
-              </div>
-            </article>
-          ))
-        )}
-        {selected && (
-          <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
-            <h2 className="font-bold">
-              Vai trò của {selected.displayName ?? selected.email ?? selected.userId}
-            </h2>
-            {assigned.map((r) => (
-              <div key={r.roleId} className="flex flex-wrap items-center justify-between gap-3">
-                <span>{r.roleName}</span>
-                <button
-                  className={button}
-                  disabled={busy}
-                  onClick={async () => {
-                    if (await confirm({
-                      title: 'Gỡ vai trò thành viên?',
-                      description: `Gỡ vai trò “${r.roleName}” của thành viên này?`,
-                      confirmLabel: 'Gỡ vai trò',
-                      tone: 'danger',
-                    })) await mutate(`members/${selected.userId}/roles/${r.roleId}`, 'DELETE');
-                  }}
-                >
-                  Gỡ vai trò
-                </button>
-              </div>
-            ))}
-            <form
-              className="flex flex-wrap gap-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (roleId) void mutate(`members/${selected.userId}/roles`, 'POST', { roleId });
-              }}
-            >
-              <label className="grid flex-1 gap-1 text-sm">
-                Vai trò mới
-                <select
-                  className={field}
-                  required
-                  value={roleId}
-                  disabled={busy || selected.status !== 'active'}
-                  onChange={(e) => setRoleId(e.target.value)}
-                >
-                  <option value="">Chọn vai trò</option>
-                  {roles
-                    .filter((r) => !assigned.some((a) => a.roleId === r.id))
-                    .map((r) => (
-                      <option value={r.id} key={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <button
-                className={button + ' self-end'}
-                disabled={busy || !roleId || selected.status !== 'active'}
-              >
-                Gán vai trò
-              </button>
-            </form>
+                  </form>
+                </div>
+
+                <div className="space-y-3 border-t border-border pt-4">
+                  <div>
+                    <h3 className="font-semibold">Quyền riêng</h3>
+                    <p className="text-sm text-muted">
+                      Cho phép hoặc từ chối một quyền cụ thể của thành viên trong tổ chức này.
+                    </p>
+                  </div>
+                  {memberPermissions.length === 0 ? (
+                    <p className="text-sm text-muted">
+                      Chưa có quyền riêng. Quyền hiện tại được kế thừa từ vai trò.
+                    </p>
+                  ) : (
+                    memberPermissions.map((permission) => (
+                      <div
+                        key={permission.permissionId}
+                        className="flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <span className="min-w-0 break-all">
+                          <code>{permission.permissionKey}</code>{' '}
+                          <span className="font-medium">
+                            ({permission.effect === 'allow' ? 'Cho phép' : 'Từ chối'})
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          className={button}
+                          disabled={busy}
+                          onClick={async () => {
+                            if (
+                              await confirm({
+                                title: 'Gỡ quyền riêng?',
+                                description: `Gỡ quyền “${permission.permissionKey}” khỏi thành viên này?`,
+                                confirmLabel: 'Gỡ quyền',
+                                tone: 'danger',
+                              })
+                            )
+                              await mutate(
+                                `members/${selected.userId}/permissions/${permission.permissionId}`,
+                                'DELETE',
+                                undefined,
+                                true
+                              );
+                          }}
+                        >
+                          Gỡ quyền
+                        </button>
+                      </div>
+                    ))
+                  )}
+                  <form
+                    className="flex flex-wrap items-end gap-3"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      if (!permissionId || selected.status !== 'active') return;
+                      const nextPermissionId = permissionId;
+                      setPermissionId('');
+                      void mutate(
+                        `members/${selected.userId}/permissions`,
+                        'POST',
+                        { permissionId: nextPermissionId, effect },
+                        true
+                      );
+                    }}
+                  >
+                    <label
+                      className="grid min-w-0 flex-1 gap-1 text-sm"
+                      htmlFor="member-permission"
+                    >
+                      Quyền
+                      <select
+                        id="member-permission"
+                        className={field}
+                        required
+                        value={permissionId}
+                        disabled={busy || selected.status !== 'active'}
+                        onChange={(event) => setPermissionId(event.target.value)}
+                      >
+                        <option value="">Chọn quyền</option>
+                        {permissions
+                          .filter(
+                            (permission) =>
+                              !memberPermissions.some(
+                                (current) => current.permissionId === permission.id
+                              )
+                          )
+                          .map((permission) => (
+                            <option value={permission.id} key={permission.id}>
+                              {permission.key}
+                              {permission.description ? ` — ${permission.description}` : ''}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <label className="grid gap-1 text-sm" htmlFor="member-permission-effect">
+                      Áp dụng
+                      <select
+                        id="member-permission-effect"
+                        className={field}
+                        value={effect}
+                        disabled={busy || selected.status !== 'active'}
+                        onChange={(event) => setEffect(event.target.value as 'allow' | 'deny')}
+                      >
+                        <option value="allow">Cho phép</option>
+                        <option value="deny">Từ chối</option>
+                      </select>
+                    </label>
+                    <button
+                      className={button}
+                      disabled={busy || !permissionId || selected.status !== 'active'}
+                    >
+                      Gán quyền
+                    </button>
+                  </form>
+                </div>
+              </>
+            )}
           </section>
         )}
       </section>
+  );
+
+  if (!eventId) {
+    return (
+      <OrganizerLayout activeItem="members" title="Thành viên tổ chức">
+        <div className="w-full px-5 py-6 sm:px-7">{content}</div>
+      </OrganizerLayout>
+    );
+  }
+
+  return (
+    <EventWorkspace eventId={eventId} title="Thành viên tổ chức" activeTab="team">
+      {content}
     </EventWorkspace>
   );
 }

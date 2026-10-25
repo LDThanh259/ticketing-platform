@@ -4,11 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OrganizerLayout from './OrganizerLayout';
 import type { OrganizerNavItem } from './OrganizerLayout';
 
-const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
+const { apiFetch, hasPermission } = vi.hoisted(() => ({
+  apiFetch: vi.fn(),
+  hasPermission: vi.fn((_key: string) => true),
+}));
 
 vi.mock('../shared/auth', () => ({
   useAuth: () => ({
-    hasPermission: () => true,
+    hasPermission,
     logout: vi.fn(),
     session: { authenticated: true, subject: 'internal-user-id', userName: 'an@example.com' },
   }),
@@ -33,6 +36,7 @@ function renderLayout(activeItem: OrganizerNavItem, onNavigate?: (item: Organize
           </OrganizerLayout>
         } />
         <Route path="/my-events" element={<Probe />} />
+        <Route path="/my-events/members" element={<Probe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -42,6 +46,7 @@ describe('OrganizerLayout sidebar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     apiFetch.mockResolvedValue([]);
+    hasPermission.mockReturnValue(true);
     currentPath = '';
   });
 
@@ -52,6 +57,22 @@ describe('OrganizerLayout sidebar', () => {
     expect(button).toBeEnabled();
     fireEvent.click(button);
     await waitFor(() => expect(currentPath).toBe('/my-events'));
+  });
+
+  it('hiện và mở mục thành viên tổ chức khi có quyền quản lý vai trò cấp tổ chức', async () => {
+    renderLayout('events');
+    const button = await screen.findByRole('button', { name: 'Thành viên tổ chức' });
+
+    fireEvent.click(button);
+    await waitFor(() => expect(currentPath).toBe('/my-events/members'));
+  });
+
+  it('ẩn mục thành viên tổ chức nếu phiên không có quyền quản lý vai trò cấp tổ chức', async () => {
+    hasPermission.mockImplementation((key: string) => key !== 'identity.roles.manage.org');
+    renderLayout('events');
+
+    await screen.findByRole('button', { name: /Sự kiện của tôi/ });
+    expect(screen.queryByRole('button', { name: 'Thành viên tổ chức' })).toBeNull();
   });
 
   it('mục không có đường đi nào thì disabled kèm lý do cụ thể', async () => {

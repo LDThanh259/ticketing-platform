@@ -7,6 +7,7 @@ namespace Ticketing.Identity.Infrastructure;
 public interface IOrganizationMembershipService
 {
     Task<IReadOnlyList<OrganizationMemberDto>> ListMembersAsync(Guid orgId, CancellationToken cancellationToken = default);
+    Task<bool> IsMemberAsync(Guid orgId, Guid userId, CancellationToken cancellationToken = default);
     Task<OrganizationMemberDto> AddMemberAsync(Guid orgId, AddOrganizationMemberRequest request, CancellationToken cancellationToken = default);
     Task<OrganizationMemberDto> UpdateMemberAsync(Guid orgId, Guid userId, UpdateOrganizationMemberRequest request, CancellationToken cancellationToken = default);
     Task RemoveMemberAsync(Guid orgId, Guid userId, int expectedRowVersion, CancellationToken cancellationToken = default);
@@ -24,15 +25,31 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
         return Task.FromResult<IReadOnlyList<OrganizationMemberDto>>(result);
     }
 
+    public Task<bool> IsMemberAsync(Guid orgId, Guid userId, CancellationToken cancellationToken = default)
+    {
+        EnsureOrganizationActive(orgId);
+        return Task.FromResult(store.OrgMembers.TryGetValue((orgId, userId), out var member) && member.Status != "left");
+    }
+
     public Task<OrganizationMemberDto> AddMemberAsync(Guid orgId, AddOrganizationMemberRequest request, CancellationToken cancellationToken = default)
     {
         EnsureOrganizationActive(orgId);
         if (request.Status is not ("active" or "suspended" or "left")) throw InvalidStatus();
         if (store.Organizations[orgId].Status != "active") throw new ConflictException(BusinessErrorCodes.Conflict, "Organization is disabled.");
         if (users.Get(request.UserId) is null) throw new NotFoundException(BusinessErrorCodes.UserNotFound);
-        if (!store.OrgMembers.TryAdd((orgId, request.UserId), new InMemoryRbacStore.OrganizationMemberRow(Guid.NewGuid(), orgId, request.UserId, request.Status, DateTime.UtcNow, DateTime.UtcNow, 1)))
-            throw new ConflictException(BusinessErrorCodes.Conflict, "User is already a member of this organization.");
-        return Task.FromResult(ToDto(store.OrgMembers[(orgId, request.UserId)]));
+        var key = (orgId, request.UserId);
+        if (store.OrgMembers.TryGetValue(key, out var current))
+        {
+            if (current.Status != "left") throw new ConflictException(BusinessErrorCodes.Conflict, "User is already a member of this organization.");
+            var now = DateTime.UtcNow;
+            var reactivated = current with { Status = request.Status, JoinedAt = now, UpdatedAt = now, RowVersion = current.RowVersion + 1 };
+            if (!store.OrgMembers.TryUpdate(key, reactivated, current)) throw new ConflictException(BusinessErrorCodes.Conflict, "Membership was modified by another request.");
+            return Task.FromResult(ToDto(reactivated));
+        }
+
+        var added = new InMemoryRbacStore.OrganizationMemberRow(Guid.NewGuid(), orgId, request.UserId, request.Status, DateTime.UtcNow, DateTime.UtcNow, 1);
+        if (!store.OrgMembers.TryAdd(key, added)) throw new ConflictException(BusinessErrorCodes.Conflict, "User is already a member of this organization.");
+        return Task.FromResult(ToDto(added));
     }
 
     public Task<OrganizationMemberDto> UpdateMemberAsync(Guid orgId, Guid userId, UpdateOrganizationMemberRequest request, CancellationToken cancellationToken = default)
@@ -68,7 +85,7 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
     {
         EnsureOrganizationActive(orgId);
         var result = users.Users.Values
-            .Where(u => !store.OrgMembers.ContainsKey((orgId, u.Id)))
+            .Where(u => !store.OrgMembers.TryGetValue((orgId, u.Id), out var member) || member.Status == "left")
             .Select(u => new OrganizationUserCandidateDto(u.Id, u.Email, u.DisplayName, u.Status))
             .OrderBy(u => u.DisplayName ?? u.Email)
             .ToList();
@@ -91,15 +108,31 @@ public sealed class PostgresOrganizationMembershipService(IConfiguration configu
         return await ReadManyAsync(cmd, cancellationToken);
     }
 
+    public async Task<bool> IsMemberAsync(Guid orgId, Guid userId, CancellationToken cancellationToken = default)
+    {
+        await using var c = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await RbacGuard.EnsureOrganizationActiveAsync(c, null, orgId, cancellationToken);
+        await using var cmd = new NpgsqlCommand("SELECT 1 FROM organization_members WHERE org_id=@org AND user_id=@user AND status <> 'left'", c);
+        cmd.Parameters.AddWithValue("org", orgId);
+        cmd.Parameters.AddWithValue("user", userId);
+        return await cmd.ExecuteScalarAsync(cancellationToken) is not null;
+    }
+
     public async Task<OrganizationMemberDto> AddMemberAsync(Guid orgId, AddOrganizationMemberRequest request, CancellationToken cancellationToken = default)
     {
         ValidateStatus(request.Status);
         await using var c = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await RbacGuard.EnsureOrganizationActiveAsync(c, null, orgId, cancellationToken);
         await EnsureUserAsync(c, request.UserId, cancellationToken);
-        await using var cmd = new NpgsqlCommand("INSERT INTO organization_members(id,org_id,user_id,status,joined_at,updated_at,row_version) VALUES(@id,@org,@user,@status,now(),now(),1) RETURNING id,org_id,user_id,(SELECT email FROM users WHERE id=@user),(SELECT display_name FROM users WHERE id=@user),status,joined_at,updated_at,row_version", c);
+        await using var cmd = new NpgsqlCommand("INSERT INTO organization_members(id,org_id,user_id,status,joined_at,updated_at,row_version) VALUES(@id,@org,@user,@status,now(),now(),1) ON CONFLICT (org_id,user_id) DO UPDATE SET status=EXCLUDED.status,joined_at=now(),updated_at=now(),row_version=organization_members.row_version+1 WHERE organization_members.status='left' RETURNING id,org_id,user_id,(SELECT email FROM users WHERE id=@user),(SELECT display_name FROM users WHERE id=@user),status,joined_at,updated_at,row_version", c);
         cmd.Parameters.AddWithValue("id", Guid.NewGuid()); cmd.Parameters.AddWithValue("org", orgId); cmd.Parameters.AddWithValue("user", request.UserId); cmd.Parameters.AddWithValue("status", request.Status);
-        try { await using var reader = await cmd.ExecuteReaderAsync(cancellationToken); return await reader.ReadAsync(cancellationToken) ? Read(reader) : throw new ConflictException(message: "Could not create membership."); }
+        try
+        {
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+            return await reader.ReadAsync(cancellationToken)
+                ? Read(reader)
+                : throw new ConflictException(BusinessErrorCodes.Conflict, "User is already a member of this organization.");
+        }
         catch (PostgresException ex) when (ex.SqlState == "23505") { throw new ConflictException(BusinessErrorCodes.Conflict, "User is already a member of this organization."); }
     }
 
@@ -142,7 +175,7 @@ public sealed class PostgresOrganizationMembershipService(IConfiguration configu
     {
         await using var c = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await RbacGuard.EnsureOrganizationActiveAsync(c, null, orgId, cancellationToken);
-        await using var cmd = new NpgsqlCommand("SELECT u.id,u.email,u.display_name,u.status FROM users u WHERE NOT EXISTS (SELECT 1 FROM organization_members m WHERE m.org_id=@org AND m.user_id=u.id) ORDER BY u.display_name,u.email", c);
+        await using var cmd = new NpgsqlCommand("SELECT u.id,u.email,u.display_name,u.status FROM users u WHERE NOT EXISTS (SELECT 1 FROM organization_members m WHERE m.org_id=@org AND m.user_id=u.id AND m.status <> 'left') ORDER BY u.display_name,u.email", c);
         cmd.Parameters.AddWithValue("org", orgId);
         var result = new List<OrganizationUserCandidateDto>();
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);

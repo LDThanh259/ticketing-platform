@@ -116,7 +116,12 @@ public class SessionController : ControllerBase
             var allowed = new List<string>();
             foreach (var key in effects.Keys)
             {
-                if (await _authorization.HasPermissionAsync(session.UserId.Value, key, currentOrg, HttpContext.RequestAborted))
+                var allowedGlobally = await _authorization.HasPermissionAsync(
+                    session.UserId.Value, key, null, HttpContext.RequestAborted);
+                var allowedInOrganization = currentOrg is { } organization
+                    && await _authorization.HasPermissionAsync(
+                        session.UserId.Value, key, organization, HttpContext.RequestAborted);
+                if (allowedGlobally || allowedInOrganization)
                 {
                     allowed.Add(key);
                 }
