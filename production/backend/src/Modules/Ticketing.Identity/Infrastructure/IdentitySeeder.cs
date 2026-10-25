@@ -1,4 +1,5 @@
 using Npgsql;
+using Microsoft.Extensions.Logging;
 
 namespace Ticketing.Identity.Infrastructure;
 
@@ -11,7 +12,7 @@ public interface IIdentitySeeder
     Task SeedAsync(CancellationToken cancellationToken = default);
 }
 
-public sealed class PostgresIdentitySeeder(IConfiguration configuration) : IIdentitySeeder
+public sealed class PostgresIdentitySeeder(IConfiguration configuration, ILogger<PostgresIdentitySeeder>? logger = null) : IIdentitySeeder
 {
     public async Task SeedAsync(CancellationToken cancellationToken = default)
     {
@@ -19,14 +20,28 @@ public sealed class PostgresIdentitySeeder(IConfiguration configuration) : IIden
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
         var roleIds = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        var preExistingRoles = new HashSet<string>(StringComparer.Ordinal);
         foreach (var role in SeedCatalog.Roles)
         {
+            await using (var existing = new NpgsqlCommand("SELECT scope,is_system FROM roles WHERE name=@name;", connection, transaction))
+            {
+                existing.Parameters.AddWithValue("name", role.Name);
+                await using var reader = await existing.ExecuteReaderAsync(cancellationToken);
+                if (await reader.ReadAsync(cancellationToken))
+                {
+                    preExistingRoles.Add(role.Name);
+                    if (reader.GetString(0) != role.Scope || !reader.GetBoolean(1))
+                        logger?.LogWarning("Seed role drift detected for {RoleName}: expected scope {ExpectedScope} and is_system=true, found scope {ActualScope} and is_system={ActualSystem}.",
+                            role.Name, role.Scope, reader.GetString(0), reader.GetBoolean(1));
+                }
+            }
             await using var cmd = new NpgsqlCommand(
                 """
                 INSERT INTO roles (id, name, description, scope, is_system, permission_version, created_at, updated_at)
                 VALUES (@id, @name, @description, @scope, TRUE, 1, now(), now())
                 ON CONFLICT (name) DO UPDATE SET
                     description = EXCLUDED.description,
+                    scope = EXCLUDED.scope,
                     is_system = TRUE,
                     updated_at = now()
                 RETURNING id;
@@ -45,6 +60,13 @@ public sealed class PostgresIdentitySeeder(IConfiguration configuration) : IIden
         var permissionIds = new Dictionary<string, Guid>(StringComparer.Ordinal);
         foreach (var permission in SeedCatalog.Permissions)
         {
+            await using (var existing = new NpgsqlCommand("SELECT scope FROM permissions WHERE key=@key;", connection, transaction))
+            {
+                existing.Parameters.AddWithValue("key", permission.Key);
+                var existingScope = (string?)await existing.ExecuteScalarAsync(cancellationToken);
+                if (existingScope is not null && existingScope != permission.Scope)
+                    logger?.LogWarning("Seed permission drift detected for {PermissionKey}: expected scope {ExpectedScope}, found {ActualScope}.", permission.Key, permission.Scope, existingScope);
+            }
             await using var cmd = new NpgsqlCommand(
                 """
                 INSERT INTO permissions (id, key, module, scope, description, created_at, updated_at)
@@ -76,9 +98,34 @@ public sealed class PostgresIdentitySeeder(IConfiguration configuration) : IIden
                 continue;
             }
 
+            var actualLinks = new List<(Guid PermissionId, string Key)>();
+            await using (var readLinks = new NpgsqlCommand(
+                "SELECT rp.permission_id,p.key FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=@role ORDER BY p.key;",
+                connection, transaction))
+            {
+                readLinks.Parameters.AddWithValue("role", roleId);
+                await using var reader = await readLinks.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken)) actualLinks.Add((reader.GetGuid(0), reader.GetString(1)));
+            }
+            var expectedKeys = keys.ToHashSet(StringComparer.Ordinal);
+            var actualKeys = actualLinks.Select(link => link.Key).ToHashSet(StringComparer.Ordinal);
+            var missingKeys = expectedKeys.Except(actualKeys, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            var extraKeys = actualKeys.Except(expectedKeys, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            if (preExistingRoles.Contains(roleName) && (missingKeys.Length > 0 || extraKeys.Length > 0))
+                logger?.LogWarning("Seed role permission drift detected for {RoleName}: missing [{MissingKeys}], extra [{ExtraKeys}].", roleName, string.Join(", ", missingKeys), string.Join(", ", extraKeys));
+
+            foreach (var link in actualLinks.Where(link => !expectedKeys.Contains(link.Key)))
+            {
+                await using var unlink = new NpgsqlCommand(
+                    "DELETE FROM role_permissions WHERE role_id=@role AND permission_id=@permission;", connection, transaction);
+                unlink.Parameters.AddWithValue("role", roleId);
+                unlink.Parameters.AddWithValue("permission", link.PermissionId);
+                if (await unlink.ExecuteNonQueryAsync(cancellationToken) > 0) rolesToBump.Add(roleId);
+            }
+
             foreach (var key in keys)
             {
-                if (!permissionIds.TryGetValue(key, out var permissionId))
+                if (!permissionIds.TryGetValue(key, out var permissionId) || actualKeys.Contains(key))
                 {
                     continue;
                 }
@@ -89,20 +136,6 @@ public sealed class PostgresIdentitySeeder(IConfiguration configuration) : IIden
                 link.Parameters.AddWithValue("role", roleId);
                 link.Parameters.AddWithValue("perm", permissionId);
                 if (await link.ExecuteNonQueryAsync(cancellationToken) > 0)
-                {
-                    rolesToBump.Add(roleId);
-                }
-            }
-
-            foreach (var permission in permissionIds
-                .Where(permission => !keys.Contains(permission.Key, StringComparer.Ordinal)))
-            {
-                await using var unlink = new NpgsqlCommand(
-                    "DELETE FROM role_permissions WHERE role_id = @role AND permission_id = @perm;",
-                    connection, transaction);
-                unlink.Parameters.AddWithValue("role", roleId);
-                unlink.Parameters.AddWithValue("perm", permission.Value);
-                if (await unlink.ExecuteNonQueryAsync(cancellationToken) > 0)
                     rolesToBump.Add(roleId);
             }
         }
@@ -123,20 +156,38 @@ public sealed class PostgresIdentitySeeder(IConfiguration configuration) : IIden
 public sealed class InMemoryIdentitySeeder(
     InMemoryRbacStore store,
     IRoleService roles,
-    IPermissionService permissions) : IIdentitySeeder
+    IPermissionService permissions,
+    ILogger<InMemoryIdentitySeeder>? logger = null) : IIdentitySeeder
 {
     public async Task SeedAsync(CancellationToken cancellationToken = default)
     {
+        var preExistingRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var role in SeedCatalog.Roles)
         {
-            if (!store.Roles.Values.Any(r => string.Equals(r.Name, role.Name, StringComparison.OrdinalIgnoreCase)))
-                await roles.CreateAsync(new CreateRoleRequest(role.Name, role.Description, role.Scope, IsSystem: true), cancellationToken);
+            var existing = store.Roles.Values.FirstOrDefault(r => string.Equals(r.Name, role.Name, StringComparison.OrdinalIgnoreCase));
+            if (existing is not null) preExistingRoles.Add(role.Name);
+            if (existing is null)
+            {
+                var created = await roles.CreateAsync(new CreateRoleRequest(role.Name, role.Description, role.Scope), cancellationToken);
+                existing = store.Roles[created.Id];
+            }
+            if (preExistingRoles.Contains(role.Name) && (existing.Scope != role.Scope || !existing.IsSystem))
+                logger?.LogWarning("Seed role drift detected for {RoleName}: expected scope {ExpectedScope} and is_system=true, found scope {ActualScope} and is_system={ActualSystem}.",
+                    role.Name, role.Scope, existing.Scope, existing.IsSystem);
+            store.Roles[existing.Id] = existing with { Description = role.Description, Scope = role.Scope, IsSystem = true };
         }
 
         foreach (var permission in SeedCatalog.Permissions)
         {
-            if (!store.Permissions.Values.Any(p => string.Equals(p.Key, permission.Key, StringComparison.OrdinalIgnoreCase)))
-                await permissions.CreateAsync(new CreatePermissionRequest(permission.Key, permission.Module, permission.Scope, permission.Description), cancellationToken);
+            var existing = store.Permissions.Values.FirstOrDefault(p => string.Equals(p.Key, permission.Key, StringComparison.OrdinalIgnoreCase));
+            if (existing is null)
+            {
+                var created = await permissions.CreateAsync(new CreatePermissionRequest(permission.Key, permission.Module, permission.Scope, permission.Description), cancellationToken);
+                existing = store.Permissions[created.Id];
+            }
+            if (existing.Scope != permission.Scope)
+                logger?.LogWarning("Seed permission drift detected for {PermissionKey}: expected scope {ExpectedScope}, found {ActualScope}.", permission.Key, permission.Scope, existing.Scope);
+            store.Permissions[existing.Id] = existing with { Module = permission.Module, Scope = permission.Scope, Description = permission.Description };
         }
 
         foreach (var (roleName, keys) in SeedCatalog.RolePermissionKeys)
@@ -147,21 +198,23 @@ public sealed class InMemoryIdentitySeeder(
                 continue;
             }
 
-            foreach (var key in keys)
-            {
-                var permission = store.Permissions.Values.FirstOrDefault(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase));
-                if (permission is null)
-                {
-                    continue;
-                }
+            var expected = new SortedSet<Guid>(keys
+                .Select(key => store.Permissions.Values.FirstOrDefault(permission => string.Equals(permission.Key, key, StringComparison.Ordinal))?.Id)
+                .Where(id => id is not null)
+                .Select(id => id!.Value));
+            var actual = store.RolePermissions.GetOrAdd(role.Id, _ => new SortedSet<Guid>());
+            var expectedKeys = keys.ToHashSet(StringComparer.Ordinal);
+            var actualKeys = actual.Where(id => store.Permissions.TryGetValue(id, out var permission)).Select(id => store.Permissions[id].Key).ToHashSet(StringComparer.Ordinal);
+            var missing = expectedKeys.Except(actualKeys, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            var extra = actualKeys.Except(expectedKeys, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            if (preExistingRoles.Contains(roleName) && (missing.Length > 0 || extra.Length > 0))
+                logger?.LogWarning("Seed role permission drift detected for {RoleName}: missing [{MissingKeys}], extra [{ExtraKeys}].", roleName, string.Join(", ", missing), string.Join(", ", extra));
 
-                await roles.AddPermissionAsync(role.Id, permission.Id, cancellationToken);
-            }
-
-            foreach (var permission in store.Permissions.Values
-                .Where(permission => !keys.Contains(permission.Key, StringComparer.Ordinal)))
+            if (!actual.SetEquals(expected))
             {
-                await roles.RemovePermissionAsync(role.Id, permission.Id, cancellationToken);
+                actual.Clear();
+                actual.UnionWith(expected);
+                store.Roles[role.Id] = role with { PermissionVersion = role.PermissionVersion + 1, UpdatedAt = DateTime.UtcNow };
             }
         }
     }

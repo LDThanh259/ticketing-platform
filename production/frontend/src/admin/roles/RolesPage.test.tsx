@@ -43,4 +43,19 @@ describe('RolesPage', () => {
     expect(apiFetch).toHaveBeenCalledWith('/api/v1/identity/roles/role-admin/permissions');
     expect(screen.getByText('Phân cấp truy cập')).toBeInTheDocument();
   });
+
+  it('keeps system roles read-only and creates a custom role without a system flag', async () => {
+    render(<RolesPage />);
+
+    expect(await screen.findByText('Do seed catalog quản lý · tạo role tùy chỉnh để thay đổi quyền')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo role' }));
+    fireEvent.change(screen.getByLabelText('Tên vai trò'), { target: { value: 'custom_role' } });
+    const createButtons = screen.getAllByRole('button', { name: 'Tạo role' });
+    fireEvent.click(createButtons[createButtons.length - 1]);
+
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/v1/identity/roles', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ name: 'custom_role', description: '', scope: 'global' }),
+    })));
+  });
 });

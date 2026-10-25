@@ -21,6 +21,9 @@ public sealed class AdminOrganizationsControllerTests
         users.Seed(nextOwner);
         var roleId = Guid.NewGuid();
         store.Roles[roleId] = new InMemoryRbacStore.RoleRow(roleId, "org_owner", null, "organization", true, 1, 1, DateTime.UtcNow, DateTime.UtcNow);
+        var ownerPermissionId = Guid.NewGuid();
+        store.Permissions[ownerPermissionId] = new InMemoryRbacStore.PermissionRow(ownerPermissionId, "identity.roles.manage.org", "identity", "organization", null, DateTime.UtcNow, DateTime.UtcNow);
+        store.RolePermissions[roleId] = new SortedSet<Guid> { ownerPermissionId };
         var audit = new InMemoryAuditLogService();
         var lifecycle = new InMemoryOrganizationLifecycleService(store, users, audit);
         var org = await lifecycle.CreateAsync(new CreateOrganizationRequest("Legal", "Display", "restore-endpoint", firstOwner), actor);
@@ -32,6 +35,13 @@ public sealed class AdminOrganizationsControllerTests
         await Assert.ThrowsAsync<Ticketing.Core.Exceptions.ForbiddenException>(() =>
             denied.RestoreOwner(org.Id, new OrganizationOwnerRequest(nextOwner)));
         Assert.Equal(("identity.organizations.manage.global", (Guid?)null), Assert.Single(deniedDecisions.Checks));
+
+        var conflictingHeaderDecisions = new DecisionService(true);
+        var conflictingHeader = CreateController(actor, memberships, lifecycle, conflictingHeaderDecisions, Guid.NewGuid());
+        await Assert.ThrowsAsync<Ticketing.Core.Exceptions.ValidationException>(() =>
+            conflictingHeader.RestoreOwner(org.Id, new OrganizationOwnerRequest(nextOwner)));
+        Assert.Empty(conflictingHeaderDecisions.Checks);
+        Assert.False(store.OrgMembers.ContainsKey((org.Id, nextOwner)));
 
         var allowedDecisions = new DecisionService(true);
         var allowed = CreateController(actor, memberships, lifecycle, allowedDecisions);
@@ -46,7 +56,8 @@ public sealed class AdminOrganizationsControllerTests
         Guid actor,
         IOrganizationMembershipService memberships,
         IOrganizationLifecycleService lifecycle,
-        IAuthorizationDecisionService decisions)
+        IAuthorizationDecisionService decisions,
+        Guid? headerOrgId = null)
     {
         var controller = new AdminOrganizationsController(memberships, lifecycle, decisions, new ConfigurationBuilder().Build());
         controller.ControllerContext = new ControllerContext
@@ -56,6 +67,7 @@ public sealed class AdminOrganizationsControllerTests
                 User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", actor.ToString())], "test"))
             }
         };
+        if (headerOrgId is { } requestedOrgId) controller.Request.Headers["X-Organization-Id"] = requestedOrgId.ToString();
         return controller;
     }
 

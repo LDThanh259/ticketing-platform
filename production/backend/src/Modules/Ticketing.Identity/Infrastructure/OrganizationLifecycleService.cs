@@ -45,49 +45,103 @@ public sealed class InMemoryOrganizationLifecycleService : IOrganizationLifecycl
     public Task<IReadOnlyList<OrganizationDto>> ListAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<OrganizationDto>>(store.OrganizationDetails.Values.Concat(store.Organizations.Where(x => !store.OrganizationDetails.ContainsKey(x.Key)).Select(x => { var now = DateTime.UtcNow; return new OrganizationDto(x.Key, x.Value.DisplayName, x.Value.DisplayName, x.Value.Status, 1, x.Value.Slug, now, now); })).OrderBy(x => x.DisplayName).ToList());
     public Task<OrganizationDto> GetAsync(Guid id, CancellationToken ct = default) => Task.FromResult(Get(id));
     public Task<IReadOnlyList<OrganizationUserCandidateDto>> ListOwnerCandidatesAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<OrganizationUserCandidateDto>>(users.Users.Values.Where(x => x.Status == "active").Select(x => new OrganizationUserCandidateDto(x.Id, x.Email, x.DisplayName, x.Status)).OrderBy(x => x.DisplayName ?? x.Email).ToList());
-    public Task<OrganizationDto> CreateAsync(CreateOrganizationRequest request, Guid actorId, CancellationToken ct = default)
+    public async Task<OrganizationDto> CreateAsync(CreateOrganizationRequest request, Guid actorId, CancellationToken ct = default)
     {
         var v = OrganizationValidation.Validate(request.LegalName, request.DisplayName, request.Slug);
         if (request.OwnerUserId is not { } ownerId)
             throw new ValidationException(BusinessErrorCodes.ValidationError, "OwnerUserId is required.");
+        OrganizationDto created;
+        Guid ownerRoleId;
         lock (store)
         {
             var owner = users.Get(ownerId) ?? throw new NotFoundException(BusinessErrorCodes.UserNotFound);
             if (owner.Status != "active")
-                throw new ConflictException(BusinessErrorCodes.Conflict, "Organization owner must be an active user.");
+                throw new ConflictException(BusinessErrorCodes.OrganizationOwnerInvariantViolation, "Organization owner must be an active user.");
             if (store.OrganizationDetails.Values.Any(x => v.Slug is not null && string.Equals(x.Slug, v.Slug, StringComparison.Ordinal))) throw new ConflictException(BusinessErrorCodes.Conflict, "Organization slug already exists.");
             var role = store.Roles.Values.FirstOrDefault(x => x.Name == "org_owner" && x.Scope == "organization")
                 ?? throw new NotFoundException(BusinessErrorCodes.NotFound, "org_owner role not found.");
-            var now = DateTime.UtcNow; var id = Guid.NewGuid(); var dto = new OrganizationDto(id, v.LegalName, v.DisplayName, "active", 1, v.Slug, now, now); store.OrganizationDetails[id] = dto; store.Organizations[id] = (v.DisplayName, v.Slug, "active");
+            ownerRoleId = role.Id;
+            var ownerPermission = store.Permissions.Values.FirstOrDefault(permission => permission.Key == OrganizationOwnerGuard.OwnerPermission);
+            if (ownerPermission is null || ownerPermission.Scope is not ("organization" or "both")
+                || !store.RolePermissions.TryGetValue(role.Id, out var rolePermissions) || !rolePermissions.Contains(ownerPermission.Id))
+                throw new ConflictException(BusinessErrorCodes.OrganizationOwnerInvariantViolation, "The org_owner role must grant identity.roles.manage.org.");
+            var now = DateTime.UtcNow; var id = Guid.NewGuid(); created = new OrganizationDto(id, v.LegalName, v.DisplayName, "active", 1, v.Slug, now, now); store.OrganizationDetails[id] = created; store.Organizations[id] = (v.DisplayName, v.Slug, "active");
             store.OrgMembers.TryAdd((id, ownerId), new InMemoryRbacStore.OrganizationMemberRow(Guid.NewGuid(), id, ownerId, "active", now, now, 1));
             store.UserRolesByUser.GetOrAdd(ownerId, _ => new()).TryAdd((role.Id, id), new InMemoryRbacStore.UserRoleRow(Guid.NewGuid(), ownerId, role.Id, id, actorId, now));
-            return Task.FromResult(dto);
+            if (!OrganizationOwnerGuard.IsActiveOwner(store, id, ownerId, users))
+                throw new ConflictException(BusinessErrorCodes.OrganizationOwnerInvariantViolation, "Organization must be created with a valid owner.");
         }
+        if (_audit is not null)
+        {
+            await _audit.WriteAsync(AuditLogEntry.ForUser(actorId, "organization.member.add", ownerId,
+                AuditLog.Metadata(("orgId", created.Id), ("status", "active"))), ct);
+            await _audit.WriteAsync(AuditLogEntry.ForUser(actorId, "role.assign", ownerId,
+                AuditLog.Metadata(("roleId", ownerRoleId), ("orgId", created.Id))), ct);
+        }
+        return created;
     }
 
     public async Task<OrganizationDto> RestoreOwnerAsync(Guid orgId, Guid ownerUserId, Guid actorId, CancellationToken ct = default)
     {
         OrganizationDto organization;
+        (Guid RoleId, Guid? OrgId)[] rolesToRemove = [];
+        InMemoryRbacStore.UserPermissionRow[] permissionsToRemove = [];
+        Guid ownerRoleId;
         lock (store)
         {
             organization = Get(orgId);
+            if (organization.Status != "active") throw new ConflictException(BusinessErrorCodes.OrganizationOwnerInvariantViolation, "Only an active organization without a valid owner can restore an owner.");
             var owner = users.Get(ownerUserId) ?? throw new NotFoundException(BusinessErrorCodes.UserNotFound);
-            if (owner.Status != "active") throw new ConflictException(BusinessErrorCodes.Conflict, "Organization owner must be an active user.");
+            if (owner.Status != "active") throw new ConflictException(BusinessErrorCodes.OrganizationOwnerInvariantViolation, "Organization owner must be an active user.");
             if (OrganizationOwnerGuard.HasActiveOwner(store, orgId, users: users))
-                throw new ConflictException(BusinessErrorCodes.Conflict, "Organization already has an active owner.");
+                throw new ConflictException(BusinessErrorCodes.OrganizationAlreadyHasValidOwner, "Organization already has a valid active owner.");
             var role = store.Roles.Values.FirstOrDefault(x => x.Name == "org_owner" && x.Scope == "organization")
                 ?? throw new NotFoundException(BusinessErrorCodes.NotFound, "org_owner role not found.");
+            ownerRoleId = role.Id;
+            var ownerPermission = store.Permissions.Values.FirstOrDefault(permission => permission.Key == OrganizationOwnerGuard.OwnerPermission);
+            if (ownerPermission is null || ownerPermission.Scope is not ("organization" or "both")
+                || !store.RolePermissions.TryGetValue(role.Id, out var rolePermissions) || !rolePermissions.Contains(ownerPermission.Id))
+                throw new ConflictException(BusinessErrorCodes.OrganizationOwnerInvariantViolation, "The org_owner role must grant identity.roles.manage.org.");
             var key = (orgId, ownerUserId);
             var now = DateTime.UtcNow;
-            if (store.OrgMembers.TryGetValue(key, out var current))
+            var wasLeft = !store.OrgMembers.TryGetValue(key, out var current) || current.Status == "left";
+            if (!wasLeft && store.UserPermissionsByUser.TryGetValue(ownerUserId, out var existingOverrides)
+                && existingOverrides.Values.Any(item => item.OrgId == orgId && item.PermissionId == ownerPermission.Id && item.Effect == "deny"))
+                throw new ConflictException(BusinessErrorCodes.OrganizationOwnerInvariantViolation, "The selected owner has a direct denial for organization management.");
+            if (wasLeft)
+            {
+                if (store.UserRolesByUser.TryGetValue(ownerUserId, out var existingRoles))
+                {
+                    rolesToRemove = existingRoles.Keys.Where(item => item.OrgId == orgId).ToArray();
+                    foreach (var assignment in rolesToRemove) existingRoles.TryRemove(assignment, out _);
+                }
+                if (store.UserPermissionsByUser.TryGetValue(ownerUserId, out var existingPermissions))
+                {
+                    permissionsToRemove = existingPermissions.Values.Where(item => item.OrgId == orgId).ToArray();
+                    foreach (var assignment in permissionsToRemove) existingPermissions.TryRemove((assignment.PermissionId, assignment.OrgId), out _);
+                }
+            }
+            if (!wasLeft && current is not null)
                 store.OrgMembers[key] = current with { Status = "active", UpdatedAt = now, RowVersion = current.RowVersion + 1 };
             else
                 store.OrgMembers[key] = new InMemoryRbacStore.OrganizationMemberRow(Guid.NewGuid(), orgId, ownerUserId, "active", now, now, 1);
             store.UserRolesByUser.GetOrAdd(ownerUserId, _ => new()).TryAdd(
                 (role.Id, orgId), new InMemoryRbacStore.UserRoleRow(Guid.NewGuid(), ownerUserId, role.Id, orgId, actorId, now));
+            if (!OrganizationOwnerGuard.IsActiveOwner(store, orgId, ownerUserId, users))
+                throw new ConflictException(BusinessErrorCodes.OrganizationOwnerInvariantViolation, "Owner recovery did not produce a valid owner.");
         }
         if (_audit is not null)
+        {
             await _audit.WriteAsync(OrganizationOwnerGuard.OwnerRestoredAudit(actorId, orgId, ownerUserId), ct);
+            foreach (var assignment in rolesToRemove)
+                await _audit.WriteAsync(AuditLogEntry.ForUser(actorId, "role.remove", ownerUserId,
+                    AuditLog.Metadata(("roleId", assignment.RoleId), ("orgId", orgId), ("reason", "owner.restore"))), ct);
+            foreach (var assignment in permissionsToRemove)
+                await _audit.WriteAsync(AuditLogEntry.ForUser(actorId, "permission.remove", ownerUserId,
+                    AuditLog.Metadata(("permissionId", assignment.PermissionId), ("orgId", orgId), ("effect", assignment.Effect), ("reason", "owner.restore"))), ct);
+            await _audit.WriteAsync(AuditLogEntry.ForUser(actorId, "role.assign", ownerUserId,
+                AuditLog.Metadata(("roleId", ownerRoleId), ("orgId", orgId), ("reason", "owner.restore"))), ct);
+        }
         return organization;
     }
     public Task<OrganizationDto> UpdateAsync(Guid id, UpdateOrganizationRequest request, Guid actorId, CancellationToken ct = default)
@@ -135,14 +189,23 @@ public sealed class PostgresOrganizationLifecycleService(IConfiguration configur
             await member.ExecuteNonQueryAsync(ct);
 
             await using var role = new NpgsqlCommand(
-                "INSERT INTO user_roles(id,user_id,role_id,org_id,assigned_by,assigned_at,row_version) SELECT @id,@user,id,@org,@actor,now(),1 FROM roles WHERE name='org_owner' AND scope='organization'",
+                "INSERT INTO user_roles(id,user_id,role_id,org_id,assigned_by,assigned_at,row_version) SELECT @id,@user,id,@org,@actor,now(),1 FROM roles WHERE name='org_owner' AND scope='organization' RETURNING role_id",
                 c, tx);
             role.Parameters.AddWithValue("id", Guid.NewGuid());
             role.Parameters.AddWithValue("user", ownerId);
             role.Parameters.AddWithValue("org", id);
             role.Parameters.AddWithValue("actor", actorId);
-            if (await role.ExecuteNonQueryAsync(ct) != 1)
+            var ownerRoleId = await role.ExecuteScalarAsync(ct);
+            if (ownerRoleId is not Guid ownerRole)
                 throw new NotFoundException(BusinessErrorCodes.NotFound, "org_owner role not found.");
+
+            if (!await OrganizationOwnerGuard.IsActiveOwnerAsync(c, tx, id, ownerId, ct))
+                throw new ConflictException(BusinessErrorCodes.OrganizationOwnerInvariantViolation, "Organization must be created with a valid owner.");
+
+            await audit.WriteInTransactionAsync(AuditLogEntry.ForUser(actorId, "organization.member.add", ownerId,
+                AuditLog.Metadata(("orgId", id), ("status", "active"))), c, tx, ct);
+            await audit.WriteInTransactionAsync(AuditLogEntry.ForUser(actorId, "role.assign", ownerId,
+                AuditLog.Metadata(("roleId", ownerRole), ("orgId", id))), c, tx, ct);
 
             await tx.CommitAsync(ct);
             return organization;
@@ -158,16 +221,54 @@ public sealed class PostgresOrganizationLifecycleService(IConfiguration configur
         await using var c = await PostgresConnectionFactory.OpenAsync(configuration, ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         await OrganizationOwnerGuard.EnsureActiveUserAsync(c, tx, ownerUserId, ct);
-        await OrganizationOwnerGuard.LockOrganizationAsync(c, tx, orgId, ct);
-        if (await OrganizationOwnerGuard.HasActiveOwnerAsync(c, tx, orgId, null, ct))
-            throw new ConflictException(BusinessErrorCodes.Conflict, "Organization already has an active owner.");
-
         Guid roleId;
         await using (var roleLookup = new NpgsqlCommand(
             "SELECT id FROM roles WHERE name='org_owner' AND scope='organization' LIMIT 1;", c, tx))
         {
             var value = await roleLookup.ExecuteScalarAsync(ct);
             roleId = value is Guid id ? id : throw new NotFoundException(BusinessErrorCodes.NotFound, "org_owner role not found.");
+        }
+        await RbacGuard.LockRoleAsync(c, tx, roleId, ct);
+        var organizationStatus = await OrganizationOwnerGuard.LockOrganizationAsync(c, tx, orgId, ct);
+        if (organizationStatus != "active")
+            throw new ConflictException(BusinessErrorCodes.OrganizationOwnerInvariantViolation, "Only an active organization without a valid owner can restore an owner.");
+        if (await OrganizationOwnerGuard.HasActiveOwnerAsync(c, tx, orgId, null, ct))
+            throw new ConflictException(BusinessErrorCodes.OrganizationAlreadyHasValidOwner, "Organization already has a valid active owner.");
+
+        string? currentMembershipStatus;
+        await using (var currentMember = new NpgsqlCommand("SELECT status FROM organization_members WHERE org_id=@org AND user_id=@user FOR UPDATE;", c, tx))
+        {
+            currentMember.Parameters.AddWithValue("org", orgId);
+            currentMember.Parameters.AddWithValue("user", ownerUserId);
+            currentMembershipStatus = (string?)await currentMember.ExecuteScalarAsync(ct);
+        }
+        var shouldClearOldAssignments = currentMembershipStatus is null or "left";
+
+        if (shouldClearOldAssignments)
+        {
+            var oldRoleIds = new List<Guid>();
+            await using (var oldRoles = new NpgsqlCommand("DELETE FROM user_roles WHERE user_id=@user AND org_id=@org RETURNING role_id;", c, tx))
+            {
+                oldRoles.Parameters.AddWithValue("user", ownerUserId);
+                oldRoles.Parameters.AddWithValue("org", orgId);
+                await using var reader = await oldRoles.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct)) oldRoleIds.Add(reader.GetGuid(0));
+            }
+            foreach (var oldRoleId in oldRoleIds)
+                await audit.WriteInTransactionAsync(AuditLogEntry.ForUser(actorId, "role.remove", ownerUserId,
+                    AuditLog.Metadata(("roleId", oldRoleId), ("orgId", orgId), ("reason", "owner.restore"))), c, tx, ct);
+
+            var oldPermissionRows = new List<(Guid PermissionId, string Effect)>();
+            await using (var oldPermissions = new NpgsqlCommand("DELETE FROM user_permissions WHERE user_id=@user AND org_id=@org RETURNING permission_id,effect;", c, tx))
+            {
+                oldPermissions.Parameters.AddWithValue("user", ownerUserId);
+                oldPermissions.Parameters.AddWithValue("org", orgId);
+                await using var reader = await oldPermissions.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct)) oldPermissionRows.Add((reader.GetGuid(0), reader.GetString(1)));
+            }
+            foreach (var oldPermission in oldPermissionRows)
+                await audit.WriteInTransactionAsync(AuditLogEntry.ForUser(actorId, "permission.remove", ownerUserId,
+                    AuditLog.Metadata(("permissionId", oldPermission.PermissionId), ("orgId", orgId), ("effect", oldPermission.Effect), ("reason", "owner.restore"))), c, tx, ct);
         }
 
         await using (var member = new NpgsqlCommand(
@@ -193,6 +294,10 @@ public sealed class PostgresOrganizationLifecycleService(IConfiguration configur
         }
 
         await audit.WriteInTransactionAsync(OrganizationOwnerGuard.OwnerRestoredAudit(actorId, orgId, ownerUserId), c, tx, ct);
+        await audit.WriteInTransactionAsync(AuditLogEntry.ForUser(actorId, "role.assign", ownerUserId,
+            AuditLog.Metadata(("roleId", roleId), ("orgId", orgId), ("reason", "owner.restore"))), c, tx, ct);
+        if (!await OrganizationOwnerGuard.IsActiveOwnerAsync(c, tx, orgId, ownerUserId, ct))
+            throw new ConflictException(BusinessErrorCodes.OrganizationOwnerInvariantViolation, "Owner recovery did not produce a valid owner.");
         await tx.CommitAsync(ct);
         return await GetAsync(orgId, ct);
     }

@@ -25,7 +25,7 @@ export const ORGANIZER_NAV_ROUTES: Record<OrganizerNavItem, string> = {
   events: '/my-events',
   orders: '/my-events/orders',
   tickets: '/my-events/tickets',
-  members: '/my-events/members',
+  members: '/admin/orgs',
   reports: '/my-events/overview',
   terms: '/my-events',
 };
@@ -106,7 +106,12 @@ function OrganizerSidebar({
     (item.key === 'overview' && hasPermission('catalog.events.reports.read')) ||
     (item.key === 'orders' && hasPermission('catalog.events.reports.read')) ||
     (item.key === 'tickets' && hasPermission('catalog.events.attendees.read')) ||
-    (item.key === 'members' && hasPermission('identity.roles.manage.org')),
+    (item.key === 'members' && (
+      hasPermission('identity.users.read.org') ||
+      hasPermission('identity.roles.manage.org') ||
+      hasPermission('identity.organizations.read.global') ||
+      hasPermission('identity.organizations.manage.global')
+    )),
   );
   const labels: Record<OrganizerNavItem, string> = locale === 'en'
     ? { overview: 'Overview', events: 'My events', orders: 'Orders', tickets: 'Tickets & check-in', members: 'Organization members', reports: 'Reports', terms: 'Organizer terms' }
@@ -148,7 +153,11 @@ function OrganizerSidebar({
           // Không có onNavigate VÀ không có đường đi mặc định ⇒ không đi đâu được. Hiện
           // disabled + lý do, tuyệt đối không render một nút bấm không phản hồi.
           const go = onNavigate || item.to
-            ? () => (onNavigate ? onNavigate(item.key) : navigate(item.to!))
+            ? () => {
+              if (onNavigate) onNavigate(item.key);
+              else if (item.key === 'members') navigate(`${item.to}?orgId=${encodeURIComponent(organizationId)}`);
+              else navigate(item.to!);
+            }
             : undefined;
           return (
             <button

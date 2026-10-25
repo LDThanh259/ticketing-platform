@@ -243,7 +243,8 @@ public static class IdentityModuleExtensions
             services.AddSingleton<IUserPermissionService>(sp => new InMemoryUserPermissionService(
                 sp.GetRequiredService<InMemoryRbacStore>(),
                 new Lazy<IPermissionCache>(() => sp.GetRequiredService<IPermissionCache>()),
-                sp.GetRequiredService<IAuditLogService>()));
+                sp.GetRequiredService<IAuditLogService>(),
+                sp.GetRequiredService<InMemoryUserStore>()));
             services.AddSingleton<IUserAdminService>(sp => new InMemoryUserAdminService(
                 sp.GetRequiredService<InMemoryUserStore>(),
                 sp.GetRequiredService<ISessionStore>(),

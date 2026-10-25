@@ -22,7 +22,8 @@ vi.mock('./useAccountDisplayName', () => ({ useAccountDisplayName: () => 'An Ngu
 let currentPath = '';
 
 function Probe() {
-  currentPath = useLocation().pathname;
+  const location = useLocation();
+  currentPath = `${location.pathname}${location.search}`;
   return null;
 }
 
@@ -37,6 +38,7 @@ function renderLayout(activeItem: OrganizerNavItem, onNavigate?: (item: Organize
         } />
         <Route path="/my-events" element={<Probe />} />
         <Route path="/my-events/members" element={<Probe />} />
+        <Route path="/admin/orgs" element={<Probe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -45,7 +47,8 @@ function renderLayout(activeItem: OrganizerNavItem, onNavigate?: (item: Organize
 describe('OrganizerLayout sidebar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    apiFetch.mockResolvedValue([]);
+    apiFetch.mockResolvedValue([{ id: 'org-1', displayName: 'Organizer One' }]);
+    localStorage.removeItem('ticketing.currentOrganizationId');
     hasPermission.mockReturnValue(true);
     currentPath = '';
   });
@@ -59,20 +62,24 @@ describe('OrganizerLayout sidebar', () => {
     await waitFor(() => expect(currentPath).toBe('/my-events'));
   });
 
-  it('hiện và mở mục thành viên tổ chức khi có quyền quản lý vai trò cấp tổ chức', async () => {
+  it('opens the common members page for the selected organization', async () => {
     renderLayout('events');
     const button = await screen.findByRole('button', { name: 'Thành viên tổ chức' });
 
     fireEvent.click(button);
-    await waitFor(() => expect(currentPath).toBe('/my-events/members'));
+    await waitFor(() => expect(currentPath).toBe('/admin/orgs?orgId=org-1'));
   });
 
-  it('ẩn mục thành viên tổ chức nếu phiên không có quyền quản lý vai trò cấp tổ chức', async () => {
-    hasPermission.mockImplementation((key: string) => key !== 'identity.roles.manage.org');
+  it.each([
+    'identity.users.read.org',
+    'identity.roles.manage.org',
+    'identity.organizations.read.global',
+    'identity.organizations.manage.global',
+  ])('shows the members link when %s is granted', async (permission) => {
+    hasPermission.mockImplementation((key: string) => key === permission);
     renderLayout('events');
 
-    await screen.findByRole('button', { name: /Sự kiện của tôi/ });
-    expect(screen.queryByRole('button', { name: 'Thành viên tổ chức' })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Thành viên tổ chức' })).toBeInTheDocument();
   });
 
   it('không hiện mục điều khoản đã bị loại khỏi menu', async () => {

@@ -1,147 +1,151 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { OrgMembersPage } from './OrgMembersPage';
 
-const apiFetch = vi.hoisted(() => vi.fn());
-const confirm = vi.hoisted(() => vi.fn(() => Promise.resolve(true)));
-const hasPermission = vi.hoisted(() => vi.fn(() => true));
-vi.mock('../../shared/apiClient.v2', () => ({ apiFetch }));
-vi.mock('../../shared/auth', () => ({ useAuth: () => ({ hasPermission }) }));
-vi.mock('../../components/ui/ConfirmDialog', () => ({ useConfirm: () => confirm }));
+const state = vi.hoisted(() => ({
+  apiFetch: vi.fn(),
+  confirm: vi.fn(async () => true),
+  permissions: [] as string[],
+  reloadSession: vi.fn(async () => undefined),
+}));
+vi.mock('../../shared/apiClient.v2', () => ({ apiFetch: state.apiFetch }));
+vi.mock('../../shared/auth', () => ({
+  useAuth: () => ({
+    hasPermission: (key: string) => state.permissions.includes(key),
+    session: { subject: 'actor-1' },
+    reloadSession: state.reloadSession,
+  }),
+}));
+vi.mock('../../components/ui/ConfirmDialog', () => ({ useConfirm: () => state.confirm }));
+
+const orgs = [
+  { id: 'org-1', displayName: 'Organizer One', status: 'active' },
+  { id: 'org-2', displayName: 'Organizer Two', status: 'active' },
+];
+
+function renderPage(entry = '/admin/orgs') {
+  return render(<MemoryRouter initialEntries={[entry]}><OrgMembersPage /></MemoryRouter>);
+}
 
 describe('OrgMembersPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    confirm.mockResolvedValue(true);
-    hasPermission.mockReturnValue(true);
+    localStorage.removeItem('ticketing.currentOrganizationId');
+    state.permissions = [];
+    state.confirm.mockResolvedValue(true);
+    state.apiFetch.mockImplementation((path: string) => {
+      if (path === '/api/v1/identity/organizations') return Promise.resolve([orgs[0]]);
+      if (path.endsWith('/members')) return Promise.resolve([]);
+      return Promise.resolve([]);
+    });
   });
 
-  it('shows every system user and lets an admin re-add a former member', async () => {
-    const org = { id: 'org-1', displayName: 'Organizer One', status: 'active' };
-    const users = [
-      {
-        id: 'user-1',
-        displayName: 'Current Member',
-        email: 'current@example.test',
-        status: 'active',
-      },
-      {
-        id: 'user-2',
-        displayName: 'Former Member',
-        email: 'former@example.test',
-        status: 'active',
-      },
-    ];
-    apiFetch.mockImplementation((path: string, options?: RequestInit) => {
-      if (path === '/api/v1/identity/organizations') return Promise.resolve([org]);
-      if (path === '/api/v1/identity/users') return Promise.resolve(users);
-      if (path === '/api/v1/orgs/org-1/members' && options?.method === 'POST') {
-        return Promise.resolve({ userId: 'user-2', status: 'active', rowVersion: 2 });
-      }
-      if (path === '/api/v1/orgs/org-1/members') {
-        return Promise.resolve([
-          { userId: 'user-1', status: 'active', rowVersion: 3 },
-          { userId: 'user-2', status: 'left', rowVersion: 2 },
-        ]);
-      }
+  it('lets an organization reader load only the member list', async () => {
+    state.permissions = ['identity.users.read.org'];
+    state.apiFetch.mockImplementation((path: string) => {
+      if (path === '/api/v1/identity/organizations') return Promise.resolve([orgs[0]]);
+      if (path === '/api/v1/orgs/org-1/members') return Promise.resolve([
+        { id: 'm1', orgId: 'org-1', userId: 'user-1', displayName: 'Member One', status: 'active', rowVersion: 1 },
+      ]);
       return Promise.resolve([]);
     });
 
-    render(<OrgMembersPage />);
+    renderPage();
 
-    expect(await screen.findByText('Danh sách tất cả user (2)')).toBeInTheDocument();
-    const userSelect = screen.getByLabelText('Người dùng') as HTMLSelectElement;
-    await waitFor(() => expect(userSelect).toBeEnabled());
-    const currentMemberOption = Array.from(userSelect.options).find(
-      (option) => option.value === 'user-1'
-    );
-    const formerMemberOption = Array.from(userSelect.options).find(
-      (option) => option.value === 'user-2'
-    );
-    expect(currentMemberOption).toBeDisabled();
-    expect(formerMemberOption).not.toBeDisabled();
+    expect(await screen.findByText('Member One')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Thêm thành viên' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Vai trò và quyền' })).not.toBeInTheDocument();
+    expect(state.apiFetch).not.toHaveBeenCalledWith('/api/v1/identity/users', expect.anything());
+    expect(state.apiFetch).not.toHaveBeenCalledWith('/api/v1/orgs/org-1/members/candidates', expect.anything());
+    expect(state.apiFetch).not.toHaveBeenCalledWith('/api/v1/orgs/org-1/roles', expect.anything());
+  });
 
-    fireEvent.change(userSelect, { target: { value: 'user-2' } });
+  it('loads candidates on demand and re-adds a former member without old assignments', async () => {
+    state.permissions = ['identity.organizations.manage.global'];
+    state.apiFetch.mockImplementation((path: string, options?: RequestInit) => {
+      if (path === '/api/v1/identity/organizations') return Promise.resolve([orgs[0]]);
+      if (path === '/api/v1/orgs/org-1/members/candidates') return Promise.resolve([
+        { id: 'user-old', displayName: 'Former Member', status: 'active' },
+      ]);
+      if (path === '/api/v1/orgs/org-1/members' && options?.method === 'POST')
+        return Promise.resolve({ id: 'm1', orgId: 'org-1', userId: 'user-old', status: 'active', rowVersion: 3 });
+      if (path === '/api/v1/orgs/org-1/members') return Promise.resolve([
+        { id: 'm1', orgId: 'org-1', userId: 'user-old', displayName: 'Former Member', status: 'left', rowVersion: 2 },
+      ]);
+      return Promise.resolve([]);
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('Đã rời')).toBeInTheDocument();
+    expect(state.apiFetch).not.toHaveBeenCalledWith('/api/v1/orgs/org-1/members/candidates', expect.anything());
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm thành viên' }));
+    const candidate = await screen.findByLabelText('Người dùng') as HTMLSelectElement;
+    await waitFor(() => expect(candidate).toBeEnabled());
+    fireEvent.change(candidate, { target: { value: 'user-old' } });
     fireEvent.click(screen.getByRole('button', { name: 'Thêm vào tổ chức' }));
 
-    await waitFor(() =>
-      expect(apiFetch).toHaveBeenCalledWith(
-        '/api/v1/orgs/org-1/members',
-        expect.objectContaining({
-          method: 'POST',
-          body: JSON.stringify({ userId: 'user-2', status: 'active' }),
-        })
-      )
-    );
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã thêm người dùng vào tổ chức.');
+    await waitFor(() => expect(state.apiFetch).toHaveBeenCalledWith(
+      '/api/v1/orgs/org-1/members',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ userId: 'user-old', status: 'active' }) }),
+    ));
+    expect(state.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Thêm lại thành viên?' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã thêm lại thành viên. Hãy gán lại các quyền cần thiết.');
   });
 
-  it('lets a global admin remove a current member from the selected organization', async () => {
-    const org = { id: 'org-1', displayName: 'Organizer One', status: 'active' };
-    const users = [
-      {
-        id: 'user-1',
-        displayName: 'Current Member',
-        email: 'current@example.test',
-        status: 'active',
-      },
-    ];
-    apiFetch.mockImplementation((path: string, options?: RequestInit) => {
-      if (path === '/api/v1/identity/organizations') return Promise.resolve([org]);
-      if (path === '/api/v1/identity/users') return Promise.resolve(users);
-      if (
-        path === '/api/v1/orgs/org-1/members/user-1?rowVersion=3' &&
-        options?.method === 'DELETE'
-      ) {
-        return Promise.resolve(undefined);
-      }
-      if (path === '/api/v1/orgs/org-1/members') {
-        return Promise.resolve([{ userId: 'user-1', status: 'active', rowVersion: 3 }]);
-      }
+  it('lets org role managers suspend members but not perform a transition involving left', async () => {
+    state.permissions = ['identity.roles.manage.org'];
+    state.apiFetch.mockImplementation((path: string) => {
+      if (path === '/api/v1/identity/organizations') return Promise.resolve([orgs[0]]);
+      if (path === '/api/v1/orgs/org-1/members') return Promise.resolve([
+        { id: 'm1', orgId: 'org-1', userId: 'user-2', displayName: 'Member Two', status: 'active', rowVersion: 4 },
+      ]);
+      if (path.endsWith('/roles') || path.endsWith('/permissions')) return Promise.resolve([]);
       return Promise.resolve([]);
     });
 
-    render(<OrgMembersPage />);
+    renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Gỡ khỏi tổ chức' }));
-
-    await waitFor(() =>
-      expect(confirm).toHaveBeenCalledWith(
-        expect.objectContaining({
-          confirmLabel: 'Gỡ khỏi tổ chức',
-          tone: 'danger',
-        })
-      )
-    );
-    await waitFor(() =>
-      expect(apiFetch).toHaveBeenCalledWith('/api/v1/orgs/org-1/members/user-1?rowVersion=3', {
-        method: 'DELETE',
-      })
-    );
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Đã gỡ Current Member khỏi tổ chức.'
-    );
-    expect(screen.getByText('Đã rời')).toBeInTheDocument();
-  });
-
-  it('does not show removal controls to an organizer without global organization management', async () => {
-    hasPermission.mockReturnValue(false);
-    apiFetch.mockImplementation((path: string) => {
-      if (path === '/api/v1/identity/organizations') {
-        return Promise.resolve([{ id: 'org-1', displayName: 'Organizer One', status: 'active' }]);
-      }
-      if (path === '/api/v1/identity/users') {
-        return Promise.resolve([{ id: 'user-1', displayName: 'Current Member', status: 'active' }]);
-      }
-      if (path === '/api/v1/orgs/org-1/members') {
-        return Promise.resolve([{ userId: 'user-1', status: 'active', rowVersion: 3 }]);
-      }
-      return Promise.resolve([]);
-    });
-
-    render(<OrgMembersPage />);
-
-    expect(await screen.findByText('Danh sách tất cả user (1)')).toBeInTheDocument();
+    expect(await screen.findByText('Member Two')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tạm đình chỉ' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Gỡ khỏi tổ chức' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Thêm thành viên' })).not.toBeInTheDocument();
+  });
+
+  it('does not trust an unauthorized orgId in the URL', async () => {
+    state.permissions = ['identity.users.read.org'];
+    state.apiFetch.mockImplementation((path: string) => {
+      if (path === '/api/v1/identity/organizations') return Promise.resolve([orgs[0]]);
+      if (path.endsWith('/members')) return Promise.resolve([]);
+      return Promise.resolve([]);
+    });
+
+    renderPage('/admin/orgs?orgId=foreign-org');
+
+    await screen.findByText('Tổ chức này chưa có thành viên đang hoạt động.');
+    expect(state.apiFetch).toHaveBeenCalledWith('/api/v1/orgs/org-1/members', expect.anything());
+    expect(state.apiFetch).not.toHaveBeenCalledWith('/api/v1/orgs/foreign-org/members', expect.anything());
+  });
+
+  it('ignores an older member response after switching organizations', async () => {
+    state.permissions = ['identity.organizations.read.global'];
+    let resolveOrgOne!: (members: unknown[]) => void;
+    state.apiFetch.mockImplementation((path: string) => {
+      if (path === '/api/v1/identity/organizations') return Promise.resolve(orgs);
+      if (path === '/api/v1/orgs/org-1/members') return new Promise((resolve) => { resolveOrgOne = resolve; });
+      if (path === '/api/v1/orgs/org-2/members') return Promise.resolve([
+        { id: 'm2', orgId: 'org-2', userId: 'user-2', displayName: 'Org Two Member', status: 'active', rowVersion: 1 },
+      ]);
+      return Promise.resolve([]);
+    });
+
+    renderPage('/admin/orgs?orgId=org-1');
+    await waitFor(() => expect(state.apiFetch).toHaveBeenCalledWith('/api/v1/orgs/org-1/members', expect.anything()));
+    fireEvent.change(screen.getByLabelText('Tổ chức đang thao tác'), { target: { value: 'org-2' } });
+
+    expect(await screen.findByText('Org Two Member')).toBeInTheDocument();
+    resolveOrgOne([{ id: 'm1', orgId: 'org-1', userId: 'user-1', displayName: 'Stale Org One Member', status: 'active', rowVersion: 1 }]);
+    await waitFor(() => expect(screen.queryByText('Stale Org One Member')).not.toBeInTheDocument());
   });
 });

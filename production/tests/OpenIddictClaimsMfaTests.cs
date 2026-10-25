@@ -225,7 +225,7 @@ public sealed class OpenIddictClaimsMfaTests : IClassFixture<WebApplicationFacto
         var roles = factory.Services.GetRequiredService<IRoleService>();
         var userRoles = factory.Services.GetRequiredService<IUserRoleService>();
 
-        var role = await roles.CreateAsync(new CreateRoleRequest($"global-admin-{Guid.NewGuid():N}", null, "global", IsSystem: true));
+        var role = await roles.CreateAsync(new CreateRoleRequest($"global-admin-{Guid.NewGuid():N}", null, "global", IsSystem: false));
         var perm = await permissions.GetByKeyAsync(permissionKey)
             ?? await permissions.CreateAsync(new CreatePermissionRequest(permissionKey, "identity", "global"));
         await roles.AddPermissionAsync(role.Id, perm.Id);

@@ -1,358 +1,485 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { DataTable, type DataTableColumn } from '../../components/dataDisplay/DataTable';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { useAuth } from '../../shared/auth';
+import { operationError } from '../../shared/operationErrors';
+import { getCurrentOrganizationId, setCurrentOrganizationId } from '../../shared/organizationContext';
 
 type Org = { id: string; displayName: string; status: string };
-type User = { id: string; email?: string | null; displayName?: string | null; status: string };
-type Member = { userId: string; status: string; rowVersion: number };
+type Member = {
+  id: string;
+  orgId: string;
+  userId: string;
+  email?: string | null;
+  displayName?: string | null;
+  status: 'active' | 'suspended' | 'left';
+  rowVersion: number;
+};
+type Candidate = { id: string; email?: string | null; displayName?: string | null; status: string };
+type Role = { id: string; name: string; scope: string };
+type Permission = { id: string; key: string; description?: string; scope: string };
+type RoleAssignment = { roleId: string; roleName: string; orgId?: string | null };
+type PermissionAssignment = { permissionId: string; permissionKey: string; effect: 'allow' | 'deny' };
+
+const field = 'form-select';
 
 export function OrgMembersPage() {
   const confirm = useConfirm();
-  const { hasPermission } = useAuth();
-  const canManage = hasPermission('identity.organizations.manage.global');
+  const { hasPermission, session, reloadSession } = useAuth();
+  const canReadGlobal = hasPermission('identity.organizations.read.global') || hasPermission('identity.organizations.manage.global');
+  const canManageGlobally = hasPermission('identity.organizations.manage.global');
+  const canManageOrg = hasPermission('identity.roles.manage.org');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedOrgId = searchParams.get('orgId') ?? '';
   const [orgs, setOrgs] = useState<Org[]>([]);
-  const [orgId, setOrgId] = useState('');
-  const [users, setUsers] = useState<User[]>([]);
-  const [members, setMembers] = useState<Member[]>([]);
-  const [userId, setUserId] = useState('');
   const [loadingOrgs, setLoadingOrgs] = useState(true);
-  const [loadingUsers, setLoadingUsers] = useState(true);
+  const [orgError, setOrgError] = useState('');
+  const orgId = orgs.some((org) => org.id === requestedOrgId) ? requestedOrgId : '';
+  const orgIdRef = useRef(orgId);
+  orgIdRef.current = orgId;
+
+  const [members, setMembers] = useState<Member[]>([]);
+  const [membersOrgId, setMembersOrgId] = useState('');
   const [loadingMembers, setLoadingMembers] = useState(false);
-  const [membersLoaded, setMembersLoaded] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [memberError, setMemberError] = useState('');
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [permissions, setPermissions] = useState<Permission[]>([]);
+  const [catalogError, setCatalogError] = useState('');
+  const [selected, setSelected] = useState<Member | null>(null);
+  const [assignedRoles, setAssignedRoles] = useState<RoleAssignment[]>([]);
+  const [assignedPermissions, setAssignedPermissions] = useState<PermissionAssignment[]>([]);
+  const [loadingAssignments, setLoadingAssignments] = useState(false);
+  const [assignmentError, setAssignmentError] = useState('');
+  const [addOpen, setAddOpen] = useState(false);
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [loadingCandidates, setLoadingCandidates] = useState(false);
+  const [candidateError, setCandidateError] = useState('');
+  const [candidateId, setCandidateId] = useState('');
+  const [roleId, setRoleId] = useState('');
+  const [permissionId, setPermissionId] = useState('');
+  const [effect, setEffect] = useState<'allow' | 'deny'>('allow');
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
+    setLoadingOrgs(true);
+    setOrgError('');
     apiFetch<Org[]>('/api/v1/identity/organizations', { signal: controller.signal })
-      .then((items) => {
-        const activeOrgs = items.filter((org) => org.status === 'active');
-        setOrgs(activeOrgs);
-        setOrgId(activeOrgs[0]?.id ?? '');
-      })
+      .then((items) => setOrgs(items.filter((org) => org.status === 'active')))
       .catch((cause) => {
-        if (!controller.signal.aborted)
-          setError(cause instanceof Error ? cause.message : 'Không tải được tổ chức.');
+        if (!controller.signal.aborted) setOrgError(operationError(cause));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoadingOrgs(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [canReadGlobal]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    apiFetch<User[]>('/api/v1/identity/users', { signal: controller.signal })
-      .then(setUsers)
-      .catch((cause) => {
-        if (!controller.signal.aborted)
-          setError(cause instanceof Error ? cause.message : 'Không tải được danh sách người dùng.');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadingUsers(false);
-      });
-    return () => controller.abort();
-  }, []);
+    if (loadingOrgs || orgError) return;
+    const currentOrgId = getCurrentOrganizationId();
+    const nextOrgId = orgs.some((org) => org.id === requestedOrgId)
+      ? requestedOrgId
+      : orgs.some((org) => org.id === currentOrgId)
+        ? currentOrgId!
+        : orgs.length === 1
+          ? orgs[0].id
+          : '';
+    if (nextOrgId !== requestedOrgId) {
+      const next = new URLSearchParams(searchParams);
+      if (nextOrgId) next.set('orgId', nextOrgId);
+      else next.delete('orgId');
+      setSearchParams(next, { replace: true });
+    }
+    if (nextOrgId !== currentOrgId) setCurrentOrganizationId(nextOrgId || null);
+  }, [loadingOrgs, orgError, orgs, requestedOrgId, searchParams, setSearchParams]);
 
-  useEffect(() => {
-    setMembers([]);
-    setMembersLoaded(false);
-    setUserId('');
-    setNotice('');
+  const loadMembers = useCallback(async (signal?: AbortSignal) => {
     if (!orgId) {
+      setMembers([]);
+      setMembersOrgId('');
+      setMemberError('');
       setLoadingMembers(false);
       return;
     }
-
-    const controller = new AbortController();
+    const targetOrgId = orgId;
+    setMembers([]);
+    setMembersOrgId('');
     setLoadingMembers(true);
-    apiFetch<Member[]>(`/api/v1/orgs/${orgId}/members`, {
-      signal: controller.signal,
-    })
-      .then((items) => {
-        setMembers(items);
-        setMembersLoaded(true);
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted)
-          setError(cause instanceof Error ? cause.message : 'Không tải được thành viên tổ chức.');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadingMembers(false);
-      });
-    return () => controller.abort();
+    setMemberError('');
+    try {
+      const result = await apiFetch<Member[]>(`/api/v1/orgs/${encodeURIComponent(targetOrgId)}/members`, { signal });
+      if (!signal?.aborted && orgIdRef.current === targetOrgId) {
+        setMembers(result);
+        setMembersOrgId(targetOrgId);
+      }
+    } catch (cause) {
+      if (!signal?.aborted && orgIdRef.current === targetOrgId) setMemberError(operationError(cause));
+    } finally {
+      if (!signal?.aborted && orgIdRef.current === targetOrgId) setLoadingMembers(false);
+    }
   }, [orgId]);
 
-  const memberByUserId = useMemo(
-    () => new Map(members.map((member) => [member.userId, member] as const)),
-    [members]
-  );
-  const availableUsers = users.filter((user) => {
-    const status = memberByUserId.get(user.id)?.status;
-    return status === undefined || status === 'left';
-  });
+  useEffect(() => {
+    setSelected(null);
+    setAssignedRoles([]);
+    setAssignedPermissions([]);
+    setRoles([]);
+    setPermissions([]);
+    setAddOpen(false);
+    setCandidates([]);
+    setCandidateId('');
+    setNotice('');
+    setError('');
+    const controller = new AbortController();
+    void loadMembers(controller.signal);
+    return () => controller.abort();
+  }, [loadMembers]);
+
+  useEffect(() => {
+    if (!orgId || !canManageOrg) {
+      setRoles([]);
+      setPermissions([]);
+      setCatalogError('');
+      return;
+    }
+    const controller = new AbortController();
+    const targetOrgId = orgId;
+    setCatalogError('');
+    Promise.all([
+      apiFetch<Role[]>(`/api/v1/orgs/${encodeURIComponent(targetOrgId)}/roles`, { signal: controller.signal }),
+      apiFetch<Permission[]>(`/api/v1/orgs/${encodeURIComponent(targetOrgId)}/permissions`, { signal: controller.signal }),
+    ])
+      .then(([nextRoles, nextPermissions]) => {
+        if (!controller.signal.aborted && orgIdRef.current === targetOrgId) {
+          setRoles(nextRoles);
+          setPermissions(nextPermissions);
+        }
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted && orgIdRef.current === targetOrgId) setCatalogError(operationError(cause));
+      });
+    return () => controller.abort();
+  }, [canManageOrg, orgId]);
+
+  useEffect(() => {
+    if (!orgId || !addOpen || !canManageGlobally) {
+      setCandidates([]);
+      setCandidateId('');
+      return;
+    }
+    const controller = new AbortController();
+    const targetOrgId = orgId;
+    setLoadingCandidates(true);
+    setCandidateError('');
+    apiFetch<Candidate[]>(`/api/v1/orgs/${encodeURIComponent(targetOrgId)}/members/candidates`, { signal: controller.signal })
+      .then((items) => {
+        if (!controller.signal.aborted && orgIdRef.current === targetOrgId) setCandidates(items);
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted && orgIdRef.current === targetOrgId) setCandidateError(operationError(cause));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && orgIdRef.current === targetOrgId) setLoadingCandidates(false);
+      });
+    return () => controller.abort();
+  }, [addOpen, canManageGlobally, orgId]);
+
+  const loadAssignments = useCallback(async (member: Member, signal?: AbortSignal) => {
+    if (!orgId || !canManageOrg) return;
+    const targetOrgId = orgId;
+    setLoadingAssignments(true);
+    setAssignmentError('');
+    setAssignedRoles([]);
+    setAssignedPermissions([]);
+    try {
+      const base = `/api/v1/orgs/${encodeURIComponent(targetOrgId)}/members/${encodeURIComponent(member.userId)}`;
+      const [nextRoles, nextPermissions] = await Promise.all([
+        apiFetch<RoleAssignment[]>(`${base}/roles`, { signal }),
+        apiFetch<PermissionAssignment[]>(`${base}/permissions`, { signal }),
+      ]);
+      if (!signal?.aborted && orgIdRef.current === targetOrgId) {
+        setAssignedRoles(nextRoles);
+        setAssignedPermissions(nextPermissions);
+      }
+    } catch (cause) {
+      if (!signal?.aborted && orgIdRef.current === targetOrgId) setAssignmentError(operationError(cause));
+    } finally {
+      if (!signal?.aborted && orgIdRef.current === targetOrgId) setLoadingAssignments(false);
+    }
+  }, [canManageOrg, orgId]);
+
+  useEffect(() => {
+    if (!selected || !canManageOrg || selected.status === 'left') {
+      setAssignedRoles([]);
+      setAssignedPermissions([]);
+      setLoadingAssignments(false);
+      return;
+    }
+    const controller = new AbortController();
+    void loadAssignments(selected, controller.signal);
+    return () => controller.abort();
+  }, [canManageOrg, loadAssignments, selected]);
+
+  const memberByUserId = useMemo(() => new Map(members.map((member) => [member.userId, member] as const)), [members]);
+  const updateUrlOrganization = (nextOrgId: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextOrgId) next.set('orgId', nextOrgId);
+    else next.delete('orgId');
+    setSearchParams(next);
+    setCurrentOrganizationId(nextOrgId || null);
+  };
+
+  const mutateMember = async (member: Member, status: 'active' | 'suspended' | 'left') => {
+    const targetOrgId = orgId;
+    if (!targetOrgId) return;
+    if (status === 'left' && !(await confirm({
+      title: 'Gỡ người dùng khỏi tổ chức?',
+      description: `${member.displayName || member.email || member.userId} sẽ mất vai trò và quyền riêng trong tổ chức này. Điều này có thể ảnh hưởng các sự kiện khác của tổ chức.`,
+      confirmLabel: 'Gỡ khỏi tổ chức',
+      tone: 'danger',
+    }))) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const memberPath = `/api/v1/orgs/${encodeURIComponent(targetOrgId)}/members/${encodeURIComponent(member.userId)}`;
+      if (status === 'left')
+        await apiFetch(`${memberPath}?rowVersion=${member.rowVersion}`, { method: 'DELETE' });
+      else
+        await apiFetch(memberPath, {
+          method: 'PATCH',
+          body: JSON.stringify({ status, expectedRowVersion: member.rowVersion }),
+        });
+      if (orgIdRef.current !== targetOrgId) return;
+      setNotice(status === 'left' ? 'Đã gỡ thành viên khỏi tổ chức.' : 'Đã cập nhật trạng thái thành viên.');
+      setSelected(null);
+      await loadMembers();
+      if (member.userId === session?.subject) await reloadSession();
+    } catch (cause) {
+      if (orgIdRef.current === targetOrgId) setError(operationError(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const addMember = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!orgId || !userId) return;
-    setSaving(true);
+    const targetOrgId = orgId;
+    if (!targetOrgId || !candidateId || !canManageGlobally) return;
+    const previous = memberByUserId.get(candidateId);
+    if (previous?.status === 'left' && !(await confirm({
+      title: 'Thêm lại thành viên?',
+      description: 'Các vai trò và quyền riêng trước đây đã bị thu hồi. Người này sẽ được thêm lại mà không khôi phục các quyền đó.',
+      confirmLabel: 'Thêm lại',
+      tone: 'default',
+    }))) return;
+    setBusy(true);
     setError('');
     setNotice('');
     try {
-      const added = await apiFetch<Member>(`/api/v1/orgs/${orgId}/members`, {
+      await apiFetch<Member>(`/api/v1/orgs/${encodeURIComponent(targetOrgId)}/members`, {
         method: 'POST',
-        body: JSON.stringify({ userId, status: 'active' }),
+        body: JSON.stringify({ userId: candidateId, status: 'active' }),
       });
-      setNotice('Đã thêm người dùng vào tổ chức.');
-      setMembers((current) => [
-        ...current.filter((member) => member.userId !== added.userId),
-        added,
-      ]);
-      setUserId('');
+      if (orgIdRef.current !== targetOrgId) return;
+      setCandidateId('');
+      setAddOpen(false);
+      setNotice(previous?.status === 'left' ? 'Đã thêm lại thành viên. Hãy gán lại các quyền cần thiết.' : 'Đã thêm thành viên vào tổ chức.');
+      await loadMembers();
+      if (candidateId === session?.subject) await reloadSession();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Không thêm được người dùng vào tổ chức.');
+      if (orgIdRef.current === targetOrgId) setError(operationError(cause));
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
-  const removeMember = async (user: User, member: Member) => {
-    if (!canManage || !orgId || member.status === 'left') return;
-    const name = user.displayName || user.email || user.id;
-    if (
-      !(await confirm({
-        title: 'Gỡ người dùng khỏi tổ chức?',
-        description: `${name} sẽ không còn quyền truy cập với tư cách thành viên của tổ chức này.`,
-        confirmLabel: 'Gỡ khỏi tổ chức',
-        tone: 'danger',
-      }))
-    )
-      return;
-
-    setSaving(true);
+  const mutateAssignment = async (
+    path: string,
+    method: 'POST' | 'DELETE',
+    body: unknown,
+    keepSelection = true,
+  ) => {
+    if (!orgId || !selected || !canManageOrg || selected.status !== 'active') return;
+    const targetOrgId = orgId;
+    setBusy(true);
     setError('');
     setNotice('');
     try {
-      await apiFetch<void>(
-        `/api/v1/orgs/${orgId}/members/${user.id}?rowVersion=${member.rowVersion}`,
-        { method: 'DELETE' }
-      );
-      setMembers((current) =>
-        current.map((item) =>
-          item.userId === user.id
-            ? { ...item, status: 'left', rowVersion: item.rowVersion + 1 }
-            : item
-        )
-      );
-      setNotice(`Đã gỡ ${name} khỏi tổ chức.`);
+      await apiFetch(`/api/v1/orgs/${encodeURIComponent(targetOrgId)}/members/${encodeURIComponent(selected.userId)}/${path}`, {
+        method,
+        body: method === 'POST' ? JSON.stringify(body) : undefined,
+      });
+      if (orgIdRef.current !== targetOrgId) return;
+      setNotice('Đã lưu thay đổi quyền tổ chức.');
+      if (selected.userId === session?.subject) await reloadSession();
+      if (keepSelection) await loadAssignments(selected);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Không gỡ được người dùng khỏi tổ chức.');
+      if (orgIdRef.current === targetOrgId) setError(operationError(cause));
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
-  const columns: DataTableColumn<User>[] = [
-    {
-      key: 'user',
-      header: 'Người dùng',
-      render: (user) => (
-        <div>
-          <strong>{user.displayName || user.email || user.id}</strong>
-          {user.email && user.displayName && <div className="t-hint">{user.email}</div>}
-        </div>
-      ),
-    },
-    {
-      key: 'account-status',
-      header: 'Tài khoản',
-      render: (user) => accountStatusLabel(user.status),
-    },
-    {
-      key: 'membership-status',
-      header: 'Trong tổ chức đang chọn',
-      render: (user) => membershipStatusLabel(memberByUserId.get(user.id)?.status),
-    },
-    ...(canManage
-      ? [
-          {
-            key: 'actions',
-            header: 'Thao tác',
-            render: (user: User) => {
-              const member = memberByUserId.get(user.id);
-              return member && member.status !== 'left' ? (
-                <button
-                  className="btn btn-ghost btn-sm"
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void removeMember(user, member)}
-                >
-                  Gỡ khỏi tổ chức
-                </button>
-              ) : (
-                '—'
-              );
-            },
-          },
-        ]
-      : []),
-  ];
+  const handleRoleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!roleId) return;
+    const nextRoleId = roleId;
+    setRoleId('');
+    void mutateAssignment('roles', 'POST', { roleId: nextRoleId });
+  };
+
+  const handlePermissionSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!permissionId) return;
+    const nextPermissionId = permissionId;
+    setPermissionId('');
+    void mutateAssignment('permissions', 'POST', { permissionId: nextPermissionId, effect });
+  };
+
+  const selectedOrg = orgs.find((org) => org.id === orgId);
+  const visibleMembers = membersOrgId === orgId ? members : [];
+  const loading = loadingOrgs || loadingMembers || (!!orgId && membersOrgId !== orgId && !memberError);
 
   return (
     <section className="t-stack" aria-labelledby="org-members-title">
       <div className="page-header">
         <div>
-          <h2 className="page-title" id="org-members-title">
-            Người dùng trong tổ chức
-          </h2>
-          <p className="page-subtitle">
-            Quản trị viên xem toàn bộ tài khoản và thêm user vào ban tổ chức. Ban tổ chức chỉ xem
-            thành viên thuộc tổ chức của mình và quản lý quyền trong phạm vi đó.
-          </p>
+          <h2 className="page-title" id="org-members-title">Thành viên tổ chức</h2>
+          <p className="page-subtitle">Thành viên và phân quyền áp dụng trên toàn tổ chức, có thể ảnh hưởng các sự kiện khác thuộc tổ chức này.</p>
         </div>
       </div>
 
-      {error && (
-        <div className="ui-error-banner" role="alert">
-          {error}
-        </div>
-      )}
+      {orgError && <div className="ui-error-banner" role="alert">{orgError}</div>}
+      {memberError && <div className="ui-error-banner" role="alert">{memberError}</div>}
+      {error && <div className="ui-error-banner" role="alert">{error}</div>}
       {notice && <p role="status">{notice}</p>}
 
       <div className="t-panel">
-        <div className="t-panel-hd">
-          <div>
-            <div className="t-panel-t">Thêm thành viên</div>
-            <div className="t-panel-x">
-              Danh sách chọn hiển thị mọi user; thành viên hiện tại được đánh dấu để tránh thêm
-              trùng.
-            </div>
-          </div>
-        </div>
         <div className="t-panel-bd">
-          <form className="filter-row" onSubmit={addMember}>
-            <div className="form-group">
-              <label className="form-label" htmlFor="organization">
-                Ban tổ chức
-              </label>
-              <select
-                id="organization"
-                className="form-select"
-                value={orgId}
-                onChange={(event) => {
-                  setOrgId(event.target.value);
-                  setMembers([]);
-                  setMembersLoaded(false);
-                  setUserId('');
-                  setError('');
-                }}
-                disabled={loadingOrgs || saving}
-              >
-                <option value="">Chọn ban tổ chức...</option>
-                {orgs.map((org) => (
-                  <option key={org.id} value={org.id}>
-                    {org.displayName}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="new-member">
-                Người dùng
-              </label>
-              <select
-                id="new-member"
-                className="form-select"
-                value={userId}
-                onChange={(event) => setUserId(event.target.value)}
-                disabled={!orgId || loadingUsers || loadingMembers || !membersLoaded || saving}
-                required
-              >
-                <option value="">
-                  {loadingUsers || loadingMembers ? 'Đang tải người dùng...' : 'Chọn người dùng...'}
-                </option>
-                {users.map((user) => {
-                  const membershipStatus = memberByUserId.get(user.id)?.status;
-                  const isAlreadyMember =
-                    membershipStatus === 'active' || membershipStatus === 'suspended';
-                  const suffix =
-                    membershipStatus === 'left'
-                      ? ' — đã rời, có thể thêm lại'
-                      : isAlreadyMember
-                        ? ` — ${membershipStatus === 'active' ? 'đang là thành viên' : 'đang tạm đình chỉ'}`
-                        : '';
-                  return (
-                    <option key={user.id} value={user.id} disabled={isAlreadyMember}>
-                      {user.displayName || user.email || user.id}
-                      {suffix}
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-            <button
-              className="btn btn-accent self-end"
-              disabled={
-                !orgId || !userId || loadingUsers || loadingMembers || !membersLoaded || saving
-              }
+          <div className="form-group">
+            <label className="form-label" htmlFor="organization">Tổ chức đang thao tác</label>
+            <select
+              id="organization"
+              className={field}
+              value={orgId}
+              onChange={(event) => updateUrlOrganization(event.target.value)}
+              disabled={loadingOrgs || orgs.length === 0 || busy}
             >
-              {saving ? 'Đang thêm...' : 'Thêm vào tổ chức'}
-            </button>
-          </form>
-          {!loadingUsers &&
-            !loadingMembers &&
-            membersLoaded &&
-            orgId &&
-            availableUsers.length === 0 && (
-              <p className="t-hint">Tất cả user đã là thành viên của tổ chức đang chọn.</p>
-            )}
-          {!loadingOrgs && !error && orgs.length === 0 && (
-            <p className="t-hint">Chưa có ban tổ chức đang hoạt động.</p>
-          )}
+              <option value="">Chọn tổ chức...</option>
+              {orgs.map((org) => <option key={org.id} value={org.id}>{org.displayName}</option>)}
+            </select>
+          </div>
+          {loadingOrgs && <p role="status">Đang tải tổ chức…</p>}
+          {!loadingOrgs && !orgError && orgs.length === 0 && <p className="t-hint">Bạn chưa có quyền truy cập tổ chức nào đang hoạt động.</p>}
+          {!loadingOrgs && orgs.length > 1 && !orgId && <p className="t-hint">Chọn một tổ chức để xem thành viên.</p>}
+          {selectedOrg && <p className="t-hint">Đang xem: <strong>{selectedOrg.displayName}</strong></p>}
         </div>
       </div>
 
-      <DataTable
-        title={`Danh sách tất cả user (${users.length})`}
-        subtitle="Trạng thái thành viên được hiển thị theo ban tổ chức đang chọn."
-        columns={columns}
-        rows={users}
-        rowKey={(user) => user.id}
-        loading={loadingUsers || loadingMembers || (!!orgId && !membersLoaded)}
-        loadingText="Đang tải người dùng..."
-        emptyMessage="Chưa có tài khoản người dùng trong hệ thống."
-      />
+      {orgId && canManageGlobally && (
+        <div className="t-panel">
+          <div className="t-panel-hd">
+            <div>
+              <div className="t-panel-t">Thêm hoặc thêm lại thành viên</div>
+              <div className="t-panel-x">Danh sách ứng viên chỉ tải khi mở chức năng này.</div>
+            </div>
+            <button className="btn btn-secondary" type="button" onClick={() => setAddOpen((open) => !open)} aria-expanded={addOpen}>
+              {addOpen ? 'Đóng' : 'Thêm thành viên'}
+            </button>
+          </div>
+          {addOpen && <div className="t-panel-bd">
+            {candidateError && <p className="ui-error-banner" role="alert">{candidateError}</p>}
+            <form className="filter-row" onSubmit={addMember}>
+              <div className="form-group">
+                <label className="form-label" htmlFor="new-member">Người dùng</label>
+                <select id="new-member" className="form-select" value={candidateId} onChange={(event) => setCandidateId(event.target.value)} disabled={loadingCandidates || busy} required>
+                  <option value="">{loadingCandidates ? 'Đang tải ứng viên…' : 'Chọn người dùng…'}</option>
+                  {candidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.displayName || candidate.email || candidate.id}{candidate.status !== 'active' ? ` — tài khoản ${accountStatusLabel(candidate.status).toLowerCase()}` : ''}</option>)}
+                </select>
+              </div>
+              <button className="btn btn-accent self-end" disabled={!candidateId || loadingCandidates || busy}>{busy ? 'Đang lưu…' : 'Thêm vào tổ chức'}</button>
+            </form>
+            {!loadingCandidates && candidates.length === 0 && <p className="t-hint">Không có ứng viên để thêm vào tổ chức này.</p>}
+          </div>}
+        </div>
+      )}
+
+      <div className="t-panel">
+        <div className="t-panel-hd"><div><div className="t-panel-t">Thành viên{selectedOrg ? ` · ${selectedOrg.displayName}` : ''}</div><div className="t-panel-x">Tài khoản và trạng thái membership là hai trạng thái riêng.</div></div></div>
+        <div className="t-panel-bd">
+          {loading && <p role="status">Đang tải thành viên…</p>}
+          {!loading && !orgId && orgs.length > 0 && <p className="t-hint">Chọn tổ chức để xem thành viên.</p>}
+          {!loading && orgId && !memberError && visibleMembers.length === 0 && <p className="t-hint">Tổ chức này chưa có thành viên đang hoạt động.</p>}
+          {!loading && visibleMembers.length > 0 && <div className="t-stack">
+            {visibleMembers.map((member) => {
+              const isSelf = member.userId === session?.subject;
+              return <article className="t-panel" key={member.userId}>
+                <div className="t-panel-bd">
+                  <div className="filter-row">
+                    <div>
+                      <strong>{member.displayName || member.email || member.userId}</strong>
+                      {member.email && member.displayName && <div className="t-hint">{member.email}</div>}
+                    </div>
+                    <div className="t-bd t-bd-plain">{membershipStatusLabel(member.status)}</div>
+                    {member.status !== 'left' && canManageOrg && !isSelf && <button className="btn btn-secondary btn-sm" type="button" disabled={busy} onClick={() => void mutateMember(member, member.status === 'active' ? 'suspended' : 'active')}>{member.status === 'active' ? 'Tạm đình chỉ' : 'Kích hoạt lại'}</button>}
+                    {member.status !== 'left' && canManageGlobally && !isSelf && <button className="btn btn-danger btn-sm" type="button" disabled={busy} onClick={() => void mutateMember(member, 'left')}>Gỡ khỏi tổ chức</button>}
+                    {canManageOrg && member.status === 'active' && <button className="btn btn-secondary btn-sm" type="button" aria-expanded={selected?.userId === member.userId} onClick={() => setSelected((current) => current?.userId === member.userId ? null : member)}>{selected?.userId === member.userId ? 'Đóng phân quyền' : 'Vai trò và quyền'}</button>}
+                  </div>
+                  {isSelf && <p className="t-hint">Bạn không thể tự tạm đình chỉ hoặc rời khỏi tổ chức tại đây.</p>}
+                </div>
+              </article>;
+            })}
+          </div>}
+        </div>
+      </div>
+
+      {selected && canManageOrg && <section className="t-panel" aria-labelledby="member-access-title">
+        <div className="t-panel-hd"><div><h3 className="t-panel-t" id="member-access-title">Quyền truy cập · {selected.displayName || selected.email || selected.userId}</h3><div className="t-panel-x">Vai trò và quyền riêng chỉ áp dụng trong tổ chức đang chọn.</div></div></div>
+        <div className="t-panel-bd">
+          {catalogError && <p className="ui-error-banner" role="alert">{catalogError}</p>}
+          {assignmentError && <p className="ui-error-banner" role="alert">{assignmentError}</p>}
+          {loadingAssignments ? <p role="status">Đang tải quyền thành viên…</p> : <>
+            <h4>Vai trò</h4>
+            {assignedRoles.length === 0 ? <p className="t-hint">Chưa được gán vai trò.</p> : assignedRoles.map((role) => <div className="filter-row" key={role.roleId}><span>{role.roleName}</span><button className="btn btn-ghost btn-sm" type="button" disabled={busy} onClick={() => void mutateAssignment(`roles/${encodeURIComponent(role.roleId)}`, 'DELETE', undefined)}>Gỡ vai trò</button></div>)}
+            <form className="filter-row" onSubmit={handleRoleSubmit}>
+              <div className="form-group"><label className="form-label" htmlFor="member-role">Vai trò tổ chức</label><select id="member-role" className="form-select" value={roleId} onChange={(event) => setRoleId(event.target.value)} disabled={busy || !!catalogError} required><option value="">Chọn vai trò…</option>{roles.filter((role) => !assignedRoles.some((assigned) => assigned.roleId === role.id)).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select></div>
+              <button className="btn btn-accent self-end" disabled={!roleId || busy}>Gán vai trò</button>
+            </form>
+
+            <h4 className="mt-5">Quyền riêng</h4>
+            {assignedPermissions.length === 0 ? <p className="t-hint">Chưa có quyền riêng. Quyền hiện tại được kế thừa từ vai trò.</p> : assignedPermissions.map((permission) => <div className="filter-row" key={permission.permissionId}><span><code>{permission.permissionKey}</code> · {permission.effect === 'allow' ? 'Cho phép' : 'Từ chối'}</span><button className="btn btn-ghost btn-sm" type="button" disabled={busy} onClick={() => void mutateAssignment(`permissions/${encodeURIComponent(permission.permissionId)}`, 'DELETE', undefined)}>Gỡ quyền</button></div>)}
+            <form className="filter-row" onSubmit={handlePermissionSubmit}>
+              <div className="form-group"><label className="form-label" htmlFor="member-permission">Quyền tổ chức</label><select id="member-permission" className="form-select" value={permissionId} onChange={(event) => setPermissionId(event.target.value)} disabled={busy || !!catalogError} required><option value="">Chọn quyền…</option>{permissions.filter((permission) => !assignedPermissions.some((assigned) => assigned.permissionId === permission.id)).map((permission) => <option key={permission.id} value={permission.id}>{permission.key}{permission.description ? ` — ${permission.description}` : ''}</option>)}</select></div>
+              <div className="form-group"><label className="form-label" htmlFor="permission-effect">Áp dụng</label><select id="permission-effect" className="form-select" value={effect} onChange={(event) => setEffect(event.target.value as 'allow' | 'deny')} disabled={busy}><option value="allow">Cho phép</option><option value="deny">Từ chối</option></select></div>
+              <button className="btn btn-accent self-end" disabled={!permissionId || busy}>Gán quyền</button>
+            </form>
+          </>}
+        </div>
+      </section>}
     </section>
   );
 }
 
 function accountStatusLabel(status: string) {
   switch (status) {
-    case 'active':
-      return 'Đang hoạt động';
-    case 'locked':
-      return 'Đang khóa';
-    case 'banned':
-      return 'Bị cấm';
-    case 'disabled':
-      return 'Đã vô hiệu hóa';
-    default:
-      return status;
+    case 'active': return 'Đang hoạt động';
+    case 'locked': return 'Đang khóa';
+    case 'banned': return 'Bị cấm';
+    case 'disabled': return 'Đã vô hiệu hóa';
+    default: return status;
   }
 }
 
-function membershipStatusLabel(status?: string) {
+function membershipStatusLabel(status: string) {
   switch (status) {
-    case 'active':
-      return 'Đang hoạt động';
-    case 'suspended':
-      return 'Tạm đình chỉ';
-    case 'left':
-      return 'Đã rời';
-    default:
-      return 'Chưa thuộc tổ chức';
+    case 'active': return 'Đang hoạt động';
+    case 'suspended': return 'Tạm đình chỉ';
+    case 'left': return 'Đã rời';
+    default: return status;
   }
 }
