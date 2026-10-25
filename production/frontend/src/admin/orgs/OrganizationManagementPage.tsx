@@ -76,7 +76,7 @@ export function OrganizationManagementPage() {
         slug: form.slug || null,
         ...(selected
           ? { expectedVersion: selected.version }
-          : { ownerUserId: form.ownerUserId || null }),
+          : { ownerUserId: form.ownerUserId }),
       };
       await apiFetch<Org>(
         selected
@@ -290,10 +290,11 @@ export function OrganizationManagementPage() {
                   <select
                     id="org-owner"
                     className="form-select"
+                    required
                     value={form.ownerUserId}
                     onChange={(event) => setForm({ ...form, ownerUserId: event.target.value })}
                   >
-                    <option value="">Chưa chỉ định</option>
+                    <option value="">Chọn owner đầu tiên</option>
                     {owners.map((owner) => (
                       <option key={owner.id} value={owner.id}>
                         {owner.displayName || owner.email || owner.id}

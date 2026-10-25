@@ -75,13 +75,10 @@ describe('OrganizerLayout sidebar', () => {
     expect(screen.queryByRole('button', { name: 'Thành viên tổ chức' })).toBeNull();
   });
 
-  it('mục không có đường đi nào thì disabled kèm lý do cụ thể', async () => {
+  it('không hiện mục điều khoản đã bị loại khỏi menu', async () => {
     renderLayout('terms');
-    const terms = await screen.findByRole('button', { name: /Điều khoản/ });
-
-    // Bấm được thì phải đi được đâu đó. Không đi được thì phải nói rõ vì sao.
-    expect(terms).toBeDisabled();
-    expect(terms).toHaveAttribute('title', 'Chưa có nội dung điều khoản.');
+    await screen.findByRole('button', { name: /Sự kiện của tôi/ });
+    expect(screen.queryByRole('button', { name: /Điều khoản/ })).toBeNull();
   });
 
   it('onNavigate được ưu tiên khi có', async () => {
@@ -93,24 +90,12 @@ describe('OrganizerLayout sidebar', () => {
     expect(onNavigate).toHaveBeenCalledWith('events');
   });
 
-  it('nút nào không bấm được thì phải nói lý do, không im lặng', async () => {
-    // activeItem="reports" mà không truyền onNavigate: mục "Báo cáo" không có đường
-    // đi mặc định (đường đi của nó phụ thuộc eventId), nên phải bị chặn kèm lý do.
+  it('không hiện mục báo cáo đã bị loại khỏi menu', async () => {
     renderLayout('reports');
-    await screen.findByRole('button', { name: /Báo cáo/ });
-
-    const navButtons = screen.getAllByRole('button')
-      .filter((b) => /Sự kiện của tôi|Báo cáo|Điều khoản/.test(b.textContent ?? ''));
-    expect(navButtons.length).toBeGreaterThan(0);
-
-    for (const button of navButtons) {
-      // Bất biến: hoặc bấm được, hoặc nói rõ vì sao không bấm được. Không có trường hợp
-      // thứ ba — nút vừa bật vừa không đi đâu.
-      if (!button.hasAttribute('disabled')) continue;
-      const title = button.getAttribute('title');
-      expect(title, `nút "${button.textContent}" không nói lý do`).toBeTruthy();
-      expect(title!.length).toBeGreaterThan(0);
-    }
+    await screen.findByRole('button', { name: /Sự kiện của tôi/ });
+    const nav = screen.getByRole('navigation');
+    expect(within(nav).queryByRole('button', { name: /Báo cáo/ })).toBeNull();
+    expect(within(nav).getAllByRole('button').every((button) => !button.hasAttribute('disabled'))).toBe(true);
   });
 
   it('replaces a raw organization field token with a clear fallback label', async () => {

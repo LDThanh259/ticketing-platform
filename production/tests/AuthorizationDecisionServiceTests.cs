@@ -174,6 +174,26 @@ public class AuthorizationDecisionServiceTests
         Assert.False(await _decisions.HasPermissionAsync(user, "identity.users.lock.org", orgA));
     }
 
+    [Fact]
+    public async Task SuspendedOrgMember_RetainsGlobalPermissionAtGlobalScope()
+    {
+        var user = NewUser();
+        var orgA = Guid.NewGuid();
+        _store.Organizations[orgA] = ("Org A", "org-a", "active");
+        var role = await _roles.CreateAsync(new CreateRoleRequest("global_admin", null, "global"));
+        var permission = await _permissions.CreateAsync(new CreatePermissionRequest("identity.organizations.manage.global", "identity", "global"));
+        await _roles.AddPermissionAsync(role.Id, permission.Id);
+        await _userRoles.AssignAsync(user, role.Id, null, null);
+        var orgRole = await _roles.CreateAsync(new CreateRoleRequest("org_admin", null, "organization"));
+        var orgPermission = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.lock.org", "identity", "organization"));
+        await _roles.AddPermissionAsync(orgRole.Id, orgPermission.Id);
+        await _userRoles.AssignAsync(user, orgRole.Id, orgA, null);
+
+        // Not present in ActiveOrgs means membership is suspended or left.
+        Assert.False(await _decisions.HasPermissionAsync(user, "identity.users.lock.org", orgA));
+        Assert.True(await _decisions.HasPermissionAsync(user, "identity.organizations.manage.global", null));
+    }
+
     private Guid NewUser()
     {
         var userId = Guid.NewGuid();

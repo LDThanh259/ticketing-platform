@@ -73,6 +73,11 @@ public sealed class InMemoryRoleService : IRoleService
             throw new NotFoundException(BusinessErrorCodes.NotFound, "Role not found.");
         }
 
+        if (row.Name == "org_owner" && row.Scope == "organization" && name != row.Name)
+        {
+            throw new DomainException(BusinessErrorCodes.ValidationError, "The org_owner role name cannot be changed.");
+        }
+
         if (row.RowVersion != request.ExpectedRowVersion)
         {
             throw new ConflictException(BusinessErrorCodes.Conflict, "Role was modified by another request.");
@@ -252,6 +257,24 @@ public sealed class PostgresRoleService(IConfiguration configuration) : IRoleSer
         }
 
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using (var ownerRole = new NpgsqlCommand(
+            "SELECT name, scope FROM roles WHERE id = @id LIMIT 1;", connection))
+        {
+            ownerRole.Parameters.AddWithValue("id", roleId);
+            await using var reader = await ownerRole.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+            {
+                throw new NotFoundException(BusinessErrorCodes.NotFound, "Role not found.");
+            }
+
+            if (reader.GetString(reader.GetOrdinal("name")) == "org_owner"
+                && reader.GetString(reader.GetOrdinal("scope")) == "organization"
+                && name != "org_owner")
+            {
+                throw new DomainException(BusinessErrorCodes.ValidationError, "The org_owner role name cannot be changed.");
+            }
+        }
+
         try
         {
             await using var cmd = new NpgsqlCommand(

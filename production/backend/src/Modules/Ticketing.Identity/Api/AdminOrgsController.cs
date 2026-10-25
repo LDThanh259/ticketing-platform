@@ -59,18 +59,17 @@ public class AdminOrgsController : ControllerBase
     public async Task<IActionResult> AddMember(Guid orgId, [FromBody] AddOrganizationMemberRequest request)
     {
         await EnsureGlobalOrganizationManagerAsync();
-        return OkResponse(ApiResponse<OrganizationMemberDto>.Ok(await _memberships.AddMemberAsync(orgId, request, HttpContext.RequestAborted)));
+        return OkResponse(ApiResponse<OrganizationMemberDto>.Ok(await _memberships.AddMemberAsync(orgId, request, ActorUserId(), HttpContext.RequestAborted)));
     }
 
     [HttpPatch("{userId:guid}")]
-    [RequirePermission("identity.roles.manage.org")]
-    public async Task<IActionResult> UpdateMember(Guid orgId, Guid userId, [FromBody] UpdateOrganizationMemberRequest request) => OkResponse(ApiResponse<OrganizationMemberDto>.Ok(await _memberships.UpdateMemberAsync(orgId, userId, request, HttpContext.RequestAborted)));
+    public async Task<IActionResult> UpdateMember(Guid orgId, Guid userId, [FromBody] UpdateOrganizationMemberRequest request) => OkResponse(ApiResponse<OrganizationMemberDto>.Ok(await _memberships.UpdateMemberAsync(orgId, userId, request, ActorUserId(), HttpContext.RequestAborted)));
 
     [HttpDelete("{userId:guid}")]
     public async Task<IActionResult> DeleteMember(Guid orgId, Guid userId, [FromQuery] int rowVersion)
     {
         await EnsureGlobalOrganizationManagerAsync();
-        await _memberships.RemoveMemberAsync(orgId, userId, rowVersion, HttpContext.RequestAborted);
+        await _memberships.RemoveMemberAsync(orgId, userId, rowVersion, ActorUserId(), HttpContext.RequestAborted);
         return NoContent();
     }
 
