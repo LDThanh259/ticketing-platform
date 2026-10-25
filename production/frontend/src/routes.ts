@@ -127,7 +127,7 @@ export const adminRoutes: (AppRoute & {
     icon: 'userCog',
     group: 'Hệ thống',
     component: OrgMembersPage,
-    permissionKey: 'identity.roles.manage.org',
+    permissionKey: 'identity.organizations.manage.global',
   },
   {
     name: 'Nhật ký kiểm toán',

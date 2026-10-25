@@ -21,6 +21,14 @@ public sealed class OrganizationMembershipServiceTests
         var updated = await service.UpdateMemberAsync(orgId, userId, new UpdateOrganizationMemberRequest("suspended", member.RowVersion));
         Assert.Equal("suspended", updated.Status);
         await Assert.ThrowsAsync<Ticketing.Core.Exceptions.ConflictException>(() => service.UpdateMemberAsync(orgId, userId, new UpdateOrganizationMemberRequest("active", member.RowVersion)));
+
+        var left = await service.UpdateMemberAsync(orgId, userId, new UpdateOrganizationMemberRequest("left", updated.RowVersion));
+        Assert.Contains(await service.ListUserCandidatesAsync(orgId), candidate => candidate.Id == userId);
+        var rejoined = await service.AddMemberAsync(orgId, new AddOrganizationMemberRequest(userId));
+        Assert.Equal("active", rejoined.Status);
+        Assert.Equal(left.Id, rejoined.Id);
+        Assert.Equal(left.RowVersion + 1, rejoined.RowVersion);
+        await Assert.ThrowsAsync<Ticketing.Core.Exceptions.ConflictException>(() => service.AddMemberAsync(orgId, new AddOrganizationMemberRequest(userId)));
     }
 
     private sealed class AllowAllOrgDecisionService : IAuthorizationDecisionService

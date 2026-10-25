@@ -10,6 +10,7 @@ import {
   Plus,
   Ticket,
   User,
+  Users,
 } from 'lucide-react';
 import { apiFetch } from '../shared/apiClient.v2';
 import { useNavigate } from 'react-router-dom';
@@ -18,12 +19,13 @@ import { useAccountDisplayName } from './useAccountDisplayName';
 import { useAuth } from '../shared/auth';
 import { useOrganizerLocale } from './OrganizerLocaleContext';
 
-export type OrganizerNavItem = 'overview' | 'events' | 'orders' | 'tickets' | 'reports' | 'terms';
+export type OrganizerNavItem = 'overview' | 'events' | 'orders' | 'tickets' | 'members' | 'reports' | 'terms';
 export const ORGANIZER_NAV_ROUTES: Record<OrganizerNavItem, string> = {
   overview: '/my-events/overview',
   events: '/my-events',
   orders: '/my-events/orders',
   tickets: '/my-events/tickets',
+  members: '/my-events/members',
   reports: '/my-events/overview',
   terms: '/my-events',
 };
@@ -59,6 +61,7 @@ const NAV_ITEMS: { key: OrganizerNavItem; icon: typeof PieChart; to?: string }[]
   { key: 'events', icon: PieChart, to: ORGANIZER_NAV_ROUTES.events },
   { key: 'orders', icon: ClipboardList, to: ORGANIZER_NAV_ROUTES.orders },
   { key: 'tickets', icon: Ticket, to: ORGANIZER_NAV_ROUTES.tickets },
+  { key: 'members', icon: Users, to: ORGANIZER_NAV_ROUTES.members },
 ];
 
 function OrganizerSidebar({
@@ -102,11 +105,12 @@ function OrganizerSidebar({
     item.key === 'events' || item.key === activeItem ||
     (item.key === 'overview' && hasPermission('catalog.events.reports.read')) ||
     (item.key === 'orders' && hasPermission('catalog.events.reports.read')) ||
-    (item.key === 'tickets' && hasPermission('catalog.events.attendees.read')),
+    (item.key === 'tickets' && hasPermission('catalog.events.attendees.read')) ||
+    (item.key === 'members' && hasPermission('identity.roles.manage.org')),
   );
   const labels: Record<OrganizerNavItem, string> = locale === 'en'
-    ? { overview: 'Overview', events: 'My events', orders: 'Orders', tickets: 'Tickets & check-in', reports: 'Reports', terms: 'Organizer terms' }
-    : { overview: 'Tổng quan', events: 'Sự kiện của tôi', orders: 'Đơn hàng', tickets: 'Vé & check-in', reports: 'Báo cáo', terms: 'Điều khoản' };
+    ? { overview: 'Overview', events: 'My events', orders: 'Orders', tickets: 'Tickets & check-in', members: 'Organization members', reports: 'Reports', terms: 'Organizer terms' }
+    : { overview: 'Tổng quan', events: 'Sự kiện của tôi', orders: 'Đơn hàng', tickets: 'Vé & check-in', members: 'Thành viên tổ chức', reports: 'Báo cáo', terms: 'Điều khoản' };
   const notes: Partial<Record<OrganizerNavItem, string>> = {};
   const displayOrganizationName = (displayName: string) => {
     const value = displayName.trim();
