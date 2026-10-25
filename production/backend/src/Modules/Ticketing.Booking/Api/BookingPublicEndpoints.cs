@@ -45,6 +45,7 @@ public static class BookingPublicEndpoints
         group.MapGet("/holds/{id:guid}/quote", GetQuoteAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
         group.MapDelete("/holds/{id:guid}", CancelHoldAsync).RequireRateLimiting(BookingRateLimitPolicies.Write);
         group.MapPost("/orders", CreateOrderAsync).RequireRateLimiting(BookingRateLimitPolicies.Write);
+        group.MapPost("/orders/{id:guid}/cancel", CancelOrderAsync).RequireRateLimiting(BookingRateLimitPolicies.Write);
         group.MapGet("/orders", ListOrdersAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
         group.MapGet("/orders/{id:guid}", GetOrderAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
 
@@ -118,14 +119,18 @@ public static class BookingPublicEndpoints
 
         if (!result.Success)
         {
-            var extensions = result.ExistingHoldId is { } existingHoldId
-                ? new Dictionary<string, object?> { ["existingHoldId"] = existingHoldId }
-                : null;
+            var extensions = new Dictionary<string, object?>();
+            if (result.ExistingHoldId is { } existingHoldId)
+                extensions["existingHoldId"] = existingHoldId;
+            if (result.ExistingOrderId is { } existingOrderId)
+                extensions["existingOrderId"] = existingOrderId;
+            if (result.ExistingOrderHoldId is { } existingOrderHoldId)
+                extensions["existingOrderHoldId"] = existingOrderHoldId;
             return BookingProblem.Result(
                 http,
                 result.ErrorCode ?? BookingErrorCode.Validation,
                 result.ErrorMessage,
-                extensions);
+                extensions.Count > 0 ? extensions : null);
         }
 
         var response = new CreateHoldResponse(
@@ -301,6 +306,35 @@ public static class BookingPublicEndpoints
 
         var safePage = page is < int.MinValue ? int.MinValue : (int?)page;
         return Results.Ok(await queries.ListOrdersAsync(actor, safePage, pageSize, ct));
+    }
+
+    private static async Task<IResult> CancelOrderAsync(
+        HttpContext http,
+        Guid id,
+        IServiceScopeFactory scopeFactory,
+        ILoggerFactory loggerFactory,
+        BookingQueries queries,
+        ICurrentUserContext currentUser,
+        CancellationToken ct)
+    {
+        if (currentUser.UserId is not Guid actor) return BookingProblem.Unauthorized(http);
+
+        // Lookup is owner-scoped; the handler then locks order → hold and rechecks state
+        // inside the cancellation transaction before releasing inventory.
+        var order = await queries.GetOrderAsync(id, actor, ct);
+        if (order is null) return BookingProblem.NotFound(http);
+
+        var logger = loggerFactory.CreateLogger("BookingPublicEndpoints");
+        var result = await PostgresTransactionRetry.ExecuteInFreshScopeAsync<CancelHoldHandler, CancelHoldResult>(
+            scopeFactory, handler => handler.CancelPendingOrderAsync(order.HoldId, actor, ct),
+            "booking.cancel_order", logger, ct);
+        if (!result.Success)
+        {
+            if (result.ErrorCode == BookingErrorCode.HoldNotOwned) return BookingProblem.NotFound(http);
+            return BookingProblem.Result(http, result.ErrorCode ?? BookingErrorCode.Validation);
+        }
+
+        return Results.Ok(new { orderId = id, status = OrderStatus.Expired.ToString() });
     }
 
     private static async Task<IResult> GetOrderAsync(

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, ChevronUp, MapPin, Ticket, User } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { catalogApi, type PublicEventDto, type VenueDto } from '../shared/catalogApi';
 import { ApiError } from '../shared/apiTypes';
 import { type VenueMapDto } from '../shared/mapApi';
@@ -12,10 +12,10 @@ import { ErrorState } from '../shared/ErrorState';
 import { SafeDescription } from './SafeDescription';
 import { SafeImage } from './SafeImage';
 import { getCategoryName } from '../shared/eventCategories';
-import { inventoryApi, type AvailabilitySnapshot } from '../shared/inventoryApi';
+import { inventoryApi, type AvailabilitySeat, type AvailabilitySnapshot } from '../shared/inventoryApi';
 import { createAvailabilityRealtime, type AvailabilityChangedMessage, type AvailabilityRealtime } from '../shared/realtime/availabilityRealtime';
 import { useAuth } from '../shared/auth';
-import { bookingApi, bookingErrorCode, existingHoldId } from '../shared/bookingApi';
+import { bookingApi, bookingErrorCode, existingHoldId, existingPendingOrder } from '../shared/bookingApi';
 import { IdempotencyKey, buildHoldRequest } from '../checkout/checkoutFlow';
 import { checkoutStorage } from '../checkout/checkoutStorage';
 
@@ -24,7 +24,47 @@ export default function EventDetailPage() {
   return <EventDetail key={id} eventId={id} />;
 }
 
-function EventDetail({ eventId }: { eventId: string }) {
+interface BookingSelection {
+  showId?: string;
+  selectedSectionId?: string;
+  seatIds: string[];
+  gaQuantities: Record<string, number>;
+}
+
+function readBookingSelection(state: unknown): BookingSelection | undefined {
+  if (!state || typeof state !== 'object') return undefined;
+  const value = state as Record<string, unknown>;
+  const seatIds = Array.isArray(value.seatIds) ? value.seatIds.filter((id): id is string => typeof id === 'string') : [];
+  const rawQuantities = value.gaQuantities && typeof value.gaQuantities === 'object'
+    ? value.gaQuantities as Record<string, unknown>
+    : {};
+  const gaQuantities = Object.fromEntries(Object.entries(rawQuantities).flatMap(([id, quantity]) =>
+    typeof quantity === 'number' && Number.isInteger(quantity) && quantity > 0 ? [[id, quantity]] : [],
+  ));
+  return {
+    showId: typeof value.showId === 'string' ? value.showId : undefined,
+    selectedSectionId: typeof value.selectedSectionId === 'string' ? value.selectedSectionId : undefined,
+    seatIds,
+    gaQuantities,
+  };
+}
+
+export function EventBookingPage() {
+  const { id = '' } = useParams<{ id: string }>();
+  const { state } = useLocation();
+  const initialSelection = useMemo(() => readBookingSelection(state), [state]);
+  return <EventDetail key={`booking-${id}`} eventId={id} bookingMode initialSelection={initialSelection} />;
+}
+
+function EventDetail({
+  eventId,
+  bookingMode = false,
+  initialSelection,
+}: {
+  eventId: string;
+  bookingMode?: boolean;
+  initialSelection?: BookingSelection;
+}) {
   const [event, setEvent] = useState<PublicEventDto | null>(null);
   const [venue, setVenue] = useState<VenueDto | null>(null);
   const [map, setMap] = useState<VenueMapDto | null>(null);
@@ -32,20 +72,23 @@ function EventDetail({ eventId }: { eventId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<'not-found' | 'failed' | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [showId, setShowId] = useState('');
+  const [showId, setShowId] = useState(initialSelection?.showId ?? '');
   const [availability, setAvailability] = useState<AvailabilitySnapshot | null>(null);
   const [availabilityError, setAvailabilityError] = useState(false);
   const [realtimeError, setRealtimeError] = useState(false);
   const [selectedSeatIds, setSelectedSeatIds] = useState<string[]>([]);
   const [gaQuantities, setGaQuantities] = useState<Record<string, number>>({});
+  const [selectedSectionId, setSelectedSectionId] = useState<string | null>(initialSelection?.selectedSectionId ?? null);
   const [expandedTicketIds, setExpandedTicketIds] = useState<string[]>([]);
   const [holding, setHolding] = useState(false);
   const [holdError, setHoldError] = useState('');
   const [recoverableHoldId, setRecoverableHoldId] = useState('');
+  const [recoverableOrder, setRecoverableOrder] = useState<{ orderId: string; holdId: string } | null>(null);
   const availabilityRealtime = useRef<AvailabilityRealtime | null>(null);
   const availabilityRef = useRef<AvailabilitySnapshot | null>(null);
   const periodicSnapshotInFlight = useRef(false);
   const holdKey = useRef(new IdempotencyKey());
+  const restoreSelection = useRef(initialSelection ?? null);
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
 
@@ -63,7 +106,10 @@ function EventDetail({ eventId }: { eventId: string }) {
         return;
       }
       setEvent(value);
-      setShowId(value.shows[0]?.id ?? '');
+      const requestedShowId = initialSelection?.showId;
+      setShowId(requestedShowId && value.shows.some((show) => show.id === requestedShowId)
+        ? requestedShowId
+        : value.shows[0]?.id ?? '');
       if (value.venueId) {
         catalogApi.getVenue(value.venueId, abort.signal).then((result) => {
           if (!abort.signal.aborted) setVenue(result);
@@ -77,7 +123,7 @@ function EventDetail({ eventId }: { eventId: string }) {
       if (!abort.signal.aborted) setLoading(false);
     });
     return () => abort.abort();
-  }, [eventId, attempt]);
+  }, [eventId, attempt, initialSelection?.showId]);
 
   const selectedShow = event?.shows.find((show) => show.id === showId) ?? event?.shows[0];
   useEffect(() => {
@@ -85,10 +131,14 @@ function EventDetail({ eventId }: { eventId: string }) {
     setAvailability(null);
     setAvailabilityError(false);
     setRealtimeError(false);
-    setSelectedSeatIds([]);
-    setGaQuantities({});
+    const restore = restoreSelection.current?.showId === id ? restoreSelection.current : null;
+    if (restore) restoreSelection.current = null;
+    setSelectedSeatIds(restore?.seatIds ?? []);
+    setGaQuantities(restore?.gaQuantities ?? {});
+    setSelectedSectionId(restore?.selectedSectionId ?? null);
     setHoldError('');
     setRecoverableHoldId('');
+    setRecoverableOrder(null);
     availabilityRef.current = null;
     if (!id) return;
     const abort = new AbortController();
@@ -259,8 +309,9 @@ function EventDetail({ eventId }: { eventId: string }) {
       setHoldError(selectionMessage(selection.reason));
       return;
     }
+    const bookingPath = `/event/${encodeURIComponent(eventId)}/booking`;
     if (!isAuthenticated) {
-      navigate(`/auth?redirect=${encodeURIComponent(`/event/${eventId}`)}`);
+      navigate(`/auth?redirect=${encodeURIComponent(bookingPath)}`);
       return;
     }
 
@@ -275,7 +326,13 @@ function EventDetail({ eventId }: { eventId: string }) {
       navigate(`/checkout/${hold.holdId}`);
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 401) {
-        navigate(`/auth?redirect=${encodeURIComponent(`/event/${eventId}`)}`);
+        navigate(`/auth?redirect=${encodeURIComponent(bookingPath)}`);
+        return;
+      }
+      const pendingOrder = existingPendingOrder(err);
+      if (pendingOrder) {
+        setRecoverableOrder(pendingOrder);
+        setHoldError(holdErrorMessage(err));
         return;
       }
       const existingHold = checkoutStorage.hold();
@@ -294,6 +351,12 @@ function EventDetail({ eventId }: { eventId: string }) {
     }
   }, [availability, availabilityError, event, eventId, gaQuantities, holding, isAuthenticated, navigate, selectedSeatIds, selectedShow]);
 
+  const openBooking = useCallback(() => {
+    navigate(`/event/${encodeURIComponent(eventId)}/booking`, {
+      state: { showId: selectedShow?.id, selectedSectionId, seatIds: selectedSeatIds, gaQuantities },
+    });
+  }, [eventId, gaQuantities, navigate, selectedSeatIds, selectedSectionId, selectedShow?.id]);
+
   const hasSelection = selectedSeatIds.length > 0 || Object.values(gaQuantities).some((quantity) => quantity > 0);
   const sellableTicketTypes = selectedShow?.ticketTypes.filter((ticket) => ticket.status !== 3) ?? [];
   const inventoryReady = Boolean(availability && sellableTicketTypes.length > 0 && sellableTicketTypes.every((ticket) => {
@@ -303,6 +366,30 @@ function EventDetail({ eventId }: { eventId: string }) {
     return availability.seats.some((seat) => seat.ticketTypeId === ticket.id);
   }));
   const checkoutDisabled = holding || !hasSelection || !availability || availabilityError || event?.status !== 2;
+  const selectedTicketLines = (selectedShow?.ticketTypes ?? []).map((ticket) => {
+    const quantity = isGeneralAdmissionTicket(ticket.seatMapSectionId, map)
+      ? gaQuantities[ticket.id] ?? 0
+      : selectedSeatIds.filter((id) => availability?.seats.some((seat) => seat.id === id && seat.ticketTypeId === ticket.id)).length;
+    return { ticket, quantity };
+  }).filter((line) => line.quantity > 0);
+  const selectedSeatCodes = selectedSeatIds.flatMap((id) => {
+    const seat = availability?.seats.find((item) => item.id === id);
+    return seat ? [`${seat.rowLabel}${seat.seatNumber}`] : [];
+  });
+  const selectedGeneralAdmissionLabels = selectedTicketLines
+    .filter(({ ticket }) => isGeneralAdmissionTicket(ticket.seatMapSectionId, map))
+    .map(({ ticket, quantity }) => `${ticket.name} ×${quantity}`);
+  const selectedSummary = [...selectedSeatCodes, ...selectedGeneralAdmissionLabels].join(' · ');
+  const selectedTicketCount = selectedSeatIds.length + Object.values(gaQuantities).reduce((sum, quantity) => sum + quantity, 0);
+  const selectedTotal = selectedTicketLines.reduce((total, line) => total + line.ticket.price * line.quantity, 0);
+  const keyboardSeatOptions = useMemo(() => {
+    if (!availability || !selectedSectionId) return [];
+    const ticketIds = new Set((ticketsBySection[selectedSectionId] ?? []).map((ticket) => ticket.id));
+    return availability.seats
+      .filter((seat) => ticketIds.has(seat.ticketTypeId))
+      .sort((left, right) => left.rowLabel.localeCompare(right.rowLabel, 'vi', { numeric: true })
+        || left.seatNumber.localeCompare(right.seatNumber, 'vi', { numeric: true }));
+  }, [availability, selectedSectionId, ticketsBySection]);
 
   if (loading) return <main className="page"><LoadingState label="Đang tải sự kiện..." /></main>;
   if (error === 'not-found') return (
@@ -317,6 +404,224 @@ function EventDetail({ eventId }: { eventId: string }) {
     ? [venue.name, venue.addressDetail, venue.ward, venue.district, venue.province].filter(Boolean).join(', ')
     : 'Địa điểm đang cập nhật';
   const venueName = venue?.name ?? (event.mode === 1 ? 'Sự kiện online' : 'Địa điểm đang cập nhật');
+
+  if (bookingMode) {
+    const selectedSection = map?.sections.find((section) => section.id === selectedSectionId);
+    const mapTitle = selectedSection?.type === 1 ? 'Chọn ghế' : selectedSection ? 'Chọn vé' : 'Chọn khu vực';
+    const mapInstruction = selectedSection?.type === 1
+      ? `Chọn ghế còn trống trong khu ${selectedSection.name}`
+      : selectedSection ? `Chọn số lượng vé cho khu ${selectedSection.name}` : 'Bấm vào khu vực trên sơ đồ để xem vé';
+
+    return (
+      <main className="min-h-[calc(100vh-4rem)] bg-black text-white">
+        <div className="grid min-h-[calc(100vh-4rem)] grid-cols-1 lg:grid-cols-[minmax(0,1fr)_26rem]">
+          <section className="flex min-h-[38rem] min-w-0 flex-col px-3 pb-4 pt-3 sm:px-6 lg:px-8">
+            <div className="relative mb-3 min-h-20 sm:min-h-11">
+              <Link
+                to={`/event/${encodeURIComponent(eventId)}`}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-accent transition hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <span aria-hidden="true">←</span> Trở về
+              </Link>
+              <div className="pointer-events-none absolute inset-x-0 top-12 text-center sm:inset-x-20 sm:top-0">
+                <h1 className="text-lg font-bold text-accent sm:text-xl">{mapTitle}</h1>
+                <p className="text-xs text-white/75 sm:text-sm">{mapInstruction}</p>
+              </div>
+            </div>
+            <div className="mb-3 flex flex-wrap justify-center gap-x-5 gap-y-2 text-[11px] text-white/80 sm:text-xs" aria-label="Chú giải trạng thái ghế">
+              <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-3 w-3 rounded-full border border-black bg-white" /> Còn trống</span>
+              <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-3 w-3 rounded-full bg-emerald-500" /> Đang chọn</span>
+              <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-3 w-3 rounded-full bg-rose-500" /> Không chọn được</span>
+            </div>
+
+            <div className="min-h-[28rem] flex-1 overflow-hidden rounded-xl bg-black">
+              {map && availability ? (
+                <VenueSeatingMapView
+                  map={map}
+                  ticketsBySection={ticketsBySection}
+                  availability={availability}
+                  selectedInventoryUnitIds={selectedSeatIds}
+                  onSelectionChange={setSelectedSeatIds}
+                  selectedSectionId={selectedSectionId}
+                  onSelectSection={setSelectedSectionId}
+                  currency={eventCurrency}
+                  height={600}
+                  variant="booking"
+                />
+              ) : (
+                <div className="grid h-full min-h-[28rem] place-items-center px-6 text-center text-sm text-white/65">
+                  {availabilityError
+                    ? 'Không tải được tồn vé. Hãy thử tải lại để tiếp tục.'
+                    : map ? 'Đang tải tồn kho suất diễn…' : 'Sơ đồ chưa có hoặc hiện không tải được.'}
+                </div>
+              )}
+            </div>
+            {selectedSection?.type === 1 && availability && (
+              <AccessibleSeatPicker
+                sectionId={selectedSection.id}
+                sectionName={selectedSection.name}
+                seats={keyboardSeatOptions}
+                selectedSeatIds={selectedSeatIds}
+                ticketTypes={selectedShow?.ticketTypes ?? []}
+                canSelectSeat={(seat) => {
+                  const ticket = selectedShow?.ticketTypes.find((item) => item.id === seat.ticketTypeId);
+                  const count = selectedSeatIds.filter((id) => availability.seats.some((item) => item.id === id && item.ticketTypeId === seat.ticketTypeId)).length;
+                  return seat.status === 0 && ticket?.status === 1 && count < (ticket?.maxPerOrder ?? 0);
+                }}
+                onToggle={(seat) => {
+                  const isSelected = selectedSeatIds.includes(seat.id);
+                  if (isSelected) {
+                    setSelectedSeatIds((ids) => ids.filter((id) => id !== seat.id));
+                    return;
+                  }
+                  const ticket = selectedShow?.ticketTypes.find((item) => item.id === seat.ticketTypeId);
+                  const count = selectedSeatIds.filter((id) => availability.seats.some((item) => item.id === id && item.ticketTypeId === seat.ticketTypeId)).length;
+                  if (seat.status !== 0 || ticket?.status !== 1 || count >= (ticket?.maxPerOrder ?? 0)) return;
+                  setSelectedSectionId(selectedSection.id);
+                  setSelectedSeatIds((ids) => [...ids, seat.id]);
+                }}
+              />
+            )}
+            {availabilityError && (
+              <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">
+                <span>Không thể xác nhận tình trạng ghế hiện tại.</span>
+                <button type="button" onClick={loadAvailability} className="min-h-11 rounded px-2 font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">Tải lại</button>
+              </div>
+            )}
+            {realtimeError && !availabilityError && (
+              <p role="status" className="mt-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-100">
+                Cập nhật trực tiếp đang gián đoạn. Tình trạng vé gần nhất vẫn được hiển thị.
+              </p>
+            )}
+          </section>
+
+          <aside className="flex min-h-[34rem] flex-col border-t border-white/10 bg-[#292a2e] lg:min-h-0 lg:border-l lg:border-t-0">
+            <div className="border-b border-white/10 bg-[#222326] px-5 py-4">
+              <h2 className="line-clamp-2 text-base font-bold">{event.title}</h2>
+              <label className="mt-3 block text-xs font-semibold text-white/65" htmlFor="booking-show">Suất diễn</label>
+              <div className="relative mt-1.5">
+                <select
+                  id="booking-show"
+                  aria-label="Suất diễn"
+                  value={selectedShow?.id ?? ''}
+                  onChange={(e) => setShowId(e.target.value)}
+                  disabled={!event.shows.length}
+                  className="min-h-11 w-full appearance-none rounded-lg border border-white/15 bg-[#36373b] px-3 pr-10 text-sm font-semibold text-white outline-none focus-visible:ring-2 focus-visible:ring-accent [color-scheme:dark]"
+                >
+                  {!event.shows.length && <option value="">Chưa có suất diễn</option>}
+                  {event.shows.map((show) => <option key={show.id} value={show.id}>{formatEventTimeRange(show.startAt, show.endAt)}</option>)}
+                </select>
+                <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/60" />
+              </div>
+              <p className="mt-3 flex items-start gap-2 text-xs text-white/75">
+                <MapPin aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+                <span>{venueName}<span className="block text-white/50">{location}</span></span>
+              </p>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-sm font-bold">Giá vé</h2>
+                {availability && <span className="text-[11px] text-white/50">Cập nhật {new Date(availability.serverTime).toLocaleTimeString('vi-VN')}</span>}
+              </div>
+
+              {!selectedShow?.ticketTypes.length ? (
+                <p className="rounded-lg border border-white/10 p-4 text-sm text-white/60">Chưa có hạng vé cho suất diễn này.</p>
+              ) : selectedShow.ticketTypes.map((ticket) => {
+                const section = map?.sections.find((item) => item.id === ticket.seatMapSectionId);
+                const isGa = isGeneralAdmissionTicket(ticket.seatMapSectionId, map);
+                const bucket = availability?.buckets.find((item) => item.ticketTypeId === ticket.id);
+                const quantity = gaQuantities[ticket.id] ?? 0;
+                const max = ticket.status === 1 ? Math.min(ticket.maxPerOrder, bucket?.available ?? 0) : 0;
+                const seatCount = selectedTicketLines.find((line) => line.ticket.id === ticket.id)?.quantity ?? 0;
+                const selected = section?.id === selectedSectionId;
+                return (
+                  <article key={ticket.id} className={`rounded-lg border p-3 transition ${selected ? 'border-accent/70 bg-accent/5' : 'border-white/10 bg-[#343539]'}`}>
+                    <button
+                      type="button"
+                      onClick={() => ticket.seatMapSectionId && setSelectedSectionId(ticket.seatMapSectionId)}
+                      aria-pressed={selected}
+                      className="flex min-h-11 w-full items-center justify-between gap-3 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <span aria-hidden="true" className="h-5 w-8 shrink-0 rounded" style={{ backgroundColor: section?.color ?? '#737373' }} />
+                        <span className="truncate text-sm font-semibold">{ticket.name}</span>
+                      </span>
+                      <span className="shrink-0 text-sm font-bold text-accent">{formatCurrency(ticket.price, ticket.currency ?? eventCurrency)}</span>
+                    </button>
+                    <div className="mt-1 flex items-center justify-between gap-2 pl-10 text-xs text-white/55">
+                      <span>{ticket.status === 2 ? 'Hết vé' : isGa ? `Còn ${bucket?.available ?? 0} vé` : section?.name ?? 'Chọn ghế trên sơ đồ'}</span>
+                      {!isGa && seatCount > 0 && <span>{seatCount} ghế đã chọn</span>}
+                    </div>
+                    {isGa && availability && (
+                      <div className="mt-3 flex items-center justify-between pl-10">
+                        <span className="text-xs text-white/65">Số lượng</span>
+                        <div className="flex items-center gap-3">
+                          <button type="button" aria-label={`Giảm ${ticket.name}`} disabled={quantity === 0} onClick={() => setGaQuantities((current) => ({ ...current, [ticket.id]: quantity - 1 }))} className="min-h-11 min-w-11 rounded-lg border border-white/15 text-lg disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">−</button>
+                          <span aria-live="polite" className="min-w-5 text-center font-bold tabular-nums">{quantity}</span>
+                          <button type="button" aria-label={`Tăng ${ticket.name}`} disabled={availabilityError || quantity >= max || !bucket} onClick={() => setGaQuantities((current) => ({ ...current, [ticket.id]: quantity + 1 }))} className="min-h-11 min-w-11 rounded-lg border border-white/15 text-lg disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">+</button>
+                        </div>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+
+              {holdError && (
+                <div role="alert" className="rounded-lg border border-red-400/30 bg-red-400/10 px-3 py-3 text-sm text-red-100">
+                  <p>{holdError}</p>
+                  {recoverableHoldId && selectedShow && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        checkoutStorage.rememberHold({ holdId: recoverableHoldId, showId: selectedShow.id, eventId });
+                        navigate(`/checkout/${recoverableHoldId}`);
+                      }}
+                      className="mt-2 min-h-11 rounded-lg border border-red-200/40 px-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >Mở phiên giữ vé</button>
+                  )}
+                  {recoverableOrder && selectedShow && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        checkoutStorage.rememberHold({ holdId: recoverableOrder.holdId, showId: selectedShow.id, eventId });
+                        checkoutStorage.rememberOrder(recoverableOrder);
+                        navigate(`/checkout/${recoverableOrder.holdId}`);
+                      }}
+                      className="mt-2 min-h-11 rounded-lg border border-red-200/40 px-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >Tiếp tục thanh toán</button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="sticky bottom-0 border-t border-white/10 bg-[#292a2e] p-4 sm:p-5">
+              <div className="mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-white">
+                    {selectedTicketCount > 0 ? `${selectedTicketCount} vé đã chọn` : 'Chưa chọn vé'}
+                  </p>
+                  {selectedSummary && <p aria-label="Mã ghế và vé đã chọn" className="mt-1 max-h-14 overflow-y-auto break-words pr-1 text-xs leading-5 text-white/60">
+                    {selectedSummary}
+                  </p>}
+                </div>
+                <span className="text-lg font-extrabold text-accent">{formatCurrency(selectedTotal, eventCurrency)}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void startCheckout()}
+                disabled={checkoutDisabled}
+                className="min-h-12 w-full rounded-lg bg-accent px-4 text-sm font-bold text-black transition hover:brightness-110 disabled:cursor-not-allowed disabled:bg-[#d8d8dc] disabled:text-[#75757b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                {holding ? 'Đang giữ chỗ…' : hasSelection ? 'Giữ vé và tiếp tục thanh toán' : 'Vui lòng chọn vé'}
+              </button>
+              <p className="mt-2 text-center text-[11px] text-white/50">Vé chỉ được giữ sau khi xác nhận lựa chọn.</p>
+            </div>
+          </aside>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <div className="min-h-full bg-base">
@@ -357,28 +662,23 @@ function EventDetail({ eventId }: { eventId: string }) {
               </div>
 
               {event.status === 3 && <p className="mt-2 text-sm font-semibold text-muted">Sự kiện đã kết thúc</p>}
-              {inventoryReady ? (
+              {event.status === 2 && event.shows.some((show) => show.ticketTypes.length > 0) ? (
                 <>
                   <button
                     type="button"
-                    onClick={() => void startCheckout()}
-                    disabled={checkoutDisabled}
+                    onClick={openBooking}
                     aria-describedby="checkout-reason"
                     className="mt-4 w-full rounded-lg bg-accent px-6 py-3 text-sm font-bold text-black disabled:opacity-50"
                   >
-                    {holding ? 'Đang giữ chỗ...' : 'Mua vé ngay'}
+                    Chọn vé
                   </button>
                   <p id="checkout-reason" className="mt-2 text-xs text-muted">
-                    {holdError || (!hasSelection
-                      ? 'Chọn ghế hoặc số lượng vé GA ở sơ đồ bên dưới để giữ chỗ.'
-                      : !isAuthenticated
-                        ? 'Bạn sẽ được đưa tới đăng nhập trước khi giữ chỗ.'
-                        : 'Giữ chỗ trước khi thanh toán. Vé được giữ trong 15 phút.')}
+                    Chuyển tới sơ đồ để chọn khu vực, ghế ngồi hoặc số lượng vé GA.
                   </p>
                 </>
               ) : (
                 <p role="status" className="mt-4 text-sm text-muted">
-                  {availabilityError ? 'Chưa thể xác nhận tồn vé. Hãy tải lại tồn kho trước khi mua.' : availability ? 'Tồn vé đang được chuẩn bị cho suất diễn này.' : 'Đang kiểm tra tồn vé…'}
+                  {event.status === 3 ? 'Sự kiện đã kết thúc.' : 'Sự kiện chưa có hạng vé mở bán.'}
                 </p>
               )}
             </div>
@@ -432,7 +732,7 @@ function EventDetail({ eventId }: { eventId: string }) {
             </p>
           )}
           {map && Array.isArray(map.sections)
-            ? availability ? <VenueSeatingMapView map={map} ticketsBySection={ticketsBySection} availability={availability} selectedInventoryUnitIds={selectedSeatIds} onSelectionChange={setSelectedSeatIds} currency={eventCurrency} /> : <p className="rounded-lg border border-border p-4 text-sm text-muted">{availabilityError ? 'Tồn kho hiện chưa sẵn sàng.' : 'Đang tải tồn kho suất diễn…'}</p>
+            ? availability ? <VenueSeatingMapView map={map} ticketsBySection={ticketsBySection} availability={availability} selectedInventoryUnitIds={selectedSeatIds} onSelectionChange={setSelectedSeatIds} selectedSectionId={selectedSectionId} onSelectSection={setSelectedSectionId} currency={eventCurrency} /> : <p className="rounded-lg border border-border p-4 text-sm text-muted">{availabilityError ? 'Tồn kho hiện chưa sẵn sàng.' : 'Đang tải tồn kho suất diễn…'}</p>
             : <p className="text-sm text-muted">Sơ đồ chưa có hoặc hiện không tải được.</p>}
         </section>
 
@@ -454,11 +754,11 @@ function EventDetail({ eventId }: { eventId: string }) {
             {inventoryReady && (
               <button
                 type="button"
-                onClick={() => void startCheckout()}
-                disabled={checkoutDisabled}
-                className="rounded-lg bg-accent px-5 py-2.5 text-sm font-bold text-black disabled:opacity-50"
+                onClick={openBooking}
+                disabled={event.status !== 2}
+                className="min-h-11 rounded-lg bg-accent px-5 py-2.5 text-sm font-bold text-black disabled:opacity-50"
               >
-                {holding ? 'Đang giữ chỗ...' : 'Giữ chỗ và thanh toán'}
+                Chọn vé
               </button>
             )}
           </div>
@@ -477,6 +777,17 @@ function EventDetail({ eventId }: { eventId: string }) {
                 >
                   Mở phiên giữ vé
                 </button>
+              )}
+              {recoverableOrder && selectedShow && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    checkoutStorage.rememberHold({ holdId: recoverableOrder.holdId, showId: selectedShow.id, eventId });
+                    checkoutStorage.rememberOrder(recoverableOrder);
+                    navigate(`/checkout/${recoverableOrder.holdId}`);
+                  }}
+                  className="mt-2 min-h-11 rounded-lg border border-red-300/40 px-3 font-semibold text-white transition hover:bg-red-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >Tiếp tục thanh toán</button>
               )}
             </div>
           )}
@@ -530,6 +841,80 @@ function EventDetail({ eventId }: { eventId: string }) {
         </section>
       </main>
     </div>
+  );
+}
+
+function AccessibleSeatPicker({
+  sectionId,
+  sectionName,
+  seats,
+  selectedSeatIds,
+  ticketTypes,
+  canSelectSeat,
+  onToggle,
+}: {
+  sectionId: string;
+  sectionName: string;
+  seats: AvailabilitySeat[];
+  selectedSeatIds: string[];
+  ticketTypes: PublicEventDto['shows'][number]['ticketTypes'];
+  canSelectSeat: (seat: AvailabilitySeat) => boolean;
+  onToggle: (seat: AvailabilitySeat) => void;
+}) {
+  const [page, setPage] = useState(0);
+  const pageSize = 40;
+  const pageCount = Math.max(1, Math.ceil(seats.length / pageSize));
+  const currentPage = Math.min(page, pageCount - 1);
+  const pageSeats = seats.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
+
+  useEffect(() => setPage(0), [sectionId]);
+
+  return (
+    <details className="mt-3 rounded-xl border border-white/10 bg-[#1b1c1f]">
+      <summary className="min-h-12 cursor-pointer px-4 py-3 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        Chọn ghế bằng danh sách ({seats.length}) · {sectionName}
+      </summary>
+      <div className="border-t border-white/10 p-3">
+        {seats.length === 0 ? (
+          <p className="px-1 py-2 text-xs text-white/60">Chưa có ghế trong tồn kho của khu vực này.</p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3" role="group" aria-label={`Ghế khu ${sectionName}`}>
+              {pageSeats.map((seat) => {
+                const selected = selectedSeatIds.includes(seat.id);
+                const ticket = ticketTypes.find((item) => item.id === seat.ticketTypeId);
+                const status = seat.status === 0 ? 'Còn trống' : seat.status === 1 ? 'Đang giữ' : seat.status === 2 ? 'Đã bán' : 'Không khả dụng';
+                const canSelect = canSelectSeat(seat);
+                const disabled = !selected && !canSelect;
+                const availabilityLabel = seat.status === 0 && !canSelect ? 'Đã đủ giới hạn vé' : status;
+                return (
+                  <button
+                    key={seat.id}
+                    type="button"
+                    aria-pressed={selected}
+                    aria-label={`${seat.rowLabel}, ghế ${seat.seatNumber} · ${availabilityLabel}${ticket ? ` · ${ticket.name}` : ''}`}
+                    disabled={disabled}
+                    onClick={() => onToggle(seat)}
+                    className={`min-h-11 rounded-lg border px-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                      selected ? 'border-emerald-300 bg-emerald-500 text-black' : seat.status === 0 ? 'border-white/30 bg-white text-black hover:border-emerald-400' : 'border-rose-400/30 bg-rose-500/15 text-rose-100'
+                    } disabled:cursor-not-allowed disabled:opacity-60`}
+                  >
+                    {seat.rowLabel}{seat.seatNumber} · {availabilityLabel}
+                  </button>
+                );
+              })}
+            </div>
+            {pageCount > 1 && (
+              <div className="mt-3 flex items-center justify-between gap-3 text-xs text-white/65">
+                <button type="button" disabled={currentPage === 0} onClick={() => setPage((value) => Math.max(0, value - 1))} className="min-h-11 rounded-lg border border-white/15 px-3 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">Trang trước</button>
+                <span aria-live="polite">Trang {currentPage + 1}/{pageCount}</span>
+                <button type="button" disabled={currentPage >= pageCount - 1} onClick={() => setPage((value) => Math.min(pageCount - 1, value + 1))} className="min-h-11 rounded-lg border border-white/15 px-3 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">Trang sau</button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </details>
   );
 }
 

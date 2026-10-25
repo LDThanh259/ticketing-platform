@@ -80,6 +80,11 @@ export interface CancelHoldResult {
   status: string;
 }
 
+export interface CancelOrderResult {
+  orderId: string;
+  status: string;
+}
+
 // -------------------------------------------------------------------------------------
 // Orders — POST /api/booking/orders
 // -------------------------------------------------------------------------------------
@@ -219,6 +224,9 @@ interface BookingProblemBody extends ApiProblemDetails {
   errorCode?: string;
   /** Only present when the same buyer already has an active hold for the show. */
   existingHoldId?: string;
+  /** Only present when the same buyer already has a pending order for the show. */
+  existingOrderId?: string;
+  existingOrderHoldId?: string;
   /** Chỉ có trong `PRICE_CHANGED` (CreateOrderResult.AmountMinor). */
   amountMinor?: number;
   currency?: string;
@@ -275,6 +283,15 @@ export function existingHoldId(error: unknown): string | undefined {
   const body = problemBody(error);
   return body?.errorCode === 'ACTIVE_HOLD_EXISTS' && typeof body.existingHoldId === 'string'
     ? body.existingHoldId
+    : undefined;
+}
+
+export function existingPendingOrder(error: unknown): { orderId: string; holdId: string } | undefined {
+  const body = problemBody(error);
+  return body?.errorCode === 'PENDING_ORDER_EXISTS'
+    && typeof body.existingOrderId === 'string'
+    && typeof body.existingOrderHoldId === 'string'
+    ? { orderId: body.existingOrderId, holdId: body.existingOrderHoldId }
     : undefined;
 }
 
@@ -383,6 +400,10 @@ export const bookingApi = {
       body: JSON.stringify(request),
       signal,
     });
+  },
+
+  cancelOrder(orderId: string) {
+    return json<CancelOrderResult>('POST', `${BOOKING}/orders/${encodeURIComponent(orderId)}/cancel`, undefined);
   },
 
   /** Nguồn hiển thị trạng thái sau khi quay lại từ provider. */

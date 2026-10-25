@@ -15,7 +15,7 @@ import Footer from './components/layout/Footer';
 import { LoadingState } from './components/ui/LoadingState';
 import { HomePage } from './home/HomePage';
 import CatalogPage from './catalog/CatalogPage';
-import EventDetailPage from './catalog/EventDetailPage';
+import EventDetailPage, { EventBookingPage } from './catalog/EventDetailPage';
 import CreateEventPage from './createEvent/CreateEventPage';
 import MyEventsPage from './organizer/MyEventsPage';
 import OrganizerPortfolioOverviewPage from './organizer/OrganizerPortfolioOverviewPage';
@@ -79,7 +79,8 @@ function PublicLayout() {
       </>
     );
   }
-  return <><Header /><Outlet /><Footer /></>;
+  const isBookingPage = /^\/event\/[^/]+\/booking\/?$/.test(pathname);
+  return <><Header /><Outlet />{!isBookingPage && <Footer />}</>;
 }
 
 function AuthPageWithRedirect() {
@@ -113,6 +114,7 @@ export function App() {
           <Route element={<PublicLayout />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/catalog" element={<CatalogPage />} />
+            <Route path="/event/:id/booking" element={<EventBookingPage />} />
             <Route path="/event/:id" element={<EventDetailPage />} />
             <Route path="/terms" element={<TermsPage />} />
             <Route path="/auth" element={<AuthPageWithRedirect />} />

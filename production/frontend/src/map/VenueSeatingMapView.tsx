@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Circle, Image as KonvaImage, Layer, Line, Stage } from 'react-konva';
+import { Circle, Image as KonvaImage, Layer, Line, Stage, Text as KonvaText } from 'react-konva';
 import type Konva from 'konva';
 import { MapPin, ZoomIn, ZoomOut, Maximize } from 'lucide-react';
 import { resolveMapImageUrl, type VenueMapDto, type MapSectionDto, type MapSeatDto } from '../shared/mapApi';
@@ -35,6 +35,8 @@ export interface VenueSeatingMapViewProps {
   onSelectionChange?: (inventoryUnitIds: string[]) => void;
   /** Tiền tệ của sự kiện để gắn nhãn giá trên sơ đồ; thiếu = VND. */
   currency?: SupportedCurrency;
+  /** Booking mode uses the Ticketbox seat status colors and shows seat numbers when zoomed in. */
+  variant?: 'default' | 'booking';
 }
 
 interface TooltipState {
@@ -86,12 +88,14 @@ export default function VenueSeatingMapView({
   selectedInventoryUnitIds = [],
   onSelectionChange,
   currency,
+  variant = 'default',
 }: VenueSeatingMapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(800);
   const [bgImage, setBgImage] = useState<HTMLImageElement | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const [scale, setScale] = useState(1);
+  const [fitScale, setFitScale] = useState(1);
   const [stagePos, setStagePos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const stageRef = useRef<Konva.Stage>(null);
@@ -143,6 +147,12 @@ export default function VenueSeatingMapView({
   }, [mediaId, resolvedImageUrl, scopedMedia.status, scopedMedia.error]);
 
   const bgRotation = ((Math.round((map.mapImageRotation ?? 0) / 90) * 90) % 360 + 360) % 360;
+  const bookingMode = variant === 'booking';
+  const rowLabelsVisible = bookingMode;
+  const seatLabelsVisible = bookingMode && scale >= 0.6;
+  const bookingLabelGutter = bookingMode ? 96 : 0;
+  const minScale = bookingMode ? Math.max(ZOOM_MIN, fitScale * 0.5) : ZOOM_MIN;
+  const maxScale = bookingMode ? Math.min(ZOOM_MAX, fitScale * 4) : ZOOM_MAX;
 
   const canvasSize = useMemo(() => {
     // Kích thước HIỆU QUẢ của khung vẽ sau xoay — tọa độ sections đã nằm
@@ -157,13 +167,16 @@ export default function VenueSeatingMapView({
     if (!containerRef.current) return;
     const cw = containerRef.current.clientWidth || 800;
     const ch = height;
-    const s = Math.min((cw - 24) / canvasSize.width, (ch - 24) / canvasSize.height, 1);
-    setScale(Math.max(ZOOM_MIN, s));
+    const contentWidth = Math.max(1, cw - bookingLabelGutter);
+    const s = Math.min((contentWidth - 24) / canvasSize.width, (ch - 24) / canvasSize.height, 1);
+    const fittedScale = Math.max(ZOOM_MIN, s);
+    setScale(fittedScale);
+    setFitScale(fittedScale);
     setStagePos({
-      x: (cw - canvasSize.width * s) / 2,
-      y: (ch - canvasSize.height * s) / 2,
+      x: (contentWidth - canvasSize.width * fittedScale) / 2,
+      y: (ch - canvasSize.height * fittedScale) / 2,
     });
-  }, [canvasSize.width, canvasSize.height, height]);
+  }, [bookingLabelGutter, canvasSize.width, canvasSize.height, height]);
 
   useEffect(() => {
     fitToContainer();
@@ -186,7 +199,7 @@ export default function VenueSeatingMapView({
 
     const direction = e.evt.deltaY > 0 ? -1 : 1;
     const newScale = direction > 0 ? oldScale * 1.1 : oldScale / 1.1;
-    const clamped = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, newScale));
+    const clamped = Math.max(minScale, Math.min(maxScale, newScale));
 
     setScale(clamped);
     setStagePos({
@@ -195,22 +208,56 @@ export default function VenueSeatingMapView({
     });
   };
 
-  const sectionsWithGeometry = map.sections.filter((s) => (s.points?.length ?? 0) >= 6);
+  const sectionsWithGeometry = useMemo(
+    () => map.sections.filter((section) => (section.points?.length ?? 0) >= 6),
+    [map.sections],
+  );
+  const seatMapLabels = useMemo(() => {
+    if (!bookingMode || (!rowLabelsVisible && !seatLabelsVisible)) return [];
+    return sectionsWithGeometry.map((section) => {
+      const seats = section.rows.flatMap((row) => generatedSeats(section, row)
+        .filter((seat) => seat.isActive && seat.positionX != null && seat.positionY != null)
+        .map((seat) => ({
+          rowLabel: row.rowLabel,
+          seatNumber: seat.seatNumber,
+          x: seat.positionX!,
+          y: seat.positionY!,
+        })));
+      const rowMarkerMap = new Map<string, { yTotal: number; count: number }>();
+      for (const seat of seats) {
+        const marker = rowMarkerMap.get(seat.rowLabel);
+        if (marker) {
+          marker.yTotal += seat.y;
+          marker.count += 1;
+        } else {
+          rowMarkerMap.set(seat.rowLabel, { yTotal: seat.y, count: 1 });
+        }
+      }
+      const rowMarkers = [...rowMarkerMap.entries()].map(([rowLabel, marker]) => ({
+        rowLabel,
+        y: marker.yTotal / marker.count,
+      }));
+      const rightEdge = Math.max(...(section.points ?? []).filter((_, index) => index % 2 === 0));
+      return { sectionId: section.id, seats, rowMarkers, rightEdge };
+    });
+  }, [bookingMode, rowLabelsVisible, seatLabelsVisible, sectionsWithGeometry]);
 
   return (
-    <div className="rounded-2xl border border-border bg-surface">
+    <div className={bookingMode ? 'relative h-full bg-black' : 'rounded-2xl border border-border bg-surface'}>
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-        <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-ink">
+      <div className={bookingMode
+        ? 'absolute left-3 top-3 z-20 flex flex-col gap-2 rounded-full border border-emerald-500/40 bg-black/75 p-1.5 text-white shadow-lg'
+        : 'flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5'}>
+        {!bookingMode && <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-ink">
           <MapPin className="h-4 w-4 text-accent" />
           Sơ đồ chỗ ngồi
-        </h3>
-        <div className="flex items-center gap-1.5 text-[11px] text-muted">
+        </h3>}
+        <div className={bookingMode ? 'flex flex-col items-center gap-1.5 text-[11px] text-emerald-400' : 'flex items-center gap-1.5 text-[11px] text-muted'}>
           <span className="hidden sm:inline">{Math.round(scale * 100)}%</span>
           <button
             type="button"
             aria-label="Thu nhỏ"
-            onClick={() => setScale((s) => Math.max(ZOOM_MIN, s / 1.2))}
+            onClick={() => setScale((s) => Math.max(minScale, s / 1.2))}
             className="grid h-7 w-7 place-items-center rounded-md border border-border text-muted transition hover:text-accent"
           >
             <ZoomOut className="h-3.5 w-3.5" />
@@ -218,7 +265,7 @@ export default function VenueSeatingMapView({
           <button
             type="button"
             aria-label="Phóng to"
-            onClick={() => setScale((s) => Math.min(ZOOM_MAX, s * 1.2))}
+            onClick={() => setScale((s) => Math.min(maxScale, s * 1.2))}
             className="grid h-7 w-7 place-items-center rounded-md border border-border text-muted transition hover:text-accent"
           >
             <ZoomIn className="h-3.5 w-3.5" />
@@ -237,7 +284,7 @@ export default function VenueSeatingMapView({
       {/* Canvas */}
       <div
         ref={containerRef}
-        className="relative w-full overflow-hidden rounded-b-2xl bg-[#14181f]"
+        className={`relative w-full overflow-hidden ${bookingMode ? 'rounded-xl bg-black' : 'rounded-b-2xl bg-[#14181f]'}`}
         style={{ height }}
       >
         <Stage
@@ -347,20 +394,30 @@ export default function VenueSeatingMapView({
                   const countForTicket = selectedInventoryUnitIds.filter((id) => availability?.seats.find((seat) => seat.id === id)?.ticketTypeId === seatTicket?.id).length;
                   const canSelect = !!unit && !!seatTicket && unit.status === 0 && seatTicket.status === 1 && (selected || countForTicket < seatTicket.maxPerOrder);
                   const reason = !unit || !seatTicket ? 'Không có inventory cho hạng vé của ghế này ở suất diễn' : unit.status === 1 ? 'Đang được giữ' : unit.status === 2 ? 'Đã bán' : unit.status === 3 ? 'Bị chặn' : unit.status !== 0 ? 'Không khả dụng' : seatTicket.status !== 1 ? 'Hạng vé chưa mở bán hoặc đã đóng' : 'Đã đủ giới hạn vé mỗi đơn';
-                  return <Circle key={key} x={x} y={y} radius={Math.max(4, 7 / scale)} fill={selected ? '#fbbf24' : unit && unit.status === 0 && seatTicket ? '#22c55e' : '#64748b'} stroke={selected ? '#fff' : '#0f172a'} strokeWidth={1 / scale} onClick={(event) => {
+                  const available = !!unit && unit.status === 0 && seatTicket?.status === 1;
+                  const seatColor = selected
+                    ? bookingMode ? '#22c55e' : '#fbbf24'
+                    : available ? bookingMode ? '#f8fafc' : '#22c55e' : bookingMode ? '#ff3b4d' : '#64748b';
+                  return <Fragment key={key}>
+                    <Circle x={x} y={y} radius={bookingMode ? 7 / fitScale : Math.max(5, 7 / scale)} fill={seatColor} stroke={selected ? '#fff' : '#0f172a'} strokeWidth={bookingMode ? 1 / fitScale : 1 / scale} onClick={(event) => {
                     event.cancelBubble = true;
                     if (!canSelect || !unit) return;
+                    onSelectSection?.(section.id);
                     onSelectionChange?.(selected ? selectedInventoryUnitIds.filter((id) => id !== unit.id) : [...selectedInventoryUnitIds, unit.id]);
                   }} onTap={(event) => {
                     event.cancelBubble = true;
-                    if (canSelect && unit) onSelectionChange?.(selected ? selectedInventoryUnitIds.filter((id) => id !== unit.id) : [...selectedInventoryUnitIds, unit.id]);
+                    if (canSelect && unit) {
+                      onSelectSection?.(section.id);
+                      onSelectionChange?.(selected ? selectedInventoryUnitIds.filter((id) => id !== unit.id) : [...selectedInventoryUnitIds, unit.id]);
+                    }
                     else { const pos = event.target.getStage()?.getPointerPosition(); if (pos) setTooltip({ section, x: pos.x, y: pos.y, seat: `${rowLabel}${seatNumber}`, seatStatus: reason }); }
                   }} onMouseEnter={(event) => {
                     const stage = event.target.getStage();
                     if (stage) stage.container().style.cursor = canSelect ? 'pointer' : 'not-allowed';
                     const pos = stage?.getPointerPosition();
                     if (pos) setTooltip({ section, x: pos.x, y: pos.y, seat: `${rowLabel}${seatNumber}`, seatStatus: selected ? 'Đã chọn' : unit && unit.status === 0 && seatTicket ? `Còn trống · ${seatTicket.name}` : reason });
-                  }} />;
+                  }} />
+                  </Fragment>;
                 })}
                 </Fragment>
               );
@@ -369,7 +426,7 @@ export default function VenueSeatingMapView({
           {/* Detailed seats are part of the same DTO used for save. Disabled
               seats stay visible in a muted color instead of being collapsed
               into row counts. */}
-          <Layer listening={false}>
+          {!bookingMode && <Layer listening={false}>
             {sectionsWithGeometry.flatMap((section) => section.rows.flatMap((row) =>
               generatedSeats(section, row)
                 .filter((seat) => seat.positionX != null && seat.positionY != null)
@@ -384,7 +441,53 @@ export default function VenueSeatingMapView({
                   />
                 )),
             ))}
-          </Layer>
+          </Layer>}
+          {(rowLabelsVisible || seatLabelsVisible) && <Layer listening={false}>
+            {seatLabelsVisible && seatMapLabels.flatMap(({ sectionId, seats }) => seats.map(({ rowLabel, seatNumber, x, y }) => {
+              const fontSize = 7 / fitScale;
+              const labelWidth = Math.max(18 / fitScale, seatNumber.length * fontSize * 0.75 + 6 / fitScale);
+              const labelHeight = Math.max(14 / fitScale, fontSize * 1.4);
+              return <KonvaText
+                key={`${sectionId}:seat:${rowLabel}:${seatNumber}`}
+                x={x - labelWidth / 2}
+                y={y - labelHeight / 2}
+                width={labelWidth}
+                height={labelHeight}
+                text={seatNumber}
+                fontSize={fontSize}
+                fontStyle="bold"
+                align="center"
+                verticalAlign="middle"
+                fill="#ffffff"
+                stroke="#111827"
+                strokeWidth={0.6 / fitScale}
+                lineJoin="round"
+                listening={false}
+              />;
+            }))}
+            {rowLabelsVisible && seatMapLabels.flatMap(({ sectionId, rowMarkers, rightEdge }) => {
+              if (rowMarkers.length === 0) return [];
+              const labelWidth = Math.max(24, ...rowMarkers.map(({ rowLabel }) => rowLabel.length * 7 + 4)) / fitScale;
+              const columnX = rightEdge + 10 / fitScale;
+              return rowMarkers.map(({ rowLabel, y }) => <KonvaText
+                key={`${sectionId}:row:${rowLabel}`}
+                x={columnX}
+                y={y - 7 / fitScale}
+                width={labelWidth}
+                height={14 / fitScale}
+                text={rowLabel}
+                fontSize={10 / fitScale}
+                fontStyle="bold"
+                align="left"
+                verticalAlign="middle"
+                fill="#ffffff"
+                shadowColor="#000000"
+                shadowBlur={2 / fitScale}
+                shadowOpacity={0.9}
+                listening={false}
+              />);
+            })}
+          </Layer>}
         </Stage>
 
         {/* Tooltip */}
@@ -445,7 +548,10 @@ export default function VenueSeatingMapView({
           })}
         </div>
       )}
-      {availability && <p className="border-t border-border px-4 py-2 text-xs text-muted">Ghế còn trống màu xanh; đang giữ/đã bán/bị chặn màu xám; ghế đã chọn màu vàng. {selectedInventoryUnitIds.length} ghế đã chọn.</p>}
+      {availability && <p className={`border-t px-4 py-2 text-xs ${bookingMode ? 'border-white/10 text-white/60' : 'border-border text-muted'}`}>
+        {bookingMode ? 'Ghế trắng còn trống; đỏ không thể chọn; xanh lá đã chọn.' : 'Ghế còn trống màu xanh; đang giữ/đã bán/bị chặn màu xám; ghế đã chọn màu vàng.'}
+        {' '}{selectedInventoryUnitIds.length} ghế đã chọn.
+      </p>}
     </div>
   );
 }

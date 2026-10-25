@@ -2405,6 +2405,41 @@ export default function MapEditorPage() {
                   })}
                 </Layer>
 
+                <Layer listening={false}>
+                  {scale >= 0.2 && zones.flatMap((zone) => displaySeatRows(zone).flatMap((row) => {
+                    const seats = row.seats.filter((seat) => seat.positioned !== false);
+                    const firstSeat = seats[0];
+                    return [
+                      ...(firstSeat ? [<KonvaText
+                        key={`${zone.clientId}:${row.label}:row-label`}
+                        x={firstSeat.x - 20 / scale}
+                        y={firstSeat.y - 5 / scale}
+                        width={14 / scale}
+                        height={10 / scale}
+                        text={row.label}
+                        fontSize={7 / scale}
+                        fontStyle="bold"
+                        align="right"
+                        verticalAlign="middle"
+                        fill="#f9fafb"
+                      />] : []),
+                      ...seats.map((seat) => <KonvaText
+                        key={`${zone.clientId}:${row.label}:${seat.n}:label`}
+                        x={seat.x - 9 / scale}
+                        y={seat.y - 5 / scale}
+                        width={18 / scale}
+                        height={10 / scale}
+                        text={seat.n}
+                        fontSize={7 / scale}
+                        fontStyle="bold"
+                        align="center"
+                        verticalAlign="middle"
+                        fill={seat.active ? '#111827' : '#d1d5db'}
+                      />),
+                    ];
+                  }))}
+                </Layer>
+
                 {/* Draw overlay */}
                 <Layer listening={false}>
                   {tempPoints.length > 0 && (
@@ -2687,6 +2722,26 @@ function ZoneFormCard({
   // show, so the largest show total is the meaningful limit.
   const linkedCapacity = Math.max(0, ...linkedByShow.values());
   const zoneCap = zone.type === 0 ? Math.max(0, Math.floor(zone.gaCapacity || 0)) : zoneSeatCapacity(zone);
+
+  const renumberRow = (index: number, pattern: 'sequential' | 'descending' | 'odd' | 'even') => {
+    const row = zone.rows[index];
+    if (!row) return;
+    const seats = row.seats ?? displaySeatRows(zone)[index]?.seats ?? [];
+    const descendingOrder = pattern === 'descending'
+      ? new Map([...seats.keys()]
+        .sort((left, right) => seats[left].x - seats[right].x)
+        .map((seatIndex, rank) => [seatIndex, rank] as const))
+      : new Map<number, number>();
+    const numberedSeats = seats.map((seat, seatIndex) => ({
+      ...seat,
+      n: pattern === 'descending'
+        ? String(seats.length - (descendingOrder.get(seatIndex) ?? seatIndex))
+        : pattern === 'odd'
+        ? String((seats.length - seatIndex) * 2 - 1)
+        : pattern === 'even' ? String((seatIndex + 1) * 2) : String(seatIndex + 1),
+    }));
+    onPatchRow(index, { seatCount: numberedSeats.filter((seat) => seat.active).length, seats: numberedSeats });
+  };
   const overBy = linkedCapacity - zoneCap;
 
   return (
@@ -2767,31 +2822,43 @@ function ZoneFormCard({
               </p>
             )}
             {zone.rows.map((row, index) => (
-              <div key={index} className="flex items-center gap-2">
-                <input
-                  value={row.label}
-                  onChange={(e) => onPatchRow(index, { label: e.target.value })}
-                  placeholder="Hàng"
-                  className="w-16 shrink-0 rounded-lg border border-[#1f2937] bg-[#14181f] px-2 py-1.5 text-xs text-white outline-none focus:border-[#22c55e]"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  max={200}
-                  value={row.seatCount}
-                  onChange={(e) => onPatchRow(index, { seatCount: Math.max(0, Math.min(200, Number(e.target.value) || 0)) })}
-                  disabled={row.seats != null}
-                  title={row.seats != null ? 'Số ghế được tính từ layout chi tiết; bật/tắt hoặc thêm ghế để thay đổi.' : undefined}
-                  className="w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-2 py-1.5 text-xs text-white outline-none focus:border-[#22c55e] disabled:cursor-not-allowed disabled:opacity-60"
-                />
-                <button
-                  type="button"
-                  onClick={() => onRemoveRow(index)}
-                  aria-label={`Xóa hàng ${row.label}`}
-                  className="shrink-0 text-[#6b7280] transition hover:text-red-400"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+              <div key={index} className="rounded-lg border border-[#1f2937] p-1.5">
+                <div className="flex items-center gap-2">
+                  <input
+                    aria-label={`Nhãn hàng ${index + 1}`}
+                    value={row.label}
+                    onChange={(e) => onPatchRow(index, { label: e.target.value })}
+                    placeholder="Hàng"
+                    className="w-16 shrink-0 rounded-lg border border-[#1f2937] bg-[#14181f] px-2 py-1.5 text-xs text-white outline-none focus:border-[#22c55e]"
+                  />
+                  <input
+                    aria-label={`Số ghế hàng ${row.label}`}
+                    type="number"
+                    min={0}
+                    max={200}
+                    value={row.seatCount}
+                    onChange={(e) => onPatchRow(index, { seatCount: Math.max(0, Math.min(200, Number(e.target.value) || 0)) })}
+                    disabled={row.seats != null}
+                    title={row.seats != null ? 'Số ghế được tính từ layout chi tiết; dùng Tạo lại lưới để đổi số lượng.' : undefined}
+                    className="w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-2 py-1.5 text-xs text-white outline-none focus:border-[#22c55e] disabled:cursor-not-allowed disabled:opacity-60"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => onRemoveRow(index)}
+                    aria-label={`Xóa hàng ${row.label}`}
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded text-[#6b7280] transition hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-[10px] text-[#6b7280]">Đánh số:</span>
+                  <button type="button" onClick={() => renumberRow(index, 'sequential')} className="min-h-8 rounded-md border border-[#1f2937] px-2 text-[10px] font-semibold text-[#9ca3af] hover:border-[#22c55e]/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]">1, 2, 3…</button>
+                  <button type="button" onClick={() => renumberRow(index, 'descending')} className="min-h-8 rounded-md border border-[#1f2937] px-2 text-[10px] font-semibold text-[#9ca3af] hover:border-[#22c55e]/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]">N, N−1, N−2…</button>
+                  <button type="button" onClick={() => renumberRow(index, 'odd')} className="min-h-8 rounded-md border border-[#1f2937] px-2 text-[10px] font-semibold text-[#9ca3af] hover:border-[#22c55e]/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]">Lẻ · ngoài vào giữa</button>
+                  <button type="button" onClick={() => renumberRow(index, 'even')} className="min-h-8 rounded-md border border-[#1f2937] px-2 text-[10px] font-semibold text-[#9ca3af] hover:border-[#22c55e]/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]">Chẵn · giữa ra ngoài</button>
+                  {row.seats != null && <button type="button" onClick={() => onPatchRow(index, { seats: undefined })} className="min-h-8 rounded-md px-2 text-[10px] font-semibold text-amber-300 hover:bg-amber-300/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]">Tạo lại lưới</button>}
+                </div>
               </div>
             ))}
           </div>

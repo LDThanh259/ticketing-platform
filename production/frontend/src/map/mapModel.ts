@@ -169,7 +169,9 @@ export function nextSeatNumber(row: EditorZoneRow): string {
   const nums = (row.seats ?? [])
     .map((s) => Number.parseInt(s.n, 10))
     .filter((v) => Number.isFinite(v));
-  return String(nums.length > 0 ? Math.max(...nums) + 1 : (row.seats?.length ?? 0) + 1);
+  const parities = new Set(nums.map((n) => Math.abs(n % 2)));
+  const increment = nums.length > 1 && parities.size === 1 ? 2 : 1;
+  return String(nums.length > 0 ? Math.max(...nums) + increment : (row.seats?.length ?? 0) + 1);
 }
 
 /** Capacity hiển thị theo loại zone: Ga → gaCapacity, Seated → tổng ghế. */
