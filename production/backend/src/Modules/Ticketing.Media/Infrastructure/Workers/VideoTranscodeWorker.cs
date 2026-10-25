@@ -43,14 +43,14 @@ public sealed class VideoTranscodeWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await MediaTranscodeService.VerifyFfmpegAvailableAsync(_options.Transcode.FfmpegPath, stoppingToken);
-
         var connection = _connectionFactory.GetConnection();
         if (connection == null)
         {
             _logger.LogWarning("RabbitMQ unavailable; VideoTranscodeWorker disabled.");
             return;
         }
+
+        await MediaTranscodeService.VerifyFfmpegAvailableAsync(_options.Transcode.FfmpegPath, stoppingToken);
 
         var channel = await connection.CreateChannelAsync(cancellationToken: stoppingToken);
 

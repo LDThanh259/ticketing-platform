@@ -37,7 +37,20 @@ public sealed class AdminOrganizationsController(IOrganizationMembershipService 
 
     [HttpPost]
     [RequirePermission("identity.organizations.manage.global")]
-    public async Task<IActionResult> Create([FromBody] CreateOrganizationRequest request) => OkResponse(ApiResponse<OrganizationDto>.Ok(await lifecycle.CreateAsync(request, Actor(), HttpContext.RequestAborted)));
+    public async Task<IActionResult> Create([FromBody] CreateOrganizationRequest request)
+    {
+        var organization = await lifecycle.CreateAsync(request, Actor(), HttpContext.RequestAborted);
+        return StatusCode(StatusCodes.Status201Created, ApiResponse<OrganizationDto>.Ok(organization));
+    }
+
+    [HttpPost("{id:guid}/owner")]
+    public async Task<IActionResult> RestoreOwner(Guid id, [FromBody] OrganizationOwnerRequest request)
+    {
+        var actor = Actor();
+        if (!await decisions.HasPermissionAsync(actor, "identity.organizations.manage.global", null, HttpContext.RequestAborted))
+            throw new ForbiddenException();
+        return OkResponse(ApiResponse<OrganizationDto>.Ok(await lifecycle.RestoreOwnerAsync(id, request.OwnerUserId, actor, HttpContext.RequestAborted)));
+    }
 
     [HttpPatch("{id:guid}")]
     [RequirePermission("identity.organizations.manage.global")]
@@ -60,3 +73,5 @@ public sealed record OrganizationDisableRequest(int? ExpectedVersion = null, int
 {
     public int? EffectiveVersion => ExpectedVersion ?? RowVersion;
 }
+
+public sealed record OrganizationOwnerRequest(Guid OwnerUserId);

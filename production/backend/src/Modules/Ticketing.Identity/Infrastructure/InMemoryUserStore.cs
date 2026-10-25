@@ -26,6 +26,7 @@ public sealed class InMemoryUserStore
         int RowVersion);
 
     private readonly InMemoryRbacStore _rbac;
+    internal InMemoryRbacStore RbacStore => _rbac;
 
     public ConcurrentDictionary<Guid, UserRow> Users { get; } = new();
     public ConcurrentDictionary<string, Guid> UsersBySubject { get; } = new();

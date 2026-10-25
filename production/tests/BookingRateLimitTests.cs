@@ -348,7 +348,7 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
     }
 
     [Fact]
-    public async Task AllSevenBookingRoutes_CarryALimitPolicy()
+    public async Task AllBookingRoutes_CarryALimitPolicy()
     {
         await using var factory = LimitedFactory();
         var endpoints = factory.Services
@@ -364,8 +364,10 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
             "GET:/api/booking/holds/{id:guid}/quote",
             "DELETE:/api/booking/holds/{id:guid}",
             "POST:/api/booking/orders",
+            "POST:/api/booking/orders/{id:guid}/cancel",
             "GET:/api/booking/orders",
-            "GET:/api/booking/orders/{id:guid}"
+            "GET:/api/booking/orders/{id:guid}",
+            "GET:/api/booking/orders/{id:guid}/receipt"
         };
 
         var actual = endpoints

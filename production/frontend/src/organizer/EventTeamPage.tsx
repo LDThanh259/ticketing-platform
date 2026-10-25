@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import EventWorkspace from './EventWorkspace';
 import { apiFetch } from '../shared/apiClient.v2';
 import { operationError } from '../shared/operationErrors';
+import { useAuth } from '../shared/auth';
 import { useConfirm } from '../components/ui/ConfirmDialog';
 import type { UserPermissionAssignment, UserRoleAssignment } from '../admin/users/UsersPage';
 import { getCurrentOrganizationId } from '../shared/organizationContext';
@@ -24,6 +25,9 @@ const button =
 
 export default function EventTeamPage() {
   const confirm = useConfirm();
+  const { hasPermission } = useAuth();
+  const canManageOrg = hasPermission('identity.roles.manage.org');
+  const canManageGlobally = hasPermission('identity.organizations.manage.global');
   const { orgId: routeOrgId = '', eventId = '' } = useParams();
   const [currentOrganizationId, setCurrentOrganizationId] = useState(() => getCurrentOrganizationId() ?? '');
   const orgId = routeOrgId || currentOrganizationId;
@@ -63,8 +67,17 @@ export default function EventTeamPage() {
       setLoading(true);
       setError('');
       try {
-        const [nextMembers, availableRoles, availablePermissions] = await Promise.all([
-          apiFetch<Member[]>(`${base}/members`, { signal }),
+        const nextMembers = await apiFetch<Member[]>(`${base}/members`, { signal });
+        if (signal?.aborted) return;
+        setMembers(nextMembers);
+
+        if (!canManageOrg) {
+          setRoles([]);
+          setPermissions([]);
+          return;
+        }
+
+        const [availableRoles, availablePermissions] = await Promise.all([
           apiFetch<Role[]>(`${base}/roles`, { signal }),
           apiFetch<Permission[]>(`${base}/permissions`, { signal }),
         ]);
@@ -79,7 +92,7 @@ export default function EventTeamPage() {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [base, orgId]
+    [base, canManageOrg, orgId]
   );
 
   const loadAssignments = useCallback(
@@ -165,7 +178,7 @@ export default function EventTeamPage() {
             <h1 className="text-2xl font-bold">Đội ngũ tổ chức</h1>
             <p className="mt-2 text-sm text-muted">
               Danh sách chỉ gồm thành viên của ban tổ chức này. Quản lý vai trò và quyền riêng cho
-              từng thành viên tại đây; việc thêm user do quản trị viên thực hiện.
+              từng thành viên tại đây; việc thêm thành viên và xử lý người đã rời do quản trị viên toàn cục thực hiện.
             </p>
           </div>
           <button
@@ -248,7 +261,7 @@ export default function EventTeamPage() {
                       : 'Đã rời tổ chức'}
                 </p>
                 <div className="flex flex-wrap gap-3">
-                  <button
+                  {canManageOrg && <button
                     type="button"
                     className={button}
                     disabled={busy || member.status === 'left'}
@@ -263,9 +276,14 @@ export default function EventTeamPage() {
                     {selected?.userId === member.userId
                       ? 'Đang quản lý quyền'
                       : 'Quản lý vai trò và quyền'}
-                  </button>
+                  </button>}
                   {(['active', 'suspended', 'left'] as const)
                     .filter((status) => status !== member.status)
+                    .filter((status) =>
+                      member.status === 'left' || status === 'left'
+                        ? canManageGlobally
+                        : canManageOrg || canManageGlobally
+                    )
                     .map((status) => (
                       <button
                         type="button"
@@ -287,7 +305,7 @@ export default function EventTeamPage() {
           </div>
         )}
 
-        {selected && (
+        {selected && canManageOrg && (
           <section
             className="space-y-5 rounded-xl border border-border bg-surface p-4"
             aria-labelledby="member-access-title"

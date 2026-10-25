@@ -41,6 +41,7 @@ vi.mock('./catalog/EventDetailPage', () => ({
       </>
     );
   },
+  EventBookingPage: () => <h1>Event booking</h1>,
 }));
 vi.mock('./createEvent/CreateEventPage', () => ({ default: () => <h1>Event editor</h1> }));
 vi.mock('./organizer/MyEventsPage', () => ({ default: () => <h1>My events</h1> }));
@@ -245,13 +246,15 @@ describe('real application route matching', () => {
   });
 
   it('does not mount privileged chrome or content before session resolution', () => {
-    signIn(['identity.users.read.global'], ['admin']);
+    state.isAuthenticated = false;
+    state.session = { permissions: ['identity.users.read.global'], roles: ['admin'] };
     state.isLoading = true;
     const view = open('/admin/users');
     expect(screen.getByText('Đang kiểm tra phiên...')).toBeInTheDocument();
     expect(screen.queryByText('Admin sidebar')).not.toBeInTheDocument();
     expect(screen.queryByText('Users page')).not.toBeInTheDocument();
     state.isLoading = false;
+    state.isAuthenticated = true;
     view.rerender(
       <MemoryRouter initialEntries={['/admin/users']}>
         <HistoryControls />
