@@ -1,83 +1,72 @@
 import { useEffect, useState } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
-import { paymentApi } from '../shared/bookingApi';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { checkoutStorage } from '../checkout/checkoutStorage';
-import { OrderStatusCard } from './OrderStatusCard';
-import './payment.css';
+import { paymentApi } from '../shared/bookingApi';
 
-/**
- * PayPal return/cancel.
- *
- * Return: PayPal gửi `token` = checkout order id của PayPal, cũng chính là
- * `ProviderReference` mà backend lưu — `POST /api/payments/paypal/capture` tra
- * cứu attempt theo đúng giá trị đó (`orderToken`) cộng với session đăng nhập của
- * actor, KHÔNG phải orderId của hệ thống. Nên capture chỉ cần `token`.
- * Sau khi capture, trạng thái vẫn được đọc từ `GET /api/booking/orders/{id}`; đọc
- * bước này mới là chỗ duy nhất cần orderId từ storage.
- *
- * Cancel: không gọi capture. Chỉ đọc trạng thái đơn.
- *
- * Capture KHÔNG bao giờ tự ghi `Paid` — nguồn xác nhận là webhook PayPal đã verify
- * (xem `PaymentEndpoints.CapturePayPalPayment`).
- */
+/** PayPal callback gửi capture rồi quay về bước thanh toán của đơn hiện tại. */
 export function PayPalReturnPage() {
   const [params] = useSearchParams();
-  // Đọc từ router chứ không từ `window.location` để cùng một route-path là nguồn
-  // sự thật cho cả App và test.
-  const cancelled = useLocation().pathname.endsWith('/cancel');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const cancelled = location.pathname.endsWith('/cancel');
   const token = params.get('token') ?? '';
-  const orderId = checkoutStorage.order()?.orderId ?? '';
-  const [captureNote, setCaptureNote] = useState('');
+  const orderPointer = checkoutStorage.order();
+  const orderId = orderPointer?.orderId ?? '';
+  const holdId = orderPointer?.holdId ?? '';
+  const [returnResult, setReturnResult] = useState<{ cancelled: boolean; captureStatus?: string; captureError?: string } | null>(null);
 
   useEffect(() => {
-    // Capture KHÔNG cần orderId: backend tra attempt bằng `orderToken` + session đăng nhập.
-    // Thiếu mã đơn trong storage (tab mới, storage bị chặn…) vẫn phải gửi capture —
-    // bỏ qua nó nghĩa là bỏ lỡ bước provider-side hoàn toàn hợp lệ.
-    if (cancelled || !token) return;
     let active = true;
-    paymentApi
-      .capturePaypal(token)
-      .then((result) => {
-        if (!active) return;
-        setCaptureNote(`Đã gửi yêu cầu capture (${result.status}). Việc ghi nhận thanh toán vẫn do webhook đã xác minh quyết định.`);
-      })
-      .catch(() => {
-        if (!active) return;
-        // Không kết luận thất bại: timeout/không tìm thấy attempt đều có thể còn chờ webhook.
-        setCaptureNote('Không gửi được yêu cầu capture tới máy chủ. Trạng thái thực tế vẫn được đọc lại từ máy chủ bên dưới.');
+    const returnToCheckout = async () => {
+      let captureStatus: string | undefined;
+      let captureError: string | undefined;
+      if (!cancelled) {
+        if (!token) captureError = 'PayPal không trả về mã giao dịch để gửi yêu cầu capture.';
+        else {
+          try {
+            captureStatus = (await paymentApi.capturePaypal(token)).status;
+          } catch {
+            captureError = 'Chưa gửi được yêu cầu capture. Hãy kiểm tra trạng thái đơn trước khi thanh toán lại.';
+          }
+        }
+      }
+
+      if (!active) return;
+      if (!orderId || !holdId) {
+        setReturnResult({ cancelled, captureStatus, captureError });
+        return;
+      }
+      const result = { cancelled, captureStatus, captureError };
+      if (!cancelled) checkoutStorage.rememberPayPalReturn({ holdId, ...result });
+      navigate(`/checkout/${holdId}${cancelled ? '' : '?step=4&provider=paypal'}`, {
+        replace: true,
+        state: { paypalReturn: result },
       });
-    return () => {
-      active = false;
     };
-  }, [cancelled, token]);
+
+    void returnToCheckout();
+    return () => { active = false; };
+  }, [cancelled, holdId, navigate, orderId, token]);
+
+  if (!returnResult) {
+    return <main className="min-h-screen bg-[#090b0d] px-4 py-8 text-ink"><p className="mx-auto max-w-xl text-center text-sm text-muted">Đang quay lại bước thanh toán…</p></main>;
+  }
 
   return (
-    <main className="payment-page">
-      <section className="payment-panel">
-        <p className="payment-eyebrow">PayPal</p>
-        <h1>{cancelled ? 'Đã hủy thanh toán tại PayPal' : 'Đã quay lại từ PayPal'}</h1>
-        <p className="payment-muted">
-          {cancelled
-            ? 'Bạn đã hủy ở PayPal nên không có giao dịch nào được ghi nhận. Trạng thái đơn vẫn được đọc từ máy chủ.'
-            : 'Thanh toán chỉ được ghi nhận khi webhook PayPal đã xác minh. Trình duyệt không tự đánh dấu đã thanh toán.'}
+    <main className="min-h-screen bg-[#090b0d] px-4 py-8 text-ink sm:py-14">
+      <section className="mx-auto max-w-xl rounded-2xl border border-border bg-surface p-6 text-center sm:p-8">
+        <h1 className="text-xl font-extrabold">Không tìm thấy đơn hàng trong phiên này</h1>
+        <p className="mt-3 text-sm leading-6 text-muted">
+          {returnResult.cancelled
+            ? 'PayPal đã quay lại nhưng trình duyệt không còn mã đơn để mở lại checkout.'
+            : 'PayPal đã quay lại, nhưng trình duyệt không còn mã đơn để hiển thị trạng thái xác minh. Đừng thanh toán lần nữa; hãy kiểm tra ví vé hoặc liên hệ ban tổ chức để đối soát.'}
         </p>
-
-        {captureNote && <p role="status" className="payment-muted">{captureNote}</p>}
-
-        {orderId ? (
-          <OrderStatusCard orderId={orderId} />
-        ) : (
-          <p role="alert" className="payment-error">
-            {token
-              ? 'Đã gửi yêu cầu capture, nhưng phiên trình duyệt này không còn mã đơn nên không đọc được trạng thái thanh toán. Vui lòng mở danh sách đơn để kiểm tra.'
-              : 'Không có thông tin đơn hàng trong phiên trình duyệt này. Vui lòng mở danh sách đơn để kiểm tra trạng thái thanh toán.'}
-          </p>
-        )}
-
-        <dl className="payment-fields">
-          <div><dt>PayPal order token</dt><dd>{token || '-'}</dd></div>
-          <div><dt>Payer ID</dt><dd>{params.get('PayerID') ?? '-'}</dd></div>
-        </dl>
+        {returnResult.captureError && <p role="alert" className="mt-4 rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-left text-sm text-amber-200">{returnResult.captureError}</p>}
+        {returnResult.captureStatus && <p className="mt-4 text-sm text-muted">Kết quả PayPal: {returnResult.captureStatus}.</p>}
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
+          <Link to="/account/tickets" className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-5 font-bold text-black">Kiểm tra ví vé</Link>
+          <Link to="/catalog" className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-5 font-bold text-ink">Danh sách sự kiện</Link>
+        </div>
       </section>
     </main>
   );

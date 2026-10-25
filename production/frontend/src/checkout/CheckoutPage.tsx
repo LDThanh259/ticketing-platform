@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   blockingPaymentProvider,
   bookingApi,
@@ -18,7 +18,7 @@ import { catalogApi, type PublicTicketTypeDto } from '../shared/catalogApi';
 import { inventoryApi } from '../shared/inventoryApi';
 import { LoadingState } from '../components/ui/LoadingState';
 import { useConfirm } from '../components/ui/ConfirmDialog';
-import { formatDateOnly, formatTimeOnly } from '../catalog/catalogUtils';
+import { formatDateOnly, formatTimeOnly, mediaUrl } from '../catalog/catalogUtils';
 import { formatMinor, resolveCurrency, toMinor, type SupportedCurrency } from '../shared/money';
 import {
   CHECKOUT_TERMS_VERSION,
@@ -35,7 +35,27 @@ import {
 } from './checkoutFlow';
 import { checkoutStorage } from './checkoutStorage';
 import { redirectToProvider } from './redirect';
-import { CalendarDays, MapPin } from 'lucide-react';
+import {
+  ArrowRight,
+  Building2,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  CircleAlert,
+  Clock3,
+  CreditCard,
+  Info,
+  LockKeyhole,
+  Loader2,
+  Mail,
+  MapPin,
+  Phone,
+  QrCode,
+  RefreshCw,
+  ShieldCheck,
+  UserRound,
+} from 'lucide-react';
 
 type LoadState =
   | { phase: 'loading' }
@@ -47,18 +67,29 @@ type CheckoutEventContext = {
   showTime: string;
   locationName: string;
   locationAddress: string;
+  imageUrl?: string;
 };
 
 type CheckoutTicketLine = { ticketTypeId: string; name: string; quantity: number; unitPriceMinor: number; seats: string[] };
+type PayPalReturnState = { cancelled: boolean; captureStatus?: string; captureError?: string };
 
 export function CheckoutPage() {
   const { holdId = '' } = useParams<{ holdId: string }>();
+  const location = useLocation();
   const navigate = useNavigate();
   const confirm = useConfirm();
+  const checkoutQuery = new URLSearchParams(location.search);
+  const routePayPalReturn = (location.state as { paypalReturn?: PayPalReturnState } | null)?.paypalReturn
+    ?? (checkoutQuery.get('step') === '4' && checkoutQuery.get('provider') === 'paypal'
+      ? checkoutStorage.paypalReturn(holdId) ?? { cancelled: false }
+      : null);
   const [load, setLoad] = useState<LoadState>({ phase: 'loading' });
   const [order, setOrder] = useState<OrderView | null>(null);
   const [notice, setNotice] = useState('');
+  const [paypalReturn, setPaypalReturn] = useState<PayPalReturnState | null>(() => routePayPalReturn);
+  const [showInformationStep, setShowInformationStep] = useState(false);
   const [pollingPaymentStatus, setPollingPaymentStatus] = useState(false);
+  const [refreshingPaymentStatus, setRefreshingPaymentStatus] = useState(false);
   const [formError, setFormError] = useState('');
   const [pendingPrice, setPendingPrice] = useState<{
     buyerTotalMinor: number;
@@ -74,6 +105,7 @@ export function CheckoutPage() {
   const [feeQuoteLoading, setFeeQuoteLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [payingWith, setPayingWith] = useState<'vnpay' | 'paypal' | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<'vnpay' | 'paypal' | 'organizer'>('vnpay');
   const [buyer, setBuyer] = useState({ fullName: '', email: '', phone: '' });
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [errors, setErrors] = useState<BuyerErrors>({});
@@ -94,14 +126,42 @@ export function CheckoutPage() {
     paypal: new IdempotencyKey(),
   });
   const holdRef = useRef<{ expiresAt: string; serverTime: string } | null>(null);
+  const paymentStatusRequestInFlight = useRef(false);
   const orderId = order?.orderId;
 
   useEffect(() => {
-    if (!pollingPaymentStatus || !orderId) return;
-    const controller = new AbortController();
-    let timer: number | undefined;
+    if (!paypalReturn) return;
+    if (paypalReturn.cancelled) {
+      setNotice('Bạn đã hủy thanh toán tại PayPal. Hãy chọn phương thức thanh toán để tiếp tục.');
+      setPaypalReturn(null);
+    } else if (order) {
+      if (isAwaitingVerification(order.status)) {
+        setNotice(paypalReturn.captureError ?? 'Đang xác minh giao dịch PayPal với máy chủ.');
+        setPollingPaymentStatus(true);
+      }
+    } else {
+      return;
+    }
+    // Keep the current history entry. Replacing this same URL changes location.key,
+    // which remounts RouteErrorBoundary; PayPal state then restores from sessionStorage
+    // and would cause restoreOrder to run again in a loop.
+  }, [order, paypalReturn]);
 
+  useEffect(() => {
+    if (!pollingPaymentStatus || !orderId) return;
+
+    const controller = new AbortController();
+    const startedAt = Date.now();
+    let timer: number | undefined;
     const poll = async () => {
+      if (controller.signal.aborted || Date.now() - startedAt >= 120_000) return;
+      if (paymentStatusRequestInFlight.current) {
+        timer = window.setTimeout(() => void poll(), 8_000);
+        return;
+      }
+
+      let delay = 8_000;
+      paymentStatusRequestInFlight.current = true;
       try {
         const latest = await bookingApi.getOrder(orderId, controller.signal);
         if (controller.signal.aborted) return;
@@ -115,15 +175,21 @@ export function CheckoutPage() {
               : `Trạng thái đơn đã cập nhật: ${latest.status}.`);
           return;
         }
-      } catch {
+      } catch (error) {
         if (controller.signal.aborted) return;
+        if (error instanceof ApiError && error.status === 429) {
+          delay = Math.max(delay, (error.retryAfterSeconds ?? 8) * 1000);
+        }
+      } finally {
+        paymentStatusRequestInFlight.current = false;
       }
 
-      if (!controller.signal.aborted)
-        timer = window.setTimeout(poll, 2000);
+      if (!controller.signal.aborted && Date.now() - startedAt < 120_000) {
+        timer = window.setTimeout(() => void poll(), delay);
+      }
     };
 
-    void poll();
+    timer = window.setTimeout(() => void poll(), 8_000);
     return () => {
       controller.abort();
       if (timer !== undefined) window.clearTimeout(timer);
@@ -131,7 +197,8 @@ export function CheckoutPage() {
   }, [orderId, pollingPaymentStatus]);
 
   useEffect(() => {
-    if (!pointer) return;
+    // Màn xác minh chỉ cần snapshot của đơn; không cần tải lại event/venue metadata.
+    if (!pointer || paypalReturn) return;
     const abort = new AbortController();
     catalogApi.getPublicEvent(pointer.eventId, abort.signal).then(async (event) => {
       const show = event.shows.find((candidate) => candidate.id === pointer.showId);
@@ -149,10 +216,11 @@ export function CheckoutPage() {
         showTime: `${formatDateOnly(show.startAt)} · ${formatTimeOnly(show.startAt)} – ${formatTimeOnly(show.endAt)}`,
         locationName,
         locationAddress,
+        imageUrl: mediaUrl(event.bannerMediaId || event.bannerMobileMediaId),
       });
     }).catch(() => { /* The payment flow remains usable if event metadata is unavailable. */ });
     return () => abort.abort();
-  }, [pointer]);
+  }, [paypalReturn, pointer]);
 
   // Định giá lại lựa chọn từ đúng nguồn server dùng: inventory → ticket type → giá Catalog.
   // Không đọc được (mất sessionStorage, sự kiện không còn công khai…) thì báo thay vì đoán.
@@ -248,7 +316,7 @@ export function CheckoutPage() {
    * Con trỏ hỏng (404) thì bỏ đi và rơi về luồng hold bình thường. Lỗi tạm thời thì
    * GIỮ con trỏ và cho buyer thử lại — xem `restoreMessage`.
    */
-  const restoreOrder = useCallback((orderId: string, hold: HoldView, signal: AbortSignal) => {
+  const restoreOrder = useCallback((orderId: string, hold: HoldView | null, signal: AbortSignal) => {
     return bookingApi
       .getOrder(orderId, signal)
       .then((value) => {
@@ -266,7 +334,11 @@ export function CheckoutPage() {
         // buyer thì họ sẽ tạo đơn thứ hai và bị backend từ chối ORDER_ALREADY_CREATED.
         if (error instanceof ApiError && error.status === 404) {
           checkoutStorage.forgetOrder();
-          continueWithHold(hold, signal);
+          if (hold) {
+            continueWithHold(hold, signal);
+          } else {
+            setLoad({ phase: 'unavailable', message: 'Không tìm thấy đơn hàng PayPal vừa thanh toán. Vui lòng tải lại trạng thái hoặc liên hệ hỗ trợ.' });
+          }
           return;
         }
         setLoad({ phase: 'unavailable', message: restoreMessage(error), retryable: true });
@@ -281,6 +353,13 @@ export function CheckoutPage() {
     }
     const abort = new AbortController();
     setLoad({ phase: 'loading' });
+    const stored = checkoutStorage.order();
+    // PayPal có thể quay về sau khi hold đã được chuyển trạng thái hoặc hết hạn.
+    // Ở màn xác minh, mã đơn mới là thứ cần tải; không chặn bởi GET /holds/{id}.
+    if (paypalReturn && !paypalReturn.cancelled && stored?.holdId === holdId) {
+      void restoreOrder(stored.orderId, null, abort.signal);
+      return () => abort.abort();
+    }
     bookingApi
       .getHold(holdId, abort.signal)
       .then((hold) => {
@@ -290,7 +369,6 @@ export function CheckoutPage() {
         setRemainingMs(holdRemainingMs(hold.expiresAt, hold.serverTime, Date.now(), Date.now()));
 
         // Ưu tiên đơn đã tạo: bỏ qua cả nhánh hold hết hạn lẫn form buyer.
-        const stored = checkoutStorage.order();
         if (stored && stored.holdId === holdId) {
           void restoreOrder(stored.orderId, hold, abort.signal);
           return;
@@ -303,7 +381,7 @@ export function CheckoutPage() {
       });
     return () => abort.abort();
 
-  }, [holdId, reload, pointer, continueWithHold, restoreOrder]);
+  }, [holdId, reload, pointer, continueWithHold, restoreOrder, paypalReturn]);
 
   // Đếm ngược theo đồng hồ server. Không có đường nào gia hạn TTL ở client.
   useEffect(() => {
@@ -323,7 +401,7 @@ export function CheckoutPage() {
   const acceptedFeePolicyVersion = pendingPrice?.feePolicyVersion ?? feeQuote?.feePolicyVersion;
   const shownQuote = pendingPrice ?? feeQuote;
   const expired = load.phase === 'ready' && remainingMs <= 0;
-  const buyerCanContinue = Object.keys(validateBuyer(buyer, termsAccepted)).length === 0;
+  const buyerCanContinue = Boolean(order) || Object.keys(validateBuyer(buyer, termsAccepted)).length === 0;
   const countdownTone = expired
     ? 'bg-red-500/20 text-red-300'
     : remainingMs <= 60_000
@@ -508,6 +586,29 @@ export function CheckoutPage() {
     })) await cancelOrder();
   };
 
+  const refreshPaymentStatus = async () => {
+    if (!orderId || refreshingPaymentStatus || paymentStatusRequestInFlight.current) return;
+    paymentStatusRequestInFlight.current = true;
+    setRefreshingPaymentStatus(true);
+    try {
+      const latest = await bookingApi.getOrder(orderId);
+      setOrder(latest);
+      setPollingPaymentStatus(isAwaitingVerification(latest.status));
+      setNotice(latest.status === 'Paid' ? 'Thanh toán đã được xác nhận.' : `Trạng thái đơn: ${ORDER_STATUS_LABEL[latest.status] || latest.status}.`);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 429) {
+        const seconds = error.retryAfterSeconds ?? 15;
+        setNotice(`Máy chủ đang giới hạn yêu cầu. Vui lòng chờ ${seconds} giây rồi thử lại.`);
+      } else {
+        setNotice('Chưa tải được trạng thái đơn. Vui lòng thử lại.');
+        setPollingPaymentStatus(true);
+      }
+    } finally {
+      paymentStatusRequestInFlight.current = false;
+      setRefreshingPaymentStatus(false);
+    }
+  };
+
   if (load.phase === 'loading') return <main className="page"><LoadingState label="Đang tải phiên giữ chỗ..." /></main>;
 
   if (load.phase === 'unavailable') {
@@ -536,78 +637,279 @@ export function CheckoutPage() {
     );
   }
 
-  return (
-    <main className="page">
-      <div className="mx-auto max-w-3xl space-y-5">
-        <header className="sticky top-0 z-20 rounded-2xl border border-border bg-surface/95 p-4 shadow-card backdrop-blur lg:static lg:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-lg font-bold text-ink">Hoàn tất đơn hàng</h1>
-            <span role="timer" aria-live="off" className={`rounded-lg px-3 py-1 text-sm font-bold tabular-nums ${countdownTone}`}>
-              {expired ? (order ? 'Đơn đã hết hạn' : 'Hết hạn') : `Còn ${formatRemaining(remainingMs)}${order ? ' để thanh toán' : ''}`}
+  if (order && !paypalReturn && (order.status === 'Expired' || (order.status === 'PendingPayment' && remainingMs <= 0))) {
+    const eventHref = pointer ? `/event/${pointer.eventId}` : '/catalog';
+    const bookingHref = pointer ? `/event/${pointer.eventId}/booking` : '/catalog';
+
+    return (
+      <main className="min-h-screen bg-bg px-4 py-8 text-ink sm:px-6 sm:py-10">
+        <div className="mx-auto max-w-[720px]">
+          <header className="flex items-center justify-between gap-4">
+            <Link to={eventHref} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-muted transition-colors hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              Về trang sự kiện
+            </Link>
+            <span className="inline-flex shrink-0 items-center gap-2 rounded-full bg-red-400/10 px-3 py-1.5 text-xs font-bold text-red-300 sm:text-sm">
+              <span className="h-2 w-2 rounded-full bg-red-300" aria-hidden="true" />
+              Đơn đã hết hạn
             </span>
-          </div>
-          <p className="mt-2 text-sm text-muted">
-            Vé được giữ trong 15 phút. Hết giờ, ghế sẽ được mở bán lại.
-          </p>
+          </header>
+
+          <section aria-labelledby="expired-order-title" className="mt-5 rounded-3xl border border-border bg-surface px-5 py-8 sm:px-8 sm:py-10">
+            <div className="mx-auto flex h-[72px] w-[72px] items-center justify-center rounded-2xl bg-red-400/10 text-red-300">
+              <Clock3 className="h-8 w-8" aria-hidden="true" />
+            </div>
+            <h1 id="expired-order-title" className="mt-6 text-center text-2xl font-extrabold tracking-tight text-ink sm:text-[28px]">
+              Đơn hàng đã hết hạn giữ chỗ
+            </h1>
+            <p className="mx-auto mt-3 max-w-[470px] text-center text-sm leading-6 text-muted sm:text-base">
+              Đơn hàng không còn hiệu lực. Vé được giữ trong 15 phút, hết giờ ghế đã được mở bán lại. Vui lòng quay lại chọn vé để bắt đầu lượt thanh toán mới.
+            </p>
+
+            <div className="mt-7 rounded-2xl border border-border bg-bg p-4 sm:p-5">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-muted">Đơn hàng đã tạo</h2>
+              <dl className="mt-3 divide-y divide-border text-sm">
+                <div className="flex items-start justify-between gap-4 py-3 first:pt-0">
+                  <dt className="shrink-0 text-muted">Mã đơn</dt>
+                  <dd className="break-all text-right font-medium text-ink">{order.orderId}</dd>
+                </div>
+                <div className="flex items-start justify-between gap-4 py-3">
+                  <dt className="shrink-0 text-muted">Sự kiện</dt>
+                  <dd className="text-right font-semibold text-ink">{order.eventName || eventContext?.title || 'Sự kiện'}</dd>
+                </div>
+                <div className="flex items-start justify-between gap-4 py-3">
+                  <dt className="shrink-0 text-muted">Vé</dt>
+                  <dd className="space-y-1 text-right font-medium text-ink">
+                    {order.items.map((item) => (
+                      <div key={item.ticketTypeId}>
+                        <span>{item.ticketTypeName || 'Vé'} × {item.quantity}</span>
+                        <span className="ml-2 whitespace-nowrap tabular-nums text-muted">{formatMinor(item.quantity * item.unitPriceMinor, order.currency)}</span>
+                      </div>
+                    ))}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-4 py-3">
+                  <dt className="text-muted">Số tiền</dt>
+                  <dd className="font-bold tabular-nums text-ink">{formatMinor(order.buyerTotalMinor, order.currency)}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-4 pb-0 pt-3">
+                  <dt className="text-muted">Trạng thái</dt>
+                  <dd><span className="rounded-full bg-red-400/10 px-3 py-1 text-xs font-bold text-red-300">Đã hết hạn</span></dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="mt-6 grid gap-3">
+              <Link
+                to={bookingHref}
+                state={pointer ? { showId: pointer.showId } : undefined}
+                className="inline-flex min-h-14 items-center justify-center gap-2 rounded-xl bg-accent px-5 text-base font-bold text-black transition-[filter] hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                Chọn lại vé <ArrowRight className="h-5 w-5" aria-hidden="true" />
+              </Link>
+              <Link
+                to={eventHref}
+                className="inline-flex min-h-12 items-center justify-center rounded-xl border border-border px-5 text-sm font-bold text-ink transition-colors hover:bg-surface-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                Về trang sự kiện
+              </Link>
+            </div>
+
+            <p className="mt-6 flex items-start gap-3 rounded-xl bg-bg px-4 py-3 text-sm leading-5 text-muted">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+              <span>Nếu bạn đã trả tiền mặt hoặc chuyển khoản cho ban tổ chức, hãy liên hệ ban tổ chức kèm mã đơn ở trên để được xác nhận và hỗ trợ.</span>
+            </p>
+          </section>
+        </div>
+      </main>
+    );
+  }
+
+  const eventHref = pointer ? `/event/${pointer.eventId}` : '/catalog';
+  const eventTitle = order?.eventName || eventContext?.title || 'Sự kiện';
+  const eventEndTime = eventContext?.showTime.split('–')[1]?.trim();
+  const showTime = order?.showStartAt
+    ? `${formatDateOnly(order.showStartAt)} · ${formatTimeOnly(order.showStartAt)}${eventEndTime ? ` – ${eventEndTime}` : ''}`
+    : eventContext?.showTime || '';
+  const locationName = order?.venueName || eventContext?.locationName || 'Địa điểm đang cập nhật';
+  const locationAddress = eventContext?.locationAddress || '';
+  const summaryCurrency = order?.currency || shownQuote?.currency || priced?.currency;
+  const summaryTotal = order?.buyerTotalMinor ?? shownQuote?.buyerTotalMinor ?? acceptedTotal;
+  const summaryLines = order
+    ? order.items.map((item) => ({
+      ticketTypeId: item.ticketTypeId,
+      name: item.ticketTypeName || 'Vé',
+      quantity: item.quantity,
+      unitPriceMinor: item.unitPriceMinor,
+      seats: ticketLines.find((line) => line.ticketTypeId === item.ticketTypeId)?.seats ?? [],
+    }))
+    : ticketLines;
+  const canPay = Boolean(order && isAwaitingVerification(order.status) && !expired);
+
+  if (order && paypalReturn && !paypalReturn.cancelled) {
+    const awaiting = isAwaitingVerification(order.status);
+    const paid = order.status === 'Paid';
+    const status = awaiting ? 'Chờ xác nhận' : ORDER_STATUS_LABEL[order.status] || order.status;
+  const captureDone = Boolean(paypalReturn.captureStatus);
+    return (
+      <main className="min-h-screen bg-[#090b0d] px-4 py-6 text-ink sm:px-6 sm:py-8">
+        <div className="mx-auto max-w-[720px]">
+          <header className="flex items-center justify-between gap-4">
+            <span className="inline-flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-accent">
+              <CreditCard className="h-4 w-4" aria-hidden="true" /> PayPal
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-2 rounded-full bg-amber-400/10 px-3 py-1.5 text-xs font-bold text-amber-300 sm:text-sm">
+              <span className="h-2 w-2 rounded-full bg-amber-300" aria-hidden="true" />{status}
+            </span>
+          </header>
+
+          <CheckoutProgress activeStep={paid ? 5 : 4} />
+
+          <section className="mt-5 rounded-[24px] border border-border bg-surface px-5 py-8 sm:px-8 sm:py-10">
+            <div className={`mx-auto flex h-[72px] w-[72px] items-center justify-center rounded-2xl ${paid ? 'bg-accent/15 text-accent' : awaiting ? 'bg-amber-400/10 text-amber-300' : 'bg-red-400/10 text-red-300'}`}>
+              {paid ? <Check className="h-8 w-8" aria-hidden="true" /> : awaiting ? <Loader2 className="h-8 w-8 animate-spin" aria-hidden="true" /> : <CircleAlert className="h-8 w-8" aria-hidden="true" />}
+            </div>
+            <h1 className="mt-5 text-center text-2xl font-extrabold tracking-tight text-ink sm:text-[28px]">
+              {paid ? 'Thanh toán đã được xác nhận' : awaiting ? 'Đang xác minh thanh toán' : 'Trạng thái thanh toán đã cập nhật'}
+            </h1>
+            <p className="mx-auto mt-3 max-w-[470px] text-center text-sm leading-6 text-muted sm:text-base">
+              {paid
+                ? 'PayPal đã được xác minh ở phía máy chủ. Bạn có thể mở ví vé để xem vé của mình.'
+                : awaiting
+                  ? 'Bạn đã quay lại từ PayPal. Thanh toán chỉ được ghi nhận khi webhook PayPal đã xác minh; trình duyệt không tự đánh dấu đã thanh toán.'
+                  : `Trạng thái đơn được đọc từ máy chủ: ${status}.`}
+            </p>
+
+            <div className="mt-7 rounded-2xl border border-border bg-[#0d1013] p-4 sm:p-5">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-muted">Thông tin đơn hàng</h2>
+              <dl className="mt-3 divide-y divide-border text-sm">
+                <div className="flex items-start justify-between gap-4 py-3 first:pt-0">
+                  <dt className="shrink-0 text-muted">Mã đơn</dt>
+                  <dd className="break-all text-right font-medium text-ink">{order.orderId}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-4 py-3">
+                  <dt className="text-muted">Trạng thái</dt>
+                  <dd><span className="rounded-full bg-amber-400/10 px-3 py-1 text-xs font-bold text-amber-300">{status}</span></dd>
+                </div>
+                <div className="flex items-center justify-between gap-4 pb-0 pt-3">
+                  <dt className="text-muted">Số tiền</dt>
+                  <dd className="text-xl font-extrabold tabular-nums text-ink sm:text-2xl">{formatMinor(order.buyerTotalMinor, order.currency)}</dd>
+                </div>
+              </dl>
+            </div>
+
+            <h2 className="mt-7 text-base font-extrabold text-ink">Tiến trình xác minh</h2>
+            <ol className="mt-3 space-y-0">
+              <VerificationStep number={1} state="done" title="Đã quay lại từ PayPal" detail="Trình duyệt đã nhận kết quả chuyển hướng, chưa phải xác nhận thanh toán." />
+              <VerificationStep
+                number={2}
+                state={captureDone ? 'done' : 'active'}
+                title={captureDone ? 'Đã gửi yêu cầu capture' : paypalReturn.captureError ? 'Chưa gửi được yêu cầu capture' : 'Đang kiểm tra kết quả capture'}
+                detail={paypalReturn.captureStatus ? `Kết quả yêu cầu: ${paypalReturn.captureStatus}.` : paypalReturn.captureError || 'Kết quả chuyển hướng không còn trong trình duyệt; trạng thái thanh toán sẽ được xác nhận từ máy chủ.'}
+              />
+              <VerificationStep number={3} state={paid ? 'done' : awaiting ? 'active' : 'waiting'} title="Webhook PayPal xác minh" detail={paid ? 'Máy chủ đã xác nhận thanh toán.' : 'Đang chờ nhà cung cấp xác nhận ở phía máy chủ.'} />
+              <VerificationStep number={4} state={paid ? 'active' : 'waiting'} title="Phát hành vé và gửi email" detail={paid ? 'Thanh toán đã xác nhận. Vé sẽ xuất hiện trong ví vé của bạn.' : 'Vé điện tử được gửi sau khi thanh toán được xác minh.'} last />
+            </ol>
+
+            {awaiting && <p role="status" className="mt-6 flex items-start gap-3 rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm leading-5 text-amber-200"><Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span>{notice || paypalReturn.captureError || 'Đang xác minh thanh toán. Hệ thống chỉ ghi nhận khi nhà cung cấp xác nhận ở phía máy chủ; trạng thái được đọc lại từ máy chủ sau mỗi lần tải.'}</span></p>}
+            {paid && <Link to="/account/tickets" className="mt-6 inline-flex min-h-14 w-full items-center justify-center rounded-xl bg-accent px-5 text-base font-extrabold text-black">Mở ví vé của tôi</Link>}
+
+            <button
+              type="button"
+              onClick={() => void refreshPaymentStatus()}
+              disabled={refreshingPaymentStatus}
+              className="mt-6 inline-flex min-h-14 w-full items-center justify-center gap-3 rounded-xl bg-accent px-5 text-base font-extrabold text-black transition-[filter] hover:brightness-110 disabled:cursor-wait disabled:opacity-70"
+            >
+              <RefreshCw className={`h-5 w-5 ${refreshingPaymentStatus ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {refreshingPaymentStatus ? 'Đang tải trạng thái…' : 'Tải lại trạng thái'}
+            </button>
+            {awaiting && <p className="mt-3 text-center text-sm text-muted">Thường mất vài giây. Nếu quá 2 phút chưa có cập nhật, hãy tải lại trạng thái.</p>}
+            <Link to="/catalog" className="mt-6 block text-center text-sm font-semibold text-muted underline underline-offset-4 transition-colors hover:text-ink">Về danh sách sự kiện</Link>
+
+            <details className="mt-8 border-t border-border pt-5">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+                Thông tin kỹ thuật <ChevronDown className="h-4 w-4" aria-hidden="true" />
+              </summary>
+              <dl className="mt-4 space-y-3 text-xs sm:text-sm">
+                <TechnicalRow label="Kết quả capture" value={paypalReturn.captureStatus || paypalReturn.captureError || 'Đang chờ'} />
+                <TechnicalRow label="Trạng thái máy chủ" value={order.status} />
+              </dl>
+            </details>
+          </section>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="min-h-screen bg-[#090b0d] px-4 py-6 text-ink sm:px-6 sm:py-8">
+      <div className="mx-auto max-w-[1120px]">
+        <header className="flex min-h-8 items-center justify-between gap-4">
+          {order && buyer.fullName ? (
+            <button type="button" onClick={() => setShowInformationStep(true)} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-muted transition-colors hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              Quay lại thông tin nhận vé
+            </button>
+          ) : (
+            <Link
+              to={eventHref}
+              state={pointer ? { showId: pointer.showId } : undefined}
+              className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-muted transition-colors hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              Quay lại chọn vé
+            </Link>
+          )}
         </header>
 
+        <CheckoutProgress activeStep={order && !showInformationStep ? 3 : 2} />
+
+        <section className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-[20px] border border-border bg-surface px-5 py-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-4">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+              <Clock3 className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h1 className="text-lg font-extrabold text-ink">{order ? 'Thanh toán đơn hàng' : 'Hoàn tất đơn hàng'}</h1>
+              <p className="mt-0.5 text-sm text-muted">Vé được giữ trong 15 phút. Hết giờ, ghế sẽ được mở bán lại.</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 rounded-xl border border-border bg-[#0d1013] px-3 py-2">
+            <span className="text-sm text-muted">Còn lại</span>
+            <span role="timer" aria-live="off" className={`rounded-lg px-3 py-1 text-2xl font-extrabold leading-none tabular-nums ${countdownTone}`}>
+              {expired ? '00:00' : formatRemaining(remainingMs)}
+            </span>
+          </div>
+          <div className="h-1 w-full overflow-hidden rounded-full bg-[#262c33]" aria-hidden="true">
+            <div className={`h-full rounded-full transition-[width] duration-1000 ${expired ? 'w-0 bg-red-400' : 'bg-accent'}`} style={{ width: `${Math.max(0, Math.min(100, (remainingMs / (15 * 60 * 1000)) * 100))}%` }} />
+          </div>
+        </section>
+
         {expired && (
-          <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          <div role="alert" className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
             {order
               ? 'Đơn hàng không còn hiệu lực. Vui lòng quay lại chọn vé để bắt đầu lượt thanh toán mới.'
               : 'Thời gian giữ vé đã hết. Ghế không còn được giữ — vui lòng chọn vé lại.'}
           </div>
         )}
 
-        {notice && (
-          <p role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
-            {notice}
-          </p>
-        )}
-        {pollingPaymentStatus && (
-          <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
-            Đang tự kiểm tra trạng thái đơn. Vui lòng chờ xác nhận trước khi thử thanh toán lại.
-          </p>
-        )}
-
-        {!order && (
-          <section className="grid gap-5 rounded-2xl border border-border bg-surface p-5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.85fr)] lg:gap-8">
-            <div className="rounded-xl border border-border bg-base p-4 lg:col-start-2 lg:row-start-1">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-ink">Thông tin sự kiện & vé</h2>
-              {eventContext ? <>
-                <p className="mt-3 text-base font-bold leading-snug text-ink">{eventContext.title}</p>
-                <p className="mt-3 flex items-start gap-2 text-sm text-muted"><CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />{eventContext.showTime}</p>
-                <p className="mt-2 flex items-start gap-2 text-sm text-muted"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" /><span>{eventContext.locationName}{eventContext.locationAddress && <span className="mt-1 block text-sm text-muted">{eventContext.locationAddress}</span>}</span></p>
-              </> : <p className="mt-3 text-sm text-muted">{pointer ? 'Đang tải thông tin sự kiện…' : 'Không có thông tin sự kiện trong phiên này.'}</p>}
-              <div className="mt-4 border-t border-border pt-3">
-                <h3 className="text-sm font-semibold text-ink">Vé đang giữ</h3>
-                {ticketLines.length ? <ul className="mt-3 space-y-3 text-sm">
-                  {ticketLines.map((line) => <li key={line.ticketTypeId} className="flex justify-between gap-3">
-                    <span className="min-w-0 text-muted">{line.name} × {line.quantity}{line.seats.length > 0 && <span className="mt-1 block text-xs text-muted">Ghế {line.seats.join(', ')}</span>}</span>
-                    <span className="shrink-0 tabular-nums text-ink">{formatMinor(line.quantity * line.unitPriceMinor, priced?.currency)}</span>
-                  </li>)}
-                </ul> : priced?.complete ? <ul className="mt-3 space-y-2 text-sm text-muted">
-                  {priced.lines.map((line) => <li key={line.label} className="flex justify-between gap-3"><span>{line.label}{line.quantity > 1 ? ` × ${line.quantity}` : ''}</span><span className="tabular-nums text-ink">{formatMinor(line.quantity * line.unitPriceMinor, priced.currency)}</span></li>)}
-                </ul> : <p className="mt-2 text-sm text-muted">{pricing === 'loading' ? 'Đang xác định giá vé…' : 'Chưa xác định được giá vé.'}</p>}
-                {feeQuoteError && <p role="alert" className="mt-3 text-sm text-red-400">{feeQuoteError}</p>}
-                {feeQuoteLoading && <p role="status" className="mt-3 text-sm text-muted">Đang tính tổng thanh toán…</p>}
-                {shownQuote && <div className="mt-4 space-y-2 border-t border-border pt-3 text-sm">
-                  {shownQuote.feeBearer === 'Buyer' && (shownQuote.platformFeeMinor > 0 || shownQuote.vatOnFeeMinor > 0) && <p className="flex justify-between gap-3"><span className="text-muted">Tiền vé</span><span className="tabular-nums text-ink">{formatMinor(shownQuote.ticketSubtotalMinor, shownQuote.currency)}</span></p>}
-                  {shownQuote.feeBearer === 'Buyer' && shownQuote.platformFeeMinor > 0 && <p className="flex justify-between gap-3"><span className="text-muted">Phí dịch vụ</span><span className="tabular-nums text-ink">{formatMinor(shownQuote.platformFeeMinor, shownQuote.currency)}</span></p>}
-                  {shownQuote.feeBearer === 'Buyer' && shownQuote.vatOnFeeMinor > 0 && <p className="flex justify-between gap-3"><span className="text-muted">Thuế trên phí dịch vụ</span><span className="tabular-nums text-ink">{formatMinor(shownQuote.vatOnFeeMinor, shownQuote.currency)}</span></p>}
-                  <p className="flex justify-between border-t border-border pt-3 text-base font-bold text-ink"><span>Tổng thanh toán</span><span className="tabular-nums">{formatMinor(shownQuote.buyerTotalMinor, shownQuote.currency)}</span></p>
-                </div>}
+        <div className="mt-6 grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(320px,0.96fr)] lg:gap-6">
+          {!order || showInformationStep ? (
+            <section className="rounded-[20px] border border-border bg-surface p-5 sm:p-7 lg:p-8">
+              <div className="mb-6">
+                <h2 className="text-xl font-extrabold tracking-tight text-ink">Thông tin nhận vé</h2>
+                <p className="mt-1 text-sm text-muted">Vé điện tử sẽ được gửi tới email bên dưới. Vui lòng kiểm tra kỹ trước khi tiếp tục.</p>
               </div>
-            </div>
+              {order && <p className="mb-5 rounded-xl border border-border bg-[#0d1013] px-4 py-3 text-sm text-muted">Thông tin nhận vé đã được lưu cùng đơn hàng.</p>}
 
-            <form
-              className="space-y-4 lg:col-start-1 lg:row-start-1"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void submitOrder();
-              }}
-            >
-              <div className="grid gap-4 sm:grid-cols-2">
+              <form
+                className="space-y-5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (order) setShowInformationStep(false);
+                  else void submitOrder();
+                }}
+              >
                 <Field
                   id="buyer-fullName"
                   label="Họ và tên"
@@ -617,152 +919,221 @@ export function CheckoutPage() {
                   onBlur={() => setErrors((current) => ({ ...current, fullName: validateBuyer(buyer, termsAccepted).fullName }))}
                   placeholder="Nguyễn Văn A"
                   autoComplete="name"
+                  icon={<UserRound className="h-4 w-4" aria-hidden="true" />}
+                  disabled={Boolean(order)}
                 />
-                <Field
-                  id="buyer-email"
-                  label="Email nhận vé"
-                  type="email"
-                  value={buyer.email}
-                  error={errors.email}
-                  onChange={(value) => setBuyer((state) => ({ ...state, email: value }))}
-                  onBlur={() => setErrors((current) => ({ ...current, email: validateBuyer(buyer, termsAccepted).email }))}
-                  placeholder="ban@email.com"
-                  autoComplete="email"
-                  inputMode="email"
-                  helper="Vé điện tử sẽ được gửi tới email này."
-                />
-              </div>
-              <Field
-                id="buyer-phone"
-                label="Số điện thoại"
-                value={buyer.phone}
-                error={errors.phone}
-                onChange={(value) => setBuyer((state) => ({ ...state, phone: value }))}
-                onBlur={() => setErrors((current) => ({ ...current, phone: validateBuyer(buyer, termsAccepted).phone }))}
-                placeholder="09xx xxx xxx"
-                autoComplete="tel"
-                inputMode="tel"
-              />
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <Field
+                    id="buyer-email"
+                    label="Email nhận vé"
+                    type="email"
+                    value={buyer.email}
+                    error={errors.email}
+                    onChange={(value) => setBuyer((state) => ({ ...state, email: value }))}
+                    onBlur={() => setErrors((current) => ({ ...current, email: validateBuyer(buyer, termsAccepted).email }))}
+                    placeholder="ban@email.com"
+                    autoComplete="email"
+                    inputMode="email"
+                    helper="Vé điện tử sẽ được gửi tới email này."
+                    icon={<Mail className="h-4 w-4" aria-hidden="true" />}
+                    disabled={Boolean(order)}
+                  />
+                  <Field
+                    id="buyer-phone"
+                    label="Số điện thoại"
+                    value={buyer.phone}
+                    error={errors.phone}
+                    onChange={(value) => setBuyer((state) => ({ ...state, phone: value }))}
+                    onBlur={() => setErrors((current) => ({ ...current, phone: validateBuyer(buyer, termsAccepted).phone }))}
+                    placeholder="09xx xxx xxx"
+                    autoComplete="tel"
+                    inputMode="tel"
+                    helper="Ban tổ chức dùng số này để liên hệ khi cần."
+                    icon={<Phone className="h-4 w-4" aria-hidden="true" />}
+                    disabled={Boolean(order)}
+                  />
+                </div>
 
-              <label htmlFor="checkout-terms" className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg py-2 text-sm text-muted">
-                <input
-                  id="checkout-terms"
-                  type="checkbox"
-                  required
-                  aria-invalid={errors.terms ? true : undefined}
-                  aria-describedby={errors.terms ? 'checkout-terms-error' : !termsAccepted ? 'checkout-terms-help' : undefined}
-                  className="mt-1 h-5 w-5 shrink-0 accent-accent"
-                  checked={termsAccepted}
-                  onChange={(event) => {
-                    const accepted = event.target.checked;
-                    setTermsAccepted(accepted);
-                    setErrors((current) => ({ ...current, terms: accepted ? undefined : validateBuyer(buyer, accepted).terms }));
-                  }}
-                />
-                <span>
-                  Tôi đồng ý với{' '}
-                  <Link to="/terms" target="_blank" rel="noreferrer" className="font-semibold text-accent underline underline-offset-2 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
-                    Điều khoản mua vé
-                  </Link>.
-                </span>
-              </label>
-              {errors.terms ? <p id="checkout-terms-error" role="alert" className="text-sm text-red-400">{errors.terms}</p> : !termsAccepted && <p id="checkout-terms-help" className="text-sm text-muted">Đánh dấu đồng ý để tiếp tục.</p>}
+                <label htmlFor="checkout-terms" className="flex min-h-[56px] cursor-pointer items-center gap-3 rounded-xl border border-border bg-[#0d1013] px-4 py-3 text-sm text-muted">
+                  <input
+                    id="checkout-terms"
+                    type="checkbox"
+                    required
+                    disabled={Boolean(order)}
+                    aria-invalid={errors.terms ? true : undefined}
+                    aria-describedby={errors.terms ? 'checkout-terms-error' : !termsAccepted ? 'checkout-terms-help' : undefined}
+                    className="h-5 w-5 shrink-0 accent-accent"
+                    checked={termsAccepted}
+                    onChange={(event) => {
+                      const accepted = event.target.checked;
+                      setTermsAccepted(accepted);
+                      setErrors((current) => ({ ...current, terms: accepted ? undefined : validateBuyer(buyer, accepted).terms }));
+                    }}
+                  />
+                  <span>
+                    Tôi đồng ý với{' '}
+                    <Link to="/terms" target="_blank" rel="noreferrer" className="font-semibold text-accent underline underline-offset-2 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+                      Điều khoản mua vé
+                    </Link>. Đánh dấu đồng ý để tiếp tục.
+                  </span>
+                </label>
+                {errors.terms && <p id="checkout-terms-error" role="alert" className="text-sm text-red-400">{errors.terms}</p>}
 
-              {pendingPrice && (
-                <div role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">
-                  <p>
+                {pendingPrice && (
+                  <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">
                     Giá vé hoặc phí đã thay đổi. Báo giá mới: vé{' '}
                     <strong className="tabular-nums">{formatMinor(pendingPrice.ticketSubtotalMinor, pendingPrice.currency)}</strong>, tổng phải trả{' '}
                     <strong className="tabular-nums">{formatMinor(pendingPrice.buyerTotalMinor, pendingPrice.currency)}</strong>. Hãy xác nhận lại.
-                  </p>
+                  </div>
+                )}
+                {feeQuoteError && <p role="alert" className="text-sm text-red-400">{feeQuoteError}</p>}
+                {formError && <p role="alert" className="text-sm text-red-400">{formError}</p>}
+
+                <button
+                  type="submit"
+                  disabled={order ? expired : submitting || expired || !shownQuote || !buyerCanContinue}
+                  className="min-h-14 w-full rounded-xl bg-accent px-5 text-base font-extrabold text-black transition-[filter] hover:brightness-110 active:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:bg-[#1b2026] disabled:text-[#7d8793] disabled:opacity-100"
+                >
+                  {order ? 'Tiếp tục thanh toán' : submitting ? 'Đang xử lý...' : shownQuote ? `Tiếp tục thanh toán · ${formatMinor(acceptedTotal, acceptedCurrency)}` : 'Đang tính tổng thanh toán…'}
+                </button>
+                <p className="text-center text-sm text-muted">
+                  {order
+                    ? 'Thông tin người nhận vé đã được lưu cho đơn hàng này.'
+                    : !buyerCanContinue
+                    ? 'Nhập đủ họ tên, email, số điện thoại và đồng ý điều khoản để tiếp tục.'
+                    : shownQuote
+                      ? 'Thông tin vé sẽ được gửi tới email sau khi thanh toán thành công.'
+                      : feeQuoteLoading
+                        ? 'Đang tải tổng thanh toán để bạn kiểm tra.'
+                        : feeQuoteError || 'Chưa xác định được tổng thanh toán. Vui lòng tải lại trang để thử lại.'}
+                </p>
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => { if (order) void requestCancelOrder(); else void requestCancelHold(); }}
+                    disabled={cancelling || expired}
+                    className="min-h-11 px-2 text-sm font-semibold text-muted underline underline-offset-4 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+                  >
+                    {cancelling ? 'Đang hủy...' : order ? 'Hủy đơn hàng' : 'Hủy và quay lại chọn vé'}
+                  </button>
+                </div>
+              </form>
+            </section>
+          ) : (
+            <section className="rounded-[20px] border border-border bg-surface p-5 sm:p-7 lg:p-8">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-extrabold tracking-tight text-ink">Chọn phương thức thanh toán</h2>
+                  <p className="mt-1 text-sm text-muted">Đơn hàng đã được tạo. Chọn một cách thanh toán để hoàn tất.</p>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-2 rounded-full bg-amber-400/10 px-3 py-1.5 text-xs font-bold text-amber-300">
+                  <span className="h-2 w-2 rounded-full bg-amber-300" aria-hidden="true" />
+                  {ORDER_STATUS_LABEL[order.status] || 'Chờ thanh toán'}
+                </span>
+              </div>
+
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-[#0d1013] px-4 py-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold uppercase tracking-wider text-muted">Mã đơn hàng</p>
+                  <p className="mt-1 break-all text-sm font-medium text-ink">{order.orderId}</p>
+                </div>
+                <p className="shrink-0 text-xl font-extrabold tabular-nums text-ink">{formatMinor(order.buyerTotalMinor, order.currency)}</p>
+              </div>
+
+              {notice && <p role="alert" className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">{notice}</p>}
+              {pollingPaymentStatus && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+                  <p role="status">Đơn hàng đang chờ máy chủ xác nhận. Hãy kiểm tra trạng thái trước khi thử thanh toán lại.</p>
+                  <button type="button" disabled={refreshingPaymentStatus} onClick={() => void refreshPaymentStatus()} className="min-h-10 rounded-lg border border-amber-300/30 px-3 font-semibold disabled:opacity-60">
+                    {refreshingPaymentStatus ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'}
+                  </button>
                 </div>
               )}
 
-              {formError && <p role="alert" className="text-sm text-red-400">{formError}</p>}
+              <fieldset className="mt-6 space-y-3" disabled={!canPay || pollingPaymentStatus || payingWith !== null}>
+                <legend className="mb-3 text-sm font-bold text-ink">Phương thức thanh toán</legend>
+                <PaymentMethodOption
+                  value="vnpay"
+                  selected={paymentMethod === 'vnpay'}
+                  onSelect={setPaymentMethod}
+                  icon={<QrCode className="h-5 w-5" aria-hidden="true" />}
+                  title="VNPay"
+                  description="Quét mã QR hoặc thanh toán bằng thẻ ATM nội địa, Internet Banking."
+                  badge="Phổ biến"
+                />
+                <PaymentMethodOption
+                  value="paypal"
+                  selected={paymentMethod === 'paypal'}
+                  onSelect={setPaymentMethod}
+                  icon={<CreditCard className="h-5 w-5" aria-hidden="true" />}
+                  title="PayPal"
+                  description="Thanh toán bằng tài khoản PayPal hoặc thẻ quốc tế."
+                />
+                <PaymentMethodOption
+                  value="organizer"
+                  selected={paymentMethod === 'organizer'}
+                  onSelect={setPaymentMethod}
+                  icon={<Building2 className="h-5 w-5" aria-hidden="true" />}
+                  title="Thanh toán trực tiếp với ban tổ chức"
+                  description="Tiền mặt hoặc chuyển khoản theo hướng dẫn của ban tổ chức."
+                />
+              </fieldset>
 
-              <button
-                type="submit"
-                disabled={submitting || expired || !shownQuote || !buyerCanContinue}
-                className="w-full rounded-lg bg-accent px-5 py-3 text-sm font-bold text-black transition-[filter] hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {submitting ? 'Đang xử lý...' : shownQuote ? `Tiếp tục thanh toán · ${formatMinor(acceptedTotal, acceptedCurrency)}` : 'Đang tính tổng thanh toán…'}
-              </button>
-              <p className="text-sm text-muted">
-                {!buyerCanContinue
-                  ? 'Nhập đủ họ tên, email, số điện thoại và đồng ý điều khoản để tiếp tục.'
-                  : shownQuote
-                    ? 'Bạn sẽ chọn phương thức thanh toán ở bước tiếp theo.'
-                    : feeQuoteLoading
-                      ? 'Đang tải tổng thanh toán để bạn kiểm tra.'
-                      : feeQuoteError || 'Chưa xác định được tổng thanh toán. Vui lòng tải lại trang để thử lại.'}
-              </p>
-              <button
-                type="button"
-                onClick={() => void requestCancelHold()}
-                disabled={cancelling || expired}
-                className="min-h-11 rounded-lg px-2 text-sm font-semibold text-muted underline underline-offset-4 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
-              >
-                {cancelling ? 'Đang hủy...' : 'Hủy và quay lại chọn vé'}
-              </button>
-            </form>
-          </section>
-        )}
-
-        {order && (
-          <section className="rounded-2xl border border-border bg-surface p-5">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-ink">Đơn hàng đã tạo</h2>
-            <p className="mt-2 text-sm text-muted">
-              Mã đơn <code className="text-ink">{order.orderId}</code> ·{' '}
-              <strong className="tabular-nums text-ink">{formatMinor(order.buyerTotalMinor, order.currency)}</strong>
-            </p>
-            <p className="mt-1 text-sm text-muted">
-              Trạng thái: <strong className="text-ink">{ORDER_STATUS_LABEL[order.status]}</strong>
-              {isAwaitingVerification(order.status) ? ' — chờ xác nhận thanh toán.' : '.'}
-            </p>
-
-            <div className="mt-4 space-y-2">
-              {order.status === 'PendingPayment' && <div className="mb-4 space-y-3 rounded-xl border border-border bg-base p-4">
-                <h3 className="text-sm font-semibold text-ink">Thanh toán trực tiếp với ban tổ chức</h3>
-                <p className="text-sm text-muted">Nếu ban tổ chức đã hướng dẫn trả tiền mặt hoặc chuyển khoản, hãy cung cấp mã đơn ở trên để xác nhận trước khi hết hạn giữ chỗ. Vé chỉ được phát hành sau khi ban tổ chức xác nhận tiền thực nhận. Không mở thêm phiên thanh toán online cho cùng khoản tiền.</p>
-                <button type="button" disabled={payingWith !== null || pollingPaymentStatus} onClick={() => { setNotice('Đang theo dõi xác nhận thanh toán cho đơn hàng.'); setPollingPaymentStatus(true); }} className="min-h-11 w-full rounded-lg border border-border px-4 py-2 text-sm font-semibold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50">{pollingPaymentStatus ? 'Đang chờ xác nhận thanh toán…' : 'Theo dõi xác nhận thanh toán'}</button>
-              </div>}
-              {order.status === 'Paid' && <Link to="/account/tickets" className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-accent px-4 py-2 text-sm font-bold text-black">Mở ví vé của tôi</Link>}
-              <button
-                type="button"
-                disabled={payingWith !== null || pollingPaymentStatus || !isAwaitingVerification(order.status)}
-                onClick={() => void startPayment('vnpay')}
-                className="w-full rounded-lg bg-accent px-5 py-3 text-sm font-bold text-black disabled:opacity-50"
-              >
-                {payingWith === 'vnpay' ? 'Đang chuyển tới VNPay...' : 'Thanh toán bằng VNPay'}
-              </button>
-              <button
-                type="button"
-                disabled={payingWith !== null || pollingPaymentStatus || !isAwaitingVerification(order.status)}
-                onClick={() => void startPayment('paypal')}
-                className="w-full rounded-lg border border-border px-5 py-3 text-sm font-bold text-ink disabled:opacity-50"
-              >
-                {payingWith === 'paypal' ? 'Đang chuyển tới PayPal...' : 'Thanh toán bằng PayPal'}
-              </button>
+              {order.status === 'Paid' && <Link to="/account/tickets" className="mt-6 inline-flex min-h-14 w-full items-center justify-center rounded-xl bg-accent px-4 text-base font-bold text-black">Mở ví vé của tôi</Link>}
+              {canPay && (
+                <button
+                  type="button"
+                  disabled={payingWith !== null || pollingPaymentStatus}
+                  onClick={() => {
+                    if (paymentMethod === 'vnpay' || paymentMethod === 'paypal') void startPayment(paymentMethod);
+                    else {
+                      setNotice('Đang theo dõi xác nhận thanh toán cho đơn hàng. Vé chỉ được phát hành sau khi ban tổ chức xác nhận tiền thực nhận.');
+                      setPollingPaymentStatus(true);
+                    }
+                  }}
+                  className="mt-6 inline-flex min-h-14 w-full items-center justify-center gap-3 rounded-xl bg-accent px-5 text-base font-extrabold text-black transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {paymentMethod === 'organizer' ? <ShieldCheck className="h-5 w-5" aria-hidden="true" /> : <LockKeyhole className="h-5 w-5" aria-hidden="true" />}
+                  {payingWith === 'vnpay'
+                    ? 'Đang chuyển tới VNPay...'
+                    : payingWith === 'paypal'
+                      ? 'Đang chuyển tới PayPal...'
+                      : paymentMethod === 'organizer'
+                        ? pollingPaymentStatus ? 'Đang chờ xác nhận thanh toán…' : 'Theo dõi xác nhận thanh toán'
+                        : `Thanh toán ${formatMinor(order.buyerTotalMinor, order.currency)} qua ${paymentMethod === 'vnpay' ? 'VNPay' : 'PayPal'}`}
+                </button>
+              )}
               {order.status === 'PendingPayment' && (
                 <button
                   type="button"
                   disabled={cancelling || payingWith !== null || pollingPaymentStatus}
                   onClick={() => void requestCancelOrder()}
-                  className="min-h-11 w-full rounded-lg border border-red-400/40 px-5 py-2 text-sm font-semibold text-red-300 hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
+                  className="mt-3 min-h-12 w-full rounded-xl border border-red-400/30 px-5 py-2 text-sm font-bold text-red-300 transition-colors hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
                 >
                   {cancelling ? 'Đang hủy đơn…' : 'Hủy đơn hàng'}
                 </button>
               )}
-            </div>
+              <p className="mt-4 text-center text-sm text-muted">Số tiền được giữ theo thông tin của đơn hàng.</p>
+            </section>
+          )}
 
-            <p className="mt-4 text-xs text-muted">
-              Số tiền được giữ theo thông tin của đơn hàng.
-            </p>
-          </section>
-        )}
-
+          <CheckoutEventSummary
+            eventTitle={eventTitle}
+            showTime={showTime}
+            locationName={locationName}
+            locationAddress={locationAddress}
+            imageUrl={eventContext?.imageUrl}
+            lines={summaryLines}
+            currency={summaryCurrency}
+            totalMinor={summaryTotal}
+            isPaymentStep={Boolean(order && !showInformationStep)}
+            buyer={buyer}
+            feeQuote={shownQuote}
+            pricingMessage={pricing === 'loading' ? 'Đang xác định giá vé…' : 'Chưa xác định được giá vé.'}
+            eTicketNotice={!order || showInformationStep}
+          />
+        </div>
       </div>
-
     </main>
   );
 }
@@ -778,6 +1149,8 @@ function Field({
   autoComplete,
   inputMode,
   helper,
+  icon,
+  disabled = false,
   onBlur,
 }: {
   id: string;
@@ -790,29 +1163,212 @@ function Field({
   autoComplete?: string;
   inputMode?: 'email' | 'tel';
   helper?: string;
+  icon?: ReactNode;
+  disabled?: boolean;
   onBlur: () => void;
 }) {
   const descriptionId = [helper && `${id}-help`, error && `${id}-error`].filter(Boolean).join(' ') || undefined;
   return (
     <div>
       <label htmlFor={id} className="block text-sm font-semibold text-ink">{label}<span aria-hidden="true" className="text-red-400"> *</span><span className="sr-only"> (bắt buộc)</span></label>
-      <input
-        id={id}
-        type={type}
-        required
-        autoComplete={autoComplete}
-        inputMode={inputMode}
-        placeholder={placeholder}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onBlur={onBlur}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={descriptionId}
-        className="mt-1 min-h-11 w-full scroll-mt-32 rounded-lg border border-muted/60 bg-base-light px-3 py-2.5 text-base text-ink outline-none placeholder:text-muted focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent"
-      />
+      <div className="relative mt-1">
+        {icon && <span className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-muted">{icon}</span>}
+        <input
+          id={id}
+          type={type}
+          required
+          disabled={disabled}
+          autoComplete={autoComplete}
+          inputMode={inputMode}
+          placeholder={placeholder}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onBlur={onBlur}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={descriptionId}
+          className={`min-h-[52px] w-full scroll-mt-32 rounded-xl border border-border bg-[#0d1013] py-3 pr-4 text-base text-ink outline-none placeholder:text-muted focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-70 ${icon ? 'pl-12' : 'pl-4'}`}
+        />
+      </div>
       {helper && <p id={`${id}-help`} className="mt-1 text-sm text-muted">{helper}</p>}
       {error && <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-red-400">{error}</p>}
     </div>
+  );
+}
+
+function CheckoutProgress({ activeStep }: { activeStep: 2 | 3 | 4 | 5 }) {
+  const steps = ['Chọn vé', 'Thông tin', 'Thanh toán', 'Chờ xử lý', 'Nhận vé'];
+  return (
+    <nav aria-label="Tiến trình đặt vé" className="mt-5 overflow-x-auto py-1">
+      <ol className="flex min-w-[680px] items-center">
+        {steps.map((label, index) => {
+          const step = index + 1;
+          const complete = step < activeStep;
+          const active = step === activeStep;
+          return (
+            <li key={label} className={`flex min-w-0 items-center ${step < steps.length ? 'flex-1' : ''}`}>
+              <div className="flex shrink-0 items-center gap-2.5">
+                <span className={`flex h-7 w-7 items-center justify-center rounded-full border text-sm font-bold ${complete ? 'border-accent bg-accent text-black' : active ? 'border-accent text-accent' : 'border-[#293039] text-muted'}`}>
+                  {complete ? <Check className="h-4 w-4" aria-hidden="true" /> : step}
+                </span>
+                <span className={`text-sm font-bold ${complete || active ? 'text-ink' : 'text-muted'}`}>{label}</span>
+              </div>
+              {step < steps.length && <span className={`mx-3 h-0.5 min-w-4 flex-1 rounded-full ${complete ? 'bg-accent' : 'bg-[#293039]'}`} aria-hidden="true" />}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+function VerificationStep({
+  number,
+  state,
+  title,
+  detail,
+  last = false,
+}: {
+  number: number;
+  state: 'done' | 'active' | 'waiting';
+  title: string;
+  detail: string;
+  last?: boolean;
+}) {
+  return (
+    <li className="flex gap-3">
+      <span className="flex w-8 shrink-0 flex-col items-center">
+        <span className={`z-10 flex h-7 w-7 items-center justify-center rounded-full border text-sm font-bold ${state === 'done' ? 'border-accent bg-accent text-black' : state === 'active' ? 'border-amber-400 text-amber-300 ring-4 ring-amber-400/10' : 'border-[#293039] text-muted'}`}>
+          {state === 'done' ? <Check className="h-4 w-4" aria-hidden="true" /> : number}
+        </span>
+        {!last && <span className={`-mt-px min-h-4 w-px flex-1 ${state === 'done' ? 'bg-accent' : 'bg-[#293039]'}`} aria-hidden="true" />}
+      </span>
+      <span className={`pb-5 ${last ? 'pb-0' : ''}`}>
+        <span className={`block text-sm font-bold ${state === 'waiting' ? 'text-muted' : 'text-ink'}`}>{title}</span>
+        <span className="mt-1 block text-sm leading-5 text-muted">{detail}</span>
+      </span>
+    </li>
+  );
+}
+
+function TechnicalRow({ label, value }: { label: string; value: string }) {
+  return <div className="grid gap-1 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-3"><dt className="text-muted">{label}</dt><dd className="break-all text-ink">{value}</dd></div>;
+}
+
+type SummaryLine = { ticketTypeId: string; name: string; quantity: number; unitPriceMinor: number; seats: string[] };
+
+function CheckoutEventSummary({
+  eventTitle,
+  showTime,
+  locationName,
+  locationAddress,
+  imageUrl,
+  lines,
+  currency,
+  totalMinor,
+  isPaymentStep,
+  buyer,
+  feeQuote,
+  pricingMessage,
+  eTicketNotice,
+}: {
+  eventTitle: string;
+  showTime: string;
+  locationName: string;
+  locationAddress: string;
+  imageUrl?: string;
+  lines: SummaryLine[];
+  currency?: SupportedCurrency;
+  totalMinor: number;
+  isPaymentStep: boolean;
+  buyer: { fullName: string; email: string; phone: string };
+  feeQuote: FeeQuote | null | { buyerTotalMinor: number; ticketSubtotalMinor: number; platformFeeMinor: number; vatOnFeeMinor: number; feeBearer: 'Buyer' | 'Organizer'; currency: SupportedCurrency };
+  pricingMessage: string;
+  eTicketNotice: boolean;
+}) {
+  return (
+    <aside aria-label="Tóm tắt đơn vé" className="overflow-hidden rounded-[20px] border border-border bg-surface">
+      <div className="relative h-36 overflow-hidden bg-[radial-gradient(ellipse_at_0%_0%,rgba(34,197,94,0.50),transparent_62%),radial-gradient(ellipse_at_100%_100%,rgba(14,165,233,0.32),transparent_58%),#101519]">
+        {imageUrl && <img src={imageUrl} alt="" className="absolute inset-0 z-0 h-full w-full object-cover" onError={(event) => { event.currentTarget.hidden = true; }} />}
+        {imageUrl && <div className="absolute inset-0 z-[5] bg-gradient-to-t from-black/45 via-transparent to-black/10" aria-hidden="true" />}
+        <div className="absolute -right-2 -top-12 z-10 h-44 w-44 rounded-full border border-white/10" aria-hidden="true" />
+        <div className="absolute right-4 top-[-28px] z-10 h-36 w-36 rounded-full border border-white/10" aria-hidden="true" />
+        {!isPaymentStep && <span className="absolute bottom-4 left-5 z-10 rounded-lg bg-[#090d10]/90 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-ink">Sự kiện trực tiếp</span>}
+      </div>
+      <div className="p-5 sm:p-6">
+        <h2 className="text-lg font-extrabold leading-snug text-ink">{eventTitle}</h2>
+        {showTime && <p className="mt-4 flex items-start gap-3 text-sm font-semibold text-ink"><CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" /><span>{showTime}</span></p>}
+        <p className="mt-3 flex items-start gap-3 text-sm text-ink">
+          <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+          <span>{locationName}{locationAddress && <span className="mt-1 block leading-5 text-muted">{locationAddress}</span>}</span>
+        </p>
+
+        <div className="relative mt-5 border-t border-dashed border-[#293039] pt-5">
+          <span className="absolute -left-8 -top-3 h-6 w-6 rounded-full border-r border-border bg-[#090b0d]" aria-hidden="true" />
+          <span className="absolute -right-8 -top-3 h-6 w-6 rounded-full border-l border-border bg-[#090b0d]" aria-hidden="true" />
+          {isPaymentStep && (buyer.fullName || buyer.email || buyer.phone) && (
+            <div className="mb-5 border-b border-border pb-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted">Người nhận vé</h3>
+              {buyer.fullName && <p className="mt-2 text-sm font-bold text-ink">{buyer.fullName}</p>}
+              {(buyer.email || buyer.phone) && <p className="mt-1 break-words text-sm text-muted">{[buyer.email, buyer.phone].filter(Boolean).join(' · ')}</p>}
+            </div>
+          )}
+          <h3 className="text-xs font-bold uppercase tracking-wider text-muted">{isPaymentStep ? 'Vé đã đặt' : 'Vé đang giữ'}</h3>
+          {lines.length > 0 ? (
+            <ul className="mt-3 space-y-3">
+              {lines.map((line) => <li key={line.ticketTypeId} className="flex items-start justify-between gap-3 text-sm">
+                <span className="min-w-0 font-semibold text-ink">{line.name} × {line.quantity}{line.seats.length > 0 && <span className="mt-1 block text-xs font-normal text-muted">Ghế {line.seats.join(', ')}</span>}</span>
+                <span className="shrink-0 font-bold tabular-nums text-ink">{formatMinor(line.quantity * line.unitPriceMinor, currency)}</span>
+              </li>)}
+            </ul>
+          ) : <p className="mt-3 text-sm text-muted">{pricingMessage}</p>}
+
+          {!isPaymentStep && feeQuote?.feeBearer === 'Buyer' && (feeQuote.platformFeeMinor > 0 || feeQuote.vatOnFeeMinor > 0) && (
+            <div className="mt-4 space-y-2 border-t border-border pt-3 text-sm">
+              <p className="flex justify-between gap-3"><span className="text-muted">Tiền vé</span><span className="tabular-nums text-ink">{formatMinor(feeQuote.ticketSubtotalMinor, feeQuote.currency)}</span></p>
+              {feeQuote.platformFeeMinor > 0 && <p className="flex justify-between gap-3"><span className="text-muted">Phí dịch vụ</span><span className="tabular-nums text-ink">{formatMinor(feeQuote.platformFeeMinor, feeQuote.currency)}</span></p>}
+              {feeQuote.vatOnFeeMinor > 0 && <p className="flex justify-between gap-3"><span className="text-muted">Thuế trên phí dịch vụ</span><span className="tabular-nums text-ink">{formatMinor(feeQuote.vatOnFeeMinor, feeQuote.currency)}</span></p>}
+            </div>
+          )}
+          <div className="mt-4 flex items-start justify-between gap-3 border-t border-border pt-4">
+            <h3 className="max-w-[100px] text-base font-extrabold leading-tight text-ink">Tổng thanh toán</h3>
+            <p className="text-2xl font-extrabold leading-tight tabular-nums text-ink">{formatMinor(totalMinor, currency)}</p>
+          </div>
+        </div>
+
+        {eTicketNotice && <p className="mt-5 flex items-start gap-3 rounded-xl bg-[#0d1013] px-4 py-3 text-sm leading-5 text-muted"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" /><span>Vé điện tử được gửi qua email ngay sau khi thanh toán thành công.</span></p>}
+      </div>
+    </aside>
+  );
+}
+
+type PaymentMethod = 'vnpay' | 'paypal' | 'organizer';
+
+function PaymentMethodOption({
+  value,
+  selected,
+  onSelect,
+  icon,
+  title,
+  description,
+  badge,
+}: {
+  value: PaymentMethod;
+  selected: boolean;
+  onSelect: (value: PaymentMethod) => void;
+  icon: ReactNode;
+  title: string;
+  description: string;
+  badge?: string;
+}) {
+  return (
+    <label className={`flex min-h-[78px] cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 transition-colors ${selected ? 'border-accent bg-accent/10' : 'border-border bg-[#0d1013] hover:border-[#3b444f]'} has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60`}>
+      <input type="radio" name="checkout-payment-method" value={value} checked={selected} onChange={() => onSelect(value)} className="h-5 w-5 shrink-0 accent-accent" />
+      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border ${selected ? 'bg-accent/10 text-accent' : 'bg-[#1b2026] text-muted'}`}>{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-2 text-sm font-extrabold text-ink">{title}{badge && <span className="rounded-full bg-accent/15 px-2.5 py-1 text-xs font-bold text-accent">{badge}</span>}</span>
+        <span className="mt-0.5 block text-xs leading-5 text-muted sm:text-sm">{description}</span>
+      </span>
+    </label>
   );
 }
 

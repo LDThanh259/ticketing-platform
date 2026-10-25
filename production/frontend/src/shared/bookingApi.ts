@@ -126,6 +126,7 @@ export interface OrderItemView {
   ticketTypeId: string;
   quantity: number;
   unitPriceMinor: number;
+  ticketTypeName?: string | null;
 }
 
 /**
