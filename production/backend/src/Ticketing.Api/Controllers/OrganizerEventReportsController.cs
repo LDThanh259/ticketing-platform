@@ -66,22 +66,7 @@ public sealed class OrganizerEventReportsController(
         var organizationId = OrganizationContext.TryRead(HttpContext)
             ?? throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
 
-        // Paginate the catalog query in bounded chunks; every page is scoped by organizer + org.
-        var events = new List<EventDto>();
-        var page = 1;
-        while (true)
-        {
-            var result = await eventQueries.SearchMyEventsAsync(new OrganizerEventFilter
-            {
-                Status = OrganizerEventStatus.All,
-                Sort = "start_desc",
-                Page = page,
-                PageSize = OrganizerEventQueries.MaxPageSize
-            }, userId, organizationId, ct);
-            events.AddRange(result.Items);
-            if (!result.HasNext) break;
-            page++;
-        }
+        var events = await LoadOwnedEventsAsync(userId, organizationId, ct);
 
         var allShowIds = events.SelectMany(e => e.Shows).Select(s => s.Id).Distinct().ToArray();
         var ticketTotals = await tickets.GetTotalsAsync(allShowIds, ct);
@@ -148,6 +133,67 @@ public sealed class OrganizerEventReportsController(
             byCurrency.Sum(x => x.PaidOrders),
             byCurrency,
             portfolioEvents)));
+    }
+
+    /// <summary>One server-paged ticket list spanning all of the organizer's events.</summary>
+    [HttpGet("~/api/catalog/events/mine/attendees")]
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.attendees.read")]
+    public async Task<ActionResult<ApiResponse<OrganizerPortfolioAttendeePageDto>>> GetPortfolioAttendees(
+        Guid? eventId = null, string? status = null, string? q = null,
+        int page = 1, int pageSize = 25, CancellationToken ct = default)
+    {
+        var userId = currentUser.UserId
+            ?? throw new UnauthorizedException(BusinessErrorCodes.Unauthorized, "Authenticated user id is required.");
+        var organizationId = OrganizationContext.TryRead(HttpContext)
+            ?? throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+
+        if (page < 1 || page > 100000 || pageSize is < 1 or > OrganizerTicketQueries.MaxPageSize || q?.Length > 100)
+            return BadRequest();
+        var requestedStatus = ParseTicketStatus(status);
+        if (!string.IsNullOrWhiteSpace(status) && requestedStatus is null) return BadRequest();
+
+        var events = await LoadOwnedEventsAsync(userId, organizationId, ct);
+        var filterEvents = events.Where(e => eventId is null || e.Id == eventId).ToList();
+        var showIds = filterEvents.SelectMany(e => e.Shows).Select(s => s.Id).Distinct().ToArray();
+
+        await auditLog.WriteAsync(new AuditLogEntry(
+            Guid.NewGuid(), userId, "catalog.attendees.read", "organization_event_attendees", organizationId.ToString("D"),
+            AuditLog.Metadata(("eventId", eventId), ("page", page), ("pageSize", pageSize), ("status", status)),
+            HttpContext.Connection.RemoteIpAddress?.ToString(),
+            Request.Headers["User-Agent"].ToString(), DateTime.UtcNow), ct);
+
+        var ticketPage = await tickets.ListAsync(showIds, null, requestedStatus, page, pageSize, ct, q);
+        var buyers = ticketPage.Items.Count == 0
+            ? new Dictionary<Guid, OrganizerOrderQueries.Buyer>()
+            : await orders.GetBuyersByOrderItemIdsAsync(
+                [.. ticketPage.Items.Select(ticket => ticket.OrderItemId)], includeBuyerEmail: true, ct);
+        var checkedIn = ticketPage.Items.Count == 0
+            ? new HashSet<Guid>()
+            : await checkIns.GetAcceptedTicketIdsAsync([.. ticketPage.Items.Select(ticket => ticket.TicketId)], ct);
+        var eventByShow = filterEvents
+            .SelectMany(e => e.Shows.Select(show => (show.Id, Event: e, show.StartAt)))
+            .ToDictionary(x => x.Id);
+        var rows = ticketPage.Items.Select(ticket =>
+        {
+            var owner = eventByShow[ticket.ShowId];
+            var buyer = buyers.GetValueOrDefault(ticket.OrderItemId);
+            return new OrganizerPortfolioAttendeeDto(
+                ticket.TicketId,
+                owner.Event.Id,
+                owner.Event.Title,
+                ticket.ShowId,
+                owner.StartAt,
+                ticket.SeatLabel,
+                ticket.Status,
+                ticket.CreatedAt,
+                checkedIn.Contains(ticket.TicketId),
+                MaskEmail(buyer?.BuyerEmail));
+        }).ToArray();
+
+        return Ok(ApiResponse<OrganizerPortfolioAttendeePageDto>.Ok(new OrganizerPortfolioAttendeePageDto(
+            [.. events.Select(e => new OrganizerPortfolioAttendeeEventDto(e.Id, e.Title, e.Status, e.StartAt))],
+            new PagedResult<OrganizerPortfolioAttendeeDto>(rows, ticketPage.TotalCount, ticketPage.PageNumber, ticketPage.PageSize))));
     }
 
     // ==========================================
@@ -379,6 +425,25 @@ public sealed class OrganizerEventReportsController(
     // ==========================================
 
     private sealed record Scope(EventDto Event, Guid[] ShowIds, Guid UserId, Guid OrganizationId);
+
+    private async Task<List<EventDto>> LoadOwnedEventsAsync(Guid userId, Guid organizationId, CancellationToken ct)
+    {
+        var events = new List<EventDto>();
+        var page = 1;
+        while (true)
+        {
+            var result = await eventQueries.SearchMyEventsAsync(new OrganizerEventFilter
+            {
+                Status = OrganizerEventStatus.All,
+                Sort = "start_desc",
+                Page = page,
+                PageSize = OrganizerEventQueries.MaxPageSize
+            }, userId, organizationId, ct);
+            events.AddRange(result.Items);
+            if (!result.HasNext) return events;
+            page++;
+        }
+    }
 
     /// <summary>
     /// Tiền trong khoảng. Gross là tổng đơn <c>Paid</c> (Booking); Refunded là tổng attempt ở

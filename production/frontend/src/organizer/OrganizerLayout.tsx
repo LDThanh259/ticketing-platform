@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   ChevronDown,
-  FileText,
-  Folder,
+  ClipboardList,
   LayoutDashboard,
   LogOut,
   Menu,
   PieChart,
   Plus,
+  Ticket,
   User,
 } from 'lucide-react';
 import { apiFetch } from '../shared/apiClient.v2';
@@ -18,7 +18,15 @@ import { useAccountDisplayName } from './useAccountDisplayName';
 import { useAuth } from '../shared/auth';
 import { useOrganizerLocale } from './OrganizerLocaleContext';
 
-export type OrganizerNavItem = 'overview' | 'events' | 'reports' | 'terms';
+export type OrganizerNavItem = 'overview' | 'events' | 'orders' | 'tickets' | 'reports' | 'terms';
+export const ORGANIZER_NAV_ROUTES: Record<OrganizerNavItem, string> = {
+  overview: '/my-events/overview',
+  events: '/my-events',
+  orders: '/my-events/orders',
+  tickets: '/my-events/tickets',
+  reports: '/my-events/overview',
+  terms: '/my-events',
+};
 
 export interface OrganizerLayoutProps {
   /** Mục đang active trong sidebar */
@@ -47,10 +55,10 @@ export interface OrganizerLayoutProps {
  * tốt hơn một nút im lặng không phản hồi.
  */
 const NAV_ITEMS: { key: OrganizerNavItem; icon: typeof PieChart; to?: string }[] = [
-  { key: 'overview', icon: LayoutDashboard, to: '/my-events/overview' },
-  { key: 'events', icon: PieChart, to: '/my-events' },
-  { key: 'reports', icon: Folder },
-  { key: 'terms', icon: FileText },
+  { key: 'overview', icon: LayoutDashboard, to: ORGANIZER_NAV_ROUTES.overview },
+  { key: 'events', icon: PieChart, to: ORGANIZER_NAV_ROUTES.events },
+  { key: 'orders', icon: ClipboardList, to: ORGANIZER_NAV_ROUTES.orders },
+  { key: 'tickets', icon: Ticket, to: ORGANIZER_NAV_ROUTES.tickets },
 ];
 
 function OrganizerSidebar({
@@ -92,14 +100,14 @@ function OrganizerSidebar({
   }, []);
   const available = NAV_ITEMS.filter((item) =>
     item.key === 'events' || item.key === activeItem ||
-    (item.key === 'overview' && hasPermission('catalog.events.reports.read')),
+    (item.key === 'overview' && hasPermission('catalog.events.reports.read')) ||
+    (item.key === 'orders' && hasPermission('catalog.events.reports.read')) ||
+    (item.key === 'tickets' && hasPermission('catalog.events.attendees.read')),
   );
   const labels: Record<OrganizerNavItem, string> = locale === 'en'
-    ? { overview: 'Organizer overview', events: 'My events', reports: 'Reports', terms: 'Organizer terms' }
-    : { overview: 'Tổng quan ban tổ chức', events: 'Sự kiện của tôi', reports: 'Báo cáo', terms: 'Điều khoản cho Ban tổ chức' };
-  const notes: Partial<Record<OrganizerNavItem, string>> = locale === 'en'
-    ? { reports: 'Reports are available inside each event. Open an event to view its reports.', terms: 'Organizer terms are not available yet.' }
-    : { reports: 'Báo cáo gắn với từng sự kiện. Mở một sự kiện để xem báo cáo của sự kiện đó.', terms: 'Chưa có nội dung điều khoản.' };
+    ? { overview: 'Overview', events: 'My events', orders: 'Orders', tickets: 'Tickets & check-in', reports: 'Reports', terms: 'Organizer terms' }
+    : { overview: 'Tổng quan', events: 'Sự kiện của tôi', orders: 'Đơn hàng', tickets: 'Vé & check-in', reports: 'Báo cáo', terms: 'Điều khoản' };
+  const notes: Partial<Record<OrganizerNavItem, string>> = {};
   const displayOrganizationName = (displayName: string) => {
     const value = displayName.trim();
     if (!value || /^org[_-]?legalname$/i.test(value)) return locale === 'en' ? 'Organization' : 'Ban tổ chức';
@@ -131,7 +139,7 @@ function OrganizerSidebar({
       </div>
 
       {/* Menu — chỉ mục có nơi để đi */}
-      <nav className="flex-1 space-y-1 px-3 py-4">
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-4">
         {available.map((item) => {
           // Không có onNavigate VÀ không có đường đi mặc định ⇒ không đi đâu được. Hiện
           // disabled + lý do, tuyệt đối không render một nút bấm không phản hồi.

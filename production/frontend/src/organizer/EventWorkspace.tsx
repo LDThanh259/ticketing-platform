@@ -2,6 +2,7 @@ import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffec
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import OrganizerLayout from './OrganizerLayout';
+import { ORGANIZER_NAV_ROUTES } from './OrganizerLayout';
 import type { OrganizerNavItem } from './OrganizerLayout';
 import { useAuth } from '../shared/auth';
 import { Outlet } from 'react-router-dom';
@@ -10,9 +11,7 @@ import { setCurrentOrganizationId } from '../shared/organizationContext';
 import { useOrganizerLocale } from './OrganizerLocaleContext';
 
 // ============================================================
-// Shell dùng chung cho các màn hình gắn với MỘT sự kiện
-// (Tổng quan / Thành viên / Báo cáo). Giữ nguyên OrganizerLayout, chỉ thêm
-// đường quay lại danh sách + thanh chuyển mục, để điều hướng luôn đoán được.
+// Shell dùng chung cho các màn hình gắn với MỘT sự kiện.
 // ============================================================
 
 export type EventWorkspaceTab = 'overview' | 'orders' | 'attendees' | 'tickets' | 'promotions' | 'finance' | 'reports' | 'gates' | 'team' | 'settings';
@@ -113,7 +112,7 @@ export function EventWorkspaceLayout() {
   const [metadata, setMetadata] = useState<{ eventId: string; title: string; subtitle?: ReactNode }>({ eventId, title: 'Đang tải sự kiện…' });
   const tabs = useMemo(() => TABS.filter((tab) => hasPermission(tab.permission)), [hasPermission]);
   const onNavigate = useCallback((item: OrganizerNavItem) => {
-    navigateRef.current(item === 'overview' ? '/my-events/overview' : '/my-events');
+    navigateRef.current(ORGANIZER_NAV_ROUTES[item]);
   }, []);
   const onNavigateAccount = useCallback(() => navigateRef.current('/admin'), []);
   const setWorkspaceMetadata = useCallback((title: string, subtitle?: ReactNode) => {
@@ -203,15 +202,12 @@ export interface EventWorkspaceProps {
 export default function EventWorkspace({
   eventId,
   title,
-  activeTab,
   subtitle,
   onLogout,
   onNavigateAccount,
   children,
 }: EventWorkspaceProps) {
   const sharedMetadata = useContext(EventWorkspaceMetadataContext);
-  const { orgId } = useParams();
-  const base = orgId ? `/org/${orgId}/events/${eventId}` : `/my-events/${eventId}`;
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const { locale } = useOrganizerLocale();
@@ -248,7 +244,7 @@ export default function EventWorkspace({
       }
       headerActions={undefined}
       onLogout={onLogout}
-      onNavigate={(item) => navigate(item === 'overview' ? '/my-events/overview' : '/my-events')}
+      onNavigate={(item) => navigate(ORGANIZER_NAV_ROUTES[item])}
       onNavigateAccount={onNavigateAccount}
     >
       <div className="w-full px-5 py-6 sm:px-7">
@@ -265,26 +261,7 @@ export default function EventWorkspace({
           </div>
         ) : (
           <>
-            <nav aria-label={locale === 'en' ? 'Event sections' : 'Mục sự kiện'} className="mb-6 flex min-w-0 gap-1.5 overflow-x-auto border-b border-[#1f2937] pb-3">
-              {tabs.map((tab) => {
-                const to = `${base}${TAB_ROUTES[tab.key]}`;
-                const active = tab.key === activeTab;
-                return (
-                  <Link
-                    key={tab.key}
-                    to={to}
-                    aria-current={active ? 'page' : undefined}
-                    className={`rounded-lg px-3.5 py-2 text-xs font-bold transition ${
-                      active
-                        ? 'bg-[#22c55e] text-black'
-                        : 'bg-[#1c212b] text-[#9ca3af] hover:bg-[#2d323f] hover:text-white'
-                    }`}
-                  >
-                    {tab.label[locale]}
-                  </Link>
-                );
-              })}
-            </nav>
+            <EventWorkspaceTabs eventId={eventId} tabs={tabs} />
             {children}
           </>
         )}

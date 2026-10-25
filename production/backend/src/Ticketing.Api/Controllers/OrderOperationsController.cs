@@ -35,13 +35,41 @@ public sealed class OrderOperationsController(
         int page = 1, int pageSize = 25, CancellationToken ct = default)
     {
         if (!await AllowedAsync(eventId, "financial.payments.review.global", "catalog.events.reports.read", ct)) return Forbid();
-        if (page < 1 || page > 100000 || pageSize is < 1 or > 100 || q?.Length > 100) return BadRequest();
         var query = booking.Orders.AsNoTracking().Where(o => o.Hold != null);
         if (eventId is Guid id)
         {
             var shows = await ShowIdsAsync(id, ct);
             query = query.Where(o => shows.Contains(o.Hold!.ShowId));
         }
+        return await ListRowsAsync(query, q, status, page, pageSize, ct);
+    }
+
+    [HttpGet("~/api/catalog/events/mine/orders")]
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.reports.read")]
+    public async Task<IActionResult> ListOrganizerOrders(string? q, string? status,
+        int page = 1, int pageSize = 25, CancellationToken ct = default)
+    {
+        if (user.UserId is not Guid actor || OrganizationContext.TryRead(HttpContext) is not Guid organizationId)
+            return Forbid();
+
+        var allowed = await permissions.HasPermissionAsync(actor, "catalog.events.reports.read", organizationId, ct);
+        if (!allowed) return Forbid();
+
+        // The all-events view is still owner- and organization-scoped. Never fall back to
+        // the admin-wide list when organization context or ownership is missing.
+        var showIds = await catalog.Shows.AsNoTracking()
+            .Where(show => catalog.Events.Any(e => e.Id == show.EventId && e.OrganizerId == actor && e.OrganizationId == organizationId))
+            .Select(show => show.Id)
+            .ToArrayAsync(ct);
+        var query = booking.Orders.AsNoTracking().Where(o => o.Hold != null && showIds.Contains(o.Hold.ShowId));
+        return await ListRowsAsync(query, q, status, page, pageSize, ct);
+    }
+
+    private async Task<IActionResult> ListRowsAsync(IQueryable<Order> query, string? q, string? status,
+        int page, int pageSize, CancellationToken ct)
+    {
+        if (page < 1 || page > 100000 || pageSize is < 1 or > 100 || q?.Length > 100) return BadRequest();
         if (!string.IsNullOrWhiteSpace(status))
         {
             if (!Enum.TryParse<OrderStatus>(status, out var parsed) || !Enum.IsDefined(parsed)) return BadRequest();

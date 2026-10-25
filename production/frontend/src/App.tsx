@@ -18,13 +18,13 @@ import CatalogPage from './catalog/CatalogPage';
 import EventDetailPage, { EventBookingPage } from './catalog/EventDetailPage';
 import CreateEventPage from './createEvent/CreateEventPage';
 import MyEventsPage from './organizer/MyEventsPage';
-import OrganizerPortfolioOverviewPage from './organizer/OrganizerPortfolioOverviewPage';
+import OrganizerPortfolioOverviewPage, { OrganizerTicketsManagementPage } from './organizer/OrganizerPortfolioOverviewPage';
 import EventOverviewPage from './organizer/EventOverviewPage';
 import EventAttendeesPage from './organizer/EventAttendeesPage';
 import EventReportsPage from './organizer/EventReportsPage';
 import OrganizerGatesPage from './organizer/OrganizerGatesPage';
 import EventTicketsPage from './organizer/EventTicketsPage';
-import OrganizerOrdersPage from './operations/OrdersPage';
+import OrganizerOrdersPage, { OrganizerOrderPortfolioPage } from './operations/OrdersPage';
 import EventFinancePage from './organizer/EventFinancePage';
 import EventTeamPage from './organizer/EventTeamPage';
 import EventComingSoonPage from './organizer/EventComingSoonPage';
@@ -190,6 +190,8 @@ export function App() {
             {/* Organizer Center — route scope keeps organization identity explicit. */}
             <Route element={<ProtectedRoute area="my-events" />}>
               <Route path="/my-events/overview" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><OrganizerPortfolioOverviewPage /></ProtectedRoute>} />
+              <Route path="/my-events/orders" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><OrganizerOrderPortfolioPage /></ProtectedRoute>} />
+              <Route path="/my-events/tickets" element={<ProtectedRoute permissionKey="catalog.events.attendees.read"><OrganizerTicketsManagementPage /></ProtectedRoute>} />
               <Route path="/my-events/:eventId/*" element={<LegacyOrganizerEventRedirect />} />
               <Route path="/org/:orgId/events/:eventId" element={<EventWorkspaceLayout />}>
                 <Route index element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventOverviewPage /></ProtectedRoute>} />

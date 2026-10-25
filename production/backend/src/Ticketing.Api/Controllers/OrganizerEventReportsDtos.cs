@@ -183,6 +183,26 @@ public sealed record OrganizerAttendeePageDto(
     IReadOnlyList<OrganizerShowRefDto> Shows,
     PagedResult<OrganizerAttendeeDto> Attendees);
 
+/// <summary>Event filter option returned with the all-events attendee list.</summary>
+public sealed record OrganizerPortfolioAttendeeEventDto(Guid EventId, string Title, EventStatus Status, DateTime StartAt);
+
+/// <summary>One issued ticket with its owning event, suitable for paging across an organizer portfolio.</summary>
+public sealed record OrganizerPortfolioAttendeeDto(
+    Guid TicketId,
+    Guid EventId,
+    string EventTitle,
+    Guid ShowId,
+    DateTime ShowStartAt,
+    string? SeatLabel,
+    TicketStatus Status,
+    DateTime IssuedAt,
+    bool CheckedIn,
+    string? BuyerEmail);
+
+public sealed record OrganizerPortfolioAttendeePageDto(
+    IReadOnlyList<OrganizerPortfolioAttendeeEventDto> Events,
+    PagedResult<OrganizerPortfolioAttendeeDto> Tickets);
+
 // ============================================================
 // Báo cáo
 // ============================================================
