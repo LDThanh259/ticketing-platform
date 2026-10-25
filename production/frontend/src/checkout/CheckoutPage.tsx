@@ -197,8 +197,7 @@ export function CheckoutPage() {
   }, [orderId, pollingPaymentStatus]);
 
   useEffect(() => {
-    // Màn xác minh chỉ cần snapshot của đơn; không cần tải lại event/venue metadata.
-    if (!pointer || paypalReturn) return;
+    if (!pointer) return;
     const abort = new AbortController();
     catalogApi.getPublicEvent(pointer.eventId, abort.signal).then(async (event) => {
       const show = event.shows.find((candidate) => candidate.id === pointer.showId);
@@ -220,7 +219,7 @@ export function CheckoutPage() {
       });
     }).catch(() => { /* The payment flow remains usable if event metadata is unavailable. */ });
     return () => abort.abort();
-  }, [paypalReturn, pointer]);
+  }, [pointer]);
 
   // Định giá lại lựa chọn từ đúng nguồn server dùng: inventory → ticket type → giá Catalog.
   // Không đọc được (mất sessionStorage, sự kiện không còn công khai…) thì báo thay vì đoán.
@@ -745,107 +744,22 @@ export function CheckoutPage() {
     }))
     : ticketLines;
   const canPay = Boolean(order && isAwaitingVerification(order.status) && !expired);
-
-  if (order && paypalReturn && !paypalReturn.cancelled) {
-    const awaiting = isAwaitingVerification(order.status);
-    const paid = order.status === 'Paid';
-    const status = awaiting ? 'Chờ xác nhận' : ORDER_STATUS_LABEL[order.status] || order.status;
-  const captureDone = Boolean(paypalReturn.captureStatus);
-    return (
-      <main className="min-h-screen bg-[#090b0d] px-4 py-6 text-ink sm:px-6 sm:py-8">
-        <div className="mx-auto max-w-[720px]">
-          <header className="flex items-center justify-between gap-4">
-            <span className="inline-flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-accent">
-              <CreditCard className="h-4 w-4" aria-hidden="true" /> PayPal
-            </span>
-            <span className="inline-flex shrink-0 items-center gap-2 rounded-full bg-amber-400/10 px-3 py-1.5 text-xs font-bold text-amber-300 sm:text-sm">
-              <span className="h-2 w-2 rounded-full bg-amber-300" aria-hidden="true" />{status}
-            </span>
-          </header>
-
-          <CheckoutProgress activeStep={paid ? 5 : 4} />
-
-          <section className="mt-5 rounded-[24px] border border-border bg-surface px-5 py-8 sm:px-8 sm:py-10">
-            <div className={`mx-auto flex h-[72px] w-[72px] items-center justify-center rounded-2xl ${paid ? 'bg-accent/15 text-accent' : awaiting ? 'bg-amber-400/10 text-amber-300' : 'bg-red-400/10 text-red-300'}`}>
-              {paid ? <Check className="h-8 w-8" aria-hidden="true" /> : awaiting ? <Loader2 className="h-8 w-8 animate-spin" aria-hidden="true" /> : <CircleAlert className="h-8 w-8" aria-hidden="true" />}
-            </div>
-            <h1 className="mt-5 text-center text-2xl font-extrabold tracking-tight text-ink sm:text-[28px]">
-              {paid ? 'Thanh toán đã được xác nhận' : awaiting ? 'Đang xác minh thanh toán' : 'Trạng thái thanh toán đã cập nhật'}
-            </h1>
-            <p className="mx-auto mt-3 max-w-[470px] text-center text-sm leading-6 text-muted sm:text-base">
-              {paid
-                ? 'PayPal đã được xác minh ở phía máy chủ. Bạn có thể mở ví vé để xem vé của mình.'
-                : awaiting
-                  ? 'Bạn đã quay lại từ PayPal. Thanh toán chỉ được ghi nhận khi webhook PayPal đã xác minh; trình duyệt không tự đánh dấu đã thanh toán.'
-                  : `Trạng thái đơn được đọc từ máy chủ: ${status}.`}
-            </p>
-
-            <div className="mt-7 rounded-2xl border border-border bg-[#0d1013] p-4 sm:p-5">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-muted">Thông tin đơn hàng</h2>
-              <dl className="mt-3 divide-y divide-border text-sm">
-                <div className="flex items-start justify-between gap-4 py-3 first:pt-0">
-                  <dt className="shrink-0 text-muted">Mã đơn</dt>
-                  <dd className="break-all text-right font-medium text-ink">{order.orderId}</dd>
-                </div>
-                <div className="flex items-center justify-between gap-4 py-3">
-                  <dt className="text-muted">Trạng thái</dt>
-                  <dd><span className="rounded-full bg-amber-400/10 px-3 py-1 text-xs font-bold text-amber-300">{status}</span></dd>
-                </div>
-                <div className="flex items-center justify-between gap-4 pb-0 pt-3">
-                  <dt className="text-muted">Số tiền</dt>
-                  <dd className="text-xl font-extrabold tabular-nums text-ink sm:text-2xl">{formatMinor(order.buyerTotalMinor, order.currency)}</dd>
-                </div>
-              </dl>
-            </div>
-
-            <h2 className="mt-7 text-base font-extrabold text-ink">Tiến trình xác minh</h2>
-            <ol className="mt-3 space-y-0">
-              <VerificationStep number={1} state="done" title="Đã quay lại từ PayPal" detail="Trình duyệt đã nhận kết quả chuyển hướng, chưa phải xác nhận thanh toán." />
-              <VerificationStep
-                number={2}
-                state={captureDone ? 'done' : 'active'}
-                title={captureDone ? 'Đã gửi yêu cầu capture' : paypalReturn.captureError ? 'Chưa gửi được yêu cầu capture' : 'Đang kiểm tra kết quả capture'}
-                detail={paypalReturn.captureStatus ? `Kết quả yêu cầu: ${paypalReturn.captureStatus}.` : paypalReturn.captureError || 'Kết quả chuyển hướng không còn trong trình duyệt; trạng thái thanh toán sẽ được xác nhận từ máy chủ.'}
-              />
-              <VerificationStep number={3} state={paid ? 'done' : awaiting ? 'active' : 'waiting'} title="Webhook PayPal xác minh" detail={paid ? 'Máy chủ đã xác nhận thanh toán.' : 'Đang chờ nhà cung cấp xác nhận ở phía máy chủ.'} />
-              <VerificationStep number={4} state={paid ? 'active' : 'waiting'} title="Phát hành vé và gửi email" detail={paid ? 'Thanh toán đã xác nhận. Vé sẽ xuất hiện trong ví vé của bạn.' : 'Vé điện tử được gửi sau khi thanh toán được xác minh.'} last />
-            </ol>
-
-            {awaiting && <p role="status" className="mt-6 flex items-start gap-3 rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm leading-5 text-amber-200"><Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span>{notice || paypalReturn.captureError || 'Đang xác minh thanh toán. Hệ thống chỉ ghi nhận khi nhà cung cấp xác nhận ở phía máy chủ; trạng thái được đọc lại từ máy chủ sau mỗi lần tải.'}</span></p>}
-            {paid && <Link to="/account/tickets" className="mt-6 inline-flex min-h-14 w-full items-center justify-center rounded-xl bg-accent px-5 text-base font-extrabold text-black">Mở ví vé của tôi</Link>}
-
-            <button
-              type="button"
-              onClick={() => void refreshPaymentStatus()}
-              disabled={refreshingPaymentStatus}
-              className="mt-6 inline-flex min-h-14 w-full items-center justify-center gap-3 rounded-xl bg-accent px-5 text-base font-extrabold text-black transition-[filter] hover:brightness-110 disabled:cursor-wait disabled:opacity-70"
-            >
-              <RefreshCw className={`h-5 w-5 ${refreshingPaymentStatus ? 'animate-spin' : ''}`} aria-hidden="true" />
-              {refreshingPaymentStatus ? 'Đang tải trạng thái…' : 'Tải lại trạng thái'}
-            </button>
-            {awaiting && <p className="mt-3 text-center text-sm text-muted">Thường mất vài giây. Nếu quá 2 phút chưa có cập nhật, hãy tải lại trạng thái.</p>}
-            <Link to="/catalog" className="mt-6 block text-center text-sm font-semibold text-muted underline underline-offset-4 transition-colors hover:text-ink">Về danh sách sự kiện</Link>
-
-            <details className="mt-8 border-t border-border pt-5">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
-                Thông tin kỹ thuật <ChevronDown className="h-4 w-4" aria-hidden="true" />
-              </summary>
-              <dl className="mt-4 space-y-3 text-xs sm:text-sm">
-                <TechnicalRow label="Kết quả capture" value={paypalReturn.captureStatus || paypalReturn.captureError || 'Đang chờ'} />
-                <TechnicalRow label="Trạng thái máy chủ" value={order.status} />
-              </dl>
-            </details>
-          </section>
-        </div>
-      </main>
-    );
-  }
+  const isPaypalVerification = Boolean(order && paypalReturn && !paypalReturn.cancelled);
+  const paypalAwaiting = order ? isAwaitingVerification(order.status) : false;
+  const paypalPaid = order?.status === 'Paid';
+  const paypalStatusLabel = order
+    ? paypalAwaiting ? 'Chờ xác nhận' : ORDER_STATUS_LABEL[order.status] || order.status
+    : 'Đang xử lý';
 
   return (
     <main className="min-h-screen bg-[#090b0d] px-4 py-6 text-ink sm:px-6 sm:py-8">
       <div className="mx-auto max-w-[1120px]">
         <header className="flex min-h-8 items-center justify-between gap-4">
-          {order && buyer.fullName ? (
+          {isPaypalVerification ? (
+            <span className="inline-flex min-h-11 items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-accent">
+              <CreditCard className="h-4 w-4" aria-hidden="true" /> PayPal
+            </span>
+          ) : order && buyer.fullName ? (
             <button type="button" onClick={() => setShowInformationStep(true)} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-muted transition-colors hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               Quay lại thông tin nhận vé
@@ -860,32 +774,64 @@ export function CheckoutPage() {
               Quay lại chọn vé
             </Link>
           )}
+          {isPaypalVerification && (
+            <span className={`inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-xs font-bold sm:text-sm ${paypalPaid ? 'bg-accent/15 text-accent' : paypalAwaiting ? 'bg-amber-400/10 text-amber-300' : 'bg-red-400/10 text-red-300'}`}>
+              <span className={`h-2 w-2 rounded-full ${paypalPaid ? 'bg-accent' : paypalAwaiting ? 'bg-amber-300' : 'bg-red-300'}`} aria-hidden="true" />
+              {paypalStatusLabel}
+            </span>
+          )}
         </header>
 
-        <CheckoutProgress activeStep={order && !showInformationStep ? 3 : 2} />
+        <CheckoutProgress activeStep={isPaypalVerification ? paypalPaid ? 5 : 4 : order && !showInformationStep ? 3 : 2} />
 
         <section className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-[20px] border border-border bg-surface px-5 py-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-4">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
-              <Clock3 className="h-5 w-5" aria-hidden="true" />
+            <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${isPaypalVerification ? paypalPaid ? 'bg-accent/15 text-accent' : paypalAwaiting ? 'bg-amber-400/10 text-amber-300' : 'bg-red-400/10 text-red-300' : 'bg-accent/15 text-accent'}`}>
+              {isPaypalVerification
+                ? paypalPaid
+                  ? <Check className="h-5 w-5" aria-hidden="true" />
+                  : paypalAwaiting
+                    ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+                    : <CircleAlert className="h-5 w-5" aria-hidden="true" />
+                : <Clock3 className="h-5 w-5" aria-hidden="true" />}
             </span>
             <div>
-              <h1 className="text-lg font-extrabold text-ink">{order ? 'Thanh toán đơn hàng' : 'Hoàn tất đơn hàng'}</h1>
-              <p className="mt-0.5 text-sm text-muted">Vé được giữ trong 15 phút. Hết giờ, ghế sẽ được mở bán lại.</p>
+              <h1 className="text-lg font-extrabold text-ink">
+                {isPaypalVerification
+                  ? paypalPaid ? 'Thanh toán đã được xác nhận' : paypalAwaiting ? 'Đang xác minh thanh toán' : 'Trạng thái đơn hàng đã cập nhật'
+                  : order ? 'Thanh toán đơn hàng' : 'Hoàn tất đơn hàng'}
+              </h1>
+              <p className="mt-0.5 text-sm text-muted">
+                {isPaypalVerification
+                  ? paypalPaid
+                    ? 'Thanh toán đã được máy chủ xác nhận. Vé sẽ xuất hiện trong ví vé của bạn.'
+                    : paypalAwaiting
+                      ? 'Đã quay lại từ PayPal. Hệ thống đang chờ xác nhận từ nhà cung cấp.'
+                      : `Trạng thái đơn được đọc từ máy chủ: ${paypalStatusLabel}.`
+                  : 'Vé được giữ trong 15 phút. Hết giờ, ghế sẽ được mở bán lại.'}
+              </p>
             </div>
           </div>
-          <div className="flex items-center gap-3 rounded-xl border border-border bg-[#0d1013] px-3 py-2">
-            <span className="text-sm text-muted">Còn lại</span>
-            <span role="timer" aria-live="off" className={`rounded-lg px-3 py-1 text-2xl font-extrabold leading-none tabular-nums ${countdownTone}`}>
-              {expired ? '00:00' : formatRemaining(remainingMs)}
+          {isPaypalVerification ? (
+            <span className={`inline-flex items-center rounded-xl border px-4 py-2 text-sm font-bold ${paypalPaid ? 'border-accent/30 bg-accent/10 text-accent' : paypalAwaiting ? 'border-amber-400/30 bg-amber-400/10 text-amber-300' : 'border-red-400/30 bg-red-400/10 text-red-300'}`}>
+              {paypalStatusLabel}
             </span>
-          </div>
-          <div className="h-1 w-full overflow-hidden rounded-full bg-[#262c33]" aria-hidden="true">
-            <div className={`h-full rounded-full transition-[width] duration-1000 ${expired ? 'w-0 bg-red-400' : 'bg-accent'}`} style={{ width: `${Math.max(0, Math.min(100, (remainingMs / (15 * 60 * 1000)) * 100))}%` }} />
-          </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-3 rounded-xl border border-border bg-[#0d1013] px-3 py-2">
+                <span className="text-sm text-muted">Còn lại</span>
+                <span role="timer" aria-live="off" className={`rounded-lg px-3 py-1 text-2xl font-extrabold leading-none tabular-nums ${countdownTone}`}>
+                  {expired ? '00:00' : formatRemaining(remainingMs)}
+                </span>
+              </div>
+              <div className="h-1 w-full overflow-hidden rounded-full bg-[#262c33]" aria-hidden="true">
+                <div className={`h-full rounded-full transition-[width] duration-1000 ${expired ? 'w-0 bg-red-400' : 'bg-accent'}`} style={{ width: `${Math.max(0, Math.min(100, (remainingMs / (15 * 60 * 1000)) * 100))}%` }} />
+              </div>
+            </>
+          )}
         </section>
 
-        {expired && (
+        {expired && !isPaypalVerification && (
           <div role="alert" className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
             {order
               ? 'Đơn hàng không còn hiệu lực. Vui lòng quay lại chọn vé để bắt đầu lượt thanh toán mới.'
@@ -894,7 +840,79 @@ export function CheckoutPage() {
         )}
 
         <div className="mt-6 grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(320px,0.96fr)] lg:gap-6">
-          {!order || showInformationStep ? (
+          {isPaypalVerification && order && paypalReturn ? (
+            <section className="rounded-[20px] border border-border bg-surface p-5 sm:p-7 lg:p-8">
+              <div className={`mx-auto flex h-[72px] w-[72px] items-center justify-center rounded-2xl ${paypalPaid ? 'bg-accent/15 text-accent' : paypalAwaiting ? 'bg-amber-400/10 text-amber-300' : 'bg-red-400/10 text-red-300'}`}>
+                {paypalPaid ? <Check className="h-8 w-8" aria-hidden="true" /> : paypalAwaiting ? <Loader2 className="h-8 w-8 animate-spin" aria-hidden="true" /> : <CircleAlert className="h-8 w-8" aria-hidden="true" />}
+              </div>
+              <h2 className="mt-5 text-center text-2xl font-extrabold tracking-tight text-ink sm:text-[28px]">
+                {paypalPaid ? 'Thanh toán đã được xác nhận' : paypalAwaiting ? 'Đang xác minh thanh toán' : 'Trạng thái thanh toán đã cập nhật'}
+              </h2>
+              <p className="mx-auto mt-3 max-w-[470px] text-center text-sm leading-6 text-muted sm:text-base">
+                {paypalPaid
+                  ? 'PayPal đã được xác minh ở phía máy chủ. Bạn có thể mở ví vé để xem vé của mình.'
+                  : paypalAwaiting
+                    ? 'Bạn đã quay lại từ PayPal. Thanh toán chỉ được ghi nhận khi webhook PayPal đã xác minh; trình duyệt không tự đánh dấu đã thanh toán.'
+                    : `Trạng thái đơn được đọc từ máy chủ: ${paypalStatusLabel}.`}
+              </p>
+
+              <div className="mt-7 rounded-2xl border border-border bg-[#0d1013] p-4 sm:p-5">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted">Thông tin đơn hàng</h3>
+                <dl className="mt-3 divide-y divide-border text-sm">
+                  <div className="flex items-start justify-between gap-4 py-3 first:pt-0">
+                    <dt className="shrink-0 text-muted">Mã đơn</dt>
+                    <dd className="break-all text-right font-medium text-ink">{order.orderId}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 py-3">
+                    <dt className="text-muted">Trạng thái</dt>
+                    <dd><span className={`rounded-full px-3 py-1 text-xs font-bold ${paypalPaid ? 'bg-accent/15 text-accent' : paypalAwaiting ? 'bg-amber-400/10 text-amber-300' : 'bg-red-400/10 text-red-300'}`}>{paypalStatusLabel}</span></dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 pb-0 pt-3">
+                    <dt className="text-muted">Số tiền</dt>
+                    <dd className="text-xl font-extrabold tabular-nums text-ink sm:text-2xl">{formatMinor(order.buyerTotalMinor, order.currency)}</dd>
+                  </div>
+                </dl>
+              </div>
+
+              <h3 className="mt-7 text-base font-extrabold text-ink">Tiến trình thanh toán</h3>
+              <ol className="mt-3 space-y-0">
+                <VerificationStep number={1} state="done" title="Đã quay lại từ PayPal" detail="Trình duyệt đã nhận kết quả chuyển hướng, chưa phải xác nhận thanh toán." />
+                <VerificationStep
+                  number={2}
+                  state={Boolean(paypalReturn.captureStatus) ? 'done' : 'active'}
+                  title={paypalReturn.captureStatus ? 'Đã gửi yêu cầu capture' : paypalReturn.captureError ? 'Chưa gửi được yêu cầu capture' : 'Đang kiểm tra kết quả capture'}
+                  detail={paypalReturn.captureStatus ? `Kết quả yêu cầu: ${paypalReturn.captureStatus}.` : paypalReturn.captureError || 'Kết quả chuyển hướng sẽ được xác nhận từ máy chủ.'}
+                />
+                <VerificationStep number={3} state={paypalPaid ? 'done' : paypalAwaiting ? 'active' : 'waiting'} title="Webhook PayPal xác minh" detail={paypalPaid ? 'Máy chủ đã xác nhận thanh toán.' : 'Đang chờ nhà cung cấp xác nhận ở phía máy chủ.'} />
+                <VerificationStep number={4} state={paypalPaid ? 'active' : 'waiting'} title="Phát hành vé và gửi email" detail={paypalPaid ? 'Vé sẽ xuất hiện trong ví vé và được gửi tới email.' : 'Vé điện tử được gửi sau khi thanh toán được xác minh.'} last />
+              </ol>
+
+              {paypalAwaiting && <p role="status" className="mt-6 flex items-start gap-3 rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm leading-5 text-amber-200"><Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span>{notice || paypalReturn.captureError || 'Đang xác minh thanh toán. Hệ thống chỉ ghi nhận khi nhà cung cấp xác nhận ở phía máy chủ; trạng thái được đọc lại từ máy chủ sau mỗi lần tải.'}</span></p>}
+              {paypalPaid && <Link to="/account/tickets" className="mt-6 inline-flex min-h-14 w-full items-center justify-center rounded-xl bg-accent px-5 text-base font-extrabold text-black">Mở ví vé của tôi</Link>}
+
+              <button
+                type="button"
+                onClick={() => void refreshPaymentStatus()}
+                disabled={refreshingPaymentStatus}
+                className="mt-6 inline-flex min-h-14 w-full items-center justify-center gap-3 rounded-xl bg-accent px-5 text-base font-extrabold text-black transition-[filter] hover:brightness-110 disabled:cursor-wait disabled:opacity-70"
+              >
+                <RefreshCw className={`h-5 w-5 ${refreshingPaymentStatus ? 'animate-spin' : ''}`} aria-hidden="true" />
+                {refreshingPaymentStatus ? 'Đang tải trạng thái…' : 'Tải lại trạng thái'}
+              </button>
+              {paypalAwaiting && <p className="mt-3 text-center text-sm text-muted">Thường mất vài giây. Nếu quá 2 phút chưa có cập nhật, hãy tải lại trạng thái.</p>}
+              <Link to="/catalog" className="mt-6 block text-center text-sm font-semibold text-muted underline underline-offset-4 transition-colors hover:text-ink">Về danh sách sự kiện</Link>
+
+              <details className="mt-8 border-t border-border pt-5">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+                  Thông tin kỹ thuật <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                </summary>
+                <dl className="mt-4 space-y-3 text-xs sm:text-sm">
+                  <TechnicalRow label="Kết quả capture" value={paypalReturn.captureStatus || paypalReturn.captureError || 'Đang chờ'} />
+                  <TechnicalRow label="Trạng thái máy chủ" value={order.status} />
+                </dl>
+              </details>
+            </section>
+          ) : !order || showInformationStep ? (
             <section className="rounded-[20px] border border-border bg-surface p-5 sm:p-7 lg:p-8">
               <div className="mb-6">
                 <h2 className="text-xl font-extrabold tracking-tight text-ink">Thông tin nhận vé</h2>
