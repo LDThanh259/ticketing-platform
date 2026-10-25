@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import EventWorkspace from './EventWorkspace';
 import { apiFetch } from '../shared/apiClient.v2';
 import { operationError } from '../shared/operationErrors';
+import { useConfirm } from '../components/ui/ConfirmDialog';
 import type { UserDto, UserRoleAssignment } from '../admin/users/UsersPage';
 
 type Member = {
@@ -18,6 +19,7 @@ const field =
 const button =
   'min-h-11 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-ink hover:border-accent disabled:opacity-50';
 export default function EventTeamPage() {
+  const confirm = useConfirm();
   const { orgId = '', eventId = '' } = useParams();
   const [members, setMembers] = useState<Member[]>([]);
   const [candidates, setCandidates] = useState<UserDto[]>([]);
@@ -247,9 +249,13 @@ export default function EventTeamPage() {
                 <button
                   className={button}
                   disabled={busy}
-                  onClick={() => {
-                    if (window.confirm(`Gỡ vai trò ${r.roleName} của thành viên này?`))
-                      void mutate(`members/${selected.userId}/roles/${r.roleId}`, 'DELETE');
+                  onClick={async () => {
+                    if (await confirm({
+                      title: 'Gỡ vai trò thành viên?',
+                      description: `Gỡ vai trò “${r.roleName}” của thành viên này?`,
+                      confirmLabel: 'Gỡ vai trò',
+                      tone: 'danger',
+                    })) await mutate(`members/${selected.userId}/roles/${r.roleId}`, 'DELETE');
                   }}
                 >
                   Gỡ vai trò

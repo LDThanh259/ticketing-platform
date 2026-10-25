@@ -10,6 +10,7 @@ import {
 import { ApiError } from '../shared/apiTypes';
 import { useAuth } from '../shared/auth';
 import { useToast } from '../components/ui/Toast';
+import { useConfirm } from '../components/ui/ConfirmDialog';
 import { AuthAlert } from './AuthForm';
 import { useAccountNavigationWarning } from './useAccountNavigationWarning';
 import {
@@ -130,6 +131,7 @@ function PasswordField({
 
 export function AccountSecurityPage() {
   const { isAuthenticated, session, logout } = useAuth();
+  const confirm = useConfirm();
   const toast = useToast();
   const { locale, messages } = useAccountLanguage();
   const copy = messages.security;
@@ -175,12 +177,18 @@ export function AccountSecurityPage() {
     }, { replace: !value });
   }, [setSearchParams]);
 
-  const closePanel = () => {
+  const closePanel = async () => {
     if (recoveryCodes.length > 0 && !codesAcknowledged) {
       setCloseBlocked(true);
       return;
     }
-    if (passwordDrawerOpen && passwordHasDraft && !window.confirm(passwordCopy.discard)) return;
+    if (passwordDrawerOpen && passwordHasDraft && !(await confirm({
+      title: locale === 'en' ? 'Discard password changes?' : 'Bỏ thay đổi mật khẩu?',
+      description: passwordCopy.discard,
+      confirmLabel: locale === 'en' ? 'Discard changes' : 'Bỏ thay đổi',
+      cancelLabel: locale === 'en' ? 'Keep editing' : 'Tiếp tục chỉnh sửa',
+      tone: 'danger',
+    }))) return;
     setRecoveryCodes([]);
     setCodesAcknowledged(false);
     setCloseBlocked(false);

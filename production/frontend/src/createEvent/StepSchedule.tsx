@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Calendar, Plus, Trash2, Edit3, X, GripVertical, ChevronDown, ChevronUp, MoreVertical, Ticket, Image as ImageIcon, Loader2, MapPin } from 'lucide-react';
+import { useConfirm } from '../components/ui/ConfirmDialog';
 import type { MapSectionDto } from '../shared/mapApi';
 import { DEFAULT_CURRENCY, formatAmount, minorUnitDigits, type SupportedCurrency } from '../shared/money';
 
@@ -82,6 +83,7 @@ interface StepScheduleProps {
 }
 
 export default function StepSchedule({ shows, onChange, onUploadTicketImage, uploadingTicket, mapSections = [], canEditEvent = true, canEditTicketLinks = true, currency = DEFAULT_CURRENCY }: StepScheduleProps) {
+  const confirm = useConfirm();
   // VND không có phần lẻ nên `step=1`; loại 2 chữ số cần nhập được 12.50.
   const priceStep = minorUnitDigits(currency) === 0 ? 1 : 0.01;
   const sectionNameById = new Map(mapSections.map((s) => [s.id, s.name] as const));
@@ -302,14 +304,20 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
     setEditingTicketId(null);
   };
 
-  const deleteTicket = (showId: string, ticketId: string) => {
+  const deleteTicket = async (showId: string, ticketId: string) => {
     const show = shows.find((s) => s.id === showId);
     const ticket = show?.ticketTypes.find((t) => t.id === ticketId);
     if (ticket?.backendId) {
       alert('Hạng vé đã lưu trên hệ thống không thể xóa trực tiếp.');
       return;
     }
-    if (confirm('Bạn có chắc chắn muốn xóa loại vé này?')) {
+    if (await confirm({
+      title: 'Xóa loại vé này?',
+      description: 'Loại vé chưa lưu sẽ bị xóa khỏi suất diễn.',
+      confirmLabel: 'Xóa loại vé',
+      cancelLabel: 'Giữ lại',
+      tone: 'danger',
+    })) {
       onChange(
         shows.map((s) => {
           if (s.id === showId) {

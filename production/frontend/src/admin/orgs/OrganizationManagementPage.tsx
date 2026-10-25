@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Building2, CirclePlus, Pencil, Ban, Users } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { useAuth } from '../../shared/auth';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
 
 type Org = {
   id: string;
@@ -23,6 +24,7 @@ type OrganizationForm = {
 const emptyForm: OrganizationForm = { legalName: '', displayName: '', slug: '', ownerUserId: '' };
 
 export function OrganizationManagementPage() {
+  const confirm = useConfirm();
   const { hasPermission } = useAuth();
   const canManage = hasPermission('identity.organizations.manage.global');
   const [orgs, setOrgs] = useState<Org[]>([]);
@@ -95,7 +97,12 @@ export function OrganizationManagementPage() {
   };
 
   const disable = async (org: Org) => {
-    if (!canManage || !window.confirm(`Vô hiệu hóa ${org.displayName}?`)) return;
+    if (!canManage || !(await confirm({
+      title: 'Vô hiệu hóa tổ chức?',
+      description: `Tổ chức “${org.displayName}” sẽ không còn hoạt động cho đến khi được kích hoạt lại.`,
+      confirmLabel: 'Vô hiệu hóa',
+      tone: 'danger',
+    }))) return;
     try {
       await apiFetch(`/api/v1/identity/organizations/${org.id}/disable`, {
         method: 'POST',
