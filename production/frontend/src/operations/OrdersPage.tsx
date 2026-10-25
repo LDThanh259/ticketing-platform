@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { RefreshCw, Ticket, Wallet } from 'lucide-react';
 import { apiFetch } from '../shared/apiClient.v2';
 import { operationError } from '../shared/operationErrors';
@@ -8,6 +8,8 @@ import { useAuth } from '../shared/auth';
 import { requireOrganizationHeaders } from '../shared/organizationContext';
 import { formatMinor, fromMinor, minorUnitDigits, toMinor } from '../shared/money';
 import EventWorkspace from '../organizer/EventWorkspace';
+import OrganizerLayout, { ORGANIZER_NAV_ROUTES } from '../organizer/OrganizerLayout';
+import { ClipboardList } from 'lucide-react';
 
 const field =
   'min-h-11 w-full rounded-lg border border-border bg-base px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent';
@@ -50,7 +52,7 @@ function reconciliationNotice(outcome?: string, providerStatus?: string): string
   return `Cổng trả kết quả ${status}. Chưa ghi nhận thanh toán mới cho đơn này.`;
 }
 
-export function OrdersPage({ eventId }: { eventId?: string }) {
+export function OrdersPage({ eventId, organizerManagement = false }: { eventId?: string; organizerManagement?: boolean }) {
   const { hasPermission } = useAuth();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get('q') ?? '');
@@ -75,9 +77,9 @@ export function OrdersPage({ eventId }: { eventId?: string }) {
   }, [selection]);
   const base = eventId
     ? `/api/catalog/events/mine/${encodeURIComponent(eventId)}/orders`
-    : '/api/admin/orders';
-  const headers = useCallback(() => (eventId ? requireOrganizationHeaders() : {}), [eventId]);
-  const can = (global: string, org: string) => hasPermission(eventId ? org : global);
+    : organizerManagement ? '/api/catalog/events/mine/orders' : '/api/admin/orders';
+  const headers = useCallback(() => (eventId || organizerManagement ? requireOrganizationHeaders() : {}), [eventId, organizerManagement]);
+  const can = (global: string, org: string) => hasPermission(eventId || organizerManagement ? org : global);
   const canManual = can(
     'financial.payments.confirm.manual.global',
     'financial.payments.confirm.manual.org'
@@ -100,17 +102,29 @@ export function OrdersPage({ eventId }: { eventId?: string }) {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [base, headers, page, q, status]
+    [base, eventId, headers, organizerManagement, page, q, status]
   );
   useEffect(() => {
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+  useEffect(() => {
+    if (!organizerManagement) return;
+    const refreshForOrganization = () => {
+      setSelection(null);
+      void load();
+    };
+    window.addEventListener('ticketing:organization-changed', refreshForOrganization);
+    return () => window.removeEventListener('ticketing:organization-changed', refreshForOrganization);
+  }, [load, organizerManagement]);
   const filter = (values: Record<string, string>) => {
     setSelection(null);
     setNotice('');
-    setParams({ q, status, page: '1', ...values });
+    const next = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(values)) value ? next.set(key, value) : next.delete(key);
+    if (!('page' in values)) next.set('page', '1');
+    setParams(next);
   };
   const select = (row: OrderRow, action: Action) => {
     setSelection({ row, action });
@@ -208,7 +222,7 @@ export function OrdersPage({ eventId }: { eventId?: string }) {
           Tải lại
         </button>
       </header>
-      {!eventId && (
+      {!eventId && !organizerManagement && (
         <Link
           className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline"
           to="/admin/payment-review"
@@ -419,7 +433,7 @@ export function OrdersPage({ eventId }: { eventId?: string }) {
                       </div>
                     </dl>
                     <div className="flex flex-wrap gap-2">
-                      {canManual && row.status === 'PendingPayment' && !row.hasPaymentAttempt && (
+                      {(!organizerManagement || !!eventId) && canManual && row.status === 'PendingPayment' && !row.hasPaymentAttempt && (
                         <button
                           className={button}
                           disabled={busy}
@@ -429,7 +443,7 @@ export function OrdersPage({ eventId }: { eventId?: string }) {
                           Xác nhận tiền đã nhận
                         </button>
                       )}
-                      {canIssue && row.status === 'Paid' && (
+                      {(!organizerManagement || !!eventId) && canIssue && row.status === 'Paid' && (
                         <button
                           className={button}
                           disabled={busy}
@@ -441,7 +455,7 @@ export function OrdersPage({ eventId }: { eventId?: string }) {
                             : 'Kiểm tra / phát hành lại'}
                         </button>
                       )}
-                      {canReconcile &&
+                      {(!organizerManagement || !!eventId) && canReconcile &&
                         row.paymentProvider === 'PayPal' &&
                         !['Refunded', 'RefundPending'].includes(row.status) && (
                           <button
@@ -453,7 +467,7 @@ export function OrdersPage({ eventId }: { eventId?: string }) {
                             Đối soát cổng thanh toán
                           </button>
                         )}
-                      {!eventId && hasPermission('financial.payouts.manage.global') && (
+                      {!eventId && !organizerManagement && hasPermission('financial.payouts.manage.global') && (
                         <Link
                           className={button}
                           to={`/admin/payouts?orderId=${encodeURIComponent(row.orderId)}`}
@@ -495,5 +509,24 @@ export default function OrganizerOrdersPage() {
     <EventWorkspace eventId={eventId} title="Đơn hàng" activeTab="orders">
       <OrdersPage eventId={eventId} key={`${orgId}:${eventId}`} />
     </EventWorkspace>
+  );
+}
+
+export function OrganizerOrderPortfolioPage() {
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const eventId = params.get('eventId') || undefined;
+  return (
+    <OrganizerLayout
+      activeItem="orders"
+      title={<div className="flex items-center gap-3"><ClipboardList className="h-5 w-5 text-[#22c55e]" aria-hidden="true" /><h1 className="text-lg font-black text-white">Đơn hàng</h1></div>}
+      onNavigate={(item) => navigate(ORGANIZER_NAV_ROUTES[item])}
+      onNavigateAccount={() => navigate('/admin')}
+      onLogout={() => navigate('/')}
+    >
+      <div className="w-full px-5 py-6 sm:px-7">
+        <OrdersPage organizerManagement eventId={eventId} key={eventId ?? 'all-events'} />
+      </div>
+    </OrganizerLayout>
   );
 }

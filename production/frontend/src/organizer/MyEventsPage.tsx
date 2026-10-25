@@ -11,7 +11,7 @@ import {
   PieChart,
   Plus,
   Search,
-  Users,
+  Ticket,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useOrganizerEvents } from './useOrganizerEvents';
@@ -20,6 +20,7 @@ import { useAuth } from '../shared/auth';
 import { LoadingState } from '../components/ui/LoadingState';
 import type { OrganizerEventStatusFilter } from '../shared/catalogApi';
 import OrganizerLayout from './OrganizerLayout';
+import { ORGANIZER_NAV_ROUTES } from './OrganizerLayout';
 import type { OrganizerNavItem } from './OrganizerLayout';
 import ScopedMediaImage from '../shared/ScopedMediaImage';
 import { catalogApi } from '../shared/catalogApi';
@@ -78,17 +79,17 @@ const STATUS_LABELS: Record<EventStatusLabel, string> = {
   cancelled: 'Đã hủy',
 };
 
-/** Key của quick action → đường dẫn tương đối trong Organizer Center. */
-const QUICK_ACTION_ROUTES: Record<string, string> = {
-  overview: '',
-  members: '/attendees',
-  orders: '/reports?tab=orders',
-  reports: '/reports',
+/** Quick action mở đúng mục quản lý và truyền filter sự kiện đang chọn. */
+const QUICK_ACTION_ROUTES: Record<string, (eventId: string) => string> = {
+  overview: (eventId) => `/my-events/overview?eventId=${encodeURIComponent(eventId)}`,
+  tickets: (eventId) => `/my-events/tickets?eventId=${encodeURIComponent(eventId)}`,
+  orders: (eventId) => `/my-events/orders?eventId=${encodeURIComponent(eventId)}`,
+  reports: (eventId) => `/my-events/overview?eventId=${encodeURIComponent(eventId)}`,
 };
 
 const QUICK_ACTIONS: { key: string; label: string; icon: typeof PieChart }[] = [
   { key: 'overview', label: 'Tổng quan', icon: PieChart },
-  { key: 'members', label: 'Thành viên', icon: Users },
+  { key: 'tickets', label: 'Vé & check-in', icon: Ticket },
   { key: 'orders', label: 'Đơn hàng', icon: ClipboardList },
   { key: 'seats', label: 'Sơ đồ ghế', icon: Armchair },
   { key: 'edit', label: 'Chỉnh sửa', icon: Pencil },
@@ -148,7 +149,7 @@ function EventCard({
   onCancelEvent?: (event: OrganizerEventDisplay) => void;
   onDuplicateEvent?: (event: OrganizerEventDisplay) => void;
   duplicating: boolean;
-  /** Điều hướng tới một mục cụ thể của sự kiện (tổng quan / thành viên / đơn hàng). */
+  /** Điều hướng tới đúng mục quản lý, đã lọc theo sự kiện đang chọn. */
   onQuickAction: (event: OrganizerEventDisplay, key: string) => void;
   canReadAttendees: boolean;
   canReadReports: boolean;
@@ -160,7 +161,7 @@ function EventCard({
   // render rồi bấm không phản hồi.
   const allowed = (key: string) => {
     if (key === 'edit') return canEdit;
-    if (key === 'members') return canReadAttendees;
+    if (key === 'tickets') return canReadAttendees;
     if (key === 'overview' || key === 'orders') return canReadReports;
     return true;
   };
@@ -342,10 +343,10 @@ export default function MyEventsPage({
   const canPublish = hasPermission('catalog.events.publish');
   const canCancel = hasPermission('catalog.events.cancel');
   const canUpdate = hasPermission('catalog.events.update');
-  const canReadAttendees = hasPermission('catalog.events.attendees.read');
   const canReadReports = hasPermission('catalog.events.reports.read');
+  const canReadAttendees = hasPermission('catalog.events.attendees.read');
   const [filters, setFilters] = useState<MyEventsFilters>({
-    tab: 'upcoming',
+    tab: 'all',
     keyword: '',
     page: 1,
   });
@@ -381,10 +382,9 @@ export default function MyEventsPage({
   const defaultSetupSeats = (event: OrganizerEventDisplay) =>
     navigate(`/my-events/${event.id}/map`);
 
-  // Mỗi quick action đi tới đúng màn hình thật — trước đây "Tổng quan"/"Thành viên"/"Đơn hàng"
-  // gọi `onManageEvent` vốn không có khi render qua router, nên bấm không phản hồi.
+  // Mỗi quick action mở mục quản lý toàn cục với filter eventId đang chọn.
   const handleQuickAction = (event: OrganizerEventDisplay, key: string) => {
-    navigate(`/my-events/${event.id}${QUICK_ACTION_ROUTES[key] ?? ''}`);
+    navigate(QUICK_ACTION_ROUTES[key]?.(event.id) ?? '/my-events');
   };
 
   const handleCreateEvent = onCreateEvent ?? defaultCreate;
@@ -449,7 +449,8 @@ export default function MyEventsPage({
       navigate('/my-events/overview');
       return;
     }
-    onNavigate?.(item);
+    if (onNavigate) onNavigate(item);
+    else navigate(ORGANIZER_NAV_ROUTES[item]);
   };
 
   return (

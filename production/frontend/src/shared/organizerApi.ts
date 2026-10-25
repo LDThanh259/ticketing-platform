@@ -116,6 +116,32 @@ export interface OrganizerPortfolioOverview {
   events: OrganizerPortfolioEvent[];
 }
 
+export interface OrganizerPortfolioAttendeeEvent {
+  eventId: string;
+  title: string;
+  status: EventStatusNumber;
+  startAt: string;
+}
+
+export interface OrganizerPortfolioAttendee extends OrganizerAttendee {
+  eventId: string;
+  eventTitle: string;
+  showStartAt: string;
+}
+
+export interface OrganizerPortfolioAttendeePage {
+  events: OrganizerPortfolioAttendeeEvent[];
+  tickets: PagedResult<OrganizerPortfolioAttendee>;
+}
+
+export interface OrganizerPortfolioAttendeesQuery {
+  eventId?: string;
+  status?: 'issued' | 'revoked';
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}
+
 /**
  * Một vé đã phát hành = một người tham dự.
  *
@@ -341,6 +367,20 @@ export const organizerApi = {
   /** All-time dashboard for events owned by the current organizer and organization. */
   getPortfolioOverview(): Promise<OrganizerPortfolioOverview> {
     return scoped<OrganizerPortfolioOverview>(`${BASE}/overview`);
+  },
+
+  /** All issued tickets across the organizer's events, filtered and paged by the server. */
+  getPortfolioAttendees(
+    query: OrganizerPortfolioAttendeesQuery,
+    signal?: AbortSignal,
+  ): Promise<OrganizerPortfolioAttendeePage> {
+    return scoped<OrganizerPortfolioAttendeePage>(`${BASE}/attendees${queryString({
+      eventId: query.eventId,
+      status: query.status,
+      q: query.q,
+      page: query.page,
+      pageSize: query.pageSize,
+    })}`, signal);
   },
 
   /** Tổng quan sự kiện: KPI + breakdown theo suất diễn và theo hạng vé. */

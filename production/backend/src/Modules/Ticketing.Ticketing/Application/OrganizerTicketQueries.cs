@@ -61,7 +61,8 @@ public sealed class OrganizerTicketQueries(TicketingDbContext db)
         TicketStatus? status,
         int page,
         int pageSize,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? q = null)
     {
         var empty = PagedResult<Row>.Empty(Math.Max(1, page), Math.Clamp(pageSize, 1, MaxPageSize));
         if (showIds.Count == 0) return empty;
@@ -78,6 +79,16 @@ public sealed class OrganizerTicketQueries(TicketingDbContext db)
             query = query.Where(t => t.ShowId == requested);
         }
         if (status is { } requestedStatus) query = query.Where(t => t.Status == requestedStatus);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var needle = q.Trim();
+            if (Guid.TryParse(needle, out var ticketId)) query = query.Where(t => t.Id == ticketId);
+            else
+            {
+                needle = needle.ToLowerInvariant();
+                query = query.Where(t => t.SeatLabel != null && t.SeatLabel.ToLower().Contains(needle));
+            }
+        }
 
         var ordered = query.OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Id);
         var totalCount = await ordered.LongCountAsync(ct);
