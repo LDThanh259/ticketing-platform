@@ -38,8 +38,14 @@ public sealed class CancelHoldHandler(
     BookingDbContext bookingDb,
     IInventoryReservationService inventory)
 {
-    public async Task<CancelHoldResult> HandleAsync(
-        Guid holdId, Guid actorId, CancellationToken ct)
+    public Task<CancelHoldResult> HandleAsync(Guid holdId, Guid actorId, CancellationToken ct) =>
+        HandleAsync(holdId, actorId, allowPendingOrderCancellation: false, ct);
+
+    public Task<CancelHoldResult> CancelPendingOrderAsync(Guid holdId, Guid actorId, CancellationToken ct) =>
+        HandleAsync(holdId, actorId, allowPendingOrderCancellation: true, ct);
+
+    private async Task<CancelHoldResult> HandleAsync(
+        Guid holdId, Guid actorId, bool allowPendingOrderCancellation, CancellationToken ct)
     {
         var dbNow = await uow.BeginAsync(ct);
         uow.Enlist(bookingDb);
@@ -68,6 +74,16 @@ public sealed class CancelHoldHandler(
             var order = await bookingDb.Orders.SingleOrDefaultAsync(o => o.HoldId == holdId, ct);
             if (order?.Status == OrderStatus.PendingPayment && order.ExpiresAt <= dbNow)
                 order.Status = OrderStatus.Expired;
+
+            if (order?.Status == OrderStatus.PendingPayment && allowPendingOrderCancellation)
+            {
+                order.Status = OrderStatus.Expired;
+                await ReleaseHoldInventoryAsync(hold, dbNow, ct);
+                hold.Status = HoldStatus.Cancelled;
+                await bookingDb.SaveChangesAsync(ct);
+                await uow.CommitAsync(ct);
+                return CancelHoldResult.Ok(holdId, HoldStatus.Cancelled);
+            }
 
             // A still-payable/paid order owns this hold. A stale PendingPayment row is
             // changed to Expired under its row lock and no longer blocks the effective state.

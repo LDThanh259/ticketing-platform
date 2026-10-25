@@ -463,6 +463,30 @@ export function CheckoutPage() {
     }
   }, [holdId, navigate, pointer]);
 
+  const cancelOrder = useCallback(async () => {
+    if (!order || order.status !== 'PendingPayment' || cancelling) return;
+    if (!window.confirm('Hủy đơn này và mở bán lại các vé đã giữ? Nếu bạn đã hoàn tất giao dịch ở cổng thanh toán, giao dịch vẫn cần được xác minh; hủy đơn không đồng nghĩa với xác nhận hoàn tiền.')) return;
+    setCancelling(true);
+    setNotice('');
+    try {
+      await bookingApi.cancelOrder(order.orderId);
+      checkoutStorage.forgetOrder();
+      checkoutStorage.forgetHold();
+      navigate(pointer ? `/event/${pointer.eventId}/booking` : '/catalog', {
+        replace: true,
+        state: pointer ? { showId: pointer.showId } : undefined,
+      });
+    } catch (error: unknown) {
+      setNotice(cancelOrderMessage(error));
+      try {
+        const latest = await bookingApi.getOrder(order.orderId);
+        setOrder(latest);
+      } catch { /* Keep the current order visible; buyer can retry the idempotent cancellation. */ }
+    } finally {
+      setCancelling(false);
+    }
+  }, [cancelling, navigate, order, pointer]);
+
   if (load.phase === 'loading') return <main className="page"><LoadingState label="Đang tải phiên giữ chỗ..." /></main>;
 
   if (load.phase === 'unavailable') {
@@ -509,7 +533,7 @@ export function CheckoutPage() {
         {expired && (
           <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
             {order
-              ? 'Đơn hàng đã hết hạn. Vui lòng quay lại chọn vé để bắt đầu lượt thanh toán mới.'
+              ? 'Đơn hàng không còn hiệu lực. Vui lòng quay lại chọn vé để bắt đầu lượt thanh toán mới.'
               : 'Thời gian giữ vé đã hết. Ghế không còn được giữ — vui lòng chọn vé lại.'}
           </div>
         )}
@@ -698,6 +722,16 @@ export function CheckoutPage() {
               >
                 {payingWith === 'paypal' ? 'Đang chuyển tới PayPal...' : 'Thanh toán bằng PayPal'}
               </button>
+              {order.status === 'PendingPayment' && (
+                <button
+                  type="button"
+                  disabled={cancelling || payingWith !== null || pollingPaymentStatus}
+                  onClick={() => void cancelOrder()}
+                  className="min-h-11 w-full rounded-lg border border-red-400/40 px-5 py-2 text-sm font-semibold text-red-300 hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
+                >
+                  {cancelling ? 'Đang hủy đơn…' : 'Hủy đơn hàng'}
+                </button>
+              )}
             </div>
 
             <p className="mt-4 text-xs text-muted">
@@ -875,4 +909,14 @@ function cancelMessage(error: unknown): string {
     return 'Phiên đăng nhập đã hết hạn nên không hủy được giữ chỗ. Vui lòng đăng nhập lại.';
   }
   return 'Không hủy được phiên giữ chỗ. Vui lòng thử lại.';
+}
+
+function cancelOrderMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 401) {
+    return 'Phiên đăng nhập đã hết hạn nên chưa hủy được đơn. Vui lòng đăng nhập lại.';
+  }
+  if (bookingErrorCode(error) === 'ORDER_ALREADY_CREATED') {
+    return 'Đơn đã được thanh toán hoặc không còn ở trạng thái có thể hủy. Hãy tải lại trạng thái đơn.';
+  }
+  return 'Chưa hủy được đơn hàng. Vui lòng thử lại; trạng thái đơn sẽ được kiểm tra lại trước khi hủy.';
 }
