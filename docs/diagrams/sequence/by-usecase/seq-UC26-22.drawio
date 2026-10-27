@@ -1,0 +1,402 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-UC26-22" name="SEQ-UC26-22" useCaseId="UC26-22" useCaseFile="../../usecase/uc-full-he-thong.drawio" useCasePage="group-26-3">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageScale="1" pageWidth="5678" pageHeight="3837" background="#ffffff" tooltips="1" connect="1" arrows="1">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="SEQ-UC26-22 · Nhập tài khoản Keycloak legacy theo cấu hình chuyển đổi" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=27;">
+          <mxGeometry as="geometry" x="40" y="20" width="5598" height="42" />
+        </mxCell>
+        <mxCell id="subtitle" value="1 use case ↔ 1 sequence · Lời gọi/điều kiện giữ tên theo source · Nguồn và phần gộp chi tiết trong TRACEABILITY.md" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=17;">
+          <mxGeometry as="geometry" x="40" y="72" width="5598" height="30" />
+        </mxCell>
+        <mxCell id="frame-0" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/KeycloakImportWorker.cs:21 — !options.IsEnabled">
+          <mxGeometry as="geometry" x="25" y="293" width="5628" height="3354" />
+        </mxCell>
+        <mxCell id="frame-1" value="opt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:44 — (Exception ex) when ex is IOException or UnauthorizedAccessException or ArgumentException">
+          <mxGeometry as="geometry" x="34" y="527" width="5610" height="275" />
+        </mxCell>
+        <mxCell id="frame-2" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:50 — document.Errors.Count &gt; 0">
+          <mxGeometry as="geometry" x="34" y="794" width="5610" height="2719" />
+        </mxCell>
+        <mxCell id="frame-3" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:55 — document.Rows.Count == 0">
+          <mxGeometry as="geometry" x="43" y="1076" width="5592" height="2417" />
+        </mxCell>
+        <mxCell id="frame-4" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:25 — subjects.Count &gt; 0">
+          <mxGeometry as="geometry" x="52" y="1645" width="5574" height="193" />
+        </mxCell>
+        <mxCell id="frame-5" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:47 — subjects.Count &gt; 0">
+          <mxGeometry as="geometry" x="52" y="1830" width="5574" height="193" />
+        </mxCell>
+        <mxCell id="frame-6" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:70 — normalizedEmails.Count &gt; 0">
+          <mxGeometry as="geometry" x="52" y="2015" width="5574" height="193" />
+        </mxCell>
+        <mxCell id="frame-7" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:94 — businessBySubject.Count &gt; 0">
+          <mxGeometry as="geometry" x="52" y="2200" width="5574" height="193" />
+        </mxCell>
+        <mxCell id="frame-8" value="loop" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:99 — var entry in uniqueEntries">
+          <mxGeometry as="geometry" x="52" y="2430" width="5574" height="534" />
+        </mxCell>
+        <mxCell id="frame-9" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:107 — business.Email is { Length: &gt; 0 } &amp;&amp; !string.Equals(business.Email, entry.NormalizedEmail, StringComparison.OrdinalIgnoreCase)">
+          <mxGeometry as="geometry" x="61" y="2470" width="5556" height="241" />
+        </mxCell>
+        <mxCell id="frame-10" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:115 — existingAuth is null &amp;&amp; snapshot.AuthByNormalizedEmail.TryGetValue(entry.NormalizedEmail, out var emailAuth)">
+          <mxGeometry as="geometry" x="61" y="2703" width="5556" height="241" />
+        </mxCell>
+        <mxCell id="frame-11" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:182 — mode == KeycloakImportMode.DryRun || !reportWithReconcile.Succeeded">
+          <mxGeometry as="geometry" x="52" y="3094" width="5574" height="379" />
+        </mxCell>
+        <mxCell id="lane-0" value="Timer / host startup" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="20.0" y="120" width="230" height="3627" />
+        </mxCell>
+        <mxCell id="lane-1" value="KeycloakImportWorker" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="1372.0" y="120" width="230" height="3627" />
+        </mxCell>
+        <mxCell id="lane-2" value="KeycloakUserImportService" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="2724.0" y="120" width="230" height="3627" />
+        </mxCell>
+        <mxCell id="lane-3" value="PostgresKeycloakUserImportStore" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="4076.0" y="120" width="230" height="3627" />
+        </mxCell>
+        <mxCell id="lane-4" value="PostgreSQL&#10;EF Core / Npgsql" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="5428.0" y="120" width="230" height="3627" />
+        </mxCell>
+        <mxCell id="annotation-0" value="Trigger thực: Timer / host startup. Actor UC tham gia với vai trò nhận kết quả / vận hành; không tự thêm request React." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="220" width="5438" height="36" />
+        </mxCell>
+        <mxCell id="annotation-1" value="[!options.IsEnabled]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="301" width="5438" height="40" />
+        </mxCell>
+        <mxCell id="divider-2" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="384" width="5588" height="1" />
+        </mxCell>
+        <mxCell id="annotation-2" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="386" width="5438" height="35" />
+        </mxCell>
+        <mxCell id="annotation-3" value="[khi phát sinh catch (Exception ex) when ex is IOException or UnauthorizedAccessException or ArgumentException]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="535" width="5420" height="40" />
+        </mxCell>
+        <mxCell id="annotation-4" value="[document.Errors.Count &gt; 0]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="802" width="5420" height="40" />
+        </mxCell>
+        <mxCell id="divider-5" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1047" width="5588" height="1" />
+        </mxCell>
+        <mxCell id="annotation-5" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="1049" width="5420" height="35" />
+        </mxCell>
+        <mxCell id="annotation-6" value="[document.Rows.Count == 0]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="1084" width="5402" height="40" />
+        </mxCell>
+        <mxCell id="divider-7" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1329" width="5588" height="1" />
+        </mxCell>
+        <mxCell id="annotation-7" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="1331" width="5402" height="35" />
+        </mxCell>
+        <mxCell id="annotation-8" value="[subjects.Count &gt; 0]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="1653" width="5384" height="40" />
+        </mxCell>
+        <mxCell id="divider-9" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1781" width="5588" height="1" />
+        </mxCell>
+        <mxCell id="annotation-9" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="1783" width="5384" height="35" />
+        </mxCell>
+        <mxCell id="annotation-10" value="[subjects.Count &gt; 0]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="1838" width="5384" height="40" />
+        </mxCell>
+        <mxCell id="divider-11" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1966" width="5588" height="1" />
+        </mxCell>
+        <mxCell id="annotation-11" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="1968" width="5384" height="35" />
+        </mxCell>
+        <mxCell id="annotation-12" value="[normalizedEmails.Count &gt; 0]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="2023" width="5384" height="40" />
+        </mxCell>
+        <mxCell id="divider-13" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="2151" width="5588" height="1" />
+        </mxCell>
+        <mxCell id="annotation-13" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="2153" width="5384" height="35" />
+        </mxCell>
+        <mxCell id="annotation-14" value="[businessBySubject.Count &gt; 0]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="2208" width="5384" height="40" />
+        </mxCell>
+        <mxCell id="divider-15" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="2336" width="5588" height="1" />
+        </mxCell>
+        <mxCell id="annotation-15" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="2338" width="5384" height="35" />
+        </mxCell>
+        <mxCell id="annotation-16" value="[var entry in uniqueEntries]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="2438" width="5384" height="40" />
+        </mxCell>
+        <mxCell id="annotation-17" value="[business.Email is { Length: &gt; 0 } &amp;&amp; !string.Equals(business.Email, entry.NormalizedEmail, StringComparison.OrdinalIgnoreCase)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="156" y="2478" width="5366" height="40" />
+        </mxCell>
+        <mxCell id="divider-18" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="2654" width="5588" height="1" />
+        </mxCell>
+        <mxCell id="annotation-18" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="156" y="2656" width="5366" height="35" />
+        </mxCell>
+        <mxCell id="annotation-19" value="[existingAuth is null &amp;&amp; snapshot.AuthByNormalizedEmail.TryGetValue(entry.NormalizedEmail, out var emailAuth)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="156" y="2711" width="5366" height="40" />
+        </mxCell>
+        <mxCell id="divider-20" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="2887" width="5588" height="1" />
+        </mxCell>
+        <mxCell id="annotation-20" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="156" y="2889" width="5366" height="35" />
+        </mxCell>
+        <mxCell id="annotation-21" value="[mode == KeycloakImportMode.DryRun || !reportWithReconcile.Succeeded]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="3102" width="5384" height="40" />
+        </mxCell>
+        <mxCell id="divider-22" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="3209" width="5588" height="1" />
+        </mxCell>
+        <mxCell id="annotation-22" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="3211" width="5384" height="35" />
+        </mxCell>
+        <mxCell id="message-1" value="1. ExecuteAsync(stoppingToken)" edge="1" parent="1" source="lane-0" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.037496553625585884;entryY=0.037496553625585884;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/KeycloakImportWorker.cs:17 — Ticketing.Identity.Infrastructure.Import.KeycloakImportWorker.ExecuteAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/KeycloakImportWorker.cs:17 — Ticketing.Identity.Infrastructure.Import.KeycloakImportWorker.ExecuteAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-2" value="2. return;" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.06093189964157706;entryY=0.06093189964157706;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/KeycloakImportWorker.cs:23 — return;" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/KeycloakImportWorker.cs:23 — return;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-3" value="3. ImportAsync(options.FilePath!, mode, options.BatchSize, stoppingToken)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.0829886958919217;entryY=0.0829886958919217;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/KeycloakImportWorker.cs:32 — service.ImportAsync(options.FilePath!, mode, options.BatchSize, stoppingToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/KeycloakImportWorker.cs:32 — service.ImportAsync(options.FilePath!, mode, options.BatchSize, stoppingToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-4" value="4. ImportCoreAsync(filePath, mode, batchSize, cancellationToken)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.09539564378274056;entryY=0.10146126275158533;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:24 — ImportCoreAsync(filePath, mode, batchSize, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:24 — ImportCoreAsync(filePath, mode, batchSize, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="466" />
+              <mxPoint x="2924.0" y="488" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-5" value="5. EmptyReport(filePath, $&quot;Cannot read import file: {ex.Message}&quot;)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.12544802867383512;entryY=0.1315136476426799;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:46 — EmptyReport(filePath, $&quot;Cannot read import file: {ex.Message}&quot;)" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:46 — EmptyReport(filePath, $&quot;Cannot read import file: {ex.Message}&quot;)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="575" />
+              <mxPoint x="2924.0" y="597" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-6" value="6. Kết quả KeycloakUserImportReport" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.14447201543975738;entryY=0.15053763440860216;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:295 — Ticketing.Identity.Application.Import.KeycloakUserImportService.EmptyReport" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:295 — Ticketing.Identity.Application.Import.KeycloakUserImportService.EmptyReport">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="644" />
+              <mxPoint x="2924.0" y="666" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-7" value="7. return EmptyReport(filePath, $&quot;Cannot read import file: {ex.Message}&quot;)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.1634960022056796;entryY=0.1695616211745244;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:46 — EmptyReport(filePath, $&quot;Cannot read import file: {ex.Message}&quot;)" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:46 — EmptyReport(filePath, $&quot;Cannot read import file: {ex.Message}&quot;)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="713" />
+              <mxPoint x="2924.0" y="735" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-8" value="8. EmptyReport(filePath, error [source])" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.19906258615936034;entryY=0.20512820512820512;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:52 — EmptyReport(filePath, $&quot;Import file rejected: {string.Join(&quot; &quot;, document.Errors)}&quot;)" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:52 — EmptyReport(filePath, $&quot;Import file rejected: {string.Join(&quot; &quot;, document.Errors)}&quot;)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="842" />
+              <mxPoint x="2924.0" y="864" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-9" value="9. Kết quả KeycloakUserImportReport" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2180865729252826;entryY=0.22415219189412738;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:295 — Ticketing.Identity.Application.Import.KeycloakUserImportService.EmptyReport" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:295 — Ticketing.Identity.Application.Import.KeycloakUserImportService.EmptyReport">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="911" />
+              <mxPoint x="2924.0" y="933" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-10" value="10. return EmptyReport(filePath, $&quot;Import file rejected: {string.Join(&quot; &quot;, document.Errors)}&quot;)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.23711055969120484;entryY=0.24317617866004962;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:52 — EmptyReport(filePath, $&quot;Import file rejected: {string.Join(&quot; &quot;, document.Errors)}&quot;)" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:52 — EmptyReport(filePath, $&quot;Import file rejected: {string.Join(&quot; &quot;, document.Errors)}&quot;)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="980" />
+              <mxPoint x="2924.0" y="1002" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-11" value="11. EmptyReport(filePath, &quot;Import file contains no users.&quot;)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2768127929418252;entryY=0.28287841191067;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:57 — EmptyReport(filePath, &quot;Import file contains no users.&quot;)" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:57 — EmptyReport(filePath, &quot;Import file contains no users.&quot;)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="1124" />
+              <mxPoint x="2924.0" y="1146" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-12" value="12. Kết quả KeycloakUserImportReport" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.29583677970774747;entryY=0.30190239867659224;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:295 — Ticketing.Identity.Application.Import.KeycloakUserImportService.EmptyReport" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:295 — Ticketing.Identity.Application.Import.KeycloakUserImportService.EmptyReport">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="1193" />
+              <mxPoint x="2924.0" y="1215" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-13" value="13. return EmptyReport(filePath, &quot;Import file contains no users.&quot;)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3148607664736697;entryY=0.32092638544251445;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:57 — EmptyReport(filePath, &quot;Import file contains no users.&quot;)" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:57 — EmptyReport(filePath, &quot;Import file contains no users.&quot;)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="1262" />
+              <mxPoint x="2924.0" y="1284" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-14" value="14. Deduplicate(document.Rows, duplicateSubjects, duplicateEmails)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.34353460159911775;entryY=0.3496002205679625;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:65 — Deduplicate(document.Rows, duplicateSubjects, duplicateEmails)" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:65 — Deduplicate(document.Rows, duplicateSubjects, duplicateEmails)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="1366" />
+              <mxPoint x="2924.0" y="1388" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-15" value="15. return unique" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.36255858836503996;entryY=0.36862420733388473;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:280 — unique" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:280 — unique">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="1435" />
+              <mxPoint x="2924.0" y="1457" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-16" value="16. LoadSnapshotAsync(uniqueEntries.Select(e =&gt; e.Subject).ToList(), uniqueEntries.Select(e =&gt;&#10;    e.NormalizedEmail).ToList(), cancellationToken)" edge="1" parent="1" source="lane-2" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3815825751309622;entryY=0.3815825751309622;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:87 — store.LoadSnapshotAsync(uniqueEntries.Select(e =&gt; e.Subject).ToList(), uniqueEntries.Select(e =&gt; e.NormalizedEmail).ToList(), cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:87 — store.LoadSnapshotAsync(uniqueEntries.Select(e =&gt; e.Subject).ToList(), uniqueEntries.Select(e =&gt; e.NormalizedEmail).ToList(), cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-17" value="17. OpenAsync(configuration, cancellationToken)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3978494623655914;entryY=0.3978494623655914;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:22 — PostgresConnectionFactory.OpenAsync(configuration, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:22 — PostgresConnectionFactory.OpenAsync(configuration, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-18" value="18. Kết quả OpenAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.41025641025641024;entryY=0.41025641025641024;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:22 — PostgresConnectionFactory.OpenAsync(configuration, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:22 — PostgresConnectionFactory.OpenAsync(configuration, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-19" value="19. ExecuteReaderAsync(cancellationToken)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4336917562724014;entryY=0.4336917562724014;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:35 — cmd.ExecuteReaderAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:35 — cmd.ExecuteReaderAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-20" value="20. Kết quả ExecuteReaderAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4460987041632203;entryY=0.4460987041632203;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:35 — cmd.ExecuteReaderAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:35 — cmd.ExecuteReaderAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-21" value="21. ExecuteReaderAsync(cancellationToken)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.48469809760132343;entryY=0.48469809760132343;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:57 — cmd.ExecuteReaderAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:57 — cmd.ExecuteReaderAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-22" value="22. Kết quả ExecuteReaderAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.49710504549214224;entryY=0.49710504549214224;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:57 — cmd.ExecuteReaderAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:57 — cmd.ExecuteReaderAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-23" value="23. ExecuteReaderAsync(cancellationToken)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5357044389302453;entryY=0.5357044389302453;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:80 — cmd.ExecuteReaderAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:80 — cmd.ExecuteReaderAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-24" value="24. Kết quả ExecuteReaderAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5481113868210642;entryY=0.5481113868210642;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:80 — cmd.ExecuteReaderAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:80 — cmd.ExecuteReaderAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-25" value="25. ExecuteReaderAsync(cancellationToken)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5867107802591673;entryY=0.5867107802591673;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:108 — cmd.ExecuteReaderAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:108 — cmd.ExecuteReaderAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-26" value="26. Kết quả ExecuteReaderAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5991177281499862;entryY=0.5991177281499862;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:108 — cmd.ExecuteReaderAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:108 — cmd.ExecuteReaderAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-27" value="27. return new KeycloakUserImportSnapshot(businessBySubject, authBySubject, authByEmail, pendingResetUserIds)" edge="1" parent="1" source="lane-3" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.626688723462917;entryY=0.626688723462917;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:115 — new KeycloakUserImportSnapshot(businessBySubject, authBySubject, authByEmail, pendingResetUserIds)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Import/PostgresKeycloakUserImportStore.cs:115 — new KeycloakUserImportSnapshot(businessBySubject, authBySubject, authByEmail, pendingResetUserIds)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-28" value="28. RedactSubject(entry.Subject)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6611524676040805;entryY=0.6672180865729253;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:110 — RedactSubject(entry.Subject)" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:110 — RedactSubject(entry.Subject)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="2518" />
+              <mxPoint x="2924.0" y="2540" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-29" value="29. Kết quả string" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6801764543700027;entryY=0.6862420733388476;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:292 — Ticketing.Identity.Application.Import.KeycloakUserImportService.RedactSubject" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:292 — Ticketing.Identity.Application.Import.KeycloakUserImportService.RedactSubject">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="2587" />
+              <mxPoint x="2924.0" y="2609" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-30" value="30. RedactSubject(entry.Subject)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7253928866832092;entryY=0.7314585056520541;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:121 — RedactSubject(entry.Subject)" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:121 — RedactSubject(entry.Subject)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="2751" />
+              <mxPoint x="2924.0" y="2773" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-31" value="31. Kết quả theo contract: string" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7444168734491315;entryY=0.7504824924179763;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:292 — Ticketing.Identity.Application.Import.KeycloakUserImportService.RedactSubject" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:292 — Ticketing.Identity.Application.Import.KeycloakUserImportService.RedactSubject">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="2820" />
+              <mxPoint x="2924.0" y="2842" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-32" value="32. WithReconcileAsync(report, cancellationToken)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7841191066997518;entryY=0.7901847256685967;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:181 — WithReconcileAsync(report, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:181 — WithReconcileAsync(report, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="2964" />
+              <mxPoint x="2924.0" y="2986" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-33" value="33. Kết quả theo contract: Task&lt;KeycloakUserImportReport&gt;" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8031430934656741;entryY=0.8092087124345189;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:234 — Ticketing.Identity.Application.Import.KeycloakUserImportService.WithReconcileAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:234 — Ticketing.Identity.Application.Import.KeycloakUserImportService.WithReconcileAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="3033" />
+              <mxPoint x="2924.0" y="3055" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-34" value="34. return reportWithReconcile" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8331954783567687;entryY=0.8392610973256135;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:184 — reportWithReconcile" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:184 — reportWithReconcile">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="3142" />
+              <mxPoint x="2924.0" y="3164" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-35" value="35. WriteAsync(reportWithReconcile, inserts, updates, effectiveBatchSize, cancellationToken)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8618693134822167;entryY=0.8679349324510615;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:187 — WriteAsync(reportWithReconcile, inserts, updates, effectiveBatchSize, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:187 — WriteAsync(reportWithReconcile, inserts, updates, effectiveBatchSize, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="3246" />
+              <mxPoint x="2924.0" y="3268" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-36" value="36. Kết quả theo contract: Task&lt;KeycloakUserImportReport&gt;" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8808933002481389;entryY=0.8869589192169838;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:190 — Ticketing.Identity.Application.Import.KeycloakUserImportService.WriteAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:190 — Ticketing.Identity.Application.Import.KeycloakUserImportService.WriteAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="3315" />
+              <mxPoint x="2924.0" y="3337" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-37" value="37. return await WriteAsync(reportWithReconcile, inserts, updates, effectiveBatchSize, cancellationToken)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8999172870140613;entryY=0.905982905982906;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:187 — await WriteAsync(reportWithReconcile, inserts, updates, effectiveBatchSize, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:187 — await WriteAsync(reportWithReconcile, inserts, updates, effectiveBatchSize, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="3384" />
+              <mxPoint x="2924.0" y="3406" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-38" value="38. Kết quả Task&lt;KeycloakUserImportReport&gt;" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9354838709677419;entryY=0.9415494899365867;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:33 — Ticketing.Identity.Application.Import.KeycloakUserImportService.ImportCoreAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:33 — Ticketing.Identity.Application.Import.KeycloakUserImportService.ImportCoreAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2924.0" y="3513" />
+              <mxPoint x="2924.0" y="3535" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-39" value="39. return report" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9545078577336642;entryY=0.9545078577336642;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:30 — report" tooltip="production/backend/src/Modules/Ticketing.Identity/Application/Import/KeycloakUserImportService.cs:30 — report">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="footer" value="Source là căn cứ; actor/trigger và UI không được tự thay bằng database. Dòng return/throw kết thúc lời gọi tương ứng; các fragment biểu diễn nhánh nguồn. Call gộp vẫn có tên và source trong truy vết." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="40" y="3772" width="5598" height="45" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
