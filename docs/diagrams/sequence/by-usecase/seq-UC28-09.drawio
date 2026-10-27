@@ -1,0 +1,817 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-UC28-09" name="SEQ-UC28-09" useCaseId="UC28-09" useCaseFile="../../usecase/uc-full-he-thong.drawio" useCasePage="group-28-1">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageScale="1" pageWidth="11554" pageHeight="7807" background="#ffffff" tooltips="1" connect="1" arrows="1">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="SEQ-UC28-09 · Xử lý yêu cầu thông báo từ queue và retry" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=27;">
+          <mxGeometry as="geometry" x="40" y="20" width="11474" height="42" />
+        </mxCell>
+        <mxCell id="subtitle" value="1 use case ↔ 1 sequence · Lời gọi/điều kiện giữ tên theo source · Nguồn và phần gộp chi tiết trong TRACEABILITY.md" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=17;">
+          <mxGeometry as="geometry" x="40" y="72" width="11474" height="30" />
+        </mxCell>
+        <mxCell id="frame-0" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:140 — request == null">
+          <mxGeometry as="geometry" x="25" y="293" width="11504" height="7324" />
+        </mxCell>
+        <mxCell id="frame-1" value="opt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:313 — (Exception ex)">
+          <mxGeometry as="geometry" x="34" y="506" width="11486" height="113" />
+        </mxCell>
+        <mxCell id="frame-2" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:150 — request.TargetUserId == Guid.Empty || string.IsNullOrWhiteSpace(request.TemplateCode) || request.Data is null || (request.NotificationType is { } type &amp;&amp; !Enum.IsDefined((NotificationType)type))">
+          <mxGeometry as="geometry" x="34" y="760" width="11486" height="6837" />
+        </mxCell>
+        <mxCell id="frame-3" value="opt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:313 — (Exception ex)">
+          <mxGeometry as="geometry" x="43" y="995" width="11468" height="113" />
+        </mxCell>
+        <mxCell id="frame-4" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:334 — !string.IsNullOrWhiteSpace(messageId)">
+          <mxGeometry as="geometry" x="43" y="1318" width="11468" height="405" />
+        </mxCell>
+        <mxCell id="frame-5" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:340 — !string.IsNullOrWhiteSpace(correlationId)">
+          <mxGeometry as="geometry" x="52" y="1462" width="11450" height="241" />
+        </mxCell>
+        <mxCell id="frame-6" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:22 — string.IsNullOrWhiteSpace(notificationKey)">
+          <mxGeometry as="geometry" x="43" y="1888" width="11468" height="1441" />
+        </mxCell>
+        <mxCell id="frame-7" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:28 — eventId is not { } scopeEventId">
+          <mxGeometry as="geometry" x="52" y="2008" width="11450" height="1301" />
+        </mxCell>
+        <mxCell id="frame-8" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:38 — eventSpecific is not null">
+          <mxGeometry as="geometry" x="61" y="2542" width="11432" height="747" />
+        </mxCell>
+        <mxCell id="frame-9" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:46 — eventDefault is not null">
+          <mxGeometry as="geometry" x="70" y="2938" width="11414" height="331" />
+        </mxCell>
+        <mxCell id="frame-10" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:80 — resolution.Suppressed">
+          <mxGeometry as="geometry" x="43" y="3366" width="11468" height="3147" />
+        </mxCell>
+        <mxCell id="frame-11" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:91 — dedupKey is not null">
+          <mxGeometry as="geometry" x="52" y="3486" width="11450" height="2091" />
+        </mxCell>
+        <mxCell id="frame-12" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:94 — existing is not null">
+          <mxGeometry as="geometry" x="61" y="3844" width="11432" height="1678" />
+        </mxCell>
+        <mxCell id="frame-13" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:605 — template == null">
+          <mxGeometry as="geometry" x="70" y="3953" width="11414" height="1262" />
+        </mxCell>
+        <mxCell id="frame-14" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:612 — template.IsPushEnabled">
+          <mxGeometry as="geometry" x="79" y="4187" width="11396" height="473" />
+        </mxCell>
+        <mxCell id="frame-15" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:614 — preference.EnableApp">
+          <mxGeometry as="geometry" x="88" y="4227" width="11378" height="193" />
+        </mxCell>
+        <mxCell id="frame-16" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:620 — preference.EnableWeb">
+          <mxGeometry as="geometry" x="88" y="4412" width="11378" height="193" />
+        </mxCell>
+        <mxCell id="frame-17" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:627 — template.IsEmailEnabled &amp;&amp; preference.EnableEmail">
+          <mxGeometry as="geometry" x="79" y="4652" width="11396" height="241" />
+        </mxCell>
+        <mxCell id="frame-18" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:633 — template.IsSmsEnabled">
+          <mxGeometry as="geometry" x="79" y="4885" width="11396" height="241" />
+        </mxCell>
+        <mxCell id="frame-19" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:109 — template != null">
+          <mxGeometry as="geometry" x="52" y="5569" width="11450" height="283" />
+        </mxCell>
+        <mxCell id="frame-20" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:123 — dedupKey is null">
+          <mxGeometry as="geometry" x="52" y="5844" width="11450" height="193" />
+        </mxCell>
+        <mxCell id="frame-21" value="opt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:181 — (NotificationSuppressedException ex)">
+          <mxGeometry as="geometry" x="43" y="6595" width="11468" height="113" />
+        </mxCell>
+        <mxCell id="frame-22" value="opt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:188 — (OperationCanceledException) when cancellationToken.IsCancellationRequested">
+          <mxGeometry as="geometry" x="43" y="6700" width="11468" height="113" />
+        </mxCell>
+        <mxCell id="frame-23" value="opt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:193 — (Exception ex) when IsPermanent(ex)">
+          <mxGeometry as="geometry" x="43" y="6805" width="11468" height="206" />
+        </mxCell>
+        <mxCell id="frame-24" value="opt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:200 — (Exception ex)">
+          <mxGeometry as="geometry" x="43" y="7003" width="11468" height="574" />
+        </mxCell>
+        <mxCell id="frame-25" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:204 — retryQueue is null">
+          <mxGeometry as="geometry" x="52" y="7133" width="11450" height="424" />
+        </mxCell>
+        <mxCell id="lane-0" value="RabbitMQ / outbox delivery" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="20.0" y="120" width="230" height="7597" />
+        </mxCell>
+        <mxCell id="lane-1" value="GenericNotificationWorker" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="1045.8181818181818" y="120" width="230" height="7597" />
+        </mxCell>
+        <mxCell id="lane-2" value="RabbitMQ" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="2071.6363636363635" y="120" width="230" height="7597" />
+        </mxCell>
+        <mxCell id="lane-3" value="NotificationService" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="3097.4545454545455" y="120" width="230" height="7597" />
+        </mxCell>
+        <mxCell id="lane-4" value="NotificationTemplateResolver" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="4123.272727272727" y="120" width="230" height="7597" />
+        </mxCell>
+        <mxCell id="lane-5" value="NotificationDedupKey" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="5149.090909090909" y="120" width="230" height="7597" />
+        </mxCell>
+        <mxCell id="lane-6" value="PostgreSQL&#10;EF Core / Npgsql" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="6174.909090909091" y="120" width="230" height="7597" />
+        </mxCell>
+        <mxCell id="lane-7" value="UserPreferenceService" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="7200.727272727273" y="120" width="230" height="7597" />
+        </mxCell>
+        <mxCell id="lane-8" value="TemplateRenderingService" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="8226.545454545454" y="120" width="230" height="7597" />
+        </mxCell>
+        <mxCell id="lane-9" value="NotificationFallbackDefaults" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="9252.363636363636" y="120" width="230" height="7597" />
+        </mxCell>
+        <mxCell id="lane-10" value="DbSet" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="10278.181818181818" y="120" width="230" height="7597" />
+        </mxCell>
+        <mxCell id="lane-11" value="NotificationQueues" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="11304.0" y="120" width="230" height="7597" />
+        </mxCell>
+        <mxCell id="annotation-0" value="Trigger thực: RabbitMQ / outbox delivery. Actor UC tham gia với vai trò nhận kết quả / vận hành; không tự thêm request React." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="220" width="11314" height="36" />
+        </mxCell>
+        <mxCell id="annotation-1" value="[request == null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="301" width="11314" height="40" />
+        </mxCell>
+        <mxCell id="annotation-2" value="[khi phát sinh catch (Exception ex)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="514" width="11296" height="40" />
+        </mxCell>
+        <mxCell id="divider-3" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="731" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-3" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="733" width="11314" height="35" />
+        </mxCell>
+        <mxCell id="annotation-4" value="[request.TargetUserId == Guid.Empty || string.IsNullOrWhiteSpace(request.TemplateCode) || request.Data is null || (request.NotificationType is { }&#10;type &amp;&amp; !Enum.IsDefined((NotificationType)type))]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="768" width="11296" height="62" />
+        </mxCell>
+        <mxCell id="annotation-5" value="[khi phát sinh catch (Exception ex)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="1003" width="11278" height="40" />
+        </mxCell>
+        <mxCell id="divider-6" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1220" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-6" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="1222" width="11296" height="35" />
+        </mxCell>
+        <mxCell id="annotation-7" value="[!string.IsNullOrWhiteSpace(messageId)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="1326" width="11278" height="40" />
+        </mxCell>
+        <mxCell id="divider-8" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1433" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-8" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="1435" width="11278" height="35" />
+        </mxCell>
+        <mxCell id="annotation-9" value="[!string.IsNullOrWhiteSpace(correlationId)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="1470" width="11260" height="40" />
+        </mxCell>
+        <mxCell id="divider-10" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1577" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-10" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="1579" width="11260" height="35" />
+        </mxCell>
+        <mxCell id="annotation-11" value="[string.IsNullOrWhiteSpace(notificationKey)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="1896" width="11278" height="40" />
+        </mxCell>
+        <mxCell id="divider-12" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1979" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-12" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="1981" width="11278" height="35" />
+        </mxCell>
+        <mxCell id="annotation-13" value="[eventId is not { } scopeEventId]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="2016" width="11260" height="40" />
+        </mxCell>
+        <mxCell id="divider-14" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="2375" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-14" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="2377" width="11260" height="35" />
+        </mxCell>
+        <mxCell id="annotation-15" value="[eventSpecific is not null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="156" y="2550" width="11242" height="40" />
+        </mxCell>
+        <mxCell id="divider-16" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="2771" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-16" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="156" y="2773" width="11242" height="35" />
+        </mxCell>
+        <mxCell id="annotation-17" value="[eventDefault is not null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="165" y="2946" width="11224" height="40" />
+        </mxCell>
+        <mxCell id="divider-18" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="3167" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-18" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="165" y="3169" width="11224" height="35" />
+        </mxCell>
+        <mxCell id="annotation-19" value="[resolution.Suppressed]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="3374" width="11278" height="40" />
+        </mxCell>
+        <mxCell id="divider-20" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="3457" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-20" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="3459" width="11278" height="35" />
+        </mxCell>
+        <mxCell id="annotation-21" value="[dedupKey is not null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="3494" width="11260" height="40" />
+        </mxCell>
+        <mxCell id="annotation-22" value="[existing is not null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="156" y="3852" width="11242" height="40" />
+        </mxCell>
+        <mxCell id="annotation-23" value="[template == null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="165" y="3961" width="11224" height="40" />
+        </mxCell>
+        <mxCell id="divider-24" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="4068" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-24" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="165" y="4070" width="11224" height="35" />
+        </mxCell>
+        <mxCell id="annotation-25" value="[template.IsPushEnabled]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="174" y="4195" width="11206" height="40" />
+        </mxCell>
+        <mxCell id="annotation-26" value="[preference.EnableApp]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="183" y="4235" width="11188" height="40" />
+        </mxCell>
+        <mxCell id="divider-27" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="4363" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-27" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="183" y="4365" width="11188" height="35" />
+        </mxCell>
+        <mxCell id="annotation-28" value="[preference.EnableWeb]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="183" y="4420" width="11188" height="40" />
+        </mxCell>
+        <mxCell id="divider-29" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="4548" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-29" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="183" y="4550" width="11188" height="35" />
+        </mxCell>
+        <mxCell id="divider-30" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="4603" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-30" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="174" y="4605" width="11206" height="35" />
+        </mxCell>
+        <mxCell id="annotation-31" value="[template.IsEmailEnabled &amp;&amp; preference.EnableEmail]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="174" y="4660" width="11206" height="40" />
+        </mxCell>
+        <mxCell id="divider-32" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="4836" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-32" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="174" y="4838" width="11206" height="35" />
+        </mxCell>
+        <mxCell id="annotation-33" value="[template.IsSmsEnabled]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="174" y="4893" width="11206" height="40" />
+        </mxCell>
+        <mxCell id="divider-34" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="5069" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-34" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="174" y="5071" width="11206" height="35" />
+        </mxCell>
+        <mxCell id="divider-35" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="5465" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-35" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="156" y="5467" width="11242" height="35" />
+        </mxCell>
+        <mxCell id="divider-36" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="5520" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-36" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="5522" width="11260" height="35" />
+        </mxCell>
+        <mxCell id="annotation-37" value="[template != null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="5577" width="11260" height="40" />
+        </mxCell>
+        <mxCell id="divider-38" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="5705" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-38" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="5707" width="11260" height="35" />
+        </mxCell>
+        <mxCell id="annotation-39" value="[dedupKey is null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="5852" width="11260" height="40" />
+        </mxCell>
+        <mxCell id="divider-40" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="5890" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-40" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="5892" width="11260" height="35" />
+        </mxCell>
+        <mxCell id="annotation-41" value="[khi phát sinh catch (NotificationSuppressedException ex)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="6603" width="11278" height="40" />
+        </mxCell>
+        <mxCell id="annotation-42" value="[khi phát sinh catch (OperationCanceledException) when cancellationToken.IsCancellationRequested]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="6708" width="11278" height="40" />
+        </mxCell>
+        <mxCell id="annotation-43" value="[khi phát sinh catch (Exception ex) when IsPermanent(ex)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="6813" width="11278" height="40" />
+        </mxCell>
+        <mxCell id="annotation-44" value="[khi phát sinh catch (Exception ex)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="7011" width="11278" height="40" />
+        </mxCell>
+        <mxCell id="annotation-45" value="[retryQueue is null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="7141" width="11260" height="40" />
+        </mxCell>
+        <mxCell id="divider-46" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="7362" width="11464" height="1" />
+        </mxCell>
+        <mxCell id="annotation-46" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="7364" width="11260" height="35" />
+        </mxCell>
+        <mxCell id="message-1" value="1. HandleMessageAsync(channel, ea, cancellationToken)" edge="1" parent="1" source="lane-0" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.017901803343425036;entryY=0.017901803343425036;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:130 — Ticketing.Notification.Workers.GenericNotificationWorker.HandleMessageAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:130 — Ticketing.Notification.Workers.GenericNotificationWorker.HandleMessageAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-2" value="2. DeadLetterAsync(channel, ea, cancellationToken)" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.029090430433065684;entryY=0.031986310385678556;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:146 — DeadLetterAsync(channel, ea, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:146 — DeadLetterAsync(channel, ea, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1245.8181818181818" y="341" />
+              <mxPoint x="1245.8181818181818" y="363" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-3" value="3. BasicPublishAsync(string.Empty, NotificationQueues.GenericRequestDeadLetter, true, properties, ea.Body,&#10;    cancellationToken)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.038172963011715154;entryY=0.038172963011715154;endArrow=open;endFill=0;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:304 — channel.BasicPublishAsync(exchange: string.Empty, routingKey: NotificationQueues.GenericRequestDeadLetter, mandatory: true, basicProperties: properties, body: ea.Body, cancellationToken: cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:304 — channel.BasicPublishAsync(exchange: string.Empty, routingKey: NotificationQueues.GenericRequestDeadLetter, mandatory: true, basicProperties: properties, body: ea.Body, cancellationToken: cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-4" value="4. BasicAckAsync(ea.DeliveryTag, false, CancellationToken.None)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.04593918652099513;entryY=0.04593918652099513;endArrow=open;endFill=0;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:311 — channel.BasicAckAsync(ea.DeliveryTag, false, CancellationToken.None)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:311 — channel.BasicAckAsync(ea.DeliveryTag, false, CancellationToken.None)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-5" value="5. BasicNackAsync(ea.DeliveryTag, false, true, CancellationToken.None)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.05712781361063578;entryY=0.05712781361063578;endArrow=open;endFill=0;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:318 — channel.BasicNackAsync(ea.DeliveryTag, false, requeue: true, CancellationToken.None)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:318 — channel.BasicNackAsync(ea.DeliveryTag, false, requeue: true, CancellationToken.None)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-6" value="6. Kết quả Task" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.06568382256153744;entryY=0.06857970251415033;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:282 — Ticketing.Notification.Workers.GenericNotificationWorker.DeadLetterAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:282 — Ticketing.Notification.Workers.GenericNotificationWorker.DeadLetterAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1245.8181818181818" y="619" />
+              <mxPoint x="1245.8181818181818" y="641" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-7" value="7. return;" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.07476635514018691;entryY=0.07476635514018691;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:147 — return;" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:147 — return;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-8" value="8. DeadLetterAsync(channel, ea, cancellationToken)" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.09345794392523364;entryY=0.09635382387784652;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:158 — DeadLetterAsync(channel, ea, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:158 — DeadLetterAsync(channel, ea, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1245.8181818181818" y="830" />
+              <mxPoint x="1245.8181818181818" y="852" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-9" value="9. BasicPublishAsync(string.Empty, NotificationQueues.GenericRequestDeadLetter, true, properties, ea.Body,&#10;    cancellationToken)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.10254047650388311;entryY=0.10254047650388311;endArrow=open;endFill=0;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:304 — channel.BasicPublishAsync(exchange: string.Empty, routingKey: NotificationQueues.GenericRequestDeadLetter, mandatory: true, basicProperties: properties, body: ea.Body, cancellationToken: cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:304 — channel.BasicPublishAsync(exchange: string.Empty, routingKey: NotificationQueues.GenericRequestDeadLetter, mandatory: true, basicProperties: properties, body: ea.Body, cancellationToken: cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-10" value="10. BasicAckAsync(ea.DeliveryTag, false, CancellationToken.None)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.11030670001316309;entryY=0.11030670001316309;endArrow=open;endFill=0;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:311 — channel.BasicAckAsync(ea.DeliveryTag, false, CancellationToken.None)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:311 — channel.BasicAckAsync(ea.DeliveryTag, false, CancellationToken.None)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-11" value="11. BasicNackAsync(ea.DeliveryTag, false, true, CancellationToken.None)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.12149532710280374;entryY=0.12149532710280374;endArrow=open;endFill=0;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:318 — channel.BasicNackAsync(ea.DeliveryTag, false, requeue: true, CancellationToken.None)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:318 — channel.BasicNackAsync(ea.DeliveryTag, false, requeue: true, CancellationToken.None)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-12" value="12. Kết quả Task" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.13005133605370542;entryY=0.1329472160063183;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:282 — Ticketing.Notification.Workers.GenericNotificationWorker.DeadLetterAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:282 — Ticketing.Notification.Workers.GenericNotificationWorker.DeadLetterAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1245.8181818181818" y="1108" />
+              <mxPoint x="1245.8181818181818" y="1130" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-13" value="13. return;" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.13913386863235488;entryY=0.13913386863235488;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:159 — return;" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:159 — return;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-14" value="14. BuildDedupKey(ea)" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.14966434118731078;entryY=0.15256022113992365;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:172 — BuildDedupKey(ea)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:172 — BuildDedupKey(ea)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1245.8181818181818" y="1257" />
+              <mxPoint x="1245.8181818181818" y="1279" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-15" value="15. return $&quot;generic-rabbit:{messageId}&quot;" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.1640121100434382;entryY=0.16690798999605108;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:336 — $&quot;generic-rabbit:{messageId}&quot;" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:336 — $&quot;generic-rabbit:{messageId}&quot;">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1245.8181818181818" y="1366" />
+              <mxPoint x="1245.8181818181818" y="1388" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-16" value="16. return $&quot;generic-rabbit:{correlationId}&quot;" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.18296696064235882;entryY=0.1858628405949717;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:342 — $&quot;generic-rabbit:{correlationId}&quot;" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:342 — $&quot;generic-rabbit:{correlationId}&quot;">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1245.8181818181818" y="1510" />
+              <mxPoint x="1245.8181818181818" y="1532" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-17" value="17. return $&quot;generic-rabbit-content:{contentHash}&quot;" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.1966565749638015;entryY=0.19955245491641438;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:347 — $&quot;generic-rabbit-content:{contentHash}&quot;" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:347 — $&quot;generic-rabbit-content:{contentHash}&quot;">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1245.8181818181818" y="1614" />
+              <mxPoint x="1245.8181818181818" y="1636" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-18" value="18. Kết quả string" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2110043438199289;entryY=0.21390022377254178;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:331 — Ticketing.Notification.Workers.GenericNotificationWorker.BuildDedupKey" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:331 — Ticketing.Notification.Workers.GenericNotificationWorker.BuildDedupKey">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1245.8181818181818" y="1723" />
+              <mxPoint x="1245.8181818181818" y="1745" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-19" value="19. CreateNotificationAsync(request.TargetUserId, request.TemplateCode, request.Data, arg4 [source],&#10;    request.ActionCode, request.Payload, BuildDedupKey(ea), cancellationToken)" edge="1" parent="1" source="lane-1" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.22008687639857838;entryY=0.22008687639857838;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:165 — notificationService.CreateNotificationAsync(request.TargetUserId, request.TemplateCode, request.Data, (NotificationType)(request.NotificationType ?? (int)NotificationType.System), actionCode: request.ActionCode, payload: request.Payload, dedupKey: BuildDedupKey(ea), cancellationToken: cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:165 — notificationService.CreateNotificationAsync(request.TargetUserId, request.TemplateCode, request.Data, (NotificationType)(request.NotificationType ?? (int)NotificationType.System), actionCode: request.ActionCode, payload: request.Payload, dedupKey: BuildDedupKey(ea), cancellationToken: cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-20" value="20. ResolveAsync(templateCode, eventId, cancellationToken)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.22785309990785838;entryY=0.22785309990785838;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:79 — _templateResolver.ResolveAsync(templateCode, eventId, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:79 — _templateResolver.ResolveAsync(templateCode, eventId, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-21" value="21. return NotificationTemplateResolution.None" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.239041726997499;entryY=0.239041726997499;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:24 — NotificationTemplateResolution.None" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:24 — NotificationTemplateResolution.None">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-22" value="22. LoadAsync(notificationKey, NotificationTemplateScope.System, null, cancellationToken)" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.25483743582993285;entryY=0.25773331578254577;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:30 — LoadAsync(notificationKey, NotificationTemplateScope.System, eventId: null, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:30 — LoadAsync(notificationKey, NotificationTemplateScope.System, eventId: null, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="4323.272727272727" y="2056" />
+              <mxPoint x="4323.272727272727" y="2078" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-23" value="23. Kết quả theo contract: Task&lt;NotificationTemplate?&gt;" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.26391996840858234;entryY=0.2668158483611952;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:55 — Ticketing.Notification.Application.Services.NotificationTemplateResolver.LoadAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:55 — Ticketing.Notification.Application.Services.NotificationTemplateResolver.LoadAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="4323.272727272727" y="2125" />
+              <mxPoint x="4323.272727272727" y="2147" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-24" value="24. Evaluate(system, NotificationTemplateSource.System)" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2730025009872318;entryY=0.2758983809398447;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:32 — Evaluate(system, NotificationTemplateSource.System)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:32 — Evaluate(system, NotificationTemplateSource.System)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="4323.272727272727" y="2194" />
+              <mxPoint x="4323.272727272727" y="2216" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-25" value="25. Kết quả theo contract: NotificationTemplateResolution" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.28208503356588127;entryY=0.28498091351849414;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:70 — Ticketing.Notification.Application.Services.NotificationTemplateResolver.Evaluate" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:70 — Ticketing.Notification.Application.Services.NotificationTemplateResolver.Evaluate">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="4323.272727272727" y="2263" />
+              <mxPoint x="4323.272727272727" y="2285" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-26" value="26. return Evaluate(system, NotificationTemplateSource.System)" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2911675661445307;entryY=0.2911675661445307;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:32 — Evaluate(system, NotificationTemplateSource.System)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:32 — Evaluate(system, NotificationTemplateSource.System)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-27" value="27. LoadAsync(notificationKey, NotificationTemplateScope.EventSpecific, scopeEventId, cancellationToken)" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.30169803869948664;entryY=0.3045939186520995;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:36 — LoadAsync(notificationKey, NotificationTemplateScope.EventSpecific, scopeEventId, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:36 — LoadAsync(notificationKey, NotificationTemplateScope.EventSpecific, scopeEventId, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="4323.272727272727" y="2412" />
+              <mxPoint x="4323.272727272727" y="2434" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-28" value="28. Kết quả theo contract: Task&lt;NotificationTemplate?&gt;" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.31078057127813613;entryY=0.313676451230749;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:55 — Ticketing.Notification.Application.Services.NotificationTemplateResolver.LoadAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:55 — Ticketing.Notification.Application.Services.NotificationTemplateResolver.LoadAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="4323.272727272727" y="2481" />
+              <mxPoint x="4323.272727272727" y="2503" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-29" value="29. Evaluate(eventSpecific, NotificationTemplateSource.EventSpecific)" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3251283401342635;entryY=0.3280242200868764;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:40 — Evaluate(eventSpecific, NotificationTemplateSource.EventSpecific)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:40 — Evaluate(eventSpecific, NotificationTemplateSource.EventSpecific)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="4323.272727272727" y="2590" />
+              <mxPoint x="4323.272727272727" y="2612" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-30" value="30. Kết quả theo contract: NotificationTemplateResolution" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.334210872712913;entryY=0.33710675266552587;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:70 — Ticketing.Notification.Application.Services.NotificationTemplateResolver.Evaluate" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:70 — Ticketing.Notification.Application.Services.NotificationTemplateResolver.Evaluate">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="4323.272727272727" y="2659" />
+              <mxPoint x="4323.272727272727" y="2681" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-31" value="31. return Evaluate(eventSpecific, NotificationTemplateSource.EventSpecific)" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.34329340529156244;entryY=0.34329340529156244;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:40 — Evaluate(eventSpecific, NotificationTemplateSource.EventSpecific)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:40 — Evaluate(eventSpecific, NotificationTemplateSource.EventSpecific)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-32" value="32. LoadAsync(notificationKey, NotificationTemplateScope.EventDefault, null, cancellationToken)" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.35382387784651836;entryY=0.35671975779913123;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:44 — LoadAsync(notificationKey, NotificationTemplateScope.EventDefault, eventId: null, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:44 — LoadAsync(notificationKey, NotificationTemplateScope.EventDefault, eventId: null, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="4323.272727272727" y="2808" />
+              <mxPoint x="4323.272727272727" y="2830" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-33" value="33. Kết quả theo contract: Task&lt;NotificationTemplate?&gt;" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3629064104251678;entryY=0.3658022903777807;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:55 — Ticketing.Notification.Application.Services.NotificationTemplateResolver.LoadAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:55 — Ticketing.Notification.Application.Services.NotificationTemplateResolver.LoadAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="4323.272727272727" y="2877" />
+              <mxPoint x="4323.272727272727" y="2899" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-34" value="34. Evaluate(eventDefault, NotificationTemplateSource.EventDefault)" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.37725417928129523;entryY=0.3801500592339081;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:48 — Evaluate(eventDefault, NotificationTemplateSource.EventDefault)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:48 — Evaluate(eventDefault, NotificationTemplateSource.EventDefault)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="4323.272727272727" y="2986" />
+              <mxPoint x="4323.272727272727" y="3008" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-35" value="35. Kết quả theo contract: NotificationTemplateResolution" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3863367118599447;entryY=0.3892325918125576;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:70 — Ticketing.Notification.Application.Services.NotificationTemplateResolver.Evaluate" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:70 — Ticketing.Notification.Application.Services.NotificationTemplateResolver.Evaluate">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="4323.272727272727" y="3055" />
+              <mxPoint x="4323.272727272727" y="3077" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-36" value="36. return Evaluate(eventDefault, NotificationTemplateSource.EventDefault)" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.39541924443859416;entryY=0.39541924443859416;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:48 — Evaluate(eventDefault, NotificationTemplateSource.EventDefault)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:48 — Evaluate(eventDefault, NotificationTemplateSource.EventDefault)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-37" value="37. return NotificationTemplateResolution.None" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4059497169935501;entryY=0.4059497169935501;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:52 — NotificationTemplateResolution.None" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:52 — NotificationTemplateResolution.None">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-38" value="38. Kết quả Task&lt;NotificationTemplateResolution&gt;" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.42240358036066866;entryY=0.42240358036066866;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:17 — Ticketing.Notification.Application.Services.NotificationTemplateResolver.ResolveAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationTemplateResolver.cs:17 — Ticketing.Notification.Application.Services.NotificationTemplateResolver.ResolveAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-39" value="39. throw new NotificationSuppressedException(templateCode)" edge="1" parent="1" source="lane-3" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.43359220745030935;entryY=0.43359220745030935;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:85 — new NotificationSuppressedException(templateCode)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:85 — new NotificationSuppressedException(templateCode)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-40" value="40. ToNotificationId(dedupKey)" edge="1" parent="1" source="lane-3" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.44938791628274316;entryY=0.44938791628274316;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:93 — NotificationDedupKey.ToNotificationId(dedupKey)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:93 — NotificationDedupKey.ToNotificationId(dedupKey)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-41" value="41. return new Guid(hash.AsSpan(0, 16))" edge="1" parent="1" source="lane-5" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.45531130709490586;entryY=0.45531130709490586;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Domain/Entities/NotificationDedupKey.cs:37 — new Guid(hash.AsSpan(0, 16))" tooltip="production/backend/src/Modules/Ticketing.Notification/Domain/Entities/NotificationDedupKey.cs:37 — new Guid(hash.AsSpan(0, 16))">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-42" value="42. LoadForRetryAsync(NotificationDedupKey.ToNotificationId(dedupKey), cancellationToken)" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.46123469790706856;entryY=0.4641305778596814;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:93 — LoadForRetryAsync(NotificationDedupKey.ToNotificationId(dedupKey), cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:93 — LoadForRetryAsync(NotificationDedupKey.ToNotificationId(dedupKey), cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="3624" />
+              <mxPoint x="3297.4545454545455" y="3646" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-43" value="43. FirstOrDefaultAsync(n =&gt; n.Id == notificationId, cancellationToken)" edge="1" parent="1" source="lane-3" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.47031723048571805;entryY=0.47031723048571805;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:317 — _context.Notifications.Include(n =&gt; n.Logs).FirstOrDefaultAsync(n =&gt; n.Id == notificationId, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:317 — _context.Notifications.Include(n =&gt; n.Logs).FirstOrDefaultAsync(n =&gt; n.Id == notificationId, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-44" value="44. Kết quả FirstOrDefaultAsync" edge="1" parent="1" source="lane-6" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.47624062129788075;entryY=0.47624062129788075;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:317 — _context.Notifications.Include(n =&gt; n.Logs).FirstOrDefaultAsync(n =&gt; n.Id == notificationId, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:317 — _context.Notifications.Include(n =&gt; n.Logs).FirstOrDefaultAsync(n =&gt; n.Id == notificationId, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-45" value="45. return existing" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.48216401211004345;entryY=0.4850598920626563;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:327 — existing" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:327 — existing">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="3783" />
+              <mxPoint x="3297.4545454545455" y="3805" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-46" value="46. ResolveDeliveryChannelsAsync(userId, resolution.Template, type)" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4965117809661709;entryY=0.49940766091878375;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:97 — ResolveDeliveryChannelsAsync(userId, resolution.Template, type)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:97 — ResolveDeliveryChannelsAsync(userId, resolution.Template, type)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="3892" />
+              <mxPoint x="3297.4545454545455" y="3914" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-47" value="47. return channels" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5108595498222983;entryY=0.5137554297749112;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:607 — channels" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:607 — channels">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="4001" />
+              <mxPoint x="3297.4545454545455" y="4023" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-48" value="48. GetPreferenceAsync(userId, type)" edge="1" parent="1" source="lane-3" target="lane-7" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.524549164143741;entryY=0.524549164143741;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:610 — _preferenceService.GetPreferenceAsync(userId, type)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:610 — _preferenceService.GetPreferenceAsync(userId, type)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-49" value="49. Kết quả theo contract: Task&lt;UserNotificationPreference&gt;" edge="1" parent="1" source="lane-7" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5304725549559036;entryY=0.5304725549559036;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/UserPreferenceService.cs:25 — Ticketing.Notification.Application.Services.UserPreferenceService.GetPreferenceAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/UserPreferenceService.cs:25 — Ticketing.Notification.Application.Services.UserPreferenceService.GetPreferenceAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-50" value="50. AnyAsync(arg1 [source])" edge="1" parent="1" source="lane-3" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5469264183230222;entryY=0.5469264183230222;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:614 — _context.UserDeviceTokens.AnyAsync(t =&gt; t.UserId == userId &amp;&amp; t.IsActive &amp;&amp; t.DeviceType == DeviceType.Mobile)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:614 — _context.UserDeviceTokens.AnyAsync(t =&gt; t.UserId == userId &amp;&amp; t.IsActive &amp;&amp; t.DeviceType == DeviceType.Mobile)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-51" value="51. Kết quả AnyAsync" edge="1" parent="1" source="lane-6" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5528498091351849;entryY=0.5528498091351849;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:614 — _context.UserDeviceTokens.AnyAsync(t =&gt; t.UserId == userId &amp;&amp; t.IsActive &amp;&amp; t.DeviceType == DeviceType.Mobile)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:614 — _context.UserDeviceTokens.AnyAsync(t =&gt; t.UserId == userId &amp;&amp; t.IsActive &amp;&amp; t.DeviceType == DeviceType.Mobile)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-52" value="52. AnyAsync(arg1 [source])" edge="1" parent="1" source="lane-3" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5712781361063578;entryY=0.5712781361063578;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:620 — _context.UserDeviceTokens.AnyAsync(t =&gt; t.UserId == userId &amp;&amp; t.IsActive &amp;&amp; t.DeviceType == DeviceType.Web)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:620 — _context.UserDeviceTokens.AnyAsync(t =&gt; t.UserId == userId &amp;&amp; t.IsActive &amp;&amp; t.DeviceType == DeviceType.Web)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-53" value="53. Kết quả AnyAsync" edge="1" parent="1" source="lane-6" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5772015269185204;entryY=0.5772015269185204;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:620 — _context.UserDeviceTokens.AnyAsync(t =&gt; t.UserId == userId &amp;&amp; t.IsActive &amp;&amp; t.DeviceType == DeviceType.Web)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:620 — _context.UserDeviceTokens.AnyAsync(t =&gt; t.UserId == userId &amp;&amp; t.IsActive &amp;&amp; t.DeviceType == DeviceType.Web)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-54" value="54. GetUserEmailAsync(userId)" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6028695537712255;entryY=0.6057654337238384;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:628 — GetUserEmailAsync(userId)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:628 — GetUserEmailAsync(userId)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="4700" />
+              <mxPoint x="3297.4545454545455" y="4722" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-55" value="55. Kết quả theo contract: Task&lt;string?&gt;" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.611952086349875;entryY=0.6148479663024878;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:917 — Ticketing.Notification.Application.Services.NotificationService.GetUserEmailAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:917 — Ticketing.Notification.Application.Services.NotificationService.GetUserEmailAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="4769" />
+              <mxPoint x="3297.4545454545455" y="4791" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-56" value="56. GetUserPhoneAsync(userId)" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6335395550875346;entryY=0.6364354350401474;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:634 — GetUserPhoneAsync(userId)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:634 — GetUserPhoneAsync(userId)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="4933" />
+              <mxPoint x="3297.4545454545455" y="4955" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-57" value="57. Kết quả theo contract: Task&lt;string?&gt;" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.642622087666184;entryY=0.6455179676187969;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:923 — Ticketing.Notification.Application.Services.NotificationService.GetUserPhoneAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:923 — Ticketing.Notification.Application.Services.NotificationService.GetUserPhoneAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="5002" />
+              <mxPoint x="3297.4545454545455" y="5024" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-58" value="58. return channels" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6589443201263657;entryY=0.6618402000789786;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:639 — channels" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:639 — channels">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="5126" />
+              <mxPoint x="3297.4545454545455" y="5148" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-59" value="59. Kết quả Task&lt;List&lt;NotificationChannel&gt;&gt;" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6706594708437541;entryY=0.673555350796367;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:597 — Ticketing.Notification.Application.Services.NotificationService.ResolveDeliveryChannelsAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:597 — Ticketing.Notification.Application.Services.NotificationService.ResolveDeliveryChannelsAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="5215" />
+              <mxPoint x="3297.4545454545455" y="5237" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-60" value="60. DispatchAsync(existing, channels [source], cancellationToken)" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6797420034224035;entryY=0.6826378833750164;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:96 — DispatchAsync(existing, await ResolveDeliveryChannelsAsync(userId, resolution.Template, type), cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:96 — DispatchAsync(existing, await ResolveDeliveryChannelsAsync(userId, resolution.Template, type), cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="5284" />
+              <mxPoint x="3297.4545454545455" y="5306" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-61" value="61. Kết quả theo contract: Task" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6888245360010531;entryY=0.691720415953666;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:655 — Ticketing.Notification.Application.Services.NotificationService.DispatchAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:655 — Ticketing.Notification.Application.Services.NotificationService.DispatchAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="5353" />
+              <mxPoint x="3297.4545454545455" y="5375" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-62" value="62. return existing" edge="1" parent="1" source="lane-3" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6979070685797025;entryY=0.6979070685797025;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:98 — existing" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:98 — existing">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-63" value="63. RenderAsync(template, data)" edge="1" parent="1" source="lane-3" target="lane-8" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7235750954324075;entryY=0.7235750954324075;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:112 — _templateRenderingService.RenderAsync(template, data)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:112 — _templateRenderingService.RenderAsync(template, data)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-64" value="64. Kết quả theo contract: Task&lt;NotificationContent&gt;" edge="1" parent="1" source="lane-8" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7294984862445703;entryY=0.7294984862445703;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/TemplateRenderingService.cs:10 — Ticketing.Notification.Application.Services.TemplateRenderingService.RenderAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/TemplateRenderingService.cs:10 — Ticketing.Notification.Application.Services.TemplateRenderingService.RenderAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-65" value="65. Render(templateCode, data)" edge="1" parent="1" source="lane-3" target="lane-9" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7400289587995261;entryY=0.7400289587995261;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:119 — NotificationFallbackDefaults.Render(templateCode, data)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:119 — NotificationFallbackDefaults.Render(templateCode, data)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-66" value="66. Kết quả theo contract: NotificationContent" edge="1" parent="1" source="lane-9" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7459523496116888;entryY=0.7459523496116888;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Domain/Constants/NotificationFallbackDefaults.cs:132 — Ticketing.Notification.Domain.Constants.NotificationFallbackDefaults.Render" tooltip="production/backend/src/Modules/Ticketing.Notification/Domain/Constants/NotificationFallbackDefaults.cs:132 — Ticketing.Notification.Domain.Constants.NotificationFallbackDefaults.Render">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-67" value="67. ToNotificationId(dedupKey)" edge="1" parent="1" source="lane-3" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7643806765828617;entryY=0.7643806765828617;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:123 — NotificationDedupKey.ToNotificationId(dedupKey)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:123 — NotificationDedupKey.ToNotificationId(dedupKey)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-68" value="68. Kết quả theo contract: Guid" edge="1" parent="1" source="lane-5" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7703040673950243;entryY=0.7703040673950243;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Domain/Entities/NotificationDedupKey.cs:32 — Ticketing.Notification.Domain.Entities.NotificationDedupKey.ToNotificationId" tooltip="production/backend/src/Modules/Ticketing.Notification/Domain/Entities/NotificationDedupKey.cs:32 — Ticketing.Notification.Domain.Entities.NotificationDedupKey.ToNotificationId">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-69" value="69. Add(notification)" edge="1" parent="1" source="lane-3" target="lane-10" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.778860076345926;entryY=0.778860076345926;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:127 — _context.Notifications.Add(notification)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:127 — _context.Notifications.Add(notification)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-70" value="70. SaveChangesAsync(cancellationToken)" edge="1" parent="1" source="lane-3" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7847834671580887;entryY=0.7847834671580887;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:128 — _context.SaveChangesAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:128 — _context.SaveChangesAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-71" value="71. Kết quả SaveChangesAsync" edge="1" parent="1" source="lane-6" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7907068579702514;entryY=0.7907068579702514;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:128 — _context.SaveChangesAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:128 — _context.SaveChangesAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-72" value="72. ResolveDeliveryChannelsAsync(userId, template, type)" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7966302487824141;entryY=0.7995261287350269;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:130 — ResolveDeliveryChannelsAsync(userId, template, type)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:130 — ResolveDeliveryChannelsAsync(userId, template, type)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="6172" />
+              <mxPoint x="3297.4545454545455" y="6194" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-73" value="73. Kết quả theo contract: Task&lt;List&lt;NotificationChannel&gt;&gt;" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8057127813610636;entryY=0.8086086613136765;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:597 — Ticketing.Notification.Application.Services.NotificationService.ResolveDeliveryChannelsAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:597 — Ticketing.Notification.Application.Services.NotificationService.ResolveDeliveryChannelsAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="6241" />
+              <mxPoint x="3297.4545454545455" y="6263" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-74" value="74. DispatchAsync(notification, channels, cancellationToken)" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.814795313939713;entryY=0.8176911938923259;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:131 — DispatchAsync(notification, channels, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:131 — DispatchAsync(notification, channels, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="6310" />
+              <mxPoint x="3297.4545454545455" y="6332" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-75" value="75. Kết quả theo contract: Task" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8238778465183625;entryY=0.8267737264709754;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:655 — Ticketing.Notification.Application.Services.NotificationService.DispatchAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:655 — Ticketing.Notification.Application.Services.NotificationService.DispatchAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3297.4545454545455" y="6379" />
+              <mxPoint x="3297.4545454545455" y="6401" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-76" value="76. return notification" edge="1" parent="1" source="lane-3" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8329603790970119;entryY=0.8329603790970119;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:137 — notification" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:137 — notification">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-77" value="77. Kết quả Task&lt;NotificationEntity&gt;" edge="1" parent="1" source="lane-3" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8415163880479136;entryY=0.8415163880479136;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:64 — Ticketing.Notification.Application.Services.NotificationService.CreateNotificationAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs:64 — Ticketing.Notification.Application.Services.NotificationService.CreateNotificationAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-78" value="78. BasicAckAsync(ea.DeliveryTag, false, cancellationToken)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8474397788600764;entryY=0.8474397788600764;endArrow=open;endFill=0;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:179 — channel.BasicAckAsync(ea.DeliveryTag, false, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:179 — channel.BasicAckAsync(ea.DeliveryTag, false, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-79" value="79. BasicAckAsync(ea.DeliveryTag, false, CancellationToken.None)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.858628405949717;entryY=0.858628405949717;endArrow=open;endFill=0;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:186 — channel.BasicAckAsync(ea.DeliveryTag, false, CancellationToken.None)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:186 — channel.BasicAckAsync(ea.DeliveryTag, false, CancellationToken.None)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-80" value="80. BasicNackAsync(ea.DeliveryTag, false, true, CancellationToken.None)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8724496511780966;entryY=0.8724496511780966;endArrow=open;endFill=0;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:191 — channel.BasicNackAsync(ea.DeliveryTag, false, requeue: true, CancellationToken.None)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:191 — channel.BasicNackAsync(ea.DeliveryTag, false, requeue: true, CancellationToken.None)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-81" value="81. DeadLetterAsync(channel, ea, cancellationToken)" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8862708964064763;entryY=0.8891667763590891;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:198 — DeadLetterAsync(channel, ea, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:198 — DeadLetterAsync(channel, ea, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1245.8181818181818" y="6853" />
+              <mxPoint x="1245.8181818181818" y="6875" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-82" value="82. Kết quả theo contract: Task" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8953534289851257;entryY=0.8982493089377386;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:282 — Ticketing.Notification.Workers.GenericNotificationWorker.DeadLetterAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:282 — Ticketing.Notification.Workers.GenericNotificationWorker.DeadLetterAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1245.8181818181818" y="6922" />
+              <mxPoint x="1245.8181818181818" y="6944" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-83" value="83. GetGenericRequestRetryQueue(retryAttempt)" edge="1" parent="1" source="lane-1" target="lane-11" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9123338159799921;entryY=0.9123338159799921;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:203 — NotificationQueues.GetGenericRequestRetryQueue(retryAttempt)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:203 — NotificationQueues.GetGenericRequestRetryQueue(retryAttempt)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-84" value="84. Kết quả theo contract: string?" edge="1" parent="1" source="lane-11" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9182572067921548;entryY=0.9182572067921548;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:28 — Ticketing.Infrastructure.RabbitMq.NotificationQueues.GetGenericRequestRetryQueue" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:28 — Ticketing.Infrastructure.RabbitMq.NotificationQueues.GetGenericRequestRetryQueue">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-85" value="85. DeadLetterAsync(channel, ea, cancellationToken)" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9294458338817955;entryY=0.9323417138344083;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:209 — DeadLetterAsync(channel, ea, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:209 — DeadLetterAsync(channel, ea, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1245.8181818181818" y="7181" />
+              <mxPoint x="1245.8181818181818" y="7203" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-86" value="86. Kết quả theo contract: Task" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9385283664604449;entryY=0.9414242464130578;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:282 — Ticketing.Notification.Workers.GenericNotificationWorker.DeadLetterAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:282 — Ticketing.Notification.Workers.GenericNotificationWorker.DeadLetterAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1245.8181818181818" y="7250" />
+              <mxPoint x="1245.8181818181818" y="7272" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-87" value="87. return;" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9476108990390943;entryY=0.9476108990390943;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:210 — return;" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:210 — return;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-88" value="88. RetryAsync(channel, ea, retryQueue, retryAttempt, cancellationToken)" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9581413715940503;entryY=0.9610372515466632;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:216 — RetryAsync(channel, ea, retryQueue, retryAttempt, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:216 — RetryAsync(channel, ea, retryQueue, retryAttempt, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1245.8181818181818" y="7399" />
+              <mxPoint x="1245.8181818181818" y="7421" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-89" value="89. Kết quả theo contract: Task" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9672239041726998;entryY=0.9701197841253126;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:242 — Ticketing.Notification.Workers.GenericNotificationWorker.RetryAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Workers/GenericNotificationWorker.cs:242 — Ticketing.Notification.Workers.GenericNotificationWorker.RetryAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1245.8181818181818" y="7468" />
+              <mxPoint x="1245.8181818181818" y="7490" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="footer" value="Source là căn cứ; actor/trigger và UI không được tự thay bằng database. Dòng return/throw kết thúc lời gọi tương ứng; các fragment biểu diễn nhánh nguồn. Call gộp vẫn có tên và source trong truy vết." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="40" y="7742" width="11474" height="45" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
