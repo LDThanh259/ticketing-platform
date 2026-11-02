@@ -4,6 +4,8 @@ Bộ tài liệu mô tả source tại working tree ngày **27/10/2026**, HEAD *
 
 ## Sequence đầy đủ — mỗi use case một sequence
 
+**[Lộ trình đọc sâu và kiểm chứng: 13 cặp cốt lõi — PayPal là provider chính](STUDY-GUIDE.md)** — thứ tự học, điểm cần đọc trong source và tình huống kiểm tra cho từng cặp.
+
 **[Mở mục lục 284 sequence](sequence/README.md)**. Bộ chuẩn tại `sequence/by-usecase/` có đúng **284 use case ↔ 284 sequence riêng**, không còn dùng 7 sơ đồ tổng hợp để thay thế cho toàn bộ use case.
 
 - [Bảng đối chiếu UC ↔ Sequence](sequence/UC-SEQUENCE-MAP.csv)

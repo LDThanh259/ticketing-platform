@@ -35,7 +35,7 @@ public sealed class InMemoryUserPermissionService : IUserPermissionService
         {
             throw new ValidationException(BusinessErrorCodes.ValidationError, "Effect must be 'allow' or 'deny'.");
         }
-        if (orgId is { } organization) RbacGuard.EnsureOrganizationActive(_store, organization);
+        if (orgId is { } organizationId) RbacGuard.EnsureOrganizationActive(_store, organizationId);
 
         if (!_store.KnownUsers.ContainsKey(userId))
         {
