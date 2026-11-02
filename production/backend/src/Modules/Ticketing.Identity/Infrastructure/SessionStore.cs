@@ -9,9 +9,13 @@ namespace Ticketing.Identity.Infrastructure;
 
 public interface ISessionStore
 {
+    /// <summary>Lưu phiên đăng nhập.</summary>
     Task SaveAsync(SessionData session, CancellationToken cancellationToken = default);
+    /// <summary>Lấy phiên đăng nhập theo mã phiên.</summary>
     Task<SessionData?> GetAsync(string sessionId, CancellationToken cancellationToken = default);
+    /// <summary>Thu hồi phiên đăng nhập theo mã phiên.</summary>
     Task DeleteAsync(string sessionId, CancellationToken cancellationToken = default);
+    /// <summary>Thu hồi tất cả phiên đăng nhập của người dùng.</summary>
     Task RevokeAllForUserAsync(Guid userId, CancellationToken cancellationToken = default);
 }
 
@@ -19,30 +23,35 @@ public sealed class InMemorySessionStore : ISessionStore
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SessionData> _store = new();
 
+    /// <summary>Lưu phiên đăng nhập vào bộ nhớ.</summary>
     public Task SaveAsync(SessionData session, CancellationToken cancellationToken = default)
     {
         _store[session.SessionId] = session;
         return Task.CompletedTask;
     }
 
+    /// <summary>Lấy phiên đăng nhập trong bộ nhớ theo mã phiên.</summary>
     public Task<SessionData?> GetAsync(string sessionId, CancellationToken cancellationToken = default)
     {
         _store.TryGetValue(sessionId, out var data);
         return Task.FromResult(data);
     }
 
+    /// <summary>Xóa phiên đăng nhập khỏi bộ nhớ.</summary>
     public Task DeleteAsync(string sessionId, CancellationToken cancellationToken = default)
     {
         _store.TryRemove(sessionId, out _);
         return Task.CompletedTask;
     }
 
+    /// <summary>Lấy danh sách tất cả phiên đăng nhập đang lưu trong bộ nhớ.</summary>
     public Task<IReadOnlyList<SessionData>> ListAllAsync(CancellationToken cancellationToken = default)
     {
         var all = _store.Values.ToList();
         return Task.FromResult<IReadOnlyList<SessionData>>(all);
     }
 
+    /// <summary>Xóa khỏi bộ nhớ tất cả phiên thuộc về người dùng.</summary>
     public Task RevokeAllForUserAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         foreach (var key in _store.Keys)
@@ -69,6 +78,7 @@ public sealed class PostgresSessionStore(
 {
     private readonly IDataProtector _protector = dataProtectionProvider.CreateProtector("Ticketing.Sessions.v1");
 
+    /// <summary>Lưu phiên vào PostgreSQL, băm mã phiên và mã hóa các token.</summary>
     public async Task SaveAsync(SessionData session, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken);
@@ -109,6 +119,7 @@ public sealed class PostgresSessionStore(
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    /// <summary>Lấy phiên còn hiệu lực theo mã phiên từ PostgreSQL.</summary>
     public async Task<SessionData?> GetAsync(string sessionId, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken);
@@ -155,6 +166,7 @@ public sealed class PostgresSessionStore(
         };
     }
 
+    /// <summary>Đánh dấu phiên là đã bị thu hồi trong PostgreSQL.</summary>
     public async Task DeleteAsync(string sessionId, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken);
@@ -169,6 +181,7 @@ public sealed class PostgresSessionStore(
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    /// <summary>Đánh dấu tất cả phiên của người dùng là đã bị thu hồi.</summary>
     public async Task RevokeAllForUserAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken);
@@ -183,6 +196,7 @@ public sealed class PostgresSessionStore(
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    /// <summary>Mở kết nối đến PostgreSQL bằng chuỗi kết nối đã cấu hình.</summary>
     private async Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken cancellationToken)
     {
         var connectionString = configuration.GetConnectionString("Postgres");
@@ -196,9 +210,11 @@ public sealed class PostgresSessionStore(
         return connection;
     }
 
+    /// <summary>Mã hóa giá trị bằng Data Protection; trả về null nếu giá trị rỗng.</summary>
     private string? Protect(string? value) =>
         string.IsNullOrEmpty(value) ? null : _protector.Protect(value);
 
+    /// <summary>Giải mã giá trị token lấy từ cột của bản ghi phiên.</summary>
     private string? Unprotect(NpgsqlDataReader reader, string column)
     {
         var ordinal = reader.GetOrdinal(column);
@@ -213,18 +229,21 @@ public sealed class PostgresSessionStore(
 
 public static class Pkce
 {
+    /// <summary>Tạo chuỗi verifier ngẫu nhiên dùng trong quy trình PKCE.</summary>
     public static string CreateVerifier()
     {
         var bytes = RandomNumberGenerator.GetBytes(32);
         return Base64UrlEncode(bytes);
     }
 
+    /// <summary>Tạo challenge SHA-256 dạng Base64 URL-safe từ verifier.</summary>
     public static string CreateChallenge(string verifier)
     {
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(verifier));
         return Base64UrlEncode(hash);
     }
 
+    /// <summary>Mã hóa mảng byte thành chuỗi Base64 URL-safe.</summary>
     public static string Base64UrlEncode(byte[] bytes) =>
         Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }
@@ -238,9 +257,11 @@ public sealed class OidcLoginState
 
 public static class OidcLoginStateCodec
 {
+    /// <summary>Tuần tự hóa và bảo vệ trạng thái đăng nhập OIDC.</summary>
     public static string Protect(IDataProtector protector, OidcLoginState state) =>
         protector.Protect(JsonSerializer.Serialize(state));
 
+    /// <summary>Giải mã và khôi phục trạng thái đăng nhập OIDC đã được bảo vệ.</summary>
     public static OidcLoginState Unprotect(IDataProtector protector, string payload) =>
         JsonSerializer.Deserialize<OidcLoginState>(protector.Unprotect(payload))
         ?? throw new InvalidOperationException("Invalid OIDC login state.");
