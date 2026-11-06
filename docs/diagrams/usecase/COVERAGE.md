@@ -33,5 +33,5 @@ Snapshot working tree 27/10/2026. Chỉ thêm/sửa tài liệu. Không sửa so
 - 42 page đều ngang; mọi shape nằm trong page/container; các ellipse use case chi tiết không chồng nhau.
 - 284/284 mã use case xuất hiện đúng một lần ở page chi tiết, có evidence; 231/231 endpoint có mapping; toàn bộ worker/consumer đã phân loại.
 - Kiểm tra độc lập xác nhận 4 quan hệ include/extend có hai đầu hợp lệ; đoạn waypoint tường minh không đi xuyên ellipse không liên quan. Không coi kết quả này là xác nhận routing sau render.
-- Không có draw.io CLI: **chưa export PNG, chưa xác nhận rendering/font/edge routing bằng ảnh**. Kiểm tra tọa độ không thay thế visual QA; không tuyên bố đã xem ảnh.
+- Đã export và kiểm tra ảnh PNG v1 bằng draw.io CLI 32.6.1 cho UC00–UC04 và trang tổng quan đầu tiên của `uc-full-he-thong`; 41 tab chi tiết còn lại nằm trong file `.drawio`.
 - Không chạy backend/frontend tests vì không sửa mã ứng dụng. Số lượng và độ bao phủ là kiểm tra tĩnh, không chứng nhận runtime.
