@@ -8,9 +8,6 @@
         <mxCell id="c1" value="UC-02 • Quản lý sự kiện" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=25;fontStyle=1;spacing=3;" vertex="1" parent="1">
           <mxGeometry as="geometry" x="40" y="20" width="1520" height="38" />
         </mxCell>
-        <mxCell id="c2" value="Hiện trạng source • Actor ngoài ranh giới • Mã UC truy vết trong NOTES.md • 27/10/2026" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=14;fontStyle=0;spacing=3;" vertex="1" parent="1">
-          <mxGeometry as="geometry" x="40" y="62" width="1520" height="34" />
-        </mxCell>
         <mxCell id="c3" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=36;horizontal=1;rounded=0;fillColor=#f7fafc;swimlaneFillColor=#ffffff;strokeColor=#9aafbf;fontSize=18;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry as="geometry" x="300" y="115" width="1000" height="930" />
         </mxCell>
@@ -126,9 +123,6 @@
               <mxPoint x="390" y="960" />
             </Array>
           </mxGeometry>
-        </mxCell>
-        <mxCell id="c15" value="Liên kết actor biểu diễn sự tham gia; không biểu diễn thứ tự xử lý. Quyền thực tế còn phụ thuộc permission và organization/show/gate scope." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=13;fontStyle=0;spacing=3;" vertex="1" parent="1">
-          <mxGeometry as="geometry" x="40" y="1060" width="1520" height="25" />
         </mxCell>
       </root>
     </mxGraphModel>

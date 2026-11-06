@@ -50,4 +50,4 @@ Giữ 5 nhóm actor nghiệp vụ gốc: Khách, Người mua vé, Ban tổ ch�
 
 Quan hệ actor là sự tham gia, có thể là người nhận kết quả; không ngụ ý actor khởi tạo mọi xử lý bất đồng bộ. Các use case nhóm 26/28 là mục tiêu hỗ trợ/automation, không thêm module nội bộ làm actor ngoài. Actor BTC/admin có quyền thực tế theo permission + scope của từng endpoint; sơ đồ không thay thế ma trận phân quyền.
 
-**Chưa có PNG hoặc kiểm tra render bằng mắt:** máy vẫn không có draw.io CLI. Đã parse XML, kiểm tra id/source/target/parent, trang ngang, tọa độ, ellipse không chồng nhau và đối chiếu toàn bộ route/worker. Có thể xuất từng tab bằng File → Export as → PNG, Zoom 200%, nền trắng trong draw.io.
+**PNG export v1:** Đã xuất và kiểm tra ảnh bằng draw.io CLI 32.6.1: [UC00](uc-00-tong-quan-v1.png), [UC01](uc-01-mua-ve-v1.png), [UC02](uc-02-quan-ly-su-kien-v1.png), [UC03](uc-03-soat-ve-v1.png), [UC04](uc-04-quan-tri-tai-chinh-v1.png), [tổng quan toàn hệ thống](uc-full-he-thong-v1.png). Ảnh `uc-full-he-thong-v1.png` là trang tổng quan đầu tiên; các tab chi tiết còn trong file `.drawio`.

@@ -8,9 +8,6 @@
         <mxCell id="title" value="USE CASE · TOÀN BỘ CHỨC NĂNG HIỆN CÓ TRONG SOURCE" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=30;">
           <mxGeometry as="geometry" x="45" y="22" width="3500" height="48" />
         </mxCell>
-        <mxCell id="subtitle" value="Mỗi ellipse tổng quan dẫn tới nhóm use case chi tiết ở các tab; quyền còn phụ thuộc permission và scope. Đây là sơ đồ nghiệp vụ, không phải cây class." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=19;">
-          <mxGeometry as="geometry" x="45" y="82" width="3500" height="38" />
-        </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=48;fontSize=24;fontStyle=1;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="360" y="150" width="2850" height="2160" />
         </mxCell>
@@ -676,9 +673,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Nhóm 26/28 là xử lý hỗ trợ bất đồng bộ; nhóm 27 ghi rõ API nội bộ, mô phỏng và trang mẫu. Actor «Thời gian / khởi động» là trigger khái niệm của worker, không phải hệ thống cron mới." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=18;">
-          <mxGeometry as="geometry" x="45" y="2330" width="3500" height="44" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -689,9 +683,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="01.1 · Đăng ký, đăng nhập và khôi phục tài khoản" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -795,9 +786,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -808,9 +796,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="02.1 · Quản lý hồ sơ, MFA và phiên đăng nhập" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -939,9 +924,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -952,9 +934,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="02.2 · Quản lý hồ sơ, MFA và phiên đăng nhập" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -1017,9 +996,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -1030,9 +1006,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="03.1 · Quản trị tài khoản người dùng" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -1150,9 +1123,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -1163,9 +1133,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="03.2 · Quản trị tài khoản người dùng" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -1184,9 +1151,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -1197,9 +1161,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="04.1 · Quản trị vai trò và quyền" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -1317,9 +1278,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -1330,9 +1288,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="04.2 · Quản trị vai trò và quyền" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -1395,9 +1350,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -1408,9 +1360,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="05.1 · Quản lý tổ chức" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -1495,9 +1444,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -1508,9 +1454,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="06.1 · Quản lý thành viên và quyền tổ chức" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -1706,9 +1649,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -1719,9 +1659,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="06.2 · Quản lý thành viên và quyền tổ chức" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -1822,9 +1759,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -1835,9 +1769,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="07.1 · Khám phá sự kiện và chọn vé" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -2022,9 +1953,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -2035,9 +1963,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="08.1 · Quản lý và duyệt sự kiện" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -2158,9 +2083,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -2171,9 +2093,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="08.2 · Quản lý và duyệt sự kiện" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -2192,9 +2111,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -2205,9 +2121,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="09.1 · Quản lý địa điểm và sơ đồ ghế" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -2292,9 +2205,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -2305,9 +2215,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="10.1 · Quản lý suất diễn và hạng vé" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -2381,9 +2288,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -2394,9 +2298,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="11.1 · Giữ chỗ và đặt đơn mua vé" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -2522,9 +2423,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -2535,9 +2433,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="12.1 · Thanh toán và xác nhận từ cổng" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -2641,9 +2536,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -2654,9 +2546,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="13.1 · Xem và phát hành vé QR" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -2686,9 +2575,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -2699,9 +2585,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="14.1 · Vận hành cổng và phân công soát vé" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -2808,9 +2691,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -2821,9 +2701,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="15.1 · Soát vé trực tuyến, ngoại tuyến và Android" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -2957,9 +2834,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -2970,9 +2844,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="15.2 · Soát vé trực tuyến, ngoại tuyến và Android" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -2991,9 +2862,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -3004,9 +2872,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="16.1 · Vận hành đơn hàng và phát hành thủ công" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -3112,9 +2977,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -3125,9 +2987,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="17.1 · Theo dõi bán vé, báo cáo và người tham dự" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -3234,9 +3093,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -3247,9 +3103,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="18.1 · Đối soát thanh toán, ngoại lệ và hoàn tiền" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -3331,9 +3184,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -3344,9 +3194,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="19.1 · Quản lý chính sách phí" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -3431,9 +3278,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -3444,9 +3288,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="20.1 · Đối soát và ghi nhận chi trả" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -3553,9 +3394,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -3566,9 +3404,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="21.1 · Quản lý, tải lên và sử dụng media" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -3708,9 +3543,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -3721,9 +3553,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="21.2 · Quản lý, tải lên và sử dụng media" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -3797,9 +3626,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -3810,9 +3636,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="22.1 · Quản lý thông báo cá nhân và thiết bị" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -3930,9 +3753,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -3943,9 +3763,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="22.2 · Quản lý thông báo cá nhân và thiết bị" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -3964,9 +3781,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -3977,9 +3791,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="23.1 · Quản lý template và phiên bản thông báo" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -4075,9 +3886,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -4088,9 +3896,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="24.1 · Cấu hình, tạo và lên lịch thông báo" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -4243,9 +4048,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -4256,9 +4058,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="25.1 · Giám sát, audit và vận hành hàng chờ" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -4411,9 +4210,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -4424,9 +4220,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="25.2 · Giám sát, audit và vận hành hàng chờ" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -4475,9 +4268,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -4488,9 +4278,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="26.1 · Xử lý tự động theo thời gian và sự kiện" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -4636,9 +4423,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -4649,9 +4433,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="26.2 · Xử lý tự động theo thời gian và sự kiện" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -4783,9 +4564,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -4796,9 +4574,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="26.3 · Xử lý tự động theo thời gian và sự kiện" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -4864,9 +4639,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -4877,9 +4649,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="27.1 · Tích hợp máy và chức năng hỗ trợ / thử nghiệm" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -5020,9 +4789,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -5033,9 +4799,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="27.2 · Tích hợp máy và chức năng hỗ trợ / thử nghiệm" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -5054,9 +4817,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -5067,9 +4827,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="28.1 · Tự động thông báo và xử lý media" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -5231,9 +4988,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -5244,9 +4998,6 @@
         <mxCell id="1" parent="0" />
         <mxCell id="title" value="28.2 · Tự động thông báo và xử lý media" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=27;">
           <mxGeometry as="geometry" x="45" y="22" width="2100" height="44" />
-        </mxCell>
-        <mxCell id="subtitle" value="Mã UC và nguồn chi tiết: TRACEABILITY.md · Hover ellipse để xem endpoint / handler · Liên kết actor chỉ thể hiện tham gia, không phải thứ tự xử lý." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="76" width="2100" height="36" />
         </mxCell>
         <mxCell id="system" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;swimlane;startSize=44;fontSize=22;fillColor=#edf4fa;swimlaneFillColor=#ffffff;strokeColor=#869eaf;">
           <mxGeometry as="geometry" x="330" y="140" width="1510" height="1260" />
@@ -5347,9 +5098,6 @@
               <mxPoint x="1780" y="813" />
             </Array>
           </mxGeometry>
-        </mxCell>
-        <mxCell id="footer" value="Permission và resource scope quyết định quyền thực tế. Màu vàng: chức năng nội bộ / mô phỏng / hỗ trợ có điều kiện. Không đồng nghĩa mọi route được bật hoặc provider hoạt động thật." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;fontSize=17;">
-          <mxGeometry as="geometry" x="45" y="1440" width="2100" height="36" />
         </mxCell>
       </root>
     </mxGraphModel>
