@@ -406,6 +406,14 @@ export const catalogApi = {
     return apiFetch<VenueDto>(`/api/catalog/venues/${id}`, { signal });
   },
 
+  /** Venue thuộc organizer trong organization hiện tại. */
+  getMyVenues(signal?: AbortSignal): Promise<VenueDto[]> {
+    return apiFetch<VenueDto[]>(`${BASE}/venues/mine`, {
+      headers: requireOrganizationHeaders(),
+      signal,
+    });
+  },
+
   /** Organizer: tạo Event (Draft). Yêu cầu permission catalog.events.create */
   createEvent(request: CreateEventRequest): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events`, {

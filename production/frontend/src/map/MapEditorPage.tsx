@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Download,
   Eye,
@@ -30,7 +31,7 @@ import { mapApi, resolveMapImageUrl, type MapSectionDto, type SaveVenueMapReques
 import { ApiError } from '../shared/apiTypes';
 import { mediaIdFromDownloadUrl, useScopedMediaResource } from '../shared/ScopedMediaImage';
 import { validateEditorZones, validationMessage } from './mapValidation';
-import { mapContentMatches } from './mapRecovery';
+import { editorZoneSignature, mapContentMatches, mergeZoneThreeWay, venueSnapshotsMatch } from './mapRecovery';
 import { MAP_LIMITS, MapImportError, parseMapImport } from './mapImportExport';
 import OrganizerLayout from '../organizer/OrganizerLayout';
 import { getCurrentOrganizationId } from '../shared/organizationContext';
@@ -75,6 +76,7 @@ interface EventTicketLink {
   name: string;
   capacity: number;
   seatMapSectionId?: string;
+  seatDefinitionIds?: string[];
   revision?: number;
 }
 
@@ -84,6 +86,9 @@ interface PendingRelink {
   sectionName?: string;
   /** Original server section; retained so a relink can trigger the safe move phase. */
   fromSectionId?: string;
+  seatDefinitionIds?: string[];
+  seatDefinitionIdsSpecified?: boolean;
+  capacity?: number;
 }
 
 type VersionSyncStage = 'first-put' | 'first' | 'second-put' | 'second-sync';
@@ -93,8 +98,8 @@ const MAP_DRAFT_STORAGE_PREFIX = 'ticketing.map-editor.draft:v2';
 const PENDING_RELINKS_SCHEMA_VERSION = 2 as const;
 const MAP_DRAFT_SCHEMA_VERSION = 2 as const;
 const MAP_DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const MAP_DRAFT_MAX_BYTES = 512 * 1024;
-const MAP_DRAFT_MAX_TOTAL_BYTES = 2 * 1024 * 1024;
+export const MAP_DRAFT_MAX_BYTES = 1024 * 1024;
+export const MAP_DRAFT_MAX_TOTAL_BYTES = 4 * 1024 * 1024;
 const MAP_DRAFT_MAX_KEYS = 20;
 const MAP_DRAFT_MAX_RELINKS = 500;
 const MAP_DRAFT_MAX_EXPECTED_VERSION_LENGTH = 512;
@@ -193,8 +198,11 @@ export function mapDraftStorageScope(
   return (hash >>> 0).toString(36);
 }
 
-export function pendingRelinkStorageKey(eventId?: string, scope?: string): string | undefined {
-  return eventId && scope ? `${PENDING_RELINKS_STORAGE_PREFIX}:${scope}:${encodeURIComponent(eventId)}` : undefined;
+export function pendingRelinkStorageKey(eventId?: string, scope?: string, venueId?: string | null): string | undefined {
+  if (!scope) return undefined;
+  if (eventId) return `${PENDING_RELINKS_STORAGE_PREFIX}:${scope}:${encodeURIComponent(eventId)}`;
+  if (venueId) return `${PENDING_RELINKS_STORAGE_PREFIX}:${scope}:venue:${encodeURIComponent(venueId)}`;
+  return undefined;
 }
 
 function readPendingRelinks(
@@ -231,7 +239,16 @@ function readPendingRelinks(
         malformed = true;
         continue;
       }
-      const entry = item as { ticketId?: unknown; sectionId?: unknown; sectionClientId?: unknown; sectionName?: unknown, fromSectionId?: unknown };
+      const entry = item as {
+        ticketId?: unknown;
+        sectionId?: unknown;
+        sectionClientId?: unknown;
+        sectionName?: unknown;
+        fromSectionId?: unknown;
+        seatDefinitionIds?: unknown;
+        seatDefinitionIdsSpecified?: unknown;
+        capacity?: unknown;
+      };
       if (typeof entry.ticketId !== 'string') {
         malformed = true;
         continue;
@@ -253,7 +270,28 @@ function readPendingRelinks(
         malformed = true;
         continue;
       }
-      result.set(entry.ticketId, { sectionId: entry.sectionId, sectionClientId: entry.sectionClientId, sectionName: entry.sectionName, fromSectionId: entry.fromSectionId });
+      if (entry.seatDefinitionIds !== undefined && (!Array.isArray(entry.seatDefinitionIds)
+        || entry.seatDefinitionIds.some((seatId) => typeof seatId !== 'string'))) {
+        malformed = true;
+        continue;
+      }
+      if (entry.seatDefinitionIdsSpecified !== undefined && typeof entry.seatDefinitionIdsSpecified !== 'boolean') {
+        malformed = true;
+        continue;
+      }
+      if (entry.capacity !== undefined && (typeof entry.capacity !== 'number' || !Number.isFinite(entry.capacity))) {
+        malformed = true;
+        continue;
+      }
+      result.set(entry.ticketId, {
+        sectionId: entry.sectionId,
+        sectionClientId: entry.sectionClientId,
+        sectionName: entry.sectionName,
+        fromSectionId: entry.fromSectionId,
+        seatDefinitionIds: entry.seatDefinitionIds,
+        seatDefinitionIdsSpecified: entry.seatDefinitionIdsSpecified,
+        capacity: entry.capacity,
+      });
     }
     if (malformed) {
       window.sessionStorage.removeItem(key);
@@ -270,11 +308,12 @@ function persistPendingRelinks(
   eventId: string | undefined,
   scope: string | undefined,
   pending: ReadonlyMap<string, PendingRelink>,
+  venueId?: string | null,
 ): void {
-  const key = pendingRelinkStorageKey(eventId, scope);
+  const key = pendingRelinkStorageKey(eventId, scope, venueId);
   if (!key || typeof window === 'undefined') return;
   const now = Date.now();
-  pruneMapEditorStorage(now, [key, mapDraftStorageKey(eventId, scope)!]);
+  pruneMapEditorStorage(now, [key, mapDraftStorageKey(eventId, scope, venueId)!]);
   try {
     if (pending.size === 0) {
       window.sessionStorage.removeItem(key);
@@ -295,16 +334,19 @@ function persistPendingRelinks(
       return;
     }
     window.sessionStorage.setItem(key, serialized);
-    pruneMapEditorStorage(now, [key, mapDraftStorageKey(eventId, scope)!]);
+    pruneMapEditorStorage(now, [key, mapDraftStorageKey(eventId, scope, venueId)!]);
   } catch {
     window.sessionStorage.removeItem(key);
     // Storage is best-effort; the in-memory queue remains authoritative for this tab.
   }
 }
 
-interface PersistedMapDraft {
+export interface PersistedMapDraft {
   venueId: string;
   zones: EditorZone[];
+  baselineZones?: EditorZone[];
+  baselineMapImageUrl?: string;
+  baselineMapImageRotation?: number;
   mapImageUrl?: string;
   mapImageRotation: number;
   expectedVersion?: string | number;
@@ -318,14 +360,18 @@ interface PersistedMapDraft {
 }
 
 interface MapDraftEnvelope extends PersistedMapDraft {
-  eventId: string;
+  eventId?: string;
+  venueId: string;
   scope: string;
   schemaVersion: 2;
   savedAt: number;
 }
 
-export function mapDraftStorageKey(eventId?: string, scope?: string): string | undefined {
-  return eventId && scope ? `${MAP_DRAFT_STORAGE_PREFIX}:${scope}:${encodeURIComponent(eventId)}` : undefined;
+export function mapDraftStorageKey(eventId?: string, scope?: string, venueId?: string | null): string | undefined {
+  if (!scope) return undefined;
+  if (eventId) return `${MAP_DRAFT_STORAGE_PREFIX}:${scope}:${encodeURIComponent(eventId)}`;
+  if (venueId) return `${MAP_DRAFT_STORAGE_PREFIX}:${scope}:venue:${encodeURIComponent(venueId)}`;
+  return undefined;
 }
 
 function isStoredRow(value: unknown): boolean {
@@ -374,7 +420,14 @@ function isStoredRelink(value: unknown): boolean {
   return (target.sectionId == null || typeof target.sectionId === 'string')
     && (target.sectionClientId == null || typeof target.sectionClientId === 'string')
     && (target.sectionName == null || typeof target.sectionName === 'string')
-    && (target.fromSectionId == null || typeof target.fromSectionId === 'string');
+    && (target.fromSectionId == null || typeof target.fromSectionId === 'string')
+    && (target.seatDefinitionIds == null || (Array.isArray(target.seatDefinitionIds) && target.seatDefinitionIds.every((id) => typeof id === 'string')))
+    && (target.seatDefinitionIdsSpecified == null || typeof target.seatDefinitionIdsSpecified === 'boolean')
+    && (target.capacity == null || (typeof target.capacity === 'number' && Number.isFinite(target.capacity)));
+}
+
+function sameRevision(a: string | number | null | undefined, b: string | number | null | undefined): boolean {
+  return a != null && b != null && String(a) === String(b);
 }
 
 function isBoundedStoredDraft(draft: Record<string, unknown>): boolean {
@@ -383,6 +436,15 @@ function isBoundedStoredDraft(draft: Record<string, unknown>): boolean {
     || !Array.isArray(draft.pendingRelinks) || draft.pendingRelinks.length > MAP_DRAFT_MAX_RELINKS
     || !draft.pendingRelinks.every(isStoredRelink)) return false;
   if (draft.eventShows != null && (!Array.isArray(draft.eventShows) || draft.eventShows.length > MAP_LIMITS.sections)) return false;
+  if (draft.baselineZones != null && (!Array.isArray(draft.baselineZones)
+    || draft.baselineZones.length > MAP_LIMITS.sections
+    || !draft.baselineZones.every(isStoredZone))) return false;
+  if (draft.baselineMapImageUrl != null && typeof draft.baselineMapImageUrl !== 'string') return false;
+  if (draft.baselineMapImageRotation != null
+    && draft.baselineMapImageRotation !== 0
+    && draft.baselineMapImageRotation !== 90
+    && draft.baselineMapImageRotation !== 180
+    && draft.baselineMapImageRotation !== 270) return false;
   if (draft.retiredZones != null && (!Array.isArray(draft.retiredZones)
     || draft.retiredZones.length > MAP_LIMITS.sections
     || !draft.retiredZones.every(isStoredZone))) return false;
@@ -399,11 +461,11 @@ function isBoundedStoredDraft(draft: Record<string, unknown>): boolean {
   return rowCount <= MAP_LIMITS.rowsTotal && seatCount <= MAP_LIMITS.seatsTotal;
 }
 
-function readMapDraft(eventId?: string, scope?: string): MapDraftEnvelope | null {
-  const key = mapDraftStorageKey(eventId, scope);
+function readMapDraft(eventId?: string, scope?: string, venueId?: string | null): MapDraftEnvelope | null {
+  const key = mapDraftStorageKey(eventId, scope, venueId);
   if (!key || typeof window === 'undefined') return null;
   const now = Date.now();
-  pruneMapEditorStorage(now, [key, pendingRelinkStorageKey(eventId, scope)!]);
+  pruneMapEditorStorage(now, [key, pendingRelinkStorageKey(eventId, scope, venueId)!]);
   try {
     const raw = window.sessionStorage.getItem(key);
     if (raw == null || storageBytes(raw) > MAP_DRAFT_MAX_BYTES) {
@@ -416,7 +478,8 @@ function readMapDraft(eventId?: string, scope?: string): MapDraftEnvelope | null
       return null;
     }
     const draft = value as Record<string, unknown>;
-    if (draft.eventId !== eventId || draft.scope !== scope || draft.schemaVersion !== MAP_DRAFT_SCHEMA_VERSION
+    const matchesTarget = eventId ? draft.eventId === eventId : draft.venueId === venueId;
+    if (!matchesTarget || draft.scope !== scope || draft.schemaVersion !== MAP_DRAFT_SCHEMA_VERSION
       || !isFreshSavedAt(draft.savedAt, now)
       || typeof draft.venueId !== 'string'
       || !isBoundedStoredDraft(draft)
@@ -444,32 +507,63 @@ function readMapDraft(eventId?: string, scope?: string): MapDraftEnvelope | null
   }
 }
 
-function persistMapDraft(eventId: string | undefined, scope: string | undefined, draft: PersistedMapDraft | null): void {
-  const key = mapDraftStorageKey(eventId, scope);
-  if (!key || typeof window === 'undefined') return;
+export interface PersistDraftResult {
+  success: boolean;
+  reason?: 'too-large' | 'quota';
+}
+
+export function persistMapDraft(
+  eventId: string | undefined,
+  scope: string | undefined,
+  draft: PersistedMapDraft | null,
+  venueId?: string | null,
+): PersistDraftResult {
+  const key = mapDraftStorageKey(eventId, scope, venueId);
+  if (!key || typeof window === 'undefined') return { success: true };
   const now = Date.now();
-  pruneMapEditorStorage(now, [key, pendingRelinkStorageKey(eventId, scope)!]);
+  pruneMapEditorStorage(now, [key, pendingRelinkStorageKey(eventId, scope, venueId)!]);
   try {
     if (draft === null) {
       window.sessionStorage.removeItem(key);
-      return;
+      return { success: true };
     }
-    const serialized = JSON.stringify({
+    let payload = {
+      ...draft,
       eventId,
+      venueId: draft.venueId || venueId,
       scope,
       schemaVersion: MAP_DRAFT_SCHEMA_VERSION,
       savedAt: now,
-      ...draft,
-    });
-    if (storageBytes(serialized) > MAP_DRAFT_MAX_BYTES) {
-      window.sessionStorage.removeItem(key);
-      return;
+    };
+    let serialized = JSON.stringify(payload);
+
+    // If payload exceeds limit and contains baselineZones, gracefully degrade
+    // by omitting baseline data so the user's edits (zones) can still be saved.
+    if (storageBytes(serialized) > MAP_DRAFT_MAX_BYTES && draft.baselineZones != null) {
+      payload = {
+        ...payload,
+        baselineZones: undefined,
+        baselineMapImageUrl: undefined,
+        baselineMapImageRotation: undefined,
+      };
+      serialized = JSON.stringify(payload);
     }
-    window.sessionStorage.setItem(key, serialized);
-    pruneMapEditorStorage(now, [key, pendingRelinkStorageKey(eventId, scope)!]);
+
+    if (storageBytes(serialized) > MAP_DRAFT_MAX_BYTES) {
+      // Do not silently delete an existing draft when an edit causes overflow;
+      // leave storage untouched and notify the UI to warn the user.
+      return { success: false, reason: 'too-large' };
+    }
+
+    try {
+      window.sessionStorage.setItem(key, serialized);
+      pruneMapEditorStorage(now, [key, pendingRelinkStorageKey(eventId, scope, venueId)!]);
+      return { success: true };
+    } catch {
+      return { success: false, reason: 'quota' };
+    }
   } catch {
-    window.sessionStorage.removeItem(key);
-    // In-memory state remains authoritative if session storage is unavailable.
+    return { success: false, reason: 'quota' };
   }
 }
 
@@ -499,7 +593,8 @@ interface AnchorDragState {
  *     anchor drag, export/import JSON, customer preview.
  */
 export default function MapEditorPage() {
-  const { eventId } = useParams<{ eventId: string }>();
+  const { eventId, venueId: routeVenueId } = useParams<{ eventId?: string; venueId?: string }>();
+  const isDirectVenueMode = !eventId && Boolean(routeVenueId);
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -511,6 +606,8 @@ export default function MapEditorPage() {
   const [eventTitle, setEventTitle] = useState('');
   const [eventStatus, setEventStatus] = useState<number | null>(null);
   const [venueId, setVenueId] = useState<string | null>(null);
+  const currentVenueIdRef = useRef<string | null>(null);
+  currentVenueIdRef.current = venueId;
   const [storageScope, setStorageScope] = useState<string | undefined>(undefined);
   const storageScopeRef = useRef<string | undefined>(undefined);
   storageScopeRef.current = storageScope;
@@ -539,20 +636,54 @@ export default function MapEditorPage() {
     setVersionSyncStageRevision((revision) => revision + 1);
   }, []);
   const retiredZonesRef = useRef<Map<string, EditorZone>>(new Map());
+  const baselineZonesRef = useRef<EditorZone[]>([]);
+  const baselineBgImageUrlRef = useRef<string | undefined>(undefined);
+  const baselineBgRotationRef = useRef<number>(0);
+  // True when a legacy draft has no stored baseline and the server revision
+  // differs from the draft's: no trustworthy common ancestor exists, so the
+  // 3-way merge must refuse instead of guessing.
+  const baselineUnknownRef = useRef(false);
+  const refreshingRevisionRef = useRef(false);
+  const refreshAbortControllerRef = useRef<AbortController | null>(null);
+  const refreshGenerationRef = useRef(0);
+  const rebaseAbortControllerRef = useRef<AbortController | null>(null);
+  const rebaseGenerationRef = useRef(0);
   const [mapLocked, setMapLocked] = useState(false);
   const [mapLockReason, setMapLockReason] = useState<string | null>(null);
   const [backgroundError, setBackgroundError] = useState<string | null>(null);
+  const [draftStorageWarning, setDraftStorageWarning] = useState<string | null>(null);
+  const [previewSectionId, setPreviewSectionId] = useState<string | null>(null);
+  const [previewTicketId, setPreviewTicketId] = useState<string | null>(null);
+  const [assignedSeatIds, setAssignedSeatIds] = useState<string[]>([]);
 
   useEffect(() => {
-    const instance = ++saveGenerationRef.current;
+    const saveInstance = ++saveGenerationRef.current;
+    const refreshInstance = ++refreshGenerationRef.current;
+    const rebaseInstance = ++rebaseGenerationRef.current;
+    saveAbortControllerRef.current?.abort();
+    saveAbortControllerRef.current = null;
+    refreshAbortControllerRef.current?.abort();
+    refreshAbortControllerRef.current = null;
+    rebaseAbortControllerRef.current?.abort();
+    rebaseAbortControllerRef.current = null;
+    setSaving(false);
+    refreshingRevisionRef.current = false;
     return () => {
       // An old component instance must not finish a request and persist into
       // the next instance's sessionStorage slot.
-      if (saveGenerationRef.current === instance) saveGenerationRef.current += 1;
+      if (saveGenerationRef.current === saveInstance) saveGenerationRef.current += 1;
+      if (refreshGenerationRef.current === refreshInstance) refreshGenerationRef.current += 1;
+      if (rebaseGenerationRef.current === rebaseInstance) rebaseGenerationRef.current += 1;
       saveAbortControllerRef.current?.abort();
       saveAbortControllerRef.current = null;
+      refreshAbortControllerRef.current?.abort();
+      refreshAbortControllerRef.current = null;
+      rebaseAbortControllerRef.current?.abort();
+      rebaseAbortControllerRef.current = null;
+      setSaving(false);
+      refreshingRevisionRef.current = false;
     };
-  }, [eventId]);
+  }, [eventId, routeVenueId]);
 
   useEffect(() => {
     const onOrganizationChanged = () => setOrganizationId(getCurrentOrganizationId());
@@ -568,6 +699,10 @@ export default function MapEditorPage() {
   const scopedBgImageUrl = backgroundResource.url;
   /** Góc xoay ảnh nền (0|90|180|270) — tọa độ zones đã nằm trong hệ SAU xoay. */
   const [bgRotation, setBgRotation] = useState(0);
+  // Latest editor state for async callbacks: edits made while a request is in
+  // flight must be merged, not overwritten by a stale closure.
+  const latestEditRef = useRef({ zones, bgImageUrl, bgRotation });
+  latestEditRef.current = { zones, bgImageUrl, bgRotation };
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>('select');
   const [dirty, setDirty] = useState(false);
@@ -613,6 +748,17 @@ export default function MapEditorPage() {
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
+      saveGenerationRef.current += 1;
+      refreshGenerationRef.current += 1;
+      rebaseGenerationRef.current += 1;
+      saveAbortControllerRef.current?.abort();
+      saveAbortControllerRef.current = null;
+      refreshAbortControllerRef.current?.abort();
+      refreshAbortControllerRef.current = null;
+      rebaseAbortControllerRef.current?.abort();
+      rebaseAbortControllerRef.current = null;
+      setSaving(false);
+      refreshingRevisionRef.current = false;
       setLoading(true);
       setLoadError(null);
       setConflictMessage(null);
@@ -634,6 +780,10 @@ export default function MapEditorPage() {
       setVersionSyncStage(undefined);
       versionResourceIdRef.current = undefined;
       retiredZonesRef.current.clear();
+      baselineZonesRef.current = [];
+      baselineBgImageUrlRef.current = undefined;
+      baselineBgRotationRef.current = 0;
+      baselineUnknownRef.current = false;
       setMapLocked(false);
       setMapLockReason(null);
       setDirty(false);
@@ -644,6 +794,85 @@ export default function MapEditorPage() {
       knownSeatIdsRef.current.clear();
       stableSectionNamesRef.current.clear();
       try {
+        if (isDirectVenueMode) {
+          const vid = routeVenueId!;
+          currentVenueIdRef.current = vid;
+          setVenueId(vid);
+          let myVenues: Awaited<ReturnType<typeof catalogApi.getMyVenues>> = [];
+          try {
+            myVenues = await catalogApi.getMyVenues();
+          } catch (err) {
+            if (cancelled) return;
+            setLoadError(err instanceof Error ? err.message : 'Không thể tải danh sách địa điểm.');
+            return;
+          }
+          if (cancelled) return;
+          const currentVenue = myVenues.find((v) => v.id === vid);
+          if (!currentVenue) {
+            setLoadError('Bạn không có quyền quản lý địa điểm này.');
+            return;
+          }
+          setVenueName(currentVenue.name);
+          setEventTitle(currentVenue.name);
+          setStorageScope('venue');
+          const draft = readMapDraft(undefined, 'venue', vid);
+          if (draft && draft.venueId === vid) {
+            setExpectedVersion(draft.expectedVersion ?? 0);
+            setBgImageUrl(draft.mapImageUrl);
+            setBgRotation(draft.mapImageRotation ?? 0);
+            if (draft.baselineZones) {
+              baselineZonesRef.current = draft.baselineZones;
+              baselineBgImageUrlRef.current = draft.baselineMapImageUrl;
+              baselineBgRotationRef.current = draft.baselineMapImageRotation ?? 0;
+            } else {
+              // Legacy draft: the live map is only a valid ancestor when it is
+              // still at the revision the draft was edited from.
+              let liveForBase: VenueMapDto | null = null;
+              try {
+                liveForBase = await mapApi.getVenueMap(vid);
+              } catch {
+                liveForBase = null;
+              }
+              if (liveForBase && sameRevision(liveForBase.version ?? liveForBase.expectedVersion ?? liveForBase.etag, draft.expectedVersion)) {
+                baselineZonesRef.current = liveForBase.sections.map(sectionToEditorZone);
+                baselineBgImageUrlRef.current = liveForBase.mapImageUrl;
+                baselineBgRotationRef.current = liveForBase.mapImageRotation ?? 0;
+              } else {
+                baselineUnknownRef.current = true;
+              }
+            }
+            if (cancelled) return;
+            for (const zone of draft.retiredZones ?? []) {
+              if (zone.id) retiredZonesRef.current.set(zone.id, zone);
+            }
+            setZones(draft.zones);
+            setMapDirty(draft.mapDirty);
+            setDirty(true);
+            draftHydratedRef.current = true;
+          } else {
+            try {
+              const map = await mapApi.getVenueMap(vid);
+              if (cancelled) return;
+              setExpectedVersion(map?.version ?? map?.expectedVersion ?? 0);
+              if (map) {
+                setBgImageUrl(map.mapImageUrl);
+                setBgRotation(map.mapImageRotation ?? 0);
+                const initialZones = map.sections.map(sectionToEditorZone);
+                baselineZonesRef.current = initialZones;
+                baselineBgImageUrlRef.current = map.mapImageUrl;
+                baselineBgRotationRef.current = map.mapImageRotation ?? 0;
+                setZones(initialZones);
+              }
+              draftHydratedRef.current = true;
+            } catch (error) {
+              if (cancelled) return;
+              setLoadError(error instanceof Error ? error.message : 'Không thể tải sơ đồ mẫu.');
+              return;
+            }
+          }
+          return;
+        }
+
         if (!eventId) throw new Error('Thiếu mã sự kiện.');
         const ev = await catalogApi.getMyEvent(eventId);
         if (cancelled) return;
@@ -669,6 +898,7 @@ export default function MapEditorPage() {
               name: t.name,
               capacity: Number(t.capacity) || 0,
               seatMapSectionId: t.seatMapSectionId ?? undefined,
+              seatDefinitionIds: t.seatDefinitionIds?.length ? t.seatDefinitionIds : undefined,
               revision: t.revision,
             })),
           );
@@ -701,11 +931,8 @@ export default function MapEditorPage() {
         const assignedVersions = new Set(serverShowsWithDraft
           .filter((show) => !closedShowIdsFromServer.has(show.id))
           .map((show) => show.mapVersionId)
-          .filter(Boolean));
-        if (assignedVersions.size > 1 && !restoredDraft?.versionResourceId) {
-          throw new Error('Các suất của sự kiện đang dùng nhiều map version; cần tải lại và đồng bộ trước khi sửa.');
-        }
-        const assignedVersion = assignedVersions.size === 1 ? [...assignedVersions][0] : undefined;
+          .filter((id): id is string => Boolean(id)));
+        const assignedVersion = assignedVersions.size > 0 ? [...assignedVersions][0] : undefined;
         setMapVersionId(restoredDraft?.versionResourceId
           ? restoredDraft.mapVersionId ?? assignedVersion
           : assignedVersion);
@@ -722,6 +949,18 @@ export default function MapEditorPage() {
              if (zone.id) retiredZonesRef.current.set(zone.id, zone);
            }
          }
+        if (pendingRelinksRef.current.size > 0) {
+          setEventTickets((current) => current.map((ticket) => {
+            const pending = pendingRelinksRef.current.get(ticket.id);
+            if (!pending) return ticket;
+            return {
+              ...ticket,
+              seatMapSectionId: pending.sectionId ?? ticket.seatMapSectionId,
+              seatDefinitionIds: pending.seatDefinitionIdsSpecified ? pending.seatDefinitionIds : ticket.seatDefinitionIds,
+              capacity: pending.capacity ?? ticket.capacity,
+            };
+          }));
+        }
         try {
           const venue = await catalogApi.getVenue(vid);
           if (!cancelled) setVenueName(venue.name);
@@ -730,11 +969,36 @@ export default function MapEditorPage() {
         }
 
         // An assigned show version is the editing baseline. The live map is
-         // still read only for its replace-all concurrency token.
-         const liveMap = await mapApi.getVenueMap(vid);
-         const map = assignedVersion
-           ? await mapApi.getMapVersion(assignedVersion)
-           : liveMap;
+        // still read only for its replace-all concurrency token.
+        let versionMaps: Array<VenueMapDto | null> = [];
+        if (assignedVersions.size > 1 && !restoredDraft?.versionResourceId) {
+          versionMaps = await Promise.all([...assignedVersions].map((verId) =>
+            mapApi.getMapVersion(verId).catch(() => null),
+          ));
+          const snapshotRevisions = versionMaps.map((vMap) => vMap?.version ?? vMap?.expectedVersion ?? vMap?.etag);
+          const allMatchVenueAndRevision = versionMaps.every((vMap, idx) =>
+            Boolean(vMap)
+            && vMap!.venueId.toLowerCase() === vid.toLowerCase()
+            && snapshotRevisions[idx] != null
+            && String(snapshotRevisions[idx]) === String(snapshotRevisions[0])
+            && venueSnapshotsMatch(vMap, versionMaps[0]),
+          );
+          if (!allMatchVenueAndRevision) {
+            throw new Error('Các suất của sự kiện đang dùng nhiều map version; cần tải lại và đồng bộ trước khi sửa.');
+          }
+        }
+        const liveMap = await mapApi.getVenueMap(vid);
+        if (versionMaps.length > 1) {
+          const liveVersion = liveMap?.version ?? liveMap?.expectedVersion ?? liveMap?.etag;
+          const snapshotRevision = versionMaps[0]?.version ?? versionMaps[0]?.expectedVersion ?? versionMaps[0]?.etag;
+          if ((liveVersion != null && String(snapshotRevision) !== String(liveVersion))
+            || (liveMap && !venueSnapshotsMatch(versionMaps[0], liveMap))) {
+            throw new Error('Các suất của sự kiện đang dùng nhiều map version; cần tải lại và đồng bộ trước khi sửa.');
+          }
+        }
+        const map = assignedVersion
+          ? (versionMaps[0] ?? (restoredDraft && assignedVersions.size > 1 ? null : await mapApi.getMapVersion(assignedVersion)))
+          : liveMap;
         if (cancelled) return;
         if (assignedVersion && !map && !(restoredDraft && (restoredDraft.mapDirty
           || restoredDraft.pendingRelinks.length > 0 || (restoredDraft.retiredZones?.length ?? 0) > 0))) {
@@ -749,6 +1013,15 @@ export default function MapEditorPage() {
          }
          if (map || restoredDraft) {
           const loadedZones = restoredDraft?.zones ?? map!.sections.map(sectionToEditorZone);
+          const mapRevision = map?.version ?? map?.expectedVersion ?? map?.etag;
+          if (restoredDraft && !restoredDraft.baselineZones
+            && (!map || !sameRevision(mapRevision, restoredDraft.expectedVersion))) {
+            // Legacy draft whose ancestor revision is no longer loadable.
+            baselineUnknownRef.current = true;
+          }
+          baselineZonesRef.current = restoredDraft?.baselineZones ?? (map ? map.sections.map(sectionToEditorZone) : loadedZones);
+          baselineBgImageUrlRef.current = restoredDraft?.baselineMapImageUrl ?? map?.mapImageUrl ?? undefined;
+          baselineBgRotationRef.current = restoredDraft?.baselineMapImageRotation ?? ((Math.round((map?.mapImageRotation ?? 0) / 90) * 90) % 360 + 360) % 360;
           setZones(loadedZones);
           setBgImageUrl(restoredDraft?.mapImageUrl ?? map?.mapImageUrl ?? undefined);
           setBgRotation(restoredDraft?.mapImageRotation ?? ((Math.round((map?.mapImageRotation ?? 0) / 90) * 90) % 360 + 360) % 360);
@@ -812,21 +1085,27 @@ export default function MapEditorPage() {
     return () => {
       cancelled = true;
     };
-  }, [eventId, organizationId, setVersionSyncStage]);
+  }, [eventId, routeVenueId, isDirectVenueMode, organizationId, setVersionSyncStage]);
 
   // Persist the complete unsaved aggregate, not only the Catalog retry queue.
   // A remount can therefore restore geometry/background and still fail safely
   // on the server concurrency token if another writer won the race.
   useEffect(() => {
-    if (!draftHydratedRef.current || !eventId || !venueId || !storageScope) return;
+    if (!draftHydratedRef.current || !venueId || !storageScope) return;
+    if (!isDirectVenueMode && !eventId) return;
     if (!mapDirty && pendingRelinksRef.current.size === 0
       && !versionSyncPending && !versionResourceIdRef.current) {
-      persistMapDraft(eventId, storageScope, null);
+      persistMapDraft(eventId, storageScope, null, venueId);
+      setDraftStorageWarning(null);
       return;
     }
-    persistMapDraft(eventId, storageScope, {
+    const result = persistMapDraft(eventId, storageScope, {
       venueId,
       zones,
+      // Never persist a guessed ancestor; the next reload must stay "unknown".
+      baselineZones: baselineUnknownRef.current ? undefined : baselineZonesRef.current,
+      baselineMapImageUrl: baselineUnknownRef.current ? undefined : baselineBgImageUrlRef.current,
+      baselineMapImageRotation: baselineUnknownRef.current ? undefined : baselineBgRotationRef.current,
       mapImageUrl: bgImageUrl,
       mapImageRotation: bgRotation,
       expectedVersion,
@@ -837,8 +1116,13 @@ export default function MapEditorPage() {
       mapDirty,
       pendingRelinks: [...pendingRelinksRef.current.entries()],
       retiredZones: [...retiredZonesRef.current.values()],
-    });
-  }, [eventId, storageScope, venueId, zones, bgImageUrl, bgRotation, expectedVersion, mapVersionId, eventShows, versionSyncPending, versionSyncStageRevision, mapDirty, dirty, eventTickets]);
+    }, venueId);
+    if (!result.success) {
+      setDraftStorageWarning('Bản nháp vượt quá giới hạn lưu tạm của trình duyệt; chỉnh sửa hiện tại chỉ được giữ trong phiên làm việc này. Hãy lưu sơ đồ sớm để không mất thay đổi khi tải lại.');
+    } else {
+      setDraftStorageWarning(null);
+    }
+  }, [eventId, storageScope, venueId, isDirectVenueMode, zones, bgImageUrl, bgRotation, expectedVersion, mapVersionId, eventShows, versionSyncPending, versionSyncStageRevision, mapDirty, dirty, eventTickets]);
 
   // ============================================================
   // Canvas sizing + background image
@@ -1088,19 +1372,38 @@ export default function MapEditorPage() {
     sectionId: string | undefined,
     sectionClientId?: string,
     sectionName?: string,
+    seatDefinitionIds?: string[],
+    seatDefinitionIdsSpecified?: boolean,
   ) => {
     if (mapLocked || saving) return;
     const current = eventTickets.find((ticket) => ticket.id === ticketId);
     const previous = pendingRelinksRef.current.get(ticketId);
+    const nextCapacity = seatDefinitionIdsSpecified && seatDefinitionIds && seatDefinitionIds.length > 0
+      ? seatDefinitionIds.length
+      : current?.capacity;
     pendingRelinksRef.current.set(ticketId, {
       sectionId,
       sectionClientId,
       sectionName,
       fromSectionId: previous?.fromSectionId ?? current?.seatMapSectionId,
+      ...(seatDefinitionIdsSpecified ? {
+        seatDefinitionIds,
+        seatDefinitionIdsSpecified: true,
+        capacity: nextCapacity,
+      } : {}),
     });
     persistPendingRelinks(eventId, storageScope, pendingRelinksRef.current);
     setEventTickets((ts) =>
-      ts.map((t) => (t.id === ticketId ? { ...t, seatMapSectionId: sectionId } : t)),
+      ts.map((t) => (t.id === ticketId
+        ? {
+            ...t,
+            seatMapSectionId: sectionId,
+            ...(seatDefinitionIdsSpecified ? {
+              seatDefinitionIds,
+              capacity: nextCapacity ?? t.capacity,
+            } : {}),
+          }
+        : t)),
     );
     setDirty(true);
   }, [eventId, storageScope, mapLocked, saving, eventTickets]);
@@ -1245,6 +1548,14 @@ export default function MapEditorPage() {
           seatMapSectionSpecified: true,
           seatMapSectionId,
           expectedRevision,
+          ...(target.seatDefinitionIdsSpecified ? {
+            seatDefinitionIds: target.seatDefinitionIds ?? [],
+            seatDefinitionIdsSpecified: true,
+            capacity: target.capacity ?? (target.seatDefinitionIds?.length ? target.seatDefinitionIds.length : ticket.capacity),
+          } : isClear ? {
+            seatDefinitionIds: [],
+            seatDefinitionIdsSpecified: true,
+          } : {}),
         }, signal);
         const returnedSection = updated?.seatMapSectionId ?? undefined;
         if (!updated || updated.id !== ticketId || updated.showId !== ticket.showId
@@ -1252,7 +1563,12 @@ export default function MapEditorPage() {
           throw new Error('Phản hồi Catalog không khớp liên kết yêu cầu; liên kết vẫn được giữ để thử lại.');
         }
         setEventTickets((current) => current.map((candidate) => candidate.id === ticketId
-          ? { ...candidate, ...updated, showId: updated.showId ?? candidate.showId }
+          ? {
+              ...candidate,
+              ...updated,
+              showId: updated.showId ?? candidate.showId,
+              seatDefinitionIds: updated.seatDefinitionIds?.length ? updated.seatDefinitionIds : undefined,
+            }
           : candidate));
         pendingRelinksRef.current.delete(ticketId);
         persistPendingRelinks(eventId, storageScope, pendingRelinksRef.current);
@@ -1274,11 +1590,6 @@ export default function MapEditorPage() {
     if (syncableShows.length === 0) {
       setVersionSyncPending(false);
       return mapVersionId;
-    }
-    const resuming = Boolean(versionResourceIdRef.current);
-    const assignedVersions = new Set(syncableShows.map((show) => show.mapVersionId).filter(Boolean));
-    if (assignedVersions.size > 1 && !resuming) {
-      throw new Error('Các suất đang dùng nhiều map version; cần đồng bộ từng phiên bản trước khi sửa.');
     }
     const resourceId = versionResourceIdRef.current ?? newMapVersionResourceId();
     versionResourceIdRef.current = resourceId;
@@ -1305,8 +1616,215 @@ export default function MapEditorPage() {
     return version.versionId;
   }, [eventShows, closedShowIds, mapVersionId, expectedVersion, venueId]);
 
+  const refreshRevisionAndKeepEdits = useCallback(async () => {
+    if (!venueId || refreshingRevisionRef.current) return;
+    const targetVenueId = venueId;
+    if (baselineUnknownRef.current) {
+      setConflictMessage('Bản nháp được tạo từ phiên bản cũ không còn lưu bản gốc, nên không thể tự động hợp nhất an toàn. Hãy chọn "Rebase từ live" hoặc "Tải bản mới & bỏ nháp".');
+      toast.error('Không xác định được bản gốc của bản nháp; không thể tự hợp nhất.');
+      return;
+    }
+    const generation = ++refreshGenerationRef.current;
+    refreshAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    refreshAbortControllerRef.current = controller;
+    const signal = controller.signal;
+    const isCurrentRefresh = () => refreshGenerationRef.current === generation
+      && refreshAbortControllerRef.current === controller
+      && !signal.aborted;
+
+    refreshingRevisionRef.current = true;
+    try {
+      const live = await mapApi.getVenueMap(targetVenueId, signal);
+      signal.throwIfAborted();
+      if (!isCurrentRefresh() || currentVenueIdRef.current !== targetVenueId) return;
+      if (live) {
+        // Read local state after the await: edits made while waiting are part of "local".
+        const { zones, bgImageUrl, bgRotation } = latestEditRef.current;
+        const liveZones = live.sections.map(sectionToEditorZone);
+        const normalizeName = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
+        const baselineZones = baselineZonesRef.current;
+        const baseById = new Map(baselineZones.flatMap((z) => z.id ? [[z.id.toLowerCase(), z] as const] : []));
+        const baseByName = new Map(baselineZones.map((z) => [normalizeName(z.name), z] as const));
+        const liveById = new Map(liveZones.flatMap((z) => z.id ? [[z.id.toLowerCase(), z] as const] : []));
+        const liveByName = new Map(liveZones.map((z) => [normalizeName(z.name), z] as const));
+
+        const baseImg = baselineBgImageUrlRef.current ?? undefined;
+        const localImg = bgImageUrl ?? undefined;
+        const liveImg = live.mapImageUrl ?? undefined;
+        const localImgChanged = localImg !== baseImg;
+        const serverImgChanged = liveImg !== baseImg;
+
+        const baseRot = baselineBgRotationRef.current ?? 0;
+        const localRot = bgRotation ?? 0;
+        const liveRot = live.mapImageRotation ?? 0;
+        const localRotChanged = localRot !== baseRot;
+        const serverRotChanged = liveRot !== baseRot;
+
+        let hasFieldConflict = (localImgChanged && serverImgChanged && localImg !== liveImg)
+          || (localRotChanged && serverRotChanged && localRot !== liveRot);
+
+        const retiredIds = new Set([...retiredZonesRef.current.keys()].map((id) => id.toLowerCase()));
+        const mergedLocalZones: EditorZone[] = [];
+
+        for (const localZone of zones) {
+          const idKey = localZone.id?.toLowerCase();
+          const nameKey = normalizeName(localZone.name);
+          const baseZone = idKey ? baseById.get(idKey) : baseByName.get(nameKey);
+          const serverZone = idKey ? liveById.get(idKey) : liveByName.get(nameKey);
+          const localChanged = !baseZone || editorZoneSignature(localZone) !== editorZoneSignature(baseZone);
+
+          if (!serverZone) {
+            if (!baseZone) {
+              mergedLocalZones.push(localZone);
+            } else if (localChanged) {
+              hasFieldConflict = true;
+            }
+            continue;
+          }
+
+          if (!baseZone) {
+            if (editorZoneSignature(localZone) !== editorZoneSignature(serverZone)) {
+              hasFieldConflict = true;
+            }
+            mergedLocalZones.push(localZone);
+            continue;
+          }
+
+          const { merged, hasConflict } = mergeZoneThreeWay(baseZone, localZone, serverZone);
+          if (hasConflict) {
+            hasFieldConflict = true;
+          }
+          mergedLocalZones.push(merged);
+        }
+
+        for (const retiredId of retiredIds) {
+          const baseZone = baseById.get(retiredId);
+          const serverZone = liveById.get(retiredId);
+          if (baseZone && serverZone && editorZoneSignature(serverZone) !== editorZoneSignature(baseZone)) {
+            hasFieldConflict = true;
+          }
+        }
+
+        const mergedIds = new Set(mergedLocalZones.flatMap((z) => z.id ? [z.id.toLowerCase()] : []));
+        const mergedNames = new Set(mergedLocalZones.map((z) => normalizeName(z.name)));
+        const concurrentServerZones = liveZones.filter((lz) => {
+          const idKey = lz.id?.toLowerCase();
+          const nameKey = normalizeName(lz.name);
+          if (idKey) {
+            if (mergedIds.has(idKey) || retiredIds.has(idKey) || baseById.has(idKey)) return false;
+            if (mergedNames.has(nameKey)) {
+              hasFieldConflict = true;
+              return false;
+            }
+            return true;
+          }
+          if (mergedNames.has(nameKey) || baseByName.has(nameKey)) return false;
+          return true;
+        });
+
+        if (hasFieldConflict) {
+          setTokenConflict(true);
+          setConflictMessage('Không thể tự động hợp nhất vì cùng một thuộc tính hoặc khu vực đã bị sửa bởi cả hai phía. Hãy chọn "Rebase từ live" hoặc "Tải bản mới & bỏ nháp".');
+          toast.error('Xung đột trực tiếp trên cùng thuộc tính/khu vực; không thể tự hợp nhất.');
+          return;
+        }
+
+        const nextZones = concurrentServerZones.length > 0
+          ? [...mergedLocalZones, ...concurrentServerZones]
+          : mergedLocalZones;
+        const nextBgImageUrl = localImgChanged ? localImg : liveImg;
+        const nextBgRotation = localRotChanged ? localRot : liveRot;
+
+        setZones(nextZones);
+        setBgImageUrl(nextBgImageUrl);
+        setBgRotation(nextBgRotation);
+        baselineZonesRef.current = liveZones;
+        baselineBgImageUrlRef.current = liveImg;
+        baselineBgRotationRef.current = liveRot;
+        setExpectedVersion(live.version ?? live.expectedVersion);
+        setTokenConflict(false);
+        setConflictMessage(null);
+        toast.info('Đã cập nhật revision mới từ server. Bản chỉnh sửa của bạn được giữ nguyên; bạn có thể bấm Lưu.');
+      }
+    } catch {
+      if (!signal.aborted && isCurrentRefresh() && currentVenueIdRef.current === targetVenueId) {
+        toast.error('Không thể tải revision mới từ server.');
+      }
+    } finally {
+      if (isCurrentRefresh()) refreshingRevisionRef.current = false;
+      if (refreshAbortControllerRef.current === controller) refreshAbortControllerRef.current = null;
+    }
+  }, [venueId, toast]);
+
   const saveMap = useCallback(async () => {
     if (!venueId || mapLocked || tokenConflict || uploadingBg || saving) return;
+
+    if (isDirectVenueMode) {
+      const targetVenueId = venueId;
+      const invalid = zones.find((z) => !z.name.trim() || z.points.length < 6);
+      if (invalid) {
+        toast.error('Mỗi khu vực cần có tên và ít nhất 3 điểm.');
+        return;
+      }
+      const generation = ++saveGenerationRef.current;
+      saveAbortControllerRef.current?.abort();
+      const controller = new AbortController();
+      saveAbortControllerRef.current = controller;
+      const signal = controller.signal;
+      const isCurrentSave = () => saveGenerationRef.current === generation
+        && saveAbortControllerRef.current === controller
+        && !signal.aborted;
+
+      setSaving(true);
+      try {
+        const payload: SaveVenueMapRequest = {
+          mapImageUrl: bgImageUrl ?? null,
+          mapImageRotation: bgRotation,
+          sections: zones.map(editorZoneToRequest),
+        };
+        const result = await mapApi.saveVenueMap(targetVenueId, payload, { expectedVersion, signal });
+        signal.throwIfAborted();
+        if (!isCurrentSave() || currentVenueIdRef.current !== targetVenueId) return;
+        setExpectedVersion(result.version ?? result.expectedVersion);
+        const savedZones = result.sections.map(sectionToEditorZone);
+        baselineZonesRef.current = savedZones;
+        baselineUnknownRef.current = false;
+        baselineBgImageUrlRef.current = bgImageUrl;
+        baselineBgRotationRef.current = bgRotation;
+        setZones(savedZones);
+        setDirty(false);
+        setMapDirty(false);
+        setTokenConflict(false);
+        setConflictMessage(null);
+        setDraftStorageWarning(null);
+        persistMapDraft(eventId, storageScope, null, venueId);
+        toast.success('Đã lưu sơ đồ mẫu địa điểm.');
+      } catch (error) {
+        if (signal.aborted || !isCurrentSave() || currentVenueIdRef.current !== targetVenueId) return;
+        if (error instanceof ApiError && (error.status === 409 || error.status === 412)) {
+          const code = Number(error.problem?.code);
+          if (code === 4003) {
+            setMapLocked(true);
+            setMapLockReason('Sơ đồ mẫu đã bị khóa (đã được sử dụng bởi sự kiện đã mở bán hoặc hoàn thành).');
+          } else {
+            setTokenConflict(true);
+            setConflictMessage('Sơ đồ mẫu đã bị thay đổi bởi phiên khác hoặc phiên bản trên server mới hơn. Bản chỉnh sửa hiện tại được giữ nguyên; bấm "Cập nhật revision & giữ bản sửa" để tiếp tục.');
+          }
+        } else {
+          toast.error(error instanceof Error ? error.message : 'Không thể lưu sơ đồ.');
+        }
+      } finally {
+        if (isCurrentSave()) {
+          setSaving(false);
+        }
+        if (saveAbortControllerRef.current === controller) {
+          saveAbortControllerRef.current = null;
+        }
+      }
+      return;
+    }
+
     const hasSyncableShows = eventShows.some((show) => !closedShowIds.has(show.id));
     const clearVersionOperation = () => {
       versionResourceIdRef.current = undefined;
@@ -1316,14 +1834,15 @@ export default function MapEditorPage() {
       toast.info('Không có thay đổi để lưu.');
       return;
     }
-    const seatedRelinkNames = [...pendingRelinksRef.current.keys()].flatMap((ticketId) => {
+    const seatedRelinkNames = [...pendingRelinksRef.current.entries()].flatMap(([ticketId, target]) => {
       const ticket = eventTickets.find((candidate) => candidate.id === ticketId);
       if (!ticket) return [];
       const sectionKey = effectiveSectionOf(ticket);
       if (!sectionKey) return [];
-      return zones.some((zone) => zone.type === 1 && (zone.id === sectionKey || zone.clientId === sectionKey))
-        ? [ticket.name]
-        : [];
+      const isSeatedZone = zones.some((zone) => zone.type === 1 && (zone.id === sectionKey || zone.clientId === sectionKey));
+      if (!isSeatedZone) return [];
+      if (target.seatDefinitionIdsSpecified && (target.seatDefinitionIds?.length ?? 0) > 0) return [];
+      return [ticket.name];
     });
     if (seatedRelinkNames.length > 0) {
       toast.error(`Hạng vé ghế cố định cần được gán ghế trong Lịch suất diễn: ${seatedRelinkNames.join(', ')}.`);
@@ -1359,8 +1878,9 @@ export default function MapEditorPage() {
           } else {
             if (!isCurrentSave()) return;
             setDirty(false);
+            setDraftStorageWarning(null);
             clearVersionOperation();
-            persistMapDraft(eventId, storageScope, null);
+            persistMapDraft(eventId, storageScope, null, venueId);
             toast.success('Đã thử lại liên kết hạng vé.');
           }
         } catch (error) {
@@ -1394,10 +1914,6 @@ export default function MapEditorPage() {
     );
     if (unresolvedNameRelinks.length > 0) {
       toast.error('Chưa tìm thấy khu vực đích cho một số liên kết hạng vé; hãy chọn lại trước khi lưu.');
-      return;
-    }
-    if (mixedAssignedVersions && !versionResourceIdRef.current) {
-      toast.error('Các suất đang dùng nhiều map version; cần đồng bộ từng phiên bản trước khi lưu.');
       return;
     }
     if (mixedAssignedVersions) {
@@ -1468,6 +1984,10 @@ export default function MapEditorPage() {
     const normalizeName = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
     const applySavedState = (savedZones: EditorZone[], saved: SaveVenueMapResult, token: string | number | undefined) => {
       setZones(savedZones);
+      baselineZonesRef.current = savedZones;
+      baselineUnknownRef.current = false;
+      baselineBgImageUrlRef.current = bgImageUrl;
+      baselineBgRotationRef.current = bgRotation;
       setSelectedClientId(null);
       setExpectedVersion(saved.expectedVersion ?? saved.version ?? saved.etag ?? token);
       knownSectionIdsRef.current.clear();
@@ -1550,9 +2070,10 @@ export default function MapEditorPage() {
       setMapDirty(false);
       setDirty(false);
       setConflictMessage(null);
+      setDraftStorageWarning(null);
       retiredZonesRef.current.clear();
       clearVersionOperation();
-      persistMapDraft(eventId, storageScope, null);
+      persistMapDraft(eventId, storageScope, null, venueId);
       toast.success('Đã lưu sơ đồ chỗ ngồi!');
     };
     const completeTwoPhaseSave = () => {
@@ -1560,8 +2081,9 @@ export default function MapEditorPage() {
       setMapDirty(false);
       setDirty(false);
       setConflictMessage(null);
+      setDraftStorageWarning(null);
       clearVersionOperation();
-      persistMapDraft(eventId, storageScope, null);
+      persistMapDraft(eventId, storageScope, null, venueId);
       toast.success('Đã lưu sơ đồ và hoàn tất chuyển liên kết hạng vé!');
     };
     const finishSecondPhase = async (token: string | number | undefined, allocateResourceId: boolean) => {
@@ -1710,7 +2232,7 @@ export default function MapEditorPage() {
       if (isCurrentSave()) setSaving(false);
       if (saveAbortControllerRef.current === controller) saveAbortControllerRef.current = null;
     }
-  }, [eventId, storageScope, venueId, mapLocked, tokenConflict, uploadingBg, saving, dirty, mapDirty, mapVersionId, zones, expectedVersion, bgImageUrl, bgRotation, eventTickets, eventShows, effectiveSectionOf, runPendingRelinks, syncAssignedMapVersion, mixedAssignedVersions, closedShowIds, setVersionSyncStage, toast]);
+  }, [eventId, storageScope, venueId, isDirectVenueMode, mapLocked, tokenConflict, uploadingBg, saving, dirty, mapDirty, mapVersionId, zones, expectedVersion, bgImageUrl, bgRotation, eventTickets, eventShows, effectiveSectionOf, runPendingRelinks, syncAssignedMapVersion, mixedAssignedVersions, closedShowIds, setVersionSyncStage, toast]);
 
   const exportJson = useCallback(() => {
     if (!venueId) {
@@ -1983,8 +2505,20 @@ export default function MapEditorPage() {
 
   const rebaseFromLive = useCallback(async () => {
     if (!venueId) return;
+    const targetVenueId = venueId;
+    const generation = ++rebaseGenerationRef.current;
+    rebaseAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    rebaseAbortControllerRef.current = controller;
+    const signal = controller.signal;
+    const isCurrentRebase = () => rebaseGenerationRef.current === generation
+      && rebaseAbortControllerRef.current === controller
+      && !signal.aborted;
+
     try {
-      const live = await mapApi.getVenueMap(venueId);
+      const live = await mapApi.getVenueMap(targetVenueId, signal);
+      signal.throwIfAborted();
+      if (!isCurrentRebase() || currentVenueIdRef.current !== targetVenueId) return;
       if (!live) throw new Error('Venue chưa có bản live để rebase.');
       const liveZones = live.sections.map(sectionToEditorZone);
       knownSectionIdsRef.current.clear();
@@ -2004,6 +2538,10 @@ export default function MapEditorPage() {
         }
       }
       setZones(liveZones);
+      baselineZonesRef.current = liveZones;
+      baselineUnknownRef.current = false;
+      baselineBgImageUrlRef.current = live.mapImageUrl;
+      baselineBgRotationRef.current = live.mapImageRotation ?? 0;
       setBgImageUrl(live.mapImageUrl);
       setBgRotation(live.mapImageRotation ?? 0);
       setExpectedVersion(live.expectedVersion ?? live.version ?? live.etag);
@@ -2013,26 +2551,34 @@ export default function MapEditorPage() {
       setVersionSyncPending(false);
       setTokenConflict(false);
       setConflictMessage(null);
+      setDraftStorageWarning(null);
       setSelectedClientId(null);
       setDirty(true);
       setMapDirty(true);
       toast.success('Đã rebase sang bản live; hãy kiểm tra và lưu lại.');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Không thể tải bản live để rebase.');
+      if (!signal.aborted && isCurrentRebase() && currentVenueIdRef.current === targetVenueId) {
+        toast.error(error instanceof Error ? error.message : 'Không thể tải bản live để rebase.');
+      }
+    } finally {
+      if (rebaseAbortControllerRef.current === controller) {
+        rebaseAbortControllerRef.current = null;
+      }
     }
   }, [venueId, toast]);
 
   const discardConflictDraft = useCallback(() => {
-    persistMapDraft(eventId, storageScope, null);
-    persistPendingRelinks(eventId, storageScope, new Map());
+    persistMapDraft(eventId, storageScope, null, venueId);
+    persistPendingRelinks(eventId, storageScope, new Map(), venueId);
     pendingRelinksRef.current.clear();
     retiredZonesRef.current.clear();
     versionResourceIdRef.current = undefined;
     versionSyncStageRef.current = undefined;
     setConflictMessage(null);
     setTokenConflict(false);
+    setDraftStorageWarning(null);
     navigate(0);
-  }, [eventId, storageScope, navigate]);
+  }, [eventId, storageScope, venueId, navigate]);
 
   // ============================================================
   // Render guards
@@ -2145,17 +2691,20 @@ export default function MapEditorPage() {
 
   return (
     <OrganizerLayout
-      activeItem="events"
+      activeItem={isDirectVenueMode ? 'venues' : 'events'}
       title={
         <span className="block truncate text-sm font-bold text-white">
-          Sơ đồ chỗ ngồi{eventTitle ? ` — ${eventTitle}` : ''}
+          {isDirectVenueMode ? `Sơ đồ mẫu — ${venueName || 'Địa điểm'}` : `Sơ đồ chỗ ngồi${eventTitle ? ` — ${eventTitle}` : ''}`}
           {dirty && <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-400">Chưa lưu</span>}
           {versionSyncPending && <span className="ml-1 text-[10px] text-amber-300">Đang đồng bộ version</span>}
         </span>
       }
       headerActions={headerActions}
       onCreateEvent={() => undefined}
-      onNavigate={(item) => item === 'events' && navigate('/my-events')}
+      onNavigate={(item) => {
+        if (item === 'venues') navigate('/my-events/venues');
+        else if (item === 'events') navigate('/my-events');
+      }}
       onNavigateAccount={() => navigate('/admin')}
       onLogout={() => navigate('/')}
     >
@@ -2172,9 +2721,25 @@ export default function MapEditorPage() {
             {backgroundError}
           </div>
         )}
+        {draftStorageWarning && (
+          <div role="alert" className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+            <span>{draftStorageWarning}</span>
+          </div>
+        )}
         {conflictMessage && (
           <div role="alert" className="flex flex-wrap items-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200">
             <span className="min-w-0 flex-1">{conflictMessage}</span>
+            {isDirectVenueMode && (
+              <button
+                type="button"
+                onClick={refreshRevisionAndKeepEdits}
+                disabled={mapLocked || saving}
+                className="rounded border border-emerald-400/50 px-2 py-1 font-semibold text-emerald-300 hover:bg-emerald-400/10"
+              >
+                Cập nhật revision & giữ bản sửa
+              </button>
+            )}
             <button type="button" onClick={rebaseFromLive} disabled={mapLocked || saving} className="rounded border border-sky-400/50 px-2 py-1 font-semibold hover:bg-sky-400/10">
               Rebase từ live
             </button>
@@ -2191,10 +2756,10 @@ export default function MapEditorPage() {
           <div className="flex flex-wrap items-center gap-2 border-b border-[#1f2937] bg-[#111419] px-5 py-2.5">
             <button
               type="button"
-              onClick={() => navigate(`/edit/${eventId}`)}
+              onClick={() => isDirectVenueMode ? navigate(`/my-events/venues/${routeVenueId}`) : navigate(`/edit/${eventId}`)}
               className="mr-1 inline-flex items-center gap-1 text-xs text-[#6b7280] transition hover:text-white"
             >
-              <ArrowLeft className="h-4 w-4" /> Sự kiện
+              <ArrowLeft className="h-4 w-4" /> {isDirectVenueMode ? 'Địa điểm' : 'Sự kiện'}
             </button>
 
             {toolButtons.map(({ key, icon: Icon, label, hotkey }) => (
@@ -2257,6 +2822,84 @@ export default function MapEditorPage() {
               venueName={venueName}
               map={previewMap}
               onExit={() => setPreviewMode(false)}
+              selectedSectionId={previewSectionId}
+              onSelectSection={(secId) => {
+                setPreviewSectionId(secId);
+                if (!secId) {
+                  setPreviewTicketId(null);
+                  setAssignedSeatIds([]);
+                  return;
+                }
+                const matchingTicket = eventTickets.find((t) => effectiveSectionOf(t) === secId)
+                  ?? eventTickets[0]
+                  ?? null;
+                const nextTicketId = previewTicketId && eventTickets.some((t) => t.id === previewTicketId)
+                  ? previewTicketId
+                  : (matchingTicket?.id ?? null);
+                setPreviewTicketId(nextTicketId);
+                const activeTicket = eventTickets.find((t) => t.id === nextTicketId);
+                const pending = nextTicketId ? pendingRelinksRef.current.get(nextTicketId) : undefined;
+                const ticketEffectiveSection = activeTicket ? effectiveSectionOf(activeTicket) : undefined;
+                const sectionSeatSet = new Set(
+                  (previewMap?.sections.find((s) => s.id === secId)?.rows ?? [])
+                    .flatMap((row) => (row.seats ?? []).filter((seat) => seat.isActive).map((seat) => seat.id)),
+                );
+                const rawSeatIds = ticketEffectiveSection === secId
+                  ? (pending?.seatDefinitionIdsSpecified ? (pending.seatDefinitionIds ?? []) : (activeTicket?.seatDefinitionIds ?? []))
+                  : [];
+                setAssignedSeatIds(
+                  sectionSeatSet.size > 0 ? rawSeatIds.filter((seatId) => sectionSeatSet.has(seatId)) : rawSeatIds,
+                );
+              }}
+              tickets={isDirectVenueMode ? [] : eventTickets}
+              selectedTicketId={previewTicketId}
+              onSelectTicket={(ticketId) => {
+                setPreviewTicketId(ticketId);
+                const activeTicket = eventTickets.find((t) => t.id === ticketId);
+                const pending = ticketId ? pendingRelinksRef.current.get(ticketId) : undefined;
+                const ticketEffectiveSection = activeTicket ? effectiveSectionOf(activeTicket) : undefined;
+                const sectionSeatSet = previewSectionId
+                  ? new Set(
+                      (previewMap?.sections.find((s) => s.id === previewSectionId)?.rows ?? [])
+                        .flatMap((row) => (row.seats ?? []).filter((seat) => seat.isActive).map((seat) => seat.id)),
+                    )
+                  : new Set<string>();
+                const rawSeatIds = previewSectionId && ticketEffectiveSection === previewSectionId
+                  ? (pending?.seatDefinitionIdsSpecified ? (pending.seatDefinitionIds ?? []) : (activeTicket?.seatDefinitionIds ?? []))
+                  : [];
+                setAssignedSeatIds(
+                  sectionSeatSet.size > 0 ? rawSeatIds.filter((seatId) => sectionSeatSet.has(seatId)) : rawSeatIds,
+                );
+              }}
+              seatAssignment={previewSectionId ? { sectionId: previewSectionId, selectedSeatIds: assignedSeatIds } : undefined}
+              onSeatAssignmentChange={(nextSeatIds) => {
+                if (isDirectVenueMode || !previewSectionId) {
+                  setAssignedSeatIds(nextSeatIds);
+                  return;
+                }
+                const sectionSeatSet = new Set(
+                  (previewMap?.sections.find((s) => s.id === previewSectionId)?.rows ?? [])
+                    .flatMap((row) => (row.seats ?? []).filter((seat) => seat.isActive).map((seat) => seat.id)),
+                );
+                const scopedSeatIds = sectionSeatSet.size > 0
+                  ? nextSeatIds.filter((seatId) => sectionSeatSet.has(seatId))
+                  : nextSeatIds;
+                setAssignedSeatIds(scopedSeatIds);
+                const targetTicketId = previewTicketId
+                  ?? eventTickets.find((t) => effectiveSectionOf(t) === previewSectionId)?.id
+                  ?? eventTickets[0]?.id;
+                if (!targetTicketId) return;
+                if (!previewTicketId) setPreviewTicketId(targetTicketId);
+                const zone = zones.find((z) => z.id === previewSectionId || z.clientId === previewSectionId);
+                relinkTicket(
+                  targetTicketId,
+                  zone?.id || undefined,
+                  zone?.clientId,
+                  zone?.name,
+                  scopedSeatIds,
+                  true,
+                );
+              }}
             />
           </div>
         ) : (
@@ -2545,10 +3188,10 @@ export default function MapEditorPage() {
                   onPatchRow={patchRow}
                   onRemoveRow={removeRow}
                   onDelete={() => selectedZone && deleteZone(selectedZone.clientId)}
-                  tickets={eventTickets}
+                  tickets={isDirectVenueMode ? [] : eventTickets}
                   effectiveSectionOf={effectiveSectionOf}
-                   capacityValidationUnavailable={mixedAssignedVersions}
-                  onRelinkTicket={relinkTicket}
+                   capacityValidationUnavailable={isDirectVenueMode ? false : mixedAssignedVersions}
+                  onRelinkTicket={isDirectVenueMode ? undefined : relinkTicket}
                   addSeatActive={tool === 'addSeat'}
                   onToggleAddSeat={() => setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))}
                 />
@@ -2567,8 +3210,9 @@ export default function MapEditorPage() {
               </fieldset>
 
               <p className="mt-4 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2.5 text-[11px] leading-relaxed text-[#9ca3af]">
-                Sau khi lưu, dùng ID khu vực làm <strong className="text-white">Seat map section</strong> khi
-                tạo hạng vé Reserved Seating. Khách hàng sẽ thấy đúng sơ đồ này ở trang sự kiện.
+                {isDirectVenueMode
+                  ? 'Đây là sơ đồ mẫu của địa điểm. Các sự kiện tổ chức tại địa điểm này có thể kế thừa sơ đồ mẫu và gắn loại vé theo từng suất diễn.'
+                  : 'Sau khi lưu, dùng ID khu vực làm Seat map section khi tạo hạng vé Reserved Seating. Khách hàng sẽ thấy đúng sơ đồ này ở trang sự kiện.'}
               </p>
             </aside>
           </div>
@@ -3081,27 +3725,69 @@ function PreviewPanel({
   venueName,
   map,
   onExit,
+  selectedSectionId,
+  onSelectSection,
+  tickets = [],
+  selectedTicketId,
+  onSelectTicket,
+  seatAssignment,
+  onSeatAssignmentChange,
 }: {
   venueName: string;
   map: VenueMapDto | null;
   onExit: () => void;
+  selectedSectionId?: string | null;
+  onSelectSection?: (sectionId: string | null) => void;
+  tickets?: EventTicketLink[];
+  selectedTicketId?: string | null;
+  onSelectTicket?: (ticketId: string | null) => void;
+  seatAssignment?: { sectionId: string; selectedSeatIds: string[]; unavailableSeatIds?: string[] };
+  onSeatAssignmentChange?: (seatDefinitionIds: string[]) => void;
 }) {
   if (!map) return null;
+  const selectedSection = selectedSectionId ? map.sections.find((s) => s.id === selectedSectionId) : undefined;
   return (
     <div className="mx-auto max-w-4xl">
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-[#9ca3af]">
           Xem trước góc nhìn khách hàng{venueName ? ` — ${venueName}` : ''}
         </p>
-        <button
-          type="button"
-          onClick={onExit}
-          className="rounded-lg border border-[#1f2937] px-3 py-1.5 text-xs font-bold text-[#9ca3af] transition hover:text-white"
-        >
-          Thoát xem trước
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {selectedSection?.type === 1 && tickets.length > 0 && onSelectTicket && (
+            <label className="flex items-center gap-2 text-xs text-[#9ca3af]">
+              <span>Phân bổ ghế cho vé:</span>
+              <select
+                aria-label="Hạng vé phân bổ ghế"
+                value={selectedTicketId ?? ''}
+                onChange={(e) => onSelectTicket(e.target.value || null)}
+                className="rounded-lg border border-[#1f2937] bg-[#14181f] px-2.5 py-1 text-xs font-semibold text-white outline-none focus:border-[#22c55e] [color-scheme:dark]"
+              >
+                {tickets.map((ticket) => (
+                  <option key={ticket.id} value={ticket.id}>
+                    {ticket.name} ({ticket.capacity} vé)
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button
+            type="button"
+            onClick={onExit}
+            className="rounded-lg border border-[#1f2937] px-3 py-1.5 text-xs font-bold text-[#9ca3af] transition hover:text-white"
+          >
+            Thoát xem trước
+          </button>
+        </div>
       </div>
-      <VenueSeatingMapView map={map} ticketsBySection={{}} height={480} />
+      <VenueSeatingMapView
+        map={map}
+        ticketsBySection={{}}
+        height={480}
+        selectedSectionId={selectedSectionId}
+        onSelectSection={onSelectSection}
+        seatAssignment={seatAssignment}
+        onSeatAssignmentChange={onSeatAssignmentChange}
+      />
     </div>
   );
 }

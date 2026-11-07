@@ -9,6 +9,7 @@ import { ImagePositionModal } from './ImagePositionModal';
 import { EVENT_CATEGORIES } from '../shared/eventCategories';
 import { CURRENCY_OPTIONS, type SupportedCurrency } from '../shared/money';
 import ScopedMediaImage from '../shared/ScopedMediaImage';
+import type { VenueDto } from '../shared/catalogApi';
 
 import {
   Loader2,
@@ -57,6 +58,12 @@ interface StepBasicInfoProps {
   onChange: (patch: Partial<BasicInfoData>) => void;
   onUpload: (file: File, type: 'pc' | 'mobile' | 'logo') => Promise<void>;
   uploadingType: 'pc' | 'mobile' | 'logo' | null;
+  venues?: VenueDto[];
+  venuesLoadError?: boolean;
+  selectedVenueId?: string;
+  onVenueSelect?: (venueId: string) => void;
+  venueMapStatus?: 'idle' | 'loading' | 'empty' | 'forbidden' | 'error';
+  onRetryVenueMap?: () => void;
   readOnly?: boolean;
 }
 
@@ -78,7 +85,19 @@ const LOCATION_DATA: Record<string, { districts: Record<string, string[]> }> = {
 
 const COLOR_OPTIONS = ['#ffffff', '#00b156', '#ef4444', '#eab308'];
 
-export default function StepBasicInfo({ data, onChange, onUpload, uploadingType, readOnly = false }: StepBasicInfoProps) {
+export default function StepBasicInfo({
+  data,
+  onChange,
+  onUpload,
+  uploadingType,
+  venues = [],
+  venuesLoadError = false,
+  selectedVenueId,
+  onVenueSelect,
+  venueMapStatus = 'idle',
+  onRetryVenueMap,
+  readOnly = false,
+}: StepBasicInfoProps) {
   const fileInputId = useId();
   const mobileInputId = `${fileInputId}-mobile`;
   const pcInputId = `${fileInputId}-pc`;
@@ -128,14 +147,6 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType,
   const pick = (file: File | undefined, type: 'pc' | 'mobile' | 'logo') => {
     if (!file) return;
     void onUpload(file, type);
-  };
-
-  const handleProvinceChange = (p: string) => {
-    onChange({ province: p, district: '', ward: '' });
-  };
-
-  const handleDistrictChange = (d: string) => {
-    onChange({ district: d, ward: '' });
   };
 
   const availableDistricts = data.province && LOCATION_DATA[data.province]
@@ -284,53 +295,169 @@ export default function StepBasicInfo({ data, onChange, onUpload, uploadingType,
 
         {data.mode === 'Offline' && (
           <div className="space-y-3 pt-2">
+            {onVenueSelect && (
+              <div>
+                <label htmlFor="saved-venue" className="mb-1.5 block text-[11px] font-bold text-[#9ca3af] uppercase tracking-wider">Địa điểm đã lưu</label>
+                <select
+                  id="saved-venue"
+                  value={selectedVenueId ?? ''}
+                  onChange={(e) => onVenueSelect(e.target.value)}
+                  className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-sm text-white outline-none focus:border-[#00b156] [color-scheme:dark]"
+                >
+                  <option value="">Tạo địa điểm mới</option>
+                  {venues.map((venue) => (
+                    <option key={venue.id} value={venue.id}>
+                      {venue.name}{venue.province ? ` · ${venue.province}` : ''}
+                    </option>
+                  ))}
+                </select>
+                <p className={`mt-1 text-[11px] ${venuesLoadError ? 'text-amber-300' : 'text-muted'}`}>
+                  {venuesLoadError ? 'Không tải được địa điểm đã lưu. Thử tải lại trang hoặc tiếp tục tạo địa điểm mới.' : 'Chọn địa điểm cũ để dùng lại sơ đồ ghế đã lưu.'}
+                </p>
+              </div>
+            )}
+
+            {selectedVenueId && (
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                <div>
+                  <p className="font-semibold">Địa điểm dùng chung (Chỉ đọc)</p>
+                  <p className="text-[11px] text-amber-200/80 mt-0.5">
+                    Thông tin địa điểm đang ở chế độ chỉ đọc. Thay đổi thông tin địa điểm này sẽ ảnh hưởng tới tất cả các sự kiện dùng cùng địa điểm.
+                  </p>
+                </div>
+                <a
+                  href={`/my-events/venues/${selectedVenueId}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="shrink-0 rounded-lg border border-amber-400/40 bg-amber-400/20 px-3 py-1.5 text-xs font-bold text-amber-100 hover:bg-amber-400/30 transition"
+                >
+                  Sửa địa điểm
+                </a>
+              </div>
+            )}
+
+            {venueMapStatus === 'loading' && (
+              <div className="flex items-center gap-2 rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3.5 py-2.5 text-xs text-[#9ca3af]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00b156]" />
+                <span>Đang tải sơ đồ mẫu của địa điểm...</span>
+              </div>
+            )}
+            {venueMapStatus === 'empty' && (
+              <p className="rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3.5 py-2.5 text-xs text-[#9ca3af]">
+                Địa điểm này chưa có sơ đồ mẫu.
+              </p>
+            )}
+            {venueMapStatus === 'forbidden' && (
+              <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs font-semibold text-red-300">
+                Bạn không có quyền truy cập sơ đồ của địa điểm này.
+              </p>
+            )}
+            {venueMapStatus === 'error' && (
+              <div className="flex items-center justify-between rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
+                <span>Lỗi khi tải sơ đồ địa điểm.</span>
+                {onRetryVenueMap && (
+                  <button
+                    type="button"
+                    onClick={onRetryVenueMap}
+                    className="rounded bg-red-500/20 hover:bg-red-500/30 px-2.5 py-1 text-[11px] font-bold text-red-100 transition"
+                  >
+                    Thử lại
+                  </button>
+                )}
+              </div>
+            )}
+
             <div>
               <label className="mb-1.5 block text-[11px] font-bold text-[#9ca3af] uppercase tracking-wider">Địa điểm *</label>
               <input
                 type="text"
                 value={data.venueName}
+                readOnly={!!selectedVenueId || readOnly}
+                disabled={!!selectedVenueId || readOnly}
                 onChange={(e) => onChange({ venueName: e.target.value })}
                 placeholder="Tên địa điểm tổ chức..."
-                className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-sm text-white outline-none focus:border-[#00b156] transition"
+                className={`w-full rounded-lg border border-[#1f2937] px-4 py-2.5 text-sm transition outline-none ${
+                  selectedVenueId || readOnly
+                    ? 'bg-[#181d24] text-[#9ca3af] cursor-not-allowed'
+                    : 'bg-[#0c0f12] text-white focus:border-[#00b156]'
+                }`}
               />
             </div>
-            {/* Tỉnh / Quận / Xã kết nối linh hoạt */}
-            <div className="grid grid-cols-3 gap-3">
-              <select
-                value={data.province}
-                onChange={(e) => handleProvinceChange(e.target.value)}
-                className="rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-xs text-white outline-none focus:border-[#00b156] [color-scheme:dark]"
-              >
-                <option value="">Tỉnh/Thành phố</option>
-                {Object.keys(LOCATION_DATA).map((p) => <option key={p} value={p}>{p}</option>)}
-              </select>
-
-              <select
-                value={data.district}
-                disabled={!data.province}
-                onChange={(e) => handleDistrictChange(e.target.value)}
-                className="rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-40 [color-scheme:dark]"
-              >
-                <option value="">Quận/Huyện</option>
-                {availableDistricts.map((d) => <option key={d} value={d}>{d}</option>)}
-              </select>
-
-              <select
-                value={data.ward}
-                disabled={!data.district}
-                onChange={(e) => onChange({ ward: e.target.value })}
-                className="rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-40 [color-scheme:dark]"
-              >
-                <option value="">Phường/Xã</option>
-                {availableWards.map((w) => <option key={w} value={w}>{w}</option>)}
-              </select>
+            {/* Keep known locations as suggestions, while allowing every locality to be entered. */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label htmlFor="venue-province" className="mb-1 block text-xs text-muted">Tỉnh/Thành phố</label>
+                <input
+                  id="venue-province"
+                  list={`${fileInputId}-provinces`}
+                  value={data.province}
+                  readOnly={!!selectedVenueId || readOnly}
+                  disabled={!!selectedVenueId || readOnly}
+                  onChange={(e) => onChange({ province: e.target.value })}
+                  placeholder="Nhập tỉnh/thành phố"
+                  className={`w-full rounded-lg border border-[#1f2937] px-3 py-2.5 text-sm outline-none ${
+                    selectedVenueId || readOnly
+                      ? 'bg-[#181d24] text-[#9ca3af] cursor-not-allowed'
+                      : 'bg-[#0c0f12] text-white focus:border-[#00b156]'
+                  }`}
+                />
+                <datalist id={`${fileInputId}-provinces`}>
+                  {Object.keys(LOCATION_DATA).map((province) => <option key={province} value={province} />)}
+                </datalist>
+              </div>
+              <div>
+                <label htmlFor="venue-district" className="mb-1 block text-xs text-muted">Quận/Huyện</label>
+                <input
+                  id="venue-district"
+                  list={`${fileInputId}-districts`}
+                  value={data.district}
+                  readOnly={!!selectedVenueId || readOnly}
+                  disabled={!!selectedVenueId || readOnly}
+                  onChange={(e) => onChange({ district: e.target.value })}
+                  placeholder="Nhập quận/huyện"
+                  className={`w-full rounded-lg border border-[#1f2937] px-3 py-2.5 text-sm outline-none ${
+                    selectedVenueId || readOnly
+                      ? 'bg-[#181d24] text-[#9ca3af] cursor-not-allowed'
+                      : 'bg-[#0c0f12] text-white focus:border-[#00b156]'
+                  }`}
+                />
+                <datalist id={`${fileInputId}-districts`}>
+                  {availableDistricts.map((district) => <option key={district} value={district} />)}
+                </datalist>
+              </div>
+              <div>
+                <label htmlFor="venue-ward" className="mb-1 block text-xs text-muted">Phường/Xã</label>
+                <input
+                  id="venue-ward"
+                  list={`${fileInputId}-wards`}
+                  value={data.ward}
+                  readOnly={!!selectedVenueId || readOnly}
+                  disabled={!!selectedVenueId || readOnly}
+                  onChange={(e) => onChange({ ward: e.target.value })}
+                  placeholder="Nhập phường/xã"
+                  className={`w-full rounded-lg border border-[#1f2937] px-3 py-2.5 text-sm outline-none ${
+                    selectedVenueId || readOnly
+                      ? 'bg-[#181d24] text-[#9ca3af] cursor-not-allowed'
+                      : 'bg-[#0c0f12] text-white focus:border-[#00b156]'
+                  }`}
+                />
+                <datalist id={`${fileInputId}-wards`}>
+                  {availableWards.map((ward) => <option key={ward} value={ward} />)}
+                </datalist>
+              </div>
             </div>
             <input
               type="text"
               value={data.addressDetail}
+              readOnly={!!selectedVenueId || readOnly}
+              disabled={!!selectedVenueId || readOnly}
               onChange={(e) => onChange({ addressDetail: e.target.value })}
               placeholder="Số nhà, tên đường..."
-              className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-xs text-white outline-none focus:border-[#00b156] transition"
+              className={`w-full rounded-lg border border-[#1f2937] px-3 py-2.5 text-xs transition outline-none ${
+                selectedVenueId || readOnly
+                  ? 'bg-[#181d24] text-[#9ca3af] cursor-not-allowed'
+                  : 'bg-[#0c0f12] text-white focus:border-[#00b156]'
+              }`}
             />
           </div>
         )}

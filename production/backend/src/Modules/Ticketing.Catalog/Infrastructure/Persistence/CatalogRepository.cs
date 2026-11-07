@@ -25,6 +25,12 @@ public sealed class CatalogRepository : ICatalogRepository
     public async Task<Venue?> GetVenueByIdAsync(Guid id, CancellationToken ct = default)
         => await _db.Venues.FirstOrDefaultAsync(v => v.Id == id, ct);
 
+    public async Task<List<Venue>> GetVenuesForOrganizerAsync(Guid organizerId, Guid organizationId, CancellationToken ct = default)
+        => await _db.Venues.AsNoTracking()
+            .Where(v => v.OrganizerId == organizerId && v.OrganizationId == organizationId)
+            .OrderBy(v => v.Name)
+            .ToListAsync(ct);
+
     public async Task<bool> UpdateVenueIfUnpublishedAsync(
         Guid venueId, Action<Venue> update, CancellationToken ct = default)
     {

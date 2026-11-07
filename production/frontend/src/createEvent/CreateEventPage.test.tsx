@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CreateEventPage from './CreateEventPage';
+import { setCurrentOrganizationId } from '../shared/organizationContext';
 import { ToastProvider } from '../components/ui/Toast';
 
 // Mock map view & tiptap editor if needed
@@ -215,7 +216,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     expect(screen.queryByRole('option', { name: /Live Zone/ })).not.toBeInTheDocument();
   });
 
-  it('từ chối event có nhiều map version thay vì gom về một bản', async () => {
+  it('cho phép nạp sơ đồ khi các suất có nhiều map version khác nhau', async () => {
     const mixedDraft = {
       ...mockEventDraft,
       shows: [
@@ -223,9 +224,21 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
         { ...mockEventDraft.shows[0], id: 'show-2', mapVersionId: 'map-version-b' },
       ],
     };
+    const mockMapA = {
+      venueId: 'venue-456',
+      version: 1,
+      sections: [{ id: 'sec-a', name: 'Section A', type: 0, points: [0,0,10,0,10,10,0,10], gaCapacity: 10, rows: [] }],
+    };
+    const mockMapB = {
+      venueId: 'venue-456',
+      version: 1,
+      sections: [{ id: 'sec-b', name: 'Section B', type: 0, points: [0,0,10,0,10,10,0,10], gaCapacity: 15, rows: [] }],
+    };
     const fetchMock = vi.fn(async (url: string) => {
       if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(mixedDraft);
       if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
+      if (url.includes('/api/map/versions/map-version-a')) return jsonResponse(mockMapA);
+      if (url.includes('/api/map/versions/map-version-b')) return jsonResponse(mockMapB);
       return jsonResponse(null, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -233,8 +246,9 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     renderEditPage();
 
     expect(await screen.findByDisplayValue('Hòa Nhạc Mùa Thu')).toBeInTheDocument();
-    expect(await screen.findByText(/nhiều map version/i)).toBeInTheDocument();
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/map/'))).toBe(false);
+    expect(screen.queryByText(/nhiều map version/i)).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/map/versions/map-version-a'))).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/map/versions/map-version-b'))).toBe(true);
   });
 
   it('does not show the create policy again after a page reload in the same session', async () => {
@@ -379,7 +393,8 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     expect(capacityInput).not.toBeDisabled();
 
     // Section dropdown is ENABLED
-    const sectionSelect = screen.getAllByRole('combobox')[1];
+    const sectionCombos = screen.getAllByRole('combobox');
+    const sectionSelect = sectionCombos[1] ?? sectionCombos[0];
     expect(sectionSelect).not.toBeDisabled();
   });
 
@@ -696,5 +711,359 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     expect((await screen.findAllByText(/Sự kiện offline cần sơ đồ venue trước khi gửi duyệt/i)).length).toBeGreaterThan(0);
     expect(fetchMock.mock.calls.some(([url, init]) =>
       String(url).includes('/api/catalog/events/event-123/submit') && init?.method === 'POST')).toBe(false);
+  });
+
+  it('navigates to /my-events/venues when clicking Địa điểm in organizer nav', async () => {
+    sessionStorage.setItem('ticketing.create-event-policy-acknowledged', 'true');
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/api/catalog/venues/mine')) return jsonResponse([mockVenue]);
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/create']}>
+          <Routes>
+            <Route path="/create" element={<CreateEventPage />} />
+            <Route path="/my-events/venues" element={<div data-testid="venues-page">Venues Page</div>} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+
+    const venuesBtn = await screen.findByRole('button', { name: /Địa điểm/i });
+    fireEvent.click(venuesBtn);
+    expect(await screen.findByTestId('venues-page')).toBeInTheDocument();
+  });
+
+  it('reloads available venues when ticketing:organization-changed event fires', async () => {
+    sessionStorage.setItem('ticketing.create-event-policy-acknowledged', 'true');
+    setCurrentOrganizationId('org-1');
+    let callCount = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/api/catalog/venues/mine')) {
+        callCount++;
+        return jsonResponse(callCount === 1 ? [mockVenue] : [{ ...mockVenue, id: 'venue-org-2', name: 'Org 2 Venue' }]);
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/create']}>
+          <CreateEventPage />
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByRole('option', { name: /Nhà Hát Thành Phố/i })).toBeInTheDocument();
+
+    act(() => {
+      setCurrentOrganizationId('org-2');
+    });
+
+    expect(await screen.findByRole('option', { name: /Org 2 Venue/i })).toBeInTheDocument();
+  });
+
+  it('bỏ qua phản hồi Venue trễ từ organization cũ khi đổi organization liên tiếp', async () => {
+    sessionStorage.setItem('ticketing.create-event-policy-acknowledged', 'true');
+    setCurrentOrganizationId('org-1');
+    let resolveOrg1!: (value: Response) => void;
+    let callCount = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/api/catalog/venues/mine')) {
+        callCount++;
+        if (callCount === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveOrg1 = resolve;
+          });
+        }
+        return jsonResponse([{ ...mockVenue, id: 'venue-org-2', name: 'Địa điểm Org Mới' }]);
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/create']}>
+          <CreateEventPage />
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+
+    act(() => {
+      setCurrentOrganizationId('org-2');
+    });
+
+    expect(await screen.findByRole('option', { name: /Địa điểm Org Mới/i })).toBeInTheDocument();
+
+    act(() => {
+      resolveOrg1(jsonResponse([{ ...mockVenue, id: 'venue-org-1', name: 'Địa điểm Org Cũ' }]));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: /Địa điểm Org Mới/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('option', { name: /Địa điểm Org Cũ/i })).not.toBeInTheDocument();
+  });
+
+  it('xóa Venue đang chọn nếu không thuộc organization mới khi đổi organization ở màn tạo sự kiện', async () => {
+    sessionStorage.setItem('ticketing.create-event-policy-acknowledged', 'true');
+    setCurrentOrganizationId('org-1');
+
+    let currentOrg = 'org-1';
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/api/catalog/venues/mine')) {
+        if (currentOrg === 'org-1') {
+          return jsonResponse([{ ...mockVenue, id: 'venue-org-1', name: 'Địa điểm Org A' }]);
+        }
+        return jsonResponse([{ ...mockVenue, id: 'venue-org-2', name: 'Địa điểm Org B' }]);
+      }
+      if (url.includes('/api/map/venues/')) {
+        return jsonResponse({ venueId: 'venue-org-1', version: 1, sections: [] });
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/create']}>
+          <CreateEventPage />
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+
+    const venueSelect = await screen.findByLabelText(/Địa điểm đã lưu/i);
+    await screen.findByRole('option', { name: /Địa điểm Org A/i });
+    fireEvent.change(venueSelect, { target: { value: 'venue-org-1' } });
+    expect((venueSelect as HTMLSelectElement).value).toBe('venue-org-1');
+
+    act(() => {
+      currentOrg = 'org-2';
+      setCurrentOrganizationId('org-2');
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: /Địa điểm Org B/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('option', { name: /Địa điểm Org A/i })).not.toBeInTheDocument();
+    expect((venueSelect as HTMLSelectElement).value).toBe('');
+  });
+
+  it('giới hạn dropdown khu vực theo snapshot của suất đang sửa', async () => {
+    const twoShowDraft = {
+      ...mockEventDraft,
+      shows: [
+        { ...mockEventDraft.shows[0], id: 'show-1', mapVersionId: 'snapshot-a' },
+        {
+          ...mockEventDraft.shows[0],
+          id: 'show-2',
+          startAt: '2026-10-16T19:00:00Z',
+          endAt: '2026-10-16T22:00:00Z',
+          mapVersionId: 'snapshot-b',
+          ticketTypes: [{
+            ...mockEventDraft.shows[0].ticketTypes[0],
+            id: 'ticket-2',
+            showId: 'show-2',
+            name: 'Vé Suất 2',
+          }],
+        },
+      ],
+    };
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(twoShowDraft);
+      if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
+      if (url.includes('/api/map/versions/snapshot-a')) {
+        return jsonResponse({
+          venueId: 'venue-456',
+          version: 1,
+          sections: [{ id: 'sec-shared', name: 'Khu Chung', type: 0, gaCapacity: 50, rows: [] }],
+        });
+      }
+      if (url.includes('/api/map/versions/snapshot-b')) {
+        return jsonResponse({
+          venueId: 'venue-456',
+          version: 2,
+          sections: [
+            { id: 'sec-shared', name: 'Khu Chung', type: 0, gaCapacity: 120, rows: [] },
+            { id: 'sec-only-b', name: 'Khu Riêng Suất 2', type: 0, gaCapacity: 30, rows: [] },
+          ],
+        });
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderEditPage();
+    await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+
+    // Edit ticket on show-1: should only see Khu Chung (50 chỗ), NOT Khu Riêng Suất 2 or 120 chỗ
+    const editButtons = await screen.findAllByTitle('Chỉnh sửa vé');
+    fireEvent.click(editButtons[0]!);
+    expect(await screen.findByRole('option', { name: /Khu Chung · Tự do · 50 chỗ/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Khu Riêng Suất 2/ })).not.toBeInTheDocument();
+  });
+
+  it('cho phép chọn một phần ghế trong khu ghế cố định và gửi seatDefinitionIds khi lưu', async () => {
+    const seatedSection = {
+      id: 'sec-seated',
+      name: 'Khu Ghế VIP',
+      type: 1,
+      seatCount: 2,
+      rows: [{
+        id: 'row-a',
+        rowLabel: 'A',
+        seatCount: 2,
+        seats: [
+          { id: 'seat-a1', seatNumber: '1', isActive: true },
+          { id: 'seat-a2', seatNumber: '2', isActive: true },
+        ],
+      }],
+    };
+    const draftWithShow = {
+      ...mockEventDraft,
+      shows: [{ ...mockEventDraft.shows[0], mapVersionId: 'snapshot-seated' }],
+    };
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(draftWithShow);
+      if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
+      if (url.includes('/api/map/versions/snapshot-seated')) {
+        return jsonResponse({ venueId: 'venue-456', version: 1, sections: [seatedSection] });
+      }
+      if (url.includes('/api/map/venues/venue-456')) {
+        return jsonResponse({ venueId: 'venue-456', version: 1, sections: [seatedSection] });
+      }
+      if (init?.method === 'PUT' && url.includes('/api/catalog/events/event-123')) {
+        return jsonResponse(draftWithShow);
+      }
+      if (init?.method === 'POST' && url.includes('/api/catalog/shows/show-1/ticket-types')) {
+        const body = JSON.parse(String(init.body));
+        return jsonResponse({
+          id: 'ticket-seated-1',
+          showId: 'show-1',
+          ...body,
+        }, 201);
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderEditPage();
+    await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+
+    fireEvent.click(await screen.findByRole('button', { name: /Tạo loại vé mới/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Nhập tên loại vé/i), { target: { value: 'Vé Hàng A' } });
+    fireEvent.change(screen.getByLabelText(/Khu vực sơ đồ ghế/i), { target: { value: 'sec-seated' } });
+
+    // Uncheck seat A-2 so only A-1 remains selected
+    const seatA2 = await screen.findByText('A-2');
+    fireEvent.click(seatA2);
+
+    // Save ticket in modal
+    const modalSaveButtons = screen.getAllByRole('button', { name: /^Lưu$/ });
+    fireEvent.click(modalSaveButtons[modalSaveButtons.length - 1]!);
+
+    // Click top header Save to persist draft
+    fireEvent.click(screen.getAllByRole('button', { name: /^Lưu$/ })[0]!);
+
+    await waitFor(() => {
+      const postCall = fetchMock.mock.calls.find(
+        ([url, init]) => String(url).includes('/api/catalog/shows/show-1/ticket-types') && init?.method === 'POST',
+      );
+      expect(postCall).toBeTruthy();
+      const payload = JSON.parse(String(postCall?.[1]?.body));
+      expect(payload.seatMapSectionId).toBe('sec-seated');
+      expect(payload.seatDefinitionIds).toEqual(['seat-a1']);
+      expect(payload.capacity).toBe(1);
+    });
+  });
+
+  it('giữ liên kết khu vực mới của hạng vé đã lưu sau khi gỡ liên kết cũ lúc đổi Venue', async () => {
+    const oldVenue = { ...mockVenue, id: 'venue-old', name: 'Nhà Hát Cũ' };
+    const newVenue = { ...mockVenue, id: 'venue-new', name: 'Nhà Hát Mới' };
+    const draftWithLinkedTicket = {
+      ...mockEventDraft,
+      venueId: 'venue-new',
+      shows: [{
+        ...mockEventDraft.shows[0],
+        mapVersionId: undefined,
+        ticketTypes: [{
+          ...mockEventDraft.shows[0].ticketTypes[0],
+          id: 'ticket-1',
+          revision: 2,
+          seatMapSectionId: 'sec-old',
+        }],
+      }],
+    };
+    const newVenueMap = {
+      venueId: 'venue-new',
+      version: 1,
+      sections: [{ id: 'sec-new', name: 'Khu Mới', type: 0, gaCapacity: 80, rows: [] }],
+    };
+
+    const ticketPutPayloads: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(draftWithLinkedTicket);
+      if (url.includes('/api/catalog/venues/mine')) return jsonResponse([oldVenue, newVenue]);
+      if (url.includes('/api/catalog/venues/venue-new')) return jsonResponse(newVenue);
+      if (url.includes('/api/map/venues/venue-new/versions') && init?.method === 'POST') {
+        return jsonResponse({
+          versionId: 'ver-new-1',
+          venueId: 'venue-new',
+          versionNumber: 1,
+          schemaVersion: 1,
+          createdAt: '2026-09-20T00:00:00Z',
+        }, 201);
+      }
+      if (url.includes('/api/map/venues/venue-new')) return jsonResponse(newVenueMap);
+      if (init?.method === 'PUT' && url.includes('/api/catalog/events/event-123')) {
+        return jsonResponse(draftWithLinkedTicket);
+      }
+      if (init?.method === 'POST' && url.includes('/api/catalog/shows/show-1/map-version')) {
+        return jsonResponse({ ...draftWithLinkedTicket.shows[0], mapVersionId: 'ver-new-1' });
+      }
+      if (init?.method === 'PUT' && url.includes('/api/catalog/ticket-types/ticket-1')) {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        ticketPutPayloads.push(body);
+        return jsonResponse({
+          ...draftWithLinkedTicket.shows[0].ticketTypes[0],
+          seatMapSectionId: body.seatMapSectionId ?? null,
+          capacity: body.capacity ?? 100,
+          revision: Number(body.expectedRevision ?? 2) + 1,
+        });
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderEditPage();
+    await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
+
+    // Step 2: select new section 'sec-new' for existing ticket-1 (which was persisted with 'sec-old')
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(await screen.findByTitle('Chỉnh sửa vé'));
+    fireEvent.change(await screen.findByLabelText(/Khu vực sơ đồ ghế/i), { target: { value: 'sec-new' } });
+
+    const modalSaveButtons = screen.getAllByRole('button', { name: /^Lưu$/ });
+    fireEvent.click(modalSaveButtons[modalSaveButtons.length - 1]!);
+
+    // Click header Save
+    fireEvent.click(screen.getAllByRole('button', { name: /^Lưu$/ })[0]!);
+
+    await waitFor(() => {
+      expect(ticketPutPayloads).toHaveLength(2);
+    });
+    // First PUT unlinks old section before assignMapVersion
+    expect(ticketPutPayloads[0]?.seatMapSectionId).toBeUndefined();
+    expect(ticketPutPayloads[0]?.expectedRevision).toBe(2);
+    // Second PUT links the newly selected section 'sec-new'
+    expect(ticketPutPayloads[1]?.seatMapSectionId).toBe('sec-new');
+    expect(ticketPutPayloads[1]?.expectedRevision).toBe(3);
   });
 });

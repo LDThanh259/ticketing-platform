@@ -21,6 +21,7 @@ export interface MapSeatDto {
 
 /** Payload tạo ghế chi tiết khi lưu (chế độ layout tay). */
 export interface SeatRequestDto {
+  id?: string;
   seatNumber: string;
   positionX?: number | null;
   positionY?: number | null;
@@ -94,6 +95,8 @@ export interface SaveVenueMapRequest {
       seatCount: number;
       /** Layout chi tiết — khi có mặt server đồng bộ đúng danh sách này, bỏ qua seatCount */
       seats?: SeatRequestDto[];
+      /** Preserve identities for generated grid seats in a show snapshot. */
+      seatIds?: string[];
     }>;
   }>;
 }
@@ -179,6 +182,22 @@ export const mapApi = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
       body: JSON.stringify({ resourceId, ...(expectedVersion == null ? {} : { expectedVersion }) }),
+      signal,
+    });
+  },
+
+  /** Create an immutable show map snapshot without changing the venue template. */
+  createMapVersionFromSnapshot(
+    venueId: string,
+    resourceId: string,
+    snapshot: SaveVenueMapRequest,
+    expectedVersion?: string | number,
+    signal?: AbortSignal,
+  ): Promise<MapVersionDto> {
+    return apiFetch(`${BASE}/venues/${venueId}/versions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
+      body: JSON.stringify({ resourceId, ...(expectedVersion == null ? {} : { expectedVersion }), snapshot }),
       signal,
     });
   },

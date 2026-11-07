@@ -1424,9 +1424,53 @@ public sealed class VenueMapServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateMapVersion_WithSnapshot_RejectsNonZeroExpectedVersionWhenVenueHasNoLiveMap()
+    {
+        var venueId = Guid.NewGuid();
+        var error = await Assert.ThrowsAsync<ConflictException>(() =>
+            _service.CreateMapVersionAsync(venueId, TestOwner, Guid.NewGuid(), TestOrganization, 1, snapshot: SampleRequest()));
+
+        Assert.Equal(BusinessErrorCodes.MapVersionConflict, error.ErrorCode);
+        Assert.Empty(await _db.MapVersions.Where(v => v.CatalogVenueId == venueId).ToListAsync());
+    }
+
+    [Fact]
     public async Task CreateMapVersion_EmptyResourceId_IsValidationError()
     {
         await Assert.ThrowsAsync<VenueMapValidationException>(() =>
             _service.CreateMapVersionAsync(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, TestOrganization));
+    }
+
+    [Fact]
+    public async Task CreateMapVersion_WithSnapshot_RejectsDuplicateRowIdAcrossSections()
+    {
+        var venueId = Guid.NewGuid();
+        var sharedRowId = Guid.NewGuid();
+        var snapshot = new SaveVenueMapRequest(
+            null,
+            0,
+            [
+                new SectionRequest(
+                    null,
+                    "Section 1",
+                    (int)SectionType.Seated,
+                    [0, 0, 10, 0, 10, 10, 0, 10],
+                    "#3b82f6",
+                    null,
+                    [new RowRequest(sharedRowId, "Row A", 0, 1, [new SeatRequest("1", 0, 0, true, Guid.NewGuid())])]),
+                new SectionRequest(
+                    null,
+                    "Section 2",
+                    (int)SectionType.Seated,
+                    [20, 0, 30, 0, 30, 10, 20, 10],
+                    "#10b981",
+                    null,
+                    [new RowRequest(sharedRowId, "Row B", 0, 1, [new SeatRequest("1", 20, 0, true, Guid.NewGuid())])]),
+            ]);
+
+        var error = await Assert.ThrowsAsync<VenueMapValidationException>(() =>
+            _service.CreateMapVersionAsync(venueId, TestOwner, Guid.NewGuid(), TestOrganization, 0, snapshot: snapshot));
+
+        Assert.Contains("ID hàng bị trùng", error.Message);
     }
 }

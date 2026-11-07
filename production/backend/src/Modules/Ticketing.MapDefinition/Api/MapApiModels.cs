@@ -41,13 +41,16 @@ public sealed record RowRequest(
     /// Layout ghế chi tiết (tuỳ chọn). Khi có mặt → server đồng bộ theo ĐÚNG danh sách
     /// này (cho phép tắt/bật ghế, thêm ghế ngoài lưới); <see cref="SeatCount"/> bị bỏ qua.
     /// </summary>
-    [property: JsonPropertyName("seats")] IReadOnlyList<SeatRequest>? Seats = null);
+    [property: JsonPropertyName("seats")] IReadOnlyList<SeatRequest>? Seats = null,
+    /// <summary>Stable IDs for generated seats when storing an independent show snapshot.</summary>
+    [property: JsonPropertyName("seatIds")] IReadOnlyList<Guid>? SeatIds = null);
 
 public sealed record SeatRequest(
     [property: JsonPropertyName("seatNumber")] string SeatNumber,
     [property: JsonPropertyName("positionX")] decimal? PositionX,
     [property: JsonPropertyName("positionY")] decimal? PositionY,
-    [property: JsonPropertyName("isActive")] bool IsActive = true);
+    [property: JsonPropertyName("isActive")] bool IsActive = true,
+    [property: JsonPropertyName("id")] Guid? Id = null);
 
 /// <summary>
 /// Kết quả save — trả về DTO đầy đủ sau khi commit để client cập nhật
@@ -62,4 +65,5 @@ public sealed record CreateMapVersionRequest(
     [property: JsonPropertyName("resourceId")] Guid ResourceId,
     [property: JsonPropertyName("expectedVersion")]
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
-    long? ExpectedVersion = null);
+    long? ExpectedVersion = null,
+    [property: JsonPropertyName("snapshot")] SaveVenueMapRequest? Snapshot = null);
