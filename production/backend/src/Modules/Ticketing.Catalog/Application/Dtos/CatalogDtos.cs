@@ -49,6 +49,7 @@ public sealed record ShowDto
 /// </summary>
 public sealed record EventDto
 {
+    public VenueDto? VenueSnapshot { get; init; }
     public Guid Id { get; init; }
     public string Title { get; init; } = null!;
     public string? Description { get; init; }
@@ -120,6 +121,7 @@ public sealed record PublicEventCategoryDto
 
 public sealed record PublicEventDto
 {
+    public VenueDto? VenueSnapshot { get; init; }
     public Guid Id { get; init; }
     public string Title { get; init; } = null!;
     public string? Description { get; init; }

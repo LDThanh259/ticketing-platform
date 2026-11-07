@@ -110,7 +110,9 @@ function EventDetail({
       setShowId(requestedShowId && value.shows.some((show) => show.id === requestedShowId)
         ? requestedShowId
         : value.shows[0]?.id ?? '');
-      if (value.venueId) {
+      if (value.venueSnapshot) {
+        setVenue(value.venueSnapshot);
+      } else if (value.venueId) {
         catalogApi.getVenue(value.venueId, abort.signal).then((result) => {
           if (!abort.signal.aborted) setVenue(result);
         }).catch(() => { /* Optional public venue read. */ });

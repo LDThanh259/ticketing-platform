@@ -422,7 +422,7 @@ export default function EventOverviewPage() {
         setCatalogEvent(eventResult.value);
         if (eventResult.value.venueId) {
           try {
-            const nextVenue = await catalogApi.getVenue(
+            const nextVenue = eventResult.value.venueSnapshot ?? await catalogApi.getVenue(
               eventResult.value.venueId,
               controller.signal
             );

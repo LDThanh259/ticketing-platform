@@ -3557,6 +3557,11 @@ components:
       type: object
       required: [title, mode, startAt, endAt]
       properties:
+        venueSnapshot:
+          description: Event-specific venue name and address, associated with the selected venueId.
+          anyOf:
+            - { $ref: '#/components/schemas/EventVenueSnapshot' }
+            - { type: 'null' }
         title: { type: string }
         description: { type: [string, 'null'] }
         categorySlugs:
@@ -3598,6 +3603,17 @@ components:
       enum: [VND, USD, EUR, GBP]
       default: USD
       example: USD
+    EventVenueSnapshot:
+      description: Venue name and address captured when the event selects its venue.
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        province: { type: [string, 'null'] }
+        district: { type: [string, 'null'] }
+        ward: { type: [string, 'null'] }
+        addressDetail: { type: [string, 'null'] }
     EventDto:
       type: object
       properties:
@@ -3606,6 +3622,10 @@ components:
         description: { type: [string, 'null'] }
         mode: { type: integer, enum: [0, 1] }
         venueId: { type: [string, 'null'], format: uuid }
+        venueSnapshot:
+          anyOf:
+            - { $ref: '#/components/schemas/EventVenueSnapshot' }
+            - { type: 'null' }
         bannerMediaId: { type: [string, 'null'], format: uuid }
         bannerMobileMediaId: { type: [string, 'null'], format: uuid }
         deliveryMode: { type: [string, 'null'] }
@@ -3781,6 +3801,10 @@ components:
           description: Legacy display-name category. Do not use for filtering.
         mode: { type: integer, enum: [0, 1] }
         venueId: { type: [string, 'null'], format: uuid }
+        venueSnapshot:
+          anyOf:
+            - { $ref: '#/components/schemas/EventVenueSnapshot' }
+            - { type: 'null' }
         bannerMediaId: { type: [string, 'null'], format: uuid }
         bannerMobileMediaId: { type: [string, 'null'], format: uuid }
         deliveryMode: { type: [string, 'null'] }

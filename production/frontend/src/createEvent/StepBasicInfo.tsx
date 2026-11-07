@@ -61,6 +61,7 @@ interface StepBasicInfoProps {
   venues?: VenueDto[];
   venuesLoadError?: boolean;
   selectedVenueId?: string;
+  onCreateVenue?: () => void;
   onVenueSelect?: (venueId: string) => void;
   venueMapStatus?: 'idle' | 'loading' | 'empty' | 'forbidden' | 'error';
   onRetryVenueMap?: () => void;
@@ -93,11 +94,13 @@ export default function StepBasicInfo({
   venues = [],
   venuesLoadError = false,
   selectedVenueId,
+  onCreateVenue,
   onVenueSelect,
   venueMapStatus = 'idle',
   onRetryVenueMap,
   readOnly = false,
 }: StepBasicInfoProps) {
+  const venueReadOnly = readOnly || !selectedVenueId;
   const fileInputId = useId();
   const mobileInputId = `${fileInputId}-mobile`;
   const pcInputId = `${fileInputId}-pc`;
@@ -298,41 +301,28 @@ export default function StepBasicInfo({
             {onVenueSelect && (
               <div>
                 <label htmlFor="saved-venue" className="mb-1.5 block text-[11px] font-bold text-[#9ca3af] uppercase tracking-wider">Địa điểm đã lưu</label>
-                <select
-                  id="saved-venue"
-                  value={selectedVenueId ?? ''}
-                  onChange={(e) => onVenueSelect(e.target.value)}
-                  className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-sm text-white outline-none focus:border-[#00b156] [color-scheme:dark]"
-                >
-                  <option value="">Tạo địa điểm mới</option>
-                  {venues.map((venue) => (
-                    <option key={venue.id} value={venue.id}>
-                      {venue.name}{venue.province ? ` · ${venue.province}` : ''}
-                    </option>
-                  ))}
-                </select>
-                <p className={`mt-1 text-[11px] ${venuesLoadError ? 'text-amber-300' : 'text-muted'}`}>
-                  {venuesLoadError ? 'Không tải được địa điểm đã lưu. Thử tải lại trang hoặc tiếp tục tạo địa điểm mới.' : 'Chọn địa điểm cũ để dùng lại sơ đồ ghế đã lưu.'}
-                </p>
-              </div>
-            )}
-
-            {selectedVenueId && (
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-                <div>
-                  <p className="font-semibold">Địa điểm dùng chung (Chỉ đọc)</p>
-                  <p className="text-[11px] text-amber-200/80 mt-0.5">
-                    Thông tin địa điểm đang ở chế độ chỉ đọc. Thay đổi thông tin địa điểm này sẽ ảnh hưởng tới tất cả các sự kiện dùng cùng địa điểm.
-                  </p>
+                <div className="flex items-center gap-2">
+                  <select
+                    id="saved-venue"
+                    value={selectedVenueId ?? ''}
+                    onChange={(e) => onVenueSelect(e.target.value)}
+                    className="min-w-0 flex-1 rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-sm text-white outline-none focus:border-[#00b156] [color-scheme:dark]"
+                  >
+                    <option value="" disabled>Chọn địa điểm đã lưu</option>
+                    {venues.map((venue) => (
+                      <option key={venue.id} value={venue.id}>
+                        {venue.name}{venue.province ? ` · ${venue.province}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" onClick={onCreateVenue} disabled={readOnly}
+                    className="min-h-11 shrink-0 rounded-lg bg-[#00b156] px-4 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50">
+                    Tạo mới
+                  </button>
                 </div>
-                <a
-                  href={`/my-events/venues/${selectedVenueId}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="shrink-0 rounded-lg border border-amber-400/40 bg-amber-400/20 px-3 py-1.5 text-xs font-bold text-amber-100 hover:bg-amber-400/30 transition"
-                >
-                  Sửa địa điểm
-                </a>
+                <p className={`mt-1 text-[11px] ${venuesLoadError ? 'text-amber-300' : 'text-muted'}`}>
+                  {venuesLoadError ? 'Không tải được địa điểm đã lưu. Thử tải lại trang hoặc bấm “Tạo mới”.' : 'Chọn địa điểm đã có hoặc bấm “Tạo mới”.'}
+                </p>
               </div>
             )}
 
@@ -372,12 +362,12 @@ export default function StepBasicInfo({
               <input
                 type="text"
                 value={data.venueName}
-                readOnly={!!selectedVenueId || readOnly}
-                disabled={!!selectedVenueId || readOnly}
+                readOnly={venueReadOnly}
+                disabled={venueReadOnly}
                 onChange={(e) => onChange({ venueName: e.target.value })}
                 placeholder="Tên địa điểm tổ chức..."
                 className={`w-full rounded-lg border border-[#1f2937] px-4 py-2.5 text-sm transition outline-none ${
-                  selectedVenueId || readOnly
+                  venueReadOnly
                     ? 'bg-[#181d24] text-[#9ca3af] cursor-not-allowed'
                     : 'bg-[#0c0f12] text-white focus:border-[#00b156]'
                 }`}
@@ -391,12 +381,12 @@ export default function StepBasicInfo({
                   id="venue-province"
                   list={`${fileInputId}-provinces`}
                   value={data.province}
-                  readOnly={!!selectedVenueId || readOnly}
-                  disabled={!!selectedVenueId || readOnly}
+                  readOnly={venueReadOnly}
+                  disabled={venueReadOnly}
                   onChange={(e) => onChange({ province: e.target.value })}
                   placeholder="Nhập tỉnh/thành phố"
                   className={`w-full rounded-lg border border-[#1f2937] px-3 py-2.5 text-sm outline-none ${
-                    selectedVenueId || readOnly
+                    venueReadOnly
                       ? 'bg-[#181d24] text-[#9ca3af] cursor-not-allowed'
                       : 'bg-[#0c0f12] text-white focus:border-[#00b156]'
                   }`}
@@ -411,12 +401,12 @@ export default function StepBasicInfo({
                   id="venue-district"
                   list={`${fileInputId}-districts`}
                   value={data.district}
-                  readOnly={!!selectedVenueId || readOnly}
-                  disabled={!!selectedVenueId || readOnly}
+                  readOnly={venueReadOnly}
+                  disabled={venueReadOnly}
                   onChange={(e) => onChange({ district: e.target.value })}
                   placeholder="Nhập quận/huyện"
                   className={`w-full rounded-lg border border-[#1f2937] px-3 py-2.5 text-sm outline-none ${
-                    selectedVenueId || readOnly
+                    venueReadOnly
                       ? 'bg-[#181d24] text-[#9ca3af] cursor-not-allowed'
                       : 'bg-[#0c0f12] text-white focus:border-[#00b156]'
                   }`}
@@ -431,12 +421,12 @@ export default function StepBasicInfo({
                   id="venue-ward"
                   list={`${fileInputId}-wards`}
                   value={data.ward}
-                  readOnly={!!selectedVenueId || readOnly}
-                  disabled={!!selectedVenueId || readOnly}
+                  readOnly={venueReadOnly}
+                  disabled={venueReadOnly}
                   onChange={(e) => onChange({ ward: e.target.value })}
                   placeholder="Nhập phường/xã"
                   className={`w-full rounded-lg border border-[#1f2937] px-3 py-2.5 text-sm outline-none ${
-                    selectedVenueId || readOnly
+                    venueReadOnly
                       ? 'bg-[#181d24] text-[#9ca3af] cursor-not-allowed'
                       : 'bg-[#0c0f12] text-white focus:border-[#00b156]'
                   }`}
@@ -449,12 +439,12 @@ export default function StepBasicInfo({
             <input
               type="text"
               value={data.addressDetail}
-              readOnly={!!selectedVenueId || readOnly}
-              disabled={!!selectedVenueId || readOnly}
+              readOnly={venueReadOnly}
+              disabled={venueReadOnly}
               onChange={(e) => onChange({ addressDetail: e.target.value })}
               placeholder="Số nhà, tên đường..."
               className={`w-full rounded-lg border border-[#1f2937] px-3 py-2.5 text-xs transition outline-none ${
-                selectedVenueId || readOnly
+                venueReadOnly
                   ? 'bg-[#181d24] text-[#9ca3af] cursor-not-allowed'
                   : 'bg-[#0c0f12] text-white focus:border-[#00b156]'
               }`}

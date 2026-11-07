@@ -161,6 +161,14 @@ public sealed class CreateEventCommandHandler
                  id: command.ClientId,
                 currency: currency);
             eventAggregate.SetCategories(categories);
+            eventAggregate.CaptureVenueDetails(venue);
+            if (command.VenueSnapshot is { } snapshot)
+            {
+                if (command.Mode != Domain.Enums.EventMode.Offline || snapshot.Id != eventAggregate.VenueId)
+                    throw new ArgumentException("Venue snapshot must match the offline event venue.");
+                eventAggregate.UpdateVenueDetails(snapshot.Name, snapshot.Province, snapshot.District,
+                    snapshot.Ward, snapshot.AddressDetail);
+            }
         }
         catch (ArgumentException ex)
         {

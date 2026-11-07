@@ -68,6 +68,7 @@ public static class CatalogDtoMapper
         Description = eventAggregate.Description,
         Mode = eventAggregate.Mode,
         VenueId = eventAggregate.VenueId,
+        VenueSnapshot = VenueSnapshotFor(eventAggregate),
         BannerMediaId = eventAggregate.BannerMediaId,
         BannerMobileMediaId = eventAggregate.BannerMobileMediaId,
         DeliveryMode = eventAggregate.DeliveryMode,
@@ -105,6 +106,18 @@ public static class CatalogDtoMapper
         AddressDetail = venue.AddressDetail
     };
 
+    private static VenueDto? VenueSnapshotFor(Event e) => e.VenueId is { } venueId && e.VenueName is not null
+        ? new VenueDto
+        {
+            Id = venueId,
+            Name = e.VenueName,
+            Province = e.VenueProvince,
+            District = e.VenueDistrict,
+            Ward = e.VenueWard,
+            AddressDetail = e.VenueAddressDetail
+        }
+        : null;
+
     public static PublicEventDto ToPublicDto(this Event e) => new()
     {
         // Keep legacy rows visible and filterable while assignments are being backfilled.
@@ -115,6 +128,7 @@ public static class CatalogDtoMapper
         CategoryName = CategoriesFor(e).Select(c => c.Name).FirstOrDefault(),
         Id = e.Id, Title = e.Title, Description = e.Description,
         Mode = e.Mode, VenueId = e.VenueId, BannerMediaId = e.BannerMediaId,
+        VenueSnapshot = VenueSnapshotFor(e),
         BannerMobileMediaId = e.BannerMobileMediaId, DeliveryMode = e.DeliveryMode,
         RefundPolicy = e.RefundPolicy, SupportContactName = e.SupportContactName,
         SupportContactPhone = e.SupportContactPhone, OrganizerName = e.OrganizerName,

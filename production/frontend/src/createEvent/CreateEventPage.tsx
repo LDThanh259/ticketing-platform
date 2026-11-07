@@ -12,7 +12,7 @@ import { mapApi, type MapSectionDto } from '../shared/mapApi';
 import { getCurrentOrganizationId } from '../shared/organizationContext';
 import { DEFAULT_CURRENCY, EVENT_CURRENCY_CHANGE_LOCKED, resolveCurrency } from '../shared/money';
 import OrganizerLayout from '../organizer/OrganizerLayout';
-import type { OrganizerNavItem } from '../organizer/OrganizerLayout';
+import CreateVenueModal from '../organizer/CreateVenueModal';
 import { useToast } from '../components/ui/Toast';
 import { useConfirm } from '../components/ui/ConfirmDialog';
 import { LoadingState } from '../components/ui/LoadingState';
@@ -109,6 +109,7 @@ export default function CreateEventPage() {
    */
   const [existingVenueId, setExistingVenueId] = useState<string | undefined>(undefined);
   const [loadedVenue, setLoadedVenue] = useState<VenueDto | undefined>(undefined);
+  const [createVenueOpen, setCreateVenueOpen] = useState(false);
   const [availableVenues, setAvailableVenues] = useState<VenueDto[]>([]);
   const [venuesLoadError, setVenuesLoadError] = useState(false);
   const [venueMapStatus, setVenueMapStatus] = useState<'idle' | 'loading' | 'empty' | 'forbidden' | 'error'>('idle');
@@ -198,6 +199,7 @@ export default function CreateEventPage() {
     fetchVenues(false);
 
     const handleOrgChange = () => {
+      setCreateVenueOpen(false);
       fetchVenues(true);
     };
     window.addEventListener('ticketing:organization-changed', handleOrgChange);
@@ -261,13 +263,13 @@ export default function CreateEventPage() {
   });
   const [shows, setShows] = useState<ShowData[]>([]);
 
-  const handleVenueSelect = useCallback(async (venueId: string) => {
-    const venue = venueId
+  const handleVenueSelect = useCallback(async (venueId: string, createdVenue?: VenueDto) => {
+    const venue = createdVenue ?? (venueId
       ? availableVenues.find((candidate) => candidate.id === venueId)
         ?? (loadedVenue?.id === venueId ? loadedVenue : undefined)
-      : undefined;
+      : undefined);
     if (venueId && !venue) return;
-    if (venue?.id === existingVenueId || (!venue && !existingVenueId)) return;
+    if (venue?.id === existingVenueId) return;
 
     const affectedShows = shows.filter((s) => !!s.mapVersionId).length;
     const affectedTickets = shows.reduce((count, show) => count + show.ticketTypes.filter((ticket) =>
@@ -377,7 +379,7 @@ export default function CreateEventPage() {
       let venue: Awaited<ReturnType<typeof catalogApi.getVenue>> | undefined;
       if (dto.venueId) {
         try {
-          venue = await catalogApi.getVenue(dto.venueId.toString());
+          venue = dto.venueSnapshot ?? await catalogApi.getVenue(dto.venueId.toString());
         } catch {
           venue = undefined;
         }
@@ -705,7 +707,6 @@ export default function CreateEventPage() {
       }
       setSubmitError(null);
       setConflictError(null);
-      let venueJustCreated = false;
 
       try {
         const draftClientId = editingEventId ? undefined : (eventCheckpointRef.current ?? getCreateEventClientId());
@@ -719,7 +720,10 @@ export default function CreateEventPage() {
 
         if (canEditEvent) {
           if (!basic.title.trim()) throw new Error('Vui lòng nhập tên sự kiện.');
-          if (basic.mode === 'Offline' && !existingVenueId && !basic.venueName.trim()) {
+          if (basic.mode === 'Offline' && !existingVenueId) {
+            throw new Error('Vui lòng chọn địa điểm đã lưu hoặc bấm “Tạo mới”.');
+          }
+          if (basic.mode === 'Offline' && !basic.venueName.trim()) {
             throw new Error('Sự kiện offline cần nhập thông tin địa điểm.');
           }
           for (const show of shows) {
@@ -759,37 +763,7 @@ export default function CreateEventPage() {
         const persistedShowIdsByClientId = new Map<string, string>();
         let serverMapVersionIds: Map<string, string | undefined> | undefined;
 
-        if (canEditEvent && basic.mode === 'Offline' && basic.venueName.trim()) {
-          const venuePayload = {
-            name: basic.venueName.trim(),
-            province: basic.province || undefined,
-            district: basic.district || undefined,
-            ward: basic.ward || undefined,
-            addressDetail: basic.addressDetail || undefined,
-          };
-          if (!existingVenueId) {
-            // Kiểm tra điều kiện hợp lệ trước khi gửi request ghi
-            if (!venuePayload.name) {
-              throw new Error('Vui lòng nhập tên địa điểm trước khi lưu.');
-            }
-            try {
-              const createdVenue = await catalogApi.createVenue({
-                ...venuePayload,
-                clientId: eventCheckpointRef.current ?? draftClientId,
-              });
-              venueId = createdVenue.id;
-              setExistingVenueId(createdVenue.id);
-              setLoadedVenue(createdVenue);
-              setAvailableVenues((venues) => [...venues.filter((venue) => venue.id !== createdVenue.id), createdVenue]);
-              venueJustCreated = true;
-            } catch (err) {
-              throw new Error(`Tạo địa điểm mới thất bại: ${err instanceof Error ? err.message : String(err)}`);
-            }
-          } else {
-            // Venue đã chọn: KHÔNG tự động gọi PUT Venue để tránh ảnh hưởng các sự kiện khác
-            venueId = existingVenueId;
-          }
-        } else if (canEditEvent && basic.mode !== 'Offline') {
+        if (canEditEvent && basic.mode !== 'Offline') {
           venueId = undefined;
           setExistingVenueId(undefined);
           setLoadedVenue(undefined);
@@ -816,6 +790,16 @@ export default function CreateEventPage() {
           // Backend serializes EventMode as number: 0 = Offline, 1 = Online
           mode: (basic.mode === 'Online' ? 1 : 0) as 0 | 1,
           venueId,
+          ...(basic.mode === 'Offline' && venueId ? {
+            venueSnapshot: {
+              id: venueId,
+              name: basic.venueName.trim(),
+              province: basic.province || undefined,
+              district: basic.district || undefined,
+              ward: basic.ward || undefined,
+              addressDetail: basic.addressDetail || undefined,
+            },
+          } : {}),
           bannerMediaId: basic.bannerPcMediaId,
           bannerMobileMediaId: basic.bannerMobileMediaId,
           deliveryMode: settings.deliveryMode,
@@ -1166,11 +1150,8 @@ export default function CreateEventPage() {
           setConflictError(msg);
           toast.error('Không thể lưu do dữ liệu đã thay đổi.');
         } else {
-          const detailMsg = venueJustCreated
-            ? `Địa điểm đã được tạo thành công, nhưng lưu sự kiện gặp lỗi: ${msg}`
-            : msg;
-          setSubmitError(detailMsg);
-          toast.error(detailMsg);
+          setSubmitError(msg);
+          toast.error(msg);
         }
         return false;
       } finally {
@@ -1363,17 +1344,7 @@ export default function CreateEventPage() {
     </>
   );
 
-  const handleSidebarNav = (item: OrganizerNavItem) => {
-    if (item === 'events') {
-      navigate('/my-events');
-      return;
-    }
-    if (item === 'venues') {
-      navigate('/my-events/venues');
-      return;
-    }
-    // reports / terms — chưa có màn hình, giữ nguyên
-  };
+
 
   return (
     <OrganizerLayout
@@ -1386,7 +1357,6 @@ export default function CreateEventPage() {
       headerCenter={stepTabs}
       headerActions={stepActions}
       onCreateEvent={() => undefined}
-      onNavigate={handleSidebarNav}
       onNavigateAccount={onNavigateAccount}
       onLogout={onLogout}
     >
@@ -1463,12 +1433,13 @@ export default function CreateEventPage() {
             }}
             onUpload={handleUpload}
             uploadingType={uploadingType}
-            venues={editingEventId && loadedVenue && !availableVenues.some((venue) => venue.id === loadedVenue.id)
+            venues={existingVenueId && loadedVenue && !availableVenues.some((venue) => venue.id === loadedVenue.id)
               ? [loadedVenue, ...availableVenues]
               : availableVenues}
             venuesLoadError={venuesLoadError}
             selectedVenueId={existingVenueId}
-            onVenueSelect={shows.some((show) => show.backendId) ? undefined : handleVenueSelect}
+            onCreateVenue={() => setCreateVenueOpen(true)}
+            onVenueSelect={handleVenueSelect}
             venueMapStatus={venueMapStatus}
             onRetryVenueMap={handleRetryLoadVenueMap}
             readOnly={!canEditEvent}
@@ -1538,6 +1509,29 @@ export default function CreateEventPage() {
           )}
         </div>
       </div>
+      {createVenueOpen && (
+        <CreateVenueModal
+          onClose={() => setCreateVenueOpen(false)}
+          onSuccess={(created) => {
+            setAvailableVenues((venues) => [...venues.filter((venue) => venue.id !== created.id), created]);
+            setVenuesLoadError(false);
+            setCreateVenueOpen(false);
+            void handleVenueSelect(created.id, created);
+            toast.success('Đã tạo địa điểm mới.');
+            const requestId = ++venuesRequestIdRef.current;
+            venuesAbortRef.current?.abort();
+            const controller = new AbortController();
+            venuesAbortRef.current = controller;
+            void catalogApi.getMyVenues(controller.signal).then((venues) => {
+              if (venuesRequestIdRef.current === requestId && !controller.signal.aborted) {
+                setAvailableVenues([...venues.filter((venue) => venue.id !== created.id), created]);
+              }
+            }).catch(() => {
+              if (venuesRequestIdRef.current === requestId && !controller.signal.aborted) setVenuesLoadError(true);
+            });
+          }}
+        />
+      )}
     </OrganizerLayout>
   );
 }

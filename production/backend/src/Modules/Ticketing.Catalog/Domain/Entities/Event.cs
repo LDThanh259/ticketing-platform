@@ -30,6 +30,38 @@ public class Event
 
     /// <summary>Nullable nếu Online; bắt buộc khi Offline.</summary>
     public Guid? VenueId { get; private set; }
+    public string? VenueName { get; private set; }
+    public string? VenueProvince { get; private set; }
+    public string? VenueDistrict { get; private set; }
+    public string? VenueWard { get; private set; }
+    public string? VenueAddressDetail { get; private set; }
+
+    public void CaptureVenueDetails(Venue? venue)
+    {
+        if (venue is null || VenueName is not null) return;
+        if (VenueId != venue.Id)
+            throw new ArgumentException("Venue must match the event venue.", nameof(venue));
+        VenueName = venue.Name;
+        VenueProvince = venue.Province;
+        VenueDistrict = venue.District;
+        VenueWard = venue.Ward;
+        VenueAddressDetail = venue.AddressDetail;
+    }
+
+    public void UpdateVenueDetails(string name, string? province, string? district, string? ward, string? addressDetail)
+    {
+        EnsureDraft();
+        if (Mode != EventMode.Offline || VenueId is null)
+            throw new ArgumentException("Only offline events can have venue details.");
+        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 300
+            || province?.Length > 100 || district?.Length > 100 || ward?.Length > 100 || addressDetail?.Length > 500)
+            throw new ArgumentException("Venue name is required and venue details must stay within their length limits.");
+        VenueName = name.Trim();
+        VenueProvince = province?.Trim();
+        VenueDistrict = district?.Trim();
+        VenueWard = ward?.Trim();
+        VenueAddressDetail = addressDetail?.Trim();
+    }
 
     /// <summary>Tham chiếu lỏng tới Media module — bắt buộc trước khi Publish.</summary>
     public Guid? BannerMediaId { get; private set; }
@@ -265,6 +297,11 @@ public class Event
             currency: Currency);
 
         duplicate.SetCategories(_categoryAssignments.Select(assignment => assignment.Category));
+        duplicate.VenueName = VenueName;
+        duplicate.VenueProvince = VenueProvince;
+        duplicate.VenueDistrict = VenueDistrict;
+        duplicate.VenueWard = VenueWard;
+        duplicate.VenueAddressDetail = VenueAddressDetail;
         foreach (var sourceShow in _shows)
         {
             var show = duplicate.AddShow(sourceShow.StartAt, sourceShow.EndAt, now);
@@ -348,6 +385,11 @@ public class Event
 
         if (Mode != mode || VenueId != venueId)
         {
+            VenueName = null;
+            VenueProvince = null;
+            VenueDistrict = null;
+            VenueWard = null;
+            VenueAddressDetail = null;
             foreach (var show in _shows)
                 show.ClearMapVersion(now);
         }

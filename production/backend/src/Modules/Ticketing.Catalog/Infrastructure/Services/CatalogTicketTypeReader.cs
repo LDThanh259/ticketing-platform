@@ -68,11 +68,11 @@ public sealed class CatalogTicketTypeReader : ICatalogTicketTypeReader
         from venue in venueRows.DefaultIfEmpty()
         select new TicketTypeWithCurrency(
             ticketType, catalogEvent.Currency, catalogEvent.Title, show.StartAt,
-            venue == null ? null : venue.Name,
-            venue == null ? null : venue.Province,
-            venue == null ? null : venue.District,
-            venue == null ? null : venue.Ward,
-            venue == null ? null : venue.AddressDetail);
+            catalogEvent.VenueName ?? (venue == null ? null : venue.Name),
+            catalogEvent.VenueName != null ? catalogEvent.VenueProvince : venue == null ? null : venue.Province,
+            catalogEvent.VenueName != null ? catalogEvent.VenueDistrict : venue == null ? null : venue.District,
+            catalogEvent.VenueName != null ? catalogEvent.VenueWard : venue == null ? null : venue.Ward,
+            catalogEvent.VenueName != null ? catalogEvent.VenueAddressDetail : venue == null ? null : venue.AddressDetail);
 
     /// <summary>Kiểu tham chiếu (không phải struct) để FirstOrDefault trả null được khi
     /// hạng vé không tồn tại — struct sẽ trả default và không phân biệt được với

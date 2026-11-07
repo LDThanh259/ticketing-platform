@@ -26,6 +26,16 @@ function open() {
   return render(<MemoryRouter initialEntries={['/event/public-event']}><Controls /><Routes><Route path="/event/:id" element={<EventDetailPage />} /></Routes></MemoryRouter>);
 }
 
+it('renders the event venue snapshot without reading the shared venue', async () => {
+  const fetch = vi.fn(async (url: string) => url.includes('/events/')
+    ? response({ ...event, venueSnapshot: { id: 'venue', name: 'Original Hall', addressDetail: 'Original address' } })
+    : response(null, 404));
+  vi.stubGlobal('fetch', fetch);
+  open();
+  expect((await screen.findAllByText('Original Hall')).length).toBeGreaterThan(0);
+  expect(fetch.mock.calls.some(([url]) => url.includes('/catalog/venues/'))).toBe(false);
+});
+
 it('renders the public DTO without organizer ID; optional reads cannot hide tickets', async () => {
   const fetch = vi.fn(async (url: string) => url.includes('/events/') ? response(event) : response(null, 404));
   vi.stubGlobal('fetch', fetch);

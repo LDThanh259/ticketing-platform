@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json;
 using Ticketing.Catalog.Application.Abstractions;
+using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Queries;
 using Ticketing.Catalog.Domain;
@@ -244,6 +245,45 @@ public class CatalogFlowIntegrationTests
             OrganizationId: OrganizationA), OrganizerA);
 
         Assert.Null(updated.Shows.Single().MapVersionId);
+    }
+
+    [Fact]
+    public async Task UpdateDuplicatedEvent_VenueDetailsDoNotChangeSourceOrSharedVenue()
+    {
+        var h = NewHarness();
+        var source = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
+        var duplicateId = await new EventObjectDuplicator(h.Repository).DuplicateAsync(source.Id, OrganizerA, OrganizationA);
+        var edited = await UpdateEvent(h).HandleAsync(new UpdateEventCommand(
+            duplicateId, "Copied concert", null, [], EventMode.Offline, VenueA,
+            h.Banner(), null, null, null, null, null, null, null, null, null, null, null, null, null,
+            EvStart, EvEnd, OrganizationId: OrganizationA,
+            VenueSnapshot: new Ticketing.Catalog.Application.Dtos.VenueDto
+            {
+                Id = VenueA, Name = "Hall for the copy", AddressDetail = "Address for the copy"
+            }), OrganizerA);
+
+        Assert.Equal("Hall for the copy", edited.VenueName);
+        Assert.Equal("Address for the copy", edited.ToDto().VenueSnapshot!.AddressDetail);
+        Assert.Equal("Test Hall", (await h.Repository.GetEventByIdAsync(source.Id))!.VenueName);
+        Assert.Equal("Test Hall", (await h.Repository.GetVenueByIdAsync(VenueA))!.Name);
+    }
+
+    [Fact]
+    public async Task CreateEvent_SelectedVenueWithEditedDetails_OnlyCreatesEventSnapshot()
+    {
+        var h = NewHarness();
+        var command = NewOfflineCommand(OrganizerA, h.Banner(), VenueA) with
+        {
+            VenueSnapshot = new Ticketing.Catalog.Application.Dtos.VenueDto
+            {
+                Id = VenueA, Name = "Event-specific hall", AddressDetail = "Event-specific address"
+            }
+        };
+        var created = await CreateEvent(h).HandleAsync(command);
+        Assert.Equal(VenueA, created.VenueId);
+        Assert.Equal("Event-specific hall", created.VenueName);
+        Assert.Equal("Event-specific address", created.VenueAddressDetail);
+        Assert.Equal("Test Hall", (await h.Repository.GetVenueByIdAsync(VenueA))!.Name);
     }
 
     // ======================= 2. Show =======================
@@ -827,16 +867,18 @@ public class CatalogFlowIntegrationTests
     }
 
     [Fact]
-    public async Task UpdateVenue_AfterEventPublished_IsRejected()
+    public async Task UpdateVenue_AfterEventPublished_PreservesEventSnapshot()
     {
         var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
         await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
-        var error = await Assert.ThrowsAsync<ConflictException>(() => UpdateVenue(h).HandleAsync(
+        await UpdateVenue(h).HandleAsync(
             new UpdateVenueCommand(
-                VenueA, OrganizerA, "Changed Hall", "Hà Nội", null, null, "Changed address", OrganizationA)));
+                VenueA, OrganizerA, "Changed Hall", "Hà Nội", null, null, "Changed address", OrganizationA));
 
-        Assert.Equal(BusinessErrorCodes.EventAlreadyPublished, error.ErrorCode);
-        Assert.Equal("Test Hall", (await h.Repository.GetVenueByIdAsync(VenueA))!.Name);
+        Assert.Equal("Changed Hall", (await h.Repository.GetVenueByIdAsync(VenueA))!.Name);
+        var existingEvent = (await h.Repository.GetEventByIdAsync(eventId))!;
+        Assert.Equal("Test Hall", existingEvent.VenueName);
+        Assert.Equal("Test Hall", existingEvent.ToPublicDto().VenueSnapshot!.Name);
     }
 
     [Fact]
