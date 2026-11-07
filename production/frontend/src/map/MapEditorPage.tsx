@@ -40,6 +40,7 @@ import VenueSeatingMapView from './VenueSeatingMapView';
 import {
   PRESET_COLORS,
   buildExportPayload,
+  computeSeatRadius,
   defaultRowLabel,
   displaySeatRows,
   editorZoneToRequest,
@@ -716,6 +717,7 @@ export default function MapEditorPage() {
   const [containerSize, setContainerSize] = useState({ width: 900, height: 520 });
   const [bgImageObj, setBgImageObj] = useState<HTMLImageElement | null>(null);
   const [scale, setScale] = useState(1);
+  const [fitScale, setFitScale] = useState(1);
   const [stagePos, setStagePos] = useState({ x: 0, y: 0 });
   const [tempPoints, setTempPoints] = useState<number[]>([]);
   const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(null);
@@ -732,6 +734,41 @@ export default function MapEditorPage() {
     () => zones.find((z) => z.clientId === selectedClientId) ?? null,
     [zones, selectedClientId],
   );
+  const seatedZoneLabels = useMemo(() => {
+    return zones
+      .filter((zone) => zone.type === 1 && zone.points.length >= 6)
+      .map((zone) => {
+        const rows = displaySeatRows(zone);
+        const seatRadius = computeSeatRadius(rows, fitScale);
+        const seats = rows.flatMap((row) =>
+          row.seats
+            .filter((seat) => seat.positioned !== false)
+            .map((seat) => ({
+              rowLabel: row.label,
+              seatNumber: seat.n,
+              x: seat.x,
+              y: seat.y,
+              active: seat.active,
+            })),
+        );
+        const rowMarkerMap = new Map<string, { yTotal: number; count: number }>();
+        for (const seat of seats) {
+          const marker = rowMarkerMap.get(seat.rowLabel);
+          if (marker) {
+            marker.yTotal += seat.y;
+            marker.count += 1;
+          } else {
+            rowMarkerMap.set(seat.rowLabel, { yTotal: seat.y, count: 1 });
+          }
+        }
+        const rowMarkers = [...rowMarkerMap.entries()].map(([rowLabel, marker]) => ({
+          rowLabel,
+          y: marker.yTotal / marker.count,
+        }));
+        const rightEdge = Math.max(...zone.points.filter((_, idx) => idx % 2 === 0));
+        return { clientId: zone.clientId, seats, rowMarkers, rightEdge, seatRadius };
+      });
+  }, [zones, fitScale]);
   const mixedAssignedVersions = useMemo(() => {
     const assigned = new Set(eventShows
       .filter((show) => !closedShowIds.has(show.id))
@@ -1182,11 +1219,13 @@ export default function MapEditorPage() {
   const fitToScreen = useCallback(() => {
     const cw = containerSize.width;
     const ch = containerSize.height;
-    const s = Math.min((cw - 48) / canvasSize.width, (ch - 48) / canvasSize.height, 1);
-    setScale(Math.max(ZOOM_MIN, s));
+    const s = Math.min((cw - 96) / canvasSize.width, (ch - 48) / canvasSize.height, 1);
+    const fittedScale = Math.max(ZOOM_MIN, s);
+    setScale(fittedScale);
+    setFitScale(fittedScale);
     setStagePos({
-      x: (cw - canvasSize.width * s) / 2,
-      y: (ch - canvasSize.height * s) / 2,
+      x: (cw - canvasSize.width * fittedScale) / 2,
+      y: (ch - canvasSize.height * fittedScale) / 2,
     });
   }, [canvasSize, containerSize]);
 
@@ -2799,6 +2838,13 @@ export default function MapEditorPage() {
               </button>
             )}
 
+            <span className="mx-2 h-5 w-px bg-[#1f2937]" />
+
+            <div className="hidden items-center gap-3 text-[11px] text-[#9ca3af] md:flex" aria-label="Chú giải trạng thái ghế">
+              <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full border border-black bg-white" /> Ghế bật</span>
+              <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#ff3b4d]" /> Ghế tắt</span>
+            </div>
+
             <span className="ml-auto hidden text-[11px] text-[#4b5563] lg:inline">
               {tool === 'draw'
                 ? 'Click để thêm đỉnh · Enter hoàn tất · Esc hủy'
@@ -3006,24 +3052,26 @@ export default function MapEditorPage() {
                     ))}
                 </Layer>
 
-                {/* Seat grid — lưới ghế theo cấu hình hàng × số lượng. Chọn zone
-                    (chế độ Chọn) để click bật/tắt từng ghế; dùng "Thêm ghế" để
-                    đặt ghế ngoài lưới vào hàng gần nhất. */}
+                {/* Seat grid — hiển thị ghế theo chuẩn booking:
+                    ghế trắng (#f8fafc) còn trống/bật, đỏ (#ff3b4d) tắt/vô hiệu hóa, viền #0f172a */}
                 <Layer>
                   {zones.flatMap((zone) => {
                     if (zone.type !== 1) return [];
                     const interactive =
                       zone.clientId === selectedClientId && tool === 'select' && !previewMode && !mapLocked;
-                    return displaySeatRows(zone).flatMap((row) =>
+                    const rows = displaySeatRows(zone);
+                    const seatRadius = computeSeatRadius(rows, fitScale);
+                    const seatStrokeWidth = Math.min(1 / fitScale, Math.max(0.5, seatRadius * 0.2));
+                    return rows.flatMap((row) =>
                       row.seats.filter((seat) => seat.positioned !== false).map((seat) => (
                         <Circle
                           key={`${zone.clientId}:${row.label}:${seat.n}`}
                           x={seat.x}
                           y={seat.y}
-                          radius={3.4}
-                          fill={seat.active ? '#e5e7eb' : '#374151'}
-                          stroke={interactive && seat.active ? zone.color : undefined}
-                          strokeWidth={1}
+                          radius={seatRadius}
+                          fill={seat.active ? '#f8fafc' : '#ff3b4d'}
+                          stroke={interactive && seat.active ? (zone.color || '#22c55e') : '#0f172a'}
+                          strokeWidth={seatStrokeWidth}
                           opacity={
                             selectedClientId === null || zone.clientId === selectedClientId ? 0.95 : 0.55
                           }
@@ -3043,38 +3091,61 @@ export default function MapEditorPage() {
                 </Layer>
 
                 <Layer listening={false}>
-                  {scale >= 0.2 && zones.flatMap((zone) => displaySeatRows(zone).flatMap((row) => {
-                    const seats = row.seats.filter((seat) => seat.positioned !== false);
-                    const firstSeat = seats[0];
-                    return [
-                      ...(firstSeat ? [<KonvaText
-                        key={`${zone.clientId}:${row.label}:row-label`}
-                        x={firstSeat.x - 20 / scale}
-                        y={firstSeat.y - 5 / scale}
-                        width={14 / scale}
-                        height={10 / scale}
-                        text={row.label}
-                        fontSize={7 / scale}
+                  {/* Số ghế hiển thị khi phóng to (chuẩn booking: chữ trắng viền đen) */}
+                  {seatedZoneLabels.flatMap(({ clientId, seats, seatRadius }) => {
+                    if (scale * seatRadius < 4.5) return [];
+                    const fontSize = Math.min(7 / fitScale, seatRadius * 1.05);
+                    const strokeWidth = Math.min(0.6 / fitScale, fontSize * 0.12);
+                    return seats.map(({ rowLabel, seatNumber, x, y }) => {
+                      const labelWidth = Math.max(seatRadius * 2, seatNumber.length * fontSize * 0.75 + 4);
+                      const labelHeight = Math.max(seatRadius * 1.6, fontSize * 1.3);
+                      return (
+                        <KonvaText
+                          key={`${clientId}:${rowLabel}:${seatNumber}:label`}
+                          x={x - labelWidth / 2}
+                          y={y - labelHeight / 2}
+                          width={labelWidth}
+                          height={labelHeight}
+                          text={seatNumber}
+                          fontSize={fontSize}
+                          fontStyle="bold"
+                          align="center"
+                          verticalAlign="middle"
+                          fill="#ffffff"
+                          stroke="#111827"
+                          strokeWidth={strokeWidth}
+                          lineJoin="round"
+                          listening={false}
+                        />
+                      );
+                    });
+                  })}
+
+                  {/* Nhãn hàng ghế bên cạnh khu vực (chuẩn booking: chữ trắng bóng đen) */}
+                  {seatedZoneLabels.flatMap(({ clientId, rowMarkers, rightEdge }) => {
+                    if (rowMarkers.length === 0) return [];
+                    const labelWidth = Math.max(24, ...rowMarkers.map(({ rowLabel }) => rowLabel.length * 7 + 4)) / fitScale;
+                    const columnX = rightEdge + 10 / fitScale;
+                    return rowMarkers.map(({ rowLabel, y }) => (
+                      <KonvaText
+                        key={`${clientId}:row:${rowLabel}`}
+                        x={columnX}
+                        y={y - 7 / fitScale}
+                        width={labelWidth}
+                        height={14 / fitScale}
+                        text={rowLabel}
+                        fontSize={10 / fitScale}
                         fontStyle="bold"
-                        align="right"
+                        align="left"
                         verticalAlign="middle"
-                        fill="#f9fafb"
-                      />] : []),
-                      ...seats.map((seat) => <KonvaText
-                        key={`${zone.clientId}:${row.label}:${seat.n}:label`}
-                        x={seat.x - 9 / scale}
-                        y={seat.y - 5 / scale}
-                        width={18 / scale}
-                        height={10 / scale}
-                        text={seat.n}
-                        fontSize={7 / scale}
-                        fontStyle="bold"
-                        align="center"
-                        verticalAlign="middle"
-                        fill={seat.active ? '#111827' : '#d1d5db'}
-                      />),
-                    ];
-                  }))}
+                        fill="#ffffff"
+                        shadowColor="#000000"
+                        shadowBlur={2 / fitScale}
+                        shadowOpacity={0.9}
+                        listening={false}
+                      />
+                    ));
+                  })}
                 </Layer>
 
                 {/* Draw overlay */}
@@ -3781,6 +3852,7 @@ function PreviewPanel({
         onSelectSection={onSelectSection}
         seatAssignment={seatAssignment}
         onSeatAssignmentChange={onSeatAssignmentChange}
+        variant="booking"
       />
     </div>
   );

@@ -283,12 +283,13 @@ export default function StepBasicInfo({
             <button
               key={m}
               type="button"
+              disabled={readOnly}
               onClick={() => onChange({ mode: m })}
               className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs font-bold border transition ${
                 data.mode === m
                   ? 'bg-[#00b156] border-[#00b156] text-white'
                   : 'bg-transparent border-[#1f2937] text-[#9ca3af] hover:border-[#00b156] hover:text-white'
-              }`}
+              } disabled:cursor-not-allowed disabled:opacity-50`}
             >
               {m === 'Offline' ? <MapPin className="h-4 w-4" /> : <Globe className="h-4 w-4" />}
               {m}
@@ -306,7 +307,8 @@ export default function StepBasicInfo({
                     id="saved-venue"
                     value={selectedVenueId ?? ''}
                     onChange={(e) => onVenueSelect(e.target.value)}
-                    className="min-w-0 flex-1 rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-sm text-white outline-none focus:border-[#00b156] [color-scheme:dark]"
+                    disabled={readOnly}
+                    className="min-w-0 flex-1 rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2.5 text-sm text-white outline-none focus:border-[#00b156] disabled:cursor-not-allowed disabled:opacity-50 [color-scheme:dark]"
                   >
                     <option value="" disabled>Chọn địa điểm đã lưu</option>
                     {venues.map((venue) => (

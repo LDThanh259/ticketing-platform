@@ -658,6 +658,46 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     expect(screen.getByRole('button', { name: /Tạo loại vé mới/i })).toBeDisabled();
   });
 
+  it('khóa chọn địa điểm và đổi hình thức khi sự kiện đang chờ duyệt (status = 1)', async () => {
+    const pendingEvent = {
+      ...mockEventDraft,
+      status: 1, // PendingReview
+    };
+
+    const otherVenue = {
+      id: 'venue-999',
+      name: 'Nhà thi đấu khác',
+      province: 'TP. Hồ Chí Minh',
+    };
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(pendingEvent);
+      if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
+      if (url.includes('/api/catalog/venues')) return jsonResponse([mockVenue, otherVenue]);
+      if (url.includes('/api/map/venues/')) return jsonResponse({ sections: [] });
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderEditPage();
+
+    // Banner PendingReview
+    expect(await screen.findByText(/Trạng thái: Chờ duyệt/i)).toBeInTheDocument();
+
+    // Select dropdown saved venue is disabled
+    const venueSelect = screen.getByLabelText(/Địa điểm đã lưu/i);
+    expect(venueSelect).toBeDisabled();
+
+    // "Tạo mới" venue button is disabled
+    expect(screen.getByRole('button', { name: /Tạo mới/i })).toBeDisabled();
+
+    // Mode buttons (Offline/Online) are disabled
+    const offlineBtn = screen.getByRole('button', { name: /^Offline$/i });
+    const onlineBtn = screen.getByRole('button', { name: /^Online$/i });
+    expect(offlineBtn).toBeDisabled();
+    expect(onlineBtn).toBeDisabled();
+  });
+
   it('khi backend trả 409 Conflict: hiển thị banner cảnh báo xung đột rõ ràng, không nuốt lỗi, và có nút tải lại', async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(mockEventDraft);
