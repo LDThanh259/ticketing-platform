@@ -79,11 +79,13 @@ public sealed class MapDefinitionDbContext : DbContext
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.CatalogVenueId).IsRequired();
+            e.Property(x => x.SourceEventId);
             e.Property(x => x.VersionNumber).IsRequired();
             e.Property(x => x.SchemaVersion).IsRequired();
             e.Property(x => x.SnapshotJson).IsRequired().HasColumnType("jsonb");
             e.Property(x => x.CreatedAt).IsRequired();
             e.HasIndex(x => new { x.CatalogVenueId, x.VersionNumber }).IsUnique();
+            e.HasIndex(x => x.SourceEventId);
         });
 
         modelBuilder.Entity<VenueMapRevision>(e =>

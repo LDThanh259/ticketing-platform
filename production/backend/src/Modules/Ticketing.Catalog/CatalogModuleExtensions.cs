@@ -72,11 +72,17 @@ public static class CatalogModuleExtensions
         services.AddScoped<UpdateVenueCommandHandler>();
         services.AddScoped<UpdateTicketTypeCommandHandler>();
         services.AddScoped<AssignMapVersionCommandHandler>();
+        services.AddScoped<SaveEventDraftCommandHandler>();
+        services.AddScoped<SaveShowConfigurationCommandHandler>();
+        services.AddScoped<UpdateShowScheduleCommandHandler>();
+        services.AddScoped<DeleteShowCommandHandler>();
+        services.AddScoped<DeleteTicketTypeCommandHandler>();
 
         // Application — queries
         services.AddScoped<PublicEventQueries>();
         services.AddScoped<OrganizerEventQueries>();
         services.AddScoped<VenueQueries>();
+        services.AddScoped<EditorQueries>();
 
         // Cross-module contracts (Booking → Catalog)
         services.AddScoped<ICatalogTicketTypeReader, CatalogTicketTypeReader>();

@@ -5,11 +5,12 @@ namespace Ticketing.Catalog.Domain.Entities;
 /// <summary>
 /// Loại vé bán cho một Show.
 /// <para>
-/// - SeatMapSectionId null = General Admission (GA), chỉ quản lý số lượng (capacity).
-/// - SeatMapSectionId có giá trị = Reserved Seating hoặc GA section.
-///   Ghế cụ thể cho reserved seating nằm trong SeatAllocations.
-/// - Capacity phải dương; có thể chỉnh trong Draft/PendingReview qua
-///   SetCapacityBeforePublish, sau đó bất biến khi event publish.
+/// - SalesMode: Unconfigured (chưa cấu hình), GeneralAdmission (GA chung không dùng sơ đồ),
+///   hoặc Mapped (gắn chặt 1-1 với một khu vực trên sơ đồ).
+/// - SeatMapSectionId null khi Unconfigured hoặc GeneralAdmission; có giá trị khi Mapped.
+/// - PlannedCapacity: Số lượng vé dự kiến nhập từ wizard để đối chiếu với số ghế thực tế.
+/// - Capacity: Số lượng vé chính thức (với ghế cố định = tổng số ghế hoạt động do server đồng bộ;
+///   với GA = số lượng bán của vé).
 /// </para>
 /// </summary>
 public class TicketType
@@ -19,7 +20,13 @@ public class TicketType
     public Guid Id { get; private set; }
     public Guid ShowId { get; private set; }
 
-    /// <summary>null = GA; có giá trị = Reserved Seating (tham chiếu lỏng tới MapDefinition section).</summary>
+    /// <summary>Chế độ bán và liên kết sơ đồ.</summary>
+    public TicketSalesMode SalesMode { get; private set; } = TicketSalesMode.Unconfigured;
+
+    /// <summary>Số lượng vé dự kiến ban đầu (từ wizard sự kiện).</summary>
+    public int? PlannedCapacity { get; private set; }
+
+    /// <summary>null khi Unconfigured hoặc GA chung; có giá trị khi Mapped (tham chiếu tới khu vực sơ đồ).</summary>
     public Guid? SeatMapSectionId { get; private set; }
     public IReadOnlyList<TicketTypeSeatAllocation> SeatAllocations => _seatAllocations.AsReadOnly();
 
@@ -58,7 +65,9 @@ public class TicketType
         DateTime saleStartAt,
         DateTime saleEndAt,
         DateTime? now = null,
-        Guid? id = null)
+        Guid? id = null,
+        TicketSalesMode? salesMode = null,
+        int? plannedCapacity = null)
     {
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
         if (string.IsNullOrWhiteSpace(name))
@@ -91,11 +100,34 @@ public class TicketType
             throw new ArgumentException("SaleEndAt must be after SaleStartAt.", nameof(saleEndAt));
         }
 
+        // Tự động suy ra SalesMode nếu caller không chỉ định rõ:
+        // - Có seatMapSectionId -> Mapped
+        // - Không có seatMapSectionId -> GeneralAdmission (giữ tương thích cho API tạo vé hiện tại)
+        // Nếu caller truyền rõ TicketSalesMode.Unconfigured -> giữ nguyên Unconfigured.
+        var resolvedSalesMode = salesMode ?? (seatMapSectionId.HasValue ? TicketSalesMode.Mapped : TicketSalesMode.GeneralAdmission);
+
+        if (!Enum.IsDefined(typeof(TicketSalesMode), resolvedSalesMode))
+        {
+            throw new ArgumentException($"Invalid ticket sales mode: {resolvedSalesMode}.", nameof(salesMode));
+        }
+
+        if (resolvedSalesMode == TicketSalesMode.Mapped && !seatMapSectionId.HasValue)
+        {
+            throw new ArgumentException("Mapped ticket type must specify a seat map section ID.", nameof(seatMapSectionId));
+        }
+
+        if (resolvedSalesMode != TicketSalesMode.Mapped && seatMapSectionId.HasValue)
+        {
+            throw new ArgumentException("Non-mapped ticket type cannot specify a seat map section ID.", nameof(seatMapSectionId));
+        }
+
         var status = saleStartAt > utcNow ? TicketTypeStatus.Scheduled : TicketTypeStatus.OnSale;
         return new TicketType
         {
             Id = id ?? Guid.NewGuid(),
             ShowId = showId,
+            SalesMode = resolvedSalesMode,
+            PlannedCapacity = plannedCapacity ?? capacity,
             SeatMapSectionId = seatMapSectionId,
             Name = name.Trim(),
             Price = price,
@@ -133,6 +165,93 @@ public class TicketType
     }
 
     /// <summary>
+    /// Cấu hình chế độ bán vé và liên kết khu vực sơ đồ cho suất diễn.
+    /// </summary>
+    public void ConfigureSalesMode(
+        TicketSalesMode mode,
+        Guid? seatMapSectionId,
+        int? plannedCapacity = null,
+        DateTime? now = null)
+    {
+        if (Status == TicketTypeStatus.Closed)
+        {
+            throw new InvalidOperationException("Cannot configure sales mode on a closed ticket type.");
+        }
+
+        if (!Enum.IsDefined(typeof(TicketSalesMode), mode))
+        {
+            throw new ArgumentException($"Invalid ticket sales mode: {mode}.", nameof(mode));
+        }
+
+        if (mode == TicketSalesMode.Mapped && seatMapSectionId is null)
+        {
+            throw new ArgumentException("Mapped ticket type must specify a seat map section ID.", nameof(seatMapSectionId));
+        }
+
+        if (mode != TicketSalesMode.Mapped && seatMapSectionId is not null)
+        {
+            throw new ArgumentException("Non-mapped ticket type cannot specify a seat map section ID.", nameof(seatMapSectionId));
+        }
+
+        SalesMode = mode;
+        SeatMapSectionId = seatMapSectionId;
+        if (plannedCapacity.HasValue)
+        {
+            PlannedCapacity = plannedCapacity.Value;
+        }
+
+        if (mode != TicketSalesMode.Mapped)
+        {
+            ReplaceSeatAllocations([], now, incrementRevision: false);
+        }
+
+        Touch(now);
+    }
+
+    /// <summary>
+    /// Cập nhật số lượng vé dự kiến trước khi sự kiện xuất bản.
+    /// </summary>
+    public void SetPlannedCapacity(int? plannedCapacity, DateTime? now = null)
+    {
+        if (Status == TicketTypeStatus.Closed)
+        {
+            throw new InvalidOperationException("Cannot update planned capacity on a closed ticket type.");
+        }
+
+        if (plannedCapacity is < 0)
+        {
+            throw new ArgumentException("Planned capacity cannot be negative.", nameof(plannedCapacity));
+        }
+
+        PlannedCapacity = plannedCapacity;
+        Touch(now);
+    }
+
+    /// <summary>
+    /// Đồng bộ capacity chính thức từ tổng số ghế hoạt động của khu vực ghế cố định.
+    /// </summary>
+    public void SetCapacityFromSeatedMap(int activeSeatCount, DateTime? now = null)
+    {
+        if (Status == TicketTypeStatus.Closed)
+        {
+            throw new InvalidOperationException("Cannot update capacity on a closed ticket type.");
+        }
+
+        if (activeSeatCount < 0)
+        {
+            throw new ArgumentException("Active seat count cannot be negative.", nameof(activeSeatCount));
+        }
+
+        if (SalesMode != TicketSalesMode.Mapped || SeatMapSectionId is null)
+        {
+            throw new InvalidOperationException("Can only set capacity from map for a mapped ticket type.");
+        }
+
+        Capacity = activeSeatCount;
+        Touch(now);
+    }
+
+    /// <summary>
     /// Gắn/bỏ liên kết khu vực sơ đồ ghế (Reserved Seating ↔ GA) — dùng bởi
     /// Map Editor khi organizer liên kết khu vực với hạng vé ngay lúc vẽ sơ đồ.
     /// Chỉ hợp lệ khi sự kiện còn Draft/PendingReview (handler kiểm tra).
@@ -145,6 +264,7 @@ public class TicketType
         }
 
         SeatMapSectionId = seatMapSectionId;
+        SalesMode = seatMapSectionId.HasValue ? TicketSalesMode.Mapped : TicketSalesMode.GeneralAdmission;
         Touch(now);
     }
 

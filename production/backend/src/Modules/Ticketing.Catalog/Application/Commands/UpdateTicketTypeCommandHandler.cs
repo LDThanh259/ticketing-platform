@@ -1,5 +1,6 @@
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
+using Ticketing.Catalog.Domain.Enums;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
 using Ticketing.Core.Contracts.MapDefinition;
@@ -25,7 +26,9 @@ public sealed record UpdateTicketTypeCommand(
     Guid? ImageMediaId = null,
     bool ImageMediaIdSpecified = false,
     DateTime? SaleStartAt = null,
-    DateTime? SaleEndAt = null);
+    DateTime? SaleEndAt = null,
+    TicketSalesMode? SalesMode = null,
+    int? PlannedCapacity = null);
 
 /// <summary>
 /// Updates a draft ticket's details or a draft/pending ticket's map allocation
@@ -67,6 +70,12 @@ public sealed class UpdateTicketTypeCommandHandler
                 if (current.Status is not (Domain.Enums.EventStatus.Draft or Domain.Enums.EventStatus.PendingReview))
                     throw new ConflictException(BusinessErrorCodes.ShowNotEditable,
                         "Chỉ chỉnh được liên kết khu vực/capacity khi sự kiện còn nháp hoặc chờ duyệt.");
+                if (command.SalesMode.HasValue && !Enum.IsDefined(typeof(TicketSalesMode), command.SalesMode.Value))
+                    throw new ValidationException(BusinessErrorCodes.ValidationError, $"Invalid ticket sales mode: {command.SalesMode.Value}.");
+                if (command.PlannedCapacity is < 0)
+                    throw new ValidationException(BusinessErrorCodes.ValidationError, "Ticket planned capacity cannot be negative.");
+                if (current.Status == Domain.Enums.EventStatus.PendingReview && command.SalesMode == TicketSalesMode.Unconfigured)
+                    throw new ConflictException(BusinessErrorCodes.ShowNotEditable, "Cannot unconfigure a ticket type while event is pending review.");
 
                 var ticketType = current.Shows.SelectMany(s => s.TicketTypes)
                     .FirstOrDefault(t => t.Id == command.TicketTypeId)
@@ -188,8 +197,18 @@ public sealed class UpdateTicketTypeCommandHandler
 
                 try
                 {
-                    if (command.SeatMapSectionSpecified)
-                        ticketType.RelinkSeatMap(command.SeatMapSectionId);
+                    if (command.SalesMode.HasValue)
+                    {
+                        ticketType.ConfigureSalesMode(command.SalesMode.Value, targetSectionId, command.PlannedCapacity);
+                    }
+                    else
+                    {
+                        if (command.SeatMapSectionSpecified)
+                            ticketType.RelinkSeatMap(command.SeatMapSectionId);
+                        if (command.PlannedCapacity.HasValue)
+                            ticketType.SetPlannedCapacity(command.PlannedCapacity.Value);
+                    }
+
                     if (command.SeatMapSectionSpecified || command.SeatDefinitionIdsSpecified)
                         ticketType.ReplaceSeatAllocations(targetSeatDefinitionIds);
                     if (targetCapacity != ticketType.Capacity)

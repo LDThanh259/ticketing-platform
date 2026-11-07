@@ -171,6 +171,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalog/events/{eventId}/editor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEventEditor"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/events/{eventId}/editor/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["saveEventDraft"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalog/events/{eventId}/shows": {
         parameters: {
             query?: never;
@@ -203,6 +235,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalog/shows/{showId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateCatalogShowSchedule"];
+        post?: never;
+        delete: operations["deleteCatalogShow"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/shows/{showId}/configuration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["saveCatalogShowConfiguration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/shows/{showId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCatalogShowPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalog/shows/{showId}/ticket-types": {
         parameters: {
             query?: never;
@@ -229,7 +309,7 @@ export interface paths {
         get?: never;
         put: operations["updateCatalogTicketType"];
         post?: never;
-        delete?: never;
+        delete: operations["deleteCatalogTicketType"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1850,9 +1930,170 @@ export interface components {
             status: number;
             /** Format: uuid */
             mapVersionId?: string | null;
+            /** @default 1 */
+            configRevision: number;
             /** Format: date-time */
             createdAt?: string;
             ticketTypes: components["schemas"]["TicketTypeDto"][];
+        };
+        ActionResponse: {
+            success: boolean;
+            data?: null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        UpdateShowScheduleRequest: {
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+        };
+        SaveShowConfigurationRequest: {
+            expectedShowRevision: number;
+            /** Format: uuid */
+            idempotencyKey?: string | null;
+            mapSnapshot?: components["schemas"]["MapSnapshot"] | null;
+            ticketAssignments: components["schemas"]["TicketAssignmentRequest"][];
+        };
+        TicketAssignmentRequest: {
+            /** Format: uuid */
+            ticketTypeId: string;
+            /** @enum {string} */
+            salesMode: "Unconfigured" | "Mapped" | "GeneralAdmission";
+            /** Format: uuid */
+            sectionId?: string | null;
+            overrideCapacity?: number | null;
+        };
+        SaveShowConfigurationResponse: {
+            success: boolean;
+            data: components["schemas"]["SaveShowConfigurationResult"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        SaveShowConfigurationResult: {
+            /** Format: uuid */
+            showId: string;
+            /** Format: uuid */
+            mapVersionId?: string | null;
+            configRevision: number;
+            /** Format: date-time */
+            updatedAt: string;
+            tickets: components["schemas"]["TicketConfigurationResultDto"][];
+        };
+        TicketConfigurationResultDto: {
+            /** Format: uuid */
+            ticketTypeId: string;
+            /** @enum {string} */
+            salesMode: "Unconfigured" | "Mapped" | "GeneralAdmission";
+            /** Format: uuid */
+            seatMapSectionId?: string | null;
+            capacity: number;
+            allocatedSeatsCount: number;
+            revision: number;
+        };
+        ShowPreviewResponse: {
+            success: boolean;
+            data: components["schemas"]["ShowPreviewDto"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        ShowPreviewDto: {
+            /** Format: uuid */
+            showId: string;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            status: number;
+            /** Format: uuid */
+            mapVersionId?: string | null;
+            configRevision: number;
+            map?: components["schemas"]["MapSnapshot"] | null;
+            tickets: components["schemas"]["TicketPreviewDto"][];
+            isReadyForSale: boolean;
+            validationIssues: string[];
+        };
+        TicketPreviewDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: decimal */
+            price: number;
+            currency: components["schemas"]["Currency"];
+            capacity: number;
+            plannedCapacity?: number | null;
+            /** @enum {string} */
+            salesMode: "Unconfigured" | "Mapped" | "GeneralAdmission";
+            /** Format: uuid */
+            seatMapSectionId?: string | null;
+            sectionName?: string | null;
+            status: number;
+        };
+        EventEditorResponse: {
+            success: boolean;
+            data: components["schemas"]["EventEditorDto"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        EventEditorDto: {
+            /** Format: uuid */
+            eventId: string;
+            eventTitle: string;
+            eventStatus: string;
+            /** Format: uuid */
+            venueId?: string | null;
+            venueName?: string | null;
+            venueTemplateMap?: components["schemas"]["MapSnapshot"] | null;
+            shows: components["schemas"]["ShowEditorDto"][];
+            serverDraft?: components["schemas"]["ServerDraftDto"] | null;
+        };
+        ShowEditorDto: {
+            /** Format: uuid */
+            showId: string;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            status: number;
+            /** Format: uuid */
+            mapVersionId?: string | null;
+            configRevision: number;
+            ticketTypes: components["schemas"]["TicketTypeDto"][];
+        };
+        ServerDraftDto: {
+            revision: number;
+            schemaVersion: number;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: uuid */
+            updatedBy: string;
+            draftJson: string;
+        };
+        SaveEventDraftRequest: {
+            expectedRevision: number;
+            schemaVersion: number;
+            draftJson: string;
+        };
+        SaveEventDraftResponse: {
+            success: boolean;
+            data: components["schemas"]["SaveEventDraftResult"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        SaveEventDraftResult: {
+            revision: number;
+            /** Format: date-time */
+            updatedAt: string;
         };
         TicketTypeDto: {
             /** Format: uuid */
@@ -1861,6 +2102,10 @@ export interface components {
             showId: string;
             /** Format: uuid */
             seatMapSectionId?: string | null;
+            /** @enum {string} */
+            salesMode: "Unconfigured" | "Mapped" | "GeneralAdmission";
+            plannedCapacity?: number | null;
+            seatDefinitionIds?: string[];
             name: string;
             /**
              * Format: decimal
@@ -3116,6 +3361,63 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    getEventEditor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event editor initialization context */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventEditorResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    saveEventDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveEventDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Server draft saved successfully */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveEventDraftResponse"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
     createCatalogShow: {
         parameters: {
             query?: never;
@@ -3169,6 +3471,122 @@ export interface operations {
             };
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationError"];
+        };
+    };
+    updateCatalogShowSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateShowScheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description Show schedule updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowResponse"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteCatalogShow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Show deleted successfully */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    saveCatalogShowConfiguration: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Idempotency-Key"?: string;
+            };
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveShowConfigurationRequest"];
+            };
+        };
+        responses: {
+            /** @description Show configuration and map snapshot saved successfully */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveShowConfigurationResponse"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    getCatalogShowPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Show preview and configuration validation status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowPreviewResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     createCatalogTicketType: {
@@ -3225,6 +3643,32 @@ export interface operations {
             };
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationError"];
+        };
+    };
+    deleteCatalogTicketType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticketTypeId: components["parameters"]["TicketTypeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ticket type deleted successfully */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     getShowMap: {

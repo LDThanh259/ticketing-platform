@@ -322,7 +322,9 @@ public class Event
                     imageMediaId: null,
                     saleStartAt: sourceTicket.SaleStartAt,
                     saleEndAt: sourceTicket.SaleEndAt,
-                    now: now);
+                    now: now,
+                    salesMode: sourceTicket.SalesMode,
+                    plannedCapacity: sourceTicket.PlannedCapacity);
                 duplicatedTicket.ReplaceSeatAllocations(
                     sourceTicket.SeatAllocations.Select(allocation => allocation.SeatDefinitionId),
                     now,
@@ -433,6 +435,20 @@ public class Event
     }
 
     /// <summary>
+    /// Xóa một Show khỏi Event — chỉ cho phép khi Event còn Draft và Show chưa phát sinh bán.
+    /// </summary>
+    public void RemoveShow(Guid showId, DateTime? now = null)
+    {
+        EnsureDraft();
+        var show = _shows.FirstOrDefault(s => s.Id == showId)
+            ?? throw new InvalidOperationException($"Show {showId} not found in event.");
+        if (show.Status != ShowStatus.Scheduled)
+            throw new InvalidOperationException($"Cannot remove show in status {show.Status}.");
+        _shows.Remove(show);
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+
+    /// <summary>
     /// Chuyển Draft → PendingReview (và auto-approve nếu được bật trong cấu hình server).
     /// Validate: có banner + ≥1 Show + mọi TicketType có capacity &gt; 0.
     /// </summary>
@@ -461,6 +477,13 @@ public class Event
             throw new InvalidOperationException("Every ticket type must declare capacity greater than zero before review.");
         }
 
+        if (activeShows.SelectMany(s => s.TicketTypes)
+                .Where(t => t.Status != TicketTypeStatus.Closed)
+                .Any(t => t.SalesMode == TicketSalesMode.Unconfigured))
+        {
+            throw new InvalidOperationException("Every active ticket type must be configured before review.");
+        }
+
         EnsureVenueMapVersions();
 
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
@@ -485,9 +508,17 @@ public class Event
 
         // Suất có thể bị hủy giữa lúc submit và lúc duyệt. Không publish một event
         // không còn suất bán được — payload khi đó rỗng và không có gì để provision.
-        if (_shows.All(s => s.Status is (ShowStatus.Cancelled or ShowStatus.Completed)))
+        var activeShows = _shows.Where(s => s.Status is not (ShowStatus.Cancelled or ShowStatus.Completed)).ToList();
+        if (activeShows.Count == 0)
         {
             throw new InvalidOperationException("Event requires at least one non-closed show before approval.");
+        }
+
+        if (activeShows.SelectMany(s => s.TicketTypes)
+                .Where(t => t.Status != TicketTypeStatus.Closed)
+                .Any(t => t.SalesMode == TicketSalesMode.Unconfigured))
+        {
+            throw new InvalidOperationException("Every active ticket type must be configured before approval.");
         }
 
         EnsureVenueMapVersions();

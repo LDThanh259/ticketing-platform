@@ -62,7 +62,8 @@ public class TicketTypesController : ControllerBase
             request.MinPerOrder, request.MaxPerOrder,
             request.Description, request.ImageMediaId,
             request.SaleStartAt, request.SaleEndAt,
-            organizationId.Value, request.ClientId, request.SeatDefinitionIds);
+            organizationId.Value, request.ClientId, request.SeatDefinitionIds,
+            request.SalesMode, request.PlannedCapacity);
 
         var ticketType = await handler.HandleAsync(command, ct);
         var currency = await ResolveCurrencyAsync(ticketType.Id, ct);
@@ -103,7 +104,9 @@ public class TicketTypesController : ControllerBase
             request.ImageMediaId,
             request.ImageMediaIdSpecified,
             request.SaleStartAt,
-            request.SaleEndAt), ct);
+            request.SaleEndAt,
+            request.SalesMode,
+            request.PlannedCapacity), ct);
         var currency = await ResolveCurrencyAsync(ticketType.Id, ct);
         return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(currency), "Ticket type updated."));
     }
@@ -126,5 +129,24 @@ public class TicketTypesController : ControllerBase
         var ticketType = await handler.HandleAsync(new CloseTicketTypeCommand(id, userId.Value, organizationId.Value), ct);
         var currency = await ResolveCurrencyAsync(ticketType.Id, ct);
         return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(currency), "Ticket type closed."));
+    }
+
+    /// <summary>
+    /// DELETE /api/catalog/ticket-types/{id} — Xóa một hạng vé nháp chưa phát sinh bán.
+    /// </summary>
+    [RequirePermission("catalog.tickettypes.manage")]
+    [HttpDelete("ticket-types/{id:guid}")]
+    public async Task<ActionResult<ApiResponse<object?>>> DeleteTicketType(
+        Guid id,
+        [FromServices] DeleteTicketTypeCommandHandler handler,
+        CancellationToken ct)
+    {
+        var userId = _currentUser.UserId;
+        if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
+
+        await handler.HandleAsync(new DeleteTicketTypeCommand(id, userId.Value, organizationId.Value), ct);
+        return Ok(ApiResponse<object?>.Ok(null, "Ticket type deleted."));
     }
 }
