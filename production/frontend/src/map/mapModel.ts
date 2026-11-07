@@ -32,6 +32,8 @@ export interface EditorSeat {
 export interface EditorZoneRow {
   /** id của Row trên backend (nếu đã lưu lần nào đó) — giữ stable identity */
   id?: string;
+  /** Stable IDs for seats in a generated grid row. */
+  seatIds?: string[];
   label: string;
   seatCount: number;
   /**
@@ -137,7 +139,7 @@ export function displaySeatRows(zone: EditorZone): { label: string; seats: Edito
       ?? [];
     return {
       label: row.label,
-      seats: pts.map((p, i) => ({ n: String(i + 1), x: p.x, y: p.y, active: true, positioned: true })),
+      seats: pts.map((p, i) => ({ id: row.seatIds?.[i], n: String(i + 1), x: p.x, y: p.y, active: true, positioned: true })),
       generated: true,
     };
   });
@@ -230,6 +232,9 @@ export function sectionToEditorZone(section: MapSectionDto): EditorZone {
                 active: s.isActive,
               }),
             ),
+            seatIds: r.isGenerated === true || isGeneratedRow(r.seats)
+              ? r.seats?.map((seat) => seat.id)
+              : undefined,
           }))
         : [],
   };
@@ -284,6 +289,7 @@ export function editorZoneToRequest(zone: EditorZone): SaveVenueMapRequest['sect
         return {
           ...shared,
           seats: row.seats.map((s) => ({
+            id: s.id,
             seatNumber: s.n,
             // Keep the exact client coordinate. Rounding here made preview,
             // save and JSON round-trip disagree for legitimate decimal seats.
@@ -293,7 +299,7 @@ export function editorZoneToRequest(zone: EditorZone): SaveVenueMapRequest['sect
           })),
         };
       }
-      return shared;
+      return { ...shared, seatIds: row.seatIds };
     }),
   };
 }

@@ -18,6 +18,8 @@ import CatalogPage from './catalog/CatalogPage';
 import EventDetailPage, { EventBookingPage } from './catalog/EventDetailPage';
 import CreateEventPage from './createEvent/CreateEventPage';
 import MyEventsPage from './organizer/MyEventsPage';
+import VenuesPage from './organizer/VenuesPage';
+import VenueDetailPage from './organizer/VenueDetailPage';
 import OrganizerPortfolioOverviewPage, { OrganizerTicketsManagementPage } from './organizer/OrganizerPortfolioOverviewPage';
 import EventOverviewPage from './organizer/EventOverviewPage';
 import EventAttendeesPage from './organizer/EventAttendeesPage';
@@ -179,6 +181,8 @@ export function App() {
             {/* Organizer pages keep existing list/edit URLs. */}
             <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.read.own" />}>
               <Route path="/my-events" element={<MyEventsPage />} />
+              <Route path="/my-events/venues" element={<VenuesPage />} />
+              <Route path="/my-events/venues/:venueId" element={<VenueDetailPage />} />
             </Route>
             <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.create" />}>
               <Route path="/create" element={<CreateEventPage />} />
@@ -186,6 +190,7 @@ export function App() {
             <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.update" />}>
               <Route path="/edit/:id" element={<CreateEventPage />} />
               <Route path="/my-events/:eventId/map" element={<MapEditorPage />} />
+              <Route path="/my-events/venues/:venueId/map" element={<MapEditorPage />} />
             </Route>
             {/* Organizer Center — route scope keeps organization identity explicit. */}
             <Route element={<ProtectedRoute area="my-events" />}>

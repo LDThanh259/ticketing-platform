@@ -33,6 +33,8 @@ export interface VenueSeatingMapViewProps {
   availability?: AvailabilitySnapshot;
   selectedInventoryUnitIds?: string[];
   onSelectionChange?: (inventoryUnitIds: string[]) => void;
+  seatAssignment?: { sectionId: string; selectedSeatIds: string[]; unavailableSeatIds?: string[] };
+  onSeatAssignmentChange?: (seatDefinitionIds: string[]) => void;
   /** Tiền tệ của sự kiện để gắn nhãn giá trên sơ đồ; thiếu = VND. */
   currency?: SupportedCurrency;
   /** Booking mode uses the Ticketbox seat status colors and shows seat numbers when zoomed in. */
@@ -87,6 +89,8 @@ export default function VenueSeatingMapView({
   availability,
   selectedInventoryUnitIds = [],
   onSelectionChange,
+  seatAssignment,
+  onSeatAssignmentChange,
   currency,
   variant = 'default',
 }: VenueSeatingMapViewProps) {
@@ -347,7 +351,7 @@ export default function VenueSeatingMapView({
                         && item.rowLabel === row.rowLabel && item.seatNumber === seat.seatNumber);
                     const x = seat.positionX ?? fallback[index]?.x;
                     const y = seat.positionY ?? fallback[index]?.y;
-                    return x != null && y != null ? { unit, x, y, rowLabel: row.rowLabel, seatNumber: seat.seatNumber, key: `${section.id}:${row.rowLabel}:${seat.seatNumber}` } : null;
+                    return x != null && y != null ? { id: seat.id, unit, x, y, rowLabel: row.rowLabel, seatNumber: seat.seatNumber, key: `${section.id}:${row.rowLabel}:${seat.seatNumber}` } : null;
                   }).filter((seat): seat is NonNullable<typeof seat> => seat !== null);
               });
               return (
@@ -386,36 +390,54 @@ export default function VenueSeatingMapView({
                     setTooltip(null);
                   }}
                 />
-                {seats.map(({ unit, x, y, rowLabel, seatNumber, key }) => {
+                {seats.map(({ id, unit, x, y, rowLabel, seatNumber, key }) => {
                   const seatTicket = unit
                     ? ticketsBySection[section.id]?.find((candidate) => candidate.id === unit.ticketTypeId)
                     : undefined;
-                  const selected = !!unit && unit.status === 0 && seatTicket?.status === 1 && selectedInventoryUnitIds.includes(unit.id);
+                  const assigning = seatAssignment?.sectionId === section.id && !!onSeatAssignmentChange;
+                  const unavailableForAssignment = !!id && (seatAssignment?.unavailableSeatIds ?? []).includes(id);
+                  const selectedForAssignment = assigning && !!id && seatAssignment?.selectedSeatIds.includes(id);
+                  const selected = assigning
+                    ? !!selectedForAssignment
+                    : !!unit && unit.status === 0 && seatTicket?.status === 1 && selectedInventoryUnitIds.includes(unit.id);
                   const countForTicket = selectedInventoryUnitIds.filter((id) => availability?.seats.find((seat) => seat.id === id)?.ticketTypeId === seatTicket?.id).length;
                   const canSelect = !!unit && !!seatTicket && unit.status === 0 && seatTicket.status === 1 && (selected || countForTicket < seatTicket.maxPerOrder);
-                  const reason = !unit || !seatTicket ? 'Không có inventory cho hạng vé của ghế này ở suất diễn' : unit.status === 1 ? 'Đang được giữ' : unit.status === 2 ? 'Đã bán' : unit.status === 3 ? 'Bị chặn' : unit.status !== 0 ? 'Không khả dụng' : seatTicket.status !== 1 ? 'Hạng vé chưa mở bán hoặc đã đóng' : 'Đã đủ giới hạn vé mỗi đơn';
+                  const canAssign = assigning && !!id && !unavailableForAssignment;
+                  const reason = assigning
+                    ? !id ? 'Ghế chưa có ID; hãy lưu sơ đồ rồi tải lại trước khi gán' : unavailableForAssignment ? 'Ghế đã được gán cho hạng vé khác trong suất này' : 'Có thể gán ghế cho hạng vé đang chọn'
+                    : !unit || !seatTicket ? 'Không có inventory cho hạng vé của ghế này ở suất diễn' : unit.status === 1 ? 'Đang được giữ' : unit.status === 2 ? 'Đã bán' : unit.status === 3 ? 'Bị chặn' : unit.status !== 0 ? 'Không khả dụng' : seatTicket.status !== 1 ? 'Hạng vé chưa mở bán hoặc đã đóng' : 'Đã đủ giới hạn vé mỗi đơn';
                   const available = !!unit && unit.status === 0 && seatTicket?.status === 1;
                   const seatColor = selected
-                    ? bookingMode ? '#22c55e' : '#fbbf24'
-                    : available ? bookingMode ? '#f8fafc' : '#22c55e' : bookingMode ? '#ff3b4d' : '#64748b';
+                    ? assigning ? '#38bdf8' : bookingMode ? '#22c55e' : '#fbbf24'
+                    : assigning ? unavailableForAssignment ? '#475569' : '#e2e8f0' : available ? bookingMode ? '#f8fafc' : '#22c55e' : bookingMode ? '#ff3b4d' : '#64748b';
                   return <Fragment key={key}>
                     <Circle x={x} y={y} radius={bookingMode ? 7 / fitScale : Math.max(5, 7 / scale)} fill={seatColor} stroke={selected ? '#fff' : '#0f172a'} strokeWidth={bookingMode ? 1 / fitScale : 1 / scale} onClick={(event) => {
                     event.cancelBubble = true;
+                    if (assigning) {
+                      if (canAssign && id) onSeatAssignmentChange?.(selected
+                        ? seatAssignment!.selectedSeatIds.filter((seatId) => seatId !== id)
+                        : [...seatAssignment!.selectedSeatIds, id]);
+                      return;
+                    }
                     if (!canSelect || !unit) return;
                     onSelectSection?.(section.id);
                     onSelectionChange?.(selected ? selectedInventoryUnitIds.filter((id) => id !== unit.id) : [...selectedInventoryUnitIds, unit.id]);
                   }} onTap={(event) => {
                     event.cancelBubble = true;
-                    if (canSelect && unit) {
+                    if (assigning && canAssign && id) {
+                      onSeatAssignmentChange?.(selected
+                        ? seatAssignment!.selectedSeatIds.filter((seatId) => seatId !== id)
+                        : [...seatAssignment!.selectedSeatIds, id]);
+                    } else if (canSelect && unit) {
                       onSelectSection?.(section.id);
                       onSelectionChange?.(selected ? selectedInventoryUnitIds.filter((id) => id !== unit.id) : [...selectedInventoryUnitIds, unit.id]);
                     }
                     else { const pos = event.target.getStage()?.getPointerPosition(); if (pos) setTooltip({ section, x: pos.x, y: pos.y, seat: `${rowLabel}${seatNumber}`, seatStatus: reason }); }
                   }} onMouseEnter={(event) => {
                     const stage = event.target.getStage();
-                    if (stage) stage.container().style.cursor = canSelect ? 'pointer' : 'not-allowed';
+                    if (stage) stage.container().style.cursor = assigning ? canAssign ? 'pointer' : 'not-allowed' : canSelect ? 'pointer' : 'not-allowed';
                     const pos = stage?.getPointerPosition();
-                    if (pos) setTooltip({ section, x: pos.x, y: pos.y, seat: `${rowLabel}${seatNumber}`, seatStatus: selected ? 'Đã chọn' : unit && unit.status === 0 && seatTicket ? `Còn trống · ${seatTicket.name}` : reason });
+                    if (pos) setTooltip({ section, x: pos.x, y: pos.y, seat: `${rowLabel}${seatNumber}`, seatStatus: selected ? (assigning ? 'Đã chọn cho hạng vé này' : 'Đã chọn') : assigning ? reason : unit && unit.status === 0 && seatTicket ? `Còn trống · ${seatTicket.name}` : reason });
                   }} />
                   </Fragment>;
                 })}
