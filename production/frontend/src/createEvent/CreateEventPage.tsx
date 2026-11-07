@@ -101,6 +101,12 @@ export default function CreateEventPage() {
   const [savingDraft, setSavingDraft] = useState(false);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [eventStatus, setEventStatus] = useState<number | undefined>(undefined);
+  // Trạng thái cho phép chỉnh sửa:
+  // 0=Draft: Sửa toàn bộ thông tin
+  // 1=PendingReview: Chỉ cho phép sửa liên kết khu vực sơ đồ ghế và capacity của vé hiện có
+  // 2=Published, 3=Completed, 4=Cancelled: Chế độ chỉ xem
+  const canEditEvent = !editingEventId || eventStatus === 0;
+  const canEditTicketLinks = !editingEventId || eventStatus === 0 || eventStatus === 1;
   /**
    * VenueId hiện có của sự kiện đang sửa (hoặc venue vừa tạo trong phiên).
    * BẮT BUỘC tái dùng khi lưu: sơ đồ ghế (map_sections) gắn theo CatalogVenueId,
@@ -264,6 +270,7 @@ export default function CreateEventPage() {
   const [shows, setShows] = useState<ShowData[]>([]);
 
   const handleVenueSelect = useCallback(async (venueId: string, createdVenue?: VenueDto) => {
+    if (!canEditEvent) return;
     const venue = createdVenue ?? (venueId
       ? availableVenues.find((candidate) => candidate.id === venueId)
         ?? (loadedVenue?.id === venueId ? loadedVenue : undefined)
@@ -315,9 +322,10 @@ export default function CreateEventPage() {
       addressDetail: venue.addressDetail ?? '',
     }));
     loadVenueMap(venue.id);
-  }, [availableVenues, confirm, existingVenueId, loadVenueMap, loadedVenue, shows]);
+  }, [availableVenues, canEditEvent, confirm, existingVenueId, loadVenueMap, loadedVenue, shows]);
 
   const handleModeChange = useCallback(async (newMode: 'Offline' | 'Online') => {
+    if (!canEditEvent) return;
     if (newMode === basic.mode) return;
     if (newMode === 'Online') {
       const affectedShows = shows.filter((s) => !!s.mapVersionId).length;
@@ -352,7 +360,7 @@ export default function CreateEventPage() {
       setVenueMapStatus('idle');
     }
     setBasic((current) => ({ ...current, mode: newMode }));
-  }, [basic.mode, confirm, shows]);
+  }, [basic.mode, canEditEvent, confirm, shows]);
   const [settings, setSettings] = useState<SettingsData>({
     deliveryMode: 'E-Ticket',
     refundPolicy: 'No-Refund',
@@ -571,13 +579,6 @@ export default function CreateEventPage() {
     });
     return () => { cancelled = true; };
   }, [routeEventId, loadEvent]);
-
-  // Trạng thái cho phép chỉnh sửa:
-  // 0=Draft: Sửa toàn bộ thông tin
-  // 1=PendingReview: Chỉ cho phép sửa liên kết khu vực sơ đồ ghế và capacity của vé hiện có
-  // 2=Published, 3=Completed, 4=Cancelled: Chế độ chỉ xem
-  const canEditEvent = !editingEventId || eventStatus === 0;
-  const canEditTicketLinks = !editingEventId || eventStatus === 0 || eventStatus === 1;
 
   const getStatusBanner = () => {
     if (eventStatus === undefined || !editingEventId) return null;

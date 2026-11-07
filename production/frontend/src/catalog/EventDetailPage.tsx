@@ -436,6 +436,12 @@ function EventDetail({
               <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-3 w-3 rounded-full bg-rose-500" /> Không chọn được</span>
             </div>
 
+            {usingLegacyMap && (
+              <p role="status" className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+                Sơ đồ tương thích legacy/chưa gán (không giới hạn theo tuổi sự kiện): đây là bản trực tiếp của địa điểm, không phải ảnh chụp bất biến của suất diễn.
+              </p>
+            )}
+
             <div className="min-h-[28rem] flex-1 overflow-hidden rounded-xl bg-black">
               {map && availability ? (
                 <VenueSeatingMapView
@@ -452,9 +458,11 @@ function EventDetail({
                 />
               ) : (
                 <div className="grid h-full min-h-[28rem] place-items-center px-6 text-center text-sm text-white/65">
-                  {availabilityError
-                    ? 'Không tải được tồn vé. Hãy thử tải lại để tiếp tục.'
-                    : map ? 'Đang tải tồn kho suất diễn…' : 'Sơ đồ chưa có hoặc hiện không tải được.'}
+                  {!map
+                    ? 'Sơ đồ chưa có hoặc hiện không tải được.'
+                    : availabilityError
+                      ? 'Không tải được tồn vé. Hãy thử tải lại để tiếp tục.'
+                      : 'Đang tải tồn kho suất diễn…'}
                 </div>
               )}
             </div>
@@ -722,6 +730,9 @@ function EventDetail({
           </section>
         )}
 
+        {/* Tạm thời ẩn sơ đồ địa điểm trên trang chi tiết sự kiện cho tất cả sự kiện theo yêu cầu.
+            Khách chọn suất diễn và bấm "Chọn vé" để chuyển sang sơ đồ mua vé (/event/:id/booking). */}
+        {/*
         <section className="mt-6 space-y-3">
           <h2 className="text-xl font-bold text-ink">Sơ đồ địa điểm</h2>
           <p className="text-sm text-muted">Chọn ghế còn trống hoặc số lượng vé GA cho suất diễn đang chọn. Lựa chọn chỉ được giữ trong biểu mẫu này, chưa giữ vé.</p>
@@ -737,6 +748,7 @@ function EventDetail({
             ? availability ? <VenueSeatingMapView map={map} ticketsBySection={ticketsBySection} availability={availability} selectedInventoryUnitIds={selectedSeatIds} onSelectionChange={setSelectedSeatIds} selectedSectionId={selectedSectionId} onSelectSection={setSelectedSectionId} currency={eventCurrency} /> : <p className="rounded-lg border border-border p-4 text-sm text-muted">{availabilityError ? 'Tồn kho hiện chưa sẵn sàng.' : 'Đang tải tồn kho suất diễn…'}</p>
             : <p className="text-sm text-muted">Sơ đồ chưa có hoặc hiện không tải được.</p>}
         </section>
+        */}
 
         <section className="mt-8 rounded-2xl border border-border bg-surface p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -764,6 +776,24 @@ function EventDetail({
               </button>
             )}
           </div>
+
+          {availabilityError && (
+            <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+              <span>Không tải được tồn vé. Vui lòng thử lại trước khi chọn.</span>
+              <button type="button" onClick={loadAvailability} className="font-bold underline">Thử lại</button>
+            </div>
+          )}
+          {realtimeError && (
+            <div role="status" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+              <span>Kết nối cập nhật trực tiếp đang gián đoạn. Snapshot gần nhất vẫn hiển thị.</span>
+              <button type="button" onClick={loadAvailability} className="font-bold underline">Cập nhật lại</button>
+            </div>
+          )}
+          {availability && (
+            <p className="mt-2 text-xs text-muted">
+              Tồn kho cập nhật lúc {new Date(availability.serverTime).toLocaleTimeString('vi-VN')} · phiên bản {availability.snapshotVersion}
+            </p>
+          )}
 
           {holdError && (
             <div role="alert" className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-3 text-sm text-red-300">
