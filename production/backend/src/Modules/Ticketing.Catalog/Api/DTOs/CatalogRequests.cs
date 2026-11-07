@@ -121,6 +121,8 @@ public sealed record CreateTicketTypeRequest
     public DateTime SaleEndAt { get; init; }
     public Guid? ClientId { get; init; }
     public List<Guid>? SeatDefinitionIds { get; init; }
+    public TicketSalesMode? SalesMode { get; init; }
+    public int? PlannedCapacity { get; init; }
 }
 
 /// <summary>
@@ -137,6 +139,8 @@ public sealed record UpdateTicketTypeRequest
 
     public int? Capacity { get; init; }
     public List<Guid>? SeatDefinitionIds { get; init; }
+    public TicketSalesMode? SalesMode { get; init; }
+    public int? PlannedCapacity { get; init; }
     public bool SeatDefinitionIdsSpecified { get; init; }
 
     public string? Name { get; init; }

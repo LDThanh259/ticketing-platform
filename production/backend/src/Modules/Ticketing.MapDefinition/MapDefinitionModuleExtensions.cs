@@ -40,6 +40,7 @@ public static class MapDefinitionModuleExtensions
         });
 
         services.AddScoped<IMapVersionReader, DbMapVersionReader>();
+        services.AddScoped<IMapSnapshotCreator, MapSnapshotCreator>();
         services.AddScoped<Ticketing.Media.Application.Abstractions.IMediaReferenceReader, MapImageReferenceReader>();
 
         // Map Editor / customer viewer application service

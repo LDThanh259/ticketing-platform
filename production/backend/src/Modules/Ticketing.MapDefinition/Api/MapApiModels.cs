@@ -66,4 +66,5 @@ public sealed record CreateMapVersionRequest(
     [property: JsonPropertyName("expectedVersion")]
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
     long? ExpectedVersion = null,
-    [property: JsonPropertyName("snapshot")] SaveVenueMapRequest? Snapshot = null);
+    [property: JsonPropertyName("snapshot")] SaveVenueMapRequest? Snapshot = null,
+    [property: JsonPropertyName("sourceEventId")] Guid? SourceEventId = null);

@@ -6,7 +6,7 @@ namespace Ticketing.Catalog.Infrastructure.Persistence;
 
 /// <summary>
 /// EF Core DbContext riêng cho module Catalog.
-/// Quản lý: events, event_categories, event_category_assignments, venues, shows, ticket_types.
+/// Quản lý: events, event_categories, event_category_assignments, venues, shows, ticket_types, event_drafts.
 /// Schema: public (nhất quán với Media/Identity hiện tại).
 /// </summary>
 public sealed class CatalogDbContext : DbContext
@@ -19,6 +19,7 @@ public sealed class CatalogDbContext : DbContext
     public DbSet<TicketType> TicketTypes => Set<TicketType>();
     public DbSet<EventCategory> EventCategories => Set<EventCategory>();
     public DbSet<EventCategoryAssignment> EventCategoryAssignments => Set<EventCategoryAssignment>();
+    public DbSet<EventDraft> EventDrafts => Set<EventDraft>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -110,6 +111,7 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.EventId).IsRequired();
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.MapVersionId);
+            e.Property(x => x.ConfigRevision).IsRequired().HasDefaultValue(1);
             e.HasIndex(x => x.EventId);
             e.HasIndex(x => new { x.EventId, x.StartAt });
             e.HasIndex(x => x.MapVersionId);
@@ -126,6 +128,11 @@ public sealed class CatalogDbContext : DbContext
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.ShowId).IsRequired();
+            e.Property(x => x.SalesMode)
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .HasDefaultValue(TicketSalesMode.Unconfigured);
+            e.Property(x => x.PlannedCapacity);
             e.Property(x => x.SeatMapSectionId);
             e.Property(x => x.Name).IsRequired().HasMaxLength(200);
             e.Property(x => x.Price).HasPrecision(18, 2);
@@ -135,7 +142,8 @@ public sealed class CatalogDbContext : DbContext
             e.HasIndex(x => x.ShowId);
             e.HasIndex(x => x.SeatMapSectionId);
             e.HasIndex(x => new { x.ShowId, x.SeatMapSectionId })
-                .HasFilter("\"SeatMapSectionId\" IS NOT NULL");
+                .HasFilter("\"SeatMapSectionId\" IS NOT NULL AND \"Status\" <> 'Closed'")
+                .IsUnique();
 
             e.HasOne<Show>()
                 .WithMany(s => s.TicketTypes)
@@ -163,6 +171,25 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.TicketTypeId).IsRequired();
             e.Property(x => x.SeatDefinitionId).IsRequired();
             e.HasIndex(x => x.TicketTypeId);
+        });
+
+        modelBuilder.Entity<EventDraft>(e =>
+        {
+            e.ToTable("event_drafts");
+            e.HasKey(x => x.EventId);
+            e.Property(x => x.EventId).ValueGeneratedNever();
+            e.Property(x => x.VenueId).IsRequired();
+            e.Property(x => x.Revision).IsRequired().HasDefaultValue(1).IsConcurrencyToken();
+            e.Property(x => x.SchemaVersion).IsRequired().HasDefaultValue(1);
+            e.Property(x => x.DraftJson).IsRequired().HasColumnType("jsonb");
+            e.Property(x => x.CreatedAt).IsRequired();
+            e.Property(x => x.UpdatedAt).IsRequired();
+            e.Property(x => x.UpdatedBy).IsRequired();
+
+            e.HasOne<Event>()
+                .WithOne()
+                .HasForeignKey<EventDraft>(x => x.EventId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

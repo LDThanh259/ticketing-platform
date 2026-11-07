@@ -773,7 +773,8 @@ public sealed class VenueMapService(
         Guid organizationId = default,
         long? expectedVersion = null,
         CancellationToken ct = default,
-        SaveVenueMapRequest? snapshot = null)
+        SaveVenueMapRequest? snapshot = null,
+        Guid? sourceEventId = null)
     {
         if (organizationId == Guid.Empty)
             throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
@@ -821,7 +822,7 @@ public sealed class VenueMapService(
         {
             Validate(snapshot);
             var currentVersion = liveMap?.Version ?? 0;
-            if (expectedVersion is { } expected && currentVersion != expected)
+            if (sourceEventId is null && expectedVersion is { } expected && currentVersion != expected)
             {
                 throw new ConflictException(
                     BusinessErrorCodes.MapVersionConflict,
@@ -836,7 +837,7 @@ public sealed class VenueMapService(
             .Select(v => (int?)v.VersionNumber).MaxAsync(ct) ?? 0) + 1;
         var snapshotJson = JsonSerializer.Serialize(map, JsonOptions);
         ValidateSnapshotSize(snapshotJson);
-        var version = MapVersion.Create(resourceId, venueId, number, 1, snapshotJson, DateTime.UtcNow);
+        var version = MapVersion.Create(resourceId, venueId, number, 1, snapshotJson, DateTime.UtcNow, sourceEventId);
         db.MapVersions.Add(version);
         try
         {

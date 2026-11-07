@@ -61,6 +61,19 @@ public static class BusinessErrorCodes
     public const int InvalidEventStatusTransition = 3018;
     public const int EventCurrencyNotSupported = 3019;  // currency không có trong CurrencyCatalog
     public const int EventCurrencyChangeLocked = 3020; // đã có order/payment → không đổi currency
+    public const int ShowConfigConflict = 3021;
+    public const int DuplicateSectionAssignment = 3022;
+    public const int TicketAssignedMultipleSections = 3023;
+    public const int InvalidTicketShowMismatch = 3024;
+    public const int SeatedCapacityMismatch = 3025;
+    public const int PhysicalSafetyLimitExceeded = 3026;
+    public const int ShowLockedPublished = 3027;
+    public const int DraftSizeExceeded = 3028;
+    public const int InvalidShowTimeWindow = 3029;
+    public const int CannotDeleteActiveShow = 3030;
+    public const int UnconfiguredTicketsRemain = 3031;
+    public const int DraftConcurrentModification = 3032;
+    public const int InvalidSchemaVersion = 3033;
 
     // ==========================================
     // 4000 - 4999: Inventory & MapDefinition Module

@@ -65,6 +65,22 @@ public interface IMapVersionReader
 
     /// <summary>Read the current live-map revision used as a publish consistency token.</summary>
     Task<long> GetLiveRevisionAsync(Guid venueId, CancellationToken ct = default);
+
+    /// <summary>Read the venue template map if available.</summary>
+    Task<VenueMapDto?> GetVenueTemplateMapAsync(Guid venueId, CancellationToken ct = default) => Task.FromResult<VenueMapDto?>(null);
+}
+
+/// <summary>Creates an immutable snapshot of a venue map for an event show.</summary>
+public interface IMapSnapshotCreator
+{
+    Task<Guid> CreateSnapshotAsync(
+        Guid venueId,
+        Guid actorId,
+        Guid organizationId,
+        Guid resourceId,
+        VenueMapDto snapshotMap,
+        Guid? sourceEventId = null,
+        CancellationToken ct = default);
 }
 
 /// <summary>Catalog data MapDefinition consults for ownership and lifecycle checks.</summary>

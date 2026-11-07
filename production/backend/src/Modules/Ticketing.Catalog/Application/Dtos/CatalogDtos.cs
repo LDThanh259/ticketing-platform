@@ -11,7 +11,9 @@ public sealed record TicketTypeDto
     public Guid Id { get; init; }
     public Guid ShowId { get; init; }
     public Guid? SeatMapSectionId { get; init; }
+    public TicketSalesMode SalesMode { get; init; } = TicketSalesMode.GeneralAdmission;
     public List<Guid> SeatDefinitionIds { get; init; } = new();
+    public int? PlannedCapacity { get; init; }
     public string Name { get; init; } = null!;
     public decimal Price { get; init; }
 
@@ -40,6 +42,7 @@ public sealed record ShowDto
     public DateTime EndAt { get; init; }
     public ShowStatus Status { get; init; }
     public Guid? MapVersionId { get; init; }
+    public int ConfigRevision { get; init; } = 1;
     public DateTime CreatedAt { get; init; }
     public List<TicketTypeDto> TicketTypes { get; init; } = new();
 }
@@ -91,6 +94,7 @@ public sealed record PublicTicketTypeDto
 {
     public Guid Id { get; init; }
     public Guid? SeatMapSectionId { get; init; }
+    public TicketSalesMode SalesMode { get; init; } = TicketSalesMode.GeneralAdmission;
     public string Name { get; init; } = null!;
     public decimal Price { get; init; }
     public string Currency { get; init; } = CurrencyCatalog.LegacyDefaultCode;

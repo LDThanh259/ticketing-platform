@@ -30,6 +30,8 @@ public static class CatalogDtoMapper
         Id = ticketType.Id,
         ShowId = ticketType.ShowId,
         SeatMapSectionId = ticketType.SeatMapSectionId,
+        SalesMode = ticketType.SalesMode,
+        PlannedCapacity = ticketType.PlannedCapacity,
         SeatDefinitionIds = ticketType.SeatAllocations.Select(allocation => allocation.SeatDefinitionId).ToList(),
         Name = ticketType.Name,
         Price = ticketType.Price,
@@ -54,6 +56,7 @@ public static class CatalogDtoMapper
         EndAt = show.EndAt,
         Status = show.Status,
         MapVersionId = show.MapVersionId,
+        ConfigRevision = show.ConfigRevision,
         CreatedAt = show.CreatedAt,
         TicketTypes = show.TicketTypes.Select(t => t.ToDto(currency)).ToList()
     };
@@ -146,7 +149,7 @@ public static class CatalogDtoMapper
                 Id = s.Id, StartAt = s.StartAt, EndAt = s.EndAt, Status = s.Status,
                 TicketTypes = s.TicketTypes.Select(t => new PublicTicketTypeDto
                 {
-                    Id = t.Id, SeatMapSectionId = t.SeatMapSectionId, Name = t.Name, Price = t.Price,
+                    Id = t.Id, SeatMapSectionId = t.SeatMapSectionId, SalesMode = t.SalesMode, Name = t.Name, Price = t.Price,
                     Currency = e.Currency, Capacity = t.Capacity,
                     MinPerOrder = t.MinPerOrder, MaxPerOrder = t.MaxPerOrder,
                     Description = t.Description, ImageMediaId = t.ImageMediaId,

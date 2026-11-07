@@ -247,7 +247,8 @@ public class VenueMapsController : ControllerBase
                 organizationId.Value,
                 request.ExpectedVersion,
                 ct,
-                request.Snapshot);
+                request.Snapshot,
+                request.SourceEventId);
             return StatusCode(StatusCodes.Status201Created, ApiResponse<MapVersionView>.Ok(version));
         }
         catch (VenueMapValidationException ex)

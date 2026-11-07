@@ -380,6 +380,48 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /catalog/events/{eventId}/editor:
+    servers: [{ url: /api }]
+    get:
+      tags: [Catalog]
+      operationId: getEventEditor
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/EventId' }]
+      responses:
+        '200':
+          description: Event editor initialization context
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventEditorResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /catalog/events/{eventId}/editor/draft:
+    servers: [{ url: /api }]
+    put:
+      tags: [Catalog]
+      operationId: saveEventDraft
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/EventId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveEventDraftRequest' }
+      responses:
+        '200':
+          description: Server draft saved successfully
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveEventDraftResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
   /catalog/events/{eventId}/shows:
     servers: [{ url: /api }]
     post:
@@ -421,6 +463,93 @@ paths:
               schema: { $ref: '#/components/schemas/ShowResponse' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
+  /catalog/shows/{showId}:
+    servers: [{ url: /api }]
+    put:
+      tags: [Catalog]
+      operationId: updateCatalogShowSchedule
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/ShowId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateShowScheduleRequest' }
+      responses:
+        '200':
+          description: Show schedule updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShowResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Catalog]
+      operationId: deleteCatalogShow
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/ShowId' }]
+      responses:
+        '200':
+          description: Show deleted successfully
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /catalog/shows/{showId}/configuration:
+    servers: [{ url: /api }]
+    post:
+      tags: [Catalog]
+      operationId: saveCatalogShowConfiguration
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/ShowId' }
+        - name: X-Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveShowConfigurationRequest' }
+      responses:
+        '200':
+          description: Show configuration and map snapshot saved successfully
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaveShowConfigurationResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /catalog/shows/{showId}/preview:
+    servers: [{ url: /api }]
+    get:
+      tags: [Catalog]
+      operationId: getCatalogShowPreview
+      security:
+        - bearerAuth: []
+      parameters: [{ $ref: '#/components/parameters/ShowId' }]
+      responses:
+        '200':
+          description: Show preview and configuration validation status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShowPreviewResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /catalog/shows/{showId}/ticket-types:
     servers: [{ url: /api }]
     post:
@@ -464,6 +593,23 @@ paths:
               schema: { $ref: '#/components/schemas/TicketTypeResponse' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Catalog]
+      operationId: deleteCatalogTicketType
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: '#/components/parameters/TicketTypeId' }
+      responses:
+        '200':
+          description: Ticket type deleted successfully
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /catalog/shows/{showId}/map:
     get:
       tags: [Catalog]
@@ -3702,7 +3848,7 @@ components:
         expectedRevision: { type: integer, minimum: 1 }
     ShowDto:
       type: object
-      required: [id, eventId, startAt, endAt, status, ticketTypes]
+      required: [id, eventId, startAt, endAt, status, configRevision, ticketTypes]
       properties:
         id: { type: string, format: uuid }
         eventId: { type: string, format: uuid }
@@ -3710,15 +3856,214 @@ components:
         endAt: { type: string, format: date-time }
         status: { type: integer }
         mapVersionId: { type: [string, 'null'], format: uuid }
+        configRevision: { type: integer, minimum: 1, default: 1 }
         createdAt: { type: string, format: date-time }
         ticketTypes: { type: array, items: { $ref: '#/components/schemas/TicketTypeDto' } }
+    ActionResponse:
+      type: object
+      required: [success, timestamp]
+      properties:
+        success: { type: boolean }
+        data: { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    UpdateShowScheduleRequest:
+      type: object
+      required: [startAt, endAt]
+      properties:
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+    SaveShowConfigurationRequest:
+      type: object
+      required: [expectedShowRevision, ticketAssignments]
+      properties:
+        expectedShowRevision: { type: integer, minimum: 1 }
+        idempotencyKey: { type: [string, 'null'], format: uuid }
+        mapSnapshot:
+          oneOf:
+            - { $ref: '#/components/schemas/MapSnapshot' }
+            - { type: 'null' }
+        ticketAssignments:
+          type: array
+          items: { $ref: '#/components/schemas/TicketAssignmentRequest' }
+    TicketAssignmentRequest:
+      type: object
+      required: [ticketTypeId, salesMode]
+      properties:
+        ticketTypeId: { type: string, format: uuid }
+        salesMode: { type: string, enum: [Unconfigured, Mapped, GeneralAdmission] }
+        sectionId: { type: [string, 'null'], format: uuid }
+        overrideCapacity: { type: [integer, 'null'], minimum: 1 }
+    SaveShowConfigurationResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/SaveShowConfigurationResult' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    SaveShowConfigurationResult:
+      type: object
+      required: [showId, configRevision, updatedAt, tickets]
+      properties:
+        showId: { type: string, format: uuid }
+        mapVersionId: { type: [string, 'null'], format: uuid }
+        configRevision: { type: integer, minimum: 1 }
+        updatedAt: { type: string, format: date-time }
+        tickets:
+          type: array
+          items: { $ref: '#/components/schemas/TicketConfigurationResultDto' }
+    TicketConfigurationResultDto:
+      type: object
+      required: [ticketTypeId, salesMode, capacity, allocatedSeatsCount, revision]
+      properties:
+        ticketTypeId: { type: string, format: uuid }
+        salesMode: { type: string, enum: [Unconfigured, Mapped, GeneralAdmission] }
+        seatMapSectionId: { type: [string, 'null'], format: uuid }
+        capacity: { type: integer, minimum: 0 }
+        allocatedSeatsCount: { type: integer, minimum: 0 }
+        revision: { type: integer, minimum: 1 }
+    ShowPreviewResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/ShowPreviewDto' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    ShowPreviewDto:
+      type: object
+      required: [showId, startAt, endAt, status, configRevision, tickets, isReadyForSale, validationIssues]
+      properties:
+        showId: { type: string, format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        status: { type: integer }
+        mapVersionId: { type: [string, 'null'], format: uuid }
+        configRevision: { type: integer, minimum: 1 }
+        map:
+          oneOf:
+            - { $ref: '#/components/schemas/MapSnapshot' }
+            - { type: 'null' }
+        tickets:
+          type: array
+          items: { $ref: '#/components/schemas/TicketPreviewDto' }
+        isReadyForSale: { type: boolean }
+        validationIssues:
+          type: array
+          items: { type: string }
+    TicketPreviewDto:
+      type: object
+      required: [id, name, price, currency, capacity, salesMode, status]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        price: { type: number, format: decimal }
+        currency: { $ref: '#/components/schemas/Currency' }
+        capacity: { type: integer }
+        plannedCapacity: { type: [integer, 'null'] }
+        salesMode: { type: string, enum: [Unconfigured, Mapped, GeneralAdmission] }
+        seatMapSectionId: { type: [string, 'null'], format: uuid }
+        sectionName: { type: [string, 'null'] }
+        status: { type: integer }
+    EventEditorResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/EventEditorDto' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    EventEditorDto:
+      type: object
+      required: [eventId, eventTitle, eventStatus, shows]
+      properties:
+        eventId: { type: string, format: uuid }
+        eventTitle: { type: string }
+        eventStatus: { type: string }
+        venueId: { type: [string, 'null'], format: uuid }
+        venueName: { type: [string, 'null'] }
+        venueTemplateMap:
+          oneOf:
+            - { $ref: '#/components/schemas/MapSnapshot' }
+            - { type: 'null' }
+        shows:
+          type: array
+          items: { $ref: '#/components/schemas/ShowEditorDto' }
+        serverDraft:
+          oneOf:
+            - { $ref: '#/components/schemas/ServerDraftDto' }
+            - { type: 'null' }
+    ShowEditorDto:
+      type: object
+      required: [showId, startAt, endAt, status, configRevision, ticketTypes]
+      properties:
+        showId: { type: string, format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        status: { type: integer }
+        mapVersionId: { type: [string, 'null'], format: uuid }
+        configRevision: { type: integer, minimum: 1 }
+        ticketTypes:
+          type: array
+          items: { $ref: '#/components/schemas/TicketTypeDto' }
+    ServerDraftDto:
+      type: object
+      required: [revision, schemaVersion, updatedAt, updatedBy, draftJson]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        schemaVersion: { type: integer, minimum: 1 }
+        updatedAt: { type: string, format: date-time }
+        updatedBy: { type: string, format: uuid }
+        draftJson: { type: string }
+    SaveEventDraftRequest:
+      type: object
+      required: [expectedRevision, schemaVersion, draftJson]
+      properties:
+        expectedRevision: { type: integer, minimum: 0 }
+        schemaVersion: { type: integer, minimum: 1 }
+        draftJson: { type: string }
+    SaveEventDraftResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          oneOf:
+            - { $ref: '#/components/schemas/SaveEventDraftResult' }
+            - { type: 'null' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    SaveEventDraftResult:
+      type: object
+      required: [revision, updatedAt]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        updatedAt: { type: string, format: date-time }
     TicketTypeDto:
       type: object
-      required: [id, showId, name, price, capacity, minPerOrder, maxPerOrder, status, revision]
+      required: [id, showId, name, price, capacity, minPerOrder, maxPerOrder, status, revision, salesMode]
       properties:
         id: { type: string, format: uuid }
         showId: { type: string, format: uuid }
         seatMapSectionId: { type: [string, 'null'], format: uuid }
+        salesMode: { type: string, enum: [Unconfigured, Mapped, GeneralAdmission] }
+        plannedCapacity: { type: [integer, 'null'] }
+        seatDefinitionIds: { type: array, items: { type: string, format: uuid } }
         name: { type: string }
         price:
           type: number
@@ -3727,7 +4072,7 @@ components:
             Unit price in the owning event's `currency`; meaningless without
             it, which is why ticket types carry it on every response.
         currency: { $ref: '#/components/schemas/Currency' }
-        capacity: { type: integer, minimum: 1 }
+        capacity: { type: integer, minimum: 0 }
         minPerOrder: { type: integer, minimum: 1 }
         maxPerOrder: { type: integer, minimum: 1 }
         description: { type: [string, 'null'] }

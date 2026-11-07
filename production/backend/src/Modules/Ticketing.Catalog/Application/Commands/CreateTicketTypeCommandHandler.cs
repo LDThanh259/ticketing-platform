@@ -99,6 +99,10 @@ public sealed class CreateTicketTypeCommandHandler
 
                 if (current.Status != Domain.Enums.EventStatus.Draft)
                     throw new ConflictException(BusinessErrorCodes.ShowNotEditable, "Ticket types can only be added while the event is Draft.");
+                if (command.SalesMode.HasValue && !Enum.IsDefined(typeof(Domain.Enums.TicketSalesMode), command.SalesMode.Value))
+                    throw new ValidationException(BusinessErrorCodes.ValidationError, $"Invalid ticket sales mode: {command.SalesMode.Value}.");
+                if (command.PlannedCapacity is < 0)
+                    throw new ValidationException(BusinessErrorCodes.ValidationError, "Ticket planned capacity cannot be negative.");
                 if (command.Capacity <= 0)
                     throw new ValidationException(BusinessErrorCodes.ValidationError, "Ticket type capacity must be greater than zero.");
 
@@ -190,7 +194,9 @@ public sealed class CreateTicketTypeCommandHandler
                         command.ImageMediaId,
                         command.SaleStartAt,
                         command.SaleEndAt,
-                        id: requestedTicketId).Id;
+                        id: requestedTicketId,
+                        salesMode: command.SalesMode,
+                        plannedCapacity: command.PlannedCapacity).Id;
                     show.TicketTypes.First(ticket => ticket.Id == ticketTypeId)
                         .ReplaceSeatAllocations(seatDefinitionIds, incrementRevision: false);
                 }
@@ -279,7 +285,9 @@ public sealed class CreateTicketTypeCommandHandler
         && existing.Description == command.Description
         && existing.ImageMediaId == command.ImageMediaId
         && SameInstant(existing.SaleStartAt, command.SaleStartAt)
-        && SameInstant(existing.SaleEndAt, command.SaleEndAt);
+        && SameInstant(existing.SaleEndAt, command.SaleEndAt)
+        && existing.SalesMode == (command.SalesMode ?? (command.SeatMapSectionId.HasValue ? Domain.Enums.TicketSalesMode.Mapped : Domain.Enums.TicketSalesMode.GeneralAdmission))
+        && existing.PlannedCapacity == (command.PlannedCapacity ?? command.Capacity);
 
     private static bool SameInstant(DateTime left, DateTime right) =>
         Math.Abs((left.ToUniversalTime() - right.ToUniversalTime()).Ticks) < 10;

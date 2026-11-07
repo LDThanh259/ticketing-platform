@@ -24,7 +24,10 @@
     <Compile Include="Domain\EventVenueSnapshotTests.cs" />
     <Compile Include="Domain\CurrencyCatalogTests.cs" />
     <Compile Include="Domain\LifecycleInvariantTests.cs" />
+    <Compile Include="Domain\MapShowTicketDomainTests.cs" />
+    <Compile Include="Infrastructure\MapShowTicketPersistenceTests.cs" />
     <Compile Include="Application\EventCurrencyCommandTests.cs" />
+    <Compile Include="Application\MapEditorIntegrationTests.cs" />
     <Compile Include="Fakes\TestFakes.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
