@@ -1699,6 +1699,8 @@ export interface components {
             name: string;
         };
         CreateEventRequest: {
+            /** @description Event-specific venue name and address, associated with the selected venueId. */
+            venueSnapshot?: components["schemas"]["EventVenueSnapshot"] | null;
             title: string;
             description?: string | null;
             /** @description Canonical category slugs. Unknown or inactive slugs are rejected. */
@@ -1735,6 +1737,16 @@ export interface components {
          * @enum {string}
          */
         Currency: "VND" | "USD" | "EUR" | "GBP";
+        /** @description Venue name and address captured when the event selects its venue. */
+        EventVenueSnapshot: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            province?: string | null;
+            district?: string | null;
+            ward?: string | null;
+            addressDetail?: string | null;
+        };
         EventDto: {
             /** Format: uuid */
             id?: string;
@@ -1744,6 +1756,7 @@ export interface components {
             mode?: 0 | 1;
             /** Format: uuid */
             venueId?: string | null;
+            venueSnapshot?: components["schemas"]["EventVenueSnapshot"] | null;
             /** Format: uuid */
             bannerMediaId?: string | null;
             /** Format: uuid */
@@ -1918,6 +1931,7 @@ export interface components {
             mode: 0 | 1;
             /** Format: uuid */
             venueId: string | null;
+            venueSnapshot?: components["schemas"]["EventVenueSnapshot"] | null;
             /** Format: uuid */
             bannerMediaId: string | null;
             /** Format: uuid */

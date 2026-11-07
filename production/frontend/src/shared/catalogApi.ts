@@ -37,6 +37,7 @@ export interface CatalogEventDto {
   /** numeric: 0 = Offline, 1 = Online */
   mode: EventModeNumber;
   venueId?: string;
+  venueSnapshot?: VenueDto | null;
   bannerMediaId?: string;
   bannerMobileMediaId?: string;
   deliveryMode?: string;
@@ -155,6 +156,7 @@ export type PublicEventDto = Pick<
   | 'categoryNames'
   | 'mode'
   | 'venueId'
+  | 'venueSnapshot'
   | 'bannerMediaId'
   | 'bannerMobileMediaId'
   | 'deliveryMode'
@@ -186,6 +188,7 @@ export interface VenueDto {
 
 /** POST /api/catalog/events — CreateEventRequest (backend). mode là số (0|1). */
 export interface CreateEventRequest {
+  venueSnapshot?: VenueDto;
   title: string;
   description?: string;
   categorySlugs?: string[];

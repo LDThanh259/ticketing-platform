@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CreateEventPage from './CreateEventPage';
@@ -109,6 +109,8 @@ function jsonResponse(data: unknown, status = 200) {
   });
 }
 
+
+
 function problemResponse(status: number, message: string) {
   return new Response(
     JSON.stringify({
@@ -136,6 +138,17 @@ function renderEditPage(eventId = 'event-123') {
   );
 }
 
+function renderCreatePage() {
+  sessionStorage.setItem('ticketing.create-event-policy-acknowledged', 'true');
+  return render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={['/create']}>
+        <Routes><Route path="/create" element={<CreateEventPage />} /></Routes>
+      </MemoryRouter>
+    </ToastProvider>,
+  );
+}
+
 describe('CreateEventPage (Task C: Edit Existing Event)', () => {
   beforeEach(() => {
     // Mock default cookie and CSRF
@@ -149,6 +162,185 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it('requires choosing a saved venue or clicking create, then saves edited selected details as a snapshot on a new event', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/catalog/venues/mine')) return jsonResponse([mockVenue]);
+      if (url.includes('/api/map/venues/')) return jsonResponse(null, 404);
+      if (url.endsWith('/api/catalog/events') && init?.method === 'POST') {
+        return jsonResponse({ ...mockEventDraft, id: 'new-event', shows: [] });
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderCreatePage();
+    fireEvent.change(screen.getByPlaceholderText('Nhập tên sự kiện...'), { target: { value: 'New concert' } });
+    expect(screen.getByPlaceholderText('Tên địa điểm tổ chức...')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu$/ }));
+    expect((await screen.findAllByText(/Vui lòng chọn địa điểm đã lưu hoặc bấm/)).length).toBeGreaterThan(0);
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+
+    await screen.findByRole('option', { name: new RegExp(mockVenue.name) });
+    fireEvent.change(screen.getByLabelText('Địa điểm đã lưu'), { target: { value: mockVenue.id } });
+    const venueName = await screen.findByDisplayValue(mockVenue.name);
+    expect(venueName).not.toBeDisabled();
+    fireEvent.change(venueName, { target: { value: 'Venue snapshot for new concert' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu$/ }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url.endsWith('/api/catalog/events') && init?.method === 'POST')).toBe(true));
+    const write = fetchMock.mock.calls.find(([url, init]) => url.endsWith('/api/catalog/events') && init?.method === 'POST');
+    expect(JSON.parse(write![1]!.body as string).venueSnapshot).toMatchObject({ id: mockVenue.id, name: 'Venue snapshot for new concert' });
+    expect(fetchMock.mock.calls.some(([url, init]) => url.includes('/api/catalog/venues') && ['POST', 'PUT'].includes(init?.method ?? ''))).toBe(false);
+  });
+
+  it('in create mode, clicking create opens popup and selecting new venue populates form and select', async () => {
+    const createdVenue = {
+      id: 'venue-brand-new',
+      name: 'Nhà hát Hòa Bình Mới',
+      province: 'TP. Hồ Chí Minh',
+      district: 'Quận 10',
+      ward: 'Phường 12',
+      addressDetail: '240 Ba Tháng Hai',
+    };
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/catalog/venues/mine')) return jsonResponse([mockVenue]);
+      if (url.includes('/api/map/venues/')) return jsonResponse(null, 404);
+      if (url.endsWith('/api/catalog/venues') && init?.method === 'POST') {
+        return jsonResponse(createdVenue);
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderCreatePage();
+
+    expect(screen.queryByText('Địa điểm riêng của sự kiện')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Khi lưu, thông tin chỉ cập nhật vào bản chụp/)).not.toBeInTheDocument();
+
+    const selection = screen.getByLabelText('Địa điểm đã lưu');
+    expect(selection).toHaveValue('');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo mới' }));
+    const popup = await screen.findByRole('dialog', { name: 'Tạo địa điểm mới' });
+    expect(popup).toBeInTheDocument();
+
+    fireEvent.change(within(popup).getByLabelText(/Tên địa điểm/), { target: { value: createdVenue.name } });
+    fireEvent.change(within(popup).getByLabelText(/Tỉnh \/ Thành phố/), { target: { value: createdVenue.province } });
+    fireEvent.change(within(popup).getByLabelText(/Quận \/ Huyện/), { target: { value: createdVenue.district } });
+    fireEvent.change(within(popup).getByLabelText(/Phường \/ Xã/), { target: { value: createdVenue.ward } });
+    fireEvent.change(within(popup).getByLabelText(/Địa chỉ chi tiết/), { target: { value: createdVenue.addressDetail } });
+
+    fireEvent.click(within(popup).getByRole('button', { name: 'Tạo địa điểm' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    expect(selection).toHaveValue(createdVenue.id);
+    expect(screen.getByRole('option', { name: new RegExp(createdVenue.name) })).toBeInTheDocument();
+
+    expect(screen.getByPlaceholderText('Tên địa điểm tổ chức...')).toHaveValue(createdVenue.name);
+    expect(screen.getByPlaceholderText('Nhập tỉnh/thành phố')).toHaveValue(createdVenue.province);
+    expect(screen.getByPlaceholderText('Nhập quận/huyện')).toHaveValue(createdVenue.district);
+    expect(screen.getByPlaceholderText('Nhập phường/xã')).toHaveValue(createdVenue.ward);
+    expect(screen.getByPlaceholderText('Số nhà, tên đường...')).toHaveValue(createdVenue.addressDetail);
+
+    expect(screen.queryByText('Địa điểm riêng của sự kiện')).not.toBeInTheDocument();
+  });
+
+  it('creates a saved venue only after clicking create and reuses it when retrying a failed event save', async () => {
+    const newVenue = { ...mockVenue, id: 'new-venue', name: 'New saved hall' };
+    let writes = 0;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse({ ...mockEventDraft, shows: [] });
+      if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
+      if (url.includes('/api/map/venues/')) return jsonResponse(null, 404);
+      if (url.endsWith('/api/catalog/venues') && init?.method === 'POST') return jsonResponse(newVenue);
+      if (url.includes('/api/catalog/events/event-123') && init?.method === 'PUT') {
+        writes++;
+        return writes === 1 ? problemResponse(500, 'Event save failed') : jsonResponse({ ...mockEventDraft, venueId: newVenue.id, shows: [] });
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderEditPage();
+    await screen.findByDisplayValue(mockVenue.name);
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo mới' }));
+    const popup = await screen.findByRole('dialog', { name: 'Tạo địa điểm mới' });
+    fireEvent.change(within(popup).getByLabelText(/Tên địa điểm/), { target: { value: newVenue.name } });
+    fireEvent.click(within(popup).getByRole('button', { name: 'Tạo địa điểm' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Địa điểm đã lưu')).toHaveValue(newVenue.id);
+    expect(screen.getByRole('option', { name: new RegExp(newVenue.name) })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Tên địa điểm tổ chức...')).toHaveValue(newVenue.name);
+    expect(writes).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu$/ }));
+    await screen.findAllByText(/Event save failed/);
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu$/ }));
+    await waitFor(() => expect(writes).toBe(2));
+    expect(fetchMock.mock.calls.filter(([url, init]) => url.endsWith('/api/catalog/venues') && init?.method === 'POST')).toHaveLength(1);
+    const eventWrites = fetchMock.mock.calls.filter(([url, init]) => url.includes('/api/catalog/events/event-123') && init?.method === 'PUT');
+    expect(eventWrites.every(([, init]) => JSON.parse(init!.body as string).venueId === newVenue.id)).toBe(true);
+  });
+
+  it('shows venue selection and create controls when editing a duplicated event with persisted shows', async () => {
+    const nextVenue = {
+      id: 'venue-next', name: 'Nhà hát mới', province: 'Đà Nẵng',
+      district: 'Hải Châu', ward: 'Hải Châu I', addressDetail: 'Địa chỉ nhà hát mới',
+    };
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse({
+        ...mockEventDraft, title: 'Sự kiện nhân bản', venueSnapshot: mockVenue,
+      });
+      if (url.endsWith('/api/catalog/venues/mine')) return jsonResponse([mockVenue, nextVenue]);
+      if (url.includes('/api/map/venues/')) return jsonResponse(null, 404);
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderEditPage();
+    await screen.findByDisplayValue('Sự kiện nhân bản');
+    await screen.findByRole('option', { name: /Nhà hát mới/ });
+    const selection = screen.getByLabelText('Địa điểm đã lưu');
+    expect(selection).toHaveValue(mockVenue.id);
+    expect(screen.getByRole('button', { name: 'Tạo mới' })).toBeEnabled();
+    fireEvent.change(selection, { target: { value: nextVenue.id } });
+    for (const value of [nextVenue.name, nextVenue.province, nextVenue.district, nextVenue.ward, nextVenue.addressDetail]) {
+      expect(await screen.findByDisplayValue(value)).toBeEnabled();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo mới' }));
+    const popup = await screen.findByRole('dialog', { name: 'Tạo địa điểm mới' });
+    expect(screen.getByPlaceholderText('Tên địa điểm tổ chức...')).toHaveValue(nextVenue.name);
+    expect(within(popup).getByLabelText(/Tên địa điểm/)).toHaveValue('');
+    fireEvent.click(within(popup).getByRole('button', { name: 'Hủy' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(selection).toHaveValue(nextVenue.id);
+    expect(screen.queryByText('Địa điểm riêng của sự kiện')).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('saves venue details of a duplicated draft on the event without updating the shared venue', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse({
+        ...mockEventDraft, title: 'Hòa Nhạc Mùa Thu (Bản sao)', venueSnapshot: mockVenue,
+      });
+      if (url.includes('/api/map/venues/')) return jsonResponse(null, 404);
+      if (init?.method === 'PUT' && url.includes('/api/catalog/events/event-123')) {
+        return jsonResponse({ ...mockEventDraft, shows: mockEventDraft.shows });
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderEditPage();
+    const venueName = await screen.findByDisplayValue(mockVenue.name);
+    expect(venueName).not.toBeDisabled();
+    fireEvent.change(venueName, { target: { value: 'Địa điểm bản sao' } });
+    fireEvent.change(screen.getByDisplayValue(mockVenue.addressDetail), { target: { value: 'Địa chỉ bản sao' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu$/ }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) =>
+      url.includes('/api/catalog/events/event-123') && init?.method === 'PUT')).toBe(true));
+    const eventWrite = fetchMock.mock.calls.find(([url, init]) =>
+      url.includes('/api/catalog/events/event-123') && init?.method === 'PUT');
+    expect(JSON.parse(eventWrite![1]!.body as string).venueSnapshot).toMatchObject({
+      id: mockVenue.id, name: 'Địa điểm bản sao', addressDetail: 'Địa chỉ bản sao',
+    });
+    expect(fetchMock.mock.calls.some(([url, init]) => url.includes('/api/catalog/venues/') && init?.method === 'PUT')).toBe(false);
   });
 
   it('tải đúng dữ liệu sự kiện thật từ API và không hiện policy modal tạo mới', async () => {

@@ -14,7 +14,7 @@ public interface ICatalogRepository
     // --- Venue ---
     Task<Venue?> GetVenueByIdAsync(Guid id, CancellationToken ct = default);
     Task<List<Venue>> GetVenuesForOrganizerAsync(Guid organizerId, Guid organizationId, CancellationToken ct = default);
-    Task<bool> UpdateVenueIfUnpublishedAsync(Guid venueId, Action<Venue> update, CancellationToken ct = default);
+    Task<bool> UpdateVenueWithLockAsync(Guid venueId, Action<Venue> update, CancellationToken ct = default);
     Task AddVenueAsync(Venue venue, CancellationToken ct = default);
 
     // --- Event (aggregate root, load kèm Shows + TicketTypes) ---

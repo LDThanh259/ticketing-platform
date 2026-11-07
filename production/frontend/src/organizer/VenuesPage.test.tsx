@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import VenuesPage from './VenuesPage';
 import { catalogApi, type VenueDto } from '../shared/catalogApi';
@@ -57,6 +57,11 @@ const sampleVenues: VenueDto[] = [
   },
 ];
 
+function NavigationTarget() {
+  const location = useLocation();
+  return <p data-testid="navigation-target">{location.pathname}</p>;
+}
+
 function renderVenuesPage() {
   return render(
     <MemoryRouter initialEntries={['/my-events/venues']}>
@@ -64,6 +69,7 @@ function renderVenuesPage() {
         <Route path="/my-events/venues" element={<VenuesPage />} />
         <Route path="/my-events/venues/:venueId" element={<div>Venue Detail Page</div>} />
         <Route path="/my-events/venues/:venueId/map" element={<div>Venue Map Page</div>} />
+        <Route path="*" element={<NavigationTarget />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -74,6 +80,18 @@ describe('VenuesPage', () => {
     vi.clearAllMocks();
     hasPermission.mockReturnValue(true);
     vi.mocked(catalogApi.getMyVenues).mockResolvedValue(sampleVenues);
+  });
+
+  it.each([
+    ['Tổng quan', '/my-events/overview'],
+    ['Đơn hàng', '/my-events/orders'],
+    ['Vé & check-in', '/my-events/tickets'],
+    ['Thành viên tổ chức', '/admin/orgs'],
+  ])('navigates to %s from the venue menu', async (label, path) => {
+    renderVenuesPage();
+    await waitFor(() => expect(catalogApi.getMyVenues).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(await screen.findByTestId('navigation-target')).toHaveTextContent(path);
   });
 
   it('renders venue list from catalogApi.getMyVenues()', async () => {
@@ -128,6 +146,7 @@ describe('VenuesPage', () => {
 
     await waitFor(() => {
       expect(catalogApi.createVenue).toHaveBeenCalledWith({
+        clientId: expect.any(String),
         name: 'Cung Điền kinh Hà Nội',
         province: 'Hà Nội',
         district: undefined,

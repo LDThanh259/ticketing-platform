@@ -32,6 +32,11 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.OrganizationId).IsRequired();
             e.Property(x => x.OrganizerId);
             e.Property(x => x.Title).IsRequired().HasMaxLength(300);
+            e.Property(x => x.VenueName).HasMaxLength(300);
+            e.Property(x => x.VenueProvince).HasMaxLength(100);
+            e.Property(x => x.VenueDistrict).HasMaxLength(100);
+            e.Property(x => x.VenueWard).HasMaxLength(100);
+            e.Property(x => x.VenueAddressDetail).HasMaxLength(500);
             e.Property(x => x.Description).HasMaxLength(4000);
             e.Property(x => x.Category).HasMaxLength(100);
             e.Property(x => x.OrganizerName).HasMaxLength(300);

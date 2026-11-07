@@ -210,7 +210,7 @@ export function CheckoutPage() {
       let locationAddress = '';
       if (event.venueId) {
         try {
-          const venue = await catalogApi.getVenue(event.venueId, abort.signal);
+          const venue = event.venueSnapshot ?? await catalogApi.getVenue(event.venueId, abort.signal);
           locationName = venue.name;
           locationAddress = [venue.addressDetail, venue.ward, venue.district, venue.province].filter(Boolean).join(', ');
         } catch { /* Event and show details remain useful if venue lookup is unavailable. */ }

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Armchair, MapPin, Pencil, Plus, Search, X } from 'lucide-react';
+import { Armchair, MapPin, Pencil, Plus, Search } from 'lucide-react';
 import OrganizerLayout from './OrganizerLayout';
-import { catalogApi, type CreateVenueRequest, type VenueDto } from '../shared/catalogApi';
+import CreateVenueModal from './CreateVenueModal';
+import { catalogApi, type VenueDto } from '../shared/catalogApi';
 import { useAuth } from '../shared/auth';
 import { useToast } from '../components/ui/Toast';
 import { LoadingState } from '../components/ui/LoadingState';
@@ -48,6 +49,7 @@ export default function VenuesPage() {
   useEffect(() => {
     void fetchVenues();
     const handleOrgChange = () => {
+      setCreateModalOpen(false);
       void fetchVenues();
     };
     window.addEventListener('ticketing:organization-changed', handleOrgChange);
@@ -92,10 +94,6 @@ export default function VenuesPage() {
           </button>
         ) : undefined
       }
-      onNavigate={(item) => {
-        if (item === 'events') navigate('/my-events');
-        else if (item === 'venues') navigate('/my-events/venues');
-      }}
       onNavigateAccount={() => navigate('/admin')}
       onLogout={() => navigate('/')}
     >
@@ -207,163 +205,5 @@ export default function VenuesPage() {
         />
       )}
     </OrganizerLayout>
-  );
-}
-
-function CreateVenueModal({
-  onClose,
-  onSuccess,
-}: {
-  onClose: () => void;
-  onSuccess: (venue: VenueDto) => void;
-}) {
-  const [name, setName] = useState('');
-  const [province, setProvince] = useState('');
-  const [district, setDistrict] = useState('');
-  const [ward, setWard] = useState('');
-  const [addressDetail, setAddressDetail] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmedName = name.trim();
-    if (!trimmedName) {
-      setError('Vui lòng nhập tên địa điểm.');
-      return;
-    }
-    setError(null);
-    setSubmitting(true);
-    try {
-      const payload: CreateVenueRequest = {
-        name: trimmedName,
-        province: province.trim() || undefined,
-        district: district.trim() || undefined,
-        ward: ward.trim() || undefined,
-        addressDetail: addressDetail.trim() || undefined,
-      };
-      const created = await catalogApi.createVenue(payload);
-      onSuccess(created);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Tạo địa điểm thất bại.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-xl border border-[#1f2937] bg-[#14181f] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[#1f2937] px-5 py-4">
-          <h3 className="text-base font-bold text-white">Tạo địa điểm mới</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={submitting}
-            className="text-[#9ca3af] transition hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          {error && (
-            <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">
-              {error}
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-semibold text-[#9ca3af]">
-              Tên địa điểm <span className="text-red-400">*</span>
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Nhà thi đấu, Sân vận động, Trung tâm hội nghị..."
-              disabled={submitting}
-              className="mt-1.5 w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none transition focus:border-[#22c55e]"
-              required
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-[#9ca3af]">
-                Tỉnh / Thành phố
-              </label>
-              <input
-                type="text"
-                value={province}
-                onChange={(e) => setProvince(e.target.value)}
-                placeholder="Hà Nội, TP.HCM..."
-                disabled={submitting}
-                className="mt-1.5 w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none transition focus:border-[#22c55e]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#9ca3af]">
-                Quận / Huyện
-              </label>
-              <input
-                type="text"
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
-                placeholder="Quận 1, Ba Đình..."
-                disabled={submitting}
-                className="mt-1.5 w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none transition focus:border-[#22c55e]"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#9ca3af]">
-              Phường / Xã
-            </label>
-            <input
-              type="text"
-              value={ward}
-              onChange={(e) => setWard(e.target.value)}
-              placeholder="Phường Bến Nghé, Điện Biên..."
-              disabled={submitting}
-              className="mt-1.5 w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none transition focus:border-[#22c55e]"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#9ca3af]">
-              Địa chỉ chi tiết
-            </label>
-            <input
-              type="text"
-              value={addressDetail}
-              onChange={(e) => setAddressDetail(e.target.value)}
-              placeholder="Số nhà, tên đường, khu vực..."
-              disabled={submitting}
-              className="mt-1.5 w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none transition focus:border-[#22c55e]"
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-2 border-t border-[#1f2937] pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={submitting}
-              className="rounded-lg border border-[#1f2937] px-4 py-2 text-xs font-semibold text-[#9ca3af] transition hover:bg-[#1f2937] hover:text-white"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={submitting || !name.trim()}
-              className="rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110 disabled:opacity-50"
-            >
-              {submitting ? 'Đang tạo...' : 'Tạo địa điểm'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
   );
 }

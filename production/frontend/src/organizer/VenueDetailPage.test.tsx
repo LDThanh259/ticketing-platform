@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import VenueDetailPage from './VenueDetailPage';
 import { catalogApi, type VenueDto } from '../shared/catalogApi';
@@ -48,6 +48,11 @@ const sampleVenue: VenueDto = {
   addressDetail: '202 Hoàng Văn Thụ',
 };
 
+function NavigationTarget() {
+  const location = useLocation();
+  return <p data-testid="navigation-target">{location.pathname}</p>;
+}
+
 function renderVenueDetailPage(venueId = 'venue-1') {
   return render(
     <MemoryRouter initialEntries={[`/my-events/venues/${venueId}`]}>
@@ -55,6 +60,7 @@ function renderVenueDetailPage(venueId = 'venue-1') {
         <Route path="/my-events/venues/:venueId" element={<VenueDetailPage />} />
         <Route path="/my-events/venues" element={<div>Venues List Page</div>} />
         <Route path="/my-events/venues/:venueId/map" element={<div>Venue Map Page</div>} />
+        <Route path="*" element={<NavigationTarget />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -65,6 +71,18 @@ describe('VenueDetailPage', () => {
     vi.clearAllMocks();
     hasPermission.mockReturnValue(true);
     vi.mocked(catalogApi.getMyVenues).mockResolvedValue([sampleVenue]);
+  });
+
+  it.each([
+    ['Tổng quan', '/my-events/overview'],
+    ['Đơn hàng', '/my-events/orders'],
+    ['Vé & check-in', '/my-events/tickets'],
+    ['Thành viên tổ chức', '/admin/orgs'],
+  ])('navigates to %s from the venue menu', async (label, path) => {
+    renderVenueDetailPage();
+    await waitFor(() => expect(catalogApi.getMyVenues).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(await screen.findByTestId('navigation-target')).toHaveTextContent(path);
   });
 
   it('verifies organizer scope and renders 403 when venue is not owned by organizer', async () => {

@@ -31,12 +31,11 @@ public sealed class CatalogRepository : ICatalogRepository
             .OrderBy(v => v.Name)
             .ToListAsync(ct);
 
-    public async Task<bool> UpdateVenueIfUnpublishedAsync(
+    public async Task<bool> UpdateVenueWithLockAsync(
         Guid venueId, Action<Venue> update, CancellationToken ct = default)
     {
         if (!_db.Database.IsRelational())
         {
-            if (await HasPublishedEventForVenueAsync(venueId, ct)) return false;
             var venue = await GetVenueByIdAsync(venueId, ct);
             if (venue is null) return false;
             update(venue);
@@ -47,13 +46,11 @@ public sealed class CatalogRepository : ICatalogRepository
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
         try
         {
-            // Publish and live-map writes also lock venue first. Keep this guard
-            // in the same serialization order so a concurrent publish cannot
-            // pass between the published-event check and the venue update.
+            // Keep the venue-first lock order shared by event and map writes.
             var lockedVenue = await _db.Venues
                 .FromSqlInterpolated($"SELECT * FROM venues WHERE \"Id\" = {venueId} FOR UPDATE")
                 .SingleOrDefaultAsync(ct);
-            if (lockedVenue is null || await HasPublishedEventForVenueAsync(venueId, ct))
+            if (lockedVenue is null)
             {
                 await transaction.RollbackAsync(ct);
                 return false;
@@ -70,10 +67,6 @@ public sealed class CatalogRepository : ICatalogRepository
             throw;
         }
     }
-
-    private Task<bool> HasPublishedEventForVenueAsync(Guid venueId, CancellationToken ct) =>
-        _db.Events.AsNoTracking().AnyAsync(
-            e => e.VenueId == venueId && e.Status == EventStatus.Published, ct);
 
     public async Task AddVenueAsync(Venue venue, CancellationToken ct = default)
     {

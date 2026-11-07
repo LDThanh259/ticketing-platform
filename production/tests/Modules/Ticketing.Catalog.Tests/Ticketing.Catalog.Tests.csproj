@@ -21,6 +21,7 @@
     <Compile Include="Application\MapVersionPublishGateTests.cs" />
     <Compile Include="Domain\EventSanitizerTests.cs" />
     <Compile Include="Domain\EventCurrencyTests.cs" />
+    <Compile Include="Domain\EventVenueSnapshotTests.cs" />
     <Compile Include="Domain\CurrencyCatalogTests.cs" />
     <Compile Include="Domain\LifecycleInvariantTests.cs" />
     <Compile Include="Application\EventCurrencyCommandTests.cs" />

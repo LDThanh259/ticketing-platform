@@ -22,6 +22,20 @@ public sealed class CatalogTicketTypeReaderTests
     private static readonly DateTime Base = new(2030, 3, 1, 0, 0, 0, DateTimeKind.Utc);
 
     [Fact]
+    public async Task GetById_UsesEventVenueSnapshotAfterSharedVenueChanges()
+    {
+        var venue = Venue.Create("Original Hall", null, null, null, "Original address", Organizer, Organization);
+        var (db, _, ticketId) = await NewShowAsync(venue);
+        venue.Update("Renamed Hall", "New province", null, null, "New address");
+        await db.SaveChangesAsync();
+        var dto = await new CatalogTicketTypeReader(db).GetByIdAsync(ticketId);
+        Assert.NotNull(dto);
+        Assert.Equal("Original Hall", dto!.VenueName);
+        Assert.Equal("Original address", dto.VenueAddressDetail);
+        Assert.Null(dto.VenueProvince);
+    }
+
+    [Fact]
     public async Task GetById_ReportsSaleWindowState_RegardlessOfShowLifecycle()
     {
         var (db, show, ticketId) = await NewShowAsync();
@@ -65,18 +79,24 @@ public sealed class CatalogTicketTypeReaderTests
         Assert.True(batch[ticketId].IsActive);
     }
 
-    private static async Task<(CatalogDbContext Db, Show Show, Guid TicketTypeId)> NewShowAsync()
+    private static async Task<(CatalogDbContext Db, Show Show, Guid TicketTypeId)> NewShowAsync(Venue? venue = null)
     {
         var db = new CatalogDbContext(new DbContextOptionsBuilder<CatalogDbContext>()
             .UseInMemoryDatabase($"catalog-tt-reader-{Guid.NewGuid():N}").Options);
         var eventAggregate = Event.Create(
-            title: "Event", description: null, category: null, mode: EventMode.Online,
-            venueId: null, bannerMediaId: Guid.NewGuid(), bannerMobileMediaId: null,
+            title: "Event", description: null, category: null, mode: venue is null ? EventMode.Online : EventMode.Offline,
+            venueId: venue?.Id, bannerMediaId: Guid.NewGuid(), bannerMobileMediaId: null,
             deliveryMode: null, refundPolicy: null, supportContactName: null, supportContactPhone: null,
             seoKeywords: null, bankName: null, bankAccountNumber: null, bankAccountHolder: null,
             bankBranch: null, organizerName: null, organizerInfo: null, organizerLogoMediaId: null,
             organizerId: Organizer, startAt: Base, endAt: Base.AddDays(2), organizationId: Organization);
         var show = eventAggregate.AddShow(Base.AddHours(1), Base.AddHours(2));
+        if (venue is not null)
+        {
+            db.Venues.Add(venue);
+            eventAggregate.CaptureVenueDetails(venue);
+            show.AssignMapVersion(Guid.NewGuid());
+        }
         // Reader so với đồng hồ thật, nên cửa sổ bán phải quanh DateTime.UtcNow.
         var now = DateTime.UtcNow;
         var ticket = show.AddTicketType(

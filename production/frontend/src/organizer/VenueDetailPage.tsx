@@ -147,10 +147,6 @@ export default function VenueDetailPage() {
           {venue ? `Địa điểm: ${venue.name}` : 'Chi tiết địa điểm'}
         </span>
       }
-      onNavigate={(item) => {
-        if (item === 'events') navigate('/my-events');
-        else if (item === 'venues') navigate('/my-events/venues');
-      }}
       onNavigateAccount={() => navigate('/admin')}
       onLogout={() => navigate('/')}
     >
@@ -203,7 +199,7 @@ export default function VenueDetailPage() {
                 <div>
                   <p className="font-bold">Lưu ý khi cập nhật địa điểm dùng chung</p>
                   <p className="mt-1 leading-relaxed text-amber-200/90">
-                    Thay đổi thông tin địa chỉ tại đây sẽ áp dụng cho tất cả các sự kiện hiện tại và tương lai dùng chung địa điểm này.
+                    Thông tin mới sẽ được lưu khi sự kiện mới chọn địa điểm này. Các sự kiện đã gắn địa điểm giữ nguyên tên và địa chỉ đã lưu.
                   </p>
                 </div>
               </div>

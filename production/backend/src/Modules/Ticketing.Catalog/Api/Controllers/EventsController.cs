@@ -239,7 +239,8 @@ public class EventsController : ControllerBase
             request.BankName, request.BankAccountNumber, request.BankAccountHolder, request.BankBranch,
             request.OrganizerName, request.OrganizerInfo, request.OrganizerLogoMediaId,
             userId.Value, request.StartAt, request.EndAt,
-            OrganizationId: organizationId.Value, ClientId: request.ClientId, Currency: request.Currency);
+            OrganizationId: organizationId.Value, ClientId: request.ClientId, Currency: request.Currency,
+            VenueSnapshot: request.VenueSnapshot);
 
         var eventAggregate = await handler.HandleAsync(command, ct);
         return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), "Event created."));
@@ -269,7 +270,8 @@ public class EventsController : ControllerBase
             request.SupportContactName, request.SupportContactPhone, request.SeoKeywords,
             request.BankName, request.BankAccountNumber, request.BankAccountHolder, request.BankBranch,
             request.OrganizerName, request.OrganizerInfo, request.OrganizerLogoMediaId,
-            request.StartAt, request.EndAt, OrganizationId: organizationId.Value, Currency: request.Currency);
+            request.StartAt, request.EndAt, OrganizationId: organizationId.Value, Currency: request.Currency,
+            VenueSnapshot: request.VenueSnapshot);
 
         var eventAggregate = await handler.HandleAsync(command, userId.Value, ct);
         return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), "Event updated."));

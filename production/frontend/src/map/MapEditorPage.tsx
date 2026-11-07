@@ -35,7 +35,6 @@ import { editorZoneSignature, mapContentMatches, mergeZoneThreeWay, venueSnapsho
 import { MAP_LIMITS, MapImportError, parseMapImport } from './mapImportExport';
 import OrganizerLayout from '../organizer/OrganizerLayout';
 import { getCurrentOrganizationId } from '../shared/organizationContext';
-import type { OrganizerNavItem } from '../organizer/OrganizerLayout';
 import { LoadingState } from '../components/ui/LoadingState';
 import VenueSeatingMapView from './VenueSeatingMapView';
 import {
@@ -962,7 +961,7 @@ export default function MapEditorPage() {
           }));
         }
         try {
-          const venue = await catalogApi.getVenue(vid);
+          const venue = ev.venueSnapshot ?? await catalogApi.getVenue(vid);
           if (!cancelled) setVenueName(venue.name);
         } catch (error) {
           if (!cancelled) setLoadError(error instanceof Error ? error.message : 'Không thể tải địa điểm.');
@@ -2598,7 +2597,6 @@ export default function MapEditorPage() {
         activeItem="events"
         title={<span className="text-sm font-bold text-white">Thiết lập sơ đồ</span>}
         onCreateEvent={() => undefined}
-        onNavigate={(item: OrganizerNavItem) => item === 'events' && navigate('/my-events')}
         onNavigateAccount={() => navigate('/admin')}
         onLogout={() => navigate('/')}
       >
@@ -2701,10 +2699,6 @@ export default function MapEditorPage() {
       }
       headerActions={headerActions}
       onCreateEvent={() => undefined}
-      onNavigate={(item) => {
-        if (item === 'venues') navigate('/my-events/venues');
-        else if (item === 'events') navigate('/my-events');
-      }}
       onNavigateAccount={() => navigate('/admin')}
       onLogout={() => navigate('/')}
     >

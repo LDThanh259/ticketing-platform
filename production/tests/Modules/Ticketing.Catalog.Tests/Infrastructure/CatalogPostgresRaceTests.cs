@@ -96,7 +96,7 @@ public sealed class CatalogPostgresRaceTests
     }
 
     [CatalogPostgresFact]
-    public async Task UpdateVenueAndSubmit_AreSerializedBeforePublishedVenueCanChange()
+    public async Task UpdateVenueAndSubmit_PreserveEventVenueSnapshot()
     {
         await using var fixture = await PostgresCatalogFixture.CreateAsync();
         var aggregate = await fixture.SeedAsync(includeTicket: true, offline: true);
@@ -134,13 +134,14 @@ public sealed class CatalogPostgresRaceTests
         releasePublish.TrySetResult();
 
         await publishTask;
-        var conflict = await Assert.ThrowsAsync<ConflictException>(() => updateTask);
-        Assert.Equal(BusinessErrorCodes.EventAlreadyPublished, conflict.ErrorCode);
+        await updateTask;
 
         await using var verifyDb = fixture.CreateContext();
         Assert.Equal(EventStatus.Published,
             (await verifyDb.Events.AsNoTracking().SingleAsync(e => e.Id == aggregate.Id)).Status);
         Assert.Equal("Race venue",
+            (await verifyDb.Events.AsNoTracking().SingleAsync(e => e.Id == aggregate.Id)).VenueName);
+        Assert.Equal("Changed Hall",
             (await verifyDb.Venues.AsNoTracking().SingleAsync(v => v.Id == fixture.VenueId)).Name);
     }
 
@@ -248,17 +249,34 @@ public sealed class CatalogPostgresRaceTests
         // được, còn gate (20260925153000) thì phải CHƯA chạy để test còn thấy lỗi.
         await using var fixture = await PostgresCatalogFixture.CreateAsync(
             migrateTo: "20260925130000_AddEventCurrency");
-        var aggregate = await fixture.SeedAsync(includeTicket: false, offline: true);
+        var eventId = await fixture.SeedLegacyOfflineEventAsync();
 
         await using var db = fixture.CreateContext();
         // Domain cố ý không cho publish khi thiếu map version, nên dòng legacy chỉ có
         // thể tạo bằng cách đặt trạng thái trực tiếp — đó chính là thứ backfill phải chữa.
-        await db.Events.Where(e => e.Id == aggregate.Id)
+        await db.Events.Where(e => e.Id == eventId)
             .ExecuteUpdateAsync(s => s.SetProperty(e => e.Status, EventStatus.Published));
 
         var error = await Assert.ThrowsAnyAsync<Exception>(() => db.Database.MigrateAsync());
 
         Assert.Contains("backfill immutable map versions", error.Message, StringComparison.Ordinal);
+    }
+
+    [CatalogPostgresFact]
+    public async Task VenueSnapshotMigration_BackfillsExistingEvents_AndPreservesTheirAddress()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync(
+            migrateTo: "20261024100000_DefaultNewEventsToUsd");
+        var eventId = await fixture.SeedLegacyOfflineEventAsync();
+        await using var db = fixture.CreateContext();
+        await db.Database.MigrateAsync();
+        var venue = await db.Venues.SingleAsync(v => v.Id == fixture.VenueId);
+        venue.Update("Renamed venue", "New province", null, null, "New address");
+        await db.SaveChangesAsync();
+        var existingEvent = await db.Events.AsNoTracking().SingleAsync(e => e.Id == eventId);
+        Assert.Equal("Race venue", existingEvent.VenueName);
+        Assert.Equal("Old address", existingEvent.VenueAddressDetail);
+        Assert.Null(existingEvent.VenueProvince);
     }
 
     [CatalogPostgresFact]
@@ -767,6 +785,7 @@ public sealed class CatalogPostgresRaceTests
                 startAt: start.AddHours(-1),
                 endAt: start.AddHours(2),
                 organizationId: Organization);
+            aggregate.CaptureVenueDetails(venue);
             var show = aggregate.AddShow(start, start.AddHours(1));
             if (includeTicket)
                 show.AddTicketType(null, "Existing GA", 10m, 10, 1, 5, null, null,
@@ -774,6 +793,22 @@ public sealed class CatalogPostgresRaceTests
             db.Events.Add(aggregate);
             await db.SaveChangesAsync();
             return aggregate;
+        }
+
+        public async Task<Guid> SeedLegacyOfflineEventAsync()
+        {
+            await using var db = CreateContext();
+            var eventId = Guid.NewGuid();
+            var showId = Guid.NewGuid();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO venues ("Id", "Name", "OrganizerId", "OrganizationId", "AddressDetail", "CreatedAt", "UpdatedAt")
+                VALUES ({VenueId}, 'Race venue', {Organizer}, {Organization}, 'Old address', now(), now());
+                INSERT INTO events ("Id", "Title", "Mode", "VenueId", "OrganizerId", "OrganizationId", "Currency", "Status", "StartAt", "EndAt", "CreatedAt", "UpdatedAt")
+                VALUES ({eventId}, 'Legacy event', 'Offline', {VenueId}, {Organizer}, {Organization}, 'USD', 'Draft', now(), now() + interval '2 hours', now(), now());
+                INSERT INTO shows ("Id", "EventId", "StartAt", "EndAt", "Status", "CreatedAt", "UpdatedAt")
+                VALUES ({showId}, {eventId}, now(), now() + interval '1 hour', 'Scheduled', now(), now());
+                """);
+            return eventId;
         }
 
         public async ValueTask DisposeAsync()

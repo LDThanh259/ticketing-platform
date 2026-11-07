@@ -5,6 +5,7 @@ namespace Ticketing.Catalog.Api.DTOs;
 /// <summary>POST /api/catalog/events</summary>
 public sealed record CreateEventRequest
 {
+    public Ticketing.Catalog.Application.Dtos.VenueDto? VenueSnapshot { get; init; }
     public required string Title { get; init; }
     public string? Description { get; init; }
     public List<string> CategorySlugs { get; init; } = new();
@@ -41,6 +42,7 @@ public sealed record CreateEventRequest
 }
 public sealed record UpdateEventRequest
 {
+    public Ticketing.Catalog.Application.Dtos.VenueDto? VenueSnapshot { get; init; }
     public required string Title { get; init; }
     public string? Description { get; init; }
     public List<string> CategorySlugs { get; init; } = new();
