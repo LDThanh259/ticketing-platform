@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  CheckCircle2,
   Download,
   Eye,
   Hand,
@@ -21,12 +22,20 @@ import {
   ZoomIn,
   ZoomOut,
   Maximize,
+  X,
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Image as KonvaImage, Layer, Line, Circle, Stage, Text as KonvaText } from 'react-konva';
 import type Konva from 'konva';
 import { useToast } from '../components/ui/Toast';
-import { catalogApi, uploadMediaFile } from '../shared/catalogApi';
+import {
+  catalogApi,
+  uploadMediaFile,
+  TicketSalesMode,
+  isMappedMode,
+  isGaMode,
+  isUnconfiguredMode,
+} from '../shared/catalogApi';
 import { mapApi, resolveMapImageUrl, type MapSectionDto, type SaveVenueMapRequest, type SaveVenueMapResult, type VenueMapDto } from '../shared/mapApi';
 import { ApiError } from '../shared/apiTypes';
 import { mediaIdFromDownloadUrl, useScopedMediaResource } from '../shared/ScopedMediaImage';
@@ -34,6 +43,25 @@ import { validateEditorZones, validationMessage } from './mapValidation';
 import { editorZoneSignature, mapContentMatches, mergeZoneThreeWay, venueSnapshotsMatch } from './mapRecovery';
 import { MAP_LIMITS, MapImportError, parseMapImport } from './mapImportExport';
 import OrganizerLayout from '../organizer/OrganizerLayout';
+import {
+  ShowSelectorBar,
+  ShowTicketsPanel,
+  ZoneTicketPanel,
+  ShowPreviewView,
+  CreateShowModal,
+  EditShowModal,
+  CreateTicketModal,
+  EditTicketModal,
+  ShowSwitchConfirmModal,
+} from './MapEditorUnifiedComponents';
+import type {
+  EventEditorDto,
+  ShowEditorDto,
+  ShowPreviewDto,
+  TicketAssignmentRequest,
+  TicketTypeDto,
+} from '../shared/catalogApi';
+
 import { getCurrentOrganizationId } from '../shared/organizationContext';
 import { LoadingState } from '../components/ui/LoadingState';
 import VenueSeatingMapView from './VenueSeatingMapView';
@@ -45,6 +73,7 @@ import {
   displaySeatRows,
   editorZoneToRequest,
   editorZonesToVenueMap,
+  editorZonesToSnapshot,
   materializeSeatLayout,
   nextClientId,
   nextSeatNumber,
@@ -594,6 +623,54 @@ interface AnchorDragState {
  */
 export default function MapEditorPage() {
   const { eventId, venueId: routeVenueId } = useParams<{ eventId?: string; venueId?: string }>();
+  // ── Unified Mode State (A3 / A4) ──
+  const [isUnifiedMode, setIsUnifiedMode] = useState(false);
+  const [editorMode, setEditorMode] = useState<'design' | 'tickets' | 'preview'>('design');
+  const [shows, setShows] = useState<ShowEditorDto[]>([]);
+  const [selectedShowId, setSelectedShowId] = useState<string | null>(null);
+  const [showTickets, setShowTickets] = useState<TicketTypeDto[]>([]);
+  const [serverDraftRevision, setServerDraftRevision] = useState(0);
+  const [venueTemplateMap, setVenueTemplateMap] = useState<VenueMapDto | null>(null);
+  interface ShowDraftCache {
+    zones: EditorZone[];
+    bgImageUrl?: string;
+    bgRotation: number;
+    tickets?: TicketTypeDto[];
+    showConfigRevision?: number;
+    draftGeneration?: number;
+  }
+  interface PendingCommit {
+    showId: string;
+    expectedShowRevision: number;
+    idempotencyKey: string;
+    mapSnapshot: VenueMapDto;
+    ticketAssignments: TicketAssignmentRequest[];
+    updatedZones: EditorZone[];
+    zonesFingerprint: string;
+    ticketAssignmentsFingerprint: string;
+  }
+  interface PendingDraftCleanupTarget {
+    showId: string;
+    cleanBeforeConfigRevision: number;
+    committedGeneration: number;
+  }
+  const perShowDraftsRef = useRef<Map<string, ShowDraftCache>>(new Map());
+  const serverDraftRef = useRef<{ selectedShowId?: string | null; shows?: Record<string, any> } | null>(null);
+  const pendingCommitRef = useRef<PendingCommit | null>(null);
+  const [showDirty, setShowDirty] = useState(false);
+  const [draftCleanupError, setDraftCleanupError] = useState<string | null>(null);
+  const [draftCleanupTarget, setDraftCleanupTarget] = useState<PendingDraftCleanupTarget | null>(null);
+
+
+  // Modals
+  const [createShowModalOpen, setCreateShowModalOpen] = useState(false);
+  const [editShowModalOpen, setEditShowModalOpen] = useState(false);
+  const [createTicketModalOpen, setCreateTicketModalOpen] = useState(false);
+  const [editTicketModalTarget, setEditTicketModalTarget] = useState<TicketTypeDto | null>(null);
+  const [switchConfirmTargetShowId, setSwitchConfirmTargetShowId] = useState<string | null>(null);
+  const [previewData, setPreviewData] = useState<ShowPreviewDto | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+
   const isDirectVenueMode = !eventId && Boolean(routeVenueId);
   const navigate = useNavigate();
   const toast = useToast();
@@ -829,6 +906,19 @@ export default function MapEditorPage() {
       knownRowIdsRef.current.clear();
       knownSeatIdsRef.current.clear();
       stableSectionNamesRef.current.clear();
+      // Reset Unified Map Editor state & caches across event context switches (Issue 5)
+      perShowDraftsRef.current.clear();
+      serverDraftRef.current = null;
+      pendingCommitRef.current = null;
+      setServerDraftRevision(0);
+      setShows([]);
+      setSelectedShowId(null);
+      setShowTickets([]);
+      setShowDirty(false);
+      setConflictMessage(null);
+      setPreviewData(null);
+      setDraftCleanupError(null);
+      setDraftCleanupTarget(null);
       try {
         if (isDirectVenueMode) {
           const vid = routeVenueId!;
@@ -910,6 +1000,137 @@ export default function MapEditorPage() {
         }
 
         if (!eventId) throw new Error('Thiếu mã sự kiện.');
+        let editorData: EventEditorDto | null = null;
+        try {
+          editorData = await catalogApi.getEventEditor(eventId);
+        } catch {
+          editorData = null;
+        }
+
+        if (editorData) {
+          if (cancelled) return;
+          setIsUnifiedMode(true);
+          setEventTitle(editorData.eventTitle);
+          setEventStatus(editorData.eventStatus === 'Draft' ? 0 : 2);
+          const vid = editorData.venueId ? String(editorData.venueId) : null;
+          setVenueId(vid);
+          setVenueName(editorData.venueName ?? '');
+          setVenueTemplateMap(editorData.venueTemplateMap ?? null);
+          const loadedShows = editorData.shows ?? [];
+          setShows(loadedShows);
+          setServerDraftRevision(editorData.serverDraft?.revision ?? 0);
+
+          let initialShowId: string | null = null;
+          let parsedDraft: any = null;
+          if (editorData.serverDraft?.draftJson) {
+            try {
+              parsedDraft = JSON.parse(editorData.serverDraft.draftJson);
+              serverDraftRef.current = parsedDraft;
+            } catch {
+              parsedDraft = null;
+            }
+          }
+
+          if (parsedDraft?.selectedShowId && loadedShows.some((s) => s.showId === parsedDraft.selectedShowId)) {
+            initialShowId = parsedDraft.selectedShowId;
+          } else {
+            initialShowId = loadedShows[0]?.showId ?? null;
+          }
+          setSelectedShowId(initialShowId);
+
+          if (parsedDraft?.shows && typeof parsedDraft.shows === 'object') {
+            for (const [sId, sData] of Object.entries<any>(parsedDraft.shows)) {
+              if (sData) {
+                const showObj = loadedShows.find((s) => s.showId === sId);
+                // Obsolescence check (Issue 2):
+                // If show on server has already advanced past the draft's showConfigRevision,
+                // this draft is stale (e.g. from failed cleanup or old session) and must NOT be restored!
+                if (showObj && sData.showConfigRevision != null && showObj.configRevision > sData.showConfigRevision) {
+                  continue;
+                }
+                let mergedTickets = showObj ? [...showObj.ticketTypes] : [];
+                if (sData.ticketAssignments && Array.isArray(sData.ticketAssignments)) {
+                  mergedTickets = mergedTickets.map((t) => {
+                    const found = sData.ticketAssignments.find((a: any) => a.ticketTypeId === t.id);
+                    if (found) {
+                      return {
+                        ...t,
+                        salesMode: found.salesMode,
+                        seatMapSectionId: found.sectionId ?? null,
+                        capacity: found.overrideCapacity ?? t.capacity,
+                      };
+                    }
+                    return t;
+                  });
+                }
+                perShowDraftsRef.current.set(sId, {
+                  zones: sData.zones ?? [],
+                  bgImageUrl: sData.bgImageUrl,
+                  bgRotation: sData.bgRotation ?? 0,
+                  tickets: mergedTickets,
+                });
+              }
+            }
+          }
+
+          const activeShow = loadedShows.find((s) => s.showId === initialShowId);
+          let initialZones: EditorZone[] = [];
+          let initialBgUrl: string | undefined = undefined;
+          let initialBgRot = 0;
+          let activeTickets: TicketTypeDto[] = activeShow?.ticketTypes ?? [];
+
+          if (initialShowId && perShowDraftsRef.current.has(initialShowId)) {
+            const cached = perShowDraftsRef.current.get(initialShowId)!;
+            initialZones = cached.zones;
+            initialBgUrl = cached.bgImageUrl;
+            initialBgRot = cached.bgRotation;
+            if (cached.tickets && cached.tickets.length > 0) {
+              activeTickets = cached.tickets;
+            }
+          } else if (activeShow?.mapVersionId) {
+            try {
+              const snapshot = await mapApi.getMapVersion(activeShow.mapVersionId);
+              if (snapshot) {
+                initialZones = snapshot.sections.map(sectionToEditorZone);
+                initialBgUrl = snapshot.mapImageUrl;
+                initialBgRot = snapshot.mapImageRotation ?? 0;
+              }
+            } catch {
+              if (editorData.venueTemplateMap) {
+                initialZones = editorData.venueTemplateMap.sections.map(sectionToEditorZone);
+                initialBgUrl = editorData.venueTemplateMap.mapImageUrl;
+                initialBgRot = editorData.venueTemplateMap.mapImageRotation ?? 0;
+              }
+            }
+          } else if (editorData.venueTemplateMap) {
+            initialZones = editorData.venueTemplateMap.sections.map(sectionToEditorZone);
+            initialBgUrl = editorData.venueTemplateMap.mapImageUrl;
+            initialBgRot = editorData.venueTemplateMap.mapImageRotation ?? 0;
+          }
+
+          setZones(initialZones);
+          setBgImageUrl(initialBgUrl);
+          setBgRotation(initialBgRot);
+          baselineZonesRef.current = initialZones;
+
+          setShowTickets(activeTickets);
+          setEventTickets(activeTickets.map((t) => ({
+            id: t.id,
+            showId: t.showId,
+            name: t.name,
+            capacity: t.capacity,
+            plannedCapacity: t.plannedCapacity,
+            salesMode: t.salesMode,
+            seatMapSectionId: t.seatMapSectionId ?? undefined,
+            price: t.price,
+            revision: t.revision,
+          })));
+
+          draftHydratedRef.current = true;
+          setLoading(false);
+          return;
+        }
+
         const ev = await catalogApi.getMyEvent(eventId);
         if (cancelled) return;
         const scope = mapDraftStorageScope(ev.organizerId, organizationId);
@@ -1248,6 +1469,7 @@ export default function MapEditorPage() {
       }
       setDirty(true);
       setMapDirty(true);
+      pendingCommitRef.current = null;
     }
   }, [mapLocked, saving, setVersionSyncStage]);
 
@@ -1795,6 +2017,796 @@ export default function MapEditorPage() {
     }
   }, [venueId, toast]);
 
+  
+  // ── Unified Editor Handlers (A4) ──
+  const applyShow = useCallback(async (
+    targetShowId: string,
+    discardCurrent = false,
+    targetShowDto?: ShowEditorDto
+  ) => {
+    pendingCommitRef.current = null;
+    if (selectedShowId) {
+      if (discardCurrent) {
+        perShowDraftsRef.current.delete(selectedShowId);
+      } else if (dirty || showDirty || perShowDraftsRef.current.has(selectedShowId)) {
+        const curShow = shows.find((s) => s.showId === selectedShowId);
+        perShowDraftsRef.current.set(selectedShowId, {
+          zones,
+          bgImageUrl,
+          bgRotation,
+          tickets: showTickets,
+          showConfigRevision: curShow?.configRevision ?? 1,
+          draftGeneration: Date.now(),
+        });
+      }
+    }
+
+    const targetShow = targetShowDto || shows.find((s) => s.showId === targetShowId);
+    if (!targetShow) return;
+
+    let nextZones: EditorZone[] = [];
+    let nextBgImageUrl: string | undefined = undefined;
+    let nextBgRotation = 0;
+    let nextTickets: TicketTypeDto[] = targetShow.ticketTypes ?? [];
+
+    if (perShowDraftsRef.current.has(targetShowId)) {
+      const cached = perShowDraftsRef.current.get(targetShowId)!;
+      nextZones = cached.zones;
+      nextBgImageUrl = cached.bgImageUrl;
+      nextBgRotation = cached.bgRotation;
+      if (cached.tickets) {
+        nextTickets = cached.tickets;
+      }
+    } else if (targetShow.mapVersionId) {
+      try {
+        const snapshot = await mapApi.getMapVersion(targetShow.mapVersionId);
+        if (snapshot) {
+          nextZones = snapshot.sections.map(sectionToEditorZone);
+          nextBgImageUrl = snapshot.mapImageUrl;
+          nextBgRotation = snapshot.mapImageRotation ?? 0;
+        }
+      } catch {
+        if (venueTemplateMap) {
+          nextZones = venueTemplateMap.sections.map(sectionToEditorZone);
+          nextBgImageUrl = venueTemplateMap.mapImageUrl;
+          nextBgRotation = venueTemplateMap.mapImageRotation ?? 0;
+        }
+      }
+    } else if (venueTemplateMap) {
+      nextZones = venueTemplateMap.sections.map(sectionToEditorZone);
+      nextBgImageUrl = venueTemplateMap.mapImageUrl;
+      nextBgRotation = venueTemplateMap.mapImageRotation ?? 0;
+    }
+
+    setZones(nextZones);
+    setBgImageUrl(nextBgImageUrl);
+    setBgRotation(nextBgRotation);
+    baselineZonesRef.current = nextZones;
+
+    setSelectedShowId(targetShowId);
+    setShowTickets(nextTickets);
+    setEventTickets(nextTickets.map((t) => ({
+      id: t.id,
+      showId: t.showId,
+      name: t.name,
+      capacity: t.capacity,
+      plannedCapacity: t.plannedCapacity,
+      salesMode: t.salesMode,
+      seatMapSectionId: t.seatMapSectionId ?? undefined,
+      price: t.price,
+      revision: t.revision,
+    })));
+    setSelectedClientId(null);
+    setDirty(false);
+    setShowDirty(false);
+    setConflictMessage(null);
+  }, [selectedShowId, zones, bgImageUrl, bgRotation, showTickets, shows, venueTemplateMap, dirty, showDirty]);
+
+  const handleSelectShow = useCallback((targetShowId: string) => {
+    if (dirty || showDirty) {
+      setSwitchConfirmTargetShowId(targetShowId);
+      return;
+    }
+    void applyShow(targetShowId);
+  }, [dirty, showDirty, applyShow]);
+
+  const handleSaveDraft = useCallback(async (): Promise<boolean> => {
+    if (!eventId) return false;
+    setSaving(true);
+    try {
+      const draftGen = Date.now();
+      if (selectedShowId) {
+        const curShow = shows.find((s) => s.showId === selectedShowId);
+        perShowDraftsRef.current.set(selectedShowId, {
+          zones,
+          bgImageUrl,
+          bgRotation,
+          tickets: showTickets,
+          showConfigRevision: curShow?.configRevision ?? 1,
+          draftGeneration: draftGen,
+        });
+      }
+
+      // Preserve previously drafted shows that were not discarded
+      const showsDraftRecord: Record<string, any> = {};
+      if (serverDraftRef.current?.shows && typeof serverDraftRef.current.shows === 'object') {
+        Object.assign(showsDraftRecord, serverDraftRef.current.shows);
+      }
+
+      // Only draft shows that are in perShowDraftsRef (opened/edited)
+      for (const [sId, sCache] of perShowDraftsRef.current.entries()) {
+        const sTickets = sCache.tickets ?? [];
+        const sObj = shows.find((s) => s.showId === sId);
+        showsDraftRecord[sId] = {
+          showConfigRevision: sObj?.configRevision ?? sCache.showConfigRevision ?? 1,
+          draftGeneration: sCache.draftGeneration ?? draftGen,
+          zones: sCache.zones,
+          bgImageUrl: sCache.bgImageUrl,
+          bgRotation: sCache.bgRotation ?? 0,
+          ticketAssignments: sTickets.map((t) => ({
+            ticketTypeId: t.id,
+            salesMode: t.salesMode ?? (t.seatMapSectionId ? TicketSalesMode.Mapped : TicketSalesMode.Unconfigured),
+            sectionId: t.seatMapSectionId ?? null,
+            overrideCapacity: isGaMode(t.salesMode) ? t.capacity : null,
+          })),
+        };
+      }
+
+      const draftJsonObj = {
+        selectedShowId,
+        shows: showsDraftRecord,
+      };
+      const draftJson = JSON.stringify(draftJsonObj);
+
+      if (new TextEncoder().encode(draftJson).byteLength > 5 * 1024 * 1024) {
+        toast.error('Kích thước bản nháp vượt quá giới hạn 5 MB.');
+        return false;
+      }
+
+      const res = await catalogApi.saveEventDraft(eventId, {
+        expectedRevision: serverDraftRevision,
+        schemaVersion: 1,
+        draftJson,
+      });
+
+      serverDraftRef.current = draftJsonObj;
+      setServerDraftRevision(res.revision);
+      setDirty(false);
+      setShowDirty(false);
+      setConflictMessage(null);
+
+      // If the show that had a failed cleanup was just drafted with a new revision, clear the cleanup target!
+      if (draftCleanupTarget && showsDraftRecord[draftCleanupTarget.showId]) {
+        const savedDraft = showsDraftRecord[draftCleanupTarget.showId];
+        if (savedDraft.showConfigRevision >= draftCleanupTarget.cleanBeforeConfigRevision) {
+          setDraftCleanupTarget(null);
+          setDraftCleanupError(null);
+        }
+      }
+
+      toast.success('Đã lưu bản nháp lên máy chủ.');
+      return true;
+    } catch (err: any) {
+      if (err instanceof ApiError && err.status === 409) {
+        setConflictMessage('Bản nháp đã bị cập nhật bởi phiên khác. Bản sửa hiện tại được giữ nguyên; hãy lưu lại khi sẵn sàng.');
+      } else {
+        toast.error(err instanceof Error ? err.message : 'Không thể lưu bản nháp.');
+      }
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }, [eventId, selectedShowId, shows, zones, bgImageUrl, bgRotation, showTickets, serverDraftRevision, draftCleanupTarget, toast]);
+
+  const handleSaveShowConfiguration = useCallback(async () => {
+    if (!eventId || !selectedShowId || !venueId) return;
+    const currentShow = shows.find((s) => s.showId === selectedShowId);
+    if (!currentShow) return;
+
+    // Filter out closed tickets (status === 3)
+    const activeTickets = showTickets.filter((t) => t.status !== 3);
+
+    setSaving(true);
+    try {
+      let idempotencyKey: string;
+      let validSnapshot: VenueMapDto;
+      let updatedZones: EditorZone[];
+      let ticketAssignments: TicketAssignmentRequest[];
+
+      const currentTicketAssignments: TicketAssignmentRequest[] = activeTickets.map((t) => {
+        const isMapped = isMappedMode(t.salesMode);
+        const isGa = isGaMode(t.salesMode);
+        return {
+          ticketTypeId: t.id,
+          salesMode: isMapped ? TicketSalesMode.Mapped : isGa ? TicketSalesMode.GeneralAdmission : TicketSalesMode.Unconfigured,
+          sectionId: isMapped && t.seatMapSectionId ? t.seatMapSectionId : null,
+          overrideCapacity: isGa ? t.capacity : null,
+        };
+      });
+
+      const currentZonesFingerprint = JSON.stringify(zones);
+      const currentTicketsFingerprint = JSON.stringify(currentTicketAssignments);
+
+      // Issue 1: Retain payload, IDs, and idempotencyKey across save retries ONLY if map & tickets have NOT been modified
+      const canReusePendingCommit = Boolean(
+        pendingCommitRef.current &&
+        pendingCommitRef.current.showId === selectedShowId &&
+        pendingCommitRef.current.expectedShowRevision === currentShow.configRevision &&
+        pendingCommitRef.current.zonesFingerprint === currentZonesFingerprint &&
+        pendingCommitRef.current.ticketAssignmentsFingerprint === currentTicketsFingerprint
+      );
+
+      if (canReusePendingCommit && pendingCommitRef.current) {
+        idempotencyKey = pendingCommitRef.current.idempotencyKey;
+        validSnapshot = pendingCommitRef.current.mapSnapshot;
+        updatedZones = pendingCommitRef.current.updatedZones;
+        ticketAssignments = pendingCommitRef.current.ticketAssignments;
+      } else {
+        idempotencyKey = crypto.randomUUID();
+        const snapshotRes = editorZonesToSnapshot(
+          venueId,
+          bgImageUrl,
+          bgRotation,
+          zones
+        );
+        validSnapshot = snapshotRes.snapshot;
+        updatedZones = snapshotRes.updatedZones;
+
+        // Immediately update local zones state with GUID-assigned zones so IDs are stable
+        setZones(updatedZones);
+        baselineZonesRef.current = updatedZones;
+
+        const sectionIdMap = new Map<string, string>();
+        for (let i = 0; i < zones.length; i++) {
+          const oldId = zones[i].id;
+          const oldClientId = zones[i].clientId;
+          const newId = updatedZones[i].id;
+          if (oldId && newId) sectionIdMap.set(oldId, newId);
+          if (oldClientId && newId) sectionIdMap.set(oldClientId, newId);
+          if (newId) sectionIdMap.set(newId, newId);
+        }
+
+        ticketAssignments = activeTickets.map((t) => {
+          const isMapped = isMappedMode(t.salesMode);
+          const isGa = isGaMode(t.salesMode);
+          let resolvedSectionId: string | null = null;
+          if (isMapped && t.seatMapSectionId) {
+            resolvedSectionId = sectionIdMap.get(t.seatMapSectionId) ?? t.seatMapSectionId;
+          }
+          return {
+            ticketTypeId: t.id,
+            salesMode: isMapped ? TicketSalesMode.Mapped : isGa ? TicketSalesMode.GeneralAdmission : TicketSalesMode.Unconfigured,
+            sectionId: resolvedSectionId,
+            overrideCapacity: isGa ? t.capacity : null,
+          };
+        });
+
+        pendingCommitRef.current = {
+          showId: selectedShowId,
+          expectedShowRevision: currentShow.configRevision,
+          idempotencyKey,
+          mapSnapshot: validSnapshot,
+          ticketAssignments,
+          updatedZones,
+          zonesFingerprint: JSON.stringify(updatedZones),
+          ticketAssignmentsFingerprint: currentTicketsFingerprint,
+        };
+      }
+
+      const res = await catalogApi.saveShowConfiguration(selectedShowId, {
+        expectedShowRevision: currentShow.configRevision,
+        idempotencyKey,
+        mapSnapshot: validSnapshot,
+        ticketAssignments,
+      });
+
+      // Clear pending commit on success
+      pendingCommitRef.current = null;
+
+      // Update local zones state with GUID-assigned zones
+      setZones(updatedZones);
+      baselineZonesRef.current = updatedZones;
+
+      setShows((prev) => prev.map((s) => {
+        if (s.showId !== selectedShowId) return s;
+        return {
+          ...s,
+          configRevision: res.configRevision,
+          mapVersionId: res.mapVersionId,
+          ticketTypes: s.ticketTypes.map((t) => {
+            const upd = res.tickets.find((rt) => rt.ticketTypeId === t.id);
+            if (!upd) return t;
+            return {
+              ...t,
+              salesMode: upd.salesMode,
+              seatMapSectionId: upd.seatMapSectionId ?? undefined,
+              capacity: upd.capacity,
+              revision: upd.revision,
+            };
+          }),
+        };
+      }));
+
+      setShowTickets((prev) => prev.map((t) => {
+        const upd = res.tickets.find((rt) => rt.ticketTypeId === t.id);
+        if (!upd) return t;
+        return {
+          ...t,
+          salesMode: upd.salesMode,
+          seatMapSectionId: upd.seatMapSectionId ?? undefined,
+          capacity: upd.capacity,
+          revision: upd.revision,
+        };
+      }));
+
+      setDirty(false);
+      setShowDirty(false);
+      setConflictMessage(null);
+      toast.success('Đã lưu cấu hình suất diễn thành công.');
+
+      const committedShowId = selectedShowId;
+      const committedShowConfigRevision = res.configRevision;
+      const commitGen = Date.now();
+
+      // Remove from memory draft cache for the newly committed show
+      perShowDraftsRef.current.delete(committedShowId);
+
+      // In serverDraftRef: remove the committed show's old draft
+      if (serverDraftRef.current?.shows) {
+        delete serverDraftRef.current.shows[committedShowId];
+      }
+
+      // If there was a previous cleanup target, only delete it if it is truly stale
+      if (draftCleanupTarget && serverDraftRef.current?.shows) {
+        const targetShowId = draftCleanupTarget.showId;
+        const targetDraft = serverDraftRef.current.shows[targetShowId];
+        const hasNewLocalDraft = perShowDraftsRef.current.has(targetShowId);
+        if (!hasNewLocalDraft && targetDraft && (
+          targetDraft.showConfigRevision == null ||
+          targetDraft.showConfigRevision < draftCleanupTarget.cleanBeforeConfigRevision ||
+          (targetDraft.draftGeneration != null && targetDraft.draftGeneration <= draftCleanupTarget.committedGeneration)
+        )) {
+          delete serverDraftRef.current.shows[targetShowId];
+        }
+      }
+
+      try {
+        const remainingShowsRecord: Record<string, any> = {};
+        if (serverDraftRef.current?.shows) {
+          Object.assign(remainingShowsRecord, serverDraftRef.current.shows);
+        }
+        delete remainingShowsRecord[committedShowId];
+
+        if (draftCleanupTarget) {
+          const targetShowId = draftCleanupTarget.showId;
+          const targetDraft = remainingShowsRecord[targetShowId];
+          const hasNewLocalDraft = perShowDraftsRef.current.has(targetShowId);
+          if (!hasNewLocalDraft && targetDraft && (
+            targetDraft.showConfigRevision == null ||
+            targetDraft.showConfigRevision < draftCleanupTarget.cleanBeforeConfigRevision ||
+            (targetDraft.draftGeneration != null && targetDraft.draftGeneration <= draftCleanupTarget.committedGeneration)
+          )) {
+            delete remainingShowsRecord[targetShowId];
+          }
+        }
+
+        for (const [sId, cached] of perShowDraftsRef.current.entries()) {
+          if (sId !== committedShowId) {
+            const sObj = shows.find((s) => s.showId === sId);
+            remainingShowsRecord[sId] = {
+              showConfigRevision: sObj?.configRevision ?? cached.showConfigRevision ?? 1,
+              draftGeneration: cached.draftGeneration ?? commitGen,
+              zones: cached.zones,
+              bgImageUrl: cached.bgImageUrl,
+              bgRotation: cached.bgRotation,
+              ticketAssignments: (cached.tickets ?? []).map((t) => ({
+                ticketTypeId: t.id,
+                salesMode: t.salesMode,
+                sectionId: t.seatMapSectionId ?? null,
+                overrideCapacity: isGaMode(t.salesMode) ? t.capacity : null,
+              })),
+            };
+          }
+        }
+        const updatedDraftObj = {
+          selectedShowId: selectedShowId ?? null,
+          shows: remainingShowsRecord,
+        };
+        const draftRes = await catalogApi.saveEventDraft(eventId, {
+          expectedRevision: serverDraftRevision,
+          schemaVersion: 1,
+          draftJson: JSON.stringify(updatedDraftObj),
+        });
+        serverDraftRef.current = updatedDraftObj;
+        setServerDraftRevision(draftRes.revision);
+        setDraftCleanupError(null);
+        setDraftCleanupTarget(null);
+      } catch (cleanErr: any) {
+        console.warn('Could not clean up draft for show:', cleanErr);
+        const errDetail = cleanErr instanceof ApiError && cleanErr.status === 409
+          ? 'Bản nháp máy chủ bị xung đột (409).'
+          : (cleanErr instanceof Error ? cleanErr.message : 'Lỗi kết nối khi dọn bản nháp.');
+        setDraftCleanupTarget({
+          showId: committedShowId,
+          cleanBeforeConfigRevision: committedShowConfigRevision,
+          committedGeneration: commitGen,
+        });
+        setDraftCleanupError(errDetail);
+        toast.error(`Đã lưu cấu hình suất diễn thành công, nhưng chưa đồng bộ xóa được bản nháp trên máy chủ: ${errDetail}`);
+      }
+    } catch (err: any) {
+      if (err instanceof ApiError && err.status === 409) {
+        setConflictMessage('Cấu hình suất diễn đã bị thay đổi trên máy chủ. Bản chỉnh sửa hiện tại được giữ nguyên; hãy tải lại dữ liệu trước khi lưu.');
+      } else {
+        toast.error(err instanceof Error ? err.message : 'Không thể lưu cấu hình suất diễn.');
+      }
+    } finally {
+      setSaving(false);
+    }
+  }, [eventId, selectedShowId, venueId, shows, showTickets, zones, bgImageUrl, bgRotation, venueTemplateMap, serverDraftRevision, draftCleanupTarget, toast]);
+
+  const handleRetryDraftCleanup = useCallback(async () => {
+    if (!eventId || !draftCleanupTarget) return;
+    try {
+      const remainingShowsRecord: Record<string, any> = {};
+      if (serverDraftRef.current?.shows) {
+        Object.assign(remainingShowsRecord, serverDraftRef.current.shows);
+      }
+
+      const targetShowId = draftCleanupTarget.showId;
+      const targetServerDraft = remainingShowsRecord[targetShowId];
+
+      // Only purge targetShowId if its server draft is stale (< cleanBeforeConfigRevision or generation <= committedGeneration)
+      // AND it doesn't have an active or cached post-commit draft!
+      const cachedTargetDraft = perShowDraftsRef.current.get(targetShowId);
+      const isTargetDraftStale = Boolean(
+        cachedTargetDraft && (
+          (cachedTargetDraft.showConfigRevision != null && cachedTargetDraft.showConfigRevision < draftCleanupTarget.cleanBeforeConfigRevision) ||
+          (cachedTargetDraft.draftGeneration != null && cachedTargetDraft.draftGeneration <= draftCleanupTarget.committedGeneration)
+        )
+      );
+      const hasNewLocalDraft = perShowDraftsRef.current.has(targetShowId) && !isTargetDraftStale;
+      const isTargetCurrentlySelectedAndDirty = selectedShowId === targetShowId && (dirty || showDirty);
+
+      if (!hasNewLocalDraft && !isTargetCurrentlySelectedAndDirty && targetServerDraft && (
+        targetServerDraft.showConfigRevision == null ||
+        targetServerDraft.showConfigRevision < draftCleanupTarget.cleanBeforeConfigRevision ||
+        (targetServerDraft.draftGeneration != null && targetServerDraft.draftGeneration <= draftCleanupTarget.committedGeneration)
+      )) {
+        delete remainingShowsRecord[targetShowId];
+      }
+
+      // Preserve shows in memory cache. Skip stale pre-commit drafts for targetShowId!
+      for (const [sId, cached] of perShowDraftsRef.current.entries()) {
+        if (sId === targetShowId && (
+          (cached.showConfigRevision != null && cached.showConfigRevision < draftCleanupTarget.cleanBeforeConfigRevision) ||
+          (cached.draftGeneration != null && cached.draftGeneration <= draftCleanupTarget.committedGeneration)
+        )) {
+          continue;
+        }
+        const sObj = shows.find((s) => s.showId === sId);
+        remainingShowsRecord[sId] = {
+          showConfigRevision: sObj?.configRevision ?? cached.showConfigRevision ?? 1,
+          draftGeneration: cached.draftGeneration ?? Date.now(),
+          zones: cached.zones,
+          bgImageUrl: cached.bgImageUrl,
+          bgRotation: cached.bgRotation,
+          ticketAssignments: (cached.tickets ?? []).map((t) => ({
+            ticketTypeId: t.id,
+            salesMode: t.salesMode,
+            sectionId: t.seatMapSectionId ?? null,
+            overrideCapacity: isGaMode(t.salesMode) ? t.capacity : null,
+          })),
+        };
+      }
+
+      // If user is currently editing any show (including targetShowId) in live state (dirty || showDirty),
+      // preserve those live edits in remainingShowsRecord as a post-commit draft!
+      if (selectedShowId && (dirty || showDirty)) {
+        const sObj = shows.find((s) => s.showId === selectedShowId);
+        remainingShowsRecord[selectedShowId] = {
+          showConfigRevision: sObj?.configRevision ?? 1,
+          draftGeneration: Date.now(),
+          zones,
+          bgImageUrl,
+          bgRotation,
+          ticketAssignments: showTickets.map((t) => ({
+            ticketTypeId: t.id,
+            salesMode: t.salesMode,
+            sectionId: t.seatMapSectionId ?? null,
+            overrideCapacity: isGaMode(t.salesMode) ? t.capacity : null,
+          })),
+        };
+      }
+
+      const updatedDraftObj = {
+        selectedShowId: selectedShowId ?? null,
+        shows: remainingShowsRecord,
+      };
+      const draftRes = await catalogApi.saveEventDraft(eventId, {
+        expectedRevision: serverDraftRevision,
+        schemaVersion: 1,
+        draftJson: JSON.stringify(updatedDraftObj),
+      });
+      serverDraftRef.current = updatedDraftObj;
+      setServerDraftRevision(draftRes.revision);
+      setDraftCleanupError(null);
+      setDraftCleanupTarget(null);
+      toast.success('Đã dọn dẹp bản nháp trên máy chủ thành công.');
+    } catch (err: any) {
+      toast.error(err instanceof Error ? err.message : 'Không thể dọn bản nháp.');
+    }
+  }, [eventId, draftCleanupTarget, selectedShowId, shows, showTickets, zones, bgImageUrl, bgRotation, dirty, showDirty, serverDraftRevision, toast]);
+
+  const handleCreateTicketSubmit = useCallback(async (data: { name: string; price: number; capacity: number; salesMode: TicketSalesMode }) => {
+    if (!selectedShowId) return;
+    const newTicket = await catalogApi.createTicketType(selectedShowId, {
+      name: data.name,
+      price: data.price,
+      capacity: data.capacity,
+      saleStartAt: new Date().toISOString(),
+      saleEndAt: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
+      salesMode: data.salesMode,
+      plannedCapacity: data.capacity,
+    });
+    const ticketWithMode: TicketTypeDto = {
+      ...newTicket,
+      salesMode: data.salesMode,
+      plannedCapacity: data.capacity,
+    };
+    setShowTickets((prev) => [...prev, ticketWithMode]);
+    setShows((prev) => prev.map((s) => s.showId === selectedShowId ? { ...s, ticketTypes: [...s.ticketTypes, ticketWithMode] } : s));
+    pendingCommitRef.current = null;
+    setShowDirty(true);
+    toast.success('Đã tạo loại vé thành công.');
+  }, [selectedShowId, shows, toast]);
+
+  const handleUpdateTicketSubmit = useCallback(async (data: { name: string; price: number; capacity: number }) => {
+    if (!editTicketModalTarget || !selectedShowId) return;
+    const updated = await catalogApi.updateTicketType(editTicketModalTarget.id, {
+      name: data.name,
+      price: data.price,
+      capacity: data.capacity,
+      seatMapSectionSpecified: false,
+      expectedRevision: editTicketModalTarget.revision ?? 1,
+    });
+    setShowTickets((prev) => prev.map((t) => t.id === updated.id ? {
+      ...t,
+      name: updated.name,
+      price: updated.price,
+      capacity: updated.capacity,
+      revision: updated.revision,
+      // Preserve local uncommitted assignment:
+      salesMode: t.salesMode,
+      seatMapSectionId: t.seatMapSectionId,
+      plannedCapacity: t.plannedCapacity,
+    } : t));
+    setShows((prev) => prev.map((s) => s.showId === selectedShowId ? {
+      ...s,
+      ticketTypes: s.ticketTypes.map((t) => t.id === updated.id ? {
+        ...t,
+        name: updated.name,
+        price: updated.price,
+        capacity: updated.capacity,
+        revision: updated.revision,
+      } : t)
+    } : s));
+    pendingCommitRef.current = null;
+    setShowDirty(true);
+    toast.success('Đã cập nhật loại vé.');
+  }, [editTicketModalTarget, selectedShowId, toast]);
+
+  const handleDeleteTicketAction = useCallback(async (ticketId: string) => {
+    if (!selectedShowId) return;
+    await catalogApi.deleteTicketType(ticketId);
+    setShowTickets((prev) => prev.filter((t) => t.id !== ticketId));
+    setShows((prev) => prev.map((s) => s.showId === selectedShowId ? { ...s, ticketTypes: s.ticketTypes.filter((t) => t.id !== ticketId) } : s));
+    pendingCommitRef.current = null;
+    setShowDirty(true);
+    toast.success('Đã xóa loại vé.');
+  }, [selectedShowId, toast]);
+
+  const handleToggleSalesModeAction = useCallback((ticketId: string, currentMode?: TicketSalesMode) => {
+    const nextMode: TicketSalesMode = isGaMode(currentMode) ? TicketSalesMode.Unconfigured : TicketSalesMode.GeneralAdmission;
+    setShowTickets((prev) => prev.map((t) => {
+      if (t.id !== ticketId) return t;
+      return {
+        ...t,
+        salesMode: nextMode,
+        seatMapSectionId: isGaMode(nextMode) ? undefined : t.seatMapSectionId,
+      };
+    }));
+    pendingCommitRef.current = null;
+    setShowDirty(true);
+    setDirty(true);
+  }, []);
+
+  const handleAssignTicketToZoneAction = useCallback((ticketId: string, zoneKey: string) => {
+    const zone = zones.find((z) => z.id === zoneKey || z.clientId === zoneKey);
+    if (!zone) return;
+
+    setShowTickets((prev) => prev.map((t) => {
+      if (isMappedMode(t.salesMode) && t.seatMapSectionId === zoneKey && t.id !== ticketId) {
+        return { ...t, salesMode: TicketSalesMode.Unconfigured, seatMapSectionId: undefined };
+      }
+      if (t.id === ticketId) {
+        const newCap = zone.type === 1 ? zoneSeatCapacity(zone) : t.capacity;
+        return {
+          ...t,
+          salesMode: TicketSalesMode.Mapped,
+          seatMapSectionId: zoneKey,
+          capacity: newCap,
+        };
+      }
+      return t;
+    }));
+    pendingCommitRef.current = null;
+    setShowDirty(true);
+    setDirty(true);
+    toast.success(`Đã gắn vé vào khu "${zone.name}".`);
+  }, [zones, toast]);
+
+  const handleUnassignTicketAction = useCallback((ticketId: string) => {
+    setShowTickets((prev) => prev.map((t) => {
+      if (t.id !== ticketId) return t;
+      return { ...t, salesMode: TicketSalesMode.Unconfigured, seatMapSectionId: undefined };
+    }));
+    pendingCommitRef.current = null;
+    setShowDirty(true);
+    setDirty(true);
+    toast.success('Đã bỏ liên kết khu vực.');
+  }, [toast]);
+
+  const handleCreateShowSubmit = useCallback(async (startAt: string, endAt: string) => {
+    if (!eventId) return;
+    const newShowDto = await catalogApi.createShow(eventId, { startAt, endAt });
+    const newShowEditor: ShowEditorDto = {
+      showId: newShowDto.id,
+      startAt: newShowDto.startAt,
+      endAt: newShowDto.endAt,
+      status: newShowDto.status,
+      mapVersionId: null,
+      configRevision: 1,
+      ticketTypes: [],
+    };
+    setShows((prev) => [...prev, newShowEditor]);
+    void applyShow(newShowEditor.showId, false, newShowEditor);
+    toast.success('Đã tạo suất diễn mới.');
+  }, [eventId, applyShow, toast]);
+
+  const handleUpdateShowScheduleSubmit = useCallback(async (startAt: string, endAt: string) => {
+    if (!selectedShowId) return;
+    const updated = await catalogApi.updateShowSchedule(selectedShowId, { startAt, endAt });
+    setShows((prev) => prev.map((s) => s.showId === selectedShowId ? { ...s, startAt: updated.startAt, endAt: updated.endAt } : s));
+    toast.success('Đã cập nhật thời gian suất diễn.');
+  }, [selectedShowId, toast]);
+
+  const handleDeleteShowAction = useCallback(async () => {
+    if (!selectedShowId) return;
+    await catalogApi.deleteShow(selectedShowId);
+    const remaining = shows.filter((s) => s.showId !== selectedShowId);
+    setShows(remaining);
+    if (remaining.length > 0) {
+      void applyShow(remaining[0].showId);
+    } else {
+      setSelectedShowId(null);
+      setShowTickets([]);
+      setZones([]);
+    }
+    toast.success('Đã xóa suất diễn.');
+  }, [selectedShowId, shows, applyShow, toast]);
+
+  const showHasDraft = Boolean(
+    (selectedShowId && perShowDraftsRef.current.has(selectedShowId)) ||
+    (selectedShowId && serverDraftRef.current?.shows?.[selectedShowId]) ||
+    dirty ||
+    showDirty
+  );
+
+  useEffect(() => {
+    if (editorMode === 'preview' && selectedShowId && isUnifiedMode) {
+      if (showHasDraft) {
+        // Draft preview: compute local preview DTO from live editor state
+        const currentShow = shows.find((s) => s.showId === selectedShowId);
+        const activeTickets = showTickets.filter((t) => t.status !== 3);
+        const issues: string[] = [];
+
+        if (activeTickets.length === 0) {
+          issues.push('Suất diễn chưa có loại vé hoạt động nào.');
+        }
+
+        const seenSec = new Set<string>();
+
+        for (const t of activeTickets) {
+          if (isUnconfiguredMode(t.salesMode)) {
+            issues.push(`Hạng vé "${t.name}" chưa được cấu hình chế độ bán.`);
+          } else if (isMappedMode(t.salesMode)) {
+            if (!t.seatMapSectionId) {
+              issues.push(`Hạng vé "${t.name}" ở chế độ Chọn ghế nhưng chưa được gán vào khu vực nào.`);
+            } else {
+              const assignedZone = zones.find((z) => z.id === t.seatMapSectionId || z.clientId === t.seatMapSectionId);
+              if (!assignedZone) {
+                issues.push(`Khu vực sơ đồ của hạng vé "${t.name}" không tồn tại trong bản đồ.`);
+              } else if (assignedZone.type === 1) {
+                const activeSeatCount = zoneSeatCapacity(assignedZone);
+                if (activeSeatCount === 0) {
+                  issues.push(`Khu vực ghế ngồi "${assignedZone.name}" của hạng vé "${t.name}" không có ghế nào đang hoạt động.`);
+                }
+              }
+            }
+          } else if (isGaMode(t.salesMode)) {
+            if (t.capacity <= 0) {
+              issues.push(`Số lượng vé cho hạng vé "${t.name}" phải lớn hơn 0.`);
+            }
+            if (t.seatMapSectionId) {
+              const assignedZone = zones.find((z) => z.id === t.seatMapSectionId || z.clientId === t.seatMapSectionId);
+              if (!assignedZone) {
+                issues.push(`Khu vực sơ đồ của hạng vé "${t.name}" không tồn tại trong bản đồ.`);
+              }
+            }
+          }
+
+          if (t.seatMapSectionId) {
+            const assignedZone = zones.find((z) => z.id === t.seatMapSectionId || z.clientId === t.seatMapSectionId);
+            const secKey = (assignedZone ? (assignedZone.id || assignedZone.clientId) : t.seatMapSectionId).toLowerCase();
+            if (seenSec.has(secKey)) {
+              const dupMsg = 'Có nhiều hơn một hạng vé cùng gắn vào một khu vực.';
+              if (!issues.includes(dupMsg)) {
+                issues.push(dupMsg);
+              }
+            } else {
+              seenSec.add(secKey);
+            }
+          }
+        }
+        setPreviewData({
+          showId: selectedShowId,
+          startAt: currentShow?.startAt ?? '',
+          endAt: currentShow?.endAt ?? '',
+          status: currentShow?.status ?? 0,
+          mapVersionId: currentShow?.mapVersionId,
+          configRevision: currentShow?.configRevision ?? 1,
+          map: venueId ? editorZonesToVenueMap(venueId, bgImageUrl, bgRotation, zones) : null,
+          tickets: showTickets.map((t) => {
+            const z = zones.find((item) => item.id === t.seatMapSectionId || item.clientId === t.seatMapSectionId);
+            return {
+              id: t.id,
+              name: t.name,
+              price: t.price,
+              currency: t.currency ?? 'VND',
+              capacity: t.capacity,
+              plannedCapacity: t.plannedCapacity,
+              salesMode: (t.salesMode ?? TicketSalesMode.Unconfigured) as TicketSalesMode,
+              seatMapSectionId: t.seatMapSectionId ?? null,
+              sectionName: z?.name ?? null,
+              status: t.status,
+            };
+          }),
+          isReadyForSale: activeTickets.length > 0 && issues.length === 0,
+          validationIssues: issues,
+        });
+        setPreviewLoading(false);
+      } else {
+        // Committed preview: fetch authoritative preview from server
+        let cancelled = false;
+        setPreviewLoading(true);
+        catalogApi.getShowPreview(selectedShowId)
+          .then((data) => {
+            if (!cancelled) setPreviewData(data);
+          })
+          .catch(() => {
+            if (!cancelled) {
+              setPreviewData(null);
+            }
+          })
+          .finally(() => {
+            if (!cancelled) setPreviewLoading(false);
+          });
+        return () => { cancelled = true; };
+      }
+    }
+  }, [editorMode, selectedShowId, isUnifiedMode, showHasDraft, shows, showTickets, venueId, bgImageUrl, bgRotation, zones]);
+
   const saveMap = useCallback(async () => {
     if (!venueId || mapLocked || tokenConflict || uploadingBg || saving) return;
 
@@ -2168,6 +3180,7 @@ export default function MapEditorPage() {
         if (relinkFailures.length > 0) {
           setDirty(true);
           setMapDirty(true);
+      pendingCommitRef.current = null;
           setVersionSyncPending(true);
           toast.info(`Đã lưu sơ đồ nhưng cần thử lại liên kết hạng vé: ${relinkFailures.join(', ')}`);
           return;
@@ -2188,6 +3201,7 @@ export default function MapEditorPage() {
           if (relinkFailures.length > 0) {
             setDirty(true);
             setMapDirty(true);
+      pendingCommitRef.current = null;
             setVersionSyncPending(true);
             toast.info(`Đã giữ section cũ để an toàn; cần thử lại liên kết hạng vé: ${relinkFailures.join(', ')}`);
             return;
@@ -2211,6 +3225,7 @@ export default function MapEditorPage() {
         if (relinkFailures.length > 0) {
           setZones(first.savedZones);
           setMapDirty(true);
+      pendingCommitRef.current = null;
           setDirty(true);
           setVersionSyncPending(true);
           toast.info(`Đã giữ section cũ để an toàn; cần thử lại liên kết hạng vé: ${relinkFailures.join(', ')}`);
@@ -2237,11 +3252,13 @@ export default function MapEditorPage() {
         setZones(committedMapState.current.zones);
         setExpectedVersion(committedMapState.current.token);
         setMapDirty(true);
+      pendingCommitRef.current = null;
         setDirty(true);
         setVersionSyncPending(true);
       } else {
         setZones(zones);
         setMapDirty(true);
+      pendingCommitRef.current = null;
         setDirty(true);
       }
       if (err instanceof ApiError && err.status === 409) {
@@ -2438,6 +3455,7 @@ export default function MapEditorPage() {
 
   const handleAnchorDragMove = (clientId: string, vertexIndex: number, node: Konva.Node) => {
     if (mapLocked || saving) return;
+    pendingCommitRef.current = null;
     setZones((zs) =>
       zs.map((z) => {
         if (z.clientId !== clientId) return z;
@@ -2593,6 +3611,7 @@ export default function MapEditorPage() {
       setSelectedClientId(null);
       setDirty(true);
       setMapDirty(true);
+      pendingCommitRef.current = null;
       toast.success('Đã rebase sang bản live; hãy kiểm tra và lưu lại.');
     } catch (error) {
       if (!signal.aborted && isCurrentRebase() && currentVenueIdRef.current === targetVenueId) {
@@ -2725,6 +3744,705 @@ export default function MapEditorPage() {
   const previewMap = venueId
     ? editorZonesToVenueMap(venueId, bgImageUrl, bgRotation, zones)
     : null;
+
+  if (isUnifiedMode) {
+    const selectedShow = shows.find((s) => s.showId === selectedShowId);
+    const unifiedHeaderActions = (
+      <div className="flex min-w-0 max-w-full flex-nowrap items-center justify-end gap-2 whitespace-nowrap">
+        <button
+          type="button"
+          onClick={() => void handleSaveDraft()}
+          disabled={saving}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#1f2937] px-3 py-2 text-xs font-bold text-[#9ca3af] transition hover:border-[#22c55e] hover:text-[#22c55e] disabled:opacity-50"
+        >
+          <Save className="h-3.5 w-3.5 text-[#38bdf8]" /> Lưu nháp
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleSaveShowConfiguration()}
+          disabled={saving || !selectedShowId}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110 disabled:opacity-50"
+        >
+          {saving ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Đang lưu...
+            </>
+          ) : (
+            <>
+              <CheckCircle2 className="h-3.5 w-3.5" /> Lưu cấu hình suất
+            </>
+          )}
+        </button>
+      </div>
+    );
+
+    return (
+      <OrganizerLayout
+        activeItem="events"
+        title={
+          <span className="block truncate text-sm font-bold text-white">
+            {`Sơ đồ sự kiện${eventTitle ? ` — ${eventTitle}` : ''}`}
+            {(dirty || showDirty) && (
+              <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-400">
+                Chưa lưu
+              </span>
+            )}
+          </span>
+        }
+        headerActions={unifiedHeaderActions}
+        onCreateEvent={() => undefined}
+        onNavigateAccount={() => navigate('/admin')}
+        onLogout={() => navigate('/')}
+      >
+        <div className="flex min-h-[calc(100vh-64px)] flex-col bg-[#0c0f12]">
+          {/* Show Selector & Mode Bar */}
+          <ShowSelectorBar
+            shows={shows}
+            selectedShowId={selectedShowId}
+            onSelectShow={handleSelectShow}
+            onCreateShow={() => setCreateShowModalOpen(true)}
+            onEditShow={() => setEditShowModalOpen(true)}
+            onDeleteShow={handleDeleteShowAction}
+            editorMode={editorMode}
+            onChangeMode={setEditorMode}
+            disabled={saving}
+            hasUnsavedChanges={dirty || showDirty}
+          />
+
+          {draftCleanupError && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200">
+              <span className="min-w-0 flex-1">
+                Cấu hình suất đã lưu thành công, nhưng chưa đồng bộ xóa bản nháp trên máy chủ ({draftCleanupError}).
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleRetryDraftCleanup()}
+                  className="rounded bg-amber-500/20 px-2.5 py-1 text-xs font-bold text-amber-300 hover:bg-amber-500/30"
+                >
+                  Thử dọn nháp lại
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftCleanupError(null);
+                    setDraftCleanupTarget(null);
+                  }}
+                  className="rounded p-1 text-amber-400 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {conflictMessage && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+              <span className="min-w-0 flex-1">{conflictMessage}</span>
+              <button
+                type="button"
+                onClick={() => setConflictMessage(null)}
+                className="rounded border border-amber-400/50 px-2 py-1 font-semibold hover:bg-amber-400/10"
+              >
+                Đóng
+              </button>
+            </div>
+          )}
+
+          {editorMode === 'preview' ? (
+            <div className="min-w-0 flex-1 overflow-auto">
+              <ShowPreviewView
+                preview={previewData}
+                map={showHasDraft ? previewMap : (previewData?.map ?? previewMap)}
+                onExit={() => setEditorMode('tickets')}
+                loading={previewLoading}
+                isDraftPreview={showHasDraft}
+              />
+            </div>
+          ) : (
+            <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
+              {/* Left sidebar: Show Tickets */}
+              <ShowTicketsPanel
+                tickets={showTickets}
+                zones={zones}
+                selectedZone={selectedZone}
+                onCreateTicket={() => setCreateTicketModalOpen(true)}
+                onEditTicket={(t) => setEditTicketModalTarget(t)}
+                onDeleteTicket={handleDeleteTicketAction}
+                onToggleSalesMode={handleToggleSalesModeAction}
+                onAssignToSelectedZone={(tId) => {
+                  if (selectedZone) {
+                    handleAssignTicketToZoneAction(tId, selectedZone.id || selectedZone.clientId);
+                  }
+                }}
+                disabled={saving}
+              />
+
+              {/* Center Canvas */}
+              <div
+                ref={containerRef}
+                className={`relative min-h-[420px] min-w-0 flex-1 ${
+                  tool === 'pan'
+                    ? 'cursor-grab'
+                    : tool === 'draw'
+                    ? 'cursor-crosshair'
+                    : tool === 'addSeat'
+                    ? 'cursor-cell'
+                    : ''
+                }`}
+                style={{ backgroundColor: '#14181f' }}
+              >
+                {/* Canvas Toolbar at top */}
+                <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-1.5 rounded-lg border border-[#1f2937] bg-[#111419]/90 p-1 backdrop-blur">
+                  {toolButtons.map(({ key, icon: Icon, label, hotkey }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        setTool(key);
+                        if (key !== 'draw') cancelDrawing();
+                      }}
+                      disabled={saving}
+                      title={`${label} (${hotkey})`}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-bold transition ${
+                        tool === key
+                          ? 'bg-[#22c55e] text-black'
+                          : 'text-[#9ca3af] hover:bg-[#2d323f] hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" /> {label}
+                    </button>
+                  ))}
+                  <span className="mx-1 h-4 w-px bg-[#1f2937]" />
+                  <button
+                    type="button"
+                    aria-label="Thu nhỏ"
+                    onClick={() => setScale((s) => Math.max(ZOOM_MIN, s / 1.2))}
+                    className="grid h-7 w-7 place-items-center rounded text-[#9ca3af] hover:bg-[#2d323f] hover:text-white"
+                  >
+                    <ZoomOut className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="min-w-[36px] text-center text-xs font-bold text-[#9ca3af]">
+                    {Math.round(scale * 100)}%
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Phóng to"
+                    onClick={() => setScale((s) => Math.min(ZOOM_MAX, s * 1.2))}
+                    className="grid h-7 w-7 place-items-center rounded text-[#9ca3af] hover:bg-[#2d323f] hover:text-white"
+                  >
+                    <ZoomIn className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Vừa khung"
+                    onClick={fitToScreen}
+                    className="grid h-7 w-7 place-items-center rounded text-[#9ca3af] hover:bg-[#2d323f] hover:text-white"
+                  >
+                    <Maximize className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <Stage
+                  ref={stageRef}
+                  width={containerSize.width}
+                  height={containerSize.height}
+                  scaleX={scale}
+                  scaleY={scale}
+                  x={stagePos.x}
+                  y={stagePos.y}
+                  draggable={!saving && tool === 'pan'}
+                  listening={!saving}
+                  onDragEnd={(e) =>
+                    e.target === e.currentTarget &&
+                    setStagePos({ x: e.target.x(), y: e.target.y() })
+                  }
+                  onClick={handleStageClick}
+                  onTap={handleStageClick}
+                  onMouseMove={handleStageMouseMove}
+                  onWheel={handleWheel}
+                >
+                  {/* Background Layer */}
+                  <Layer listening={false}>
+                    {bgImageObj ? (
+                      (() => {
+                        const rawW = bgImageObj.width;
+                        const rawH = bgImageObj.height;
+                        const eff = rotatedSize(rawW, rawH, bgRotation);
+                        return (
+                          <KonvaImage
+                            image={bgImageObj}
+                            data-role="bg-image"
+                            width={rawW}
+                            height={rawH}
+                            rotation={bgRotation}
+                            offsetX={rawW / 2}
+                            offsetY={rawH / 2}
+                            x={eff.width / 2}
+                            y={eff.height / 2}
+                          />
+                        );
+                      })()
+                    ) : (
+                      <>
+                        <Line
+                          points={[0, 24, canvasSize.width, 24]}
+                          stroke="#1f2937"
+                          strokeWidth={1}
+                        />
+                        <KonvaStagePlaceholder width={canvasSize.width} />
+                      </>
+                    )}
+                  </Layer>
+
+                  {/* Zones Layer */}
+                  <Layer>
+                    {zones.map((zone) => {
+                      const isSelected = zone.clientId === selectedClientId;
+                      return (
+                        <Line
+                          key={zone.clientId}
+                          points={zone.points}
+                          closed
+                          fill={hexToRgba(zone.color, isSelected ? 0.55 : 0.35)}
+                          stroke={isSelected ? '#ffffff' : zone.color}
+                          strokeWidth={isSelected ? 3 : 2}
+                          shadowColor={isSelected ? zone.color : undefined}
+                          shadowBlur={isSelected ? 12 : 0}
+                          onClick={(e) => {
+                            e.cancelBubble = true;
+                            if (tool === 'select') setSelectedClientId(zone.clientId);
+                          }}
+                          onTap={(e) => {
+                            e.cancelBubble = true;
+                            if (tool === 'select') setSelectedClientId(zone.clientId);
+                          }}
+                          onMouseEnter={(e) => {
+                            if (tool === 'select')
+                              e.target.getStage()?.container().style.setProperty('cursor', 'pointer');
+                          }}
+                          onMouseLeave={(e) => {
+                            e.target.getStage()?.container().style.removeProperty('cursor');
+                          }}
+                        />
+                      );
+                    })}
+
+                    {/* Zone name & mapped ticket labels on centroid */}
+                    {zones.map((zone) => {
+                      const zKey = zone.id || zone.clientId;
+                      const linkedTicket = showTickets.find(
+                        (t) => isMappedMode(t.salesMode) && (t.seatMapSectionId === zKey || t.seatMapSectionId === zone.id || (zone.clientId && t.seatMapSectionId === zone.clientId)),
+                      );
+                      const bbox = polygonBBox(zone.points);
+                      const cx = (bbox.minX + bbox.maxX) / 2;
+                      const cy = (bbox.minY + bbox.maxY) / 2;
+                      const labelText = linkedTicket
+                        ? `${zone.name}\n[${linkedTicket.name}]`
+                        : `${zone.name}\n(Chưa gắn vé)`;
+                      return (
+                        <KonvaText
+                          key={`label-${zone.clientId}`}
+                          x={cx - 70}
+                          y={cy - 14}
+                          width={140}
+                          text={labelText}
+                          fontSize={11 / fitScale}
+                          fontStyle="bold"
+                          align="center"
+                          verticalAlign="middle"
+                          fill="#ffffff"
+                          shadowColor="#000000"
+                          shadowBlur={4}
+                          shadowOpacity={0.9}
+                          listening={false}
+                        />
+                      );
+                    })}
+
+                    {/* Vertex anchors for selected zone */}
+                    {selectedZone &&
+                      tool === 'select' &&
+                      Array.from({ length: selectedZone.points.length / 2 }, (_, i) => (
+                        <Circle
+                          key={`${selectedZone.clientId}-anchor-${i}`}
+                          x={selectedZone.points[i * 2]}
+                          y={selectedZone.points[i * 2 + 1]}
+                          radius={6}
+                          fill="#ffffff"
+                          stroke={selectedZone.color}
+                          strokeWidth={2}
+                          draggable={!saving}
+                          hitStrokeWidth={12}
+                          onMouseDown={() => {
+                            anchorDragRef.current = {
+                              clientId: selectedZone.clientId,
+                              vertexIndex: i,
+                            };
+                          }}
+                          onDragMove={(e) =>
+                            handleAnchorDragMove(selectedZone.clientId, i, e.target)
+                          }
+                          onDragEnd={() =>
+                            handleAnchorDragEnd(
+                              anchorDragRef.current?.clientId ?? selectedZone.clientId,
+                            )
+                          }
+                        />
+                      ))}
+                  </Layer>
+
+                  {/* Seat grid */}
+                  <Layer>
+                    {zones.flatMap((zone) => {
+                      if (zone.type !== 1) return [];
+                      const interactive =
+                        zone.clientId === selectedClientId && tool === 'select' && !saving;
+                      const rows = displaySeatRows(zone);
+                      const seatRadius = computeSeatRadius(rows, fitScale);
+                      const seatStrokeWidth = Math.min(
+                        1 / fitScale,
+                        Math.max(0.5, seatRadius * 0.2),
+                      );
+                      return rows.flatMap((row) =>
+                        row.seats
+                          .filter((seat) => seat.positioned !== false)
+                          .map((seat) => (
+                            <Circle
+                              key={`${zone.clientId}:${row.label}:${seat.n}`}
+                              x={seat.x}
+                              y={seat.y}
+                              radius={seatRadius}
+                              fill={seat.active ? '#f8fafc' : '#ff3b4d'}
+                              stroke={
+                                interactive && seat.active
+                                  ? zone.color || '#22c55e'
+                                  : '#0f172a'
+                              }
+                              strokeWidth={seatStrokeWidth}
+                              opacity={
+                                selectedClientId === null ||
+                                zone.clientId === selectedClientId
+                                  ? 0.95
+                                  : 0.55
+                              }
+                              listening={interactive}
+                              onClick={(e) => {
+                                e.cancelBubble = true;
+                                toggleSeat(zone.clientId, row.label, seat.n);
+                              }}
+                              onTap={(e) => {
+                                e.cancelBubble = true;
+                                toggleSeat(zone.clientId, row.label, seat.n);
+                              }}
+                            />
+                          )),
+                      );
+                    })}
+                  </Layer>
+
+                  {/* Seat labels & row markers */}
+                  <Layer listening={false}>
+                    {seatedZoneLabels.flatMap(({ clientId, seats, seatRadius }) => {
+                      if (scale * seatRadius < 4.5) return [];
+                      const fontSize = Math.min(7 / fitScale, seatRadius * 1.05);
+                      const strokeWidth = Math.min(0.6 / fitScale, fontSize * 0.12);
+                      return seats.map(({ rowLabel, seatNumber, x, y }) => {
+                        const labelWidth = Math.max(
+                          seatRadius * 2,
+                          seatNumber.length * fontSize * 0.75 + 4,
+                        );
+                        const labelHeight = Math.max(seatRadius * 1.6, fontSize * 1.3);
+                        return (
+                          <KonvaText
+                            key={`${clientId}:${rowLabel}:${seatNumber}:label`}
+                            x={x - labelWidth / 2}
+                            y={y - labelHeight / 2}
+                            width={labelWidth}
+                            height={labelHeight}
+                            text={seatNumber}
+                            fontSize={fontSize}
+                            fontStyle="bold"
+                            align="center"
+                            verticalAlign="middle"
+                            fill="#ffffff"
+                            stroke="#111827"
+                            strokeWidth={strokeWidth}
+                            lineJoin="round"
+                            listening={false}
+                          />
+                        );
+                      });
+                    })}
+
+                    {seatedZoneLabels.flatMap(({ clientId, rowMarkers, rightEdge }) => {
+                      if (rowMarkers.length === 0) return [];
+                      const labelWidth =
+                        Math.max(
+                          24,
+                          ...rowMarkers.map(({ rowLabel }) => rowLabel.length * 7 + 4),
+                        ) / fitScale;
+                      const columnX = rightEdge + 10 / fitScale;
+                      return rowMarkers.map(({ rowLabel, y }) => (
+                        <KonvaText
+                          key={`${clientId}:row:${rowLabel}`}
+                          x={columnX}
+                          y={y - 7 / fitScale}
+                          width={labelWidth}
+                          height={14 / fitScale}
+                          text={rowLabel}
+                          fontSize={10 / fitScale}
+                          fontStyle="bold"
+                          align="left"
+                          verticalAlign="middle"
+                          fill="#ffffff"
+                          shadowColor="#000000"
+                          shadowBlur={2 / fitScale}
+                          shadowOpacity={0.9}
+                          listening={false}
+                        />
+                      ));
+                    })}
+                  </Layer>
+
+                  {/* Drawing overlay */}
+                  <Layer listening={false}>
+                    {tempPoints.length > 0 && (
+                      <>
+                        <Line
+                          points={tempPoints}
+                          stroke="#6366f1"
+                          strokeWidth={2}
+                          dash={[6, 4]}
+                          lineJoin="round"
+                        />
+                        {cursorPos && tempPoints.length >= 2 && (
+                          <Line
+                            points={[
+                              tempPoints[tempPoints.length - 2],
+                              tempPoints[tempPoints.length - 1],
+                              cursorPos.x,
+                              cursorPos.y,
+                            ]}
+                            stroke="#10b981"
+                            strokeWidth={1.5}
+                            dash={[4, 4]}
+                          />
+                        )}
+                        {Array.from({ length: tempPoints.length / 2 }, (_, i) => (
+                          <Circle
+                            key={`temp-${i}`}
+                            x={tempPoints[i * 2]}
+                            y={tempPoints[i * 2 + 1]}
+                            radius={5}
+                            fill="#6366f1"
+                            stroke="#ffffff"
+                            strokeWidth={2}
+                          />
+                        ))}
+                      </>
+                    )}
+                  </Layer>
+                </Stage>
+
+                {/* Draw helper */}
+                {tool === 'draw' && (
+                  <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full bg-black/80 px-4 py-2 text-xs text-white shadow-lg">
+                    <span>{tempPoints.length / 2} đỉnh</span>
+                    <button
+                      type="button"
+                      disabled={tempPoints.length < 6}
+                      onClick={finishPolygon}
+                      className="rounded-full bg-[#22c55e] px-3 py-1 text-[11px] font-bold text-black disabled:opacity-40"
+                    >
+                      Hoàn tất (Enter)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        cancelDrawing();
+                        setTool('select');
+                      }}
+                      className="rounded-full border border-white/30 px-3 py-1 text-[11px] font-bold text-white/90"
+                    >
+                      Hủy (Esc)
+                    </button>
+                  </div>
+                )}
+
+                {/* Canvas Bottom Legend */}
+                <div className="absolute bottom-2 left-3 right-3 flex flex-wrap items-center gap-3 rounded-lg border border-[#1f2937]/80 bg-[#111419]/90 px-3 py-1.5 text-[11px] backdrop-blur">
+                  <span className="font-bold text-[#6b7280]">Chú thích:</span>
+                  <span className="inline-flex items-center gap-1.5 text-white">
+                    <span className="h-2.5 w-2.5 rounded-full border border-black bg-white" /> Ghế hoạt động
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[#9ca3af]">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#ff3b4d]" /> Ghế tắt
+                  </span>
+                  <span className="h-3 w-px bg-[#1f2937]" />
+                  {zones.map((z) => {
+                    const zKey = z.id || z.clientId;
+                    const lTicket = showTickets.find(
+                      (t) => isMappedMode(t.salesMode) && (t.seatMapSectionId === zKey || t.seatMapSectionId === z.id || (z.clientId && t.seatMapSectionId === z.clientId)),
+                    );
+                    return (
+                      <span key={z.clientId} className="inline-flex items-center gap-1 text-[#9ca3af]">
+                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: z.color }} />
+                        <span className="text-white font-medium">{z.name}</span>
+                        {lTicket ? (
+                          <span className="text-[#38bdf8]">({lTicket.name})</span>
+                        ) : (
+                          <span className="text-amber-400/80">(Chưa gắn)</span>
+                        )}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Right panel: Ticket binding in tickets mode, Zone editing in design mode */}
+              <aside className="w-full min-w-0 shrink-0 overflow-y-auto border-l border-[#1f2937] bg-[#111419] p-4 lg:w-[320px]">
+                {editorMode === 'tickets' ? (
+                  <ZoneTicketPanel
+                    zone={selectedZone}
+                    tickets={showTickets}
+                    allZones={zones}
+                    venueTemplateSection={
+                      selectedZone && venueTemplateMap
+                        ? venueTemplateMap.sections.find(
+                            (s) =>
+                              s.id === selectedZone.id ||
+                              s.name.trim().toLowerCase() === selectedZone.name.trim().toLowerCase(),
+                          )
+                        : null
+                    }
+                    onAssignTicket={(ticketId) => {
+                      if (selectedZone) {
+                        handleAssignTicketToZoneAction(ticketId, selectedZone.id || selectedZone.clientId);
+                      }
+                    }}
+                    onUnassignTicket={handleUnassignTicketAction}
+                    onSwitchModeToDesign={() => setEditorMode('design')}
+                    disabled={saving}
+                  />
+                ) : (
+                  <>
+                    <BackgroundCard
+                      resolvedUrl={bgImageMediaId ? scopedBgImageUrl : resolveMapImageUrl(bgImageUrl)}
+                      loadError={backgroundError}
+                      disabled={saving}
+                      uploading={uploadingBg}
+                      bgRotation={bgRotation}
+                      onRotate={rotateBackground}
+                      onPick={() => fileInputRef.current?.click()}
+                      onRemove={() => {
+                        if (saving) return;
+                        setBgImageObj(null);
+                        setBgImageUrl(undefined);
+                        setBgRotation(0);
+                        setBackgroundError(null);
+                        markDirty();
+                      }}
+                    />
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void handleBgFile(file);
+                        e.target.value = '';
+                      }}
+                    />
+
+                    <fieldset disabled={saving} className="min-w-0 border-0 p-0">
+                      <ZoneFormCard
+                        zone={selectedZone}
+                        onPatch={patchSelectedZone}
+                        onAddRow={addRow}
+                        onPatchRow={patchRow}
+                        onRemoveRow={removeRow}
+                        onDelete={() => selectedZone && deleteZone(selectedZone.clientId)}
+                        tickets={isDirectVenueMode ? [] : eventTickets}
+                        effectiveSectionOf={effectiveSectionOf}
+                        capacityValidationUnavailable={isDirectVenueMode ? false : mixedAssignedVersions}
+                        onRelinkTicket={isDirectVenueMode ? undefined : relinkTicket}
+                        addSeatActive={tool === 'addSeat'}
+                        onToggleAddSeat={() => setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))}
+                        hideGaCapacity={true}
+                      />
+
+                      <ZoneListCard
+                        zones={zones}
+                        selectedClientId={selectedClientId}
+                        onSelect={setSelectedClientId}
+                        onFocus={(zone) => {
+                          setSelectedClientId(zone.clientId);
+                          const position = focusOnPolygon(stageRef.current, zone.points, containerSize);
+                          if (position) setStagePos(position);
+                        }}
+                        onDelete={deleteZone}
+                      />
+                    </fieldset>
+                  </>
+                )}
+              </aside>
+            </div>
+          )}
+
+          {/* Unified Modals */}
+          <CreateShowModal
+            isOpen={createShowModalOpen}
+            onClose={() => setCreateShowModalOpen(false)}
+            onSubmit={handleCreateShowSubmit}
+            loading={saving}
+          />
+          <EditShowModal
+            isOpen={editShowModalOpen}
+            show={selectedShow ?? null}
+            onClose={() => setEditShowModalOpen(false)}
+            onSubmit={handleUpdateShowScheduleSubmit}
+            loading={saving}
+          />
+          <CreateTicketModal
+            isOpen={createTicketModalOpen}
+            onClose={() => setCreateTicketModalOpen(false)}
+            onSubmit={handleCreateTicketSubmit}
+            loading={saving}
+          />
+          <EditTicketModal
+            isOpen={Boolean(editTicketModalTarget)}
+            ticket={editTicketModalTarget}
+            onClose={() => setEditTicketModalTarget(null)}
+            onSubmit={handleUpdateTicketSubmit}
+            loading={saving}
+          />
+          <ShowSwitchConfirmModal
+            isOpen={Boolean(switchConfirmTargetShowId)}
+            onSaveDraftAndSwitch={async () => {
+              const success = await handleSaveDraft();
+              if (success && switchConfirmTargetShowId) {
+                void applyShow(switchConfirmTargetShowId, false);
+                setSwitchConfirmTargetShowId(null);
+              }
+            }}
+            onDiscardAndSwitch={() => {
+              if (switchConfirmTargetShowId) {
+                void applyShow(switchConfirmTargetShowId, true);
+              }
+              setSwitchConfirmTargetShowId(null);
+            }}
+            onStay={() => setSwitchConfirmTargetShowId(null)}
+          />
+        </div>
+      </OrganizerLayout>
+    );
+  }
 
   return (
     <OrganizerLayout
@@ -3390,7 +5108,9 @@ function ZoneFormCard({
   onRelinkTicket,
   addSeatActive = false,
   onToggleAddSeat,
+  hideGaCapacity = false,
 }: {
+  hideGaCapacity?: boolean;
   zone: EditorZone | null;
   onPatch: (patch: Partial<EditorZone>) => void;
   onAddRow: () => void;
@@ -3499,17 +5219,23 @@ function ZoneFormCard({
       </div>
 
       {zone.type === 0 ? (
-        <>
-          <label htmlFor="zone-ga-capacity" className="mb-1 block text-[10px] font-bold uppercase text-[#6b7280]">Sức chứa (GA)</label>
-          <input
-            id="zone-ga-capacity"
-            type="number"
-            min={0}
-            value={zone.gaCapacity}
-            onChange={(e) => onPatch({ gaCapacity: Math.max(0, Number(e.target.value) || 0) })}
-            className="w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-3 py-2 text-xs text-white outline-none transition focus:border-[#22c55e]"
-          />
-        </>
+        hideGaCapacity ? (
+          <div className="rounded-lg border border-[#1f2937] bg-[#14181f] p-2.5 text-[11px] text-[#9ca3af]">
+            Sức chứa khu GA được xác định tự động theo số lượng vé của loại vé gắn vào khu này.
+          </div>
+        ) : (
+          <>
+            <label htmlFor="zone-ga-capacity" className="mb-1 block text-[10px] font-bold uppercase text-[#6b7280]">Sức chứa (GA)</label>
+            <input
+              id="zone-ga-capacity"
+              type="number"
+              min={0}
+              value={zone.gaCapacity}
+              onChange={(e) => onPatch({ gaCapacity: Math.max(0, Number(e.target.value) || 0) })}
+              className="w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-3 py-2 text-xs text-white outline-none transition focus:border-[#22c55e]"
+            />
+          </>
+        )
       ) : (
         <>
           <div className="mb-1 flex items-center justify-between">
@@ -3883,12 +5609,12 @@ function focusOnPolygon(
   const bbox = polygonBBox(points);
   const centerX = (bbox.minX + bbox.maxX) / 2;
   const centerY = (bbox.minY + bbox.maxY) / 2;
-  const s = stage.scaleX();
+  const s = typeof stage.scaleX === 'function' ? stage.scaleX() : 1;
   const position = {
     x: containerSize.width / 2 - centerX * s,
     y: containerSize.height / 2 - centerY * s,
   };
-  stage.position(position);
-  stage.batchDraw();
+  if (typeof stage.position === 'function') stage.position(position);
+  if (typeof stage.batchDraw === 'function') stage.batchDraw();
   return position;
 }
