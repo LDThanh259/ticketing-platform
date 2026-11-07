@@ -1,5 +1,6 @@
 import type {
   MapSectionDto,
+  MapRowDto,
   MapSeatDto,
   MapSectionTypeNumber,
   SaveVenueMapRequest,
@@ -280,7 +281,7 @@ export function editorZoneToRequest(zone: EditorZone): SaveVenueMapRequest['sect
         ?? Math.max(0, Math.floor(row.seatCount || 0));
       const shared = {
         id: row.id,
-        rowLabel: row.label.trim() || defaultRowLabel(index),
+        rowLabel: (row.label ?? '').trim() || defaultRowLabel(index),
         displayOrder: index,
         seatCount: active,
       };
@@ -356,6 +357,130 @@ export function editorZonesToVenueMap(
  * giữa khu vực và ảnh không đổi; hệ tọa độ canvas mới có kích thước
  * hoán đổi (W' = H, H' = W khi lẻ 90°/270°).
  */
+
+export function isGuid(id?: string | null): boolean {
+  return Boolean(id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+}
+
+export function ensureGuid(id?: string | null): string {
+  return isGuid(id) ? (id as string) : crypto.randomUUID();
+}
+
+/**
+ * Builds a valid VenueMapDto snapshot conforming to MapSnapshotValidator:
+ * - All section, row, and seat IDs are strictly valid GUIDs.
+ * - For Seated zones, all rows have fully populated seats list with coordinates and isActive.
+ * - For GA zones, rows are strictly empty array, gaCapacity is >= 0, seatCount is 0.
+ * Also returns updatedZones with the assigned GUIDs so local editor state stays in sync.
+ */
+export function editorZonesToSnapshot(
+  venueId: string,
+  mapImageUrl: string | undefined,
+  mapImageRotation: number,
+  zones: EditorZone[],
+): { snapshot: VenueMapDto; updatedZones: EditorZone[] } {
+  const updatedZones: EditorZone[] = [];
+  const sections: MapSectionDto[] = [];
+
+  for (const zone of zones) {
+    const sectionId = ensureGuid(zone.id);
+
+    if (zone.type === 0) {
+      // General Admission
+      const gaCap = Math.max(0, Math.floor(zone.gaCapacity || 0));
+      sections.push({
+        id: sectionId,
+        name: zone.name,
+        type: 0,
+        points: [...zone.points],
+        color: zone.color,
+        gaCapacity: gaCap,
+        seatCount: 0,
+        rows: [],
+      });
+      updatedZones.push({
+        ...zone,
+        id: sectionId,
+        gaCapacity: gaCap,
+        rows: [],
+      });
+    } else {
+      // Seated section
+      const renderedRows = displaySeatRows(zone);
+      const updatedRows: EditorZone['rows'] = [];
+      const sectionRows: MapRowDto[] = [];
+
+      for (let rIdx = 0; rIdx < zone.rows.length; rIdx++) {
+        const row = zone.rows[rIdx];
+        const rowId = ensureGuid(row.id);
+        const rLabel = (row.label || '').trim() || defaultRowLabel(rIdx);
+        const renderedRow = renderedRows[rIdx];
+        const sourceSeats = row.seats ?? renderedRow?.seats ?? [];
+
+        const finalSeats: EditorSeat[] = sourceSeats.map((seat, sIdx) => ({
+          id: ensureGuid(seat.id),
+          n: seat.n || String(sIdx + 1),
+          x: Number.isFinite(seat.x) ? seat.x : 0,
+          y: Number.isFinite(seat.y) ? seat.y : 0,
+          active: seat.active !== false,
+          positioned: true,
+        }));
+
+        const activeCount = finalSeats.filter((s) => s.active).length;
+
+        updatedRows.push({
+          id: rowId,
+          label: rLabel,
+          seatCount: activeCount,
+          seats: finalSeats,
+        });
+
+        sectionRows.push({
+          id: rowId,
+          rowLabel: rLabel,
+          displayOrder: rIdx,
+          seatCount: activeCount,
+          seats: finalSeats.map((s) => ({
+            id: s.id!,
+            seatNumber: s.n,
+            positionX: s.x,
+            positionY: s.y,
+            isActive: s.active,
+          })),
+        });
+      }
+
+      const totalActiveSeats = sectionRows.reduce((sum, r) => sum + r.seatCount, 0);
+
+      sections.push({
+        id: sectionId,
+        name: zone.name,
+        type: 1,
+        points: [...zone.points],
+        color: zone.color,
+        seatCount: totalActiveSeats,
+        rows: sectionRows,
+      });
+
+      updatedZones.push({
+        ...zone,
+        id: sectionId,
+        rows: updatedRows,
+      });
+    }
+  }
+
+  return {
+    snapshot: {
+      venueId,
+      mapImageUrl,
+      mapImageRotation,
+      sections,
+    },
+    updatedZones,
+  };
+}
+
 export function rotatePointsOnce(points: number[], frameHeight: number): number[] {
   const out = new Array<number>(points.length);
   for (let i = 0; i < points.length; i += 2) {
