@@ -54,6 +54,7 @@ local-nuget-feed
 
 # Agent scratch (build logs, diag dumps, probe scripts)
 .codex-scratch/
+*.dump
 
 # CodeGraph local index (machine-generated SQLite graph)
 .codegraph/

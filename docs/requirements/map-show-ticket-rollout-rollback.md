@@ -1,11 +1,16 @@
 # Hướng dẫn Rollout và Rollback: Migration Sơ đồ, Suất diễn và Hạng vé (A2)
 
 - **Mục tiêu:** Cung cấp quy trình vận hành tiêu chuẩn (SOP) cho việc chạy preflight, áp dụng migration và xử lý sự cố / rollback cho đợt 1.
-- **Tài liệu tham chiếu:** `docs/requirements/map-show-ticket-technical-design.md`
+- **Kế hoạch triển khai chuẩn hóa 5 bước:** [`map-show-ticket-migration-deployment-plan.md`](file:///F:/Learn/ticketing-platform/docs/requirements/map-show-ticket-migration-deployment-plan.md)
+- **Tài liệu tham chiếu:** [`map-show-ticket-technical-design.md`](file:///F:/Learn/ticketing-platform/docs/requirements/map-show-ticket-technical-design.md)
 - **Migration liên quan:**
   - `Ticketing.Catalog`: `20261107120000_AddMapShowTicketDraftAndConstraints`
   - `Ticketing.MapDefinition`: `20261107120000_AddMapVersionSourceEventId`
-- **Script kiểm tra tiền trạm:** `scripts/preflight/map_show_ticket_preflight.sql`
+- **Script kiểm tra tiền trạm:** [`scripts/preflight/map_show_ticket_preflight.sql`](file:///F:/Learn/ticketing-platform/scripts/preflight/map_show_ticket_preflight.sql)
+
+> [!CAUTION]
+> **Hiện chưa được coi là đã kiểm chứng hoặc áp dụng migration vào DB.**
+> Tuyệt đối không chạy migration trên DB đích cho đến khi xác định rõ môi trường và có kết quả thử nghiệm ở Bước 3 và Bước 4.
 
 ---
 
