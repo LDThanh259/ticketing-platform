@@ -791,6 +791,11 @@ public class Program
             connectionString,
             cancellationToken);
 
+        await global::Ticketing.Identity.Infrastructure.Persistence.IdentitySchemaInitializer.EnsureConsolidatedSchemaAsync(
+            connectionString,
+            app.Logger,
+            cancellationToken);
+
         var identityDb = scope.ServiceProvider.GetService<IdentityDbContext>();
         if (identityDb is not null)
         {
