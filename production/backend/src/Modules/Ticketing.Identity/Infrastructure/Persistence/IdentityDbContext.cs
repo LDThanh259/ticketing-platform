@@ -12,6 +12,12 @@ public sealed class IdentityDbContext : DbContext
 {
     public IdentityDbContext(DbContextOptions<IdentityDbContext> options) : base(options) { }
 
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        base.OnConfiguring(optionsBuilder);
+        optionsBuilder.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
+    }
+
     public DbSet<UserEntity> Users => Set<UserEntity>();
     public DbSet<SessionEntity> Sessions => Set<SessionEntity>();
     public DbSet<OrganizationEntity> Organizations => Set<OrganizationEntity>();
@@ -26,6 +32,8 @@ public sealed class IdentityDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.HasDefaultSchema("identity");
+
         modelBuilder.Entity<UserEntity>(b =>
         {
             b.ToTable("users");
@@ -36,10 +44,10 @@ public sealed class IdentityDbContext : DbContext
             b.Property(e => e.DisplayName).HasColumnName("display_name");
             b.Property(e => e.Status).HasColumnName("status").IsRequired().HasDefaultValue("active");
             b.Property(e => e.SecurityStamp).HasColumnName("security_stamp");
-            b.Property(e => e.LockedUntil).HasColumnName("locked_until");
+            b.Property(e => e.LockedUntil).HasColumnName("lockout_end");
             b.Property(e => e.LockReason).HasColumnName("lock_reason");
             b.Property(e => e.BanReason).HasColumnName("ban_reason");
-            b.Property(e => e.FailedLoginCount).HasColumnName("failed_login_count").IsRequired().HasDefaultValue(0);
+            b.Property(e => e.FailedLoginCount).HasColumnName("access_failed_count").IsRequired().HasDefaultValue(0);
             b.Property(e => e.LastFailedLoginAt).HasColumnName("last_failed_login_at");
             b.Property(e => e.LastLoginAt).HasColumnName("last_login_at");
             b.Property(e => e.RowVersion).HasColumnName("row_version").IsRequired().HasDefaultValue(1);

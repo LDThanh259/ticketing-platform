@@ -93,7 +93,13 @@ public sealed class InMemoryUserStore
             return existing;
         }
 
-        var id = Guid.NewGuid();
+        var id = Guid.TryParse(externalSubject, out var parsedId) ? parsedId : Guid.NewGuid();
+        if (Users.TryGetValue(id, out var existingById))
+        {
+            UsersBySubject[externalSubject] = id;
+            return existingById;
+        }
+
         var row = CreateRow(id, externalSubject, email, displayName, "active");
         Users[id] = row;
         UsersBySubject[externalSubject] = id;
