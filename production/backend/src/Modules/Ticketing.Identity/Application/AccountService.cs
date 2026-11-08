@@ -73,7 +73,8 @@ public sealed class AccountService(
     MfaChallengeStore mfaChallenges,
     IAuditLogService audit,
     IOutboxRepository outbox,
-    MfaOptions? mfaOptions = null) : IAccountService
+    MfaOptions? mfaOptions = null,
+    IUserStatusService? userStatus = null) : IAccountService
 {
     private const string Accepted = "Account action accepted.";
     private const string Invalid = "Email confirmation token is invalid.";
@@ -171,7 +172,7 @@ public sealed class AccountService(
         }
 
         await db.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE users SET status = 'active', updated_at = now() WHERE id = {user.Id};",
+            $"UPDATE identity.users SET status = 'active', updated_at = now() WHERE id = {user.Id};",
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new AccountActionResult(StatusCodes.Status200OK, 0, "Email confirmed.");
@@ -257,6 +258,15 @@ public sealed class AccountService(
             return LoginFailed();
         }
 
+        if (userStatus is not null)
+        {
+            var access = await userStatus.CheckAccessAsync(user.Id, cancellationToken);
+            if (access.IsBlocked || access.Status is "banned" or "disabled" or "locked" or "pending")
+            {
+                return LoginFailed();
+            }
+        }
+
         if (!await users.CheckPasswordAsync(user, request.Password))
         {
             await users.AccessFailedAsync(user);
@@ -264,6 +274,11 @@ public sealed class AccountService(
         }
 
         await users.ResetAccessFailedCountAsync(user);
+        if (userStatus is not null)
+        {
+            await userStatus.RecordSuccessfulLoginAsync(user.Id, cancellationToken);
+        }
+
         if ((mfaOptions?.Enabled ?? true) && await users.GetTwoFactorEnabledAsync(user))
         {
             var challengeId = mfaChallenges.Create(user.Id, user.Email ?? request.Email, request.ContinueUrl);
@@ -317,9 +332,18 @@ public sealed class AccountService(
         }
 
         var user = await users.FindByIdAsync(challenge.Value.UserId.ToString());
-        if (user is null)
+        if (user is null || await users.IsLockedOutAsync(user))
         {
             return LoginFailed();
+        }
+
+        if (userStatus is not null)
+        {
+            var access = await userStatus.CheckAccessAsync(user.Id, cancellationToken);
+            if (access.IsBlocked || access.Status is "banned" or "disabled" or "locked" or "pending")
+            {
+                return LoginFailed();
+            }
         }
 
         var ok = await users.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, request.Code);
@@ -330,6 +354,11 @@ public sealed class AccountService(
         if (!ok)
         {
             return LoginFailed();
+        }
+
+        if (userStatus is not null)
+        {
+            await userStatus.RecordSuccessfulLoginAsync(user.Id, cancellationToken);
         }
 
         await audit.WriteAsync(AuditLogEntry.ForUser(user.Id, "mfa.login", user.Id), cancellationToken);
@@ -371,17 +400,22 @@ public sealed class AccountService(
     private Task CreatePublicUserAsync(Guid id, string email, string? displayName, CancellationToken cancellationToken) =>
         db.Database.ExecuteSqlInterpolatedAsync(
             $"""
-            INSERT INTO users (id, external_subject, email, display_name, status, created_at, updated_at)
-            VALUES ({id}, {id.ToString()}, {email.ToLowerInvariant()}, {DisplayName(email, displayName)}, 'pending', now(), now());
+            INSERT INTO identity.users (id, user_name, normalized_user_name, email, normalized_email, external_subject, display_name, status, created_at, updated_at)
+            VALUES ({id}, {email.ToLowerInvariant()}, {email.ToUpperInvariant()}, {email.ToLowerInvariant()}, {email.ToUpperInvariant()}, {id.ToString()}, {DisplayName(email, displayName)}, 'pending', now(), now())
+            ON CONFLICT (id) DO UPDATE SET
+                display_name = EXCLUDED.display_name,
+                status = EXCLUDED.status,
+                external_subject = EXCLUDED.external_subject,
+                updated_at = now();
             """,
             cancellationToken);
 
     private Task AssignCustomerRoleIfPresentAsync(Guid userId, CancellationToken cancellationToken) =>
         db.Database.ExecuteSqlInterpolatedAsync(
             $"""
-            INSERT INTO user_roles (id, user_id, role_id, org_id, assigned_by, assigned_at, row_version)
+            INSERT INTO identity.user_roles (id, user_id, role_id, org_id, assigned_by, assigned_at, row_version)
             SELECT gen_random_uuid(), {userId}, r.id, NULL, NULL, now(), 1
-            FROM roles r
+            FROM identity.roles r
             WHERE r.name = 'customer' AND r.scope = 'global'
             ON CONFLICT DO NOTHING;
             """,
@@ -742,6 +776,12 @@ public sealed class InMemoryAccountService(
     {
         var challenge = _mfaChallenges.Redeem(request.ChallengeId);
         if (challenge is null || !_mfaSecrets.TryGetValue(challenge.Value.UserId, out var secret))
+        {
+            return Task.FromResult(new AccountLoginResult(StatusCodes.Status401Unauthorized, BusinessErrorCodes.LoginFailed, "Login failed."));
+        }
+
+        var user = store.Get(challenge.Value.UserId);
+        if (user is null || user.Status != "active")
         {
             return Task.FromResult(new AccountLoginResult(StatusCodes.Status401Unauthorized, BusinessErrorCodes.LoginFailed, "Login failed."));
         }

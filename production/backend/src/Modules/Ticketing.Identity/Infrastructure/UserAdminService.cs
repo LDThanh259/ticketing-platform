@@ -75,7 +75,7 @@ public sealed class InMemoryUserAdminService : IUserAdminService
         return Task.FromResult(ToDto(updated));
     }
 
-    public Task<UserDto> LockAsync(Guid id, TimeSpan duration, string? reason, Guid actorUserId, CancellationToken cancellationToken = default)
+    public async Task<UserDto> LockAsync(Guid id, TimeSpan duration, string? reason, Guid actorUserId, CancellationToken cancellationToken = default)
     {
         GuardSelfMutation(actorUserId, id, "lock");
         InMemoryUserStore.UserRow updated;
@@ -100,7 +100,8 @@ public sealed class InMemoryUserAdminService : IUserAdminService
             AuditLogEntry.ForUser(actorUserId, "user.lock", id,
                 AuditLog.Metadata(("durationMinutes", (int)duration.TotalMinutes), ("reason", reason))),
             cancellationToken);
-        return Task.FromResult(ToDto(updated));
+        await _sessions.RevokeAllForUserAsync(id, cancellationToken);
+        return ToDto(updated);
     }
 
     public Task<UserDto> UnlockAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
@@ -240,10 +241,10 @@ public sealed class PostgresUserAdminService(
 {
     private const string SelectSql =
         """
-        SELECT id, external_subject, email, display_name, status, locked_until,
-               lock_reason, ban_reason, failed_login_count, last_login_at,
+        SELECT id, external_subject, email, display_name, status, lockout_end AS locked_until,
+               lock_reason, ban_reason, access_failed_count AS failed_login_count, last_login_at,
                created_at, updated_at, row_version
-        FROM users
+        FROM identity.users
         """;
 
     public async Task<UserDto?> GetAsync(Guid id, CancellationToken cancellationToken = default)
@@ -275,9 +276,12 @@ public sealed class PostgresUserAdminService(
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET display_name = COALESCE(NULLIF(@display_name, ''), display_name),
                 email = COALESCE(NULLIF(@email, ''), email),
+                normalized_email = COALESCE(NULLIF(UPPER(@email), ''), normalized_email),
+                user_name = COALESCE(NULLIF(@email, ''), user_name),
+                normalized_user_name = COALESCE(NULLIF(UPPER(@email), ''), normalized_user_name),
                 updated_at = now(),
                 row_version = row_version + 1
             WHERE id = @id AND row_version = @expected_row_version;
@@ -305,9 +309,9 @@ public sealed class PostgresUserAdminService(
         await OrganizationOwnerGuard.EnsureUserCanBeDeactivatedAsync(connection, transaction, id, cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET status = 'locked',
-                locked_until = @locked_until,
+                lockout_end = @locked_until,
                 lock_reason = @lock_reason,
                 updated_at = now(),
                 row_version = row_version + 1
@@ -328,6 +332,7 @@ public sealed class PostgresUserAdminService(
 
         await transaction.CommitAsync(cancellationToken);
         cache?.Value.InvalidateUserAsync(id);
+        await sessions.RevokeAllForUserAsync(id, cancellationToken);
         return await ResolveTransitionAsync(connection, id, affected, "Cannot lock a user that is banned or disabled.", cancellationToken);
     }
 
@@ -337,9 +342,9 @@ public sealed class PostgresUserAdminService(
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET status = 'active',
-                locked_until = NULL,
+                lockout_end = NULL,
                 lock_reason = NULL,
                 updated_at = now(),
                 row_version = row_version + 1
@@ -366,10 +371,10 @@ public sealed class PostgresUserAdminService(
         await OrganizationOwnerGuard.EnsureUserCanBeDeactivatedAsync(connection, transaction, id, cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET status = 'banned',
                 ban_reason = @ban_reason,
-                locked_until = NULL,
+                lockout_end = NULL,
                 lock_reason = NULL,
                 updated_at = now(),
                 row_version = row_version + 1
@@ -398,7 +403,7 @@ public sealed class PostgresUserAdminService(
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET status = 'active',
                 ban_reason = NULL,
                 updated_at = now(),
@@ -426,9 +431,9 @@ public sealed class PostgresUserAdminService(
         await OrganizationOwnerGuard.EnsureUserCanBeDeactivatedAsync(connection, transaction, id, cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET status = 'disabled',
-                locked_until = NULL,
+                lockout_end = NULL,
                 lock_reason = NULL,
                 updated_at = now(),
                 row_version = row_version + 1
@@ -456,9 +461,9 @@ public sealed class PostgresUserAdminService(
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET status = 'active',
-                locked_until = NULL,
+                lockout_end = NULL,
                 lock_reason = NULL,
                 updated_at = now(),
                 row_version = row_version + 1
@@ -582,7 +587,7 @@ public sealed class PostgresUserAdminService(
             }
         }
 
-        await using var exists = new NpgsqlCommand("SELECT 1 FROM users WHERE id = @id LIMIT 1;", connection);
+        await using var exists = new NpgsqlCommand("SELECT 1 FROM identity.users WHERE id = @id LIMIT 1;", connection);
         exists.Parameters.AddWithValue("id", id);
         await using var existsReader = await exists.ExecuteReaderAsync(cancellationToken);
         if (!await existsReader.ReadAsync(cancellationToken))

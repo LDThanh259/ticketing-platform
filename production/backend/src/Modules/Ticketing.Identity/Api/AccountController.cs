@@ -17,7 +17,8 @@ public sealed class AccountController(
     IAccountService accounts,
     IConfiguration config,
     MfaOptions mfaOptions,
-    IUserAdminService users) : ControllerBase
+    IUserAdminService users,
+    IUserRoleService? userRoles = null) : ControllerBase
 {
     private readonly bool _manualJson = config.GetValue<bool>("ManualJsonFormatting", false);
 
@@ -242,9 +243,8 @@ public sealed class AccountController(
         {
             new Claim("sub", userId.ToString()),
             new Claim(ClaimTypes.Email, result.Email ?? fallbackEmail),
-            // Local accounts are provisioned in the BFF by their server-owned
-            // external subject. Never accept this value from the request.
-            new Claim("external_subject", (result.Email ?? fallbackEmail).Trim().ToLowerInvariant()),
+            // D1: Canonical subject is always the user's GUID string
+            new Claim("external_subject", userId.ToString()),
             new Claim("auth_strength", mfa ? "mfa" : "password"),
             new Claim("amr", "pwd")
         };
@@ -252,6 +252,15 @@ public sealed class AccountController(
         {
             claims.Add(new Claim("acr", "phr"));
             claims.Add(new Claim("amr", "otp"));
+        }
+
+        if (userRoles is not null)
+        {
+            var assignments = await userRoles.ListForUserAsync(userId);
+            foreach (var a in assignments.Where(x => x.OrgId is null))
+            {
+                claims.Add(new Claim("roles", a.RoleName));
+            }
         }
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "ticketing_auth"));
