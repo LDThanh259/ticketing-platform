@@ -9,7 +9,6 @@ import {
   ImagePlus,
   Loader2,
   Lock,
-  MapPin,
   MousePointer2,
   PenTool,
   Plus,
@@ -17,7 +16,6 @@ import {
   Save,
   SquarePlus,
   Trash2,
-  Unlink,
   Upload,
   ZoomIn,
   ZoomOut,
@@ -4413,10 +4411,6 @@ export default function MapEditorPage() {
                         onPatchRow={patchRow}
                         onRemoveRow={removeRow}
                         onDelete={() => selectedZone && deleteZone(selectedZone.clientId)}
-                        tickets={isDirectVenueMode ? [] : eventTickets}
-                        effectiveSectionOf={effectiveSectionOf}
-                        capacityValidationUnavailable={isDirectVenueMode ? false : mixedAssignedVersions}
-                        onRelinkTicket={isDirectVenueMode ? undefined : relinkTicket}
                         addSeatActive={tool === 'addSeat'}
                         onToggleAddSeat={() => setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))}
                         hideGaCapacity={true}
@@ -5019,10 +5013,6 @@ export default function MapEditorPage() {
                   onPatchRow={patchRow}
                   onRemoveRow={removeRow}
                   onDelete={() => selectedZone && deleteZone(selectedZone.clientId)}
-                  tickets={isDirectVenueMode ? [] : eventTickets}
-                  effectiveSectionOf={effectiveSectionOf}
-                   capacityValidationUnavailable={isDirectVenueMode ? false : mixedAssignedVersions}
-                  onRelinkTicket={isDirectVenueMode ? undefined : relinkTicket}
                   addSeatActive={tool === 'addSeat'}
                   onToggleAddSeat={() => setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))}
                 />
@@ -5150,10 +5140,6 @@ function ZoneFormCard({
   onPatchRow,
   onRemoveRow,
   onDelete,
-  tickets = [],
-  effectiveSectionOf,
-  capacityValidationUnavailable = false,
-  onRelinkTicket,
   addSeatActive = false,
   onToggleAddSeat,
   hideGaCapacity = false,
@@ -5165,11 +5151,6 @@ function ZoneFormCard({
   onPatchRow: (index: number, patch: Partial<EditorZone['rows'][number]>) => void;
   onRemoveRow: (index: number) => void;
   onDelete: () => void;
-  /** Hạng vé sự kiện (đã áp pending relinks ở parent) — nguồn liên kết khu vực */
-  tickets?: EventTicketLink[];
-  effectiveSectionOf?: (ticket: EventTicketLink) => string | undefined;
-  capacityValidationUnavailable?: boolean;
-  onRelinkTicket?: (ticketId: string, sectionId: string | undefined, sectionClientId?: string, sectionName?: string) => void;
   addSeatActive?: boolean;
   onToggleAddSeat?: () => void;
 }) {
@@ -5182,23 +5163,6 @@ function ZoneFormCard({
       </section>
     );
   }
-
-  // ===== Liên kết khu vực ↔ hạng vé + auto-validate capacity =====
-  const zoneKey = zone.id || zone.clientId;
-  // Loại bỏ ticket trùng id để phép tính sức chứa không bị cộng lặp.
-  const uniqueTickets = [...new Map((tickets ?? []).map((t) => [t.id, t] as const)).values()];
-  const linkedTickets = uniqueTickets.filter((t) => effectiveSectionOf?.(t) === zoneKey);
-  const availableTickets = zone.type === 0
-    ? uniqueTickets.filter((t) => effectiveSectionOf?.(t) !== zoneKey)
-    : [];
-  const linkedByShow = new Map<string, number>();
-  for (const ticket of linkedTickets) {
-    linkedByShow.set(ticket.showId, (linkedByShow.get(ticket.showId) ?? 0) + ticket.capacity);
-  }
-  // A section can be shared by different shows; capacity is consumed once per
-  // show, so the largest show total is the meaningful limit.
-  const linkedCapacity = Math.max(0, ...linkedByShow.values());
-  const zoneCap = zone.type === 0 ? Math.max(0, Math.floor(zone.gaCapacity || 0)) : zoneSeatCapacity(zone);
 
   const renumberRow = (index: number, pattern: 'sequential' | 'descending' | 'odd' | 'even') => {
     const row = zone.rows[index];
@@ -5219,7 +5183,6 @@ function ZoneFormCard({
     }));
     onPatchRow(index, { seatCount: numberedSeats.filter((seat) => seat.active).length, seats: numberedSeats });
   };
-  const overBy = linkedCapacity - zoneCap;
 
   return (
     <section className="mb-4 rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
@@ -5371,82 +5334,6 @@ function ZoneFormCard({
             Click lên ghế để <strong className="text-[#9ca3af]">tắt/bật</strong> (ghế xám = ngừng bán).
             &quot;Thêm ghế&quot; đặt ghế mới tại điểm click, vào hàng gần nhất.
           </p>
-        </div>
-      )}
-
-      {/* ===== Liên kết khu vực ↔ hạng vé ===== */}
-      {(onRelinkTicket || tickets.length > 0) && (
-        <div className="mt-3 rounded-lg border border-[#38bdf8]/25 bg-[#38bdf8]/5 p-2.5">
-          <label className="mb-1.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#7dd3fc]">
-            <MapPin className="h-3 w-3" /> Liên kết hạng vé
-          </label>
-
-          {linkedTickets.length > 0 ? (
-            <div className="mb-2 flex flex-wrap gap-1.5">
-              {linkedTickets.map((ticket) => (
-                <span
-                  key={ticket.id}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#38bdf8]/40 bg-[#0c0f12] px-2 py-0.5 text-[10px] font-bold text-[#e2e8f0]"
-                >
-                  {ticket.name}
-                  <span className="font-normal text-[#7dd3fc]">{ticket.capacity} vé</span>
-                  {effectiveSectionOf && onRelinkTicket && (
-                    <button
-                      type="button"
-                      aria-label={`Bỏ liên kết ${ticket.name}`}
-                      onClick={() => onRelinkTicket(ticket.id, undefined, undefined)}
-                      className="text-[#64748b] transition hover:text-red-400"
-                    >
-                      <Unlink className="h-3 w-3" />
-                    </button>
-                  )}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p className="mb-2 text-[10px] leading-relaxed text-[#64748b]">
-              Chưa gắn hạng vé nào — khu vực sẽ không hiện giá trên trang sự kiện.
-            </p>
-          )}
-
-          {zone.type === 1 && (
-            <p className="mb-2 text-[10px] leading-relaxed text-[#94a3b8]">
-              Với khu ghế cố định, hãy chọn khu vực và ghế trong phần Lịch suất diễn. Tại đây chỉ có thể gắn hạng vé GA.
-            </p>
-          )}
-
-          {zone.type === 0 && availableTickets.length > 0 && onRelinkTicket && (
-            <select
-              value=""
-              onChange={(e) => {
-                if (e.target.value) onRelinkTicket(e.target.value, zone.id || undefined, zone.clientId, zone.name);
-              }}
-              className="w-full rounded-md border border-[#1f2937] bg-[#0c0f12] px-2 py-1.5 text-[11px] text-white outline-none focus:border-[#38bdf8] [color-scheme:dark]"
-            >
-              <option value="">＋ Gắn hạng vé với khu vực này…</option>
-              {availableTickets.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} · {t.capacity} vé
-                </option>
-              ))}
-            </select>
-          )}
-
-          {capacityValidationUnavailable ? (
-            <p className="mt-1.5 text-[10px] font-bold text-amber-400">
-              ⚠ Các suất đang dùng nhiều map version; kiểm tra sức chứa sẽ do Catalog thực hiện sau khi đồng bộ.
-            </p>
-          ) : (
-            <p
-              className={`mt-1.5 text-[10px] font-bold ${
-                overBy > 0 ? 'text-red-400' : linkedCapacity > 0 ? 'text-emerald-400' : 'text-[#64748b]'
-              }`}
-            >
-              {overBy > 0
-                ? `⚠ Vượt ${overBy.toLocaleString('vi-VN')} chỗ ở một suất — giảm capacity hạng vé hoặc thêm ghế/hàng rồi lưu lại`
-                : `Sức chứa ${zoneCap.toLocaleString('vi-VN')} / suất · hạng vé cần ${linkedCapacity.toLocaleString('vi-VN')}${linkedCapacity > 0 ? ' ✓' : ''}`}
-            </p>
-          )}
         </div>
       )}
 
