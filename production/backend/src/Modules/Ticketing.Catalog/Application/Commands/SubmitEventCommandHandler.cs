@@ -104,6 +104,14 @@ public sealed class SubmitEventCommandHandler
 
         foreach (var show in activeShows)
         {
+            var unconfiguredTicket = show.TicketTypes.FirstOrDefault(t =>
+                t.Status is not Domain.Enums.TicketTypeStatus.Closed && t.SalesMode == Domain.Enums.TicketSalesMode.Unconfigured);
+            if (unconfiguredTicket is not null)
+            {
+                throw new ConflictException(BusinessErrorCodes.EventNotPublishable,
+                    $"Hạng vé \"{unconfiguredTicket.Name}\" chưa được cấu hình chế độ bán trước khi gửi duyệt.");
+            }
+
             var needsSnapshot = eventAggregate.Mode == Domain.Enums.EventMode.Offline
                 || show.TicketTypes.Any(ticket => ticket.SeatMapSectionId is not null
                     && ticket.Status is not Domain.Enums.TicketTypeStatus.Closed);
@@ -113,11 +121,6 @@ public sealed class SubmitEventCommandHandler
             var map = await _mapVersions.GetMapAsync(versionId, ct);
             if (map is null || map.VenueId != eventAggregate.VenueId)
                 throw new ConflictException(BusinessErrorCodes.EventNotPublishable, "Map version không hợp lệ hoặc không thuộc venue của event.");
-            var liveRevision = eventAggregate.VenueId is { } venueId
-                ? await _mapVersions.GetLiveRevisionAsync(venueId, ct)
-                : 0;
-            if (map.Version != liveRevision)
-                throw new ConflictException(BusinessErrorCodes.EventNotPublishable, "Bản đồ live đã thay đổi; hãy tạo lại snapshot trước khi publish.");
             foreach (var ticket in show.TicketTypes.Where(t =>
                          t.SeatMapSectionId is not null
                          && t.Status is not Domain.Enums.TicketTypeStatus.Closed))

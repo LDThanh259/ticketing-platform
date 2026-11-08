@@ -613,6 +613,8 @@ export const catalogApi = {
       saleStartAt?: string;
       saleEndAt?: string;
       expectedRevision: number;
+      salesMode?: TicketSalesMode;
+      plannedCapacity?: number | null;
     },
     signal?: AbortSignal
   ): Promise<TicketTypeDto> {

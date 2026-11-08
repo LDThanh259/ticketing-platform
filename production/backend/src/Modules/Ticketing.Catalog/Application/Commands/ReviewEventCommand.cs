@@ -134,6 +134,13 @@ public sealed class ReviewEventCommandHandler
         if (aggregate.Mode != EventMode.Offline && !hasReservedTickets) return;
         foreach (var show in activeShows)
         {
+            var unconfiguredTicket = show.TicketTypes.FirstOrDefault(t =>
+                t.Status is not TicketTypeStatus.Closed && t.SalesMode == TicketSalesMode.Unconfigured);
+            if (unconfiguredTicket is not null)
+            {
+                throw new InvalidOperationException($"Hạng vé \"{unconfiguredTicket.Name}\" chưa được cấu hình chế độ bán trước khi duyệt.");
+            }
+
             var needsSnapshot = aggregate.Mode == EventMode.Offline
                 || show.TicketTypes.Any(ticket => ticket.SeatMapSectionId is not null
                     && ticket.Status is not TicketTypeStatus.Closed);
@@ -143,11 +150,6 @@ public sealed class ReviewEventCommandHandler
             var map = await _mapVersions.GetMapAsync(versionId, ct);
             if (map is null || map.VenueId != aggregate.VenueId)
                 throw new InvalidOperationException("Map version không hợp lệ hoặc không thuộc venue của event.");
-            var liveRevision = aggregate.VenueId is { } venueId
-                ? await _mapVersions.GetLiveRevisionAsync(venueId, ct)
-                : 0;
-            if (map.Version != liveRevision)
-                throw new InvalidOperationException("Bản đồ live đã thay đổi; hãy tạo lại snapshot trước khi publish.");
             foreach (var ticket in show.TicketTypes.Where(t =>
                          t.SeatMapSectionId is not null
                          && t.Status is not TicketTypeStatus.Closed))

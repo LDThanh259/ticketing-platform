@@ -991,25 +991,26 @@ public class CatalogFlowIntegrationTests
     }
 
     [Fact]
-    public async Task Submit_WhenLiveRevisionChangesBeforePublish_RejectsStaleSnapshot()
+    public async Task Submit_WhenLiveRevisionChangesBeforePublish_PreservesAssignedSnapshotAndSucceeds()
     {
-        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
-        var mapReads = 0;
-        h.MapVersions.BeforeRead = _ =>
-        {
-            mapReads++;
-            if (mapReads == 2) h.MapVersions.LiveRevisions[VenueA] = 2;
-            return Task.CompletedTask;
-        };
+        var (h, eventId, showId, _, _) = await BuildPublishableEventAsync();
+        var initialShow = (await h.Repository.GetEventByIdAsync(eventId))!.Shows.Single(s => s.Id == showId);
+        var assignedMapVersionId = initialShow.MapVersionId;
+        Assert.NotNull(assignedMapVersionId);
 
-        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
-            SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA)));
+        // Live revision của venue thay đổi không ảnh hưởng đến snapshot đã gắn cho show
+        h.MapVersions.LiveRevisions[VenueA] = 2;
 
-        Assert.Equal(BusinessErrorCodes.EventNotPublishable, ex.ErrorCode);
-        Assert.True(mapReads >= 2);
-        Assert.Empty(h.Outbox.Written);
+        var ev = await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
+
+        Assert.Equal(EventStatus.Published, ev.Status);
+        var publishedMsg = Assert.Single(h.Outbox.Written, x => x.EventType == CatalogEventTypes.EventPublished);
+        var payload = Assert.IsType<EventPublishedIntegrationEvent>(publishedMsg.Payload);
+        Assert.All(payload.TicketTypes, ticket => Assert.Equal(assignedMapVersionId, ticket.MapVersionId));
+
         var current = await h.Repository.GetEventByIdAsync(eventId);
-        Assert.Equal(EventStatus.Draft, current!.Status);
+        Assert.Equal(EventStatus.Published, current!.Status);
+        Assert.Equal(assignedMapVersionId, current.Shows.Single(s => s.Id == showId).MapVersionId);
     }
 
     [Fact]
@@ -1063,28 +1064,31 @@ public class CatalogFlowIntegrationTests
     }
 
     [Fact]
-    public async Task Review_WhenLiveRevisionChangesBeforeApproval_RejectsStaleSnapshot()
+    public async Task Review_WhenLiveRevisionChangesBeforeApproval_PreservesAssignedSnapshotAndSucceeds()
     {
-        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+        var (h, eventId, showId, _, _) = await BuildPublishableEventAsync();
+        var initialShow = (await h.Repository.GetEventByIdAsync(eventId))!.Shows.Single(s => s.Id == showId);
+        var assignedMapVersionId = initialShow.MapVersionId;
+        Assert.NotNull(assignedMapVersionId);
+
         h.Options.AutoApproveEvents = false;
         await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
-        var mapReads = 0;
-        h.MapVersions.BeforeRead = _ =>
-        {
-            mapReads++;
-            if (mapReads == 2) h.MapVersions.LiveRevisions[VenueA] = 2;
-            return Task.CompletedTask;
-        };
-
-        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
-            ReviewEvent(h).HandleAsync(new ReviewEventCommand(
-                eventId, Approve: true, Reason: null, ExpectedUpdatedAt: null, ReviewerId: OrganizerB)));
-
-        Assert.Equal(BusinessErrorCodes.EventNotPublishable, ex.ErrorCode);
-        Assert.True(mapReads >= 2);
         Assert.Empty(h.Outbox.Written);
+
+        // Live revision của venue thay đổi không ảnh hưởng đến snapshot đã gắn cho show
+        h.MapVersions.LiveRevisions[VenueA] = 2;
+
+        var ev = await ReviewEvent(h).HandleAsync(new ReviewEventCommand(
+            eventId, Approve: true, Reason: null, ExpectedUpdatedAt: null, ReviewerId: OrganizerB));
+
+        Assert.Equal(EventStatus.Published, ev.Status);
+        var publishedMsg = Assert.Single(h.Outbox.Written, x => x.EventType == CatalogEventTypes.EventPublished);
+        var payload = Assert.IsType<EventPublishedIntegrationEvent>(publishedMsg.Payload);
+        Assert.All(payload.TicketTypes, ticket => Assert.Equal(assignedMapVersionId, ticket.MapVersionId));
+
         var current = await h.Repository.GetEventByIdAsync(eventId);
-        Assert.Equal(EventStatus.PendingReview, current!.Status);
+        Assert.Equal(EventStatus.Published, current!.Status);
+        Assert.Equal(assignedMapVersionId, current.Shows.Single(s => s.Id == showId).MapVersionId);
     }
 
     [Fact]

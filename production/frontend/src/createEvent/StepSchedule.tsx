@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Calendar, Plus, Trash2, Edit3, X, ChevronDown, ChevronUp, MoreVertical, Ticket, Image as ImageIcon, Loader2, MapPin } from 'lucide-react';
 import { useConfirm } from '../components/ui/ConfirmDialog';
 import type { MapSectionDto } from '../shared/mapApi';
+import { TicketSalesMode, isGaMode, isUnconfiguredMode } from '../shared/catalogApi';
 import { DEFAULT_CURRENCY, formatAmount, minorUnitDigits, type SupportedCurrency } from '../shared/money';
 
 export interface TicketTypeData {
@@ -32,6 +33,10 @@ export interface TicketTypeData {
   persistedSeatMapSectionId?: string;
   persistedSeatDefinitionIds?: string[];
   persistedDetails?: string;
+  salesMode?: TicketSalesMode;
+  plannedCapacity?: number | null;
+  persistedSalesMode?: TicketSalesMode;
+  persistedPlannedCapacity?: number | null;
 }
 
 export function ticketDetailsSignature(ticket: Pick<TicketTypeData,
@@ -97,9 +102,11 @@ interface StepScheduleProps {
   canEditTicketLinks?: boolean;
   /** Tiền tệ của sự kiện — quyết định bước nhảy của ô giá và nhãn hiển thị. */
   currency?: SupportedCurrency;
+  /** Mở Map Editor (lưu nháp và chuyển sang trang sơ đồ ghế) */
+  onOpenMapEditor?: (showId?: string) => void;
 }
 
-export default function StepSchedule({ shows, onChange, onUploadTicketImage, uploadingTicket, mapSections = [], mapSectionsByShow, canEditEvent = true, canEditTicketLinks = true, currency = DEFAULT_CURRENCY }: StepScheduleProps) {
+export default function StepSchedule({ shows, onChange, onUploadTicketImage, uploadingTicket, mapSections = [], mapSectionsByShow, canEditEvent = true, canEditTicketLinks = true, currency = DEFAULT_CURRENCY, onOpenMapEditor }: StepScheduleProps) {
   const confirm = useConfirm();
   // VND không có phần lẻ nên `step=1`; loại 2 chữ số cần nhập được 12.50.
   const priceStep = minorUnitDigits(currency) === 0 ? 1 : 0.01;
@@ -142,6 +149,8 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
     image: '',
     seatMapSectionId: '',
     seatDefinitionIds: undefined,
+    salesMode: TicketSalesMode.Unconfigured,
+    plannedCapacity: 10,
   });
   const [isFree, setIsFree] = useState(false);
 
@@ -215,6 +224,8 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
       image: '',
       seatMapSectionId: '',
       seatDefinitionIds: undefined,
+      salesMode: TicketSalesMode.Unconfigured,
+      plannedCapacity: 10,
     });
     setIsTicketModalOpen(true);
   };
@@ -236,8 +247,10 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
       saleEndAt: ticket.saleEndAt,
       description: ticket.description || '',
       image: ticket.image || '',
-      seatMapSectionId: ticket.seatMapSectionId ?? '',
+      seatMapSectionId: ticket.seatMapSectionId || '',
       seatDefinitionIds: ticket.seatDefinitionIds,
+      salesMode: ticket.salesMode ?? (ticket.seatMapSectionId ? TicketSalesMode.Mapped : TicketSalesMode.Unconfigured),
+      plannedCapacity: ticket.plannedCapacity ?? ticket.capacity,
     });
     setIsTicketModalOpen(true);
   };
@@ -272,7 +285,12 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
   const isExistingBackendTicket = !!editingTicket?.backendId;
   const selectableSections = resolveShowSections(targetShow);
   const targetSectionNameById = new Map(selectableSections.map((s) => [s.id, s.name] as const));
-  const selectedMapSection = selectableSections.find((section) => section.id === ticketForm.seatMapSectionId);
+  const cleanSectionId = (ticketForm.seatMapSectionId && ticketForm.seatMapSectionId !== '__ga__')
+    ? ticketForm.seatMapSectionId
+    : undefined;
+  const selectedMapSection = cleanSectionId
+    ? selectableSections.find((section) => section.id === cleanSectionId)
+    : undefined;
   const activeSeatIds = (section: MapSectionDto | undefined): string[] =>
     section?.type === 1
       ? section.rows.flatMap((row) => row.seats?.filter((seat) => seat.isActive).map((seat) => seat.id) ?? [])
@@ -281,8 +299,8 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
     (targetShow?.ticketTypes ?? [])
       .filter((ticket) => ticket.id !== editingTicketId
         && ticket.status !== 3
-        && ticket.seatMapSectionId
-        && ticket.seatMapSectionId === ticketForm.seatMapSectionId)
+        && cleanSectionId
+        && ticket.seatMapSectionId === cleanSectionId)
       .flatMap((ticket) => ticket.seatDefinitionIds?.length
         ? ticket.seatDefinitionIds
         : activeSeatIds(selectedMapSection)),
@@ -290,7 +308,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
   const selectedSectionSeatIds = activeSeatIds(selectedMapSection);
   const availableSectionSeatIds = selectedSectionSeatIds.filter((seatId) => !seatsAllocatedToSiblingTickets.has(seatId));
   const isReservedSeatSection = selectedMapSection?.type === 1;
-  const capacityDisabled = isReservedSeatSection || (!!ticketForm.seatMapSectionId && !selectedMapSection)
+  const capacityDisabled = isReservedSeatSection || (!!cleanSectionId && !selectedMapSection)
     || (isExistingBackendTicket ? !canEditTicketLinks : !canEditEvent);
 
   const saveTicket = () => {
@@ -330,6 +348,12 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
     }
 
     const priceValue = isFree ? 0 : ticketForm.price;
+    const actualSectionId = cleanSectionId;
+    const actualSalesMode = actualSectionId
+      ? TicketSalesMode.Mapped
+      : (isGaMode(ticketForm.salesMode) || ticketForm.seatMapSectionId === '__ga__'
+          ? TicketSalesMode.GeneralAdmission
+          : (ticketForm.salesMode ?? TicketSalesMode.Unconfigured));
 
     onChange(
       shows.map((s) => {
@@ -338,8 +362,9 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
           const finalTicket = {
             ...ticketForm,
             price: priceValue,
-            // Chuẩn hoá: chuỗi rỗng = không gắn khu vực
-            seatMapSectionId: ticketForm.seatMapSectionId || undefined,
+            seatMapSectionId: actualSectionId,
+            salesMode: actualSalesMode,
+            plannedCapacity: ticketForm.capacity,
           };
           if (editingTicketId) {
             updatedTickets = s.ticketTypes.map((t) => {
@@ -411,6 +436,17 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-bold text-white">Thời gian và Loại vé</h2>
         <div className="flex items-center gap-3">
+          {onOpenMapEditor && (
+            <button
+              type="button"
+              onClick={() => void onOpenMapEditor()}
+              className="flex items-center gap-1.5 rounded-lg border border-[#38bdf8]/40 bg-[#38bdf8]/10 px-3.5 py-1.5 text-xs font-bold text-[#38bdf8] hover:bg-[#38bdf8]/20 transition"
+              title="Lưu bản nháp hiện tại và mở trình thiết kế sơ đồ ghế"
+            >
+              <MapPin className="h-4 w-4" />
+              Lưu nháp và mở map
+            </button>
+          )}
           <button
             type="button"
             onClick={addShow}
@@ -420,9 +456,43 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
             Tạo suất diễn
             <Plus className="h-4 w-4" />
           </button>
-          
         </div>
       </div>
+
+      {/* Configuration progress banner */
+      shows.length > 0 && shows.some((s) => s.ticketTypes.length > 0) && (() => {
+        const totalTickets = shows.reduce((sum, s) => sum + s.ticketTypes.length, 0);
+        const unconfiguredTickets = shows.reduce((sum, s) => sum + s.ticketTypes.filter((t) => isUnconfiguredMode(t.salesMode) && !t.seatMapSectionId).length, 0);
+        const configuredTickets = totalTickets - unconfiguredTickets;
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1f2937] bg-[#14181f] p-4 text-xs">
+            <div className="flex items-center gap-3">
+              <div className="rounded-lg bg-[#38bdf8]/10 p-2 text-[#38bdf8]">
+                <MapPin className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="font-bold text-white">
+                  Tiến độ cấu hình sơ đồ ghế: {configuredTickets}/{totalTickets} loại vé
+                </p>
+                <p className="text-[11px] text-muted">
+                  {unconfiguredTickets > 0
+                    ? `${unconfiguredTickets} loại vé đang ở chế độ Chưa cấu hình. Vui lòng mở Map Editor để gán khu vực hoặc chọn mở bán tự do trước khi xuất bản.`
+                    : 'Tất cả loại vé đã được gắn khu vực hoặc cấu hình mở bán tự do.'}
+                </p>
+              </div>
+            </div>
+            {onOpenMapEditor && (
+              <button
+                type="button"
+                onClick={() => void onOpenMapEditor()}
+                className="rounded-lg bg-[#38bdf8] hover:bg-[#38bdf8]/90 px-3.5 py-1.5 text-xs font-bold text-black transition shrink-0"
+              >
+                Mở Map Editor
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {shows.length === 0 ? (
         <div className="flex flex-col items-center justify-center border-2 border-dashed border-[#1f2937] rounded-xl py-16 px-4 text-center">
@@ -528,10 +598,18 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                                 <span className="text-[10px] text-muted font-semibold bg-[#14181f] px-2 py-0.5 rounded border border-[#1f2937]">
                                   {ticket.price === 0 ? 'Miễn phí' : formatAmount(ticket.price, currency)} • {ticket.capacity} vé
                                 </span>
-                                {ticket.seatMapSectionId && (
+                                {ticket.seatMapSectionId ? (
                                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#38bdf8] bg-[#38bdf8]/10 px-2 py-0.5 rounded border border-[#38bdf8]/30">
                                     <MapPin className="h-3 w-3" />
                                     {resolveShowSections(show).find((s) => s.id === ticket.seatMapSectionId)?.name ?? sectionNameById.get(ticket.seatMapSectionId) ?? 'Khu vực'}
+                                  </span>
+                                ) : isGaMode(ticket.salesMode) ? (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/30">
+                                    GA tự do
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/30">
+                                    Chưa cấu hình chế độ bán
                                   </span>
                                 )}
                               </div>
@@ -560,7 +638,7 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                       )}
 
                       {/* Add ticket type button */}
-                      <div className="flex justify-center pt-2">
+                      <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                         <button
                           type="button"
                           onClick={() => openAddTicketModal(show.id)}
@@ -570,6 +648,16 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                           <Plus className="h-4 w-4" />
                           Tạo loại vé mới
                         </button>
+                        {onOpenMapEditor && (
+                          <button
+                            type="button"
+                            onClick={() => void onOpenMapEditor(show.backendId || show.id)}
+                            className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl text-xs font-bold text-[#38bdf8] bg-[#38bdf8]/10 hover:bg-[#38bdf8]/20 transition"
+                          >
+                            <MapPin className="h-3.5 w-3.5" />
+                            Cấu hình map cho suất này
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -757,10 +845,20 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                   <>
                     <select
                       id="ticket-map-section"
-                      value={ticketForm.seatMapSectionId || ''}
+                      value={cleanSectionId || (isGaMode(ticketForm.salesMode) ? '__ga__' : '')}
                       disabled={isExistingBackendTicket ? !canEditTicketLinks : !canEditEvent}
                       onChange={(e) => {
-                        const secId = e.target.value || undefined;
+                        const val = e.target.value;
+                        if (val === '__ga__') {
+                          setTicketForm({
+                            ...ticketForm,
+                            seatMapSectionId: '',
+                            seatDefinitionIds: undefined,
+                            salesMode: TicketSalesMode.GeneralAdmission,
+                          });
+                          return;
+                        }
+                        const secId = val || undefined;
                         const sec = selectableSections.find((s) => s.id === secId);
                         if (sec?.type === 1) {
                           const allSeats = activeSeatIds(sec);
@@ -777,34 +875,44 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                             ...ticketForm,
                             seatMapSectionId: secId,
                             seatDefinitionIds: allSeats.length > 0 ? defaultSeatIds : undefined,
+                            salesMode: TicketSalesMode.Mapped,
                             capacity: nextCap,
                             maxPerOrder: Math.max(1, Math.min(ticketForm.maxPerOrder, nextCap || 1)),
                             minPerOrder: Math.max(1, Math.min(ticketForm.minPerOrder, nextCap || 1)),
                           });
-                        } else {
+                        } else if (sec) {
                           const nextCap = sec?.gaCapacity ? Number(sec.gaCapacity) : ticketForm.capacity;
                           setTicketForm({
                             ...ticketForm,
                             seatMapSectionId: secId,
                             seatDefinitionIds: undefined,
+                            salesMode: TicketSalesMode.Mapped,
                             capacity: nextCap,
                             maxPerOrder: Math.max(1, Math.min(ticketForm.maxPerOrder, nextCap || 1)),
                             minPerOrder: Math.max(1, Math.min(ticketForm.minPerOrder, nextCap || 1)),
+                          });
+                        } else {
+                          setTicketForm({
+                            ...ticketForm,
+                            seatMapSectionId: '',
+                            seatDefinitionIds: undefined,
+                            salesMode: TicketSalesMode.Unconfigured,
                           });
                         }
                       }}
                       className="w-full rounded-lg border border-[#1f2937] bg-[#0c0f12] px-4 py-2.5 text-xs text-white outline-none focus:border-[#00b156] disabled:opacity-50 [color-scheme:dark]"
                     >
-                      <option value="">-- Không gắn khu vực (vé GA chung) --</option>
+                      <option value="">-- Chưa cấu hình sơ đồ (cấu hình trong Map Editor) --</option>
+                      <option value="__ga__">-- Mở bán vé tự do (General Admission) --</option>
                       {selectableSections.map((sec) => (
                         <option key={sec.id} value={sec.id}>
                           {sec.name} · {sec.type === 0 ? 'Tự do' : 'Ghế cố định'} · {sec.type === 0 ? `${sec.gaCapacity ?? 0} chỗ` : `${sec.seatCount ?? 0} ghế`}
                         </option>
                       ))}
                     </select>
-                    {ticketForm.seatMapSectionId && (
+                    {cleanSectionId && (
                       <p className="mt-2 text-[11px] leading-relaxed text-[#94a3b8]">
-                        Đã gắn với <strong className="text-white">{targetSectionNameById.get(ticketForm.seatMapSectionId) ?? sectionNameById.get(ticketForm.seatMapSectionId) ?? 'khu vực'}</strong>.
+                        Đã gắn với <strong className="text-white">{targetSectionNameById.get(cleanSectionId) ?? sectionNameById.get(cleanSectionId) ?? 'khu vực'}</strong>.
                         {isReservedSeatSection && ' Chọn ghế bên dưới hoặc chọn trực tiếp trên sơ đồ trong Map Editor.'}
                       </p>
                     )}
@@ -885,9 +993,30 @@ export default function StepSchedule({ shows, onChange, onUploadTicketImage, upl
                     )}
                   </>
                 ) : (
-                  <p className="rounded-lg border border-dashed border-[#1f2937] bg-[#0c0f12]/40 px-3.5 py-3 text-xs leading-relaxed text-muted">
-                    Chưa có sơ đồ khu vực. Hãy lưu nháp sự kiện rồi mở <strong className="text-white">Sơ đồ ghế</strong> để vẽ sơ đồ.
-                  </p>
+                  <div className="rounded-lg border border-dashed border-[#1f2937] bg-[#0c0f12]/40 px-3.5 py-3 text-xs leading-relaxed text-muted space-y-2">
+                    <p>
+                      Chưa có sơ đồ khu vực. Vé sẽ được lưu ở chế độ <strong className="text-amber-400">Chưa cấu hình</strong>.
+                    </p>
+                    <p>
+                      Bạn có thể chọn mở bán tự do ngay bây giờ hoặc lưu nháp và mở <strong className="text-white">Map Editor</strong> để vẽ sơ đồ ghế.
+                    </p>
+                    <label className="flex items-center gap-2 pt-1 text-xs text-white cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={isGaMode(ticketForm.salesMode)}
+                        onChange={(e) => {
+                          setTicketForm({
+                            ...ticketForm,
+                            seatMapSectionId: '',
+                            seatDefinitionIds: undefined,
+                            salesMode: e.target.checked ? TicketSalesMode.GeneralAdmission : TicketSalesMode.Unconfigured,
+                          });
+                        }}
+                        className="rounded border-[#1f2937] bg-[#0c0f12] text-[#00b156] focus:ring-0"
+                      />
+                      <span>Mở bán vé tự do (General Admission - không cần sơ đồ ghế)</span>
+                    </label>
+                  </div>
                 )}
               </div>
 
