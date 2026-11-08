@@ -790,9 +790,22 @@ export default function MapEditorPage() {
   const saveGenerationRef = useRef(0);
 
   // ── Canvas interaction ──
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [containerEl, setContainerEl] = useState<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const containerCallbackRef = useCallback((node: HTMLDivElement | null) => {
+    containerRef.current = node;
+    setContainerEl(node);
+    if (node) {
+      const w = node.clientWidth;
+      const h = node.clientHeight;
+      if (w > 0 && h > 0) {
+        setContainerSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+      }
+    }
+  }, []);
   const stageRef = useRef<Konva.Stage>(null);
-  const [containerSize, setContainerSize] = useState({ width: 900, height: 520 });
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+  const shouldRenderStage = (containerSize.width > 0 && containerSize.height > 0) || import.meta.env.MODE === 'test';
   const [bgImageObj, setBgImageObj] = useState<HTMLImageElement | null>(null);
   const [scale, setScale] = useState(1);
   const [fitScale, setFitScale] = useState(1);
@@ -1390,18 +1403,42 @@ export default function MapEditorPage() {
   // ============================================================
 
   useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const update = () =>
-      setContainerSize({
-        width: el.clientWidth || 900,
-        height: Math.max(el.clientHeight || 520, 420),
+    if (!containerEl) return;
+
+    const updateSize = () => {
+      const w = containerEl.clientWidth;
+      const h = containerEl.clientHeight;
+      if (w > 0 && h > 0) {
+        setContainerSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+      }
+    };
+
+    updateSize();
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.target === containerEl) {
+            const cr = entry.contentRect;
+            const w = Math.round(cr.width) || containerEl.clientWidth;
+            const h = Math.round(cr.height) || containerEl.clientHeight;
+            if (w > 0 && h > 0) {
+              setContainerSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+            }
+          }
+        }
       });
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+      observer.observe(containerEl);
+    }
+
+    window.addEventListener('resize', updateSize);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateSize);
+    };
+  }, [containerEl, editorMode, previewMode]);
 
   useEffect(() => {
     const url = bgImageMediaId ? scopedBgImageUrl : resolveMapImageUrl(bgImageUrl);
@@ -1444,6 +1481,7 @@ export default function MapEditorPage() {
   const fitToScreen = useCallback(() => {
     const cw = containerSize.width;
     const ch = containerSize.height;
+    if (cw <= 0 || ch <= 0) return;
     const s = Math.min((cw - 96) / canvasSize.width, (ch - 48) / canvasSize.height, 1);
     const fittedScale = Math.max(ZOOM_MIN, s);
     setScale(fittedScale);
@@ -3888,8 +3926,9 @@ export default function MapEditorPage() {
 
               {/* Center Canvas */}
               <div
-                ref={containerRef}
-                className={`relative min-h-[420px] min-w-0 flex-1 ${
+                ref={containerCallbackRef}
+                data-testid="map-canvas-container"
+                className={`relative min-h-[420px] min-w-0 flex-1 overflow-hidden ${
                   tool === 'pan'
                     ? 'cursor-grab'
                     : tool === 'draw'
@@ -3951,6 +3990,7 @@ export default function MapEditorPage() {
                   </button>
                 </div>
 
+                {shouldRenderStage && (
                 <Stage
                   ref={stageRef}
                   width={containerSize.width}
@@ -4252,6 +4292,7 @@ export default function MapEditorPage() {
                     )}
                   </Layer>
                 </Stage>
+                )}
 
                 {/* Draw helper */}
                 {tool === 'draw' && (
@@ -4668,10 +4709,12 @@ export default function MapEditorPage() {
           <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
             {/* Canvas */}
             <div
-              ref={containerRef}
-              className={`relative min-h-[420px] min-w-0 flex-1 ${tool === 'pan' ? 'cursor-grab' : tool === 'draw' ? 'cursor-crosshair' : tool === 'addSeat' ? 'cursor-cell' : ''}`}
+              ref={containerCallbackRef}
+              data-testid="map-canvas-container"
+              className={`relative min-h-[420px] min-w-0 flex-1 overflow-hidden ${tool === 'pan' ? 'cursor-grab' : tool === 'draw' ? 'cursor-crosshair' : tool === 'addSeat' ? 'cursor-cell' : ''}`}
               style={{ backgroundColor: '#14181f' }}
             >
+              {shouldRenderStage && (
               <Stage
                 ref={stageRef}
                 width={containerSize.width}
@@ -4909,6 +4952,7 @@ export default function MapEditorPage() {
                   )}
                 </Layer>
               </Stage>
+              )}
 
               {/* Draw helper box */}
               {tool === 'draw' && (
@@ -5609,7 +5653,7 @@ function focusOnPolygon(
   points: number[],
   containerSize: { width: number; height: number },
 ): { x: number; y: number } | null {
-  if (!stage || points.length < 2) return null;
+  if (!stage || points.length < 2 || containerSize.width <= 0 || containerSize.height <= 0) return null;
   const bbox = polygonBBox(points);
   const centerX = (bbox.minX + bbox.maxX) / 2;
   const centerY = (bbox.minY + bbox.maxY) / 2;
