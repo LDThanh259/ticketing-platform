@@ -24,7 +24,7 @@ import {
   Maximize,
   X,
 } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Image as KonvaImage, Layer, Line, Circle, Stage, Text as KonvaText } from 'react-konva';
 import type Konva from 'konva';
 import { useToast } from '../components/ui/Toast';
@@ -623,6 +623,7 @@ interface AnchorDragState {
  */
 export default function MapEditorPage() {
   const { eventId, venueId: routeVenueId } = useParams<{ eventId?: string; venueId?: string }>();
+  const [searchParams] = useSearchParams();
   // ── Unified Mode State (A3 / A4) ──
   const [isUnifiedMode, setIsUnifiedMode] = useState(false);
   const [editorMode, setEditorMode] = useState<'design' | 'tickets' | 'preview'>('design');
@@ -1031,7 +1032,10 @@ export default function MapEditorPage() {
             }
           }
 
-          if (parsedDraft?.selectedShowId && loadedShows.some((s) => s.showId === parsedDraft.selectedShowId)) {
+          const queryShowId = searchParams.get('showId');
+          if (queryShowId && loadedShows.some((s) => s.showId === queryShowId)) {
+            initialShowId = queryShowId;
+          } else if (parsedDraft?.selectedShowId && loadedShows.some((s) => s.showId === parsedDraft.selectedShowId)) {
             initialShowId = parsedDraft.selectedShowId;
           } else {
             initialShowId = loadedShows[0]?.showId ?? null;

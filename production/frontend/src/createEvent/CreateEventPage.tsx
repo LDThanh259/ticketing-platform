@@ -7,7 +7,7 @@ import {
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../shared/auth';
 import { ApiError } from '../shared/apiTypes';
-import { catalogApi, uploadMediaFile, type VenueDto } from '../shared/catalogApi';
+import { catalogApi, uploadMediaFile, TicketSalesMode, type VenueDto } from '../shared/catalogApi';
 import { mapApi, type MapSectionDto } from '../shared/mapApi';
 import { getCurrentOrganizationId } from '../shared/organizationContext';
 import { DEFAULT_CURRENCY, EVENT_CURRENCY_CHANGE_LOCKED, resolveCurrency } from '../shared/money';
@@ -49,8 +49,8 @@ export default function CreateEventPage() {
   const routeEventId = id ?? undefined;
   const [editingEventId, setEditingEventId] = useState<string | undefined>(routeEventId);
   const eventCheckpointRef = useRef<string | undefined>(routeEventId);
-  const mapVersionResourceIdsByShowRef = useRef<Map<string, string>>(new Map());
   const createEventClientIdRef = useRef<string | undefined>(undefined);
+  const persistedShowIdsByClientIdRef = useRef<Map<string, string>>(new Map());
   const venueMapLoadRef = useRef(0);
   const saveInFlightRef = useRef(false);
   const navigate = useNavigate();
@@ -431,36 +431,47 @@ export default function CreateEventPage() {
         mapVersionId: show.mapVersionId ?? undefined,
         startAt: toDatetimeLocal(show.startAt),
         endAt: toDatetimeLocal(show.endAt),
-        ticketTypes: (show.ticketTypes ?? []).map((ticket, ti) => ({
-          id: `ticket-${si}-${ti}-${ticket.id}`,
-          backendId: ticket.id,
-          name: ticket.name,
-          price: Number(ticket.price) || 0,
-          capacity: ticket.capacity,
-          minPerOrder: ticket.minPerOrder,
-          maxPerOrder: ticket.maxPerOrder,
-          saleStartAt: toDatetimeLocal(ticket.saleStartAt),
-          saleEndAt: toDatetimeLocal(ticket.saleEndAt),
-          description: ticket.description ?? '',
-          image: ticket.imageMediaId ?? '',
-          seatMapSectionId: ticket.seatMapSectionId ?? undefined,
-          seatDefinitionIds: ticket.seatDefinitionIds?.length ? ticket.seatDefinitionIds : undefined,
-          status: ticket.status,
-           revision: ticket.revision,
-          persistedCapacity: ticket.capacity,
-          persistedSeatMapSectionId: ticket.seatMapSectionId ?? undefined,
-          persistedSeatDefinitionIds: ticket.seatDefinitionIds ?? [],
-          persistedDetails: ticketDetailsSignature({
+        ticketTypes: (show.ticketTypes ?? []).map((ticket, ti) => {
+          const salesMode = ticket.salesMode !== undefined
+            ? ticket.salesMode
+            : (ticket.seatMapSectionId ? TicketSalesMode.Mapped : TicketSalesMode.Unconfigured);
+          const plannedCapacity = ticket.plannedCapacity ?? ticket.capacity;
+          const ticketData: TicketTypeData = {
+            id: `ticket-${si}-${ti}-${ticket.id}`,
+            backendId: ticket.id,
             name: ticket.name,
             price: Number(ticket.price) || 0,
+            capacity: ticket.capacity,
             minPerOrder: ticket.minPerOrder,
             maxPerOrder: ticket.maxPerOrder,
             saleStartAt: toDatetimeLocal(ticket.saleStartAt),
             saleEndAt: toDatetimeLocal(ticket.saleEndAt),
             description: ticket.description ?? '',
             image: ticket.imageMediaId ?? '',
-          }),
-        })) as TicketTypeData[],
+            seatMapSectionId: ticket.seatMapSectionId ?? undefined,
+            seatDefinitionIds: ticket.seatDefinitionIds?.length ? ticket.seatDefinitionIds : undefined,
+            status: ticket.status,
+            revision: ticket.revision,
+            salesMode,
+            plannedCapacity,
+            persistedCapacity: ticket.capacity,
+            persistedSeatMapSectionId: ticket.seatMapSectionId ?? undefined,
+            persistedSeatDefinitionIds: ticket.seatDefinitionIds ?? [],
+            persistedSalesMode: salesMode,
+            persistedPlannedCapacity: plannedCapacity,
+            persistedDetails: ticketDetailsSignature({
+              name: ticket.name,
+              price: Number(ticket.price) || 0,
+              minPerOrder: ticket.minPerOrder,
+              maxPerOrder: ticket.maxPerOrder,
+              saleStartAt: toDatetimeLocal(ticket.saleStartAt),
+              saleEndAt: toDatetimeLocal(ticket.saleEndAt),
+              description: ticket.description ?? '',
+              image: ticket.imageMediaId ?? '',
+            }),
+          };
+          return ticketData;
+        }),
       }));
       setShows(showsData);
 
@@ -869,6 +880,9 @@ export default function CreateEventPage() {
             ));
           }
           persistedShowIdsByClientId.set(show.id, showId);
+          persistedShowIdsByClientId.set(showId, showId);
+          persistedShowIdsByClientIdRef.current.set(show.id, showId);
+          persistedShowIdsByClientIdRef.current.set(showId, showId);
           const mapVersionId = serverMapVersionIds?.has(showId)
             ? serverMapVersionIds.get(showId)
             : show.mapVersionId;
@@ -876,107 +890,13 @@ export default function CreateEventPage() {
         }
 
         // ShowStatus 2/3 are Completed/Cancelled: closed shows are read-only,
-        // so they must not receive map assignments or ticket writes.
+        // so they must not receive ticket writes.
         const closedShowIds = new Set(
           shows
             .filter((show) => show.status === 2 || show.status === 3)
             .map((show) => show.backendId)
             .filter((id): id is string => Boolean(id)),
         );
-        const hasReservedTicket = shows.some((show) =>
-          !closedShowIds.has(show.backendId ?? '')
-          && show.ticketTypes.some((ticket) => Boolean(ticket.seatMapSectionId)));
-        const needsMapVersion = basic.mode === 'Offline' && Boolean(venueId)
-          && (submit || persistedShows.some((show) => !closedShowIds.has(show.id)));
-
-        if (needsMapVersion) {
-          if (!venueId) {
-            throw new Error(submit
-              ? 'Sự kiện offline cần có venue trước khi gửi duyệt.'
-              : 'Sự kiện offline cần có venue trước khi lưu hạng vé.');
-          }
-          if (persistedShows.length === 0) {
-            throw new Error('Sự kiện cần ít nhất một suất diễn trước khi gán sơ đồ.');
-          }
-
-          let venueMap = preflightVenueMap;
-          venueMap ??= await mapApi.getVenueMap(venueId);
-          if (!venueMap) {
-            if (submit || hasReservedTicket) {
-              throw new Error(submit
-                ? 'Sự kiện offline cần sơ đồ venue trước khi gửi duyệt. Hãy mở “Cấu hình sơ đồ ghế” để tạo sơ đồ.'
-                : 'Sự kiện offline cần sơ đồ venue trước khi lưu hạng vé. Hãy mở “Cấu hình sơ đồ ghế” để tạo sơ đồ.');
-            }
-          } else {
-            const liveToken = venueMap.version ?? venueMap.expectedVersion ?? venueMap.etag;
-            let sharedCreatedVersionId: string | undefined = undefined;
-            for (let index = 0; index < persistedShows.length; index++) {
-              const show = persistedShows[index];
-              if (closedShowIds.has(show.id)) continue;
-
-              let mapVersionId = show.mapVersionId;
-              if (mapVersionId) {
-                const assignedMap = await mapApi.getMapVersion(mapVersionId);
-                if (!assignedMap || assignedMap.venueId.toLowerCase() !== venueId.toLowerCase() || assignedMap.version !== liveToken) {
-                  mapVersionId = undefined;
-                }
-              }
-              if (!mapVersionId) {
-                if (sharedCreatedVersionId) {
-                  mapVersionId = sharedCreatedVersionId;
-                } else {
-                  let resourceId = mapVersionResourceIdsByShowRef.current.get(show.id);
-                  if (!resourceId) {
-                    resourceId = crypto.randomUUID();
-                    mapVersionResourceIdsByShowRef.current.set(show.id, resourceId);
-                  }
-                  const version = await mapApi.createMapVersion(venueId, resourceId, liveToken);
-                  sharedCreatedVersionId = version.versionId;
-                  mapVersionId = version.versionId;
-                }
-              }
-              if (show.mapVersionId !== mapVersionId) {
-                // Unlink any persisted tickets on this show that reference sections outside the new map version
-                const validSectionIds = new Set((venueMap.sections ?? []).map((s) => s.id.toLowerCase()));
-                const clientShow = shows.find((s) => s.backendId === show.id || s.id === show.id);
-                if (clientShow) {
-                  for (let tIdx = 0; tIdx < clientShow.ticketTypes.length; tIdx++) {
-                    const ticket = clientShow.ticketTypes[tIdx];
-                    if (!ticket.backendId) continue;
-                    const currentSectionId = ticket.persistedSeatMapSectionId;
-                    if (currentSectionId && !validSectionIds.has(currentSectionId.toLowerCase())) {
-                      const expectedRevision = ticket.revision;
-                      if (expectedRevision !== undefined) {
-                        const unlinked = await catalogApi.updateTicketType(ticket.backendId, {
-                          seatMapSectionSpecified: true,
-                          seatMapSectionId: undefined,
-                          seatDefinitionIds: [],
-                          seatDefinitionIdsSpecified: true,
-                          expectedRevision,
-                        });
-                        ticket.revision = unlinked.revision ?? (expectedRevision + 1);
-                        ticket.persistedSeatMapSectionId = undefined;
-                        ticket.persistedSeatDefinitionIds = [];
-                      }
-                    }
-                  }
-                }
-
-                const assigned = await catalogApi.assignMapVersion(show.id, mapVersionId);
-                if (assigned.mapVersionId?.toLowerCase() !== mapVersionId.toLowerCase()) {
-                  throw new Error(`Catalog chưa xác nhận snapshot map cho suất ${show.id}.`);
-                }
-                mapVersionId = assigned.mapVersionId;
-              }
-
-              persistedShows[index] = { ...show, mapVersionId };
-              setShows((current) => current.map((item) =>
-                item.backendId === show.id ? { ...item, mapVersionId } : item
-              ));
-              mapVersionResourceIdsByShowRef.current.delete(show.id);
-            }
-          }
-        }
 
         // Ticket writes run only after every applicable show has its assigned
         // snapshot, so the backend can enforce snapshot authority for relinks.
@@ -987,11 +907,18 @@ export default function CreateEventPage() {
 
           for (const ticket of show.ticketTypes) {
             if (ticket.backendId) {
+              const currentSalesMode = ticket.salesMode ?? (ticket.seatMapSectionId ? TicketSalesMode.Mapped : TicketSalesMode.Unconfigured);
+              const persistedSalesMode = ticket.persistedSalesMode ?? (ticket.persistedSeatMapSectionId ? TicketSalesMode.Mapped : TicketSalesMode.Unconfigured);
+              const currentPlannedCapacity = ticket.plannedCapacity ?? ticket.capacity;
+              const persistedPlannedCapacity = ticket.persistedPlannedCapacity ?? ticket.persistedCapacity;
+
               const ticketChanged = ticket.capacity !== ticket.persistedCapacity
                 || (ticket.seatMapSectionId ?? undefined) !== ticket.persistedSeatMapSectionId
                 || JSON.stringify([...(ticket.seatDefinitionIds ?? [])].sort())
                   !== JSON.stringify([...(ticket.persistedSeatDefinitionIds ?? [])].sort())
-                || ticketDetailsSignature(ticket) !== ticket.persistedDetails;
+                || ticketDetailsSignature(ticket) !== ticket.persistedDetails
+                || currentSalesMode !== persistedSalesMode
+                || currentPlannedCapacity !== persistedPlannedCapacity;
               if (canEditTicketLinks && ticketChanged) {
                 const expectedRevision = ticket.revision;
                 if (expectedRevision === undefined) {
@@ -1001,6 +928,10 @@ export default function CreateEventPage() {
                   seatMapSectionSpecified: true,
                   seatMapSectionId: ticket.seatMapSectionId,
                   capacity: ticket.capacity,
+                  salesMode: ticket.seatMapSectionId
+                    ? TicketSalesMode.Mapped
+                    : (ticket.salesMode ?? TicketSalesMode.Unconfigured),
+                  plannedCapacity: ticket.plannedCapacity ?? ticket.capacity,
                   seatDefinitionIds: ticket.seatDefinitionIds?.length ? ticket.seatDefinitionIds : undefined,
                   seatDefinitionIdsSpecified: ticket.seatDefinitionIds !== undefined,
                   ...(canEditEvent ? {
@@ -1031,6 +962,10 @@ export default function CreateEventPage() {
                   image: updatedTicket.imageMediaId ?? '',
                   seatMapSectionId: updatedTicket.seatMapSectionId ?? undefined,
                   seatDefinitionIds: updatedTicket.seatDefinitionIds?.length ? updatedTicket.seatDefinitionIds : undefined,
+                  salesMode: updatedTicket.salesMode,
+                  plannedCapacity: updatedTicket.plannedCapacity ?? updatedTicket.capacity,
+                  persistedSalesMode: updatedTicket.salesMode,
+                  persistedPlannedCapacity: updatedTicket.plannedCapacity ?? updatedTicket.capacity,
                 };
                 setShows((current) => current.map((item) => item.id !== show.id ? item : {
                   ...item,
@@ -1041,6 +976,8 @@ export default function CreateEventPage() {
                     persistedCapacity: updatedTicket.capacity,
                     persistedSeatMapSectionId: updatedTicket.seatMapSectionId ?? undefined,
                     persistedSeatDefinitionIds: updatedTicket.seatDefinitionIds ?? [],
+                    persistedSalesMode: updatedTicket.salesMode,
+                    persistedPlannedCapacity: updatedTicket.plannedCapacity ?? updatedTicket.capacity,
                     persistedDetails: ticketDetailsSignature(persistedTicket),
                   }),
                 }));
@@ -1062,6 +999,10 @@ export default function CreateEventPage() {
               saleStartAt: new Date(ticket.saleStartAt).toISOString(),
               saleEndAt: new Date(ticket.saleEndAt).toISOString(),
               clientId: ticket.id,
+              salesMode: ticket.seatMapSectionId
+                ? TicketSalesMode.Mapped
+                : (ticket.salesMode ?? TicketSalesMode.Unconfigured),
+              plannedCapacity: ticket.plannedCapacity ?? ticket.capacity,
               seatDefinitionIds: ticket.seatDefinitionIds?.length ? ticket.seatDefinitionIds : undefined,
             });
             persistedUpdatesCount++;
@@ -1084,9 +1025,13 @@ export default function CreateEventPage() {
                 image: createdTicket.imageMediaId ?? '',
                 status: createdTicket.status,
                 revision: createdTicket.revision,
+                salesMode: createdTicket.salesMode,
+                plannedCapacity: createdTicket.plannedCapacity ?? createdTicket.capacity,
                 persistedCapacity: createdTicket.capacity,
                 persistedSeatMapSectionId: createdTicket.seatMapSectionId ?? undefined,
                 persistedSeatDefinitionIds: createdTicket.seatDefinitionIds ?? ticket.seatDefinitionIds,
+                persistedSalesMode: createdTicket.salesMode,
+                persistedPlannedCapacity: createdTicket.plannedCapacity ?? createdTicket.capacity,
                 persistedDetails: ticketDetailsSignature({
                   ...ticket,
                   name: createdTicket.name,
@@ -1166,10 +1111,21 @@ export default function CreateEventPage() {
 
   const handleSubmit = useCallback(() => saveEvent(true), [saveEvent]);
   const handleSaveDraft = useCallback(() => saveEvent(false), [saveEvent]);
-  const handleOpenMapEditor = useCallback(async () => {
+  const handleOpenMapEditor = useCallback(async (targetShowId?: string) => {
+    const navToMap = (id: string, showId?: string) => {
+      if (showId) {
+        navigate(`/my-events/${id}/map?showId=${encodeURIComponent(showId)}`);
+      } else {
+        navigate(`/my-events/${id}/map`);
+      }
+    };
+
     if (editingEventId) {
       if (!await saveEvent(false)) return;
-      navigate(`/my-events/${editingEventId}/map`);
+      const resolvedShowId = targetShowId
+        ? (persistedShowIdsByClientIdRef.current.get(targetShowId) ?? targetShowId)
+        : undefined;
+      navToMap(editingEventId, resolvedShowId);
       return;
     }
 
@@ -1196,7 +1152,10 @@ export default function CreateEventPage() {
       toast.error(message);
       return;
     }
-    navigate(`/my-events/${eventId}/map`);
+    const resolvedShowId = targetShowId
+      ? (persistedShowIdsByClientIdRef.current.get(targetShowId) ?? targetShowId)
+      : undefined;
+    navToMap(eventId, resolvedShowId);
   }, [basic, editingEventId, existingVenueId, navigate, saveEvent, toast]);
 
   // ── Loading (edit mode: đang fetch event) ────────────────────────────────
@@ -1457,6 +1416,7 @@ export default function CreateEventPage() {
             canEditEvent={canEditEvent}
             canEditTicketLinks={canEditTicketLinks}
             currency={basic.currency}
+            onOpenMapEditor={basic.mode === 'Offline' && canEditEvent ? handleOpenMapEditor : undefined}
           />
         )}
         {step === 2 && (

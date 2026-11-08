@@ -145,9 +145,8 @@ public sealed class EventPublishedConsumer(
                 layout = layout with { Seats = allocatedSeats };
             }
             else if (tt.SeatDefinitionIds is { Count: > 0 }
-                || layout.GaCapacity is not > 0
                 || tt.Capacity <= 0
-                || tt.Capacity > layout.GaCapacity.Value)
+                || (layout.GaCapacity is { } gaLimit && gaLimit > 0 && tt.Capacity > gaLimit))
             {
                 throw new OutboxPermanentException(
                     $"Section {tt.SeatMapSectionId.Value} for TicketType {tt.TicketTypeId} has invalid GA capacity.");
@@ -157,7 +156,7 @@ public sealed class EventPublishedConsumer(
                 var key = (tt.ShowId, tt.SeatMapSectionId.Value);
                 allocatedGaCapacityBySection.TryGetValue(key, out var allocatedCapacity);
                 allocatedCapacity += tt.Capacity;
-                if (allocatedCapacity > layout.GaCapacity!.Value)
+                if (layout.GaCapacity is { } gaLimit && gaLimit > 0 && allocatedCapacity > gaLimit)
                     throw new OutboxPermanentException(
                         $"GA ticket types exceed section {tt.SeatMapSectionId.Value} capacity for show {tt.ShowId}.");
                 allocatedGaCapacityBySection[key] = allocatedCapacity;

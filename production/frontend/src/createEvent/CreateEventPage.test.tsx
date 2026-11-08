@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CreateEventPage from './CreateEventPage';
 import { setCurrentOrganizationId } from '../shared/organizationContext';
@@ -763,12 +763,13 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     releaseUpdate?.();
   });
 
-  it('tạo và gán map version trước khi ghi hạng reserved và submit event offline', async () => {
+  it('lưu nháp sự kiện và hạng vé mà không tự đồng bộ map version cho các suất (A5)', async () => {
+    let createdTicketPayload: any = null;
     const draftWithReservedTicket = {
       ...mockEventDraft,
       shows: [{
         ...mockEventDraft.shows[0],
-        mapVersionId: 'old-map-version',
+        mapVersionId: 'snapshot-show-1',
         ticketTypes: [
           ...mockEventDraft.shows[0].ticketTypes,
           {
@@ -787,31 +788,11 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(draftWithReservedTicket);
       if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
-      if (url.includes('/api/map/versions/old-map-version')) {
-        return jsonResponse({ venueId: 'venue-456', version: 3, sections: [] });
-      }
-      if (url.includes('/api/map/venues/venue-456/versions')) {
-        return jsonResponse({
-          versionId: 'map-version-1',
-          venueId: 'venue-456',
-          versionNumber: 1,
-          schemaVersion: 1,
-          createdAt: '2026-09-20T00:00:00Z',
-        }, 201);
-      }
-      if (url.includes('/api/map/venues/venue-456')) {
-        return jsonResponse({ venueId: 'venue-456', version: 4, sections: [] });
-      }
       if (init?.method === 'PUT' && url.includes('/api/catalog/events/event-123')) {
-        return jsonResponse({
-          ...draftWithReservedTicket,
-          shows: [{ ...draftWithReservedTicket.shows[0], mapVersionId: null }],
-        });
-      }
-      if (init?.method === 'POST' && url.includes('/api/catalog/shows/show-1/map-version')) {
-        return jsonResponse({ ...draftWithReservedTicket.shows[0], mapVersionId: 'map-version-1' });
+        return jsonResponse(draftWithReservedTicket);
       }
       if (init?.method === 'POST' && url.includes('/api/catalog/shows/show-1/ticket-types')) {
+        createdTicketPayload = JSON.parse(String(init.body));
         return jsonResponse({
           id: 'ticket-new-created',
           showId: 'show-1',
@@ -823,10 +804,8 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
           saleStartAt: '2026-09-01T00:00:00Z',
           saleEndAt: '2026-10-14T23:59:00Z',
           seatMapSectionId: 'section-1',
+          salesMode: 2,
         }, 201);
-      }
-      if (init?.method === 'POST' && url.includes('/api/catalog/events/event-123/submit')) {
-        return jsonResponse({ ...draftWithReservedTicket, status: 1 });
       }
       return jsonResponse(null, 404);
     });
@@ -835,31 +814,18 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     renderEditPage();
     await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
     fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Gửi duyệt sự kiện/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^Lưu$/i })[0]!);
 
     await waitFor(() => {
-      expect(fetchMock.mock.calls.some(([url, init]) =>
-        String(url).includes('/api/catalog/events/event-123/submit') && init?.method === 'POST')).toBe(true);
+      expect(createdTicketPayload).toBeTruthy();
     });
-
-    const callIndex = (fragment: string, method: string) => fetchMock.mock.calls.findIndex(
-      ([url, init]) => String(url).includes(fragment) && init?.method === method,
-    );
-    const versionIndex = callIndex('/api/map/venues/venue-456/versions', 'POST');
-    const assignIndex = callIndex('/api/catalog/shows/show-1/map-version', 'POST');
-    const ticketIndex = callIndex('/api/catalog/shows/show-1/ticket-types', 'POST');
-    expect(versionIndex).toBeGreaterThanOrEqual(0);
-    expect(versionIndex).toBeLessThan(assignIndex);
-    expect(assignIndex).toBeLessThan(ticketIndex);
-    const versionRequest = fetchMock.mock.calls[versionIndex];
-    const versionBody = JSON.parse(String(versionRequest?.[1]?.body)) as { resourceId?: string; expectedVersion?: number };
-    expect(versionBody.resourceId).toBeTruthy();
-    expect(versionBody.resourceId).not.toBe('event-123');
-    expect(versionBody.expectedVersion).toBe(4);
+    // Bỏ tự đồng bộ map: không gọi createMapVersion hay assignMapVersion
     expect(fetchMock.mock.calls.some(([url]) =>
-      String(url).includes('/api/map/versions/old-map-version'))).toBe(true);
+      String(url).includes('/api/map/venues/venue-456/versions'))).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) =>
+      String(url).includes('/api/catalog/shows/show-1/map-version'))).toBe(false);
+    expect(createdTicketPayload.salesMode).toBe(2);
+    expect(createdTicketPayload.seatMapSectionId).toBe('section-1');
   });
 
   it('bỏ qua suất đã đóng: không tạo map version và không ghi hạng vé của suất đó', async () => {
@@ -1289,13 +1255,356 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /^Lưu$/ })[0]!);
 
     await waitFor(() => {
-      expect(ticketPutPayloads).toHaveLength(2);
+      expect(ticketPutPayloads).toHaveLength(1);
     });
-    // First PUT unlinks old section before assignMapVersion
-    expect(ticketPutPayloads[0]?.seatMapSectionId).toBeUndefined();
+    // Direct update: preserves section assignment and sends salesMode without forced unlinking
+    expect(ticketPutPayloads[0]?.seatMapSectionId).toBe('sec-new');
     expect(ticketPutPayloads[0]?.expectedRevision).toBe(2);
-    // Second PUT links the newly selected section 'sec-new'
-    expect(ticketPutPayloads[1]?.seatMapSectionId).toBe('sec-new');
-    expect(ticketPutPayloads[1]?.expectedRevision).toBe(3);
+    expect(ticketPutPayloads[0]?.salesMode).toBe(2);
   });
 });
+
+  it('TC-01: Tạo sự kiện với suất và vé chưa có map, bấm "Lưu nháp và mở map" lưu vé Unconfigured và điều hướng', async () => {
+    let createdEventPayload: any = null;
+    let createdShowPayload: any = null;
+    let createdTicketPayloads: any[] = [];
+    const eventId = 'new-event-tc01';
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/catalog/venues/mine')) return jsonResponse([mockVenue]);
+      if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
+      if (url.includes('/api/map/venues/venue-456')) return jsonResponse({ venueId: 'venue-456', version: 1, sections: [] });
+      if (init?.method === 'POST' && url.includes('/api/catalog/events') && !url.includes('/shows')) {
+        createdEventPayload = JSON.parse(String(init.body));
+        return jsonResponse({
+          id: eventId,
+          title: createdEventPayload.title,
+          status: 0,
+          mode: 0,
+          venueId: 'venue-456',
+          shows: [],
+        }, 201);
+      }
+      if (init?.method === 'POST' && url.includes(`/api/catalog/events/${eventId}/shows`)) {
+        createdShowPayload = JSON.parse(String(init.body));
+        return jsonResponse({
+          id: 'show-tc01-1',
+          eventId,
+          startAt: createdShowPayload.startAt,
+          endAt: createdShowPayload.endAt,
+          status: 0,
+          ticketTypes: [],
+        }, 201);
+      }
+      if (init?.method === 'POST' && url.includes('/api/catalog/shows/show-tc01-1/ticket-types')) {
+        const payload = JSON.parse(String(init.body));
+        createdTicketPayloads.push(payload);
+        return jsonResponse({
+          id: `ticket-tc01-${createdTicketPayloads.length}`,
+          showId: 'show-tc01-1',
+          ...payload,
+          status: 0,
+          revision: 1,
+        }, 201);
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    sessionStorage.setItem('ticketing.create-event-policy-acknowledged', 'true');
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/events/new']}>
+          <Routes>
+            <Route path="/events/new" element={<CreateEventPage />} />
+            <Route path="/my-events/:eventId/map" element={<div data-testid="map-editor-screen">Map Editor Screen</div>} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    // Step 1: Điền thông tin cơ bản
+    fireEvent.change(await screen.findByPlaceholderText('Nhập tên sự kiện...'), {
+      target: { value: 'Sự kiện Chưa Map' },
+    });
+    await screen.findByRole('option', { name: new RegExp(mockVenue.name) });
+    fireEvent.change(screen.getByLabelText('Địa điểm đã lưu'), {
+      target: { value: mockVenue.id },
+    });
+
+    // Step 2: Tạo suất diễn và vé
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+
+    // Bấm Tạo suất diễn
+    fireEvent.click(await screen.findByRole('button', { name: /Tạo suất diễn/i }));
+    const showInputs = screen.getAllByDisplayValue('');
+    const startInput = showInputs.find((el) => el.getAttribute('type') === 'datetime-local');
+    if (startInput) {
+      fireEvent.change(startInput, { target: { value: '2026-11-20T19:00' } });
+    }
+    const endInput = screen.getAllByDisplayValue('').find((el) => el.getAttribute('type') === 'datetime-local');
+    if (endInput) {
+      fireEvent.change(endInput, { target: { value: '2026-11-20T22:00' } });
+    }
+
+    // Tạo loại vé
+    fireEvent.click(await screen.findByRole('button', { name: /Tạo loại vé mới/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Nhập tên loại vé/i), { target: { value: 'Vé Sớm' } });
+
+    // Lưu vé trong modal
+    const modalSaveButtons = screen.getAllByRole('button', { name: /^Lưu$/ });
+    fireEvent.click(modalSaveButtons[modalSaveButtons.length - 1]!);
+
+    // Bấm nút "Lưu nháp và mở map"
+    const openMapButtons = await screen.findAllByRole('button', { name: /Lưu nháp và mở map/i });
+    fireEvent.click(openMapButtons[0]!);
+
+    // Đợi lưu và điều hướng đến Map Editor
+    await waitFor(() => {
+      expect(screen.getByTestId('map-editor-screen')).toBeInTheDocument();
+    });
+
+    expect(createdEventPayload).toBeTruthy();
+    expect(createdTicketPayloads).toHaveLength(1);
+    expect(createdTicketPayloads[0].name).toBe('Vé Sớm');
+    // Vé chưa gán sơ đồ được lưu ở chế độ Unconfigured (0), không tự ép về GA
+    expect(createdTicketPayloads[0].salesMode).toBe(0);
+    expect(createdTicketPayloads[0].seatMapSectionId).toBeUndefined();
+  });
+
+  it('lưu thay đổi chế độ bán salesMode khi các trường khác giữ nguyên', async () => {
+    let ticketPutPayload: any = null;
+    const draftWithUnconfiguredTicket = {
+      ...mockEventDraft,
+      shows: [{
+        ...mockEventDraft.shows[0],
+        ticketTypes: [{
+          ...mockEventDraft.shows[0].ticketTypes[0],
+          id: 'ticket-unconfigured-1',
+          name: 'Vé Thường',
+          price: 100000,
+          capacity: 50,
+          salesMode: 0, // Unconfigured
+          seatMapSectionId: null,
+          revision: 1,
+        }],
+      }],
+    };
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(draftWithUnconfiguredTicket);
+      if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
+      if (url.includes('/api/map/venues/venue-456')) return jsonResponse({ venueId: 'venue-456', version: 1, sections: [{ id: 'sec-1', name: 'Khu A', type: 0, gaCapacity: 100, rows: [] }] });
+      if (init?.method === 'PUT' && url.includes('/api/catalog/events/event-123')) {
+        return jsonResponse(draftWithUnconfiguredTicket);
+      }
+      if (init?.method === 'PUT' && url.includes('/api/catalog/ticket-types/ticket-unconfigured-1')) {
+        ticketPutPayload = JSON.parse(String(init.body));
+        return jsonResponse({
+          ...draftWithUnconfiguredTicket.shows[0].ticketTypes[0],
+          ...ticketPutPayload,
+          revision: 2,
+        });
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderEditPage();
+    await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+
+    // Mở modal sửa vé
+    fireEvent.click(await screen.findByTitle('Chỉnh sửa vé'));
+
+    // Chỉ đổi sang GA tự do (__ga__), giữ nguyên tên, giá, số lượng
+    const sectionSelect = await screen.findByLabelText(/Khu vực sơ đồ ghế/i);
+    fireEvent.change(sectionSelect, { target: { value: '__ga__' } });
+
+    // Lưu trong modal
+    const modalSaveButtons = screen.getAllByRole('button', { name: /^Lưu$/ });
+    fireEvent.click(modalSaveButtons[modalSaveButtons.length - 1]!);
+
+    // Bấm Lưu ở header
+    fireEvent.click(screen.getAllByRole('button', { name: /^Lưu$/i })[0]!);
+
+    await waitFor(() => {
+      expect(ticketPutPayload).toBeTruthy();
+    });
+    expect(ticketPutPayload.salesMode).toBe(1); // GeneralAdmission
+    expect(ticketPutPayload.expectedRevision).toBe(1);
+    expect(ticketPutPayload.seatMapSectionId).toBeUndefined();
+  });
+
+  it('chuyển ID suất mới từ client ID sang backend ID trước khi điều hướng sang Map Editor', async () => {
+    const eventId = 'event-multi-show-id';
+    const show1BackendId = 'show-guid-backend-1';
+    const show2BackendId = 'show-guid-backend-2';
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/catalog/venues/mine')) return jsonResponse([mockVenue]);
+      if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
+      if (url.includes('/api/map/venues/venue-456')) return jsonResponse({ venueId: 'venue-456', version: 1, sections: [] });
+      if (init?.method === 'POST' && url.includes('/api/catalog/events') && !url.includes('/shows')) {
+        return jsonResponse({
+          id: eventId,
+          title: 'Sự kiện 2 suất',
+          status: 0,
+          mode: 0,
+          venueId: 'venue-456',
+          shows: [],
+        }, 201);
+      }
+      if (init?.method === 'POST' && url.includes(`/api/catalog/events/${eventId}/shows`)) {
+        const body = JSON.parse(String(init.body));
+        const isShow2 = body.startAt.includes('11-21');
+        return jsonResponse({
+          id: isShow2 ? show2BackendId : show1BackendId,
+          eventId,
+          startAt: body.startAt,
+          endAt: body.endAt,
+          status: 0,
+          ticketTypes: [],
+        }, 201);
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    sessionStorage.setItem('ticketing.create-event-policy-acknowledged', 'true');
+
+    const MapEditorProbe = () => {
+      const location = useLocation();
+      const params = new URLSearchParams(location.search);
+      return <div data-testid="map-editor-screen" data-showid={params.get('showId') || ''}>Map Editor Screen</div>;
+    };
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/events/new']}>
+          <Routes>
+            <Route path="/events/new" element={<CreateEventPage />} />
+            <Route path="/my-events/:eventId/map" element={<MapEditorProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    // Step 1: Cơ bản
+    fireEvent.change(await screen.findByPlaceholderText('Nhập tên sự kiện...'), {
+      target: { value: 'Sự kiện 2 suất' },
+    });
+    await screen.findByRole('option', { name: new RegExp(mockVenue.name) });
+    fireEvent.change(screen.getByLabelText('Địa điểm đã lưu'), {
+      target: { value: mockVenue.id },
+    });
+
+    // Step 2: Tạo 2 suất diễn
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+
+    // Suất 1
+    fireEvent.click(await screen.findByRole('button', { name: /Tạo suất diễn/i }));
+    const inputs1 = screen.getAllByDisplayValue('');
+    const start1 = inputs1.find((el) => el.getAttribute('type') === 'datetime-local');
+    if (start1) fireEvent.change(start1, { target: { value: '2026-11-20T19:00' } });
+    const end1 = screen.getAllByDisplayValue('').find((el) => el.getAttribute('type') === 'datetime-local');
+    if (end1) fireEvent.change(end1, { target: { value: '2026-11-20T22:00' } });
+
+    // Suất 2
+    fireEvent.click(screen.getByRole('button', { name: /Tạo suất diễn/i }));
+    const inputs2 = screen.getAllByDisplayValue('');
+    const start2 = inputs2.find((el) => el.getAttribute('type') === 'datetime-local');
+    if (start2) fireEvent.change(start2, { target: { value: '2026-11-21T19:00' } });
+    const end2 = screen.getAllByDisplayValue('').find((el) => el.getAttribute('type') === 'datetime-local');
+    if (end2) fireEvent.change(end2, { target: { value: '2026-11-21T22:00' } });
+
+    // Click nút "Cấu hình map cho suất này" của suất 2
+    const configMapButtons = await screen.findAllByRole('button', { name: /Cấu hình map cho suất này/i });
+    expect(configMapButtons.length).toBeGreaterThanOrEqual(2);
+    fireEvent.click(configMapButtons[configMapButtons.length - 1]!);
+
+    // Chờ màn hình Map Editor xuất hiện
+    const probe = await screen.findByTestId('map-editor-screen');
+    expect(probe).toBeInTheDocument();
+
+    // Xác nhận URL được điều hướng có tham số showId là show2BackendId (backend GUID), KHÔNG phải client temp id
+    expect(probe).toHaveAttribute('data-showid', show2BackendId);
+  });
+
+  it('cho phép sửa số lượng vé GA và cho phép bỏ chọn GA chuyển về Chưa cấu hình khi địa điểm chưa có map', async () => {
+    let ticketPutPayload: any = null;
+    const venueWithoutMap = {
+      ...mockVenue,
+      id: 'venue-no-map',
+      name: 'Địa Điểm Chưa Map',
+      hasSeatMap: false,
+    };
+    const draftWithGaTicket = {
+      ...mockEventDraft,
+      venueId: 'venue-no-map',
+      shows: [{
+        ...mockEventDraft.shows[0],
+        ticketTypes: [{
+          ...mockEventDraft.shows[0].ticketTypes[0],
+          id: 'ticket-ga-1',
+          name: 'Vé GA Tự Do',
+          price: 150000,
+          capacity: 100,
+          salesMode: 1, // GeneralAdmission
+          seatMapSectionId: null,
+          revision: 1,
+        }],
+      }],
+    };
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(draftWithGaTicket);
+      if (url.includes('/api/catalog/venues/venue-no-map')) return jsonResponse(venueWithoutMap);
+      if (url.includes('/api/map/venues/venue-no-map')) return jsonResponse(null, 404);
+      if (init?.method === 'PUT' && url.includes('/api/catalog/events/event-123')) {
+        return jsonResponse(draftWithGaTicket);
+      }
+      if (init?.method === 'PUT' && url.includes('/api/catalog/ticket-types/ticket-ga-1')) {
+        ticketPutPayload = JSON.parse(String(init.body));
+        return jsonResponse({
+          ...draftWithGaTicket.shows[0].ticketTypes[0],
+          ...ticketPutPayload,
+          revision: 2,
+        });
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderEditPage();
+    await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+
+    // Mở modal sửa vé GA
+    fireEvent.click(await screen.findByTitle('Chỉnh sửa vé'));
+
+    // Kiểm tra ô capacity KHÔNG bị disabled (không bị khóa bởi giả giá trị __ga__)
+    const capacityInput = screen.getByLabelText(/Tổng số lượng vé/i) as HTMLInputElement;
+    expect(capacityInput).not.toBeDisabled();
+    fireEvent.change(capacityInput, { target: { value: '120' } });
+
+    // Khi địa điểm không có map, checkbox GA xuất hiện. Bỏ chọn GA để chuyển sang Unconfigured (0)
+    const gaCheckbox = screen.getByRole('checkbox', { name: /Mở bán vé tự do/i });
+    expect(gaCheckbox).toBeChecked();
+    fireEvent.click(gaCheckbox);
+    expect(gaCheckbox).not.toBeChecked();
+
+    // Lưu trong modal
+    const modalSaveButtons = screen.getAllByRole('button', { name: /^Lưu$/ });
+    fireEvent.click(modalSaveButtons[modalSaveButtons.length - 1]!);
+
+    // Bấm Lưu ở header
+    fireEvent.click(screen.getAllByRole('button', { name: /^Lưu$/i })[0]!);
+
+    await waitFor(() => {
+      expect(ticketPutPayload).toBeTruthy();
+    });
+    // Vé phải chuyển sang Unconfigured (0), sức chứa được cập nhật thành 120, không bị ép về GA
+    expect(ticketPutPayload.salesMode).toBe(0);
+    expect(ticketPutPayload.capacity).toBe(120);
+    expect(ticketPutPayload.seatMapSectionId).toBeUndefined();
+  });
