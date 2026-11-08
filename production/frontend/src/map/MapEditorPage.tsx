@@ -3,19 +3,26 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   Download,
   Eye,
   Hand,
   ImagePlus,
   Loader2,
   Lock,
+  MapPin,
   MousePointer2,
   PenTool,
   Plus,
   RotateCw,
   Save,
   SquarePlus,
+  Ticket,
   Trash2,
+  Unlink,
   Upload,
   ZoomIn,
   ZoomOut,
@@ -625,6 +632,9 @@ export default function MapEditorPage() {
   // ── Unified Mode State (A3 / A4) ──
   const [isUnifiedMode, setIsUnifiedMode] = useState(false);
   const [editorMode, setEditorMode] = useState<'design' | 'tickets' | 'preview'>('design');
+  // ── Studio Panel Ergonomics State (Level 2) ──
+  const [isLeftCollapsed, setIsLeftCollapsed] = useState(false);
+  const [isRightCollapsed, setIsRightCollapsed] = useState(false);
   const [shows, setShows] = useState<ShowEditorDto[]>([]);
   const [selectedShowId, setSelectedShowId] = useState<string | null>(null);
   const [showTickets, setShowTickets] = useState<TicketTypeDto[]>([]);
@@ -1480,19 +1490,60 @@ export default function MapEditorPage() {
     const cw = containerSize.width;
     const ch = containerSize.height;
     if (cw <= 0 || ch <= 0) return;
-    const s = Math.min((cw - 96) / canvasSize.width, (ch - 48) / canvasSize.height, 1);
+
+    let targetW = canvasSize.width;
+    let targetH = canvasSize.height;
+    let targetOffsetX = 0;
+    let targetOffsetY = 0;
+
+    // Khi chưa có ảnh nền nhưng đã có các khu vực được vẽ,
+    // tự động căn chỉnh và zoom theo bounding box của các khu vực thay vì khung rỗng 1200x800.
+    if (!bgImageObj && zones.length > 0) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const z of zones) {
+        if (z.points && z.points.length >= 4) {
+          const b = polygonBBox(z.points);
+          minX = Math.min(minX, b.minX);
+          minY = Math.min(minY, b.minY);
+          maxX = Math.max(maxX, b.maxX);
+          maxY = Math.max(maxY, b.maxY);
+        }
+      }
+      if (minX < maxX && minY < maxY) {
+        const padding = 100;
+        targetW = (maxX - minX) + padding * 2;
+        targetH = (maxY - minY) + padding * 2;
+        targetOffsetX = minX - padding;
+        targetOffsetY = minY - padding;
+      }
+    }
+
+    const s = Math.min((cw - 96) / targetW, (ch - 48) / targetH, 2.0);
     const fittedScale = Math.max(ZOOM_MIN, s);
     setScale(fittedScale);
     setFitScale(fittedScale);
     setStagePos({
-      x: (cw - canvasSize.width * fittedScale) / 2,
-      y: (ch - canvasSize.height * fittedScale) / 2,
+      x: (cw - targetW * fittedScale) / 2 - targetOffsetX * fittedScale,
+      y: (ch - targetH * fittedScale) / 2 - targetOffsetY * fittedScale,
     });
-  }, [canvasSize, containerSize]);
+  }, [canvasSize, containerSize, bgImageObj, zones]);
+
+  const hasInitialFitRef = useRef(false);
 
   useEffect(() => {
-    fitToScreen();
-  }, [fitToScreen]);
+    hasInitialFitRef.current = false;
+  }, [selectedShowId, editorMode]);
+
+  useEffect(() => {
+    if (loading || containerSize.width <= 0 || containerSize.height <= 0) return;
+    if (!hasInitialFitRef.current) {
+      hasInitialFitRef.current = true;
+      fitToScreen();
+    }
+  }, [loading, containerSize.width, containerSize.height, fitToScreen]);
 
   // ============================================================
   // Zone CRUD helpers
@@ -3819,15 +3870,27 @@ export default function MapEditorPage() {
     return (
       <OrganizerLayout
         activeItem="events"
+        hideSidebar={true}
         title={
-          <span className="block truncate text-sm font-bold text-white">
-            {`Sơ đồ sự kiện${eventTitle ? ` — ${eventTitle}` : ''}`}
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => navigate('/my-events')}
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#1f2937] text-[#9ca3af] hover:border-[#374151] hover:text-white transition"
+              title="Thoát về danh sách sự kiện"
+              aria-label="Thoát về danh sách sự kiện"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <span className="block truncate text-sm font-bold text-white">
+              {`Sơ đồ sự kiện${eventTitle ? ` — ${eventTitle}` : ''}`}
             {(dirty || showDirty) && (
               <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-400">
                 Chưa lưu
               </span>
             )}
           </span>
+          </div>
         }
         headerActions={unifiedHeaderActions}
         onCreateEvent={() => undefined}
@@ -3905,22 +3968,57 @@ export default function MapEditorPage() {
             </div>
           ) : (
             <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
-              {/* Left sidebar: Show Tickets */}
-              <ShowTicketsPanel
-                tickets={showTickets}
-                zones={zones}
-                selectedZone={selectedZone}
-                onCreateTicket={() => setCreateTicketModalOpen(true)}
-                onEditTicket={(t) => setEditTicketModalTarget(t)}
-                onDeleteTicket={handleDeleteTicketAction}
-                onToggleSalesMode={handleToggleSalesModeAction}
-                onAssignToSelectedZone={(tId) => {
-                  if (selectedZone) {
-                    handleAssignTicketToZoneAction(tId, selectedZone.id || selectedZone.clientId);
-                  }
-                }}
-                disabled={saving}
-              />
+              {/* Left sidebar: Collapsible ShowTicketsPanel */}
+              {isLeftCollapsed ? (
+                <aside
+                  data-testid="left-sidebar-rail"
+                  className="flex w-11 shrink-0 flex-col items-center border-r border-[#1f2937] bg-[#111419] py-3 gap-3 z-10"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setIsLeftCollapsed(false)}
+                    aria-label="Mở rộng panel trái"
+                    title="Mở rộng danh sách vé"
+                    className="grid h-8 w-8 place-items-center rounded-lg text-[#9ca3af] hover:bg-[#1f2937] hover:text-white transition"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                  <div className="h-px w-6 bg-[#1f2937]" />
+                  <div
+                    title={`Loại vé của suất (${showTickets.length})`}
+                    className="grid h-8 w-8 place-items-center rounded-lg text-[#38bdf8] bg-[#38bdf8]/15"
+                  >
+                    <Ticket className="h-4 w-4" />
+                  </div>
+                </aside>
+              ) : (
+                <div className="relative flex w-full min-w-0 shrink-0 flex-col lg:w-[280px]">
+                  <button
+                    type="button"
+                    onClick={() => setIsLeftCollapsed(true)}
+                    aria-label="Thu gọn panel trái"
+                    title="Thu gọn panel trái (tăng không gian vẽ)"
+                    className="absolute right-3 top-3.5 z-20 grid h-7 w-7 place-items-center rounded-md text-[#9ca3af] hover:bg-[#1f2937] hover:text-white transition"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <ShowTicketsPanel
+                    tickets={showTickets}
+                    zones={zones}
+                    selectedZone={selectedZone}
+                    onCreateTicket={() => setCreateTicketModalOpen(true)}
+                    onEditTicket={(t) => setEditTicketModalTarget(t)}
+                    onDeleteTicket={handleDeleteTicketAction}
+                    onToggleSalesMode={handleToggleSalesModeAction}
+                    onAssignToSelectedZone={(tId) => {
+                      if (selectedZone) {
+                        handleAssignTicketToZoneAction(tId, selectedZone.id || selectedZone.clientId);
+                      }
+                    }}
+                    disabled={saving}
+                  />
+                </div>
+              )}
 
               {/* Center Canvas */}
               <div
@@ -4347,90 +4445,131 @@ export default function MapEditorPage() {
                 </div>
               </div>
 
-              {/* Right panel: Ticket binding in tickets mode, Zone editing in design mode */}
-              <aside className="w-full min-w-0 shrink-0 overflow-y-auto border-l border-[#1f2937] bg-[#111419] p-4 lg:w-[320px]">
-                {editorMode === 'tickets' ? (
-                  <ZoneTicketPanel
-                    zone={selectedZone}
-                    tickets={showTickets}
-                    allZones={zones}
-                    venueTemplateSection={
-                      selectedZone && venueTemplateMap
-                        ? venueTemplateMap.sections.find(
-                            (s) =>
-                              s.id === selectedZone.id ||
-                              s.name.trim().toLowerCase() === selectedZone.name.trim().toLowerCase(),
-                          )
-                        : null
-                    }
-                    onAssignTicket={(ticketId) => {
-                      if (selectedZone) {
-                        handleAssignTicketToZoneAction(ticketId, selectedZone.id || selectedZone.clientId);
+              {/* Right panel: Collapsible (Ticket binding in tickets mode, Zone editing in design mode) */}
+              {isRightCollapsed ? (
+                <aside
+                  data-testid="right-sidebar-rail"
+                  className="flex w-11 shrink-0 flex-col items-center border-l border-[#1f2937] bg-[#111419] py-3 gap-3 z-10"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setIsRightCollapsed(false)}
+                    aria-label="Mở rộng panel phải"
+                    title="Mở rộng bảng thuộc tính"
+                    className="grid h-8 w-8 place-items-center rounded-lg text-[#9ca3af] hover:bg-[#1f2937] hover:text-white transition"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                </aside>
+              ) : (
+                <aside className="w-full min-w-0 shrink-0 overflow-y-auto border-l border-[#1f2937] bg-[#111419] p-4 lg:w-[320px]">
+                  <div className="mb-3 flex items-center justify-between border-b border-[#1f2937] pb-2">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-[#9ca3af]">
+                      {editorMode === 'tickets' ? 'Gắn vé khu vực' : 'Bảng thuộc tính'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsRightCollapsed(true)}
+                      aria-label="Thu gọn panel phải"
+                      title="Thu gọn bảng thuộc tính (tăng không gian vẽ)"
+                      className="grid h-7 w-7 place-items-center rounded-md text-[#9ca3af] hover:bg-[#1f2937] hover:text-white transition"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {editorMode === 'tickets' ? (
+                    <ZoneTicketPanel
+                      zone={selectedZone}
+                      tickets={showTickets}
+                      allZones={zones}
+                      venueTemplateSection={
+                        selectedZone && venueTemplateMap
+                          ? venueTemplateMap.sections.find(
+                              (s) =>
+                                s.id === selectedZone.id ||
+                                s.name.trim().toLowerCase() === selectedZone.name.trim().toLowerCase(),
+                            )
+                          : null
                       }
-                    }}
-                    onUnassignTicket={handleUnassignTicketAction}
-                    onSwitchModeToDesign={() => setEditorMode('design')}
-                    disabled={saving}
-                  />
-                ) : (
-                  <>
-                    <BackgroundCard
-                      resolvedUrl={bgImageMediaId ? scopedBgImageUrl : resolveMapImageUrl(bgImageUrl)}
-                      loadError={backgroundError}
+                      onAssignTicket={(ticketId) => {
+                        if (selectedZone) {
+                          handleAssignTicketToZoneAction(ticketId, selectedZone.id || selectedZone.clientId);
+                        }
+                      }}
+                      onUnassignTicket={handleUnassignTicketAction}
+                      onSwitchModeToDesign={() => setEditorMode('design')}
                       disabled={saving}
-                      uploading={uploadingBg}
-                      bgRotation={bgRotation}
-                      onRotate={rotateBackground}
-                      onPick={() => fileInputRef.current?.click()}
-                      onRemove={() => {
-                        if (saving) return;
-                        setBgImageObj(null);
-                        setBgImageUrl(undefined);
-                        setBgRotation(0);
-                        setBackgroundError(null);
-                        markDirty();
-                      }}
                     />
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) void handleBgFile(file);
-                        e.target.value = '';
-                      }}
-                    />
+                  ) : (
+                    <>
+                      {/* 1. Zone Properties - Prominently at Top */}
+                      <fieldset disabled={saving} className="min-w-0 border-0 p-0">
+                        <ZoneFormCard
+                          zone={selectedZone}
+                          onPatch={patchSelectedZone}
+                          onAddRow={addRow}
+                          onPatchRow={patchRow}
+                          onRemoveRow={removeRow}
+                          onDelete={() => selectedZone && deleteZone(selectedZone.clientId)}
+                          tickets={isDirectVenueMode ? [] : eventTickets}
+                          effectiveSectionOf={effectiveSectionOf}
+                          capacityValidationUnavailable={isDirectVenueMode ? false : mixedAssignedVersions}
+                          onRelinkTicket={isDirectVenueMode ? undefined : relinkTicket}
+                          addSeatActive={tool === 'addSeat'}
+                          onToggleAddSeat={() => setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))}
+                          hideGaCapacity={true}
+                        />
+                      </fieldset>
 
-                    <fieldset disabled={saving} className="min-w-0 border-0 p-0">
-                      <ZoneFormCard
-                        zone={selectedZone}
-                        onPatch={patchSelectedZone}
-                        onAddRow={addRow}
-                        onPatchRow={patchRow}
-                        onRemoveRow={removeRow}
-                        onDelete={() => selectedZone && deleteZone(selectedZone.clientId)}
-                        addSeatActive={tool === 'addSeat'}
-                        onToggleAddSeat={() => setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))}
-                        hideGaCapacity={true}
-                      />
-
-                      <ZoneListCard
-                        zones={zones}
-                        selectedClientId={selectedClientId}
-                        onSelect={setSelectedClientId}
-                        onFocus={(zone) => {
-                          setSelectedClientId(zone.clientId);
-                          const position = focusOnPolygon(stageRef.current, zone.points, containerSize);
-                          if (position) setStagePos(position);
+                      {/* 2. Background Floorplan - Collapsible Accordion */}
+                      <BackgroundCard
+                        resolvedUrl={bgImageMediaId ? scopedBgImageUrl : resolveMapImageUrl(bgImageUrl)}
+                        loadError={backgroundError}
+                        disabled={saving}
+                        uploading={uploadingBg}
+                        bgRotation={bgRotation}
+                        onRotate={rotateBackground}
+                        onPick={() => fileInputRef.current?.click()}
+                        onRemove={() => {
+                          if (saving) return;
+                          setBgImageObj(null);
+                          setBgImageUrl(undefined);
+                          setBgRotation(0);
+                          setBackgroundError(null);
+                          markDirty();
                         }}
-                        onDelete={deleteZone}
                       />
-                    </fieldset>
-                  </>
-                )}
-              </aside>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void handleBgFile(file);
+                          e.target.value = '';
+                        }}
+                      />
+
+                      {/* 3. Zone List Card - Bottom secondary list */}
+                      <fieldset disabled={saving} className="min-w-0 border-0 p-0">
+                        <ZoneListCard
+                          zones={zones}
+                          selectedClientId={selectedClientId}
+                          onSelect={setSelectedClientId}
+                          onFocus={(zone) => {
+                            setSelectedClientId(zone.clientId);
+                            const position = focusOnPolygon(stageRef.current, zone.points, containerSize);
+                            if (position) setStagePos(position);
+                          }}
+                          onDelete={deleteZone}
+                        />
+                      </fieldset>
+                    </>
+                  )}
+                </aside>
+              )}
             </div>
           )}
 
@@ -4486,12 +4625,24 @@ export default function MapEditorPage() {
   return (
     <OrganizerLayout
       activeItem={isDirectVenueMode ? 'venues' : 'events'}
+      hideSidebar={true}
       title={
-        <span className="block truncate text-sm font-bold text-white">
-          {isDirectVenueMode ? `Sơ đồ mẫu — ${venueName || 'Địa điểm'}` : `Sơ đồ chỗ ngồi${eventTitle ? ` — ${eventTitle}` : ''}`}
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => navigate(isDirectVenueMode ? '/admin/venues' : '/my-events')}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#1f2937] text-[#9ca3af] hover:border-[#374151] hover:text-white transition"
+            title="Thoát về danh sách"
+            aria-label="Thoát về danh sách"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <span className="block truncate text-sm font-bold text-white">
+            {isDirectVenueMode ? `Sơ đồ mẫu — ${venueName || 'Địa điểm'}` : `Sơ đồ chỗ ngồi${eventTitle ? ` — ${eventTitle}` : ''}`}
           {dirty && <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-400">Chưa lưu</span>}
           {versionSyncPending && <span className="ml-1 text-[10px] text-amber-300">Đang đồng bộ version</span>}
         </span>
+        </div>
       }
       headerActions={headerActions}
       onCreateEvent={() => undefined}
@@ -4975,7 +5126,57 @@ export default function MapEditorPage() {
             </div>
 
             {/* Sidebar */}
-            <aside className="w-full min-w-0 shrink-0 overflow-y-auto border-l border-[#1f2937] bg-[#111419] p-4 lg:w-[320px]">
+            {isRightCollapsed ? (
+              <aside
+                data-testid="venue-right-sidebar-rail"
+                className="flex w-11 shrink-0 flex-col items-center border-l border-[#1f2937] bg-[#111419] py-3 gap-3 z-10"
+              >
+                <button
+                  type="button"
+                  onClick={() => setIsRightCollapsed(false)}
+                  aria-label="Mở rộng panel phải"
+                  title="Mở rộng bảng thuộc tính"
+                  className="grid h-8 w-8 place-items-center rounded-lg text-[#9ca3af] hover:bg-[#1f2937] hover:text-white transition"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+              </aside>
+            ) : (
+              <aside className="w-full min-w-0 shrink-0 overflow-y-auto border-l border-[#1f2937] bg-[#111419] p-4 lg:w-[320px]">
+                <div className="mb-3 flex items-center justify-between border-b border-[#1f2937] pb-2">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-[#9ca3af]">
+                    Bảng thuộc tính
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsRightCollapsed(true)}
+                    aria-label="Thu gọn panel phải"
+                    title="Thu gọn bảng thuộc tính (tăng không gian vẽ)"
+                    className="grid h-7 w-7 place-items-center rounded-md text-[#9ca3af] hover:bg-[#1f2937] hover:text-white transition"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+
+              {/* 1. Zone Properties - Prominent at Top */}
+              <fieldset disabled={mapLocked || saving} className="min-w-0 border-0 p-0">
+                <ZoneFormCard
+                  zone={selectedZone}
+                  onPatch={patchSelectedZone}
+                  onAddRow={addRow}
+                  onPatchRow={patchRow}
+                  onRemoveRow={removeRow}
+                  onDelete={() => selectedZone && deleteZone(selectedZone.clientId)}
+                  tickets={isDirectVenueMode ? [] : eventTickets}
+                  effectiveSectionOf={effectiveSectionOf}
+                  capacityValidationUnavailable={isDirectVenueMode ? false : mixedAssignedVersions}
+                  onRelinkTicket={isDirectVenueMode ? undefined : relinkTicket}
+                  addSeatActive={tool === 'addSeat'}
+                  onToggleAddSeat={() => setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))}
+                />
+              </fieldset>
+
+              {/* 2. Background Floorplan - Collapsible Accordion */}
               <BackgroundCard
                 resolvedUrl={bgImageMediaId ? scopedBgImageUrl : resolveMapImageUrl(bgImageUrl)}
                 loadError={backgroundError}
@@ -5005,18 +5206,8 @@ export default function MapEditorPage() {
                 }}
               />
 
+              {/* 3. Zone List Card - Bottom secondary list */}
               <fieldset disabled={mapLocked || saving} className="min-w-0 border-0 p-0">
-                <ZoneFormCard
-                  zone={selectedZone}
-                  onPatch={patchSelectedZone}
-                  onAddRow={addRow}
-                  onPatchRow={patchRow}
-                  onRemoveRow={removeRow}
-                  onDelete={() => selectedZone && deleteZone(selectedZone.clientId)}
-                  addSeatActive={tool === 'addSeat'}
-                  onToggleAddSeat={() => setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))}
-                />
-
                 <ZoneListCard
                   zones={zones}
                   selectedClientId={selectedClientId}
@@ -5036,6 +5227,7 @@ export default function MapEditorPage() {
                   : 'Sau khi lưu, dùng ID khu vực làm Seat map section khi tạo hạng vé Reserved Seating. Khách hàng sẽ thấy đúng sơ đồ này ở trang sự kiện.'}
               </p>
             </aside>
+            )}
           </div>
         )}
       </div>
@@ -5071,63 +5263,114 @@ function BackgroundCard({
   onPick: () => void;
   onRemove: () => void;
 }) {
+  const [isOpen, setIsOpen] = useState(false);
   const resolved = resolvedUrl;
   return (
-    <section className="mb-4">
-      <h2 className="mb-2 text-[11px] font-black uppercase tracking-wider text-[#6b7280]">Ảnh mặt bằng</h2>
-      {loadError && <p role="alert" className="mb-2 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] text-red-200">{loadError}</p>}
-      {resolved ? (
-        <div className="overflow-hidden rounded-xl border border-[#1f2937] bg-[#1c212b]">
-          <img src={resolved} alt="Ảnh mặt bằng" className="h-28 w-full object-cover" />
-          <div className="flex items-center justify-between px-3 py-2">
+    <section className="mb-4 rounded-xl border border-[#1f2937] bg-[#14181f] p-3">
+      <div
+        className="flex cursor-pointer items-center justify-between select-none"
+        onClick={() => setIsOpen(!isOpen)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setIsOpen(!isOpen);
+          }
+        }}
+        aria-expanded={isOpen}
+      >
+        <div className="flex items-center gap-2">
+          <ImagePlus className="h-4 w-4 text-[#9ca3af]" />
+          <h2 className="text-[11px] font-black uppercase tracking-wider text-[#9ca3af]">
+            Ảnh mặt bằng
+          </h2>
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+              resolved
+                ? 'bg-[#22c55e]/15 text-[#22c55e]'
+                : 'bg-[#1f2937] text-[#6b7280]'
+            }`}
+          >
+            {resolved ? 'Đã có ảnh' : 'Chưa có'}
+          </span>
+        </div>
+        <div className="flex items-center gap-1">
+          <span className="text-[10px] text-[#6b7280]">
+            {isOpen ? 'Thu gọn' : 'Mở rộng'}
+          </span>
+          <div className="grid h-6 w-6 place-items-center rounded text-[#9ca3af]">
+            {isOpen ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </div>
+        </div>
+      </div>
+
+      {loadError && (
+        <p role="alert" className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] text-red-200">
+          {loadError}
+        </p>
+      )}
+
+      {isOpen && (
+        <div className="mt-3 border-t border-[#1f2937] pt-3">
+          {resolved ? (
+            <div className="overflow-hidden rounded-xl border border-[#1f2937] bg-[#1c212b]">
+              <img src={resolved} alt="Ảnh mặt bằng" className="h-28 w-full object-cover" />
+              <div className="flex items-center justify-between px-3 py-2">
+                <button
+                  type="button"
+                  onClick={onPick}
+                  disabled={disabled || uploading}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#9ca3af] transition hover:text-[#22c55e] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ImagePlus className="h-3.5 w-3.5" /> Đổi ảnh
+                </button>
+                <button
+                  type="button"
+                  onClick={onRemove}
+                  disabled={disabled}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-red-400 transition hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Gỡ ảnh
+                </button>
+              </div>
+              <div className="border-t border-[#1f2937] px-3 py-2">
+                <button
+                  type="button"
+                  onClick={onRotate}
+                  disabled={disabled}
+                  title="Xoay ảnh nền 90° theo chiều kim đồng hồ — các khu vực vẽ sẵn xoay theo ảnh"
+                  className="flex w-full items-center justify-between text-[11px] font-bold text-[#9ca3af] transition hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <RotateCw className="h-3.5 w-3.5" /> Xoay ảnh nền
+                  </span>
+                  <span className="rounded bg-[#262c38] px-1.5 py-0.5 text-[10px] tabular-nums">{bgRotation ?? 0}°</span>
+                </button>
+              </div>
+            </div>
+          ) : (
             <button
               type="button"
               onClick={onPick}
               disabled={disabled || uploading}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#9ca3af] transition hover:text-[#22c55e] disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[#1f2937] bg-[#1c212b] px-4 py-6 text-center transition hover:border-[#22c55e]/50 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <ImagePlus className="h-3.5 w-3.5" /> Đổi ảnh
-            </button>
-            <button
-              type="button"
-              onClick={onRemove}
-              disabled={disabled}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-red-400 transition hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Trash2 className="h-3.5 w-3.5" /> Gỡ ảnh
-            </button>
-          </div>
-          <div className="border-t border-[#1f2937] px-3 py-2">
-            <button
-              type="button"
-              onClick={onRotate}
-              disabled={disabled}
-              title="Xoay ảnh nền 90° theo chiều kim đồng hồ — các khu vực vẽ sẵn xoay theo ảnh"
-              className="flex w-full items-center justify-between text-[11px] font-bold text-[#9ca3af] transition hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <span className="inline-flex items-center gap-1">
-                <RotateCw className="h-3.5 w-3.5" /> Xoay ảnh nền
+              {uploading ? (
+                <Loader2 className="h-5 w-5 animate-spin text-[#22c55e]" />
+              ) : (
+                <ImagePlus className="h-5 w-5 text-[#6b7280]" />
+              )}
+              <span className="text-xs font-semibold text-[#9ca3af]">
+                {uploading ? 'Đang tải ảnh lên...' : 'Tải ảnh sơ đồ tổng thể (PNG/JPG)'}
               </span>
-              <span className="rounded bg-[#262c38] px-1.5 py-0.5 text-[10px] tabular-nums">{bgRotation ?? 0}°</span>
             </button>
-          </div>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={onPick}
-          disabled={disabled || uploading}
-          className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[#1f2937] bg-[#1c212b] px-4 py-8 text-center transition hover:border-[#22c55e]/50 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {uploading ? (
-            <Loader2 className="h-5 w-5 animate-spin text-[#22c55e]" />
-          ) : (
-            <ImagePlus className="h-5 w-5 text-[#6b7280]" />
           )}
-          <span className="text-xs font-semibold text-[#9ca3af]">
-            {uploading ? 'Đang tải ảnh lên...' : 'Tải ảnh sơ đồ tổng thể (PNG/JPG)'}
-          </span>
-        </button>
+        </div>
       )}
     </section>
   );
@@ -5140,6 +5383,10 @@ function ZoneFormCard({
   onPatchRow,
   onRemoveRow,
   onDelete,
+  tickets = [],
+  effectiveSectionOf,
+  capacityValidationUnavailable = false,
+  onRelinkTicket,
   addSeatActive = false,
   onToggleAddSeat,
   hideGaCapacity = false,
@@ -5151,6 +5398,11 @@ function ZoneFormCard({
   onPatchRow: (index: number, patch: Partial<EditorZone['rows'][number]>) => void;
   onRemoveRow: (index: number) => void;
   onDelete: () => void;
+  /** Hạng vé sự kiện (đã áp pending relinks ở parent) — nguồn liên kết khu vực */
+  tickets?: EventTicketLink[];
+  effectiveSectionOf?: (ticket: EventTicketLink) => string | undefined;
+  capacityValidationUnavailable?: boolean;
+  onRelinkTicket?: (ticketId: string, sectionId: string | undefined, sectionClientId?: string, sectionName?: string) => void;
   addSeatActive?: boolean;
   onToggleAddSeat?: () => void;
 }) {
@@ -5163,6 +5415,23 @@ function ZoneFormCard({
       </section>
     );
   }
+
+  // ===== Liên kết khu vực ↔ hạng vé + auto-validate capacity =====
+  const zoneKey = zone.id || zone.clientId;
+  // Loại bỏ ticket trùng id để phép tính sức chứa không bị cộng lặp.
+  const uniqueTickets = [...new Map((tickets ?? []).map((t) => [t.id, t] as const)).values()];
+  const linkedTickets = uniqueTickets.filter((t) => effectiveSectionOf?.(t) === zoneKey);
+  const availableTickets = zone.type === 0
+    ? uniqueTickets.filter((t) => effectiveSectionOf?.(t) !== zoneKey)
+    : [];
+  const linkedByShow = new Map<string, number>();
+  for (const ticket of linkedTickets) {
+    linkedByShow.set(ticket.showId, (linkedByShow.get(ticket.showId) ?? 0) + ticket.capacity);
+  }
+  // A section can be shared by different shows; capacity is consumed once per
+  // show, so the largest show total is the meaningful limit.
+  const linkedCapacity = Math.max(0, ...linkedByShow.values());
+  const zoneCap = zone.type === 0 ? Math.max(0, Math.floor(zone.gaCapacity || 0)) : zoneSeatCapacity(zone);
 
   const renumberRow = (index: number, pattern: 'sequential' | 'descending' | 'odd' | 'even') => {
     const row = zone.rows[index];
@@ -5183,6 +5452,7 @@ function ZoneFormCard({
     }));
     onPatchRow(index, { seatCount: numberedSeats.filter((seat) => seat.active).length, seats: numberedSeats });
   };
+  const overBy = linkedCapacity - zoneCap;
 
   return (
     <section className="mb-4 rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
@@ -5334,6 +5604,82 @@ function ZoneFormCard({
             Click lên ghế để <strong className="text-[#9ca3af]">tắt/bật</strong> (ghế xám = ngừng bán).
             &quot;Thêm ghế&quot; đặt ghế mới tại điểm click, vào hàng gần nhất.
           </p>
+        </div>
+      )}
+
+      {/* ===== Liên kết khu vực ↔ hạng vé ===== */}
+      {(onRelinkTicket || tickets.length > 0) && (
+        <div className="mt-3 rounded-lg border border-[#38bdf8]/25 bg-[#38bdf8]/5 p-2.5">
+          <label className="mb-1.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#7dd3fc]">
+            <MapPin className="h-3 w-3" /> Liên kết hạng vé
+          </label>
+
+          {linkedTickets.length > 0 ? (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {linkedTickets.map((ticket) => (
+                <span
+                  key={ticket.id}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#38bdf8]/40 bg-[#0c0f12] px-2 py-0.5 text-[10px] font-bold text-[#e2e8f0]"
+                >
+                  {ticket.name}
+                  <span className="font-normal text-[#7dd3fc]">{ticket.capacity} vé</span>
+                  {effectiveSectionOf && onRelinkTicket && (
+                    <button
+                      type="button"
+                      aria-label={`Bỏ liên kết ${ticket.name}`}
+                      onClick={() => onRelinkTicket(ticket.id, undefined, undefined)}
+                      className="text-[#64748b] transition hover:text-red-400"
+                    >
+                      <Unlink className="h-3 w-3" />
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="mb-2 text-[10px] leading-relaxed text-[#64748b]">
+              Chưa gắn hạng vé nào — khu vực sẽ không hiện giá trên trang sự kiện.
+            </p>
+          )}
+
+          {zone.type === 1 && (
+            <p className="mb-2 text-[10px] leading-relaxed text-[#94a3b8]">
+              Với khu ghế cố định, hãy chọn khu vực và ghế trong phần Lịch suất diễn. Tại đây chỉ có thể gắn hạng vé GA.
+            </p>
+          )}
+
+          {zone.type === 0 && availableTickets.length > 0 && onRelinkTicket && (
+            <select
+              value=""
+              onChange={(e) => {
+                if (e.target.value) onRelinkTicket(e.target.value, zone.id || undefined, zone.clientId, zone.name);
+              }}
+              className="w-full rounded-md border border-[#1f2937] bg-[#0c0f12] px-2 py-1.5 text-[11px] text-white outline-none focus:border-[#38bdf8] [color-scheme:dark]"
+            >
+              <option value="">＋ Gắn hạng vé với khu vực này…</option>
+              {availableTickets.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} · {t.capacity} vé
+                </option>
+              ))}
+            </select>
+          )}
+
+          {capacityValidationUnavailable ? (
+            <p className="mt-1.5 text-[10px] font-bold text-amber-400">
+              ⚠ Các suất đang dùng nhiều map version; kiểm tra sức chứa sẽ do Catalog thực hiện sau khi đồng bộ.
+            </p>
+          ) : (
+            <p
+              className={`mt-1.5 text-[10px] font-bold ${
+                overBy > 0 ? 'text-red-400' : linkedCapacity > 0 ? 'text-emerald-400' : 'text-[#64748b]'
+              }`}
+            >
+              {overBy > 0
+                ? `⚠ Vượt ${overBy.toLocaleString('vi-VN')} chỗ ở một suất — giảm capacity hạng vé hoặc thêm ghế/hàng rồi lưu lại`
+                : `Sức chứa ${zoneCap.toLocaleString('vi-VN')} / suất · hạng vé cần ${linkedCapacity.toLocaleString('vi-VN')}${linkedCapacity > 0 ? ' ✓' : ''}`}
+            </p>
+          )}
         </div>
       )}
 

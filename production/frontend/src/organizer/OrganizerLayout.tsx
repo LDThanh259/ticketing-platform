@@ -47,6 +47,8 @@ export interface OrganizerLayoutProps {
   onNavigateAccount?: () => void;
   onLogout?: () => void;
   children: ReactNode;
+  /** Ẩn sidebar tổng bên trái (dành riêng cho chế độ Studio / Map Editor) */
+  hideSidebar?: boolean;
 }
 
 // ============================================================
@@ -285,6 +287,7 @@ export default function OrganizerLayout({
   onNavigateAccount,
   onLogout,
   children,
+  hideSidebar = false,
 }: OrganizerLayoutProps) {
   // displayName từ /api/v1/account/profile, fallback userName → email → "Tài khoản".
   // Không dùng session.subject (user id) làm tên hiển thị.
@@ -326,22 +329,28 @@ export default function OrganizerLayout({
   return (
     <div className="flex h-screen overflow-hidden bg-[#111419] text-white">
       {/* ── LEFT SIDEBAR ── */}
-      <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} locale={locale} setLocale={setLocale} />
-      {mobileOpen && <div className="fixed inset-0 z-50 lg:hidden">
-        <button type="button" aria-label={locale === 'en' ? 'Close menu' : 'Đóng menu'} onClick={closeMobileMenu} className="absolute inset-0 bg-black/70" />
-        <div id="organizer-mobile-nav" role="dialog" aria-modal="true" aria-label={locale === 'en' ? 'Organizer navigation' : 'Điều hướng ban tổ chức'} className="absolute inset-y-0 left-0 shadow-2xl">
-          <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} locale={locale} setLocale={setLocale} mobile onMobileNavigate={closeMobileMenu} />
+      {!hideSidebar && (
+        <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} locale={locale} setLocale={setLocale} />
+      )}
+      {!hideSidebar && mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <button type="button" aria-label={locale === 'en' ? 'Close menu' : 'Đóng menu'} onClick={closeMobileMenu} className="absolute inset-0 bg-black/70" />
+          <div id="organizer-mobile-nav" role="dialog" aria-modal="true" aria-label={locale === 'en' ? 'Organizer navigation' : 'Điều hướng ban tổ chức'} className="absolute inset-y-0 left-0 shadow-2xl">
+            <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} locale={locale} setLocale={setLocale} mobile onMobileNavigate={closeMobileMenu} />
+          </div>
         </div>
-      </div>}
+      )}
 
       {/* ── MAIN COLUMN ── */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Top bar */}
         <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[#1f2937] bg-[#111419] px-5 sm:px-7">
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            <button ref={menuButtonRef} type="button" aria-label={locale === 'en' ? 'Open menu' : 'Mở menu'} aria-expanded={mobileOpen} aria-controls="organizer-mobile-nav" onClick={() => setMobileOpen(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#374151] text-[#e5e7eb] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e] lg:hidden">
-              <Menu className="h-4 w-4" aria-hidden="true" />
-            </button>
+            {!hideSidebar && (
+              <button ref={menuButtonRef} type="button" aria-label={locale === 'en' ? 'Open menu' : 'Mở menu'} aria-expanded={mobileOpen} aria-controls="organizer-mobile-nav" onClick={() => setMobileOpen(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#374151] text-[#e5e7eb] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e] lg:hidden">
+                <Menu className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
             <div className="min-w-0 flex-1">{title}</div>
           </div>
 

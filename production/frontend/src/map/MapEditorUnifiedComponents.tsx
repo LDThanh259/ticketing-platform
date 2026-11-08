@@ -229,6 +229,7 @@ interface ShowTicketsPanelProps {
   onToggleSalesMode: (ticketId: string, currentMode: TicketSalesMode | undefined) => void;
   onAssignToSelectedZone?: (ticketId: string) => void;
   disabled?: boolean;
+  isEmbedded?: boolean;
 }
 
 export function ShowTicketsPanel({
@@ -241,6 +242,7 @@ export function ShowTicketsPanel({
   onToggleSalesMode,
   onAssignToSelectedZone,
   disabled = false,
+  isEmbedded = false,
 }: ShowTicketsPanelProps) {
   const getZoneForTicket = (ticket: TicketTypeDto): EditorZone | undefined => {
     if (!ticket.seatMapSectionId) return undefined;
@@ -249,8 +251,13 @@ export function ShowTicketsPanel({
     );
   };
 
+  const ContainerTag = isEmbedded ? 'div' : 'aside';
+  const containerClass = isEmbedded
+    ? 'flex w-full min-w-0 flex-1 flex-col'
+    : 'flex w-full min-w-0 shrink-0 flex-col border-r border-[#1f2937] bg-[#111419] p-4 lg:w-[280px]';
+
   return (
-    <aside className="flex w-full min-w-0 shrink-0 flex-col border-r border-[#1f2937] bg-[#111419] p-4 lg:w-[280px]">
+    <ContainerTag className={containerClass}>
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Ticket className="h-4 w-4 text-[#38bdf8]" />
@@ -419,7 +426,7 @@ export function ShowTicketsPanel({
           })
         )}
       </div>
-    </aside>
+    </ContainerTag>
   );
 }
 
