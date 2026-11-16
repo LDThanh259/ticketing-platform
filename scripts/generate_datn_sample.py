@@ -963,26 +963,37 @@ def add_conclusion(doc):
     add_h1(doc, "KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN", break_before=True)
     add_h2(doc, "Kết luận")
     add_body(doc,
-        "Đồ án đã xây dựng được hệ thống quản lý bán vé sự kiện trực tuyến hoàn chỉnh, đáp ứng các yêu cầu chức năng và phi chức năng "
-        "đã đề ra. Hệ thống bao gồm các module quản lý danh mục, sơ đồ, tồn kho, giữ chỗ, thanh toán, vé, check-in, media, thông báo "
-        "và quản trị; đồng thời áp dụng các biện pháp bảo mật, kiểm thử và triển khai bằng Docker.")
+        "Đồ án đã xây dựng hệ thống quản lý bán vé sự kiện trực tuyến theo kiến trúc modular monolith với 10 module nghiệp vụ, "
+        "11 DbContext và 67 DbSet. Backend dùng ASP.NET Core trên .NET 10, frontend dùng React 18 và TypeScript, dữ liệu chính "
+        "là PostgreSQL 16. Hệ thống hiện có 231 route thuộc 28 nhóm chức năng với 284 use case, được kiểm chứng bằng 1.383 test "
+        "method ở backend và 466 test ở frontend.")
     add_body(doc,
-        "Kết quả đạt được khẳng định tính khả thi của kiến trúc modular monolith trong bài toán bán vé, đồng thời tạo nền tảng để mở rộng "
-        "các tính năng nâng cao trong tương lai.")
+        "Các bài toán cốt lõi đã được giải quyết: chống đặt trùng bằng giữ chỗ có thời hạn kết hợp ràng buộc duy nhất ở cơ sở dữ liệu; "
+        "toàn vẹn dữ liệu bằng transaction và cơ chế outbox/inbox; thanh toán an toàn bằng xác minh chữ ký webhook và idempotency key; "
+        "kiểm soát vé bằng QR ký ES256 với tokenVersion chống dùng lại. Ở phạm vi MVP, hệ thống đáp ứng được luồng bán vé khép kín "
+        "từ khám phá sự kiện đến check-in tại cổng.")
+    add_body(doc,
+        "Cần nhấn mạnh rằng các kết quả trên là kết quả của quá trình phát triển và kiểm thử tự động trong phạm vi đồ án; hệ thống "
+        "chưa được vận hành ở môi trường production thật, nên các chỉ số phi chức năng vẫn là mục tiêu thiết kế chứ chưa phải số "
+        "liệu đo được trên tải thực tế.")
     add_h2(doc, "Hạn chế")
     for t in [
-        "Dữ liệu và kịch bản kiểm thử chủ yếu là dữ liệu mẫu, chưa đánh giá trên quy mô production thật.",
-        "Một số tính năng nâng cao như đa tiền tệ, đa ngôn ngữ, ứng dụng di động chưa được triển khai.",
-        "Kiểm thử tải và bảo mật mới ở mức cơ bản, cần được thực hiện đầy đủ hơn trước khi vận hành thật.",
+        "Chưa có bằng chứng runtime ở quy mô production: migration chưa được rehearsal trên dữ liệu production, chưa có smoke test staging đầy đủ.",
+        "Thanh toán: PayPal sandbox E2E chưa được chạy trong đợt triển khai này; VNPAY đang tạm hoãn theo quyết định phạm vi MVP.",
+        "Kiểm thử tải mới dừng ở kịch bản k6, chưa có báo cáo kết quả; các chỉ số p50/p95/p99 là mục tiêu thiết kế, chưa đo.",
+        "Check-in ngoại tuyến có code nhưng chưa được đóng go-live; đồng bộ nhiều máy quét và QR động vẫn thuộc hướng phát triển.",
+        "Chưa hỗ trợ hoàn tiền một phần, chưa có guest checkout, chưa có ví điện tử hay chương trình khách hàng thân thiết.",
+        "Tài liệu OpenAPI mới bao phủ 71/231 route, chưa phải hợp đồng đầy đủ cho toàn hệ thống.",
     ]:
         add_bullet(doc, t)
     add_h2(doc, "Hướng phát triển")
     for t in [
-        "Xây dựng ứng dụng di động cho khách hàng và nhân viên check-in.",
-        "Bổ sung phân tích dữ liệu, báo cáo doanh thu và dự báo nhu cầu.",
-        "Mở rộng cổng thanh toán, ví điện tử và chương trình khách hàng thân thiết.",
-        "Tích hợp AI hỗ trợ gợi ý chỗ ngồi, phát hiện gian lận và chăm sóc khách hàng.",
-        "Hoàn thiện quy trình CI/CD, giám sát và tối ưu hiệu năng.",
+        "Hoàn thiện bằng chứng runtime: chạy load test k6, E2E PayPal sandbox, rehearsal migration trên PostgreSQL giống production.",
+        "Mở rộng phương thức thanh toán và tiền tệ; hoàn thiện quy trình đối soát và hoàn tiền một phần.",
+        "Hoàn thiện check-in ngoại tuyến, đồng bộ đa thiết bị và QR động để tăng mức bảo mật.",
+        "Bổ sung ứng dụng di động, PWA và đa ngôn ngữ cho khách hàng.",
+        "Tăng cường phân tích dữ liệu, báo cáo doanh thu và dự báo nhu cầu.",
+        "Hoàn thiện OpenAPI và CI/CD, giám sát, tối ưu hiệu năng theo số liệu đo thực tế.",
     ]:
         add_bullet(doc, t)
 
@@ -999,6 +1010,9 @@ def add_references(doc):
         "Docker, “Docker Compose documentation,” 2026. [Online]. Available: https://docs.docker.com/compose/",
         "RabbitMQ, “RabbitMQ documentation,” 2026. [Online]. Available: https://www.rabbitmq.com/docs/",
         "OpenIddict, “OpenIddict documentation,” 2026. [Online]. Available: https://documentation.openiddict.com/",
+        "Microsoft, “ASP.NET Core SignalR documentation,” 2026. [Online]. Available: https://learn.microsoft.com/aspnet/core/signalr/",
+        "Grafana Labs, “k6 documentation,” 2026. [Online]. Available: https://grafana.com/docs/k6/",
+        "OWASP, “OWASP Application Security Verification Standard 4.0,” 2020.",
         "Trường Đại học Xây dựng Hà Nội, “Quy định tổ chức thực hiện và đánh giá Đồ án tốt nghiệp,” 2026.",
     ]
     for i, ref in enumerate(refs, 1):
@@ -1056,9 +1070,9 @@ def add_appendix(doc):
     add_table(doc,
         ["Tuần", "Nội dung công việc", "Kết quả"],
         [
-            ["1–2", "Khảo sát, phân tích yêu cầu", "Use case, yêu cầu chức năng"],
-            ["3–4", "Thiết kế kiến trúc, CSDL", "Sơ đồ kiến trúc, ERD"],
-            ["5–6", "Triển khai Identity, Catalog", "API quản lý sự kiện"],
+            ["1–2", "Khảo sát, phân tích yêu cầu, kiểm kê tài liệu", "Use case, yêu cầu chức năng"],
+            ["3–4", "Thiết kế kiến trúc, CSDL, API", "Sơ đồ kiến trúc, ERD, danh mục API"],
+            ["5–6", "Triển khai Identity, Catalog, MapDefinition", "API quản lý sự kiện, sơ đồ ghế"],
             ["7–8", "Triển khai Inventory, Booking", "Giữ chỗ, đặt hàng"],
             ["9–10", "Triển khai Payment, Ticketing", "Thanh toán, phát hành vé"],
             ["11–12", "Triển khai Admission, Media, Notification", "Check-in, upload, thông báo"],
