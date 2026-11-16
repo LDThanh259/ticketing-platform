@@ -48,6 +48,29 @@ Môi trường hiện tại không có công cụ chuyển DOCX → PDF:
 3. **File → Save As** (hoặc *Export*) → chọn định dạng **PDF**.
 4. Ghi đè `docs/DATN-BaoCaoMau.pdf`.
 
+## 3.1. Không chạy được test trong môi trường này
+
+Mục 3.6 của báo cáo hiện ghi **số lượng test đếm được từ source**, không phải kết quả thực thi. Lý do:
+
+| Điều kiện | Thực tế |
+|---|---|
+| .NET SDK | Máy có 8.0.303 và 9.0.103; **không có SDK 10.0** trong khi mọi project target `net10.0` |
+| NuGet restore | `dotnet build` dừng ở *Determining projects to restore...* rồi fail với 0 error — không tải được package |
+| Node / npm | Có Node v24.19.0 và `node_modules` đã cài, nhưng chưa chạy `npm test` |
+
+### Cách chạy để lấy số liệu thật
+
+```powershell
+# Backend: mỗi suite một process
+.\scripts\test.ps1
+
+# Frontend
+cd production\frontend
+npm test
+```
+
+Sau khi có kết quả, cập nhật mục 3.6 và bảng 3.3 trong `scripts/generate_datn_sample.py` rồi sinh lại DOCX.
+
 ## 4. Checklist nghiệm thu
 
 ### 4.1. Nội dung
