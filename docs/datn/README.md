@@ -1,0 +1,36 @@
+# Hoàn thiện báo cáo ĐATN — sổ làm việc
+
+Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo có nội dung và minh chứng khớp mã nguồn hiện tại.
+
+- Bản mẫu hiện tại: [DATN-BaoCaoMau.docx](../DATN-BaoCaoMau.docx), [DATN-BaoCaoMau.pdf](../DATN-BaoCaoMau.pdf)
+- Script sinh DOCX: [scripts/generate_datn_sample.py](../../scripts/generate_datn_sample.py)
+- Ngày bắt đầu: chưa chốt. Tuần 1–8 là thứ tự tương đối, chưa gắn ngày lịch.
+
+## Tài liệu trong sổ làm việc
+
+| File | Nội dung | Tuần |
+|---|---|---|
+| [01-kiem-ke-bao-cao-mau.md](01-kiem-ke-bao-cao-mau.md) | Kiểm kê cấu trúc DOCX, bảng, placeholder, lỗi bố cục | 1 |
+| [02-ma-tran-muc-bao-cao-nguon.md](02-ma-tran-muc-bao-cao-nguon.md) | Ma trận `mục báo cáo → nguồn` trong repo | 1 |
+| [03-danh-muc-diagram.md](03-danh-muc-diagram.md) | Kiểm kê toàn bộ diagram và đề xuất sơ đồ đưa vào báo cáo | 1 |
+| [04-thong-tin-con-thieu.md](04-thong-tin-con-thieu.md) | Thông tin cần sinh viên/trường bổ sung | 1 |
+
+## Nguyên tắc làm việc
+
+1. **Nguồn tin cậy:** `docs/00-tong-quan/` (SSOT) → `production/` (source) → `docs/reports/` (bằng chứng). Không dùng bản mẫu làm căn cứ sự thật.
+2. **Không suy diễn:** tính năng chỉ được mô tả là "đã triển khai" khi có code hoặc bằng chứng runtime. Ghi rõ "chưa xác minh" khi thiếu.
+3. **Tách commit:** mỗi tuần hoặc mỗi chương một commit, message một dòng.
+4. **Không bịa số liệu:** số liệu kiểm thử, hiệu năng, tỷ lệ pass chỉ lấy từ báo cáo có thật hoặc từ lần chạy thật.
+
+## Trạng thái
+
+| Tuần | Nội dung | Trạng thái |
+|---|---|---|
+| 1 | Kiểm kê | ✅ Hoàn tất |
+| 2 | Xác minh sự thật dự án | ⬜ Chưa bắt đầu |
+| 3 | Rà use case diagram | ⬜ |
+| 4 | Rà sequence/class diagram | ⬜ |
+| 5 | Chương I + Chương II | ⬜ |
+| 6 | Chương III (kiến trúc, CSDL, API, giao diện) | ⬜ |
+| 7 | Chương III (triển khai, bảo mật, kiểm thử) + kết luận | ⬜ |
+| 8 | Hoàn thiện, xuất PDF, nghiệm thu | ⬜ |
