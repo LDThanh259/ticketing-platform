@@ -6,12 +6,13 @@ namespace Ticketing.Infrastructure.RabbitMq;
 /// <summary>
 /// Implementation IRabbitMqConnectionFactory với lazy connection + auto recovery.
 /// </summary>
-public sealed class RabbitMqConnectionFactory : IRabbitMqConnectionFactory
+public sealed class RabbitMqConnectionFactory : IRabbitMqConnectionFactory, IAsyncDisposable
 {
     private readonly RabbitMqOptions _options;
     private readonly ILogger<RabbitMqConnectionFactory> _logger;
-    private readonly object _connectionLock = new();
+    private readonly SemaphoreSlim _connectionLock = new(1, 1);
     private IConnection? _connection;
+    public bool Enabled => _options.Enabled;
 
     public RabbitMqConnectionFactory(
         IOptions<RabbitMqOptions> options,
@@ -23,24 +24,24 @@ public sealed class RabbitMqConnectionFactory : IRabbitMqConnectionFactory
 
     public IConnection? GetConnection()
     {
-        if (_connection is not null)
-            return _connection;
-
-        lock (_connectionLock)
-            return _connection ??= CreateConnection();
-    }
-
-    private IConnection? CreateConnection()
-    {
-        if (!_options.Enabled || string.IsNullOrWhiteSpace(_options.HostName))
+        try { return GetConnectionAsync().GetAwaiter().GetResult(); }
+        catch (Exception ex) when (!RabbitMqFailure.IsPermanent(ex))
         {
-            _logger.LogWarning(
-                "RabbitMQ is not enabled or HostName is missing; connection will not be created.");
+            _logger.LogWarning("RabbitMQ connection unavailable ({ErrorType}); a later attempt may retry.", ex.GetType().Name);
             return null;
         }
+    }
 
+    public async Task<IConnection?> GetConnectionAsync(CancellationToken ct = default)
+    {
+        if (!_options.Enabled) return null;
+        if (string.IsNullOrWhiteSpace(_options.HostName))
+            throw new InvalidOperationException("RabbitMq:HostName is required when RabbitMQ is enabled.");
+        if (_connection is not null) return _connection;
+        await _connectionLock.WaitAsync(ct);
         try
         {
+            if (_connection is not null) return _connection;
             var factory = new ConnectionFactory
             {
                 HostName = _options.HostName,
@@ -48,20 +49,23 @@ public sealed class RabbitMqConnectionFactory : IRabbitMqConnectionFactory
                 UserName = _options.UserName,
                 Password = _options.Password,
                 VirtualHost = _options.VirtualHost,
-                AutomaticRecoveryEnabled = true
+                AutomaticRecoveryEnabled = true,
+                RequestedConnectionTimeout = TimeSpan.FromSeconds(10)
             };
 
-            var connection = factory.CreateConnectionAsync().GetAwaiter().GetResult();
+            var connection = await factory.CreateConnectionAsync(ct);
             _logger.LogInformation(
                 "Connected to RabbitMQ at {Host}:{Port}{VirtualHost}",
                 _options.HostName, _options.Port, _options.VirtualHost);
-            return connection;
+            return _connection = connection;
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to connect to RabbitMQ; publisher/consumer disabled.");
-            return null;
-        }
+        finally { _connectionLock.Release(); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_connection is not null) await _connection.DisposeAsync();
+        _connectionLock.Dispose();
     }
 }
 

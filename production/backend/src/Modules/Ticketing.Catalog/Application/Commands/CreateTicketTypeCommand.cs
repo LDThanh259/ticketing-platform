@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Domain.Enums;
+
 namespace Ticketing.Catalog.Application.Commands;
 
 public sealed record CreateTicketTypeCommand(
@@ -14,4 +16,7 @@ public sealed record CreateTicketTypeCommand(
     DateTime SaleStartAt,
     DateTime SaleEndAt,
     Guid OrganizationId = default,
-    Guid? ClientId = null);
+    Guid? ClientId = null,
+    IReadOnlyList<Guid>? SeatDefinitionIds = null,
+    TicketSalesMode? SalesMode = null,
+    int? PlannedCapacity = null);

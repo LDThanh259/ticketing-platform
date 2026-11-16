@@ -13,7 +13,13 @@ public static class PostgresConnectionFactory
             throw new InvalidOperationException("ConnectionStrings:Postgres is required.");
         }
 
-        var connection = new NpgsqlConnection(connectionString);
+        var builder = new NpgsqlConnectionStringBuilder(connectionString);
+        if (string.IsNullOrWhiteSpace(builder.SearchPath))
+        {
+            builder.SearchPath = "identity,public";
+        }
+
+        var connection = new NpgsqlConnection(builder.ConnectionString);
         await connection.OpenAsync(cancellationToken);
         return connection;
     }

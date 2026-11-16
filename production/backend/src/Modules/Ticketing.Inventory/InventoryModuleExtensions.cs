@@ -10,7 +10,7 @@ namespace Ticketing.Inventory;
 
 /// <summary>
 /// Composition root extension for the Inventory module.
-/// Module dependency: Ticketing.Core, Ticketing.Infrastructure, Ticketing.MapDefinition.
+/// Module dependencies: Ticketing.Core and Ticketing.Infrastructure.
 ///
 /// Layer structure:
 ///   Api/           - Controllers, request/response DTOs, SignalR AvailabilityHub
@@ -44,6 +44,7 @@ public static class InventoryModuleExtensions
         });
 
         services.AddScoped<IInventoryReservationService, InventoryReservationService>();
+        services.AddScoped<OrganizerInventoryQueries>();
 
         // D10a: Booking chụp metadata ghế qua contract này thay vì đọc InventoryDbContext.
         services.AddScoped<IInventoryItemMetadataReader, InventoryItemMetadataReader>();

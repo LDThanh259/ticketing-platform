@@ -1,0 +1,494 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-UC06-11" name="SEQ-UC06-11" useCaseId="UC06-11" useCaseFile="../../usecase/uc-full-he-thong.drawio" useCasePage="group-06-2">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageScale="1" pageWidth="7808" pageHeight="5276" background="#ffffff" tooltips="1" connect="1" arrows="1">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="SEQ-UC06-11 · Gán quyền trực tiếp cho thành viên" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=27;">
+          <mxGeometry as="geometry" x="40" y="20" width="7728" height="42" />
+        </mxCell>
+        <mxCell id="subtitle" value="1 use case ↔ 1 sequence · Lời gọi/điều kiện giữ tên theo source · Nguồn và phần gộp chi tiết trong TRACEABILITY.md" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=17;">
+          <mxGeometry as="geometry" x="40" y="72" width="7728" height="30" />
+        </mxCell>
+        <mxCell id="frame-0" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:125 — Authorization metadata: AdminOrgsController.AssignMemberPermission">
+          <mxGeometry as="geometry" x="25" y="257" width="7758" height="4829" />
+        </mxCell>
+        <mxCell id="frame-1" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:178 — requestOrgId is { } requested &amp;&amp; requested != routeOrgId">
+          <mxGeometry as="geometry" x="34" y="491" width="7740" height="459" />
+        </mxCell>
+        <mxCell id="frame-2" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:180 — Request.Headers.TryGetValue(&quot;X-Organization-Id&quot;, out var header)">
+          <mxGeometry as="geometry" x="43" y="649" width="7722" height="281" />
+        </mxCell>
+        <mxCell id="frame-3" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:182 — header.Count != 1 || !Guid.TryParse(header[0], out var headerOrgId) || headerOrgId != routeOrgId">
+          <mxGeometry as="geometry" x="52" y="689" width="7704" height="186" />
+        </mxCell>
+        <mxCell id="frame-4" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:49 — status is null">
+          <mxGeometry as="geometry" x="34" y="1350" width="7740" height="288" />
+        </mxCell>
+        <mxCell id="frame-5" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:50 — !string.Equals(status, &quot;active&quot;, StringComparison.Ordinal)">
+          <mxGeometry as="geometry" x="43" y="1470" width="7722" height="148" />
+        </mxCell>
+        <mxCell id="frame-6" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:189 — !await _memberships.IsMemberAsync(orgId, userId, HttpContext.RequestAborted)">
+          <mxGeometry as="geometry" x="34" y="1810" width="7740" height="172" />
+        </mxCell>
+        <mxCell id="frame-7" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:181 — effect is not (&quot;allow&quot; or &quot;deny&quot;)">
+          <mxGeometry as="geometry" x="34" y="2088" width="7740" height="2829" />
+        </mxCell>
+        <mxCell id="frame-8" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:37 — scope is null">
+          <mxGeometry as="geometry" x="43" y="2523" width="7722" height="302" />
+        </mxCell>
+        <mxCell id="frame-9" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:38 — scope is not (&quot;global&quot; or &quot;organization&quot; or &quot;both&quot;) || (scope == &quot;global&quot; &amp;&amp; orgId is not null) || (scope == &quot;organization&quot; &amp;&amp; orgId is null)">
+          <mxGeometry as="geometry" x="52" y="2643" width="7704" height="162" />
+        </mxCell>
+        <mxCell id="frame-10" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:67 — await cmd.ExecuteScalarAsync(ct)is null">
+          <mxGeometry as="geometry" x="43" y="2997" width="7722" height="148" />
+        </mxCell>
+        <mxCell id="frame-11" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:191 — orgId is { } organization">
+          <mxGeometry as="geometry" x="43" y="3182" width="7722" height="463" />
+        </mxCell>
+        <mxCell id="frame-12" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:199 — orgId is { } scopedOrg &amp;&amp; effect == &quot;deny&quot;">
+          <mxGeometry as="geometry" x="43" y="3727" width="7722" height="241" />
+        </mxCell>
+        <mxCell id="frame-13" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:199 — orgId is { } scopedOrg &amp;&amp; effect == &quot;deny&quot; &amp;&amp; await IsOwnerPermissionAsync(connection, transaction, permissionId, cancellationToken)">
+          <mxGeometry as="geometry" x="43" y="3960" width="7722" height="193" />
+        </mxCell>
+        <mxCell id="frame-14" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:237 — ownerOrganization is { } scopedOrganization">
+          <mxGeometry as="geometry" x="43" y="4235" width="7722" height="207" />
+        </mxCell>
+        <mxCell id="frame-15" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:240 — audit is not null">
+          <mxGeometry as="geometry" x="43" y="4434" width="7722" height="373" />
+        </mxCell>
+        <mxCell id="lane-0" value="Ban tổ chức (owner/thành viên có quyền)" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="20.0" y="120" width="230" height="5066" />
+        </mxCell>
+        <mxCell id="lane-1" value="ASP.NET Core&#10;authorization pipeline" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="773.8" y="120" width="230" height="5066" />
+        </mxCell>
+        <mxCell id="lane-2" value="AdminOrgsController" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="1527.6" y="120" width="230" height="5066" />
+        </mxCell>
+        <mxCell id="lane-3" value="PostgresOrganizationMembershipService" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="2281.4" y="120" width="230" height="5066" />
+        </mxCell>
+        <mxCell id="lane-4" value="PostgreSQL&#10;EF Core / Npgsql" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="3035.2" y="120" width="230" height="5066" />
+        </mxCell>
+        <mxCell id="lane-5" value="RbacGuard" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="3789.0" y="120" width="230" height="5066" />
+        </mxCell>
+        <mxCell id="lane-6" value="PostgresUserPermissionService" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="4542.8" y="120" width="230" height="5066" />
+        </mxCell>
+        <mxCell id="lane-7" value="OrganizationOwnerGuard" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="5296.6" y="120" width="230" height="5066" />
+        </mxCell>
+        <mxCell id="lane-8" value="AuditLog" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="6050.4" y="120" width="230" height="5066" />
+        </mxCell>
+        <mxCell id="lane-9" value="AuditLogEntry" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="6804.2" y="120" width="230" height="5066" />
+        </mxCell>
+        <mxCell id="lane-10" value="PostgresAuditLogService" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="7558.0" y="120" width="230" height="5066" />
+        </mxCell>
+        <mxCell id="annotation-0" value="[Không đạt authentication / policy đã khai báo]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="265" width="7568" height="40" />
+        </mxCell>
+        <mxCell id="divider-1" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="348" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-1" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="350" width="7568" height="35" />
+        </mxCell>
+        <mxCell id="annotation-2" value="[requestOrgId is { } requested &amp;&amp; requested != routeOrgId]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="499" width="7550" height="40" />
+        </mxCell>
+        <mxCell id="divider-3" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="620" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-3" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="622" width="7550" height="35" />
+        </mxCell>
+        <mxCell id="annotation-4" value="[Request.Headers.TryGetValue(&quot;X-Organization-Id&quot;, out var header)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="657" width="7532" height="40" />
+        </mxCell>
+        <mxCell id="annotation-5" value="[header.Count != 1 || !Guid.TryParse(header[0], out var headerOrgId) || headerOrgId != routeOrgId]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="697" width="7514" height="40" />
+        </mxCell>
+        <mxCell id="divider-6" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="818" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-6" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="820" width="7514" height="35" />
+        </mxCell>
+        <mxCell id="divider-7" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="873" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-7" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="875" width="7532" height="35" />
+        </mxCell>
+        <mxCell id="annotation-8" value="[status is null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="1358" width="7550" height="40" />
+        </mxCell>
+        <mxCell id="divider-9" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1441" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-9" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="1443" width="7550" height="35" />
+        </mxCell>
+        <mxCell id="annotation-10" value="[!string.Equals(status, &quot;active&quot;, StringComparison.Ordinal)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="1478" width="7532" height="40" />
+        </mxCell>
+        <mxCell id="divider-11" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1561" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-11" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="1563" width="7532" height="35" />
+        </mxCell>
+        <mxCell id="annotation-12" value="[!await _memberships.IsMemberAsync(orgId, userId, HttpContext.RequestAborted)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="1818" width="7550" height="40" />
+        </mxCell>
+        <mxCell id="divider-13" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1925" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-13" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="1927" width="7550" height="35" />
+        </mxCell>
+        <mxCell id="annotation-14" value="[effect is not (&quot;allow&quot; or &quot;deny&quot;)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="2096" width="7550" height="40" />
+        </mxCell>
+        <mxCell id="divider-15" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="2179" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-15" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="2181" width="7550" height="35" />
+        </mxCell>
+        <mxCell id="annotation-16" value="[scope is null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="2531" width="7532" height="40" />
+        </mxCell>
+        <mxCell id="divider-17" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="2614" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-17" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="2616" width="7532" height="35" />
+        </mxCell>
+        <mxCell id="annotation-18" value="[scope is not (&quot;global&quot; or &quot;organization&quot; or &quot;both&quot;) || (scope == &quot;global&quot; &amp;&amp; orgId is not null) || (scope == &quot;organization&quot; &amp;&amp; orgId is null)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="2651" width="7514" height="40" />
+        </mxCell>
+        <mxCell id="divider-19" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="2748" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-19" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="2750" width="7514" height="35" />
+        </mxCell>
+        <mxCell id="annotation-20" value="[await cmd.ExecuteScalarAsync(ct)is null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="3005" width="7532" height="40" />
+        </mxCell>
+        <mxCell id="divider-21" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="3088" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-21" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="3090" width="7532" height="35" />
+        </mxCell>
+        <mxCell id="annotation-22" value="[orgId is { } organization]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="3190" width="7532" height="40" />
+        </mxCell>
+        <mxCell id="divider-23" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="3588" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-23" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="3590" width="7532" height="35" />
+        </mxCell>
+        <mxCell id="annotation-24" value="[orgId is { } scopedOrg &amp;&amp; effect == &quot;deny&quot;]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="3735" width="7532" height="40" />
+        </mxCell>
+        <mxCell id="divider-25" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="3911" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-25" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="3913" width="7532" height="35" />
+        </mxCell>
+        <mxCell id="annotation-26" value="[orgId is { } scopedOrg &amp;&amp; effect == &quot;deny&quot; &amp;&amp; await IsOwnerPermissionAsync(connection, transaction, permissionId, cancellationToken)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="3968" width="7532" height="40" />
+        </mxCell>
+        <mxCell id="divider-27" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="4096" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-27" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="4098" width="7532" height="35" />
+        </mxCell>
+        <mxCell id="annotation-28" value="[ownerOrganization is { } scopedOrganization]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="4243" width="7532" height="40" />
+        </mxCell>
+        <mxCell id="divider-29" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="4385" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-29" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="4387" width="7532" height="35" />
+        </mxCell>
+        <mxCell id="annotation-30" value="[audit is not null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="4442" width="7532" height="40" />
+        </mxCell>
+        <mxCell id="divider-31" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="4750" width="7718" height="1" />
+        </mxCell>
+        <mxCell id="annotation-31" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="4752" width="7532" height="35" />
+        </mxCell>
+        <mxCell id="message-1" value="1. POST /api/v1/orgs/{orgId:guid}/members/{userId:guid}/permissions" edge="1" parent="1" source="lane-0" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.01973943939992104;entryY=0.01973943939992104;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:125 — Authorization metadata: AdminOrgsController.AssignMemberPermission" tooltip="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:125 — Authorization metadata: AdminOrgsController.AssignMemberPermission">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-2" value="2. Từ chối trước handler: 401 / 403 theo authentication và authorization" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.03651796288985393;entryY=0.03651796288985393;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:125 — Authorization metadata: AdminOrgsController.AssignMemberPermission" tooltip="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:125 — Authorization metadata: AdminOrgsController.AssignMemberPermission">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-3" value="3. AssignMemberPermission — sau khi policy/scope cho phép" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.052309514409790765;entryY=0.052309514409790765;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:125 — Ticketing.Identity.Api.AdminOrgsController.AssignMemberPermission" tooltip="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:125 — Ticketing.Identity.Api.AdminOrgsController.AssignMemberPermission">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-4" value="4. EnsureRequestOrganizationMatches(orgId, request.OrgId)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.06119226213975523;entryY=0.06553493880773786;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:129 — EnsureRequestOrganizationMatches(orgId, request.OrgId)" tooltip="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:129 — EnsureRequestOrganizationMatches(orgId, request.OrgId)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1727.6" y="430" />
+              <mxPoint x="1727.6" y="452" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-5" value="5. throw new ValidationException(BusinessErrorCodes.ValidationError, &quot;Organization ID in the request must match&#10;    the route organization.&quot;)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.08270825108566916;entryY=0.0870509277536518;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:179 — new ValidationException(BusinessErrorCodes.ValidationError, &quot;Organization ID in the request must match the route organization.&quot;)" tooltip="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:179 — new ValidationException(BusinessErrorCodes.ValidationError, &quot;Organization ID in the request must match the route organization.&quot;)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1727.6" y="539" />
+              <mxPoint x="1727.6" y="561" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-6" value="6. throw new ValidationException(BusinessErrorCodes.ValidationError, &quot;X-Organization-Id must match the route&#10;    organization.&quot;)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.12179234109751283;entryY=0.12613501776549546;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:183 — new ValidationException(BusinessErrorCodes.ValidationError, &quot;X-Organization-Id must match the route organization.&quot;)" tooltip="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:183 — new ValidationException(BusinessErrorCodes.ValidationError, &quot;X-Organization-Id must match the route organization.&quot;)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1727.6" y="737" />
+              <mxPoint x="1727.6" y="759" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-7" value="7. Kết quả void" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.16383734701934466;entryY=0.1681800236873273;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:176 — Ticketing.Identity.Api.AdminOrgsController.EnsureRequestOrganizationMatches" tooltip="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:176 — Ticketing.Identity.Api.AdminOrgsController.EnsureRequestOrganizationMatches">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1727.6" y="950" />
+              <mxPoint x="1727.6" y="972" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-8" value="8. EnsureOrganizationMemberAsync(orgId, userId)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.17745756020529016;entryY=0.1818002368732728;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:130 — EnsureOrganizationMemberAsync(orgId, userId)" tooltip="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:130 — EnsureOrganizationMemberAsync(orgId, userId)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1727.6" y="1019" />
+              <mxPoint x="1727.6" y="1041" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-9" value="9. IsMemberAsync(orgId, userId, HttpContext.RequestAborted)" edge="1" parent="1" source="lane-2" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.1910777733912357;entryY=0.1910777733912357;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:189 — _memberships.IsMemberAsync(orgId, userId, HttpContext.RequestAborted)" tooltip="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:189 — _memberships.IsMemberAsync(orgId, userId, HttpContext.RequestAborted)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-10" value="10. OpenAsync(configuration, cancellationToken)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.19996052112120016;entryY=0.19996052112120016;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationMembershipService.cs:197 — PostgresConnectionFactory.OpenAsync(configuration, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationMembershipService.cs:197 — PostgresConnectionFactory.OpenAsync(configuration, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-11" value="11. Kết quả OpenAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.20884326885116464;entryY=0.20884326885116464;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationMembershipService.cs:197 — PostgresConnectionFactory.OpenAsync(configuration, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationMembershipService.cs:197 — PostgresConnectionFactory.OpenAsync(configuration, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-12" value="12. EnsureOrganizationActiveAsync(c, null, orgId, cancellationToken)" edge="1" parent="1" source="lane-3" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.21772601658112908;entryY=0.21772601658112908;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationMembershipService.cs:198 — RbacGuard.EnsureOrganizationActiveAsync(c, null, orgId, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationMembershipService.cs:198 — RbacGuard.EnsureOrganizationActiveAsync(c, null, orgId, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-13" value="13. ExecuteScalarAsync(cancellationToken)" edge="1" parent="1" source="lane-5" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.22660876431109356;entryY=0.22660876431109356;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:48 — cmd.ExecuteScalarAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:48 — cmd.ExecuteScalarAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-14" value="14. Kết quả ExecuteScalarAsync" edge="1" parent="1" source="lane-4" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.23549151204105803;entryY=0.23549151204105803;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:48 — cmd.ExecuteScalarAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:48 — cmd.ExecuteScalarAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-15" value="15. throw new NotFoundException(BusinessErrorCodes.NotFound, &quot;Organization not found.&quot;)" edge="1" parent="1" source="lane-5" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2522700355309909;entryY=0.2522700355309909;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:49 — new NotFoundException(BusinessErrorCodes.NotFound, &quot;Organization not found.&quot;)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:49 — new NotFoundException(BusinessErrorCodes.NotFound, &quot;Organization not found.&quot;)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-16" value="16. throw new ConflictException(BusinessErrorCodes.Conflict, &quot;Organization is disabled.&quot;)" edge="1" parent="1" source="lane-5" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.27595736281089617;entryY=0.27595736281089617;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:50 — new ConflictException(BusinessErrorCodes.Conflict, &quot;Organization is disabled.&quot;)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:50 — new ConflictException(BusinessErrorCodes.Conflict, &quot;Organization is disabled.&quot;)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-17" value="17. Kết quả Task" edge="1" parent="1" source="lane-5" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2996446900908014;entryY=0.2996446900908014;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:44 — Ticketing.Identity.Infrastructure.RbacGuard.EnsureOrganizationActiveAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:44 — Ticketing.Identity.Infrastructure.RbacGuard.EnsureOrganizationActiveAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-18" value="18. ExecuteScalarAsync(cancellationToken)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3085274378207659;entryY=0.3085274378207659;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationMembershipService.cs:202 — cmd.ExecuteScalarAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationMembershipService.cs:202 — cmd.ExecuteScalarAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-19" value="19. Kết quả ExecuteScalarAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.31741018555073036;entryY=0.31741018555073036;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationMembershipService.cs:202 — cmd.ExecuteScalarAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationMembershipService.cs:202 — cmd.ExecuteScalarAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-20" value="20. return await cmd.ExecuteScalarAsync(cancellationToken)is not null" edge="1" parent="1" source="lane-3" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3262929332806948;entryY=0.3262929332806948;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationMembershipService.cs:202 — await cmd.ExecuteScalarAsync(cancellationToken)is not null" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationMembershipService.cs:202 — await cmd.ExecuteScalarAsync(cancellationToken)is not null">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-21" value="21. throw new NotFoundException(BusinessErrorCodes.NotFound, &quot;Membership not found.&quot;)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3430714567706277;entryY=0.34741413343861033;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:191 — new NotFoundException(BusinessErrorCodes.NotFound, &quot;Membership not found.&quot;)" tooltip="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:191 — new NotFoundException(BusinessErrorCodes.NotFound, &quot;Membership not found.&quot;)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1727.6" y="1858" />
+              <mxPoint x="1727.6" y="1880" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-22" value="22. Kết quả Task" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3675483616265298;entryY=0.3718910382945124;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:187 — Ticketing.Identity.Api.AdminOrgsController.EnsureOrganizationMemberAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:187 — Ticketing.Identity.Api.AdminOrgsController.EnsureOrganizationMemberAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1727.6" y="1982" />
+              <mxPoint x="1727.6" y="2004" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-23" value="23. AssignAsync(userId, request.PermissionId, orgId, request.Effect, ActorUserId(), HttpContext.RequestAborted)" edge="1" parent="1" source="lane-2" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.38116857481247535;entryY=0.38116857481247535;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:131 — _userPermissions.AssignAsync(userId, request.PermissionId, orgId, request.Effect, ActorUserId(), HttpContext.RequestAborted)" tooltip="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:131 — _userPermissions.AssignAsync(userId, request.PermissionId, orgId, request.Effect, ActorUserId(), HttpContext.RequestAborted)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-24" value="24. throw new ValidationException(BusinessErrorCodes.ValidationError, &quot;Effect must be 'allow' or 'deny'.&quot;)" edge="1" parent="1" source="lane-6" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3979470983024082;entryY=0.3979470983024082;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:183 — new ValidationException(BusinessErrorCodes.ValidationError, &quot;Effect must be 'allow' or 'deny'.&quot;)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:183 — new ValidationException(BusinessErrorCodes.ValidationError, &quot;Effect must be 'allow' or 'deny'.&quot;)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-25" value="25. OpenAsync(configuration, cancellationToken)" edge="1" parent="1" source="lane-6" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.41373864982234504;entryY=0.41373864982234504;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:186 — PostgresConnectionFactory.OpenAsync(configuration, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:186 — PostgresConnectionFactory.OpenAsync(configuration, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-26" value="26. Kết quả OpenAsync" edge="1" parent="1" source="lane-4" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.42262139755230954;entryY=0.42262139755230954;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:186 — PostgresConnectionFactory.OpenAsync(configuration, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:186 — PostgresConnectionFactory.OpenAsync(configuration, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-27" value="27. BeginTransactionAsync(cancellationToken)" edge="1" parent="1" source="lane-6" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.431504145282274;entryY=0.431504145282274;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:187 — connection.BeginTransactionAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:187 — connection.BeginTransactionAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-28" value="28. Kết quả BeginTransactionAsync" edge="1" parent="1" source="lane-4" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.44038689301223843;entryY=0.44038689301223843;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:187 — connection.BeginTransactionAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:187 — connection.BeginTransactionAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-29" value="29. EnsurePermissionScopeAsync(connection, transaction, permissionId, orgId, cancellationToken)" edge="1" parent="1" source="lane-6" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.44926964074220294;entryY=0.44926964074220294;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:188 — RbacGuard.EnsurePermissionScopeAsync(connection, transaction, permissionId, orgId, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:188 — RbacGuard.EnsurePermissionScopeAsync(connection, transaction, permissionId, orgId, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-30" value="30. ExecuteScalarAsync(ct)" edge="1" parent="1" source="lane-5" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4581523884721674;entryY=0.4581523884721674;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:36 — cmd.ExecuteScalarAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:36 — cmd.ExecuteScalarAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-31" value="31. Kết quả ExecuteScalarAsync" edge="1" parent="1" source="lane-4" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4670351362021319;entryY=0.4670351362021319;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:36 — cmd.ExecuteScalarAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:36 — cmd.ExecuteScalarAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-32" value="32. throw new NotFoundException(BusinessErrorCodes.NotFound, &quot;Permission not found.&quot;)" edge="1" parent="1" source="lane-5" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.48381365969206475;entryY=0.48381365969206475;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:37 — new NotFoundException(BusinessErrorCodes.NotFound, &quot;Permission not found.&quot;)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:37 — new NotFoundException(BusinessErrorCodes.NotFound, &quot;Permission not found.&quot;)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-33" value="33. throw new ValidationException(BusinessErrorCodes.ValidationError, &quot;Permission scope does not match&#10;    assignment scope.&quot;)" edge="1" parent="1" source="lane-5" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.50750098697197;entryY=0.50750098697197;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:41 — new ValidationException(BusinessErrorCodes.ValidationError, &quot;Permission scope does not match assignment scope.&quot;)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:41 — new ValidationException(BusinessErrorCodes.ValidationError, &quot;Permission scope does not match assignment scope.&quot;)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-34" value="34. Kết quả Task" edge="1" parent="1" source="lane-5" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5339518357678642;entryY=0.5339518357678642;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:32 — Ticketing.Identity.Infrastructure.RbacGuard.EnsurePermissionScopeAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:32 — Ticketing.Identity.Infrastructure.RbacGuard.EnsurePermissionScopeAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-35" value="35. LockUserAsync(connection, transaction, userId, cancellationToken)" edge="1" parent="1" source="lane-6" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5428345834978286;entryY=0.5428345834978286;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:189 — RbacGuard.LockUserAsync(connection, transaction, userId, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:189 — RbacGuard.LockUserAsync(connection, transaction, userId, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-36" value="36. ExecuteScalarAsync(ct)" edge="1" parent="1" source="lane-5" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5517173312277931;entryY=0.5517173312277931;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:67 — cmd.ExecuteScalarAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:67 — cmd.ExecuteScalarAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-37" value="37. Kết quả ExecuteScalarAsync" edge="1" parent="1" source="lane-4" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5606000789577577;entryY=0.5606000789577577;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:67 — cmd.ExecuteScalarAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:67 — cmd.ExecuteScalarAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-38" value="38. throw new NotFoundException(BusinessErrorCodes.UserNotFound)" edge="1" parent="1" source="lane-5" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5773786024476905;entryY=0.5773786024476905;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:67 — new NotFoundException(BusinessErrorCodes.UserNotFound)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:67 — new NotFoundException(BusinessErrorCodes.UserNotFound)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-39" value="39. Kết quả Task" edge="1" parent="1" source="lane-5" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5971180418476115;entryY=0.5971180418476115;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:63 — Ticketing.Identity.Infrastructure.RbacGuard.LockUserAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:63 — Ticketing.Identity.Infrastructure.RbacGuard.LockUserAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-40" value="40. LockOrganizationAsync(connection, transaction, organization, cancellationToken)" edge="1" parent="1" source="lane-6" target="lane-7" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6138965653375444;entryY=0.6138965653375444;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:193 — OrganizationOwnerGuard.LockOrganizationAsync(connection, transaction, organization, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:193 — OrganizationOwnerGuard.LockOrganizationAsync(connection, transaction, organization, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-41" value="41. ExecuteScalarAsync(ct)" edge="1" parent="1" source="lane-7" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6227793130675089;entryY=0.6227793130675089;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationOwnerGuard.cs:141 — cmd.ExecuteScalarAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationOwnerGuard.cs:141 — cmd.ExecuteScalarAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-42" value="42. Kết quả ExecuteScalarAsync" edge="1" parent="1" source="lane-4" target="lane-7" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6316620607974733;entryY=0.6316620607974733;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationOwnerGuard.cs:141 — cmd.ExecuteScalarAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationOwnerGuard.cs:141 — cmd.ExecuteScalarAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-43" value="43. return status ?? throw new NotFoundException(BusinessErrorCodes.NotFound, &quot;Organization not found.&quot;)" edge="1" parent="1" source="lane-7" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6405448085274378;entryY=0.6405448085274378;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationOwnerGuard.cs:142 — status ?? throw new NotFoundException(BusinessErrorCodes.NotFound, &quot;Organization not found.&quot;)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationOwnerGuard.cs:142 — status ?? throw new NotFoundException(BusinessErrorCodes.NotFound, &quot;Organization not found.&quot;)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-44" value="44. EnsureOrganizationActiveAsync(connection, transaction, organization, cancellationToken)" edge="1" parent="1" source="lane-6" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6494275562574023;entryY=0.6494275562574023;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:194 — RbacGuard.EnsureOrganizationActiveAsync(connection, transaction, organization, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:194 — RbacGuard.EnsureOrganizationActiveAsync(connection, transaction, organization, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-45" value="45. Kết quả theo contract: Task" edge="1" parent="1" source="lane-5" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6583103039873668;entryY=0.6583103039873668;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:44 — Ticketing.Identity.Infrastructure.RbacGuard.EnsureOrganizationActiveAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:44 — Ticketing.Identity.Infrastructure.RbacGuard.EnsureOrganizationActiveAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-46" value="46. EnsureNotLeftMemberAsync(connection, transaction, organization, userId, cancellationToken)" edge="1" parent="1" source="lane-6" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6671930517173312;entryY=0.6671930517173312;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:195 — RbacGuard.EnsureNotLeftMemberAsync(connection, transaction, organization, userId, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:195 — RbacGuard.EnsureNotLeftMemberAsync(connection, transaction, organization, userId, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-47" value="47. Kết quả theo contract: Task" edge="1" parent="1" source="lane-5" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6760757994472957;entryY=0.6760757994472957;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:22 — Ticketing.Identity.Infrastructure.RbacGuard.EnsureNotLeftMemberAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:22 — Ticketing.Identity.Infrastructure.RbacGuard.EnsureNotLeftMemberAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-48" value="48. EnsurePermissionExistsAsync(connection, transaction, permissionId, cancellationToken)" edge="1" parent="1" source="lane-6" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6958152388472167;entryY=0.6958152388472167;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:197 — RbacGuard.EnsurePermissionExistsAsync(connection, transaction, permissionId, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:197 — RbacGuard.EnsurePermissionExistsAsync(connection, transaction, permissionId, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-49" value="49. Kết quả theo contract: Task" edge="1" parent="1" source="lane-5" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7046979865771812;entryY=0.7046979865771812;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:89 — Ticketing.Identity.Infrastructure.RbacGuard.EnsurePermissionExistsAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/RbacGuard.cs:89 — Ticketing.Identity.Infrastructure.RbacGuard.EnsurePermissionExistsAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-50" value="50. IsOwnerPermissionAsync(connection, transaction, permissionId, cancellationToken)" edge="1" parent="1" source="lane-6" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7214765100671141;entryY=0.7258191867350967;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:200 — IsOwnerPermissionAsync(connection, transaction, permissionId, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:200 — IsOwnerPermissionAsync(connection, transaction, permissionId, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="4742.8" y="3775" />
+              <mxPoint x="4742.8" y="3797" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-51" value="51. Kết quả theo contract: Task&lt;bool&gt;" edge="1" parent="1" source="lane-6" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7350967232530596;entryY=0.7394393999210422;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:361 — Ticketing.Identity.Infrastructure.PostgresUserPermissionService.IsOwnerPermissionAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:361 — Ticketing.Identity.Infrastructure.PostgresUserPermissionService.IsOwnerPermissionAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="4742.8" y="3844" />
+              <mxPoint x="4742.8" y="3866" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-52" value="52. IsActiveOwnerAsync(connection, transaction, scopedOrg, userId, cancellationToken)" edge="1" parent="1" source="lane-6" target="lane-7" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7674694038689301;entryY=0.7674694038689301;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:201 — OrganizationOwnerGuard.IsActiveOwnerAsync(connection, transaction, scopedOrg, userId, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:201 — OrganizationOwnerGuard.IsActiveOwnerAsync(connection, transaction, scopedOrg, userId, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-53" value="53. Kết quả theo contract: Task&lt;bool&gt;" edge="1" parent="1" source="lane-7" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7763521515988946;entryY=0.7763521515988946;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationOwnerGuard.cs:145 — Ticketing.Identity.Infrastructure.OrganizationOwnerGuard.IsActiveOwnerAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationOwnerGuard.cs:145 — Ticketing.Identity.Infrastructure.OrganizationOwnerGuard.IsActiveOwnerAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-54" value="54. ExecuteNonQueryAsync(cancellationToken)" edge="1" parent="1" source="lane-6" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7960915909988157;entryY=0.7960915909988157;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:235 — cmd.ExecuteNonQueryAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:235 — cmd.ExecuteNonQueryAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-55" value="55. Kết quả ExecuteNonQueryAsync" edge="1" parent="1" source="lane-4" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8049743387287801;entryY=0.8049743387287801;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:235 — cmd.ExecuteNonQueryAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:235 — cmd.ExecuteNonQueryAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-56" value="56. EnsureOrganizationKeepsActiveOwnerAsync(connection, transaction, scopedOrganization, null,&#10;    cancellationToken)" edge="1" parent="1" source="lane-6" target="lane-7" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.821752862218713;entryY=0.821752862218713;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:238 — OrganizationOwnerGuard.EnsureOrganizationKeepsActiveOwnerAsync(connection, transaction, scopedOrganization, null, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:238 — OrganizationOwnerGuard.EnsureOrganizationKeepsActiveOwnerAsync(connection, transaction, scopedOrganization, null, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-57" value="57. Kết quả theo contract: Task" edge="1" parent="1" source="lane-7" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8333991314646664;entryY=0.8333991314646664;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationOwnerGuard.cs:201 — Ticketing.Identity.Infrastructure.OrganizationOwnerGuard.EnsureOrganizationKeepsActiveOwnerAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/OrganizationOwnerGuard.cs:201 — Ticketing.Identity.Infrastructure.OrganizationOwnerGuard.EnsureOrganizationKeepsActiveOwnerAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-58" value="58. Metadata((&quot;permissionId&quot;, permissionId), (&quot;orgId&quot;, orgId), (&quot;effect&quot;, effect))" edge="1" parent="1" source="lane-6" target="lane-8" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8610343466245559;entryY=0.8610343466245559;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:244 — AuditLog.Metadata((&quot;permissionId&quot;, permissionId), (&quot;orgId&quot;, orgId), (&quot;effect&quot;, effect))" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:244 — AuditLog.Metadata((&quot;permissionId&quot;, permissionId), (&quot;orgId&quot;, orgId), (&quot;effect&quot;, effect))">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-59" value="59. Kết quả theo contract: string" edge="1" parent="1" source="lane-8" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8699170943545204;entryY=0.8699170943545204;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/AuditLogService.cs:33 — Ticketing.Identity.Infrastructure.AuditLog.Metadata" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/AuditLogService.cs:33 — Ticketing.Identity.Infrastructure.AuditLog.Metadata">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-60" value="60. ForUser(assignedBy, &quot;permission.assign&quot;, userId, metadataJson [source])" edge="1" parent="1" source="lane-6" target="lane-9" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8787998420844848;entryY=0.8787998420844848;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:243 — AuditLogEntry.ForUser(assignedBy, &quot;permission.assign&quot;, userId, AuditLog.Metadata((&quot;permissionId&quot;, permissionId), (&quot;orgId&quot;, orgId), (&quot;effect&quot;, effect)))" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:243 — AuditLogEntry.ForUser(assignedBy, &quot;permission.assign&quot;, userId, AuditLog.Metadata((&quot;permissionId&quot;, permissionId), (&quot;orgId&quot;, orgId), (&quot;effect&quot;, effect)))">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-61" value="61. Kết quả theo contract: AuditLogEntry" edge="1" parent="1" source="lane-9" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8876825898144493;entryY=0.8876825898144493;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/AuditLogService.cs:26 — Ticketing.Identity.Infrastructure.AuditLogEntry.ForUser" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/AuditLogService.cs:26 — Ticketing.Identity.Infrastructure.AuditLogEntry.ForUser">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-62" value="62. WriteInTransactionAsync(entry [source], connection, transaction, cancellationToken)" edge="1" parent="1" source="lane-6" target="lane-10" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8965653375444137;entryY=0.8965653375444137;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:242 — audit.WriteInTransactionAsync(AuditLogEntry.ForUser(assignedBy, &quot;permission.assign&quot;, userId, AuditLog.Metadata((&quot;permissionId&quot;, permissionId), (&quot;orgId&quot;, orgId), (&quot;effect&quot;, effect))), connection, transaction, cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:242 — audit.WriteInTransactionAsync(AuditLogEntry.ForUser(assignedBy, &quot;permission.assign&quot;, userId, AuditLog.Metadata((&quot;permissionId&quot;, permissionId), (&quot;orgId&quot;, orgId), (&quot;effect&quot;, effect))), connection, transaction, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-63" value="63. Kết quả theo contract: Task" edge="1" parent="1" source="lane-10" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9054480852743783;entryY=0.9054480852743783;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/AuditLogService.cs:149 — Ticketing.Identity.Infrastructure.PostgresAuditLogService.WriteInTransactionAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/AuditLogService.cs:149 — Ticketing.Identity.Infrastructure.PostgresAuditLogService.WriteInTransactionAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-64" value="64. CommitAsync(cancellationToken)" edge="1" parent="1" source="lane-6" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9251875246742992;entryY=0.9251875246742992;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:248 — transaction.CommitAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:248 — transaction.CommitAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-65" value="65. Kết quả CommitAsync" edge="1" parent="1" source="lane-4" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9340702724042638;entryY=0.9340702724042638;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:248 — transaction.CommitAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:248 — transaction.CommitAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-66" value="66. Kết quả Task" edge="1" parent="1" source="lane-6" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9469009080142125;entryY=0.9469009080142125;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:179 — Ticketing.Identity.Infrastructure.PostgresUserPermissionService.AssignAsync" tooltip="production/backend/src/Modules/Ticketing.Identity/Infrastructure/UserPermissionService.cs:179 — Ticketing.Identity.Infrastructure.PostgresUserPermissionService.AssignAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-67" value="67. return OkResponse(ApiResponse&lt;object&gt;.Ok(new { orgId, userId, permissionId = request.PermissionId, effect =&#10;    request.Effect, assigned = true }))" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9557836557441769;entryY=0.9557836557441769;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:132 — OkResponse(ApiResponse&lt;object&gt;.Ok(new { orgId, userId, permissionId = request.PermissionId, effect = request.Effect, assigned = true }))" tooltip="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:132 — OkResponse(ApiResponse&lt;object&gt;.Ok(new { orgId, userId, permissionId = request.PermissionId, effect = request.Effect, assigned = true }))">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-68" value="68. HTTP response theo kết quả handler" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9674299249901303;entryY=0.9674299249901303;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:125 — Authorization metadata: AdminOrgsController.AssignMemberPermission" tooltip="production/backend/src/Modules/Ticketing.Identity/Api/AdminOrgsController.cs:125 — Authorization metadata: AdminOrgsController.AssignMemberPermission">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="footer" value="Source là căn cứ; actor/trigger và UI không được tự thay bằng database. Dòng return/throw kết thúc lời gọi tương ứng; các fragment biểu diễn nhánh nguồn. Call gộp vẫn có tên và source trong truy vết." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="40" y="5211" width="7728" height="45" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

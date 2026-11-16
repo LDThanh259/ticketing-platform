@@ -131,7 +131,7 @@ attemptId từ lookup đã verified; providerTransactionId; dbNow.
 <a id="PAYMENT-004"></a>
 ## PAYMENT-004 — Hoàn tiền toàn phần
 
-**Trạng thái:** [LOCAL ACCEPTANCE]. Tạo refund exception có reason và idempotency key; chưa gọi refund provider thật.
+**Trạng thái:** Endpoint gọi provider và chỉ xác nhận refund khi kết quả provider được xác minh; test HTTP dùng provider giả, chưa có evidence sandbox/staging trong finding này.
 
 **User story.** Với vai trò khách mua vé, vnpay và quản trị viên, tôi cần hoàn tiền toàn phần để xác minh thanh toán, đối soát và hoàn tiền an toàn.
 
@@ -141,7 +141,7 @@ attemptId từ lookup đã verified; providerTransactionId; dbNow.
 
 1. Admin có quyền và MFA nhập reason.
 2. Khóa payment đã Paid hoặc late success.
-3. Tạo refund Pending duy nhất, amount bằng captured chưa refunded.
+3. Tạo refund Pending duy nhất với toàn bộ `PaymentAttempt.AmountMinor` của attempt.
 4. Gọi provider bằng key bền vững ngoài DB lock.
 5. Đối soát kết quả xác minh.
 6. Mark Refunded, revoke ticket và audit; không tự mở lại inventory.
@@ -149,7 +149,9 @@ attemptId từ lookup đã verified; providerTransactionId; dbNow.
 **Ngoại lệ và quy tắc**
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- Chưa có production refund; chính sách tự mở inventory chưa chốt trong MVP.
+- API không nhận amount tùy chọn và chỉ hoàn toàn bộ `AmountMinor` của một attempt; partial refund chưa được hỗ trợ.
+- Nếu order có vé đã check-in, mặc định từ chối refund. Admin chỉ đi tiếp khi gửi `OverrideCheckedIn` cùng `OverrideReason`; hệ thống ghi audit override. Đây là guard hiện hành, không phải quyết định policy cho mọi trường hợp refund sau check-in.
+- Chính sách mở lại inventory sau refund chưa được owner chốt; không diễn giải code hiện tại thành quyết định sản phẩm.
 
 **Dữ liệu vào**
 
@@ -159,7 +161,7 @@ reason:string1..1000; id UUID; header Idempotency-Key.
 
 202 {refundId,status:'Pending',amountMinor,currency};400/403/404/409; state Pending|Succeeded|Failed|UnknownPendingReconciliation.
 
-**Đối chiếu nguồn.** Code hiện có `POST /api/admin/payments/{id}/refunds`, MFA/admin authorization, reason/idempotency và `RefundPendingProviderConfirmation`; chưa mark Refunded giả và chưa gọi provider API.
+**Đối chiếu nguồn.** Code hiện có `POST /api/admin/payments/{id}/refunds`, MFA/admin authorization, reason/idempotency và `RefundPendingProviderConfirmation`; provider request dùng toàn bộ `PaymentAttempt.AmountMinor`, còn kết quả chỉ thành `Refunded` sau khi đối soát số tiền và currency.
 
 **Tiêu chí chấp nhận tối thiểu.** Happy path đúng actor; từ chối thiếu quyền; validate biên dữ liệu; cùng yêu cầu lặp không tạo tác dụng phụ ngoài contract; lỗi không làm rò dữ liệu/secret; kiểm chứng transaction và concurrency nếu có ghi dữ liệu.
 

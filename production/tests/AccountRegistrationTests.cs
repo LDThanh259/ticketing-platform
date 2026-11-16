@@ -173,8 +173,8 @@ public sealed class AccountRegistrationTests
             ExpiresAt = DateTimeOffset.UtcNow.AddHours(1)
         });
 
-        var wrong = await ctx.Accounts.ChangePasswordAsync(new ChangePasswordRequest(user.Id, "bad", "N3wpass!"));
-        var ok = await ctx.Accounts.ChangePasswordAsync(new ChangePasswordRequest(user.Id, "P@ssw0rd!", "N3wpass!"));
+        var wrong = await ctx.Accounts.ChangePasswordAsync(user.Id, new ChangePasswordRequest(user.Id, "bad", "N3wpass!"));
+        var ok = await ctx.Accounts.ChangePasswordAsync(user.Id, new ChangePasswordRequest(user.Id, "P@ssw0rd!", "N3wpass!"));
 
         Assert.Equal(BusinessErrorCodes.ValidationError, wrong.Code);
         Assert.Equal(StatusCodes.Status200OK, ok.Status);

@@ -22,6 +22,102 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Ticketing.Booking.Domain.FeePolicy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ChangeNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CurrencyCodesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTime>("EffectiveFrom")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EffectiveTo")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FeeBearer")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("FeeType")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<long?>("FixedPerOrderMinor")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("MaximumFeeMinor")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("MinimumFeeMinor")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal?>("PercentageRate")
+                        .HasColumnType("numeric");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PublishedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RefundFeeRulesJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("RoundingMode")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<bool?>("VatEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal?>("VatRate")
+                        .HasColumnType("numeric");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 'Active'");
+
+                    b.HasIndex("Version")
+                        .IsUnique();
+
+                    b.ToTable("fee_policies", null, t =>
+                        {
+                            t.HasCheckConstraint("chk_fee_policy_fixed_nonnegative", "\"FixedPerOrderMinor\" IS NULL OR \"FixedPerOrderMinor\" >= 0");
+
+                            t.HasCheckConstraint("chk_fee_policy_max_nonnegative", "\"MaximumFeeMinor\" IS NULL OR \"MaximumFeeMinor\" >= 0");
+
+                            t.HasCheckConstraint("chk_fee_policy_min_nonnegative", "\"MinimumFeeMinor\" IS NULL OR \"MinimumFeeMinor\" >= 0");
+
+                            t.HasCheckConstraint("chk_fee_policy_percentage", "\"PercentageRate\" IS NULL OR (\"PercentageRate\" >= 0 AND \"PercentageRate\" <= 100)");
+
+                            t.HasCheckConstraint("chk_fee_policy_vat_rate", "\"VatRate\" IS NULL OR (\"VatRate\" >= 0 AND \"VatRate\" <= 100)");
+                        });
+                });
+
             modelBuilder.Entity("Ticketing.Booking.Domain.Hold", b =>
                 {
                     b.Property<Guid>("Id")
@@ -172,6 +268,9 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<long>("BuyerTotalMinor")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -189,11 +288,67 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("FeeBearer")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("FeeCalculationParametersJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("FeePolicyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("FeePolicyVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("FeeRoundingMode")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
                     b.Property<Guid>("HoldId")
                         .HasColumnType("uuid");
 
+                    b.Property<long?>("OrganizerPayableMinor")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime?>("PaidAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("PayoutConfirmedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PayoutConfirmedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("PayoutReconciledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PayoutReconciledBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PayoutReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("PayoutScheduledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PayoutScheduledBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PayoutStatus")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<long>("PlatformFeeMinor")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("PlatformFeeRefundedMinor")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RefundFeeRulesJson")
+                        .HasColumnType("jsonb");
 
                     b.Property<DateTime?>("ShowStartAt")
                         .HasColumnType("timestamp with time zone");
@@ -213,6 +368,12 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<long>("TicketSubtotalMinor")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("VatOnFeeMinor")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("VenueAddress")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
@@ -223,6 +384,8 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("FeePolicyId");
+
                     b.HasIndex("HoldId")
                         .IsUnique();
 
@@ -231,6 +394,10 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("chk_order_amount_nonnegative", "\"AmountMinor\" >= 0");
 
                             t.HasCheckConstraint("chk_order_buyer_consent", "((\"BuyerFullName\" IS NULL) AND (\"BuyerEmail\" IS NULL) AND (\"BuyerPhone\" IS NULL)\n   AND (\"TermsAccepted\" IS NULL) AND (\"TermsVersion\" IS NULL) AND (\"TermsAcceptedAt\" IS NULL))\nOR ((\"BuyerFullName\" IS NOT NULL) AND (\"BuyerEmail\" IS NOT NULL) AND (\"BuyerPhone\" IS NOT NULL)\n   AND (\"TermsVersion\" IS NOT NULL) AND (\"TermsAcceptedAt\" IS NOT NULL) AND (\"TermsAccepted\" IS TRUE))");
+
+                            t.HasCheckConstraint("chk_order_financial_snapshot", "\"TicketSubtotalMinor\" >= 0 AND \"PlatformFeeMinor\" >= 0 AND \"PlatformFeeRefundedMinor\" >= 0 AND \"PlatformFeeRefundedMinor\" <= \"PlatformFeeMinor\" AND \"VatOnFeeMinor\" >= 0 AND \"BuyerTotalMinor\" >= 0 AND \"FeePolicyVersion\" >= 0 AND \"AmountMinor\" = \"TicketSubtotalMinor\" AND \"FeeBearer\" = 'Organizer' AND \"BuyerTotalMinor\" = \"TicketSubtotalMinor\"");
+
+                            t.HasCheckConstraint("chk_order_payout_confirmation", "\"PayoutStatus\" <> 'PayoutConfirmed' OR (\"PayoutReference\" IS NOT NULL AND \"PayoutReference\" <> '' AND \"PayoutConfirmedBy\" IS NOT NULL AND \"PayoutConfirmedAt\" IS NOT NULL)");
 
                             t.HasCheckConstraint("chk_order_status", "\"Status\" IN ('PendingPayment','Paid','Expired','LateSuccessRefundPending','Refunded','RefundPending')");
                         });
@@ -295,7 +462,9 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("InventoryUnitId")
+                    b.HasIndex("InventoryUnitId");
+
+                    b.HasIndex("OrderItemId", "InventoryUnitId")
                         .IsUnique();
 
                     b.HasIndex("OrderItemId", "TicketOrdinal")
@@ -320,6 +489,12 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Ticketing.Booking.Domain.Order", b =>
                 {
+                    b.HasOne("Ticketing.Booking.Domain.FeePolicy", null)
+                        .WithMany()
+                        .HasForeignKey("FeePolicyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Ticketing.Booking.Domain.Hold", "Hold")
                         .WithMany()
                         .HasForeignKey("HoldId")

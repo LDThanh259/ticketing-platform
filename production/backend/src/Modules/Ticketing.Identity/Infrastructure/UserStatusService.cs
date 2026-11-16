@@ -109,7 +109,7 @@ public sealed class PostgresUserStatusService(IConfiguration configuration) : IU
         DateTime? lockedUntil;
 
         await using (var select = new NpgsqlCommand(
-            "SELECT status, locked_until FROM users WHERE id = @id LIMIT 1;", connection))
+            "SELECT status, lockout_end AS locked_until FROM identity.users WHERE id = @id LIMIT 1;", connection))
         {
             select.Parameters.AddWithValue("id", userId);
             await using var reader = await select.ExecuteReaderAsync(cancellationToken);
@@ -129,11 +129,11 @@ public sealed class PostgresUserStatusService(IConfiguration configuration) : IU
         {
             await using var reset = new NpgsqlCommand(
                 """
-                UPDATE users
-                SET locked_until = NULL,
+                UPDATE identity.users
+                SET lockout_end = NULL,
                     lock_reason = NULL,
                     updated_at = now()
-                WHERE id = @id AND locked_until = @locked_until;
+                WHERE id = @id AND lockout_end = @locked_until;
                 """,
                 connection);
             reset.Parameters.AddWithValue("id", userId);
@@ -150,9 +150,9 @@ public sealed class PostgresUserStatusService(IConfiguration configuration) : IU
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET last_login_at = now(),
-                failed_login_count = 0,
+                access_failed_count = 0,
                 last_failed_login_at = NULL,
                 updated_at = now()
             WHERE id = @id;
@@ -162,16 +162,6 @@ public sealed class PostgresUserStatusService(IConfiguration configuration) : IU
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    private async Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken cancellationToken)
-    {
-        var connectionString = configuration.GetConnectionString("Postgres");
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            throw new InvalidOperationException("ConnectionStrings:Postgres is required for PostgresUserStatusService.");
-        }
-
-        var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(cancellationToken);
-        return connection;
-    }
+    private async Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken cancellationToken) =>
+        await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
 }

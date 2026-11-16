@@ -1,30 +1,23 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Ticketing.Core.Abstractions;
+using Ticketing.Core.Resources;
+using Ticketing.Infrastructure.Middleware;
 
 namespace Ticketing.Admission.Api;
 
-/// <summary>
-/// Hạn mức quét được chốt: 30 lần online/phút, 30 request đồng bộ offline/phút và
-/// 30 request tra trạng thái offline/phút cho mỗi staff.
-///
-/// <para>Staff đã xác thực có ngân sách riêng 30/phút cho check-in, đồng bộ và tra trạng thái.
-/// Đồng bộ offline và tra trạng thái có bucket riêng; mỗi request đồng bộ tối đa 100 sự kiện.
-/// Chỉ request chưa xác thực dùng ngân
-/// sách IP 600/phút; vì vậy nhân viên ở nhiều cổng sau cùng NAT không chia nhau một xô.</para>
-///
-/// <para><b>Hạn chế đã biết (giống Booking và internal-confirm):</b> limiter sống trong
-/// tiến trình, nên khi scale API ra N replica thì ngưỡng thực tế nhân lên theo N. Limiter
-/// dùng store dùng chung (Redis) là việc khác, chưa có trong repo; đã ghi vào gate staging.</para>
-/// </summary>
+/// <summary>Ngưỡng Admission đọc từ cấu hình.</summary>
 public sealed class AdmissionRateLimitOptions
 {
     public const string SectionName = "Admission:RateLimit";
 
-    /// <summary>Số lần quét tối đa mỗi phút cho MỘT staff.</summary>
+    /// <summary>Số lần quét tối đa mỗi phút cho một staff.</summary>
     public int CheckInPerStaff { get; set; } = 30;
 
-    /// <summary>Số request đồng bộ offline tối đa mỗi phút cho một staff; mỗi request tối đa 100 sự kiện.</summary>
+    /// <summary>Số request đồng bộ offline tối đa mỗi phút cho một staff.</summary>
     public int OfflineSyncPerStaff { get; set; } = 30;
 
     /// <summary>Số request tra trạng thái scan offline tối đa mỗi phút cho một staff.</summary>
@@ -36,100 +29,166 @@ public sealed class AdmissionRateLimitOptions
     public TimeSpan Window { get; set; } = TimeSpan.FromMinutes(1);
 }
 
-/// <summary>Tên policy — endpoint tham chiếu hằng này nên đổi tên sẽ hỏng lúc build.</summary>
+/// <summary>Tên policy được endpoint Admission tham chiếu.</summary>
 public static class AdmissionRateLimitPolicies
 {
-    /// <summary>Ngân sách theo staff.</summary>
     public const string CheckIn = "admission-checkin";
-
-    /// <summary>Đồng bộ queue offline, vẫn partition theo actor đã xác thực.</summary>
     public const string OfflineSync = "admission-offline-sync";
-
-    /// <summary>Tra trạng thái scan offline, với ngân sách tách khỏi việc đồng bộ queue.</summary>
     public const string OfflineStatus = "admission-offline-status";
-
 }
 
-public static class AdmissionRateLimiterSetup
+public static class AdmissionRateLimitSetup
 {
-    /// <summary>
-    /// Request đã đăng nhập được partition theo staff; request chưa đăng nhập theo IP.
-    /// Fixed-window limiter của ASP.NET Core giữ việc này trong một policy.
-    /// </summary>
     public static void AddAdmissionRateLimitPolicies(
         this RateLimiterOptions options, IConfiguration configuration)
     {
         var cfg = configuration.GetSection(AdmissionRateLimitOptions.SectionName)
                        .Get<AdmissionRateLimitOptions>() ?? new AdmissionRateLimitOptions();
         var window = cfg.Window > TimeSpan.Zero ? cfg.Window : TimeSpan.FromMinutes(1);
-        var perStaff = cfg.CheckInPerStaff > 0 ? cfg.CheckInPerStaff : 30;
         var perIp = cfg.CheckInPerIp > 0 ? cfg.CheckInPerIp : 600;
-        var offlineSyncPerStaff = cfg.OfflineSyncPerStaff > 0 ? cfg.OfflineSyncPerStaff : 30;
-        var offlineStatusPerStaff = cfg.OfflineStatusPerStaff > 0 ? cfg.OfflineStatusPerStaff : 30;
+        var sharedStoreEnabled = !string.IsNullOrWhiteSpace(configuration.GetConnectionString("Postgres"));
 
-        options.AddPolicy(AdmissionRateLimitPolicies.CheckIn, httpContext =>
+        Add(options, AdmissionRateLimitPolicies.CheckIn,
+            cfg.CheckInPerStaff, perIp, window, sharedStoreEnabled);
+        Add(options, AdmissionRateLimitPolicies.OfflineSync,
+            cfg.OfflineSyncPerStaff, perIp, window, sharedStoreEnabled);
+        Add(options, AdmissionRateLimitPolicies.OfflineStatus,
+            cfg.OfflineStatusPerStaff, perIp, window, sharedStoreEnabled);
+
+        // Preserve the Booking rejection handler while mapping Admission store failures to 503.
+        var previousOnRejected = options.OnRejected;
+        options.OnRejected = async (rejected, cancellationToken) =>
         {
-            var staffId = httpContext.RequestServices
-                .GetService<Ticketing.Core.Abstractions.ICurrentUserContext>()?.UserId;
-            var isAuthenticated = staffId is Guid;
-            var partitionKey = staffId is Guid id
-                ? "staff:" + id.ToString("N")
-                : "anonymous-ip:" + (httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
-            var permitLimit = isAuthenticated ? perStaff : perIp;
+            if (rejected.Lease.TryGetMetadata(AdmissionRateLimitMetadata.StoreUnavailable, out var unavailable)
+                && unavailable is true)
+            {
+                await ApiProblem.WriteAsync(
+                    rejected.HttpContext,
+                    StatusCodes.Status503ServiceUnavailable,
+                    BusinessErrorCodes.DependencyUnavailable,
+                    "Admission rate limiting is temporarily unavailable.");
+                return;
+            }
 
-            return RateLimitPartition.GetFixedWindowLimiter(
-                partitionKey,
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = permitLimit,
-                    Window = window,
-                    QueueLimit = 0,
-                    QueueProcessingOrder = QueueProcessingOrder.OldestFirst
-                });
-        });
-
-        options.AddPolicy(AdmissionRateLimitPolicies.OfflineSync, httpContext =>
-        {
-            var staffId = httpContext.RequestServices
-                .GetService<Ticketing.Core.Abstractions.ICurrentUserContext>()?.UserId;
-            var isAuthenticated = staffId is Guid;
-            var partitionKey = staffId is Guid id
-                ? "staff:" + id.ToString("N")
-                : "anonymous-ip:" + (httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
-            var permitLimit = isAuthenticated ? offlineSyncPerStaff : perIp;
-
-            return RateLimitPartition.GetFixedWindowLimiter(
-                partitionKey,
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = permitLimit,
-                    Window = window,
-                    QueueLimit = 0,
-                    QueueProcessingOrder = QueueProcessingOrder.OldestFirst
-                });
-        });
-
-        options.AddPolicy(AdmissionRateLimitPolicies.OfflineStatus, httpContext =>
-        {
-            var staffId = httpContext.RequestServices
-                .GetService<Ticketing.Core.Abstractions.ICurrentUserContext>()?.UserId;
-            var isAuthenticated = staffId is Guid;
-            var partitionKey = staffId is Guid id
-                ? "staff:" + id.ToString("N")
-                : "anonymous-ip:" + (httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
-            var permitLimit = isAuthenticated ? offlineStatusPerStaff : perIp;
-
-            return RateLimitPartition.GetFixedWindowLimiter(
-                partitionKey,
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = permitLimit,
-                    Window = window,
-                    QueueLimit = 0,
-                    QueueProcessingOrder = QueueProcessingOrder.OldestFirst
-                });
-        });
+            if (previousOnRejected is not null)
+                await previousOnRejected(rejected, cancellationToken);
+        };
     }
 
-    /// <summary>
+    private static void Add(
+        RateLimiterOptions options,
+        string policy,
+        int configuredStaffLimit,
+        int perIp,
+        TimeSpan window,
+        bool sharedStoreEnabled)
+    {
+        var perStaff = configuredStaffLimit > 0 ? configuredStaffLimit : 30;
+        options.AddPolicy(policy, httpContext =>
+        {
+            var staffId = httpContext.RequestServices.GetService<ICurrentUserContext>()?.UserId;
+            var isAuthenticated = staffId is Guid;
+            var scope = isAuthenticated ? "staff" : "ip";
+            var partitionKey = staffId is Guid id
+                ? id.ToString("N")
+                : httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            var permitLimit = isAuthenticated ? perStaff : perIp;
+
+            if (!sharedStoreEnabled)
+            {
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    scope + ":" + partitionKey,
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = permitLimit,
+                        Window = window,
+                        QueueLimit = 0,
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+                    });
+            }
+
+            return RateLimitPartition.Get(
+                scope + ":" + partitionKey,
+                _ => new PostgresAdmissionRateLimiter(
+                    httpContext.RequestServices.GetRequiredService<PostgresAdmissionRateLimitStore>(),
+                    httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                        .CreateLogger("AdmissionRateLimiter"),
+                    policy,
+                    scope,
+                    partitionKey,
+                    permitLimit,
+                    window));
+        });
+    }
+}
+
+public static class AdmissionRateLimitMetadata
+{
+    public const string StoreUnavailable = "ticketing.admission.rate-limit-store-unavailable";
+}
+
+internal sealed class PostgresAdmissionRateLimiter(
+    PostgresAdmissionRateLimitStore store,
+    ILogger logger,
+    string policy,
+    string scope,
+    string partitionKey,
+    int permitLimit,
+    TimeSpan window) : RateLimiter
+{
+    public override TimeSpan? IdleDuration => window;
+
+    public override RateLimiterStatistics GetStatistics() => new();
+
+    protected override RateLimitLease AttemptAcquireCore(int leaseCount) => new AdmissionLease(false, null);
+
+    protected override async ValueTask<RateLimitLease> AcquireAsyncCore(
+        int leaseCount, CancellationToken cancellationToken)
+    {
+        if (leaseCount != 1)
+            return new AdmissionLease(false, null);
+
+        try
+        {
+            var decision = await store.ConsumeAsync(
+                policy, scope, partitionKey, permitLimit, window, cancellationToken);
+            return new AdmissionLease(decision.Allowed, decision.RetryAfter);
+        }
+        catch (Exception ex) when (ex is NpgsqlException or TimeoutException)
+        {
+            logger.LogError(ex, "Shared Admission rate limit store failed; rejecting request.");
+            return AdmissionLease.StoreUnavailable;
+        }
+    }
+}
+
+internal sealed class AdmissionLease(bool acquired, TimeSpan? retryAfter, bool storeUnavailable = false)
+    : RateLimitLease
+{
+    private static readonly string[] RetryAfterNames = [MetadataName.RetryAfter.Name];
+    private static readonly string[] UnavailableNames = [AdmissionRateLimitMetadata.StoreUnavailable];
+    public static AdmissionLease StoreUnavailable { get; } = new(false, null, true);
+
+    public override bool IsAcquired => acquired;
+
+    public override IEnumerable<string> MetadataNames =>
+        storeUnavailable ? UnavailableNames : retryAfter.HasValue ? RetryAfterNames : Array.Empty<string>();
+
+    public override bool TryGetMetadata(string metadataName, out object? metadata)
+    {
+        if (storeUnavailable && metadataName == AdmissionRateLimitMetadata.StoreUnavailable)
+        {
+            metadata = true;
+            return true;
+        }
+
+        if (retryAfter.HasValue && metadataName == MetadataName.RetryAfter.Name)
+        {
+            metadata = retryAfter.Value;
+            return true;
+        }
+
+        metadata = null;
+        return false;
+    }
 }

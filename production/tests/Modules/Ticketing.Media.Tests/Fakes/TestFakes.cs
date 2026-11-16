@@ -125,11 +125,12 @@ public sealed class FakeOutboxRepository : IOutboxRepository
 public sealed class FakeRabbitMqPublisher : IRabbitMqMessagePublisher
 {
     public List<(string Queue, object Message)> Published { get; } = new();
+    public bool PublishResult { get; set; } = true;
 
     public Task<bool> PublishAsync<T>(string queueName, T message, CancellationToken cancellationToken = default)
     {
         Published.Add((queueName, message!));
-        return Task.FromResult(true);
+        return Task.FromResult(PublishResult);
     }
 }
 

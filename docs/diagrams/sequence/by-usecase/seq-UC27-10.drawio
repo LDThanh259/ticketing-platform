@@ -1,0 +1,106 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-UC27-10" name="SEQ-UC27-10" useCaseId="UC27-10" useCaseFile="../../usecase/uc-full-he-thong.drawio" useCasePage="group-27-1">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageScale="1" pageWidth="3200" pageHeight="1550" background="#ffffff" tooltips="1" connect="1" arrows="1">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="SEQ-UC27-10 · Mô phỏng kênh SMS qua Telegram hoặc log" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=27;">
+          <mxGeometry as="geometry" x="40" y="20" width="3120" height="42" />
+        </mxCell>
+        <mxCell id="subtitle" value="1 use case ↔ 1 sequence · Lời gọi/điều kiện giữ tên theo source · Nguồn và phần gộp chi tiết trong TRACEABILITY.md" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=17;">
+          <mxGeometry as="geometry" x="40" y="72" width="3120" height="30" />
+        </mxCell>
+        <mxCell id="frame-0" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:70 — string.IsNullOrWhiteSpace(phoneNumber)">
+          <mxGeometry as="geometry" x="25" y="326" width="3150" height="241" />
+        </mxCell>
+        <mxCell id="frame-1" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:36 — string.IsNullOrEmpty(_config.BotToken) || string.IsNullOrEmpty(_config.ChatId)">
+          <mxGeometry as="geometry" x="25" y="628" width="3150" height="343" />
+        </mxCell>
+        <mxCell id="frame-2" value="opt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:57 — (Exception ex)">
+          <mxGeometry as="geometry" x="34" y="838" width="3132" height="113" />
+        </mxCell>
+        <mxCell id="lane-0" value="Người dùng đăng nhập (mua vé/BTC/staff/admin)" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="20.0" y="120" width="230" height="1340" />
+        </mxCell>
+        <mxCell id="lane-1" value="SmsService" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="1485.0" y="120" width="230" height="1340" />
+        </mxCell>
+        <mxCell id="lane-2" value="Telegram API&#10;SMS simulation" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="2950.0" y="120" width="230" height="1340" />
+        </mxCell>
+        <mxCell id="annotation-0" value="[string.IsNullOrWhiteSpace(phoneNumber)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="334" width="2960" height="40" />
+        </mxCell>
+        <mxCell id="divider-1" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="441" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-1" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="443" width="2960" height="35" />
+        </mxCell>
+        <mxCell id="annotation-2" value="[string.IsNullOrEmpty(_config.BotToken) || string.IsNullOrEmpty(_config.ChatId)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="636" width="2960" height="40" />
+        </mxCell>
+        <mxCell id="divider-3" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="719" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-3" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="721" width="2960" height="35" />
+        </mxCell>
+        <mxCell id="annotation-4" value="[khi phát sinh catch (Exception ex)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="846" width="2942" height="40" />
+        </mxCell>
+        <mxCell id="message-1" value="1. SendSmsAsync(phoneNumber, message)" edge="1" parent="1" source="lane-0" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.07462686567164178;entryY=0.07462686567164178;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:26 — Ticketing.Notification.Infrastructure.Sms.SmsService.SendSmsAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:26 — Ticketing.Notification.Infrastructure.Sms.SmsService.SendSmsAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-2" value="2. MaskPhone(phoneNumber)" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.10820895522388059;entryY=0.12462686567164179;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:31 — MaskPhone(phoneNumber)" tooltip="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:31 — MaskPhone(phoneNumber)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1685.0" y="265" />
+              <mxPoint x="1685.0" y="287" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-3" value="3. return &quot;unknown&quot;" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.18955223880597014;entryY=0.20597014925373133;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:72 — &quot;unknown&quot;" tooltip="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:72 — &quot;unknown&quot;">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1685.0" y="374" />
+              <mxPoint x="1685.0" y="396" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-4" value="4. return digits.Length &lt;= 5 ? &quot;*****&quot; : $&quot;{digits[..3]}****{digits[^2..]}&quot;" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2671641791044776;entryY=0.2835820895522388;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:76 — digits.Length &lt;= 5 ? &quot;*****&quot; : $&quot;{digits[..3]}****{digits[^2..]}&quot;" tooltip="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:76 — digits.Length &lt;= 5 ? &quot;*****&quot; : $&quot;{digits[..3]}****{digits[^2..]}&quot;">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1685.0" y="478" />
+              <mxPoint x="1685.0" y="500" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-5" value="5. Kết quả string" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3335820895522388;entryY=0.35;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:68 — Ticketing.Notification.Infrastructure.Sms.SmsService.MaskPhone" tooltip="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:68 — Ticketing.Notification.Infrastructure.Sms.SmsService.MaskPhone">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1685.0" y="567" />
+              <mxPoint x="1685.0" y="589" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-6" value="6. return;" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.41492537313432837;entryY=0.41492537313432837;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:40 — return;" tooltip="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:40 — return;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-7" value="7. GetAsync(url)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4746268656716418;entryY=0.4746268656716418;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:51 — _httpClient.GetAsync(url)" tooltip="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:51 — _httpClient.GetAsync(url)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-8" value="8. Kết quả GetAsync" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5082089552238805;entryY=0.5082089552238805;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:51 — _httpClient.GetAsync(url)" tooltip="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:51 — _httpClient.GetAsync(url)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-9" value="9. throw; (rethrow)" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5716417910447761;entryY=0.5716417910447761;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:63 — throw; (rethrow)" tooltip="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Sms/SmsService.cs:63 — throw; (rethrow)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="footer" value="Source là căn cứ; actor/trigger và UI không được tự thay bằng database. Dòng return/throw kết thúc lời gọi tương ứng; các fragment biểu diễn nhánh nguồn. Call gộp vẫn có tên và source trong truy vết." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="40" y="1485" width="3120" height="45" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,5 +1,6 @@
 import type {
   MapSectionDto,
+  MapRowDto,
   MapSeatDto,
   MapSectionTypeNumber,
   SaveVenueMapRequest,
@@ -32,6 +33,8 @@ export interface EditorSeat {
 export interface EditorZoneRow {
   /** id của Row trên backend (nếu đã lưu lần nào đó) — giữ stable identity */
   id?: string;
+  /** Stable IDs for seats in a generated grid row. */
+  seatIds?: string[];
   label: string;
   seatCount: number;
   /**
@@ -137,7 +140,7 @@ export function displaySeatRows(zone: EditorZone): { label: string; seats: Edito
       ?? [];
     return {
       label: row.label,
-      seats: pts.map((p, i) => ({ n: String(i + 1), x: p.x, y: p.y, active: true, positioned: true })),
+      seats: pts.map((p, i) => ({ id: row.seatIds?.[i], n: String(i + 1), x: p.x, y: p.y, active: true, positioned: true })),
       generated: true,
     };
   });
@@ -169,7 +172,9 @@ export function nextSeatNumber(row: EditorZoneRow): string {
   const nums = (row.seats ?? [])
     .map((s) => Number.parseInt(s.n, 10))
     .filter((v) => Number.isFinite(v));
-  return String(nums.length > 0 ? Math.max(...nums) + 1 : (row.seats?.length ?? 0) + 1);
+  const parities = new Set(nums.map((n) => Math.abs(n % 2)));
+  const increment = nums.length > 1 && parities.size === 1 ? 2 : 1;
+  return String(nums.length > 0 ? Math.max(...nums) + increment : (row.seats?.length ?? 0) + 1);
 }
 
 /** Capacity hiển thị theo loại zone: Ga → gaCapacity, Seated → tổng ghế. */
@@ -228,6 +233,9 @@ export function sectionToEditorZone(section: MapSectionDto): EditorZone {
                 active: s.isActive,
               }),
             ),
+            seatIds: r.isGenerated === true || isGeneratedRow(r.seats)
+              ? r.seats?.map((seat) => seat.id)
+              : undefined,
           }))
         : [],
   };
@@ -273,7 +281,7 @@ export function editorZoneToRequest(zone: EditorZone): SaveVenueMapRequest['sect
         ?? Math.max(0, Math.floor(row.seatCount || 0));
       const shared = {
         id: row.id,
-        rowLabel: row.label.trim() || defaultRowLabel(index),
+        rowLabel: (row.label ?? '').trim() || defaultRowLabel(index),
         displayOrder: index,
         seatCount: active,
       };
@@ -282,6 +290,7 @@ export function editorZoneToRequest(zone: EditorZone): SaveVenueMapRequest['sect
         return {
           ...shared,
           seats: row.seats.map((s) => ({
+            id: s.id,
             seatNumber: s.n,
             // Keep the exact client coordinate. Rounding here made preview,
             // save and JSON round-trip disagree for legitimate decimal seats.
@@ -291,7 +300,7 @@ export function editorZoneToRequest(zone: EditorZone): SaveVenueMapRequest['sect
           })),
         };
       }
-      return shared;
+      return { ...shared, seatIds: row.seatIds };
     }),
   };
 }
@@ -348,6 +357,130 @@ export function editorZonesToVenueMap(
  * giữa khu vực và ảnh không đổi; hệ tọa độ canvas mới có kích thước
  * hoán đổi (W' = H, H' = W khi lẻ 90°/270°).
  */
+
+export function isGuid(id?: string | null): boolean {
+  return Boolean(id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+}
+
+export function ensureGuid(id?: string | null): string {
+  return isGuid(id) ? (id as string) : crypto.randomUUID();
+}
+
+/**
+ * Builds a valid VenueMapDto snapshot conforming to MapSnapshotValidator:
+ * - All section, row, and seat IDs are strictly valid GUIDs.
+ * - For Seated zones, all rows have fully populated seats list with coordinates and isActive.
+ * - For GA zones, rows are strictly empty array, gaCapacity is >= 0, seatCount is 0.
+ * Also returns updatedZones with the assigned GUIDs so local editor state stays in sync.
+ */
+export function editorZonesToSnapshot(
+  venueId: string,
+  mapImageUrl: string | undefined,
+  mapImageRotation: number,
+  zones: EditorZone[],
+): { snapshot: VenueMapDto; updatedZones: EditorZone[] } {
+  const updatedZones: EditorZone[] = [];
+  const sections: MapSectionDto[] = [];
+
+  for (const zone of zones) {
+    const sectionId = ensureGuid(zone.id);
+
+    if (zone.type === 0) {
+      // General Admission
+      const gaCap = Math.max(0, Math.floor(zone.gaCapacity || 0));
+      sections.push({
+        id: sectionId,
+        name: zone.name,
+        type: 0,
+        points: [...zone.points],
+        color: zone.color,
+        gaCapacity: gaCap,
+        seatCount: 0,
+        rows: [],
+      });
+      updatedZones.push({
+        ...zone,
+        id: sectionId,
+        gaCapacity: gaCap,
+        rows: [],
+      });
+    } else {
+      // Seated section
+      const renderedRows = displaySeatRows(zone);
+      const updatedRows: EditorZone['rows'] = [];
+      const sectionRows: MapRowDto[] = [];
+
+      for (let rIdx = 0; rIdx < zone.rows.length; rIdx++) {
+        const row = zone.rows[rIdx];
+        const rowId = ensureGuid(row.id);
+        const rLabel = (row.label || '').trim() || defaultRowLabel(rIdx);
+        const renderedRow = renderedRows[rIdx];
+        const sourceSeats = row.seats ?? renderedRow?.seats ?? [];
+
+        const finalSeats: EditorSeat[] = sourceSeats.map((seat, sIdx) => ({
+          id: ensureGuid(seat.id),
+          n: seat.n || String(sIdx + 1),
+          x: Number.isFinite(seat.x) ? seat.x : 0,
+          y: Number.isFinite(seat.y) ? seat.y : 0,
+          active: seat.active !== false,
+          positioned: true,
+        }));
+
+        const activeCount = finalSeats.filter((s) => s.active).length;
+
+        updatedRows.push({
+          id: rowId,
+          label: rLabel,
+          seatCount: activeCount,
+          seats: finalSeats,
+        });
+
+        sectionRows.push({
+          id: rowId,
+          rowLabel: rLabel,
+          displayOrder: rIdx,
+          seatCount: activeCount,
+          seats: finalSeats.map((s) => ({
+            id: s.id!,
+            seatNumber: s.n,
+            positionX: s.x,
+            positionY: s.y,
+            isActive: s.active,
+          })),
+        });
+      }
+
+      const totalActiveSeats = sectionRows.reduce((sum, r) => sum + r.seatCount, 0);
+
+      sections.push({
+        id: sectionId,
+        name: zone.name,
+        type: 1,
+        points: [...zone.points],
+        color: zone.color,
+        seatCount: totalActiveSeats,
+        rows: sectionRows,
+      });
+
+      updatedZones.push({
+        ...zone,
+        id: sectionId,
+        rows: updatedRows,
+      });
+    }
+  }
+
+  return {
+    snapshot: {
+      venueId,
+      mapImageUrl,
+      mapImageRotation,
+      sections,
+    },
+    updatedZones,
+  };
+}
+
 export function rotatePointsOnce(points: number[], frameHeight: number): number[] {
   const out = new Array<number>(points.length);
   for (let i = 0; i < points.length; i += 2) {
@@ -439,4 +572,285 @@ export function buildExportPayload(
       };
     }),
   };
+}
+
+interface CachedGeometry {
+  coords: Float64Array;
+  minPitch: number;
+  radiusByScale: Map<string, number>;
+}
+
+/**
+ * Cache for computed geometries.
+ * Key: bucketKey string (rows.length, totalPositioned, bbox, hash).
+ * Value: array of CachedGeometry in that bucket (handles any hash collision with full geometry verification).
+ */
+const geometryCache = new Map<string, CachedGeometry[]>();
+
+/**
+ * WeakMap cache when the exact rows object reference is reused across renders.
+ */
+const weakRowsCache = new WeakMap<
+  Array<{ seats?: Array<{ x?: number | null; y?: number | null; positioned?: boolean }> }>,
+  Map<string, number>
+>();
+
+const MAX_GEOMETRY_ENTRIES = 250;
+let totalCachedGeometries = 0;
+
+function addCachedGeometry(bucketKey: string, cached: CachedGeometry) {
+  if (totalCachedGeometries >= MAX_GEOMETRY_ENTRIES) {
+    const firstBucketKey = geometryCache.keys().next().value;
+    if (firstBucketKey !== undefined) {
+      const removed = geometryCache.get(firstBucketKey);
+      if (removed) totalCachedGeometries -= removed.length;
+      geometryCache.delete(firstBucketKey);
+    }
+  }
+  let bucket = geometryCache.get(bucketKey);
+  if (!bucket) {
+    bucket = [];
+    geometryCache.set(bucketKey, bucket);
+  }
+  bucket.push(cached);
+  totalCachedGeometries++;
+}
+
+function areCoordsEqual(a: Float64Array, b: Float64Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+export function clearSeatRadiusCache(): void {
+  geometryCache.clear();
+  totalCachedGeometries = 0;
+}
+
+/**
+ * Giới hạn bán kính ghế theo khoảng cách giữa các ghế và khoảng cách hàng,
+ * tránh chồng lấn trên các sơ đồ dày (nhiều ghế trong khoảng hẹp) ở mọi góc xoay.
+ * Sử dụng phân vùng không gian (bounding-box pruning) và bộ nhớ đệm xác minh geometry đầy đủ.
+ */
+export function computeSeatRadius(
+  rows: Array<{ seats?: Array<{ x?: number | null; y?: number | null; positioned?: boolean }> }>,
+  fitScale: number,
+  defaultRadius = 7,
+): number {
+  const preferredRadius = defaultRadius / Math.max(0.01, fitScale);
+  const scaleKey = `${fitScale}:${defaultRadius}`;
+
+  const weakEntry = weakRowsCache.get(rows);
+  const weakCached = weakEntry?.get(scaleKey);
+  if (weakCached !== undefined) return weakCached;
+
+  interface PositionedSeat {
+    x: number;
+    y: number;
+  }
+
+  interface RowBox {
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+    seats: PositionedSeat[];
+  }
+
+  // Đếm tổng số ghế đã định vị để cấp phát mảng tọa độ Float64Array một lần duy nhất
+  let count = 0;
+  for (const row of rows) {
+    if (row.seats) {
+      for (let i = 0; i < row.seats.length; i++) {
+        const s = row.seats[i];
+        if (s.positioned !== false && typeof s.x === 'number' && typeof s.y === 'number') {
+          count++;
+        }
+      }
+    }
+  }
+
+  if (count < 2) {
+    return Math.max(1.5, preferredRadius);
+  }
+
+  const currentCoords = new Float64Array(count * 2);
+  let coordIndex = 0;
+  let globalMinX = Number.POSITIVE_INFINITY;
+  let globalMaxX = Number.NEGATIVE_INFINITY;
+  let globalMinY = Number.POSITIVE_INFINITY;
+  let globalMaxY = Number.NEGATIVE_INFINITY;
+  let hash1 = 0;
+  let hash2 = 0;
+  const rowBoxes: RowBox[] = [];
+
+  for (const row of rows) {
+    const positioned = (row.seats ?? []).filter(
+      (s): s is PositionedSeat =>
+        s.positioned !== false && typeof s.x === 'number' && typeof s.y === 'number',
+    );
+    if (positioned.length === 0) continue;
+
+    let rowMinX = Number.POSITIVE_INFINITY;
+    let rowMaxX = Number.NEGATIVE_INFINITY;
+    let rowMinY = Number.POSITIVE_INFINITY;
+    let rowMaxY = Number.NEGATIVE_INFINITY;
+
+    for (const s of positioned) {
+      if (s.x < rowMinX) rowMinX = s.x;
+      if (s.x > rowMaxX) rowMaxX = s.x;
+      if (s.y < rowMinY) rowMinY = s.y;
+      if (s.y > rowMaxY) rowMaxY = s.y;
+
+      currentCoords[coordIndex++] = s.x;
+      currentCoords[coordIndex++] = s.y;
+
+      const xi = Math.round(s.x * 100);
+      const yi = Math.round(s.y * 100);
+      hash1 = ((hash1 << 5) - hash1 + (xi * 31 + yi)) | 0;
+      hash2 = (Math.imul(hash2 ^ xi, 16777619) ^ yi) | 0;
+    }
+
+    if (rowMinX < globalMinX) globalMinX = rowMinX;
+    if (rowMaxX > globalMaxX) globalMaxX = rowMaxX;
+    if (rowMinY < globalMinY) globalMinY = rowMinY;
+    if (rowMaxY > globalMaxY) globalMaxY = rowMaxY;
+
+    rowBoxes.push({
+      minX: rowMinX,
+      maxX: rowMaxX,
+      minY: rowMinY,
+      maxY: rowMaxY,
+      seats: positioned,
+    });
+  }
+
+  // Khóa bucket theo số hàng, số ghế, bounding box và 2 giá trị hash
+  const bucketKey = `${rows.length}:${count}:${globalMinX.toFixed(2)},${globalMinY.toFixed(2)},${globalMaxX.toFixed(2)},${globalMaxY.toFixed(2)}:${hash1}_${hash2}`;
+  const bucket = geometryCache.get(bucketKey);
+  let matchedGeometry: CachedGeometry | undefined;
+
+  // Xác minh geometry đầy đủ: chỉ tái sử dụng cache khi toàn bộ tọa độ ghế khớp 100%
+  if (bucket) {
+    for (let i = 0; i < bucket.length; i++) {
+      if (areCoordsEqual(bucket[i].coords, currentCoords)) {
+        matchedGeometry = bucket[i];
+        break;
+      }
+    }
+  }
+
+  if (matchedGeometry) {
+    const cachedRadius = matchedGeometry.radiusByScale.get(scaleKey);
+    if (cachedRadius !== undefined) {
+      let entry = weakRowsCache.get(rows);
+      if (!entry) {
+        entry = new Map();
+        weakRowsCache.set(rows, entry);
+      }
+      entry.set(scaleKey, cachedRadius);
+      return cachedRadius;
+    }
+
+    const finalRadius = Number.isFinite(matchedGeometry.minPitch) && matchedGeometry.minPitch > 0
+      ? Math.max(1.5, Math.min(preferredRadius, matchedGeometry.minPitch * 0.42))
+      : Math.max(1.5, preferredRadius);
+
+    matchedGeometry.radiusByScale.set(scaleKey, finalRadius);
+    let entry = weakRowsCache.get(rows);
+    if (!entry) {
+      entry = new Map();
+      weakRowsCache.set(rows, entry);
+    }
+    entry.set(scaleKey, finalRadius);
+    return finalRadius;
+  }
+
+  let minPitch = Number.POSITIVE_INFINITY;
+
+  // 1. Khoảng cách giữa các ghế liền kề trong cùng hàng (bất biến với mọi góc xoay)
+  for (const box of rowBoxes) {
+    if (box.seats.length < 2) continue;
+
+    const dirX = box.maxX - box.minX;
+    const dirY = box.maxY - box.minY;
+    const sorted = Math.hypot(dirX, dirY) > 0.1
+      ? [...box.seats].sort((a, b) => (a.x * dirX + a.y * dirY) - (b.x * dirX + b.y * dirY))
+      : box.seats;
+    box.seats = sorted;
+
+    for (let i = 1; i < sorted.length; i++) {
+      const dist = Math.hypot(sorted[i].x - sorted[i - 1].x, sorted[i].y - sorted[i - 1].y);
+      if (dist > 0.1 && dist < minPitch) {
+        minPitch = dist;
+      }
+    }
+  }
+
+  // 2. Khoảng cách giữa các ghế thuộc các hàng khác nhau (thu hẹp tìm kiếm theo không gian)
+  if (rowBoxes.length >= 2) {
+    const spanX = globalMaxX - globalMinX;
+    const spanY = globalMaxY - globalMinY;
+    const sortByX = spanX >= spanY;
+
+    if (sortByX) {
+      rowBoxes.sort((a, b) => a.minX - b.minX);
+    } else {
+      rowBoxes.sort((a, b) => a.minY - b.minY);
+    }
+
+    for (let i = 0; i < rowBoxes.length; i++) {
+      const bI = rowBoxes[i];
+      for (let j = i + 1; j < rowBoxes.length; j++) {
+        const bJ = rowBoxes[j];
+
+        // Nếu khoảng cách bounding box theo trục chính vượt quá minPitch đã biết,
+        // vì rowBoxes đã sắp xếp theo trục này nên tất cả các hàng sau j cũng >= minPitch -> break sớm.
+        if (Number.isFinite(minPitch)) {
+          if (sortByX) {
+            if (bJ.minX - bI.maxX >= minPitch) break;
+          } else {
+            if (bJ.minY - bI.maxY >= minPitch) break;
+          }
+        }
+
+        const dx = Math.max(0, Math.max(bI.minX - bJ.maxX, bJ.minX - bI.maxX));
+        if (dx >= minPitch) continue;
+        const dy = Math.max(0, Math.max(bI.minY - bJ.maxY, bJ.minY - bI.maxY));
+        if (dy >= minPitch) continue;
+
+        for (const sI of bI.seats) {
+          for (const sJ of bJ.seats) {
+            if (Math.abs(sI.x - sJ.x) >= minPitch || Math.abs(sI.y - sJ.y) >= minPitch) continue;
+            const d = Math.hypot(sI.x - sJ.x, sI.y - sJ.y);
+            if (d > 0.1 && d < minPitch) {
+              minPitch = d;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const finalRadius = Number.isFinite(minPitch) && minPitch > 0
+    ? Math.max(1.5, Math.min(preferredRadius, minPitch * 0.42))
+    : Math.max(1.5, preferredRadius);
+
+  const newGeometry: CachedGeometry = {
+    coords: currentCoords,
+    minPitch,
+    radiusByScale: new Map([[scaleKey, finalRadius]]),
+  };
+  addCachedGeometry(bucketKey, newGeometry);
+
+  let entry = weakRowsCache.get(rows);
+  if (!entry) {
+    entry = new Map();
+    weakRowsCache.set(rows, entry);
+  }
+  entry.set(scaleKey, finalRadius);
+
+  return finalRadius;
 }

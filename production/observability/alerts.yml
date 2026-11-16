@@ -1,4 +1,42 @@
 groups:
+  - name: rabbitmq-dlq
+    rules:
+      - alert: RabbitMqDlqScrapeUnavailable
+        expr: up{job="ticketing-rabbitmq-dlq"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: RabbitMQ DLQ telemetry is unavailable
+          description: Check rabbitmq_prometheus on internal port 15692 before assuming DLQs are empty.
+
+      - alert: RabbitMqDlqMessagesPresent
+        expr: rabbitmq_detailed_queue_messages{queue=~".*\\.dlq"} > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: RabbitMQ DLQ contains messages
+          description: The consumer owner must triage and approve replay or dismiss using the DLQ runbook.
+
+      - alert: RabbitMqDlqHeadMessageTooOld
+        expr: (time() - rabbitmq_detailed_queue_head_message_timestamp > 900) and (rabbitmq_detailed_queue_head_message_timestamp > 0)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: RabbitMQ DLQ head message is older than 15 minutes
+          description: Age is measured from the producer AMQP timestamp; messages behind the head may be older.
+
+      - alert: RabbitMqDlqHeadAgeUnknown
+        expr: (rabbitmq_detailed_queue_messages > 0) unless on(job, instance, vhost, queue) (rabbitmq_detailed_queue_head_message_timestamp > 0)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: A nonempty DLQ has no usable head timestamp
+          description: Legacy or external messages may omit AMQP timestamps; triage the DLQ directly.
+
   - name: ticketing-critical
     rules:
       - alert: OutboxWorkerDisabled
@@ -98,7 +136,7 @@ groups:
           severity: warning
         annotations:
           summary: Payment items are waiting for manual review
-          description: Payment exceptions or attempts require an operator decision.
+          description: Payment exceptions or attempts still need an operator to acknowledge or resolve them.
 
       - alert: PaymentManualReviewTooOld
         expr: payment_manual_review_oldest_age > 300
@@ -107,7 +145,7 @@ groups:
           severity: critical
         annotations:
           summary: A payment manual-review item is overdue
-          description: The oldest unresolved payment manual-review item has been waiting for more than five minutes.
+          description: The oldest unacknowledged payment manual-review item has been waiting for more than five minutes.
 
       - alert: InventoryExpiryWorkerStale
         expr: time() - max by (worker) (inventory_expiry_worker_last_sweep_timestamp_seconds) > 60

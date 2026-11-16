@@ -7,21 +7,25 @@ kèm ảnh mặt bằng (VenueMapImage) và polygon hiển thị trên bản đ�
 
 ```
 Api/Controllers/            VenueMapsController — organizer live/snapshot reads + writes
-Api/                        Request/response DTOs (MapApiModels)
-Application/Abstractions/   ISeatMapReader, IMapDefinitionReader
+Api/                        Request DTOs (MapApiModels)
 Application/VenueMapService — save/load sơ đồ theo venue (Map Editor)
 Domain/                     Section, Row, SeatDefinition, VenueMapImage
-Infrastructure/Services/    DbSeatMapReader, MapDefinitionReader, InMemorySeatMapReader
+Infrastructure/Services/    DbMapVersionReader, MapImageReferenceReader
 MapDefinitionModuleExtensions.cs
 ```
 
+Map snapshot response DTOs and cross-module interfaces live in
+`Ticketing.Core.Contracts.MapDefinition`.
+
 ## Vai trò & dependency
 
-- Upstream: **Ticketing.Identity** (chỉ dùng `[RequirePermission]` cho API organizer),
-  Ticketing.Core / Ticketing.Infrastructure, và **Ticketing.Media** (`IMediaReader` để
-  kiểm tra/attach ảnh nền Ready đúng owner/venue).
-- Là dependency của **Catalog**: khi tạo `TicketType` loại Reserved Seating
-  (`SeatMapSectionId`), Catalog đọc capacity của section qua `ISeatMapReader`.
+- Hợp đồng authorization: **Ticketing.Core.Contracts**; Identity cung cấp policy handler và
+  implementation. Các dependency khác: Ticketing.Core / Ticketing.Infrastructure và
+  **Ticketing.Media** (`IMediaReader` để kiểm tra/attach ảnh nền Ready đúng owner/venue).
+- **Catalog** and **Inventory** consume immutable snapshot contracts from
+  `Ticketing.Core.Contracts.MapDefinition`; MapDefinition owns snapshot storage
+  and `DbMapVersionReader`. Catalog supplies `IMapDefinitionVenueScope` through
+  the same contract layer.
 
 ## Endpoints
 

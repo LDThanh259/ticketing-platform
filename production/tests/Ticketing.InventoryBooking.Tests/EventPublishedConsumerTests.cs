@@ -1,10 +1,12 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Core.Contracts.IntegrationEvents;
 using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Inventory.Application;
 using Ticketing.Inventory.Infrastructure.Persistence;
+using Ticketing.MapDefinition.Domain;
 using Ticketing.MapDefinition.Infrastructure.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -38,12 +40,14 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
         LastError: null);
 
     private EventPublishedConsumer CreateConsumer(
-        InMemoryInboxRepository inbox, InventoryDbContext? database = null)
+        InMemoryInboxRepository inbox,
+        InventoryDbContext? database = null,
+        IInventoryProvisioningService? provisioning = null)
     {
         var inventoryDb = database ?? db.CreateInventoryDb();
         return new EventPublishedConsumer(
             new DbMapVersionReader(db.CreateMapDb()),
-            new InventoryProvisioningService(inventoryDb),
+            provisioning ?? new InventoryProvisioningService(inventoryDb),
             inbox,
             output.BuildLoggerFor<EventPublishedConsumer>(),
             inventoryDb);
@@ -295,23 +299,39 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
     {
         var inbox = new InMemoryInboxRepository();
         var messageId = Guid.NewGuid();
-        var secondTicketId = Guid.NewGuid();
-        var payload = CreateEvent() with
-        {
-            TicketTypes =
-            [
-                CreateEvent().TicketTypes[0],
-                CreateEvent().TicketTypes[0] with { TicketTypeId = secondTicketId, Name = "Conflicting VIP" }
-            ]
-        };
+        var payload = CreateEvent();
         await using var inventoryDb = db.CreateInventoryDb();
+        var provisioning = new FailOnSecondProvisioning(new InventoryProvisioningService(inventoryDb));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateConsumer(inbox, inventoryDb).HandleAsync(
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateConsumer(inbox, inventoryDb, provisioning).HandleAsync(
             CreateMessage(messageId, payload), CancellationToken.None));
 
+        Assert.Equal(2, provisioning.CallCount);
         Assert.Equal(0, await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId)));
         Assert.False(await inbox.IsProcessedAsync(
             EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
+    }
+
+    private sealed class FailOnSecondProvisioning(IInventoryProvisioningService inner)
+        : IInventoryProvisioningService
+    {
+        private int _callCount;
+
+        public int CallCount => Volatile.Read(ref _callCount);
+
+        public Task<int> ProvisionSeatsAsync(
+            Guid showId, Guid ticketTypeId, IReadOnlyList<MapSeatLayout> seats, CancellationToken ct = default) =>
+            ShouldFail()
+                ? Task.FromException<int>(new InvalidOperationException("Synthetic second-ticket failure."))
+                : inner.ProvisionSeatsAsync(showId, ticketTypeId, seats, ct);
+
+        public Task<Guid?> ProvisionGaBucketAsync(
+            Guid showId, Guid ticketTypeId, int capacity, CancellationToken ct = default) =>
+            ShouldFail()
+                ? Task.FromException<Guid?>(new InvalidOperationException("Synthetic second-ticket failure."))
+                : inner.ProvisionGaBucketAsync(showId, ticketTypeId, capacity, ct);
+
+        private bool ShouldFail() => Interlocked.Increment(ref _callCount) == 2;
     }
 
     [Fact]
@@ -345,6 +365,38 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
             CreateMessage(messageId, evt), CancellationToken.None));
 
         Assert.Contains(missingMapVersionId.ToString(), error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId)));
+        Assert.False(await inbox.IsProcessedAsync(
+            EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Handle_InvalidMapVersionSchema_IsPermanentAndDoesNotMarkProcessed()
+    {
+        var invalidMapVersionId = Guid.NewGuid();
+        await using (var mapDb = db.CreateMapDb())
+        {
+            mapDb.MapVersions.Add(MapVersion.Create(
+                invalidMapVersionId,
+                Guid.Parse(MapDefinitionTestFixture.VenueId),
+                2,
+                2,
+                "{}",
+                DateTime.UtcNow));
+            await mapDb.SaveChangesAsync();
+        }
+
+        var inbox = new InMemoryInboxRepository();
+        var messageId = Guid.NewGuid();
+        var evt = CreateEvent() with
+        {
+            TicketTypes = [CreateEvent().TicketTypes[0] with { MapVersionId = invalidMapVersionId }]
+        };
+
+        var error = await Assert.ThrowsAsync<OutboxPermanentException>(() => CreateConsumer(inbox).HandleAsync(
+            CreateMessage(messageId, evt), CancellationToken.None));
+
+        Assert.Contains("not found or is invalid", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId)));
         Assert.False(await inbox.IsProcessedAsync(
             EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Ticketing.Core.Contracts.MapDefinition;
 
 namespace Ticketing.MapDefinition.Api;
 
@@ -40,55 +41,16 @@ public sealed record RowRequest(
     /// Layout ghế chi tiết (tuỳ chọn). Khi có mặt → server đồng bộ theo ĐÚNG danh sách
     /// này (cho phép tắt/bật ghế, thêm ghế ngoài lưới); <see cref="SeatCount"/> bị bỏ qua.
     /// </summary>
-    [property: JsonPropertyName("seats")] IReadOnlyList<SeatRequest>? Seats = null);
+    [property: JsonPropertyName("seats")] IReadOnlyList<SeatRequest>? Seats = null,
+    /// <summary>Stable IDs for generated seats when storing an independent show snapshot.</summary>
+    [property: JsonPropertyName("seatIds")] IReadOnlyList<Guid>? SeatIds = null);
 
 public sealed record SeatRequest(
     [property: JsonPropertyName("seatNumber")] string SeatNumber,
     [property: JsonPropertyName("positionX")] decimal? PositionX,
     [property: JsonPropertyName("positionY")] decimal? PositionY,
-    [property: JsonPropertyName("isActive")] bool IsActive = true);
-
-// ============================================================
-// Response DTOs
-// ============================================================
-
-public sealed record VenueMapDto(
-    [property: JsonPropertyName("venueId")] Guid VenueId,
-    [property: JsonPropertyName("mapImageUrl")] string? MapImageUrl,
-    /// <summary>Góc xoay ảnh nền (0|90|180|270) — viewer vẽ ảnh với góc này.</summary>
-    [property: JsonPropertyName("mapImageRotation")] int MapImageRotation,
-    [property: JsonPropertyName("updatedAt")] DateTime? UpdatedAt,
-    [property: JsonPropertyName("version")] long Version,
-    [property: JsonPropertyName("sections")] IReadOnlyList<MapSectionDto> Sections);
-
-public sealed record MapSectionDto(
-    [property: JsonPropertyName("id")] Guid Id,
-    [property: JsonPropertyName("name")] string Name,
-    [property: JsonPropertyName("type")] int Type,
-    [property: JsonPropertyName("points")] double[]? Points,
-    [property: JsonPropertyName("color")] string? Color,
-    [property: JsonPropertyName("gaCapacity")] int? GaCapacity,
-    /// <summary>Tổng số ghế active (Seated) — tiện hiển thị capacity mà không cần duyệt rows.</summary>
-    [property: JsonPropertyName("seatCount")] int SeatCount,
-    [property: JsonPropertyName("rows")] IReadOnlyList<MapRowDto> Rows);
-
-public sealed record MapRowDto(
-    [property: JsonPropertyName("id")] Guid Id,
-    [property: JsonPropertyName("rowLabel")] string RowLabel,
-    [property: JsonPropertyName("displayOrder")] int DisplayOrder,
-    /// <summary>Tổng ghế ACTIVE của hàng (ghế bị tắt không tính).</summary>
-    [property: JsonPropertyName("seatCount")] int SeatCount,
-    /// <summary>Layout ghế chi tiết — editor dùng để khôi phục ghế tắt/thêm ngoài lưới.</summary>
-    [property: JsonPropertyName("seats")] IReadOnlyList<MapSeatDto> Seats,
-    /// <summary>True when seats are the backend-generated sequential grid.</summary>
-    [property: JsonPropertyName("isGenerated")] bool IsGenerated = false);
-
-public sealed record MapSeatDto(
-    [property: JsonPropertyName("id")] Guid Id,
-    [property: JsonPropertyName("seatNumber")] string SeatNumber,
-    [property: JsonPropertyName("positionX")] decimal? PositionX,
-    [property: JsonPropertyName("positionY")] decimal? PositionY,
-    [property: JsonPropertyName("isActive")] bool IsActive);
+    [property: JsonPropertyName("isActive")] bool IsActive = true,
+    [property: JsonPropertyName("id")] Guid? Id = null);
 
 /// <summary>
 /// Kết quả save — trả về DTO đầy đủ sau khi commit để client cập nhật
@@ -103,4 +65,6 @@ public sealed record CreateMapVersionRequest(
     [property: JsonPropertyName("resourceId")] Guid ResourceId,
     [property: JsonPropertyName("expectedVersion")]
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
-    long? ExpectedVersion = null);
+    long? ExpectedVersion = null,
+    [property: JsonPropertyName("snapshot")] SaveVenueMapRequest? Snapshot = null,
+    [property: JsonPropertyName("sourceEventId")] Guid? SourceEventId = null);

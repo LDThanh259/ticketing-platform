@@ -17,8 +17,13 @@ public interface IRoleService
 public sealed class InMemoryRoleService : IRoleService
 {
     private readonly InMemoryRbacStore _store;
+    private readonly InMemoryUserStore? _users;
 
-    public InMemoryRoleService(InMemoryRbacStore store) => _store = store;
+    public InMemoryRoleService(InMemoryRbacStore store, InMemoryUserStore? users = null)
+    {
+        _store = store;
+        _users = users;
+    }
 
     public Task<RoleDto?> GetAsync(Guid roleId, CancellationToken cancellationToken = default)
     {
@@ -49,13 +54,16 @@ public sealed class InMemoryRoleService : IRoleService
             throw new ValidationException(BusinessErrorCodes.ValidationError, "Role scope must be 'global' or 'organization'.");
         }
 
+        if (request.IsSystem)
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "System roles are managed by the seed catalog.");
+
         if (_store.Roles.Values.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)))
         {
             throw new ConflictException(BusinessErrorCodes.Conflict, "A role with this name already exists.");
         }
 
         var now = DateTime.UtcNow;
-        var row = new InMemoryRbacStore.RoleRow(Guid.NewGuid(), name, request.Description, request.Scope, request.IsSystem, 1, 1, now, now);
+        var row = new InMemoryRbacStore.RoleRow(Guid.NewGuid(), name, request.Description, request.Scope, false, 1, 1, now, now);
         _store.Roles[row.Id] = row;
         return Task.FromResult(ToDto(row));
     }
@@ -71,6 +79,14 @@ public sealed class InMemoryRoleService : IRoleService
         if (!_store.Roles.TryGetValue(roleId, out var row))
         {
             throw new NotFoundException(BusinessErrorCodes.NotFound, "Role not found.");
+        }
+
+        if (row.IsSystem)
+            throw new ConflictException(BusinessErrorCodes.SystemRoleReadOnly, "System roles are managed by the seed catalog.");
+
+        if (row.Name == "org_owner" && row.Scope == "organization" && name != row.Name)
+        {
+            throw new DomainException(BusinessErrorCodes.ValidationError, "The org_owner role name cannot be changed.");
         }
 
         if (row.RowVersion != request.ExpectedRowVersion)
@@ -97,7 +113,7 @@ public sealed class InMemoryRoleService : IRoleService
 
         if (row.IsSystem)
         {
-            throw new DomainException(BusinessErrorCodes.ValidationError, "System roles cannot be deleted.");
+            throw new ConflictException(BusinessErrorCodes.SystemRoleReadOnly, "System roles are managed by the seed catalog.");
         }
 
         if (_store.UserRolesByUser.Values.Any(assignments => assignments.Keys.Any(k => k.RoleId == roleId)))
@@ -112,20 +128,24 @@ public sealed class InMemoryRoleService : IRoleService
 
     public Task AddPermissionAsync(Guid roleId, Guid permissionId, CancellationToken cancellationToken = default)
     {
-        if (!_store.Roles.ContainsKey(roleId))
+        if (!_store.Roles.TryGetValue(roleId, out var role))
         {
             throw new NotFoundException(BusinessErrorCodes.NotFound, "Role not found.");
         }
+
+        if (role.IsSystem)
+            throw new ConflictException(BusinessErrorCodes.SystemRoleReadOnly, "System roles are managed by the seed catalog.");
 
         if (!_store.Permissions.ContainsKey(permissionId))
         {
             throw new NotFoundException(BusinessErrorCodes.NotFound, "Permission not found.");
         }
 
-        var set = _store.RolePermissions.GetOrAdd(roleId, _ => new SortedSet<Guid>());
-        if (set.Add(permissionId) && _store.Roles.TryGetValue(roleId, out var row))
+        lock (_store)
         {
-            _store.Roles[roleId] = row with { PermissionVersion = row.PermissionVersion + 1, UpdatedAt = DateTime.UtcNow };
+            var set = _store.RolePermissions.GetOrAdd(roleId, _ => new SortedSet<Guid>());
+            if (set.Add(permissionId) && _store.Roles.TryGetValue(roleId, out var row))
+                _store.Roles[roleId] = row with { PermissionVersion = row.PermissionVersion + 1, UpdatedAt = DateTime.UtcNow };
         }
 
         return Task.CompletedTask;
@@ -133,16 +153,29 @@ public sealed class InMemoryRoleService : IRoleService
 
     public Task RemovePermissionAsync(Guid roleId, Guid permissionId, CancellationToken cancellationToken = default)
     {
-        if (!_store.Roles.ContainsKey(roleId))
+        if (!_store.Roles.TryGetValue(roleId, out var role))
         {
             throw new NotFoundException(BusinessErrorCodes.NotFound, "Role not found.");
         }
 
-        if (_store.RolePermissions.TryGetValue(roleId, out var set)
-            && set.Remove(permissionId)
-            && _store.Roles.TryGetValue(roleId, out var row))
+        if (role.IsSystem)
+            throw new ConflictException(BusinessErrorCodes.SystemRoleReadOnly, "System roles are managed by the seed catalog.");
+
+        lock (_store)
         {
-            _store.Roles[roleId] = row with { PermissionVersion = row.PermissionVersion + 1, UpdatedAt = DateTime.UtcNow };
+            var permissionKey = _store.Permissions.TryGetValue(permissionId, out var permission) ? permission.Key : null;
+            var organizationsWithActiveOwner = permissionKey == OrganizationOwnerGuard.OwnerPermission
+                ? _store.Organizations.Keys.Where(orgId => OrganizationOwnerGuard.HasActiveOwner(_store, orgId, users: _users)).ToArray()
+                : [];
+            var removed = _store.RolePermissions.TryGetValue(roleId, out var set) && set.Remove(permissionId);
+            if (removed && permissionKey == OrganizationOwnerGuard.OwnerPermission
+                && organizationsWithActiveOwner.Any(orgId => !OrganizationOwnerGuard.HasActiveOwner(_store, orgId, users: _users)))
+            {
+                set!.Add(permissionId);
+                throw new ConflictException(BusinessErrorCodes.OrganizationOwnerInvariantViolation, "The role change would leave an active organization without a valid owner.");
+            }
+            if (removed && _store.Roles.TryGetValue(roleId, out var row))
+                _store.Roles[roleId] = row with { PermissionVersion = row.PermissionVersion + 1, UpdatedAt = DateTime.UtcNow };
         }
 
         return Task.CompletedTask;
@@ -220,11 +253,14 @@ public sealed class PostgresRoleService(IConfiguration configuration) : IRoleSer
             throw new ValidationException(BusinessErrorCodes.ValidationError, "Role scope must be 'global' or 'organization'.");
         }
 
+        if (request.IsSystem)
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "System roles are managed by the seed catalog.");
+
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var cmd = new NpgsqlCommand(
             $"""
             INSERT INTO roles (id, name, description, scope, is_system, permission_version, row_version, created_at, updated_at)
-            VALUES (@id, @name, @description, @scope, @is_system, 1, 1, now(), now())
+            VALUES (@id, @name, @description, @scope, FALSE, 1, 1, now(), now())
             ON CONFLICT (name) DO NOTHING
             RETURNING {SelectColumns};
             """,
@@ -233,7 +269,6 @@ public sealed class PostgresRoleService(IConfiguration configuration) : IRoleSer
         cmd.Parameters.AddWithValue("name", name);
         cmd.Parameters.AddWithValue("description", (object?)request.Description ?? DBNull.Value);
         cmd.Parameters.AddWithValue("scope", request.Scope);
-        cmd.Parameters.AddWithValue("is_system", request.IsSystem);
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
         {
@@ -252,6 +287,27 @@ public sealed class PostgresRoleService(IConfiguration configuration) : IRoleSer
         }
 
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using (var ownerRole = new NpgsqlCommand(
+            "SELECT name, scope, is_system FROM roles WHERE id = @id LIMIT 1;", connection))
+        {
+            ownerRole.Parameters.AddWithValue("id", roleId);
+            await using var reader = await ownerRole.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+            {
+                throw new NotFoundException(BusinessErrorCodes.NotFound, "Role not found.");
+            }
+
+            if (reader.GetBoolean(reader.GetOrdinal("is_system")))
+                throw new ConflictException(BusinessErrorCodes.SystemRoleReadOnly, "System roles are managed by the seed catalog.");
+
+            if (reader.GetString(reader.GetOrdinal("name")) == "org_owner"
+                && reader.GetString(reader.GetOrdinal("scope")) == "organization"
+                && name != "org_owner")
+            {
+                throw new DomainException(BusinessErrorCodes.ValidationError, "The org_owner role name cannot be changed.");
+            }
+        }
+
         try
         {
             await using var cmd = new NpgsqlCommand(
@@ -293,7 +349,7 @@ public sealed class PostgresRoleService(IConfiguration configuration) : IRoleSer
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
-        await using (var check = new NpgsqlCommand("SELECT is_system FROM roles WHERE id = @id LIMIT 1;", connection, transaction))
+        await using (var check = new NpgsqlCommand("SELECT is_system FROM roles WHERE id = @id FOR UPDATE;", connection, transaction))
         {
             check.Parameters.AddWithValue("id", roleId);
             await using var reader = await check.ExecuteReaderAsync(cancellationToken);
@@ -303,9 +359,7 @@ public sealed class PostgresRoleService(IConfiguration configuration) : IRoleSer
             }
 
             if (reader.GetBoolean(reader.GetOrdinal("is_system")))
-            {
-                throw new DomainException(BusinessErrorCodes.ValidationError, "System roles cannot be deleted.");
-            }
+                throw new ConflictException(BusinessErrorCodes.SystemRoleReadOnly, "System roles are managed by the seed catalog.");
         }
 
         await using (var assigned = new NpgsqlCommand("SELECT 1 FROM user_roles WHERE role_id = @id LIMIT 1;", connection, transaction))
@@ -331,7 +385,7 @@ public sealed class PostgresRoleService(IConfiguration configuration) : IRoleSer
     {
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        await RbacGuard.EnsureRoleExistsAsync(connection, transaction, roleId, cancellationToken);
+        await EnsureMutableRoleAsync(connection, transaction, roleId, cancellationToken);
         await RbacGuard.EnsurePermissionExistsAsync(connection, transaction, permissionId, cancellationToken);
 
         var inserted = false;
@@ -362,7 +416,31 @@ public sealed class PostgresRoleService(IConfiguration configuration) : IRoleSer
     {
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        await RbacGuard.EnsureRoleExistsAsync(connection, transaction, roleId, cancellationToken);
+        await EnsureMutableRoleAsync(connection, transaction, roleId, cancellationToken);
+        await RbacGuard.EnsurePermissionExistsAsync(connection, transaction, permissionId, cancellationToken);
+        var affectedOrganizations = new List<Guid>();
+        await using (var organizations = new NpgsqlCommand(
+            "SELECT DISTINCT m.org_id FROM user_roles ur JOIN organization_members m ON m.org_id=ur.org_id AND m.user_id=ur.user_id WHERE ur.role_id=@role AND ur.org_id IS NOT NULL AND m.status='active' ORDER BY m.org_id;",
+            connection, transaction))
+        {
+            organizations.Parameters.AddWithValue("role", roleId);
+            await using var reader = await organizations.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken)) affectedOrganizations.Add(reader.GetGuid(0));
+        }
+        foreach (var orgId in affectedOrganizations)
+            await OrganizationOwnerGuard.LockOrganizationAsync(connection, transaction, orgId, cancellationToken);
+
+        var permissionKey = (string?)null;
+        await using (var permission = new NpgsqlCommand("SELECT key FROM permissions WHERE id=@id;", connection, transaction))
+        {
+            permission.Parameters.AddWithValue("id", permissionId);
+            permissionKey = (string?)await permission.ExecuteScalarAsync(cancellationToken);
+        }
+        var organizationsWithActiveOwner = new List<Guid>();
+        if (permissionKey == OrganizationOwnerGuard.OwnerPermission)
+            foreach (var orgId in affectedOrganizations)
+                if (await OrganizationOwnerGuard.HasActiveOwnerAsync(connection, transaction, orgId, null, cancellationToken))
+                    organizationsWithActiveOwner.Add(orgId);
 
         int deleted;
         await using (var del = new NpgsqlCommand(
@@ -373,6 +451,10 @@ public sealed class PostgresRoleService(IConfiguration configuration) : IRoleSer
             del.Parameters.AddWithValue("perm", permissionId);
             deleted = await del.ExecuteNonQueryAsync(cancellationToken);
         }
+
+        if (deleted > 0 && permissionKey == OrganizationOwnerGuard.OwnerPermission)
+            foreach (var orgId in organizationsWithActiveOwner)
+                await OrganizationOwnerGuard.EnsureOrganizationKeepsActiveOwnerAsync(connection, transaction, orgId, null, cancellationToken);
 
         if (deleted > 0)
         {
@@ -426,6 +508,15 @@ public sealed class PostgresRoleService(IConfiguration configuration) : IRoleSer
         cmd.Parameters.AddWithValue("id", roleId);
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         return await reader.ReadAsync(cancellationToken);
+    }
+
+    private static async Task EnsureMutableRoleAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid roleId, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("SELECT is_system FROM roles WHERE id=@id FOR UPDATE;", connection, transaction);
+        cmd.Parameters.AddWithValue("id", roleId);
+        var isSystem = await cmd.ExecuteScalarAsync(ct);
+        if (isSystem is null) throw new NotFoundException(BusinessErrorCodes.NotFound, "Role not found.");
+        if ((bool)isSystem) throw new ConflictException(BusinessErrorCodes.SystemRoleReadOnly, "System roles are managed by the seed catalog.");
     }
 
     private static async Task BumpPermissionVersionAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid roleId, CancellationToken cancellationToken)

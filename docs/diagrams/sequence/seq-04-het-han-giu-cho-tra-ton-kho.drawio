@@ -1,0 +1,137 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-04-het-han-giu-cho-tra-ton-kho" name="seq-04-het-han-giu-cho-tra-ton-kho">
+    <mxGraphModel dx="3600" dy="2400" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="3600" pageHeight="2400" math="0" shadow="0" background="#ffffff">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="c36" value="loop" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="30" y="982" width="3540" height="114" />
+        </mxCell>
+        <mxCell id="c31" value="opt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="30" y="828" width="3540" height="148" />
+        </mxCell>
+        <mxCell id="c22" value="loop" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="30" y="538" width="3540" height="284" />
+        </mxCell>
+        <mxCell id="c13" value="loop" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="30" y="248" width="3540" height="284" />
+        </mxCell>
+        <mxCell id="c1" value="SEQ-04 • Hết hạn giữ chỗ và trả tồn kho" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=25;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="20" width="3520" height="38" />
+        </mxCell>
+        <mxCell id="c2" value="Hiện trạng source • Mũi tên đặc: gọi đồng bộ; nét đứt: trả về; mũi tên mở: thông điệp bất đồng bộ • 27/10/2026" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=14;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="62" width="3520" height="34" />
+        </mxCell>
+        <mxCell id="c3" value="HoldExpiryWorker" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Inventory/Application/HoldExpiryWorker.cs :: RunSweepCycleAsync" tooltip="production/backend/src/Modules/Ticketing.Inventory/Application/HoldExpiryWorker.cs :: RunSweepCycleAsync">
+          <mxGeometry as="geometry" x="10.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c4" value="GaHoldExpiryWorker" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Inventory/Application/GaHoldExpiryWorker.cs :: RunSweepCycleAsync" tooltip="production/backend/src/Modules/Ticketing.Inventory/Application/GaHoldExpiryWorker.cs :: RunSweepCycleAsync">
+          <mxGeometry as="geometry" x="432.5" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c5" value="OrderExpiryWorker" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/OrderExpiryWorker.cs :: RunCycleAsync" tooltip="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/OrderExpiryWorker.cs :: RunCycleAsync">
+          <mxGeometry as="geometry" x="855.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c6" value="InventoryReservationService" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Inventory/Application/InventoryReservationService.cs :: ReleaseExpiredBatchAsync / ReleaseExpiredGaBatchAsync" tooltip="production/backend/src/Modules/Ticketing.Inventory/Application/InventoryReservationService.cs :: ReleaseExpiredBatchAsync / ReleaseExpiredGaBatchAsync">
+          <mxGeometry as="geometry" x="1277.5" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c7" value="PostgreSQL&#10;InventoryDbContext / BookingDbContext" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1700.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c8" value="AvailabilityNotifier" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Inventory/Application/AvailabilityNotifier.cs :: NotifyAsync" tooltip="production/backend/src/Modules/Ticketing.Inventory/Application/AvailabilityNotifier.cs :: NotifyAsync">
+          <mxGeometry as="geometry" x="2122.5" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c9" value="InventoryNotifyListener" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Inventory/Realtime/InventoryNotifyListener.cs :: PublishNotificationAsync" tooltip="production/backend/src/Modules/Ticketing.Inventory/Realtime/InventoryNotifyListener.cs :: PublishNotificationAsync">
+          <mxGeometry as="geometry" x="2545.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c10" value="SignalRAvailabilityPublisher" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Inventory/Realtime/SignalRAvailabilityPublisher.cs :: PublishAsync" tooltip="production/backend/src/Modules/Ticketing.Inventory/Realtime/SignalRAvailabilityPublisher.cs :: PublishAsync">
+          <mxGeometry as="geometry" x="2967.5" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c11" value="EventDetailPage&#10;Người đang xem" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/frontend/src/catalog/EventDetailPage.tsx :: createAvailabilityRealtime | production/frontend/src/shared/realtime/availabilityRealtime.ts :: AvailabilityBatch" tooltip="production/frontend/src/catalog/EventDetailPage.tsx :: createAvailabilityRealtime | production/frontend/src/shared/realtime/availabilityRealtime.ts :: AvailabilityBatch">
+          <mxGeometry as="geometry" x="3390.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c12" value="Ba worker chạy độc lập; thứ tự các nhóm dưới đây chỉ phục vụ trình bày, không phải chuỗi gọi giữa các worker." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="70" y="216" width="3450" height="30" />
+        </mxCell>
+        <mxCell id="c14" value="[seat sweep mặc định mỗi 10 giây; lặp batch đến khi released = 0]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="251" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c15" value="1. InventoryDatabaseClock.ReadUtcNowAsync: SELECT NOW()" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.07741935483870968;entryX=0.5;entryY=0.07741935483870968;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c3" target="c7">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c16" value="2. ReleaseExpiredBatchAsync(batchSize=500, dbNow)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.09308755760368663;entryX=0.5;entryY=0.09308755760368663;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c3" target="c6">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c17" value="3. UPDATE inventory_units WHERE Held và deadline &lt;= dbNow; FOR UPDATE SKIP LOCKED" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.10875576036866359;entryX=0.5;entryY=0.10875576036866359;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c7">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c18" value="4. Available; clear ActiveHoldId/HoldExpiresAt; Version++; RETURNING" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.12442396313364056;entryX=0.5;entryY=0.12442396313364056;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c6">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c19" value="5. NotifySeatChangesAsync → NotifyAsync sau autocommit" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.1400921658986175;entryX=0.5;entryY=0.1400921658986175;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c8">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c20" value="6. pg_notify(inventory_availability, payload)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.15576036866359447;entryX=0.5;entryY=0.15576036866359447;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c8" target="c7">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c21" value="7. Số ghế được trả; batch tiếp theo sau 50 ms nếu &gt; 0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.17142857142857143;entryX=0.5;entryY=0.17142857142857143;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c3">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c23" value="[GA sweep mặc định mỗi 10 giây; lặp batch đến khi released = 0]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="541" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c24" value="8. InventoryDatabaseClock.ReadUtcNowAsync: SELECT NOW()" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.2110599078341014;entryX=0.5;entryY=0.2110599078341014;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c4" target="c7">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c25" value="9. ReleaseExpiredGaBatchAsync(batchSize=500, dbNow)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.22672811059907835;entryX=0.5;entryY=0.22672811059907835;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c4" target="c6">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c26" value="10. CTE atomic: Released=TRUE trên bucket holds hết hạn; SKIP LOCKED; HeldQuantity giảm, Version++" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.2423963133640553;entryX=0.5;entryY=0.2423963133640553;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c7">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c27" value="11. Số hold rows đã trả và AvailableCount theo bucket" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.25806451612903225;entryX=0.5;entryY=0.25806451612903225;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c6">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c28" value="12. NotifyBucketChangeAsync sau autocommit" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.27373271889400924;entryX=0.5;entryY=0.27373271889400924;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c8">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c29" value="13. pg_notify(inventory_availability, payload)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.2894009216589862;entryX=0.5;entryY=0.2894009216589862;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c8" target="c7">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c30" value="14. Số hold rows đã trả; không trừ lại dòng Released=TRUE" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.3050691244239631;entryX=0.5;entryY=0.3050691244239631;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c4">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c32" value="[listener nhận NOTIFY sau thay đổi đã commit; best-effort]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="831" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c33" value="15. inventory_availability trên connection LISTEN riêng" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.34470046082949307;entryX=0.5;entryY=0.34470046082949307;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c34" value="16. PublishAsync(changes) qua IAvailabilityRealtimePublisher" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.36036866359447006;entryX=0.5;entryY=0.36036866359447006;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c9" target="c10">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c35" value="17. AvailabilityBatch cho group availability:show:{showId:N}" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.376036866359447;entryX=0.5;entryY=0.376036866359447;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c10" target="c11">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c37" value="[order expiry mặc định mỗi 15 giây; batch=500 đến khi updated &lt; batchSize]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="985" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c38" value="18. BookingDbContext.ExecuteSqlRawAsync: PendingPayment + ExpiresAt &lt;= NOW(); SKIP LOCKED" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.41566820276497696;entryX=0.5;entryY=0.41566820276497696;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c7">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c39" value="19. orders.Status=Expired; số dòng cập nhật" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.4313364055299539;entryX=0.5;entryY=0.4313364055299539;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c5">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c40" value="Không sweep trực tiếp booking.holds.Status. BookingQueries tính effective Expired từ deadline. Ghế Sold và GA đã Released không bị trả lại." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="70" y="1104" width="3450" height="30" />
+        </mxCell>
+        <mxCell id="c41" value="Lỗi sweep được log và thử lại ở chu kỳ kế tiếp. Mất NOTIFY không rollback dữ liệu; client phục hồi bằng snapshot REST." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="70" y="1138" width="3450" height="30" />
+        </mxCell>
+        <mxCell id="c42" value="Các nhánh trả lỗi kết thúc request. Cột PostgreSQL gộp các DbContext/SQL được ghi rõ trên từng message; không biểu diễn database riêng cho từng module." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=14;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="2350" width="3520" height="28" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

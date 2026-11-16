@@ -4,7 +4,7 @@
 
 ## Điều kiện và cấu hình
 
-- Runtime: .NET 9 cho backend; Node 24/nginx cho frontend; PostgreSQL 16 và RabbitMQ 3.13 theo compose production.
+- Runtime: .NET 10 cho backend; Node 24/nginx cho frontend; PostgreSQL 16 và RabbitMQ 3.13 theo compose production.
 - Cấu hình liên quan: POSTGRES_*, RabbitMQ credentials, ASPNETCORE_ENVIRONMENT và toàn bộ secret module qua secret manager.
 - Secret chỉ cấp qua secret manager/environment ở thời điểm chạy; không commit và không in ra log.
 - Database/context: Tất cả DbContext.

@@ -4,12 +4,15 @@ Tài liệu này mô tả cách chạy **toàn bộ hệ thống** Ticketing Pla
 bằng Docker Compose. Stack chính (duy nhất cho dev) nằm ở
 [`production/docker-compose.yml`](../production/docker-compose.yml).
 
+Redis/RedisInsight, cache khi lỗi, retention opt-in và giới hạn replay được mô tả tại
+[runbook Cache/Outbox/RabbitMQ](runbooks/cache-outbox-readiness.md).
+
 ## 1. Cấu trúc Docker hiện tại
 
 | File | Vai trò |
 | --- | --- |
-| `production/docker-compose.yml` | **Stack chính local/development** (postgres + rabbitmq + backend + frontend). |
-| `production/backend/Dockerfile` | Image API — multi-stage: SDK `9.0` restore/publish → runtime `aspnet:9.0` chạy non-root (`USER app`), healthcheck `/health/live`. |
+| `production/docker-compose.yml` | **Stack chính local/development** (postgres + rabbitmq + redis + redisinsight + backend + frontend). |
+| `production/backend/Dockerfile` | Image API — SDK `10.0.402` restore/publish → runtime `aspnet:10.0.13` chạy non-root (`USER app`), healthcheck `/health/live`. |
 | `production/frontend/Dockerfile` | Image frontend — multi-stage: Node `24-alpine` build (`npm ci` + `npm run build`) → `nginx:1.27-alpine` serve static. |
 | `production/frontend/nginx.conf` | Reverse proxy: `/api`, `/auth`, `/hubs` (SignalR/WebSocket), `/api/inventory/` (SSE), `/health` → `backend:8080`; `/internal/*` chặn. |
 | `production/.env.example` | Mẫu biến môi trường; copy thành `production/.env` để override. |
@@ -28,24 +31,24 @@ bằng Docker Compose. Stack chính (duy nhất cho dev) nằm ở
   docker version
   docker compose version
   ```
-  Compose cần ≥ v2.x (`docker compose` — có space, không phải `docker-compose` cũ).
+  Compose cần ≥ v2.17.0 để dùng `up --wait` (`docker compose` — có space, không phải `docker-compose` cũ).
 - Các port mặc định (đều bind **loopback `127.0.0.1`**): `5000` (API), `3000` (FE),
-  `5433` (Postgres), `5672`/`15672` (RabbitMQ). Xem [§8](#8-cách-thay-đổi-port).
+  `5433` (Postgres), `5672`/`15672` (RabbitMQ), `5540` (RedisInsight). Redis `6379` chỉ dùng nội bộ Compose. Xem [§8](#8-cách-thay-đổi-port).
 
 ## 3. Khởi động hệ thống
 
 Từ **repository root**:
 
 ```bash
-# (tùy chọn) tạo file override — copy mẫu trước
+# Tạo file cấu hình nếu chưa có; điền REDIS_PASSWORD riêng trong .env bị ignore.
 #   Windows: copy production\.env.example production\.env
 #   Linux/macOS: cp production/.env.example production/.env
 
-docker compose -f production/docker-compose.yml up -d --build
+docker compose --env-file production/.env -f production/docker-compose.yml up -d --build
 ```
 
-Stack local tự tạo khóa ký QR trong Docker volume `qr-signing-key`, nên không cần file secret trên host
-hay phải copy `.env`. Khóa vẫn dùng được sau khi restart; `docker compose down -v` sẽ xóa khóa cùng dữ liệu local.
+Stack local tự tạo khóa ký QR trong Docker volume `qr-signing-key`, nên không cần tạo file secret QR trên host.
+Redis yêu cầu `REDIS_PASSWORD` từ `.env` hoặc shell environment. Khóa QR vẫn dùng được sau khi restart; `docker compose down -v` sẽ xóa khóa cùng dữ liệu local.
 
 Lần đầu sẽ pull image + restore NuGet + `npm ci` nên có thể mất vài phút.
 Chờ đến khi tất cả container healthy:
@@ -56,23 +59,139 @@ docker compose -f production/docker-compose.yml ps
 # ticketing-api       ticketing-api:local    Up ... (healthy)
 # ticketing-frontend  ticketing-frontend:local Up ... 
 # ticketing-postgres  postgres:16-alpine     Up ... (healthy)
-# ticketing-rabbitmq  rabbitmq:3.13-management-alpine Up ... (healthy)
+# ticketing-rabbitmq  rabbitmq:4.3.6-management Up ... (healthy)
 ```
+
+### Nâng RabbitMQ 3.13 có volume dữ liệu hiện hữu
+
+RabbitMQ không hỗ trợ nâng trực tiếp từ 3.13 lên 4.3. Với volume đang dùng ở 3.13, đi lần lượt qua 4.2 rồi 4.3; giữ volume `rabbitmq-data` trong suốt quá trình. Node name phải khớp node đã tạo volume: trước khi dừng broker, xem `rabbitmq-diagnostics status` và đặt `RABBITMQ_HOSTNAME` cùng `RABBITMQ_NODE_NAME` trong `production/.env` theo giá trị sau `rabbit@`. Giữ hai biến này ổn định khi tái sử dụng volume. Tạo bản sao lưu volume trước khi đổi image. Các lệnh dưới đây giữ image đích trong Compose ở 4.3.6 và chỉ override tạm trong mỗi bước.
+
+```powershell
+# Preflight trên broker 3.13 đang chạy: volume đã bật Khepri không thể nâng tại chỗ lên 4.x.
+$flags = docker exec ticketing-rabbitmq rabbitmqctl list_feature_flags name state stability
+if ($LASTEXITCODE -ne 0) {
+  throw 'Could not read RabbitMQ feature flags; stop before upgrading.'
+}
+$flags
+if ($flags -match '(?m)^\s*khepri_db\s+enabled(?:\s|$)') {
+  throw 'RabbitMQ 3.13 with Khepri cannot be upgraded in place. Use a blue-green migration to a fresh cluster: https://www.rabbitmq.com/docs/upgrade'
+}
+
+# Bật stable feature flags trên 3.13 trước khi đổi image; lệnh all không bật experimental flags.
+docker exec ticketing-rabbitmq rabbitmqctl enable_feature_flag all
+if ($LASTEXITCODE -ne 0) {
+  throw 'Could not enable stable feature flags on RabbitMQ 3.13; stop before upgrading.'
+}
+# Xác nhận mọi flag có stability=stable đều enabled trước khi tiếp tục.
+$flags = docker exec ticketing-rabbitmq rabbitmqctl list_feature_flags name state stability
+if ($LASTEXITCODE -ne 0) {
+  throw 'Could not verify RabbitMQ feature flags; stop before upgrading.'
+}
+$flags
+
+# Tạo backup khi broker đã dừng. Thay đường dẫn nếu cần lưu backup ở ổ khác.
+$backupDir = Join-Path $env:TEMP 'ticketing-rabbitmq-upgrade'
+New-Item -ItemType Directory -Force $backupDir | Out-Null
+# Lấy đúng named volume đang mount vào thư mục dữ liệu của broker.
+$volumeName = docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/rabbitmq"}}{{.Name}}{{end}}{{end}}' ticketing-rabbitmq
+if ($LASTEXITCODE -ne 0) {
+  throw 'Could not inspect the RabbitMQ container; do not back up or upgrade the volume.'
+}
+$volumeName = ($volumeName -join '').Trim()
+if ([string]::IsNullOrWhiteSpace($volumeName)) {
+  throw 'Could not determine the RabbitMQ data volume; do not back up or upgrade.'
+}
+$volumeName
+$backupArchive = Join-Path $backupDir 'rabbitmq-before-upgrade.tar.gz'
+docker compose -f production/docker-compose.yml stop rabbitmq
+if ($LASTEXITCODE -ne 0) {
+  throw 'Could not stop RabbitMQ; do not back up or upgrade the volume.'
+}
+docker run --rm `
+  --mount "type=volume,source=$volumeName,target=/data,readonly" `
+  --mount "type=bind,source=$($backupDir.Replace('\','/')),target=/backup" `
+  alpine:3.20 sh -c 'tar -czf /backup/rabbitmq-before-upgrade.tar.gz -C /data .'
+if ($LASTEXITCODE -ne 0) {
+  throw 'RabbitMQ volume backup failed; do not change the image.'
+}
+if (-not (Test-Path -LiteralPath $backupArchive -PathType Leaf)) {
+  throw 'RabbitMQ volume backup archive was not created; do not change the image.'
+}
+if ((Get-Item -LiteralPath $backupArchive).Length -eq 0) {
+  throw 'RabbitMQ volume backup archive is empty; do not change the image.'
+}
+
+$previousRabbitmqImage = $env:RABBITMQ_IMAGE
+try {
+  # Bước cầu nối 3.13 -> 4.2; chờ healthcheck pass trước bước tiếp theo.
+  $env:RABBITMQ_IMAGE = 'rabbitmq:4.2.9-management'
+  docker compose -f production/docker-compose.yml up -d --wait --wait-timeout 180 rabbitmq
+  if ($LASTEXITCODE -ne 0) {
+    throw 'RabbitMQ 4.2 did not deploy and become healthy; stop before continuing.'
+  }
+  docker compose -f production/docker-compose.yml ps rabbitmq
+  docker exec ticketing-rabbitmq rabbitmq-diagnostics status
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Could not read RabbitMQ 4.2 node status; stop before continuing.'
+  }
+  docker exec ticketing-rabbitmq rabbitmqctl enable_feature_flag all
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Could not enable RabbitMQ 4.2 feature flags; do not upgrade to 4.3.'
+  }
+
+  # Bước 4.2 -> 4.3.6; kiểm tra lại version, queue và message count sau khi healthy.
+  $env:RABBITMQ_IMAGE = 'rabbitmq:4.3.6-management'
+  docker compose -f production/docker-compose.yml up -d --wait --wait-timeout 180 rabbitmq
+  if ($LASTEXITCODE -ne 0) {
+    throw 'RabbitMQ 4.3 did not deploy and become healthy; stop before continuing.'
+  }
+  docker compose -f production/docker-compose.yml ps rabbitmq
+  $brokerVersion = docker exec ticketing-rabbitmq rabbitmq-diagnostics server_version -q
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Could not read the running RabbitMQ version; stop before continuing.'
+  }
+  $brokerVersion = ($brokerVersion -join ' ').Trim()
+  $brokerVersion
+  if ($brokerVersion -notmatch '^4\.3(?:\.|$)') {
+    throw "Expected RabbitMQ 4.3, but the running broker reports '$brokerVersion'; stop before continuing."
+  }
+  docker exec ticketing-rabbitmq rabbitmqctl enable_feature_flag all
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Could not enable RabbitMQ 4.3 feature flags.'
+  }
+  docker exec ticketing-rabbitmq rabbitmqctl list_queues name type messages
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Could not verify RabbitMQ queues and message counts.'
+  }
+} finally {
+  if ($null -eq $previousRabbitmqImage) {
+    Remove-Item Env:\RABBITMQ_IMAGE -ErrorAction SilentlyContinue
+  } else {
+    $env:RABBITMQ_IMAGE = $previousRabbitmqImage
+  }
+}
+```
+
+Không dùng `docker compose down -v` trong quá trình này: thao tác đó xóa volume cùng định nghĩa queue và message. Nếu image 4.2 không healthy, dừng ở bước đó và khôi phục volume backup trước khi quay lại image 3.13; không thử downgrade trên cùng volume đã mở bằng RabbitMQ 4.x.
 
 Khi backend start lần đầu, nó **tự chạy migration** (`Migrations__ApplyOnStartup=true`):
 tất cả EF migration của các module, tạo bảng `outbox_messages`/`inbox_messages`,
 seed OpenIddict applications. Không cần chạy migration bằng tay.
 
-Outbox worker mặc định tắt. Để opt-in payment event RabbitMQ POC, đặt
-`OUTBOX_ENABLED=true` trong `production/.env` rồi khởi động lại backend:
+Outbox worker xử lý event và publisher `payment.confirmed` được bật mặc định trong Compose.
+Ticket issuance chạy ở service riêng `ticket-issuance-worker`; khởi động API và worker:
 
 ```bash
-docker compose -f production/docker-compose.yml up -d backend
+docker compose -f production/docker-compose.yml up -d backend ticket-issuance-worker
 ```
 
-Worker sao chép `payment.confirmed`, `payment.refunded` và
-`payment.late_success_refund_pending` vào queue durable `ticketing.payment.events`.
-Queue chỉ nhận bản sao; xử lý Ticketing hiện tại vẫn chạy qua outbox và Inbox.
+API ghi `payment.confirmed` vào transactional Outbox cùng trạng thái Paid. Outbox publisher gửi
+envelope persistent với stable message ID vào `ticketing.ticket-issuance`; worker ACK sau khi vé
+và Inbox commit trong cùng PostgreSQL transaction. Queue chính, retry và DLQ là durable.
+
+Queue copy tổng quát `ticketing.payment.events` vẫn tùy chọn và mặc định tắt. Có thể bật các
+event refund/late-success copy bằng `OUTBOX_RABBIT_COPY_ENABLED=true` trong `production/.env`;
+queue này không phải nguồn phát hành vé.
 
 ## 4. Xem log
 
@@ -99,6 +218,9 @@ curl http://localhost:5000/health/live
 
 # ready — kiểm tra kết nối PostgreSQL + cấu hình AuthServer
 curl http://localhost:5000/health/ready
+
+# readiness của consumer ticketing (port chỉ mở trong mạng Compose)
+docker compose -f production/docker-compose.yml exec ticket-issuance-worker curl -fsS http://127.0.0.1:8081/health/ready
 ```
 
 `/health/ready` trả `200 {"status":"ready"}` khi DB kết nối được; trả `503` khi chưa.
@@ -262,10 +384,10 @@ cho local, module integration và CI; không còn stack integration riêng.
 
 ## 14. Chạy test
 
-Test backend (unit, không cần Docker) — cần .NET SDK 9 trên host:
+Backend test — cần .NET SDK `10.0.402`; các suite cần PostgreSQL phải dùng DB test riêng. Chạy bằng PowerShell từ repository root:
 
-```bash
-dotnet test production/tests/Ticketing.Api.Tests.csproj -c Release
+```powershell
+./scripts/test.ps1
 ```
 
 Smoke test toàn stack (giống CI) — vẫn dùng compose duy nhất, override port để khớp smoke:

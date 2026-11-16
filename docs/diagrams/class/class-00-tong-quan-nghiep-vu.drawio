@@ -1,0 +1,449 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="class-business-overview" name="Tổng quan các lớp nghiệp vụ">
+    <mxGraphModel grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="5700" pageHeight="2400" background="#ffffff">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="CLASS-00 · Tổng quan các lớp nghiệp vụ toàn hệ thống" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=28;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="45" y="22" width="5600" height="40" />
+        </mxCell>
+        <mxCell id="subtitle" value="Ô này chỉ hiển thị tên lớp; toàn bộ thuộc tính/phương thức nằm trong file module. Các Id kiểu Guid không tự suy diễn thành association hoặc composition." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=18;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="45" y="76" width="5600" height="30" />
+        </mxCell>
+        <mxCell id="group-Catalog" value="Catalog — Tìm kiếm, địa điểm, sự kiện, danh mục, suất diễn, hạng vé, duyệt/hủy sự kiện, lịch vòng đời" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=18;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="50" y="160" width="1050" height="72" />
+        </mxCell>
+        <mxCell id="type-afb88b2f65779e" value="«class» Event" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Catalog.Domain.Entities.Event&#10;production/backend/src/Modules/Ticketing.Catalog/Domain/Entities/Event.cs:23" evidence="production/backend/src/Modules/Ticketing.Catalog/Domain/Entities/Event.cs:23" typeKey="C#::Ticketing.Catalog.Domain.Entities.Event" representation="overview" memberCount="50">
+          <mxGeometry as="geometry" x="50" y="255" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-afb88b2f65779e-namespace" value="Ticketing.Catalog.Domain.Entities" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-afb88b2f65779e">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-0-0" value="Chi tiết: class-02-catalog.drawio · trang 2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="50" y="359" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-15ce48959d86b1" value="«class» Show" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Catalog.Domain.Entities.Show&#10;production/backend/src/Modules/Ticketing.Catalog/Domain/Entities/Show.cs:9" evidence="production/backend/src/Modules/Ticketing.Catalog/Domain/Entities/Show.cs:9" typeKey="C#::Ticketing.Catalog.Domain.Entities.Show" representation="overview" memberCount="18">
+          <mxGeometry as="geometry" x="580" y="255" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-15ce48959d86b1-namespace" value="Ticketing.Catalog.Domain.Entities" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-15ce48959d86b1">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-0-1" value="Chi tiết: class-02-catalog.drawio · trang 3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="580" y="359" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-df64af5cd3642c" value="«class» TicketType" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Catalog.Domain.Entities.TicketType&#10;production/backend/src/Modules/Ticketing.Catalog/Domain/Entities/TicketType.cs:15" evidence="production/backend/src/Modules/Ticketing.Catalog/Domain/Entities/TicketType.cs:15" typeKey="C#::Ticketing.Catalog.Domain.Entities.TicketType" representation="overview" memberCount="28">
+          <mxGeometry as="geometry" x="50" y="475" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-df64af5cd3642c-namespace" value="Ticketing.Catalog.Domain.Entities" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-df64af5cd3642c">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-0-2" value="Chi tiết: class-02-catalog.drawio · trang 4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="50" y="579" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-c4707bce903fe5" value="«class» Venue" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Catalog.Domain.Entities.Venue&#10;production/backend/src/Modules/Ticketing.Catalog/Domain/Entities/Venue.cs:7" evidence="production/backend/src/Modules/Ticketing.Catalog/Domain/Entities/Venue.cs:7" typeKey="C#::Ticketing.Catalog.Domain.Entities.Venue" representation="overview" memberCount="13">
+          <mxGeometry as="geometry" x="580" y="475" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-c4707bce903fe5-namespace" value="Ticketing.Catalog.Domain.Entities" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-c4707bce903fe5">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-0-3" value="Chi tiết: class-02-catalog.drawio · trang 5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="580" y="579" width="500" height="32" />
+        </mxCell>
+        <mxCell id="group-MapDefinition" value="MapDefinition — Biên tập sơ đồ, khu vực, hàng, ghế, ảnh nền, revision và snapshot phiên bản" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=18;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1170" y="160" width="1050" height="72" />
+        </mxCell>
+        <mxCell id="type-e58e820867bebc" value="«class» Section" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.MapDefinition.Domain.Section&#10;production/backend/src/Modules/Ticketing.MapDefinition/Domain/Section.cs:9" evidence="production/backend/src/Modules/Ticketing.MapDefinition/Domain/Section.cs:9" typeKey="C#::Ticketing.MapDefinition.Domain.Section" representation="overview" memberCount="8">
+          <mxGeometry as="geometry" x="1170" y="255" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-e58e820867bebc-namespace" value="Ticketing.MapDefinition.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-e58e820867bebc">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-1-0" value="Chi tiết: class-03-mapdefinition.drawio · trang 2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1170" y="359" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-88be4b1d5c4445" value="«class» Row" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.MapDefinition.Domain.Row&#10;production/backend/src/Modules/Ticketing.MapDefinition/Domain/Row.cs:6" evidence="production/backend/src/Modules/Ticketing.MapDefinition/Domain/Row.cs:6" typeKey="C#::Ticketing.MapDefinition.Domain.Row" representation="overview" memberCount="5">
+          <mxGeometry as="geometry" x="1700" y="255" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-88be4b1d5c4445-namespace" value="Ticketing.MapDefinition.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-88be4b1d5c4445">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-1-1" value="Chi tiết: class-03-mapdefinition.drawio · trang 1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1700" y="359" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-794536468c781b" value="«class» SeatDefinition" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.MapDefinition.Domain.SeatDefinition&#10;production/backend/src/Modules/Ticketing.MapDefinition/Domain/SeatDefinition.cs:8" evidence="production/backend/src/Modules/Ticketing.MapDefinition/Domain/SeatDefinition.cs:8" typeKey="C#::Ticketing.MapDefinition.Domain.SeatDefinition" representation="overview" memberCount="6">
+          <mxGeometry as="geometry" x="1170" y="475" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-794536468c781b-namespace" value="Ticketing.MapDefinition.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-794536468c781b">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-1-2" value="Chi tiết: class-03-mapdefinition.drawio · trang 1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1170" y="579" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-d54dd7096ef5c5" value="«class» MapVersion" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.MapDefinition.Domain.MapVersion&#10;production/backend/src/Modules/Ticketing.MapDefinition/Domain/MapVersion.cs:6" evidence="production/backend/src/Modules/Ticketing.MapDefinition/Domain/MapVersion.cs:6" typeKey="C#::Ticketing.MapDefinition.Domain.MapVersion" representation="overview" memberCount="8">
+          <mxGeometry as="geometry" x="1700" y="475" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-d54dd7096ef5c5-namespace" value="Ticketing.MapDefinition.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-d54dd7096ef5c5">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-1-3" value="Chi tiết: class-03-mapdefinition.drawio · trang 1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1700" y="579" width="500" height="32" />
+        </mxCell>
+        <mxCell id="group-Inventory" value="Inventory — Tồn kho ghế/GA, giữ chỗ, trả chỗ, bán vé, snapshot, expiry và realtime SignalR" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=18;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="2290" y="160" width="1050" height="72" />
+        </mxCell>
+        <mxCell id="type-faf9863a1b4479" value="«class» InventoryUnit" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Inventory.Domain.InventoryUnit&#10;production/backend/src/Modules/Ticketing.Inventory/Domain/InventoryUnit.cs:10" evidence="production/backend/src/Modules/Ticketing.Inventory/Domain/InventoryUnit.cs:10" typeKey="C#::Ticketing.Inventory.Domain.InventoryUnit" representation="overview" memberCount="11">
+          <mxGeometry as="geometry" x="2290" y="255" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-faf9863a1b4479-namespace" value="Ticketing.Inventory.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-faf9863a1b4479">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-2-0" value="Chi tiết: class-04-inventory.drawio · trang 1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="2290" y="359" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-4348939d0942a5" value="«class» InventoryBucket" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Inventory.Domain.InventoryBucket&#10;production/backend/src/Modules/Ticketing.Inventory/Domain/InventoryBucket.cs:8" evidence="production/backend/src/Modules/Ticketing.Inventory/Domain/InventoryBucket.cs:8" typeKey="C#::Ticketing.Inventory.Domain.InventoryBucket" representation="overview" memberCount="8">
+          <mxGeometry as="geometry" x="2820" y="255" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-4348939d0942a5-namespace" value="Ticketing.Inventory.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-4348939d0942a5">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-2-1" value="Chi tiết: class-04-inventory.drawio · trang 1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="2820" y="359" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-a8c16e2c9e2395" value="«class» InventoryBucketHold" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Inventory.Domain.InventoryBucketHold&#10;production/backend/src/Modules/Ticketing.Inventory/Domain/InventoryBucketHold.cs:19" evidence="production/backend/src/Modules/Ticketing.Inventory/Domain/InventoryBucketHold.cs:19" typeKey="C#::Ticketing.Inventory.Domain.InventoryBucketHold" representation="overview" memberCount="8">
+          <mxGeometry as="geometry" x="2290" y="475" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-a8c16e2c9e2395-namespace" value="Ticketing.Inventory.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-a8c16e2c9e2395">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-2-2" value="Chi tiết: class-04-inventory.drawio · trang 1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="2290" y="579" width="500" height="32" />
+        </mxCell>
+        <mxCell id="group-Booking" value="Booking — Hold, đơn hàng, người mua, giá/phí, đồng ý điều khoản, idempotency, truy vấn và hết hạn" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=18;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="3410" y="160" width="1050" height="72" />
+        </mxCell>
+        <mxCell id="type-2c745d251f6eae" value="«class» Hold" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Booking.Domain.Hold&#10;production/backend/src/Modules/Ticketing.Booking/Domain/Hold.cs:7" evidence="production/backend/src/Modules/Ticketing.Booking/Domain/Hold.cs:7" typeKey="C#::Ticketing.Booking.Domain.Hold" representation="overview" memberCount="8">
+          <mxGeometry as="geometry" x="3410" y="255" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-2c745d251f6eae-namespace" value="Ticketing.Booking.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-2c745d251f6eae">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-3-0" value="Chi tiết: class-05-booking.drawio · trang 2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="3410" y="359" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-9855629a34bb90" value="«class» HoldItem" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Booking.Domain.HoldItem&#10;production/backend/src/Modules/Ticketing.Booking/Domain/HoldItem.cs:7" evidence="production/backend/src/Modules/Ticketing.Booking/Domain/HoldItem.cs:7" typeKey="C#::Ticketing.Booking.Domain.HoldItem" representation="overview" memberCount="7">
+          <mxGeometry as="geometry" x="3940" y="255" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-9855629a34bb90-namespace" value="Ticketing.Booking.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-9855629a34bb90">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-3-1" value="Chi tiết: class-05-booking.drawio · trang 2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="3940" y="359" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-c9cca6ec7168be" value="«class» Order" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Booking.Domain.Order&#10;production/backend/src/Modules/Ticketing.Booking/Domain/Order.cs:7" evidence="production/backend/src/Modules/Ticketing.Booking/Domain/Order.cs:7" typeKey="C#::Ticketing.Booking.Domain.Order" representation="overview" memberCount="41">
+          <mxGeometry as="geometry" x="3410" y="475" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-c9cca6ec7168be-namespace" value="Ticketing.Booking.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-c9cca6ec7168be">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-3-2" value="Chi tiết: class-05-booking.drawio · trang 3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="3410" y="579" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-5a05720dd651d5" value="«class» OrderItem" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Booking.Domain.OrderItem&#10;production/backend/src/Modules/Ticketing.Booking/Domain/OrderItem.cs:6" evidence="production/backend/src/Modules/Ticketing.Booking/Domain/OrderItem.cs:6" typeKey="C#::Ticketing.Booking.Domain.OrderItem" representation="overview" memberCount="8">
+          <mxGeometry as="geometry" x="3940" y="475" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-5a05720dd651d5-namespace" value="Ticketing.Booking.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-5a05720dd651d5">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-3-3" value="Chi tiết: class-05-booking.drawio · trang 4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="3940" y="579" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-4a3bf80c5f136a" value="«class» OrderItemSeatAllocation" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Booking.Domain.OrderItemSeatAllocation&#10;production/backend/src/Modules/Ticketing.Booking/Domain/OrderItemSeatAllocation.cs:21" evidence="production/backend/src/Modules/Ticketing.Booking/Domain/OrderItemSeatAllocation.cs:21" typeKey="C#::Ticketing.Booking.Domain.OrderItemSeatAllocation" representation="overview" memberCount="8">
+          <mxGeometry as="geometry" x="3410" y="695" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-4a3bf80c5f136a-namespace" value="Ticketing.Booking.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-4a3bf80c5f136a">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-3-4" value="Chi tiết: class-05-booking.drawio · trang 4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="3410" y="799" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-a3e039bdc4f363" value="«class» FeePolicy" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Booking.Domain.FeePolicy&#10;production/backend/src/Modules/Ticketing.Booking/Domain/FeePolicy.cs:13" evidence="production/backend/src/Modules/Ticketing.Booking/Domain/FeePolicy.cs:13" typeKey="C#::Ticketing.Booking.Domain.FeePolicy" representation="overview" memberCount="24">
+          <mxGeometry as="geometry" x="3940" y="695" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-a3e039bdc4f363-namespace" value="Ticketing.Booking.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-a3e039bdc4f363">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-3-5" value="Chi tiết: class-05-booking.drawio · trang 2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="3940" y="799" width="500" height="32" />
+        </mxCell>
+        <mxCell id="group-Payment" value="Payment — VNPAY/PayPal, attempts, capture, webhook/IPN, settlement, refund, ngoại lệ và reconciliation" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=18;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="4530" y="160" width="1050" height="72" />
+        </mxCell>
+        <mxCell id="type-d8aadab1f74d7d" value="«class» PaymentAttempt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Payment.Domain.PaymentAttempt&#10;production/backend/src/Modules/Ticketing.Payment/Domain/PaymentAttempt.cs:5" evidence="production/backend/src/Modules/Ticketing.Payment/Domain/PaymentAttempt.cs:5" typeKey="C#::Ticketing.Payment.Domain.PaymentAttempt" representation="overview" memberCount="23">
+          <mxGeometry as="geometry" x="4530" y="255" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-d8aadab1f74d7d-namespace" value="Ticketing.Payment.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-d8aadab1f74d7d">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-4-0" value="Chi tiết: class-06-payment.drawio · trang 1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="4530" y="359" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-c41acd8a0270ab" value="«class» PaymentException" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Payment.Domain.PaymentException&#10;production/backend/src/Modules/Ticketing.Payment/Domain/PaymentAttempt.cs:64" evidence="production/backend/src/Modules/Ticketing.Payment/Domain/PaymentAttempt.cs:64" typeKey="C#::Ticketing.Payment.Domain.PaymentException" representation="overview" memberCount="24">
+          <mxGeometry as="geometry" x="5060" y="255" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-c41acd8a0270ab-namespace" value="Ticketing.Payment.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-c41acd8a0270ab">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-4-1" value="Chi tiết: class-06-payment.drawio · trang 2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="5060" y="359" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-c302d0a4c611cc" value="«class» PaymentProviderEvent" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Payment.Domain.PaymentProviderEvent&#10;production/backend/src/Modules/Ticketing.Payment/Domain/PaymentAttempt.cs:53" evidence="production/backend/src/Modules/Ticketing.Payment/Domain/PaymentAttempt.cs:53" typeKey="C#::Ticketing.Payment.Domain.PaymentProviderEvent" representation="overview" memberCount="7">
+          <mxGeometry as="geometry" x="4530" y="475" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-c302d0a4c611cc-namespace" value="Ticketing.Payment.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-c302d0a4c611cc">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-4-2" value="Chi tiết: class-06-payment.drawio · trang 1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="4530" y="579" width="500" height="32" />
+        </mxCell>
+        <mxCell id="group-Ticketing" value="Ticketing — Phát hành vé qua RabbitMQ, inbox, ví vé, ký/đọc QR, thu hồi và đối soát phát hành" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=18;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="50" y="1220" width="1050" height="72" />
+        </mxCell>
+        <mxCell id="type-5ceebba3f91aa0" value="«class» Ticket" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Ticketing.Domain.Ticket&#10;production/backend/src/Modules/Ticketing.Ticketing/Domain/Ticket.cs:14" evidence="production/backend/src/Modules/Ticketing.Ticketing/Domain/Ticket.cs:14" typeKey="C#::Ticketing.Ticketing.Domain.Ticket" representation="overview" memberCount="19">
+          <mxGeometry as="geometry" x="50" y="1315" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-5ceebba3f91aa0-namespace" value="Ticketing.Ticketing.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-5ceebba3f91aa0">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-5-0" value="Chi tiết: class-07-ticketing.drawio · trang 1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="50" y="1419" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-254f88c1621c53" value="«class» TicketQrIssueAudit" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Ticketing.Domain.TicketQrIssueAudit&#10;production/backend/src/Modules/Ticketing.Ticketing/Domain/Ticket.cs:83" evidence="production/backend/src/Modules/Ticketing.Ticketing/Domain/Ticket.cs:83" typeKey="C#::Ticketing.Ticketing.Domain.TicketQrIssueAudit" representation="overview" memberCount="5">
+          <mxGeometry as="geometry" x="580" y="1315" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-254f88c1621c53-namespace" value="Ticketing.Ticketing.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-254f88c1621c53">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-5-1" value="Chi tiết: class-07-ticketing.drawio · trang 1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="580" y="1419" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-3c7640688716b6" value="«class» OrderItemLink" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Ticketing.Domain.OrderItemLink&#10;production/backend/src/Modules/Ticketing.Ticketing/Domain/Ticket.cs:97" evidence="production/backend/src/Modules/Ticketing.Ticketing/Domain/Ticket.cs:97" typeKey="C#::Ticketing.Ticketing.Domain.OrderItemLink" representation="overview" memberCount="1">
+          <mxGeometry as="geometry" x="50" y="1535" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-3c7640688716b6-namespace" value="Ticketing.Ticketing.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-3c7640688716b6">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-5-2" value="Chi tiết: class-07-ticketing.drawio · trang 1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="50" y="1639" width="500" height="32" />
+        </mxCell>
+        <mxCell id="group-Admission" value="Admission — Cổng, phân công, kiểm tra QR, check-in online/offline, đồng bộ, audit và giới hạn tần suất" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=18;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1170" y="1220" width="1050" height="72" />
+        </mxCell>
+        <mxCell id="type-cc2f981b9bd62b" value="«class» CheckIn" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Admission.Domain.CheckIn&#10;production/backend/src/Modules/Ticketing.Admission/Domain/CheckIn.cs:24" evidence="production/backend/src/Modules/Ticketing.Admission/Domain/CheckIn.cs:24" typeKey="C#::Ticketing.Admission.Domain.CheckIn" representation="overview" memberCount="11">
+          <mxGeometry as="geometry" x="1170" y="1315" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-cc2f981b9bd62b-namespace" value="Ticketing.Admission.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-cc2f981b9bd62b">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-6-0" value="Chi tiết: class-08-admission.drawio · trang 1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1170" y="1419" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-957a028c5212c7" value="«class» Gate" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Admission.Domain.Gate&#10;production/backend/src/Modules/Ticketing.Admission/Domain/Gate.cs:39" evidence="production/backend/src/Modules/Ticketing.Admission/Domain/Gate.cs:39" typeKey="C#::Ticketing.Admission.Domain.Gate" representation="overview" memberCount="8">
+          <mxGeometry as="geometry" x="1700" y="1315" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-957a028c5212c7-namespace" value="Ticketing.Admission.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-957a028c5212c7">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-6-1" value="Chi tiết: class-08-admission.drawio · trang 2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1700" y="1419" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-3d78beef25892d" value="«class» CheckInAssignment" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Admission.Domain.CheckInAssignment&#10;production/backend/src/Modules/Ticketing.Admission/Domain/CheckInAssignment.cs:21" evidence="production/backend/src/Modules/Ticketing.Admission/Domain/CheckInAssignment.cs:21" typeKey="C#::Ticketing.Admission.Domain.CheckInAssignment" representation="overview" memberCount="12">
+          <mxGeometry as="geometry" x="1170" y="1535" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-3d78beef25892d-namespace" value="Ticketing.Admission.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-3d78beef25892d">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-6-2" value="Chi tiết: class-08-admission.drawio · trang 1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1170" y="1639" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-c37461692a27a6" value="«class» OfflineCheckInEvent" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Admission.Domain.OfflineCheckInEvent&#10;production/backend/src/Modules/Ticketing.Admission/Domain/OfflineCheckInBundle.cs:28" evidence="production/backend/src/Modules/Ticketing.Admission/Domain/OfflineCheckInBundle.cs:28" typeKey="C#::Ticketing.Admission.Domain.OfflineCheckInEvent" representation="overview" memberCount="16">
+          <mxGeometry as="geometry" x="1700" y="1535" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-c37461692a27a6-namespace" value="Ticketing.Admission.Domain" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-c37461692a27a6">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-6-3" value="Chi tiết: class-08-admission.drawio · trang 3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1700" y="1639" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-369d51bce2d2cd" value="«class» TicketPrincipal" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Admission.Persistence.TicketPrincipal&#10;production/backend/src/Modules/Ticketing.Admission/Persistence/AdmissionDbContext.cs:274" evidence="production/backend/src/Modules/Ticketing.Admission/Persistence/AdmissionDbContext.cs:274" typeKey="C#::Ticketing.Admission.Persistence.TicketPrincipal" representation="overview" memberCount="1">
+          <mxGeometry as="geometry" x="1170" y="1755" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-369d51bce2d2cd-namespace" value="Ticketing.Admission.Persistence" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-369d51bce2d2cd">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-6-4" value="Chi tiết: class-08-admission.drawio · trang 18" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1170" y="1859" width="500" height="32" />
+        </mxCell>
+        <mxCell id="group-Notification" value="Notification — Template/version, email Brevo, thông báo, tùy chọn, thiết bị, lịch gửi, retry và delivery log" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=18;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="2290" y="1220" width="1050" height="72" />
+        </mxCell>
+        <mxCell id="type-d4bf3d79700e17" value="«class» NotificationEntity" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Notification.Domain.Entities.NotificationEntity&#10;production/backend/src/Modules/Ticketing.Notification/Domain/Entities/NotificationEntity.cs:7" evidence="production/backend/src/Modules/Ticketing.Notification/Domain/Entities/NotificationEntity.cs:7" typeKey="C#::Ticketing.Notification.Domain.Entities.NotificationEntity" representation="overview" memberCount="29">
+          <mxGeometry as="geometry" x="2290" y="1315" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-d4bf3d79700e17-namespace" value="Ticketing.Notification.Domain.Entities" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-d4bf3d79700e17">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-7-0" value="Chi tiết: class-10-notification.drawio · trang 2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="2290" y="1419" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-6f86bf87128664" value="«class» NotificationTemplate" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Notification.Domain.Entities.NotificationTemplate&#10;production/backend/src/Modules/Ticketing.Notification/Domain/Entities/NotificationTemplate.cs:25" evidence="production/backend/src/Modules/Ticketing.Notification/Domain/Entities/NotificationTemplate.cs:25" typeKey="C#::Ticketing.Notification.Domain.Entities.NotificationTemplate" representation="overview" memberCount="20">
+          <mxGeometry as="geometry" x="2820" y="1315" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-6f86bf87128664-namespace" value="Ticketing.Notification.Domain.Entities" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-6f86bf87128664">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-7-1" value="Chi tiết: class-10-notification.drawio · trang 4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="2820" y="1419" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-72bd6d5e8adfe3" value="«class» NotificationLog" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Notification.Domain.Entities.NotificationLog&#10;production/backend/src/Modules/Ticketing.Notification/Domain/Entities/NotificationLog.cs:7" evidence="production/backend/src/Modules/Ticketing.Notification/Domain/Entities/NotificationLog.cs:7" typeKey="C#::Ticketing.Notification.Domain.Entities.NotificationLog" representation="overview" memberCount="12">
+          <mxGeometry as="geometry" x="2290" y="1535" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-72bd6d5e8adfe3-namespace" value="Ticketing.Notification.Domain.Entities" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-72bd6d5e8adfe3">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-7-2" value="Chi tiết: class-10-notification.drawio · trang 3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="2290" y="1639" width="500" height="32" />
+        </mxCell>
+        <mxCell id="group-Media" value="Media — Upload/chunk, ảnh/video, variant, storage local/MinIO, transcode, media references và cleanup" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=18;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="3410" y="1220" width="1050" height="72" />
+        </mxCell>
+        <mxCell id="type-b9427ca1d3398e" value="«class» MediaAsset" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Media.Domain.Entities.MediaAsset&#10;production/backend/src/Modules/Ticketing.Media/Domain/Entities/MediaAsset.cs:13" evidence="production/backend/src/Modules/Ticketing.Media/Domain/Entities/MediaAsset.cs:13" typeKey="C#::Ticketing.Media.Domain.Entities.MediaAsset" representation="overview" memberCount="28">
+          <mxGeometry as="geometry" x="3410" y="1315" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-b9427ca1d3398e-namespace" value="Ticketing.Media.Domain.Entities" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-b9427ca1d3398e">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-8-0" value="Chi tiết: class-09-media.drawio · trang 1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="3410" y="1419" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-fa1d0ebed1b43b" value="«class» MediaVariant" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Media.Domain.Entities.MediaVariant&#10;production/backend/src/Modules/Ticketing.Media/Domain/Entities/MediaAsset.cs:134" evidence="production/backend/src/Modules/Ticketing.Media/Domain/Entities/MediaAsset.cs:134" typeKey="C#::Ticketing.Media.Domain.Entities.MediaVariant" representation="overview" memberCount="9">
+          <mxGeometry as="geometry" x="3940" y="1315" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-fa1d0ebed1b43b-namespace" value="Ticketing.Media.Domain.Entities" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-fa1d0ebed1b43b">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-8-1" value="Chi tiết: class-09-media.drawio · trang 1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="3940" y="1419" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-ae283ce86e69f8" value="«class» MediaUploadSession" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Media.Domain.Entities.MediaUploadSession&#10;production/backend/src/Modules/Ticketing.Media/Domain/Entities/MediaUploadSession.cs:7" evidence="production/backend/src/Modules/Ticketing.Media/Domain/Entities/MediaUploadSession.cs:7" typeKey="C#::Ticketing.Media.Domain.Entities.MediaUploadSession" representation="overview" memberCount="14">
+          <mxGeometry as="geometry" x="3410" y="1535" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-ae283ce86e69f8-namespace" value="Ticketing.Media.Domain.Entities" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-ae283ce86e69f8">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-8-2" value="Chi tiết: class-09-media.drawio · trang 2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="3410" y="1639" width="500" height="32" />
+        </mxCell>
+        <mxCell id="group-Identity" value="Identity — Tài khoản, đăng nhập, MFA, phiên BFF/OpenIddict, tổ chức, thành viên, RBAC, permission, audit" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=18;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="4530" y="1220" width="1050" height="72" />
+        </mxCell>
+        <mxCell id="type-d93a520cd397d0" value="«class» ApplicationUser" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Identity.Infrastructure.Persistence.Auth.ApplicationUser&#10;production/backend/src/Modules/Ticketing.Identity/Infrastructure/Persistence/Auth/ApplicationUser.cs:5" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Persistence/Auth/ApplicationUser.cs:5" typeKey="C#::Ticketing.Identity.Infrastructure.Persistence.Auth.ApplicationUser" representation="overview" memberCount="4">
+          <mxGeometry as="geometry" x="4530" y="1315" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-d93a520cd397d0-namespace" value="Ticketing.Identity.Infrastructure.Persistence.Auth" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-d93a520cd397d0">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-9-0" value="Chi tiết: class-01-identity.drawio · trang 41" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="4530" y="1419" width="500" height="32" />
+        </mxCell>
+        <mxCell id="type-d7581c54d013ba" value="«class» ApplicationRole" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="Ticketing.Identity.Infrastructure.Persistence.Auth.ApplicationRole&#10;production/backend/src/Modules/Ticketing.Identity/Infrastructure/Persistence/Auth/ApplicationRole.cs:5" evidence="production/backend/src/Modules/Ticketing.Identity/Infrastructure/Persistence/Auth/ApplicationRole.cs:5" typeKey="C#::Ticketing.Identity.Infrastructure.Persistence.Auth.ApplicationRole" representation="overview" memberCount="0">
+          <mxGeometry as="geometry" x="5060" y="1315" width="430" height="96" />
+        </mxCell>
+        <mxCell id="type-d7581c54d013ba-namespace" value="Ticketing.Identity.Infrastructure.Persistence.Auth" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=12;fontStyle=0;" vertex="1" parent="type-d7581c54d013ba">
+          <mxGeometry as="geometry" x="10" y="60" width="410" height="30" />
+        </mxCell>
+        <mxCell id="jump-9-1" value="Chi tiết: class-01-identity.drawio · trang 41" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="5060" y="1419" width="500" height="32" />
+        </mxCell>
+        <mxCell id="overview-edge-0" value="«association»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-2c745d251f6eae" target="type-9855629a34bb90" tooltip="Items: ICollection&lt;HoldItem&gt;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-1" value="«fk»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-9855629a34bb90" target="type-2c745d251f6eae" tooltip="Hold: Hold?&#10;EF FK HoldId">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-2" value="«association»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-c9cca6ec7168be" target="type-5a05720dd651d5" tooltip="Items: ICollection&lt;OrderItem&gt;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-3" value="«fk»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-c9cca6ec7168be" target="type-2c745d251f6eae" tooltip="Hold: Hold?&#10;EF FK HoldId">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-4" value="«association»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-5a05720dd651d5" target="type-4a3bf80c5f136a" tooltip="SeatAllocations: ICollection&lt;OrderItemSeatAllocation&gt;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-5" value="«fk»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-5a05720dd651d5" target="type-c9cca6ec7168be" tooltip="Order: Order?&#10;EF FK OrderId">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-6" value="«fk»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-4a3bf80c5f136a" target="type-5a05720dd651d5" tooltip="OrderItem: OrderItem?&#10;EF FK OrderItemId">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-7" value="«association»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-afb88b2f65779e" target="type-15ce48959d86b1" tooltip="_shows: List&lt;Show&gt;&#10;Shows: IReadOnlyList&lt;Show&gt;&#10;return AddShow: Show">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-8" value="«association»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-15ce48959d86b1" target="type-df64af5cd3642c" tooltip="_ticketTypes: List&lt;TicketType&gt;&#10;TicketTypes: IReadOnlyList&lt;TicketType&gt;&#10;return AddTicketType: TicketType">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-9" value="«association»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-88be4b1d5c4445" target="type-794536468c781b" tooltip="Seats: ICollection&lt;SeatDefinition&gt;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-10" value="«association»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-e58e820867bebc" target="type-88be4b1d5c4445" tooltip="Rows: ICollection&lt;Row&gt;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-11" value="«association»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-b9427ca1d3398e" target="type-fa1d0ebed1b43b" tooltip="Variants: List&lt;MediaVariant&gt;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-12" value="«association»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-d4bf3d79700e17" target="type-6f86bf87128664" tooltip="Template: NotificationTemplate?">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-13" value="«association»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-d4bf3d79700e17" target="type-72bd6d5e8adfe3" tooltip="Logs: List&lt;NotificationLog&gt;&#10;return AddLog: NotificationLog">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-14" value="«association»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-72bd6d5e8adfe3" target="type-d4bf3d79700e17" tooltip="NotificationEntity: NotificationEntity?">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-15" value="«fk»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-15ce48959d86b1" target="type-afb88b2f65779e" tooltip="EF FK EventId">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-16" value="«fk»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-df64af5cd3642c" target="type-15ce48959d86b1" tooltip="EF FK ShowId">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-17" value="«fk»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-c9cca6ec7168be" target="type-a3e039bdc4f363" tooltip="EF FK FeePolicyId">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-18" value="«fk»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-5ceebba3f91aa0" target="type-3c7640688716b6" tooltip="EF FK OrderItemId">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-19" value="«fk»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-254f88c1621c53" target="type-5ceebba3f91aa0" tooltip="EF FK TicketId">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-20" value="«fk»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-cc2f981b9bd62b" target="type-369d51bce2d2cd" tooltip="EF FK TicketId">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-21" value="«fk»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-cc2f981b9bd62b" target="type-957a028c5212c7" tooltip="EF FK {GateId, ShowId} → {Id, ShowId}">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-22" value="«fk»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-3d78beef25892d" target="type-957a028c5212c7" tooltip="EF FK {GateId, ShowId} → {Id, ShowId}">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-23" value="«fk»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-c37461692a27a6" target="type-369d51bce2d2cd" tooltip="EF FK TicketId">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="overview-edge-24" value="«fk»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;edgeStyle=orthogonalEdgeStyle;endArrow=open;endFill=0;strokeColor=#8a9bad;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="type-c37461692a27a6" target="type-957a028c5212c7" tooltip="EF FK {GateId, ShowId} → {Id, ShowId}">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="footer" value="API, service, DbContext, adapter, worker, contract và frontend đều có file chi tiết trong mục lục. Không có đường nối không đồng nghĩa không liên quan nghiệp vụ; quan hệ qua scalar ID được giữ nguyên, không đoán FK." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=16;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="45" y="2340" width="5600" height="36" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

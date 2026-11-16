@@ -5,6 +5,7 @@ using Npgsql;
 using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Booking.Infrastructure.Services;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Inbox;
@@ -13,6 +14,7 @@ using Ticketing.Infrastructure.Outbox;
 using Ticketing.Ticketing.Application;
 using Ticketing.Ticketing.Domain;
 using Ticketing.Ticketing.Persistence;
+using Ticketing.Ticketing.Workers;
 using Xunit;
 
 namespace Ticketing.Api.Tests;
@@ -62,6 +64,23 @@ public sealed class TicketPostgresFixture : IAsyncLifetime
             await booking.Database.MigrateAsync();
         await using (var ticketing = CreateTicketingDb())
             await ticketing.Database.MigrateAsync();
+        await using var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            CREATE TABLE IF NOT EXISTS inbox_messages (
+                consumer text NOT NULL,
+                message_id text NOT NULL,
+                processed_at timestamp with time zone DEFAULT now(),
+                result_hash text,
+                lease_until timestamp with time zone,
+                claim_token uuid,
+                CONSTRAINT inbox_messages_pk PRIMARY KEY (consumer, message_id)
+            );
+            ALTER TABLE inbox_messages ALTER COLUMN processed_at DROP NOT NULL;
+            ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS lease_until timestamp with time zone;
+            ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS claim_token uuid;
+            """, connection);
+        await command.ExecuteNonQueryAsync();
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -205,7 +224,7 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
         await using var booking = fixture.CreateBookingDb();
         var uow = fixture.CreateUow();
         var issuer = new TicketIssuer(
-            ticketing, booking, new OrderSeatAllocationReader(booking), uow,
+            ticketing, new OrderTicketingReader(booking, uow), new OrderSeatAllocationReader(booking), uow,
             new InMemoryOutboxRepository(), inbox, NullLogger<TicketIssuer>.Instance);
         try
         {
@@ -221,6 +240,27 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
         {
             await uow.DisposeAsync();
         }
+    }
+
+    [PostgresFact]
+    public async Task RabbitInbox_IsIndependentFromLegacyConsumer_AndDeduplicatesConcurrentDelivery()
+    {
+        var seeded = await SeedOrderAsync(OrderStatus.Paid, [2, 1]);
+        var messageId = Guid.NewGuid();
+        var inbox = CreatePostgresInbox();
+        await inbox.MarkProcessedAsync(
+            PaymentConfirmedConsumer.ConsumerName, messageId.ToString("n"), cancellationToken: CancellationToken.None);
+
+        var results = await Task.WhenAll(
+            Task.Run(() => IssueViaRabbitInboxAsync(seeded.OrderId, messageId)),
+            Task.Run(() => IssueViaRabbitInboxAsync(seeded.OrderId, messageId)));
+
+        Assert.Equal(3, results.Sum(result => result.Created));
+        Assert.Equal(3, (await ReadTicketsAsync(seeded.OrderId)).Count);
+        Assert.True(await inbox.IsProcessedAsync(
+            PaymentConfirmedRabbitMqWorker.ConsumerName, messageId.ToString("n"), CancellationToken.None));
+        Assert.True(await inbox.IsProcessedAsync(
+            PaymentConfirmedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
     }
 
     [PostgresFact]
@@ -414,7 +454,7 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
     {
         await using var ticketing = fixture.CreateTicketingDb();
         await using var booking = fixture.CreateBookingDb();
-        var queries = new TicketQueries(ticketing, booking);
+        var queries = new TicketQueries(ticketing, new BookingTicketDataReader(booking));
         return await queries.ListMyTicketsAsync(actorId, limit, cursor, CancellationToken.None);
     }
 
@@ -623,7 +663,7 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
         // Không bật Admission trong suite này ⇒ không vé nào "đã vào cổng" (D15), và audit log ghi
         // vào bộ nhớ là đủ — chỉ cần chữ ký đúng kiểu để DI không nổ lúc test.
         var revoker = new TicketRevoker(
-            ticketing, booking, uow,
+            ticketing, new OrderTicketingReader(booking, uow), uow,
             new EmptyAcceptedTicketLookup(),
             new UnavailableAuditLogWriter(NullLogger<UnavailableAuditLogWriter>.Instance),
             new InMemoryInboxRepository(),
@@ -645,7 +685,7 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
         await using var booking = fixture.CreateBookingDb();
         var uow = fixture.CreateUow();
         var issuer = new TicketIssuer(
-            ticketing, booking, new OrderSeatAllocationReader(booking), uow,
+            ticketing, new OrderTicketingReader(booking, uow), new OrderSeatAllocationReader(booking), uow,
             new InMemoryOutboxRepository(), new InMemoryInboxRepository(), NullLogger<TicketIssuer>.Instance);
         try
         {
@@ -656,6 +696,34 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
             await uow.DisposeAsync();
         }
     }
+
+    private Task<TicketIssuanceResult> IssueViaRabbitInboxAsync(Guid orderId, Guid messageId) =>
+        IssueWithInboxAsync(orderId, messageId, PaymentConfirmedRabbitMqWorker.ConsumerName);
+
+    private async Task<TicketIssuanceResult> IssueWithInboxAsync(Guid orderId, Guid messageId, string consumerName)
+    {
+        await using var ticketing = fixture.CreateTicketingDb();
+        await using var booking = fixture.CreateBookingDb();
+        var uow = fixture.CreateUow();
+        var issuer = new TicketIssuer(
+            ticketing, new OrderTicketingReader(booking, uow), new OrderSeatAllocationReader(booking), uow,
+            new InMemoryOutboxRepository(), CreatePostgresInbox(), NullLogger<TicketIssuer>.Instance);
+        try
+        {
+            return await issuer.IssueForPaidOrderAsync(orderId, CancellationToken.None, consumerName, messageId);
+        }
+        finally
+        {
+            await uow.DisposeAsync();
+        }
+    }
+
+    private PostgresInboxRepository CreatePostgresInbox() => new(new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Postgres"] = fixture.ConnectionString
+        })
+        .Build());
 
     private async Task<List<Ticket>> ReadTicketsAsync(Guid orderId)
     {
@@ -692,13 +760,13 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
             Id = holdId, ShowId = showId, ActorId = actorId, Status = HoldStatus.Active,
             ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5)
         });
-        db.Orders.Add(new Order
+        db.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order
         {
             Id = orderId, HoldId = holdId, ActorId = actorId, Status = status,
             AmountMinor = AmountMinor, Currency = Currency,
             ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5),
             PaidAt = status == OrderStatus.Paid ? DateTime.UtcNow.AddMinutes(-1) : null
-        });
+        }));
         foreach (var quantity in quantities)
         {
             db.OrderItems.Add(new OrderItem
@@ -735,13 +803,13 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
             Id = holdId, ShowId = showId, ActorId = actorId, Status = HoldStatus.Active,
             ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5)
         });
-        db.Orders.Add(new Order
+        db.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order
         {
             Id = orderId, HoldId = holdId, ActorId = actorId, Status = OrderStatus.Paid,
             AmountMinor = AmountMinor, Currency = Currency,
             ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5),
             PaidAt = DateTime.UtcNow.AddMinutes(-1)
-        });
+        }));
         var itemId = Guid.NewGuid();
         db.OrderItems.Add(new OrderItem
         {

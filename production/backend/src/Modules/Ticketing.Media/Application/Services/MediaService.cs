@@ -111,8 +111,7 @@ public sealed class MediaService : IMediaService
             await GenerateThumbnailAsync(asset, command.Content, command.ContentType, ct);
         }
 
-        asset.MarkReady();
-        await _mediaRepository.AddAsync(asset, ct);
+        await FinalizeUploadAsync(asset, isNew: true, ct);
         return asset;
     }
 
@@ -164,14 +163,14 @@ public sealed class MediaService : IMediaService
         await using var stream = await _storageProvider.GetAsync(asset.StorageKey, ct);
         if (stream.CanSeek && stream.Length != asset.SizeBytes)
         {
-            asset.MarkFailed();
+            asset.MarkFailed("Uploaded object size does not match metadata.");
             await _mediaRepository.UpdateAsync(asset, ct);
             throw new ValidationException(message: "Uploaded object size does not match metadata.");
         }
         var detected = SniffContentType(stream);
         if (detected is not null && !string.Equals(detected, asset.ContentType, StringComparison.OrdinalIgnoreCase))
         {
-            asset.MarkFailed();
+            asset.MarkFailed("Uploaded object content type does not match metadata.");
             await _mediaRepository.UpdateAsync(asset, ct);
             throw new ValidationException(message: "Uploaded object content type does not match metadata.");
         }
@@ -180,8 +179,7 @@ public sealed class MediaService : IMediaService
             await GenerateThumbnailAsync(asset, stream, asset.ContentType, ct);
         }
 
-        asset.MarkReady();
-        await _mediaRepository.UpdateAsync(asset, ct);
+        await FinalizeUploadAsync(asset, isNew: false, ct);
         return asset;
     }
 
@@ -408,24 +406,46 @@ public sealed class MediaService : IMediaService
             .ToList();
         await chunked.CompleteMultipartUploadAsync(asset.StorageKey, session.UploadId, etags, ct);
 
-        if (asset.Kind == MediaKind.Video)
-        {
-            // Video: transcode bắt buộc bất đồng bộ → publish VideoTranscodeRequest lên RabbitMQ.
-            asset.MarkUploaded(null);
-            await _rabbitMq.PublishAsync(
-                MediaQueues.VideoTranscode,
-                new VideoTranscodeRequest(asset.Id, asset.StorageKey, asset.ContentType, asset.SizeBytes),
-                ct);
-        }
-        else
-        {
-            asset.MarkReady();
-        }
-
-        await _mediaRepository.UpdateAsync(asset, ct);
+        await FinalizeUploadAsync(asset, isNew: false, ct);
         session.MarkCompleted();
         await _sessionRepository.UpdateSessionAsync(session, ct);
         return session;
+    }
+
+    private async Task FinalizeUploadAsync(MediaAsset asset, bool isNew, CancellationToken ct)
+    {
+        if (asset.Kind != MediaKind.Video)
+        {
+            asset.MarkReady();
+            if (isNew)
+                await _mediaRepository.AddAsync(asset, ct);
+            else
+                await _mediaRepository.UpdateAsync(asset, ct);
+            return;
+        }
+
+        // Persist Processing before publishing so a fast worker can always find the asset.
+        asset.MarkUploaded(null);
+        if (isNew)
+            await _mediaRepository.AddAsync(asset, ct);
+        else
+            await _mediaRepository.UpdateAsync(asset, ct);
+
+        try
+        {
+            var published = await _rabbitMq.PublishAsync(
+                MediaQueues.VideoTranscode,
+                new VideoTranscodeRequest(asset.Id, asset.StorageKey, asset.ContentType, asset.SizeBytes),
+                CancellationToken.None);
+            if (!published)
+                throw new InvalidOperationException("RabbitMQ did not accept the transcode request.");
+        }
+        catch (Exception ex)
+        {
+            asset.MarkFailed($"Could not queue video transcoding: {ex.GetType().Name}: {ex.Message}");
+            await _mediaRepository.UpdateAsync(asset, CancellationToken.None);
+            _logger.LogError(ex, "Could not queue video {MediaId} for transcoding; marked it failed.", asset.Id);
+        }
     }
 
     public async Task AbortChunkedUploadAsync(Guid sessionId, CancellationToken ct = default)

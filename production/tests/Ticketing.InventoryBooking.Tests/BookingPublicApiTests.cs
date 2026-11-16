@@ -899,7 +899,7 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
 
         foreach (var forbidden in new[]
                  {
-                     "fullName", "email", "phone", "buyer", "termsVersion", "actorId",
+                     "fullName", "email", "phone", "buyerFullName", "buyerEmail", "buyerPhone", "termsVersion", "actorId",
                      "gateway", "token", "signature", "secret", "providerReference", "idempotencyKey"
                  })
         {
@@ -1048,6 +1048,82 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
 
         await using var db = fixture.CreateBookingDb();
         Assert.Equal(1, await db.Orders.CountAsync());
+    }
+
+    [Fact]
+    public async Task FeeQuote_ReturnsBuyerTotalAndActivePolicyVersion()
+    {
+        var (seatId, _, _) = await fixture.GetSeedIdsAsync();
+        var holdId = await CreateHoldAsync(seatId, null, 0);
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+
+        using var response = await client.GetAsync($"/api/booking/holds/{holdId}/quote");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var quote = (await ReadJsonAsync(response)).RootElement;
+        Assert.Equal(fixture.ExpectedTotal(1, 0), quote.GetProperty("ticketSubtotalMinor").GetInt64());
+        Assert.Equal(fixture.ExpectedTotal(1, 0), quote.GetProperty("buyerTotalMinor").GetInt64());
+        Assert.Equal(BookingPublicApiFixture.TestFeePolicyVersion, quote.GetProperty("feePolicyVersion").GetInt32());
+        Assert.Equal("Organizer", quote.GetProperty("feeBearer").GetString());
+    }
+
+    [Fact]
+    public async Task FeeQuote_FailsClosedWhenActivePolicyDoesNotSupportCurrency()
+    {
+        var (seatId, _, _) = await fixture.GetSeedIdsAsync();
+        var holdId = await CreateHoldAsync(seatId, null, 0);
+        await using (var db = fixture.CreateBookingDb())
+        {
+            var policy = await db.FeePolicies.SingleAsync(row => row.Status == FeePolicyStatus.Active);
+            policy.CurrencyCodesJson = "[]";
+            await db.SaveChangesAsync();
+        }
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+
+        using var response = await client.GetAsync($"/api/booking/holds/{holdId}/quote");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal("FEE_POLICY_UNAVAILABLE", (await ReadJsonAsync(response)).RootElement.GetProperty("errorCode").GetString());
+    }
+
+    [Fact]
+    public async Task CreateOrder_ChangedPolicyVersion_ReturnsNewBreakdownForConfirmation()
+    {
+        var (seatId, _, _) = await fixture.GetSeedIdsAsync();
+        var holdId = await CreateHoldAsync(seatId, null, 0);
+        await fixture.ReplaceActiveTestFeePolicyAsync(2, 5_000);
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+
+        using var response = await client.SendAsync(fixture.OrderRequest(
+            holdId, fixture.ExpectedTotal(1, 0), "order-policy-price-changed"));
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var body = (await ReadJsonAsync(response)).RootElement;
+        Assert.Equal("PRICE_CHANGED", body.GetProperty("errorCode").GetString());
+        Assert.Equal(5_000, body.GetProperty("platformFeeMinor").GetInt64());
+        Assert.Equal(fixture.ExpectedTotal(1, 0), body.GetProperty("buyerTotalMinor").GetInt64());
+        Assert.Equal(2, body.GetProperty("feePolicyVersion").GetInt32());
+    }
+
+    [Fact]
+    public async Task ExistingOrder_KeepsFinancialSnapshotAfterPolicyIsReplaced()
+    {
+        var (seatId, _, _) = await fixture.GetSeedIdsAsync();
+        var holdId = await CreateHoldAsync(seatId, null, 0);
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+        using var response = await client.SendAsync(fixture.OrderRequest(
+            holdId, fixture.ExpectedTotal(1, 0), "order-policy-snapshot"));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var orderId = (await ReadJsonAsync(response)).RootElement.GetProperty("orderId").GetGuid();
+
+        await fixture.ReplaceActiveTestFeePolicyAsync(2, 5_000);
+
+        await using var db = fixture.CreateBookingDb();
+        var order = await db.Orders.AsNoTracking().SingleAsync(row => row.Id == orderId);
+        Assert.Equal(BookingPublicApiFixture.TestFeePolicyVersion, order.FeePolicyVersion);
+        Assert.Equal(0, order.PlatformFeeMinor);
+        Assert.Equal(fixture.ExpectedTotal(1, 0), order.TicketSubtotalMinor);
+        Assert.Equal(fixture.ExpectedTotal(1, 0), order.BuyerTotalMinor);
     }
 
     [Fact]

@@ -18,17 +18,25 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using Ticketing.Api;
 using Ticketing.Admission.Application;
+using Ticketing.Booking.Application.PaymentSettlement;
 using Ticketing.Booking.Domain;
+using Ticketing.Booking.Infrastructure.Services;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Outbox;
+using Ticketing.Infrastructure.Persistence;
+using IIdentitySeeder = Ticketing.Identity.Infrastructure.IIdentitySeeder;
+using IRoleService = Ticketing.Identity.Infrastructure.IRoleService;
+using IUserRoleService = Ticketing.Identity.Infrastructure.IUserRoleService;
+using InMemoryUserStore = Ticketing.Identity.Infrastructure.InMemoryUserStore;
 using Ticketing.Inventory.Infrastructure.Persistence;
 using Ticketing.Payment.Application;
 using Ticketing.Payment.Contracts;
 using Ticketing.Payment.Domain;
 using Ticketing.Payment.Infrastructure;
 using Ticketing.Payment.Persistence;
+using Ticketing.Media.Infrastructure.Workers;
 using Xunit;
 
 namespace Ticketing.Api.Tests;
@@ -65,6 +73,7 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
             builder.UseSetting("Payment:Reconciliation:Enabled", "false");
             builder.ConfigureServices(services =>
             {
+                RemoveTranscodeWorker(services);
                 // Payment/Booking/Inventory contexts: InMemory (app không có Postgres).
                 ReplaceContext<PaymentDbContext>(services, database);
                 ReplaceContext<BookingDbContext>(services, database);
@@ -98,6 +107,66 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
         using var scope = _factory.Services.CreateScope();
         Assert.IsType<AdmissionAcceptedTicketLookup>(
             scope.ServiceProvider.GetRequiredService<IAcceptedTicketLookup>());
+    }
+
+    [Fact]
+    public async Task CreatePayPalAttempt_ForValidOrder_CreatesCheckout()
+    {
+        var orderId = await SeedOrderForAttemptAsync(OrderStatus.PendingPayment, DateTime.UtcNow.AddMinutes(15));
+        using var client = await NewAdminClientAsync();
+
+        var response = await PostCreatePayPalAttemptAsync(client, orderId, "create-valid");
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(1, _provider.CheckoutCalls);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var attempt = await scope.ServiceProvider.GetRequiredService<PaymentDbContext>()
+            .PaymentAttempts.SingleAsync(x => x.OrderId == orderId);
+        Assert.Equal(ActorId, attempt.ActorId);
+        Assert.Equal(PaymentStatus.Pending, attempt.Status);
+        Assert.Equal(AmountMinor, attempt.AmountMinor);
+    }
+
+    [Fact]
+    public async Task CreatePayPalAttempt_ForNonPayableOrder_ReturnsConflictWithoutCreatingAttempt()
+    {
+        var orderId = await SeedOrderForAttemptAsync(OrderStatus.Paid, DateTime.UtcNow.AddMinutes(15));
+        using var client = await NewAdminClientAsync();
+
+        var response = await PostCreatePayPalAttemptAsync(client, orderId, "create-invalid");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("order_not_payable", (await ReadJsonAsync(response)).GetProperty("error").GetString());
+        Assert.Equal(0, _provider.CheckoutCalls);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<PaymentDbContext>()
+            .PaymentAttempts.Where(x => x.OrderId == orderId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task CreatePayPalAttempt_ForOrderOwnedBySomeoneElse_ReturnsNotFound()
+    {
+        var orderId = await SeedOrderForAttemptAsync(
+            OrderStatus.PendingPayment, DateTime.UtcNow.AddMinutes(15), Guid.NewGuid());
+        using var client = await NewAdminClientAsync();
+
+        var response = await PostCreatePayPalAttemptAsync(client, orderId, "create-wrong-owner");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(0, _provider.CheckoutCalls);
+    }
+
+    [Fact]
+    public async Task CreatePayPalAttempt_ForExpiredOrder_ReturnsConflict()
+    {
+        var orderId = await SeedOrderForAttemptAsync(OrderStatus.PendingPayment, DateTime.UtcNow.AddMinutes(-1));
+        using var client = await NewAdminClientAsync();
+
+        var response = await PostCreatePayPalAttemptAsync(client, orderId, "create-expired");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("order_not_payable", (await ReadJsonAsync(response)).GetProperty("error").GetString());
+        Assert.Equal(0, _provider.CheckoutCalls);
     }
 
     // ------------------------------------------------------------------
@@ -350,6 +419,31 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
     }
 
     [Fact]
+    public async Task Refund_WhenPayoutIsConfirmed_IsBlockedBeforeProviderCall()
+    {
+        var attemptId = await SeedAttemptAsync(PaymentStatus.Paid, OrderExpiry(TimeSpan.FromMinutes(15)),
+            providerTransactionReference: "CAP-SEEDED-1");
+        var attempt = await ReadAttemptAsync(attemptId);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var booking = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+            var order = await booking.Orders.SingleAsync(x => x.Id == attempt.OrderId);
+            order.PayoutStatus = PayoutStatus.PayoutConfirmed;
+            order.PayoutConfirmedAt = DateTime.UtcNow;
+            order.PayoutConfirmedBy = ActorId;
+            order.PayoutReference = "payout-confirmed";
+            await booking.SaveChangesAsync();
+        }
+
+        var response = await PostRefundAsync(attemptId, "refund-key-confirmed-payout", "customer request");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("payout_confirmed_refund_blocked", (await ReadJsonAsync(response)).GetProperty("error").GetString());
+        Assert.Equal(0, _provider.RefundCalls);
+        Assert.Equal(0, await CountExceptionsAsync(attemptId));
+    }
+
+    [Fact]
     public async Task DailyRefundReport_GroupsConfirmedRefundsAndLabelsFeesExcluded()
     {
         var date = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -534,6 +628,29 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
     }
 
     [Fact]
+    public async Task Refund_RequestStoresReasonAndMovesOrderToRefundPending()
+    {
+        var attemptId = await SeedAttemptAsync(PaymentStatus.Paid, OrderExpiry(TimeSpan.FromMinutes(15)),
+            providerTransactionReference: "CAP-SEEDED-1");
+        _provider.RefundResult = new PaymentProviderRefundResult(
+            "REF-UNCONFIRMED", PaymentProviderStatus.Pending, "{}");
+
+        var response = await PostRefundAsync(attemptId, "refund-key-1", "customer request");
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var attempt = await ReadAttemptAsync(attemptId);
+        Assert.Equal(PaymentRefundReason.BuyerRequested, attempt.RefundReason);
+        var exception = await ReadSingleExceptionAsync(attemptId);
+        Assert.Equal(PaymentRefundReason.BuyerRequested, exception.RefundReason);
+        Assert.Equal(PaymentExceptionStatus.Pending, exception.Status);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var booking = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+        var order = await booking.Orders.AsNoTracking().SingleAsync(x => x.Id == attempt.OrderId);
+        Assert.Equal(OrderStatus.RefundPending, order.Status);
+    }
+
+    [Fact]
     public async Task Refund_VerifiedProviderSuccess_DelegatesTransitionOnceWithRefundReference()
     {
         var attemptId = await SeedAttemptAsync(PaymentStatus.Paid, OrderExpiry(TimeSpan.FromMinutes(15)),
@@ -635,12 +752,12 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var booking = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
-            booking.Orders.Add(new Order
+            booking.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order
             {
                 Id = orderId, HoldId = Guid.NewGuid(), ActorId = ActorId,
                 Status = OrderStatus.PendingPayment, AmountMinor = AmountMinor, Currency = Currency,
                 CreatedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddMinutes(15)
-            });
+            }));
             await booking.SaveChangesAsync();
         }
         _provider.CheckoutFailure = failure switch
@@ -809,6 +926,7 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
             builder.ConfigureServices(services =>
             {
+                RemoveTranscodeWorker(services);
                 ReplaceContext<PaymentDbContext>(services, database);
                 ReplaceContext<BookingDbContext>(services, database);
                 ReplaceContext<InventoryDbContext>(services, database);
@@ -826,6 +944,14 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
     }
 
     private readonly List<WebApplicationFactory<Program>> _simulatedFactories = [];
+
+    private static void RemoveTranscodeWorker(IServiceCollection services)
+    {
+        var worker = services.FirstOrDefault(service =>
+            service.ServiceType == typeof(IHostedService)
+            && service.ImplementationType == typeof(VideoTranscodeWorker));
+        if (worker is not null) services.Remove(worker);
+    }
 
     private HttpClient NewClient() =>
         _factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
@@ -855,7 +981,13 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
         var client = await NewAdminClientAsync();
         using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/admin/payments/{attemptId}/refunds")
         {
-            Content = new StringContent(JsonSerializer.Serialize(new { reason, overrideCheckedIn, overrideReason }),
+            Content = new StringContent(JsonSerializer.Serialize(new
+            {
+                reason,
+                refundReason = string.IsNullOrWhiteSpace(reason) ? null : "BuyerRequested",
+                overrideCheckedIn,
+                overrideReason
+            }),
                 Encoding.UTF8, "application/json")
         };
         if (!string.IsNullOrEmpty(idempotencyKey))
@@ -863,8 +995,28 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
         return await client.SendAsync(request);
     }
 
+    private async Task<HttpResponseMessage> PostCreatePayPalAttemptAsync(
+        HttpClient client, Guid orderId, string idempotencyKey)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/payments/paypal/attempts")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { orderId }),
+                Encoding.UTF8, "application/json")
+        };
+        request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
+        return await client.SendAsync(request);
+    }
+
     private async Task<HttpClient> NewAdminClientAsync()
     {
+        await _factory.Services.GetRequiredService<IIdentitySeeder>().SeedAsync();
+        _factory.Services.GetRequiredService<InMemoryUserStore>().Seed(
+            ActorId, externalSubject: ActorId.ToString(), email: "admin@example.com");
+        var adminRole = (await _factory.Services.GetRequiredService<IRoleService>().ListAsync("global"))
+            .Single(role => role.Name == "admin");
+        await _factory.Services.GetRequiredService<IUserRoleService>()
+            .AssignAsync(ActorId, adminRole.Id, orgId: null, assignedBy: ActorId);
+
         var client = NewClient();
         var secret = await TestSessionFactory.CreateMfaOidcSessionAsync(_factory, ActorId, roles: ["admin"]);
         var xsrf = await FetchXsrfTokenAsync(client);
@@ -891,10 +1043,26 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
     {
         var attemptId = Guid.NewGuid();
         await using var scope = (factory ?? _factory).Services.CreateAsyncScope();
+        var orderId = Guid.NewGuid();
+        var booking = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+        booking.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order
+        {
+            Id = orderId,
+            HoldId = Guid.NewGuid(),
+            ActorId = ActorId,
+            Status = status is PaymentStatus.Paid or PaymentStatus.Refunded
+                ? OrderStatus.Paid
+                : OrderStatus.PendingPayment,
+            AmountMinor = AmountMinor,
+            Currency = Currency,
+            ExpiresAt = expiresAt,
+            CreatedAt = DateTime.UtcNow
+        }));
+        await booking.SaveChangesAsync();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
         db.PaymentAttempts.Add(new PaymentAttempt
         {
-            Id = attemptId, OrderId = Guid.NewGuid(), ActorId = ActorId,
+            Id = attemptId, OrderId = orderId, ActorId = ActorId,
             IdempotencyKey = $"seed-{attemptId:N}", Provider = provider,
             ProviderReference = $"PP-ORDER-{attemptId:N}",
             ProviderTransactionReference = providerTransactionReference,
@@ -904,6 +1072,27 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
         });
         await db.SaveChangesAsync();
         return attemptId;
+    }
+
+    private async Task<Guid> SeedOrderForAttemptAsync(
+        OrderStatus status, DateTime expiresAt, Guid? actorId = null)
+    {
+        var orderId = Guid.NewGuid();
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var booking = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+        booking.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order
+        {
+            Id = orderId,
+            HoldId = Guid.NewGuid(),
+            ActorId = actorId ?? ActorId,
+            Status = status,
+            AmountMinor = AmountMinor,
+            Currency = Currency,
+            ExpiresAt = expiresAt,
+            CreatedAt = DateTime.UtcNow
+        }));
+        await booking.SaveChangesAsync();
+        return orderId;
     }
 
     private async Task<PaymentAttempt> ReadAttemptAsync(Guid attemptId)
@@ -982,7 +1171,11 @@ public sealed class PaymentReconciliationWorkerBehaviorTests : IDisposable
     {
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Warning));
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.AddDbContext<PaymentDbContext>(options => options.UseInMemoryDatabase(_database));
+        services.AddDbContext<BookingDbContext>(options => options.UseInMemoryDatabase(_database));
+        services.AddScoped<IBookingPaymentState, BookingPaymentState>();
+        services.AddScoped<ICrossModuleUnitOfWork, CrossModuleUnitOfWork>();
         services.AddSingleton<IPaymentProvider>(_provider);
         services.AddSingleton<IPaymentSettlementService>(_settlement);
         _services = services.BuildServiceProvider();
@@ -1872,6 +2065,11 @@ internal sealed class FakeSettlementService : IPaymentSettlementService
         PaymentCalls.Add(success);
         return Task.FromResult(new PaymentSettlementResult(PaymentOutcome, success.AttemptId, Detail: Detail));
     }
+
+    public Task<PaymentSettlementResult> ApplyVerifiedPaymentFailureAsync(
+        Guid manualReviewExceptionId, string providerReference, string source, CancellationToken ct) =>
+        Task.FromResult(new PaymentSettlementResult(
+            PaymentOutcome, ExceptionId: manualReviewExceptionId, Detail: Detail));
 
     public Task<PaymentSettlementResult> ApplyVerifiedRefundAsync(
         Guid refundExceptionId, string providerRefundReference, long amountMinor, string currency,

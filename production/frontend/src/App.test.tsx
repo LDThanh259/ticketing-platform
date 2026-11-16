@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { BrowserRouter, MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { adminRoutes } from './routes';
@@ -31,7 +31,7 @@ vi.mock('./components/footer/FooterAdmin', () => ({ FooterAdmin: () => null }));
 vi.mock('./home/HomePage', () => ({ HomePage: () => <h1>Home page</h1> }));
 vi.mock('./catalog/CatalogPage', () => ({ default: () => <h1>Catalog page</h1> }));
 vi.mock('./catalog/EventDetailPage', () => ({
-  default: () => {
+  default: function EventDetailPageMock() {
     const navigate = useNavigate();
     if (state.crash) throw new Error('secret internal exception');
     return (
@@ -41,6 +41,7 @@ vi.mock('./catalog/EventDetailPage', () => ({
       </>
     );
   },
+  EventBookingPage: () => <h1>Event booking</h1>,
 }));
 vi.mock('./createEvent/CreateEventPage', () => ({ default: () => <h1>Event editor</h1> }));
 vi.mock('./organizer/MyEventsPage', () => ({ default: () => <h1>My events</h1> }));
@@ -62,6 +63,12 @@ vi.mock('./auth/AccountFlows', () => ({
 }));
 vi.mock('./auth/AccountSecurityPage', () => ({
   AccountSecurityPage: () => <h1>Account security</h1>,
+}));
+vi.mock('./tickets/TicketWalletPage', () => ({
+  TicketWalletPage: () => <Outlet />,
+  TicketWalletListPage: () => <h1>Ticket wallet list</h1>,
+  TicketDetailPage: () => <Outlet />,
+  TicketQrPage: () => <h1>Ticket QR route</h1>,
 }));
 vi.mock('./payment/PaymentTestPage', () => ({ PaymentTestPage: () => <h1>Payment test</h1> }));
 vi.mock('./payment/PaymentReturnPage', () => ({
@@ -145,12 +152,34 @@ describe('real application route matching', () => {
   it.each([
     ['/catalog?q=music', 'Catalog page'],
     ['/event/abc', 'Event detail'],
-    ['/auth/confirm-email', 'Confirm email'],
-    ['/auth/reset-password', 'Reset password'],
   ])('opens public deep link %s', (path, heading) => {
     open(path);
     expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
     expect(screen.getByText('Public header')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['/auth/confirm-email', 'Confirm email'],
+    ['/auth/reset-password', 'Reset password'],
+  ])('opens auth deep link %s with the auth header', (path, heading) => {
+    open(path);
+    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'ticketbox' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Về trang chủ' })).toHaveAttribute('href', '/');
+  });
+
+  it('replaces the legacy wallet URL with the account wallet route', () => {
+    signIn();
+    open('/my-tickets');
+    expect(screen.getByRole('heading', { name: 'Ticket wallet list' })).toBeInTheDocument();
+    expect(screen.getByTestId('url')).toHaveTextContent('/account/tickets');
+  });
+
+  it('matches the direct ticket QR route inside the protected account area', () => {
+    signIn();
+    open('/account/tickets/ticket-1/qr');
+    expect(screen.getByRole('heading', { name: 'Ticket QR route' })).toBeInTheDocument();
+    expect(screen.getByTestId('url')).toHaveTextContent('/account/tickets/ticket-1/qr');
   });
 
   // Payment return đọc đơn owner-scoped nên cần phiên: khách chưa đăng nhập phải qua
@@ -176,7 +205,7 @@ describe('real application route matching', () => {
 
   // `/my-events/:eventId` GIỜ là route thật (Tổng quan của một sự kiện), nên nó không còn
   // thuộc danh sách 404 — dùng một sub-path không tồn tại để giữ nguyên ý của test.
-  it.each(['/missing', '/admin/not-real', '/admin/users/extra', '/my-events/unknown/extra'])(
+  it.each(['/missing', '/admin/not-real', '/admin/users/extra', '/not-a-real-route/extra'])(
     'shows 404 at %s without fallback navigation',
     (path) => {
       open(path);
@@ -217,13 +246,15 @@ describe('real application route matching', () => {
   });
 
   it('does not mount privileged chrome or content before session resolution', () => {
-    signIn(['identity.users.read.global'], ['admin']);
+    state.isAuthenticated = false;
+    state.session = { permissions: ['identity.users.read.global'], roles: ['admin'] };
     state.isLoading = true;
     const view = open('/admin/users');
     expect(screen.getByText('Đang kiểm tra phiên...')).toBeInTheDocument();
     expect(screen.queryByText('Admin sidebar')).not.toBeInTheDocument();
     expect(screen.queryByText('Users page')).not.toBeInTheDocument();
     state.isLoading = false;
+    state.isAuthenticated = true;
     view.rerender(
       <MemoryRouter initialEntries={['/admin/users']}>
         <HistoryControls />
@@ -245,7 +276,7 @@ describe('real application route matching', () => {
     expect(state.reloadSession).toHaveBeenCalledOnce();
   });
 
-  it.each(adminRoutes.filter((route) => !route.authenticatedOnly))(
+  it.each(adminRoutes.filter((route) => !route.authenticatedOnly && route.path !== 'orgs'))(
     'denies unauthorized direct admin route $path',
     ({ path }) => {
       // A different identity permission grants console entry, not this page.
@@ -262,10 +293,18 @@ describe('real application route matching', () => {
       signIn([permissionKey!]);
       open(`/admin/${path}`);
       expect(screen.queryByText('403 — Không có quyền truy cập')).not.toBeInTheDocument();
-      expect(screen.getByRole('heading')).toBeInTheDocument();
+      expect(screen.getAllByRole('heading').length).toBeGreaterThan(0);
       expect(screen.queryByText('Public header')).not.toBeInTheDocument();
     }
   );
+
+  it('admits the common org members route to an organization reader without an admin role', () => {
+    signIn(['identity.users.read.org']);
+    open('/admin/orgs?orgId=org-1');
+
+    expect(screen.getByRole('heading', { name: 'Org members' })).toBeInTheDocument();
+    expect(screen.queryByText('403 — Không có quyền truy cập')).not.toBeInTheDocument();
+  });
 
   it('routes the admin index to the first permitted page, not a hidden dashboard', () => {
     signIn(['identity.users.read.global']);

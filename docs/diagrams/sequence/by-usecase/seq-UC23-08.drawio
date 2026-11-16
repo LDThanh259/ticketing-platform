@@ -1,0 +1,149 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-UC23-08" name="SEQ-UC23-08" useCaseId="UC23-08" useCaseFile="../../usecase/uc-full-he-thong.drawio" useCasePage="group-23-1">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageScale="1" pageWidth="3200" pageHeight="1771" background="#ffffff" tooltips="1" connect="1" arrows="1">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="SEQ-UC23-08 · Tạo phiên bản nội dung template mới" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=27;">
+          <mxGeometry as="geometry" x="40" y="20" width="3120" height="42" />
+        </mxCell>
+        <mxCell id="subtitle" value="1 use case ↔ 1 sequence · Lời gọi/điều kiện giữ tên theo source · Nguồn và phần gộp chi tiết trong TRACEABILITY.md" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=17;">
+          <mxGeometry as="geometry" x="40" y="72" width="3120" height="30" />
+        </mxCell>
+        <mxCell id="frame-0" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:217 — Authorization metadata: TemplatesController.AddVersion">
+          <mxGeometry as="geometry" x="25" y="302" width="3150" height="1234" />
+        </mxCell>
+        <mxCell id="frame-1" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:225 — !exists">
+          <mxGeometry as="geometry" x="34" y="557" width="3132" height="914" />
+        </mxCell>
+        <mxCell id="frame-2" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:237 — isRelational">
+          <mxGeometry as="geometry" x="43" y="677" width="3114" height="193" />
+        </mxCell>
+        <mxCell id="frame-3" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:270 — transaction is not null">
+          <mxGeometry as="geometry" x="43" y="1177" width="3114" height="193" />
+        </mxCell>
+        <mxCell id="lane-0" value="Quản trị viên / vận hành" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="20.0" y="120" width="230" height="1561" />
+        </mxCell>
+        <mxCell id="lane-1" value="TemplatesPage.tsx" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="606.0" y="120" width="230" height="1561" />
+        </mxCell>
+        <mxCell id="lane-2" value="ASP.NET Core&#10;authorization pipeline" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="1192.0" y="120" width="230" height="1561" />
+        </mxCell>
+        <mxCell id="lane-3" value="TemplatesController" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="1778.0" y="120" width="230" height="1561" />
+        </mxCell>
+        <mxCell id="lane-4" value="PostgreSQL&#10;EF Core / Npgsql" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="2364.0" y="120" width="230" height="1561" />
+        </mxCell>
+        <mxCell id="lane-5" value="DbSet" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="2950.0" y="120" width="230" height="1561" />
+        </mxCell>
+        <mxCell id="annotation-0" value="[Không đạt authentication / policy đã khai báo]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="310" width="2960" height="40" />
+        </mxCell>
+        <mxCell id="divider-1" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="393" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-1" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="395" width="2960" height="35" />
+        </mxCell>
+        <mxCell id="annotation-2" value="[!exists]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="565" width="2942" height="40" />
+        </mxCell>
+        <mxCell id="divider-3" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="648" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-3" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="650" width="2942" height="35" />
+        </mxCell>
+        <mxCell id="annotation-4" value="[isRelational]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="685" width="2924" height="40" />
+        </mxCell>
+        <mxCell id="divider-5" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="813" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-5" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="815" width="2924" height="35" />
+        </mxCell>
+        <mxCell id="annotation-6" value="[transaction is not null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="1185" width="2924" height="40" />
+        </mxCell>
+        <mxCell id="divider-7" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1313" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-7" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="1315" width="2924" height="35" />
+        </mxCell>
+        <mxCell id="message-1" value="1. Tạo phiên bản nội dung template mới" edge="1" parent="1" source="lane-0" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.06406149903907751;entryY=0.06406149903907751;endArrow=block;endFill=1;dashed=0;" evidence="production/frontend/src/admin/notification/TemplatesPage.tsx:140 — handleAddVersion" tooltip="production/frontend/src/admin/notification/TemplatesPage.tsx:140 — handleAddVersion">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-2" value="2. POST /api/notification-templates/{id:guid}/versions" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.09288917360666239;entryY=0.09288917360666239;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:217 — Authorization metadata: TemplatesController.AddVersion" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:217 — Authorization metadata: TemplatesController.AddVersion">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-3" value="3. Từ chối trước handler: 401 / 403 theo authentication và authorization" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.1473414477898783;entryY=0.1473414477898783;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:217 — Authorization metadata: TemplatesController.AddVersion" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:217 — Authorization metadata: TemplatesController.AddVersion">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-4" value="4. AddVersion — sau khi policy/scope cho phép" edge="1" parent="1" source="lane-2" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.1985906470211403;entryY=0.1985906470211403;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:217 — Ticketing.Notification.Api.Controllers.TemplatesController.AddVersion" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:217 — Ticketing.Notification.Api.Controllers.TemplatesController.AddVersion">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-5" value="5. AnyAsync(arg1 [source], ct)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2274183215887252;entryY=0.2274183215887252;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:221 — _context.NotificationTemplates.AsNoTracking().AnyAsync(t =&gt; t.Id == id &amp;&amp; t.Scope == NotificationTemplateScope.System &amp;&amp; t.EventId == null, ct)" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:221 — _context.NotificationTemplates.AsNoTracking().AnyAsync(t =&gt; t.Id == id &amp;&amp; t.Scope == NotificationTemplateScope.System &amp;&amp; t.EventId == null, ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-6" value="6. Kết quả AnyAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.25624599615631005;entryY=0.25624599615631005;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:221 — _context.NotificationTemplates.AsNoTracking().AnyAsync(t =&gt; t.Id == id &amp;&amp; t.Scope == NotificationTemplateScope.System &amp;&amp; t.EventId == null, ct)" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:221 — _context.NotificationTemplates.AsNoTracking().AnyAsync(t =&gt; t.Id == id &amp;&amp; t.Scope == NotificationTemplateScope.System &amp;&amp; t.EventId == null, ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-7" value="7. return NotFound()" edge="1" parent="1" source="lane-3" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.31069827033952596;entryY=0.31069827033952596;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:227 — NotFound()" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:227 — NotFound()">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-8" value="8. ExecuteSqlInterpolatedAsync(arg1 [source], ct)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.38757206918641895;entryY=0.38757206918641895;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:239 — _context.Database.ExecuteSqlInterpolatedAsync($&quot;SELECT \&quot;Id\&quot; FROM \&quot;NotificationTemplates\&quot; WHERE \&quot;Id\&quot; = {id} FOR UPDATE&quot;, ct)" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:239 — _context.Database.ExecuteSqlInterpolatedAsync($&quot;SELECT \&quot;Id\&quot; FROM \&quot;NotificationTemplates\&quot; WHERE \&quot;Id\&quot; = {id} FOR UPDATE&quot;, ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-9" value="9. Kết quả ExecuteSqlInterpolatedAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.41639974375400385;entryY=0.41639974375400385;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:239 — _context.Database.ExecuteSqlInterpolatedAsync($&quot;SELECT \&quot;Id\&quot; FROM \&quot;NotificationTemplates\&quot; WHERE \&quot;Id\&quot; = {id} FOR UPDATE&quot;, ct)" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:239 — _context.Database.ExecuteSqlInterpolatedAsync($&quot;SELECT \&quot;Id\&quot; FROM \&quot;NotificationTemplates\&quot; WHERE \&quot;Id\&quot; = {id} FOR UPDATE&quot;, ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-10" value="10. MaxAsync(v =&gt; (int? )v.Version, ct)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.48046124279308133;entryY=0.48046124279308133;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:243 — _context.NotificationTemplateVersions.Where(v =&gt; v.TemplateId == id).MaxAsync(v =&gt; (int? )v.Version, ct)" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:243 — _context.NotificationTemplateVersions.Where(v =&gt; v.TemplateId == id).MaxAsync(v =&gt; (int? )v.Version, ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-11" value="11. Kết quả MaxAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5092889173606663;entryY=0.5092889173606663;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:243 — _context.NotificationTemplateVersions.Where(v =&gt; v.TemplateId == id).MaxAsync(v =&gt; (int? )v.Version, ct)" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:243 — _context.NotificationTemplateVersions.Where(v =&gt; v.TemplateId == id).MaxAsync(v =&gt; (int? )v.Version, ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-12" value="12. Add(newVersion)" edge="1" parent="1" source="lane-3" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5381165919282511;entryY=0.5381165919282511;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:260 — _context.NotificationTemplateVersions.Add(newVersion)" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:260 — _context.NotificationTemplateVersions.Add(newVersion)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-13" value="13. SaveChangesAsync(ct)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.566944266495836;entryY=0.566944266495836;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:261 — _context.SaveChangesAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:261 — _context.SaveChangesAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-14" value="14. Kết quả SaveChangesAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5957719410634209;entryY=0.5957719410634209;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:261 — _context.SaveChangesAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:261 — _context.SaveChangesAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-15" value="15. ExecuteUpdateAsync(ct)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6245996156310057;entryY=0.6245996156310057;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:266 — _context.NotificationTemplates.Where(t =&gt; t.Id == id).ExecuteUpdateAsync(s =&gt; s.SetProperty(t =&gt; t.CurrentVersion, nextVersion), ct)" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:266 — _context.NotificationTemplates.Where(t =&gt; t.Id == id).ExecuteUpdateAsync(s =&gt; s.SetProperty(t =&gt; t.CurrentVersion, nextVersion), ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-16" value="16. Kết quả ExecuteUpdateAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6534272901985907;entryY=0.6534272901985907;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:266 — _context.NotificationTemplates.Where(t =&gt; t.Id == id).ExecuteUpdateAsync(s =&gt; s.SetProperty(t =&gt; t.CurrentVersion, nextVersion), ct)" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:266 — _context.NotificationTemplates.Where(t =&gt; t.Id == id).ExecuteUpdateAsync(s =&gt; s.SetProperty(t =&gt; t.CurrentVersion, nextVersion), ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-17" value="17. CommitAsync(ct)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7078795643818065;entryY=0.7078795643818065;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:272 — transaction.CommitAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:272 — transaction.CommitAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-18" value="18. Kết quả CommitAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7367072389493914;entryY=0.7367072389493914;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:272 — transaction.CommitAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:272 — transaction.CommitAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-19" value="19. return CreatedAtAction(nameof(GetVersion), new { id, versionId = newVersion.Id },&#10;    ApiResponse&lt;TemplateVersionDto&gt;.Ok(MapVersionToDto(newVersion), $&quot;Version {nextVersion} created … [đầy đủ&#10;    trong source/tooltip]" edge="1" parent="1" source="lane-3" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8007687379884689;entryY=0.8007687379884689;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:277 — CreatedAtAction(nameof(GetVersion), new { id, versionId = newVersion.Id }, ApiResponse&lt;TemplateVersionDto&gt;.Ok(MapVersionToDto(newVersion), $&quot;Version {nextVersion} created&quot;))" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:277 — CreatedAtAction(nameof(GetVersion), new { id, versionId = newVersion.Id }, ApiResponse&lt;TemplateVersionDto&gt;.Ok(MapVersionToDto(newVersion), $&quot;Version {nextVersion} created&quot;))">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-20" value="20. HTTP response theo kết quả handler" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8654708520179372;entryY=0.8654708520179372;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:217 — Authorization metadata: TemplatesController.AddVersion" tooltip="production/backend/src/Modules/Ticketing.Notification/Api/Controllers/TemplatesController.cs:217 — Authorization metadata: TemplatesController.AddVersion">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-21" value="21. Nhận kết quả / lỗi của Promise request" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9071108263933376;entryY=0.9071108263933376;endArrow=open;endFill=0;dashed=1;" evidence="production/frontend/src/admin/notification/TemplatesPage.tsx:140 — handleAddVersion" tooltip="production/frontend/src/admin/notification/TemplatesPage.tsx:140 — handleAddVersion">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="footer" value="Source là căn cứ; actor/trigger và UI không được tự thay bằng database. Dòng return/throw kết thúc lời gọi tương ứng; các fragment biểu diễn nhánh nguồn. Call gộp vẫn có tên và source trong truy vết." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="40" y="1706" width="3120" height="45" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

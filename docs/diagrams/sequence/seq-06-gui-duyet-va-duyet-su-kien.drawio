@@ -1,0 +1,209 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-06-gui-duyet-va-duyet-su-kien" name="seq-06-gui-duyet-va-duyet-su-kien">
+    <mxGraphModel dx="3600" dy="2400" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="3600" pageHeight="2400" math="0" shadow="0" background="#ffffff">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="c60" value="opt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="30" y="1536" width="3540" height="148" />
+        </mxCell>
+        <mxCell id="c50" value="alt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="54" y="1212" width="3492" height="214" />
+        </mxCell>
+        <mxCell id="c43" value="alt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="42" y="1044" width="3516" height="468" />
+        </mxCell>
+        <mxCell id="c36" value="alt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="30" y="876" width="3540" height="654" />
+        </mxCell>
+        <mxCell id="c25" value="alt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="42" y="536" width="3516" height="214" />
+        </mxCell>
+        <mxCell id="c16" value="alt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="30" y="300" width="3540" height="468" />
+        </mxCell>
+        <mxCell id="c1" value="SEQ-06 • Gửi duyệt và duyệt sự kiện" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=25;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="20" width="3520" height="38" />
+        </mxCell>
+        <mxCell id="c2" value="Hiện trạng source • Mũi tên đặc: gọi đồng bộ; nét đứt: trả về; mũi tên mở: thông điệp bất đồng bộ • 27/10/2026" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=14;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="62" width="3520" height="34" />
+        </mxCell>
+        <mxCell id="c3" value="Ban tổ chức" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="10.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c4" value="CreateEventPage" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/frontend/src/createEvent/CreateEventPage.tsx :: handleSubmit" tooltip="production/frontend/src/createEvent/CreateEventPage.tsx :: handleSubmit">
+          <mxGeometry as="geometry" x="348.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c5" value="EventsController" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs :: SubmitEvent / ReviewEvent" tooltip="production/backend/src/Modules/Ticketing.Catalog/Api/Controllers/EventsController.cs :: SubmitEvent / ReviewEvent">
+          <mxGeometry as="geometry" x="686.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c6" value="SubmitEventCommandHandler" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Catalog/Application/Commands/SubmitEventCommandHandler.cs :: HandleAsync" tooltip="production/backend/src/Modules/Ticketing.Catalog/Application/Commands/SubmitEventCommandHandler.cs :: HandleAsync">
+          <mxGeometry as="geometry" x="1024.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c7" value="CatalogRepository" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Catalog/Infrastructure/Persistence/CatalogRepository.cs :: CommitEventAsync" tooltip="production/backend/src/Modules/Ticketing.Catalog/Infrastructure/Persistence/CatalogRepository.cs :: CommitEventAsync">
+          <mxGeometry as="geometry" x="1362.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c8" value="PostgreSQL&#10;CatalogDbContext / outbox / audit" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1700.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c9" value="ReviewEventCommandHandler" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Catalog/Application/Commands/ReviewEventCommand.cs :: HandleAsync" tooltip="production/backend/src/Modules/Ticketing.Catalog/Application/Commands/ReviewEventCommand.cs :: HandleAsync">
+          <mxGeometry as="geometry" x="2038.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c10" value="EventReviewPage" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/frontend/src/admin/catalog/EventReviewPage.tsx :: EventReviewPage" tooltip="production/frontend/src/admin/catalog/EventReviewPage.tsx :: EventReviewPage">
+          <mxGeometry as="geometry" x="2376.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c11" value="Quản trị viên" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="2714.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c12" value="OutboxWorker" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Ticketing.Api/OutboxWorker.cs :: ExecuteAsync" tooltip="production/backend/src/Ticketing.Api/OutboxWorker.cs :: ExecuteAsync">
+          <mxGeometry as="geometry" x="3052.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c13" value="EventPublishedConsumer" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Inventory/Application/EventPublishedConsumer.cs :: HandleAsync" tooltip="production/backend/src/Modules/Ticketing.Inventory/Application/EventPublishedConsumer.cs :: HandleAsync">
+          <mxGeometry as="geometry" x="3390.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c14" value="1. Hoàn tất sự kiện, suất diễn, hạng vé, map snapshot và&#10;gửi duyệt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.04608294930875576;entryX=0.5;entryY=0.04608294930875576;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c3" target="c4">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c15" value="2. POST /api/catalog/events/{id}/submit" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.07004608294930875;entryX=0.5;entryY=0.07004608294930875;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c4" target="c5">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c17" value="[thiếu session, catalog.events.publish hoặc organization scope]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="303" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c18" value="3. 401 / 403; không gọi handler" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.10138248847926268;entryX=0.5;entryY=0.10138248847926268;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c4">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c19" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=line;strokeColor=#879aa8;dashed=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="45" y="362" width="3510" height="1" />
+        </mxCell>
+        <mxCell id="c20" value="[đủ quyền]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="367" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c21" value="4. HandleAsync(SubmitEventCommand)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.13179723502304147;entryX=0.5;entryY=0.13179723502304147;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c6">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c22" value="5. GetEventForOrganizerAsync; ValidateMapSnapshotsAsync" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.14746543778801843;entryX=0.5;entryY=0.14746543778801843;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c7">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c23" value="6. CommitEventAsync — kiểm tra lại owner/trạng thái/map dưới khóa" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.1631336405529954;entryX=0.5;entryY=0.1631336405529954;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c7">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c24" value="7. BeginTransactionAsync; FOR UPDATE venue/event" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.17880184331797236;entryX=0.5;entryY=0.17880184331797236;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c8">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c26" value="[AutoApproveEvents=false (appsettings hiện tại)]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="167" y="539" width="3326" height="26" />
+        </mxCell>
+        <mxCell id="c27" value="8. Event.SubmitForReview(false): Draft → PendingReview; COMMIT" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.21013824884792626;entryX=0.5;entryY=0.21013824884792626;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c8">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c28" value="9. 200 EventDto(PendingReview)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.22580645161290322;entryX=0.5;entryY=0.22580645161290322;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c4">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c29" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=line;strokeColor=#879aa8;dashed=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="57" y="632" width="3486" height="1" />
+        </mxCell>
+        <mxCell id="c30" value="[AutoApproveEvents=true]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="167" y="637" width="3326" height="26" />
+        </mxCell>
+        <mxCell id="c31" value="10. Kiểm tra currency; SubmitForReview(true) → Published; ghi catalog.event.published cùng transaction; COMMIT" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.25622119815668204;entryX=0.5;entryY=0.25622119815668204;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c8">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c32" value="11. 200 EventDto(Published); không cần duyệt thủ công" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.271889400921659;entryX=0.5;entryY=0.271889400921659;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c4">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c33" value="Request duyệt dưới đây chỉ áp dụng khi sự kiện ở PendingReview. Map thiếu/lỗi hoặc trạng thái không cho submit → ConflictException, không publish." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="70" y="776" width="3450" height="30" />
+        </mxCell>
+        <mxCell id="c34" value="12. Xem sự kiện chờ duyệt; chọn duyệt hoặc từ chối" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.31981566820276497;entryX=0.5;entryY=0.31981566820276497;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c11" target="c10">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c35" value="13. POST /api/catalog/events/{id}/review {approve, reason, expectedUpdatedAt}" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.33548387096774196;entryX=0.5;entryY=0.33548387096774196;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c10" target="c5">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c37" value="[thiếu catalog.events.approve.global hoặc PrivilegedMfa]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="879" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c38" value="14. 403; không thay đổi sự kiện" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.36682027649769583;entryX=0.5;entryY=0.36682027649769583;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c10">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c39" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=line;strokeColor=#879aa8;dashed=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="45" y="938" width="3510" height="1" />
+        </mxCell>
+        <mxCell id="c40" value="[đủ quyền và MFA]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="943" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c41" value="15. HandleAsync(ReviewEventCommand)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.3972350230414747;entryX=0.5;entryY=0.3972350230414747;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c42" value="16. GetEventByIdAsync; kiểm tra PendingReview và ExpectedUpdatedAt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.4129032258064516;entryX=0.5;entryY=0.4129032258064516;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c9" target="c7">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c44" value="[sự kiện đã đổi hoặc không ở PendingReview]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="167" y="1047" width="3326" height="26" />
+        </mxCell>
+        <mxCell id="c45" value="17. 409 EventNotPublishable; tải lại" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.44423963133640554;entryX=0.5;entryY=0.44423963133640554;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c10">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c46" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=line;strokeColor=#879aa8;dashed=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="57" y="1106" width="3486" height="1" />
+        </mxCell>
+        <mxCell id="c47" value="[snapshot hợp lệ]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="167" y="1111" width="3326" height="26" />
+        </mxCell>
+        <mxCell id="c48" value="18. CommitEventAsync — lặp lại guard dưới khóa" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.47465437788018433;entryX=0.5;entryY=0.47465437788018433;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c9" target="c7">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c49" value="19. BEGIN; FOR UPDATE venue/event" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.49032258064516127;entryX=0.5;entryY=0.49032258064516127;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c8">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c51" value="[approve=true]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="179" y="1215" width="3302" height="26" />
+        </mxCell>
+        <mxCell id="c52" value="20. ValidateMapSnapshotsAsync + currency; Event.Approve → Published; SaveChanges" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.5216589861751152;entryX=0.5;entryY=0.5216589861751152;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c8">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c53" value="21. Audit catalog.event.approve + outbox catalog.event.published trong transaction của repository" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.5373271889400921;entryX=0.5;entryY=0.5373271889400921;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c9" target="c8">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c54" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=line;strokeColor=#879aa8;dashed=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="69" y="1308" width="3462" height="1" />
+        </mxCell>
+        <mxCell id="c55" value="[approve=false; reason bắt buộc]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="179" y="1313" width="3302" height="26" />
+        </mxCell>
+        <mxCell id="c56" value="22. Event.RejectReview(reason) → Draft; SaveChanges" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.567741935483871;entryX=0.5;entryY=0.567741935483871;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c8">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c57" value="23. Audit catalog.event.reject + outbox catalog.event.rejected trong cùng transaction" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.5834101382488479;entryX=0.5;entryY=0.5834101382488479;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c9" target="c8">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c58" value="24. COMMIT sự kiện + audit + outbox" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.6073732718894009;entryX=0.5;entryY=0.6073732718894009;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c8">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c59" value="25. 200 EventDto sau duyệt/từ chối" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.6230414746543779;entryX=0.5;entryY=0.6230414746543779;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c10">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c61" value="[có catalog.event.published đã commit, từ tự duyệt hoặc duyệt thủ công]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="1539" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c62" value="26. ClaimPendingAsync — catalog.event.published" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.6709677419354839;entryX=0.5;entryY=0.6709677419354839;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c12" target="c8">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c63" value="27. HandleAsync qua RoutingOutboxPublisher" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.6866359447004609;entryX=0.5;entryY=0.6866359447004609;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c12" target="c13">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c64" value="28. Provision inventory units/buckets theo ticket types và map snapshot; inbox/idempotency" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.7023041474654378;entryX=0.5;entryY=0.7023041474654378;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c13" target="c8">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c65" value="Catalog có CatalogRepository thực trong source; lớp này được vẽ có chủ đích. Không áp dụng Repository cho các handler Booking dùng DbContext trực tiếp." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="70" y="1692" width="3450" height="30" />
+        </mxCell>
+        <mxCell id="c66" value="Các nhánh trả lỗi kết thúc request. Cột PostgreSQL gộp các DbContext/SQL được ghi rõ trên từng message; không biểu diễn database riêng cho từng module." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=14;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="2350" width="3520" height="28" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -22,6 +22,95 @@ public sealed class BookingSeatAllocationTests(BookingPublicApiFixture fixture) 
 
     public Task DisposeAsync() => Task.CompletedTask;
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExpiredSeat_CanBeOrderedAgain_WithoutLosingSnapshots(bool sweepInventory)
+    {
+        var seats = (await fixture.GetFreeSeatIdsAsync(1)).ToArray();
+        using var clientA = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+        using var clientB = fixture.CreateClient(BookingPublicApiFixture.ActorB);
+        var holdA = await HoldAsync(clientA, seats);
+        var orderA = await CreateOrderAsync(clientA, holdA, 1, 0, "expired-a");
+        await using var db = fixture.CreateBookingDb();
+        var original = await db.OrderItemSeatAllocations.AsNoTracking().SingleAsync();
+        var originalOrder = await db.Orders.AsNoTracking().SingleAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""UPDATE holds SET "ExpiresAt" = NOW() - INTERVAL '1 minute' WHERE "Id" = {holdA}""");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""UPDATE orders SET "ExpiresAt" = NOW() - INTERVAL '1 minute' WHERE "Id" = {orderA}""");
+        await using (var inventory = fixture.CreateInventoryDb())
+        {
+            await inventory.Database.ExecuteSqlInterpolatedAsync(
+                $"""UPDATE inventory_units SET "HoldExpiresAt" = NOW() - INTERVAL '1 minute' WHERE "Id" = {seats[0]}""");
+            if (sweepInventory)
+            {
+                var service = new Ticketing.Inventory.Application.InventoryReservationService(
+                    inventory, new Ticketing.Inventory.Application.NullAvailabilityNotifier());
+                var now = await inventory.Database.SqlQueryRaw<DateTime>("SELECT NOW() AS \"Value\"").SingleAsync();
+                Assert.Equal(1, await service.ReleaseExpiredBatchAsync(100, now, CancellationToken.None));
+            }
+        }
+
+        // The new checkout must also work before the order expiry sweeper runs.
+        var holdB = await HoldAsync(clientB, seats);
+        var orderB = await CreateOrderAsync(clientB, holdB, 1, 0, "reclaimed-b");
+        using var replay = await clientB.SendAsync(fixture.OrderRequest(
+            holdB, fixture.ExpectedTotal(1, 0), "order-reclaimed-b"));
+        Assert.True(replay.IsSuccessStatusCode);
+        Assert.Equal(orderB, await ReadIdAsync(replay, "orderId"));
+        var rows = await db.OrderItemSeatAllocations.AsNoTracking().ToListAsync();
+        Assert.Equal(2, rows.Count);
+        var preserved = rows.Single(a => a.Id == original.Id);
+        Assert.Equal(original.SeatLabel, preserved.SeatLabel);
+        Assert.Equal(original.SectionId, preserved.SectionId);
+        Assert.Equal(original.MapVersionId, preserved.MapVersionId);
+        Assert.All(rows, a => Assert.Equal(seats[0], a.InventoryUnitId));
+        var oldOrder = await db.Orders.AsNoTracking().SingleAsync(o => o.Id == orderA);
+        Assert.Equal(originalOrder.AmountMinor, oldOrder.AmountMinor);
+        Assert.Equal(originalOrder.Currency, oldOrder.Currency);
+        Assert.Equal(2, await db.Orders.CountAsync());
+    }
+
+    [Fact]
+    public async Task ConcurrentActors_ReclaimingExpiredSeat_OnlyOneCanHoldAndOrder()
+    {
+        var seats = (await fixture.GetFreeSeatIdsAsync(1)).ToArray();
+        using var clientA = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+        using var clientB = fixture.CreateClient(BookingPublicApiFixture.ActorB);
+        var oldHold = await HoldAsync(clientA, seats);
+        await CreateOrderAsync(clientA, oldHold, 1, 0, "old-contended");
+        await using var db = fixture.CreateBookingDb();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""UPDATE holds SET "ExpiresAt" = NOW() - INTERVAL '1 minute' WHERE "Id" = {oldHold}""");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""UPDATE orders SET "ExpiresAt" = NOW() - INTERVAL '1 minute' WHERE "HoldId" = {oldHold}""");
+        await using (var inventory = fixture.CreateInventoryDb())
+            await inventory.Database.ExecuteSqlInterpolatedAsync(
+                $"""UPDATE inventory_units SET "HoldExpiresAt" = NOW() - INTERVAL '1 minute' WHERE "Id" = {seats[0]}""");
+        var clients = new[] { clientA, clientB };
+        var responses = await Task.WhenAll(clients.Select(client => client.SendAsync(fixture.Json(
+            HttpMethod.Post, "/api/booking/holds",
+            new { showId = BookingPublicApiFixture.ShowId, seats = seats.Select(id => new { inventoryUnitId = id }), gaItems = Array.Empty<object>() },
+            $"contended-{Guid.NewGuid():N}"))));
+        try
+        {
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
+            var winner = Array.FindIndex(responses, response => response.StatusCode == HttpStatusCode.Created);
+            var hold = await ReadIdAsync(responses[winner], "holdId");
+            await CreateOrderAsync(clients[winner], hold, 1, 0, "contended-winner");
+            await using var inventory = fixture.CreateInventoryDb();
+            Assert.Equal(hold, (await inventory.InventoryUnits.SingleAsync(unit => unit.Id == seats[0])).ActiveHoldId);
+            Assert.Equal(2, await db.Orders.CountAsync());
+            Assert.Equal(2, await db.OrderItemSeatAllocations.CountAsync());
+        }
+        finally
+        {
+            foreach (var response in responses) response.Dispose();
+        }
+    }
+
     [Fact]
     public async Task Allocation_FollowsTheSeatOrderTheCustomerPicked_NotIdOrder()
     {
@@ -125,7 +214,7 @@ public sealed class BookingSeatAllocationTests(BookingPublicApiFixture fixture) 
     }
 
     [Fact]
-    public async Task OneSeat_CannotBeAllocatedToTwoOrderItems()
+    public async Task OneSeat_CannotBeAllocatedTwiceWithinOneOrderItem()
     {
         var seats = (await fixture.GetFreeSeatIdsAsync(1)).ToArray();
         var orderId = await OrderAsync(seats, 0, null);
@@ -141,7 +230,7 @@ public sealed class BookingSeatAllocationTests(BookingPublicApiFixture fixture) 
             InventoryUnitId = seats[0]
         });
 
-        // UNIQUE (InventoryUnitId) là hàng rào cuối: một ghế không thể thuộc hai vé.
+        // Historical orders may share a seat, but one item cannot allocate it twice.
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
     }
 

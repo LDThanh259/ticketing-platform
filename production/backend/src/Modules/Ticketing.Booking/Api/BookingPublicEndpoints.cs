@@ -21,6 +21,7 @@ namespace Ticketing.Booking.Api;
 ///   POST   /api/booking/orders       201 tạo mới / 200 idempotent replay
 ///   GET    /api/booking/orders       200 { items, totalCount, page, pageSize }
 ///   GET    /api/booking/orders/{id}  200 (chỉ owner; đơn lạ và không tồn tại cùng 404)
+///   GET    /api/booking/orders/{id}/receipt  200 (chỉ owner, đơn Paid; contact fields, no-store)
 ///
 /// Auth: RequireAuthorization() trên cả group + resolve actor từ ICurrentUserContext.
 /// Body KHÔNG bao giờ mang actor/user id — client gửi thêm cũng bị bỏ qua.
@@ -35,16 +36,20 @@ public static class BookingPublicEndpoints
 
     public static IEndpointRouteBuilder MapBookingPublicEndpoints(this IEndpointRouteBuilder app)
     {
+        // Guest checkout remains off for the MVP until the owner decides its default and verification policy.
         var group = app.MapGroup("/api/booking").RequireAuthorization().WithTags("Booking");
 
         // Mỗi policy gộp ngân sách theo actor VÀ theo IP: request phải vượt cả hai.
         // Write = thay đổi trạng thái tồn kho, ngưỡng thấp; Read = rẻ hơn, ngưỡng cao.
         group.MapPost("/holds", CreateHoldAsync).RequireRateLimiting(BookingRateLimitPolicies.Write);
         group.MapGet("/holds/{id:guid}", GetHoldAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
+        group.MapGet("/holds/{id:guid}/quote", GetQuoteAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
         group.MapDelete("/holds/{id:guid}", CancelHoldAsync).RequireRateLimiting(BookingRateLimitPolicies.Write);
         group.MapPost("/orders", CreateOrderAsync).RequireRateLimiting(BookingRateLimitPolicies.Write);
+        group.MapPost("/orders/{id:guid}/cancel", CancelOrderAsync).RequireRateLimiting(BookingRateLimitPolicies.Write);
         group.MapGet("/orders", ListOrdersAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
         group.MapGet("/orders/{id:guid}", GetOrderAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
+        group.MapGet("/orders/{id:guid}/receipt", GetOrderReceiptAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
 
         return app;
     }
@@ -116,7 +121,18 @@ public static class BookingPublicEndpoints
 
         if (!result.Success)
         {
-            return BookingProblem.Result(http, result.ErrorCode ?? BookingErrorCode.Validation, result.ErrorMessage);
+            var extensions = new Dictionary<string, object?>();
+            if (result.ExistingHoldId is { } existingHoldId)
+                extensions["existingHoldId"] = existingHoldId;
+            if (result.ExistingOrderId is { } existingOrderId)
+                extensions["existingOrderId"] = existingOrderId;
+            if (result.ExistingOrderHoldId is { } existingOrderHoldId)
+                extensions["existingOrderHoldId"] = existingOrderHoldId;
+            return BookingProblem.Result(
+                http,
+                result.ErrorCode ?? BookingErrorCode.Validation,
+                result.ErrorMessage,
+                extensions.Count > 0 ? extensions : null);
         }
 
         var response = new CreateHoldResponse(
@@ -144,6 +160,22 @@ public static class BookingPublicEndpoints
 
         var hold = await queries.GetHoldAsync(id, actor, ct);
         return hold is null ? BookingProblem.NotFound(http) : Results.Ok(hold);
+    }
+
+    private static async Task<IResult> GetQuoteAsync(
+        HttpContext http, Guid id, CreateOrderHandler handler,
+        ICurrentUserContext currentUser, CancellationToken ct)
+    {
+        if (currentUser.UserId is not Guid actor) return BookingProblem.Unauthorized(http);
+        var quote = await handler.GetQuoteAsync(id, actor, ct);
+        if (!quote.Success)
+        {
+            if (quote.ErrorCode == BookingErrorCode.HoldNotOwned) return BookingProblem.NotFound(http);
+            return BookingProblem.Result(http, quote.ErrorCode ?? BookingErrorCode.Validation, quote.ErrorMessage);
+        }
+        return Results.Ok(new FeeQuoteResponse(quote.TicketSubtotalMinor!.Value, quote.PlatformFeeMinor!.Value,
+            quote.VatOnFeeMinor!.Value, quote.BuyerTotalMinor!.Value, quote.Currency!, quote.FeeBearer!,
+            quote.FeePolicyId!.Value, quote.FeePolicyVersion!.Value));
     }
 
     private static async Task<IResult> CancelHoldAsync(
@@ -216,7 +248,8 @@ public static class BookingPublicEndpoints
             body.TermsVersion?.Trim() ?? string.Empty);
 
         var command = new CreateOrderCommand(
-            body.HoldId, buyer, body.TermsAccepted, body.AcceptedTotal, key, body.AcceptedCurrency);
+            body.HoldId, buyer, body.TermsAccepted, body.AcceptedTotal, key,
+            body.AcceptedFeePolicyVersion, body.AcceptedCurrency);
         var logger = loggerFactory.CreateLogger("BookingPublicEndpoints");
         var result = await PostgresTransactionRetry.ExecuteInFreshScopeAsync<CreateOrderHandler, CreateOrderResult>(
             scopeFactory, handler => handler.HandleAsync(command, actor, ct),
@@ -230,7 +263,13 @@ public static class BookingPublicEndpoints
                 ? new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
                     ["amountMinor"] = result.AmountMinor,
-                    ["currency"] = result.Currency
+                    ["currency"] = result.Currency,
+                    ["ticketSubtotalMinor"] = result.TicketSubtotalMinor,
+                    ["platformFeeMinor"] = result.PlatformFeeMinor,
+                    ["vatOnFeeMinor"] = result.VatOnFeeMinor,
+                    ["buyerTotalMinor"] = result.BuyerTotalMinor,
+                    ["feeBearer"] = result.FeeBearer,
+                    ["feePolicyVersion"] = result.FeePolicyVersion
                 }
                 : null;
 
@@ -271,6 +310,35 @@ public static class BookingPublicEndpoints
         return Results.Ok(await queries.ListOrdersAsync(actor, safePage, pageSize, ct));
     }
 
+    private static async Task<IResult> CancelOrderAsync(
+        HttpContext http,
+        Guid id,
+        IServiceScopeFactory scopeFactory,
+        ILoggerFactory loggerFactory,
+        BookingQueries queries,
+        ICurrentUserContext currentUser,
+        CancellationToken ct)
+    {
+        if (currentUser.UserId is not Guid actor) return BookingProblem.Unauthorized(http);
+
+        // Lookup is owner-scoped; the handler then locks order → hold and rechecks state
+        // inside the cancellation transaction before releasing inventory.
+        var order = await queries.GetOrderAsync(id, actor, ct);
+        if (order is null) return BookingProblem.NotFound(http);
+
+        var logger = loggerFactory.CreateLogger("BookingPublicEndpoints");
+        var result = await PostgresTransactionRetry.ExecuteInFreshScopeAsync<CancelHoldHandler, CancelHoldResult>(
+            scopeFactory, handler => handler.CancelPendingOrderAsync(order.HoldId, actor, ct),
+            "booking.cancel_order", logger, ct);
+        if (!result.Success)
+        {
+            if (result.ErrorCode == BookingErrorCode.HoldNotOwned) return BookingProblem.NotFound(http);
+            return BookingProblem.Result(http, result.ErrorCode ?? BookingErrorCode.Validation);
+        }
+
+        return Results.Ok(new { orderId = id, status = OrderStatus.Expired.ToString() });
+    }
+
     private static async Task<IResult> GetOrderAsync(
         HttpContext http,
         Guid id,
@@ -285,6 +353,20 @@ public static class BookingPublicEndpoints
 
         var order = await queries.GetOrderAsync(id, actor, ct);
         return order is null ? BookingProblem.NotFound(http) : Results.Ok(order);
+    }
+
+    private static async Task<IResult> GetOrderReceiptAsync(
+        HttpContext http,
+        Guid id,
+        BookingQueries queries,
+        ICurrentUserContext currentUser,
+        CancellationToken ct)
+    {
+        if (currentUser.UserId is not Guid actor) return BookingProblem.Unauthorized(http);
+        var receipt = await queries.GetPaidOrderReceiptAsync(id, actor, ct);
+        if (receipt is null) return BookingProblem.NotFound(http);
+        http.Response.Headers.CacheControl = "no-store";
+        return Results.Ok(receipt);
     }
 
     private static DateTime Utc(DateTime value) =>

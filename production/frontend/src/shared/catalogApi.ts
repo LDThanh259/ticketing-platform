@@ -37,6 +37,7 @@ export interface CatalogEventDto {
   /** numeric: 0 = Offline, 1 = Online */
   mode: EventModeNumber;
   venueId?: string;
+  venueSnapshot?: VenueDto | null;
   bannerMediaId?: string;
   bannerMobileMediaId?: string;
   deliveryMode?: string;
@@ -87,6 +88,7 @@ export interface TicketTypeDto {
   id: string;
   showId: string;
   seatMapSectionId?: string;
+  seatDefinitionIds?: string[];
   name: string;
   price: number;
   /** Currency của event sở hữu hạng vé — `price` vô nghĩa nếu thiếu nó. */
@@ -101,6 +103,125 @@ export interface TicketTypeDto {
   /** numeric: 0=Scheduled 1=OnSale 2=SoldOut 3=Closed */
   status: TicketTypeStatusNumber;
   revision?: number;
+  salesMode?: TicketSalesMode;
+  plannedCapacity?: number | null;
+}
+
+export const TicketSalesMode = {
+  Unconfigured: 0,
+  GeneralAdmission: 1,
+  Mapped: 2,
+} as const;
+
+export type TicketSalesMode = (typeof TicketSalesMode)[keyof typeof TicketSalesMode];
+
+export function isMappedMode(mode: unknown): boolean {
+  return mode === TicketSalesMode.Mapped || mode === 2 || mode === 'Mapped';
+}
+
+export function isGaMode(mode: unknown): boolean {
+  return mode === TicketSalesMode.GeneralAdmission || mode === 1 || mode === 'GeneralAdmission';
+}
+
+export function isUnconfiguredMode(mode: unknown): boolean {
+  return mode == null || mode === TicketSalesMode.Unconfigured || mode === 0 || mode === 'Unconfigured';
+}
+
+export interface EventEditorDto {
+  eventId: string;
+  eventTitle: string;
+  eventStatus: string;
+  venueId?: string | null;
+  venueName?: string | null;
+  venueTemplateMap?: VenueMapDto | null;
+  shows: ShowEditorDto[];
+  serverDraft?: ServerDraftDto | null;
+}
+
+export interface ShowEditorDto {
+  showId: string;
+  startAt: string;
+  endAt: string;
+  status: ShowStatusNumber;
+  mapVersionId?: string | null;
+  configRevision: number;
+  ticketTypes: TicketTypeDto[];
+}
+
+export interface ServerDraftDto {
+  revision: number;
+  schemaVersion: number;
+  updatedAt: string;
+  updatedBy: string;
+  draftJson: string;
+}
+
+export interface SaveEventDraftRequest {
+  expectedRevision: number;
+  schemaVersion: number;
+  draftJson: string;
+}
+
+export interface SaveEventDraftResponse {
+  revision: number;
+  updatedAt: string;
+}
+
+export interface TicketAssignmentRequest {
+  ticketTypeId: string;
+  salesMode: TicketSalesMode;
+  sectionId?: string | null;
+  overrideCapacity?: number | null;
+}
+
+export interface SaveShowConfigurationRequest {
+  expectedShowRevision: number;
+  idempotencyKey?: string | null;
+  mapSnapshot?: VenueMapDto | null;
+  ticketAssignments: TicketAssignmentRequest[];
+}
+
+export interface TicketConfigurationResultDto {
+  ticketTypeId: string;
+  salesMode: TicketSalesMode;
+  seatMapSectionId?: string | null;
+  capacity: number;
+  allocatedSeatsCount: number;
+  revision: number;
+}
+
+export interface SaveShowConfigurationResult {
+  showId: string;
+  mapVersionId?: string | null;
+  configRevision: number;
+  updatedAt: string;
+  tickets: TicketConfigurationResultDto[];
+}
+
+export interface ShowPreviewDto {
+  showId: string;
+  startAt: string;
+  endAt: string;
+  status: ShowStatusNumber;
+  mapVersionId?: string | null;
+  configRevision: number;
+  map?: VenueMapDto | null;
+  tickets: TicketPreviewDto[];
+  isReadyForSale: boolean;
+  validationIssues: string[];
+}
+
+export interface TicketPreviewDto {
+  id: string;
+  name: string;
+  price: number;
+  currency: SupportedCurrency;
+  capacity: number;
+  plannedCapacity?: number | null;
+  salesMode: TicketSalesMode;
+  seatMapSectionId?: string | null;
+  sectionName?: string | null;
+  status: TicketTypeStatusNumber;
 }
 
 /**
@@ -154,6 +275,7 @@ export type PublicEventDto = Pick<
   | 'categoryNames'
   | 'mode'
   | 'venueId'
+  | 'venueSnapshot'
   | 'bannerMediaId'
   | 'bannerMobileMediaId'
   | 'deliveryMode'
@@ -185,6 +307,7 @@ export interface VenueDto {
 
 /** POST /api/catalog/events — CreateEventRequest (backend). mode là số (0|1). */
 export interface CreateEventRequest {
+  venueSnapshot?: VenueDto;
   title: string;
   description?: string;
   categorySlugs?: string[];
@@ -241,6 +364,7 @@ export interface MediaAssetResponse {
   contentType: string;
   sizeBytes: number;
   status: MediaStatusNumber | string;
+  failureReason?: string | null;
   /** Storage provider is metadata; raw storage keys are intentionally not exposed. */
   storageProvider?: string;
   url?: string;
@@ -404,6 +528,14 @@ export const catalogApi = {
     return apiFetch<VenueDto>(`/api/catalog/venues/${id}`, { signal });
   },
 
+  /** Venue thuộc organizer trong organization hiện tại. */
+  getMyVenues(signal?: AbortSignal): Promise<VenueDto[]> {
+    return apiFetch<VenueDto[]>(`${BASE}/venues/mine`, {
+      headers: requireOrganizationHeaders(),
+      signal,
+    });
+  },
+
   /** Organizer: tạo Event (Draft). Yêu cầu permission catalog.events.create */
   createEvent(request: CreateEventRequest): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events`, {
@@ -468,7 +600,21 @@ export const catalogApi = {
       seatMapSectionSpecified: boolean;
       seatMapSectionId?: string;
       capacity?: number;
+      seatDefinitionIds?: string[];
+      seatDefinitionIdsSpecified?: boolean;
+      name?: string;
+      price?: number;
+      minPerOrder?: number;
+      maxPerOrder?: number;
+      description?: string | null;
+      descriptionSpecified?: boolean;
+      imageMediaId?: string | null;
+      imageMediaIdSpecified?: boolean;
+      saleStartAt?: string;
+      saleEndAt?: string;
       expectedRevision: number;
+      salesMode?: TicketSalesMode;
+      plannedCapacity?: number | null;
     },
     signal?: AbortSignal
   ): Promise<TicketTypeDto> {
@@ -480,7 +626,7 @@ export const catalogApi = {
     });
   },
 
-  /** Submit event → PendingReview → (auto) Published */
+  /** Submit event → PendingReview; an admin must approve before publication. */
   submitEvent(id: string): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events/${id}/submit`, {
       method: 'POST',
@@ -525,12 +671,97 @@ export const catalogApi = {
       saleStartAt: string;
       saleEndAt: string;
       clientId?: string;
+      salesMode?: TicketSalesMode;
+      plannedCapacity?: number | null;
+      seatDefinitionIds?: string[];
     }
   ): Promise<TicketTypeDto> {
     return apiFetch<TicketTypeDto>(`${BASE}/shows/${showId}/ticket-types`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
       body: JSON.stringify(request),
+    });
+  },
+
+  /** Tải toàn bộ ngữ cảnh khởi chạy Map Editor (A3/A4) */
+  getEventEditor(eventId: string, signal?: AbortSignal): Promise<EventEditorDto> {
+    return apiFetch<EventEditorDto>(`${BASE}/events/${eventId}/editor`, {
+      headers: requireOrganizationHeaders(),
+      signal,
+    });
+  },
+
+  /** Lưu bản nháp Map Editor lên server (A3/A4) */
+  saveEventDraft(
+    eventId: string,
+    request: SaveEventDraftRequest,
+    signal?: AbortSignal
+  ): Promise<SaveEventDraftResponse> {
+    return apiFetch<SaveEventDraftResponse>(`${BASE}/events/${eventId}/editor/draft`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
+      body: JSON.stringify(request),
+      signal,
+    });
+  },
+
+  /** Lưu cấu hình suất diễn nhất quán (Atomic Configuration Commit) (A3/A4) */
+  saveShowConfiguration(
+    showId: string,
+    request: SaveShowConfigurationRequest,
+    options?: { signal?: AbortSignal }
+  ): Promise<SaveShowConfigurationResult> {
+    const headers = new Headers(requireOrganizationHeaders());
+    headers.set('Content-Type', 'application/json');
+    headers.set('If-Match', `"${request.expectedShowRevision}"`);
+    if (request.idempotencyKey) {
+      headers.set('X-Idempotency-Key', request.idempotencyKey);
+    }
+    return apiFetch<SaveShowConfigurationResult>(`${BASE}/shows/${showId}/configuration`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(request),
+      signal: options?.signal,
+    });
+  },
+
+  /** Sửa thời gian bắt đầu/kết thúc suất diễn (A3/A4) */
+  updateShowSchedule(
+    showId: string,
+    request: { startAt: string; endAt: string },
+    signal?: AbortSignal
+  ): Promise<ShowDto> {
+    return apiFetch<ShowDto>(`${BASE}/shows/${showId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
+      body: JSON.stringify(request),
+      signal,
+    });
+  },
+
+  /** Xóa một suất diễn chưa phát sinh bán (A3/A4) */
+  deleteShow(showId: string, signal?: AbortSignal): Promise<void> {
+    return apiFetch<void>(`${BASE}/shows/${showId}`, {
+      method: 'DELETE',
+      headers: requireOrganizationHeaders(),
+      signal,
+    });
+  },
+
+  /** Xóa một hạng vé nháp chưa phát sinh bán (A3/A4) */
+  deleteTicketType(id: string, signal?: AbortSignal): Promise<void> {
+    return apiFetch<void>(`${BASE}/ticket-types/${id}`, {
+      method: 'DELETE',
+      headers: requireOrganizationHeaders(),
+      signal,
+    });
+  },
+
+  /** Xem trước cấu hình suất diễn và kiểm tra sẵn sàng mở bán (A3/A4) */
+  getShowPreview(showId: string, signal?: AbortSignal): Promise<ShowPreviewDto> {
+    return apiFetch<ShowPreviewDto>(`${BASE}/shows/${showId}/preview`, {
+      headers: requireOrganizationHeaders(),
+      signal,
     });
   },
 };

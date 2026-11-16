@@ -4,7 +4,7 @@
 
 ## Điều kiện và cấu hình
 
-- Runtime: .NET 9 cho backend; Node 24/nginx cho frontend; PostgreSQL 16 và RabbitMQ 3.13 theo compose production.
+- Runtime: .NET 10 cho backend; Node 24/nginx cho frontend; PostgreSQL 16 và RabbitMQ 3.13 theo compose production.
 - Cấu hình liên quan: ConnectionStrings__Default, Inventory__HoldTtlMinutes, Inventory__ExpiryWorkerIntervalSeconds, Inventory__ExpiryWorkerBatchSize, RabbitMQ__*.
 - Secret chỉ cấp qua secret manager/environment ở thời điểm chạy; không commit và không in ra log.
 - Database/context: InventoryDbContext.

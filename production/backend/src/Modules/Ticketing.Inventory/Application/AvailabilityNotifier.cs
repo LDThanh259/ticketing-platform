@@ -31,13 +31,15 @@ public sealed class AvailabilityNotifier(InventoryDbContext db) : IAvailabilityN
             return;
 
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
-        var tx = db.Database.CurrentTransaction?.GetDbTransaction();
+        var tx = db.Database.CurrentTransaction?.GetDbTransaction() as NpgsqlTransaction;
+        if (tx?.Connection is null)
+            tx = null; // CrossModuleUnitOfWork commits the underlying transaction before post-commit notify.
 
         foreach (var batch in ChunkBySafeSize(changes))
         {
             var json = JsonSerializer.Serialize(batch);
             await using var cmd = new NpgsqlCommand(
-                "SELECT pg_notify(@channel, @payload)", connection, tx as NpgsqlTransaction);
+                "SELECT pg_notify(@channel, @payload)", connection, tx);
             cmd.Parameters.AddWithValue("channel", ChannelName);
             cmd.Parameters.AddWithValue("payload", json);
             await cmd.ExecuteScalarAsync(ct);

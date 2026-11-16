@@ -242,16 +242,19 @@ public sealed class BookingIdempotencyStore(ICrossModuleUnitOfWork uow)
         return ComputeHash(builder.ToString());
     }
 
-    /// <summary>Fingerprint canonical cho checkout: hold + buyer + terms + tổng đã chấp nhận.</summary>
-    public static string ComputeOrderFingerprint(Guid holdId, BuyerSnapshot buyer, long acceptedTotal)
+    /// <summary>Fingerprint checkout includes accepted money, currency, and fee policy version.</summary>
+    public static string ComputeOrderFingerprint(
+        Guid holdId, BuyerSnapshot buyer, long acceptedTotal, int acceptedFeePolicyVersion, string? acceptedCurrency = null)
     {
-        var builder = new StringBuilder("order:v1|")
+        var builder = new StringBuilder("order:v2|")
             .Append(holdId.ToString("N"))
             .Append("|").Append(buyer.FullName)
             .Append('|').Append(buyer.Email)
             .Append('|').Append(buyer.Phone)
             .Append('|').Append(buyer.TermsVersion)
-            .Append('|').Append(acceptedTotal.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            .Append('|').Append(acceptedTotal.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Append('|').Append(acceptedFeePolicyVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Append('|').Append(acceptedCurrency?.Trim().ToUpperInvariant());
         return ComputeHash(builder.ToString());
     }
 

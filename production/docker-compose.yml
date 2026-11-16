@@ -15,9 +15,10 @@
 #
 # Các service:
 #   postgres  : database chính (mọi module, migrations chạy lúc backend start)
-#   rabbitmq  : messaging (outbox → broker; publisher tự disable nếu broker chưa sẵn sàng)
+#   rabbitmq  : messaging (worker retry transient failures; payment fanout remains off)
+#   redis / redisinsight: shared rebuildable cache + loopback dashboard (REDIS_PASSWORD required)
 #   qr-key-init: tạo khóa ký QR local và lưu trong named volume, không cần secret file trên host
-#   backend   : Ticketing API (ASP.NET Core 9) — migrations + seed + swagger
+#   backend   : Ticketing API (ASP.NET Core 10) — migrations + seed + swagger
 #   frontend  : Nginx serve static + reverse proxy /api /hubs /auth /health → backend
 #   minio     : object storage used by media/integration smoke (same stack)
 #
@@ -32,6 +33,7 @@
 #   Frontend : http://localhost:3000
 #   API      : http://localhost:5000   (Swagger: /swagger; health: /health/live, /health/ready)
 #   RabbitMQ : http://localhost:15672  (ticketing / ticketing)
+#   RedisInsight: http://localhost:5540 (loopback only; Redis has no published host port)
 # =============================================================================
 
 name: ticketing-platform
@@ -59,10 +61,12 @@ services:
       start_period: 10s
 
   rabbitmq:
-    image: rabbitmq:3.13-management-alpine
+    image: ${RABBITMQ_IMAGE:-rabbitmq:4.3.6-management}
     container_name: ticketing-rabbitmq
+    hostname: ${RABBITMQ_HOSTNAME:-ticketing-rabbitmq}
     restart: unless-stopped
     environment:
+      RABBITMQ_NODENAME: ${RABBITMQ_NODE_NAME:-rabbit@ticketing-rabbitmq}
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-ticketing}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-ticketing}
     ports:
@@ -71,12 +75,40 @@ services:
       - "127.0.0.1:${RABBITMQ_MGMT_PORT:-15672}:15672"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
+      - ./observability/rabbitmq-enabled-plugins:/etc/rabbitmq/enabled_plugins:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 20s
+
+  # Rebuildable cache: no disk persistence, no published Redis port.
+  redis:
+    image: redis:7.4.6-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in ignored production/.env}
+    command: ["sh", "-ec", 'exec redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory 128mb --maxmemory-policy allkeys-lru --save "" --appendonly no']
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redisinsight:
+    image: redis/redisinsight:3.8.0
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      RI_REDIS_HOST: redis
+      RI_REDIS_PORT: "6379"
+      RI_REDIS_ALIAS: ticketing-development-cache
+      RI_REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in ignored production/.env}
+    ports:
+      - "127.0.0.1:${REDISINSIGHT_HOST_PORT:-5540}:5540"
 
   minio:
     image: minio/minio:latest
@@ -121,6 +153,15 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command: ["chown -R 1654:1654 /keys"]
 
+  # Keep OpenIddict development certificates across container replacement;
+  # refresh tokens encrypted with an old certificate otherwise become invalid.
+  auth-certificate-store-init:
+    image: alpine:3.20
+    volumes:
+      - auth-certificate-store:/certs
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["chown -R 1654:1654 /certs"]
+
   qr-key-init:
     build:
       context: ..
@@ -152,6 +193,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        # Cache availability must not gate authoritative database reads.
+        condition: service_started
       rabbitmq:
         condition: service_healthy
       minio:
@@ -159,6 +203,8 @@ services:
       minio-init:
         condition: service_completed_successfully
       data-protection-keys-init:
+        condition: service_completed_successfully
+      auth-certificate-store-init:
         condition: service_completed_successfully
       qr-key-init:
         condition: service_completed_successfully
@@ -180,7 +226,7 @@ services:
       ReverseProxy__KnownNetworks__0: ${REVERSE_PROXY_KNOWN_NETWORK_0:-}
 
       # PostgreSQL — migrations apply khi backend start (Migrations__ApplyOnStartup)
-      ConnectionStrings__Postgres: "${POSTGRES_CONNECTION_STRING:-Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing_dev};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true}"
+      ConnectionStrings__Postgres: &ticketing-postgres-connection "${POSTGRES_CONNECTION_STRING:-Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing_dev};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true}"
       Migrations__ApplyOnStartup: "${MIGRATIONS_APPLY_ON_STARTUP:-true}"
 
       # Brevo transactional email. Set BREVO_API_KEY in the host environment;
@@ -194,6 +240,9 @@ services:
       AuthServer__InternalIssuer: "http://backend:8080/"
       AuthServer__DataProtectionKeyPath: "/app/App_Data/keys"
       AuthServer__MachineClientSecret: ${AUTH_SERVER_MACHINE_CLIENT_SECRET:-development-only-machine-secret}
+      # Production OpenIddict PFX; mounted separately from the QR key volume below.
+      AuthServer__SigningCertificatePath: /run/auth-secrets/openiddict-signing.pfx
+      AuthServer__SigningCertificatePassword: ${AUTH_SERVER_SIGNING_CERTIFICATE_PASSWORD:-}
       AuthServer__AllowedRedirectUris__0: ${AUTH_SERVER_ALLOWED_REDIRECT_URI_0:-http://localhost:5173/auth/callback}
       AuthServer__AllowedRedirectUris__1: ${AUTH_SERVER_ALLOWED_REDIRECT_URI_1:-http://localhost:5174/auth/callback}
       AuthServer__AllowedRedirectUris__2: ${AUTH_SERVER_ALLOWED_REDIRECT_URI_2:-http://localhost:3000/auth/callback}
@@ -208,16 +257,27 @@ services:
       Frontend__BaseUrl: ${FRONTEND_PUBLIC_URL:-http://localhost:3000}
       Identity__BootstrapAdminEmail: ${BOOTSTRAP_ADMIN_EMAIL:-admin1@example.com}
 
-      # RabbitMQ — graceful disable nếu broker chưa sẵn sàng
+      # Shared rebuildable cache. Redis errors bypass cache and read source data.
+      Cache__Provider: Redis
+      Cache__Redis__Configuration: redis:6379
+      Cache__Redis__Password: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in ignored production/.env}
+
+      # RabbitMQ — worker retries transient startup failures.
       RabbitMq__Enabled: "true"
       RabbitMq__HostName: rabbitmq
       RabbitMq__Port: "5672"
-      RabbitMq__UserName: ${RABBITMQ_USER:-ticketing}
-      RabbitMq__Password: ${RABBITMQ_PASSWORD:-ticketing}
+      RabbitMq__UserName: &ticketing-rabbit-user ${RABBITMQ_USER:-ticketing}
+      RabbitMq__Password: &ticketing-rabbit-password ${RABBITMQ_PASSWORD:-ticketing}
 
-      # The outbox worker issues tickets and reconciles critical payment events.
+      # The API outbox worker publishes payment events; the dedicated worker issues tickets.
       Outbox__Enabled: "${OUTBOX_ENABLED:-true}"
       Outbox__DemoEvents__Enabled: "${OUTBOX_DEMO_EVENTS_ENABLED:-true}"
+      Outbox__RabbitCopyEnabled: "${OUTBOX_RABBIT_COPY_ENABLED:-false}"
+      Outbox__Retention__Enabled: "${OUTBOX_RETENTION_ENABLED:-false}"
+      Outbox__Retention__PublishedDays: "${OUTBOX_RETENTION_PUBLISHED_DAYS:-30}"
+      Outbox__Retention__BatchSize: "${OUTBOX_RETENTION_BATCH_SIZE:-500}"
+      Outbox__Retention__MaxBatchesPerRun: "${OUTBOX_RETENTION_MAX_BATCHES_PER_RUN:-10}"
+      Outbox__Retention__IntervalSeconds: "${OUTBOX_RETENTION_INTERVAL_SECONDS:-3600}"
 
       # JWT/OIDC ngoài (Keycloak). Không có Keycloak chạy thì app vẫn boot và
       # vẫn nhận token do AuthServer nhúng cấp (BearerMode=Dual).
@@ -281,6 +341,7 @@ services:
       Media__StorageProvider: ${MEDIA_STORAGE_PROVIDER:-MinIO}
       Media__Local__RootPath: /app/App_Data/media
       Media__MinIO__Endpoint: minio:9000
+      Media__MinIO__PublicEndpoint: ${MINIO_PUBLIC_ENDPOINT:-127.0.0.1:9000}
       Media__MinIO__AccessKey: ${MINIO_ROOT_USER:-minioadmin}
       Media__MinIO__SecretKey: ${MINIO_ROOT_PASSWORD:-minioadmin}
       Media__MinIO__BucketName: ${MEDIA_MINIO_BUCKET:-ticketing-media}
@@ -298,13 +359,60 @@ services:
     volumes:
       - media-data:/app/App_Data/media     # media local sống sót qua restart
       - data-protection-keys:/app/App_Data/keys
+      - auth-certificate-store:/home/app/.dotnet/corefx/cryptography/x509stores
       - qr-signing-key:/run/secrets:ro
+      # Production certificate directory, read-only; provide openiddict-signing.pfx there.
+      - ${AUTH_SERVER_SIGNING_CERTIFICATE_DIRECTORY:-./secrets/auth-server}:/run/auth-secrets:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health/live || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 40s
+
+  ticket-issuance-worker:
+    build:
+      context: ..
+      dockerfile: production/backend/Dockerfile
+      target: ticket-issuance-worker
+      args:
+        GIT_SHA: ${GIT_SHA:-local}
+    image: ${TICKET_ISSUANCE_WORKER_IMAGE:-ticketing-ticket-issuance-worker:local}
+    container_name: ticketing-ticket-issuance-worker
+    restart: unless-stopped
+    stop_grace_period: 75s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    environment:
+      DOTNET_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_URLS: http://+:8081
+      OTEL_SERVICE_NAME: ticketing-ticket-issuance-worker
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      ConnectionStrings__Postgres: *ticketing-postgres-connection
+      RabbitMq__Enabled: "true"
+      RabbitMq__HostName: rabbitmq
+      RabbitMq__Port: "5672"
+      RabbitMq__UserName: *ticketing-rabbit-user
+      RabbitMq__Password: *ticketing-rabbit-password
+      RabbitMq__TicketIssuance__Queue: ${TICKET_ISSUANCE_QUEUE:-ticketing.ticket-issuance}
+      RabbitMq__TicketIssuance__RetryQueue: ${TICKET_ISSUANCE_RETRY_QUEUE:-ticketing.ticket-issuance.retry}
+      RabbitMq__TicketIssuance__DeadLetterQueue: ${TICKET_ISSUANCE_DLQ:-ticketing.ticket-issuance.dlq}
+      RabbitMq__TicketIssuance__Prefetch: "${TICKET_ISSUANCE_PREFETCH:-16}"
+      RabbitMq__TicketIssuance__Concurrency: "${TICKET_ISSUANCE_CONCURRENCY:-4}"
+      RabbitMq__TicketIssuance__MaxRetries: "${TICKET_ISSUANCE_MAX_RETRIES:-5}"
+      RabbitMq__TicketIssuance__RetryDelaySeconds: "${TICKET_ISSUANCE_RETRY_DELAY_SECONDS:-10}"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/health/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
 
   frontend:
     build:
@@ -360,6 +468,7 @@ volumes:
   rabbitmq-data:
   media-data:
   data-protection-keys:
+  auth-certificate-store:
   qr-signing-key:
   minio-data:
   prometheus-data:

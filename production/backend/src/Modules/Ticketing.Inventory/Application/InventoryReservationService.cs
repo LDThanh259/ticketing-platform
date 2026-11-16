@@ -5,6 +5,7 @@ using Ticketing.Inventory.Domain;
 using Ticketing.Inventory.Domain.Enums;
 using Ticketing.Inventory.Infrastructure.Persistence;
 using Ticketing.Inventory.Realtime;
+using Ticketing.Infrastructure.Persistence;
 
 namespace Ticketing.Inventory.Application;
 
@@ -24,23 +25,27 @@ public sealed class InventoryReservationService : IInventoryReservationService
 {
     private readonly InventoryDbContext _db;
     private readonly IAvailabilityNotifier _notifier;
+    private readonly ICrossModuleUnitOfWork? _uow;
 
-    public InventoryReservationService(InventoryDbContext db, IAvailabilityNotifier notifier)
+    public InventoryReservationService(
+        InventoryDbContext db, IAvailabilityNotifier notifier, ICrossModuleUnitOfWork? uow = null)
     {
         _db = db;
         _notifier = notifier;
+        _uow = uow;
     }
 
     public async Task<ReserveSeatsResult> TryHoldSeatsAsync(
         Guid showId, IReadOnlyCollection<Guid> inventoryUnitIds, Guid holdId,
-        DateTime expiresAt, DateTime dbNow, NpgsqlConnection connection, NpgsqlTransaction? transaction,
-        CancellationToken ct)
+        DateTime expiresAt, DateTime dbNow, CancellationToken ct)
     {
         // Sort deterministic lock order (ADR-004) — 2 request chọn ghế theo thứ tự ngược nhau
         // vẫn lock cùng thứ tự → không deadlock 40P01 dưới tải cao.
         var ids = inventoryUnitIds.Distinct().OrderBy(id => id).ToArray();
         if (ids.Length == 0)
             return new ReserveSeatsResult(false, 0, 0);
+
+        var (connection, transaction) = GetUnitOfWorkTransaction();
 
         // All-or-nothing: chỉ giữ ghế Available hoặc Held đã hết hạn.
         // KHÔNG dùng NOT EXISTS subquery — dưới READ COMMITTED, EvalPlanQual re-check
@@ -105,11 +110,12 @@ public sealed class InventoryReservationService : IInventoryReservationService
 
     public async Task<ReserveGaResult> TryHoldGaCapacityAsync(
         Guid showId, Guid bucketId, int quantity, Guid holdId,
-        DateTime expiresAt, DateTime dbNow, NpgsqlConnection connection, NpgsqlTransaction? transaction,
-        CancellationToken ct)
+        DateTime expiresAt, DateTime dbNow, CancellationToken ct)
     {
         if (quantity <= 0)
             return new ReserveGaResult(false, 0);
+
+        var (connection, transaction) = GetUnitOfWorkTransaction();
 
         // Cùng pattern: raw command trên connection/transaction của UoW.
         // Atomic reclaim + reserve: the counter excludes expired GA holds only when
@@ -220,12 +226,108 @@ public sealed class InventoryReservationService : IInventoryReservationService
         return new ReserveGaResult(false, current, Retryable: expiredRowsRemain && current >= quantity);
     }
 
+    public async Task ReleaseHoldAsync(Guid holdId, DateTime dbNow, CancellationToken ct)
+    {
+        var (connection, transaction) = GetUnitOfWorkTransaction();
+
+        var seatIds = await _db.InventoryUnits
+            .Where(u => u.ActiveHoldId == holdId && u.Status == InventoryUnitStatus.Held)
+            .Select(u => u.Id)
+            .ToListAsync(ct);
+        seatIds.Sort();
+
+        if (seatIds.Count > 0)
+        {
+            await using var seatCmd = new NpgsqlCommand(
+                """
+                WITH locked AS MATERIALIZED (
+                    SELECT u."Id"
+                    FROM "inventory_units" u
+                    WHERE u."Id" = ANY(@ids)
+                      AND u."ActiveHoldId" = @holdId
+                      AND u."Status" = 'Held'
+                    ORDER BY u."Id"
+                    FOR UPDATE OF u
+                )
+                UPDATE "inventory_units"
+                SET "Status" = 'Available',
+                    "ActiveHoldId" = NULL,
+                    "HoldExpiresAt" = NULL,
+                    "Version" = "Version" + 1
+                FROM locked
+                WHERE "inventory_units"."Id" = locked."Id"
+                """,
+                connection, transaction);
+            seatCmd.Parameters.Add(new NpgsqlParameter<Guid[]>("ids", seatIds.ToArray()));
+            seatCmd.Parameters.AddWithValue("holdId", holdId);
+            await seatCmd.ExecuteNonQueryAsync(ct);
+        }
+
+        await using var gaCmd = new NpgsqlCommand(
+            """
+            WITH released AS (
+                UPDATE "inventory_bucket_holds"
+                SET "Released" = TRUE
+                WHERE "Id" IN (
+                    SELECT h."Id"
+                    FROM "inventory_bucket_holds" h
+                    WHERE h."HoldId" = @holdId
+                      AND h."Released" = FALSE
+                      AND h."ExpiresAt" > @dbNow
+                    ORDER BY h."BucketId", h."Id"
+                    FOR UPDATE
+                )
+                RETURNING "BucketId", "Quantity"
+            ), agg AS (
+                SELECT "BucketId", SUM("Quantity")::int AS qty
+                FROM released
+                GROUP BY "BucketId"
+            ), locked_buckets AS MATERIALIZED (
+                SELECT b."Id"
+                FROM "inventory_buckets" b
+                JOIN agg a ON a."BucketId" = b."Id"
+                ORDER BY b."Id"
+                FOR UPDATE OF b
+            ), decremented AS (
+                UPDATE "inventory_buckets" b
+                SET "HeldQuantity" = b."HeldQuantity" - agg.qty,
+                    "Version" = b."Version" + 1
+                FROM agg
+                JOIN locked_buckets l ON l."Id" = agg."BucketId"
+                WHERE b."Id" = agg."BucketId"
+                  AND b."HeldQuantity" >= agg.qty
+                RETURNING b."Id"
+            )
+            SELECT COUNT(*) FROM decremented;
+            """,
+            connection, transaction);
+        gaCmd.Parameters.AddWithValue("holdId", holdId);
+        gaCmd.Parameters.AddWithValue("dbNow", dbNow);
+        await gaCmd.ExecuteNonQueryAsync(ct);
+    }
+
+    private (NpgsqlConnection Connection, NpgsqlTransaction? Transaction) GetUnitOfWorkTransaction()
+    {
+        var uow = _uow ?? throw new InvalidOperationException("A unit of work is required for hold operations.");
+        if (_db.Database.CurrentTransaction is null)
+            uow.Enlist(_db);
+
+        return (uow.Connection ?? throw new InvalidOperationException("UoW connection not started."), uow.Transaction);
+    }
+
+    private void EnlistForActiveUnitOfWork()
+    {
+        if (_uow?.Transaction is not null && _db.Database.CurrentTransaction is null)
+            _uow.Enlist(_db);
+    }
+
     public async Task MarkSoldAsync(
         Guid holdId, DateTime dbNow,
         IReadOnlyCollection<Guid> inventoryUnitIds,
         IReadOnlyDictionary<Guid, int> bucketQuantities,
         CancellationToken ct)
     {
+        EnlistForActiveUnitOfWork();
         var ownsTransaction = _db.Database.CurrentTransaction is null;
         await using var tx = ownsTransaction
             ? await _db.Database.BeginTransactionAsync(ct)

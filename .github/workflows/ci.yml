@@ -20,7 +20,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.402'
 
       - name: Restore solution
         run: dotnet restore production/Ticketing.sln
@@ -74,7 +74,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.402'
       - name: Restore backend tests
         run: dotnet restore production/Ticketing.sln
       - name: Create isolated PostgreSQL test databases
@@ -117,7 +117,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.402'
 
       - name: Restore Catalog tests
         run: dotnet restore production/tests/Modules/Ticketing.Catalog.Tests/Ticketing.Catalog.Tests.csproj
@@ -153,7 +153,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.402'
       - name: Require the PostgreSQL connection
         shell: pwsh
         run: if (-not $env:TEST_POSTGRES) { throw 'TEST_POSTGRES is required for outbox integration tests.' }
@@ -189,7 +189,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.402'
       - name: Prepare PostgreSQL schema for API tests
         working-directory: production/backend/src/Ticketing.Api
         run: |
@@ -230,7 +230,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.402'
 
       - name: Apply migrations twice
         working-directory: production/backend/src/Ticketing.Api
@@ -280,6 +280,10 @@ jobs:
           cd production/frontend
           npm ci
 
+      - name: Run frontend tests
+        working-directory: production/frontend
+        run: npm test
+
       - name: Lint + Typecheck
         run: |
           cd production/frontend
@@ -299,15 +303,15 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Generate SBOM with Syft
-        uses: anchore/syft-action@v1
+        uses: anchore/sbom-action@v0.24.0
         with:
-          output: 'sbom.json'
+          output-file: 'sbom.json'
 
       - name: Run Trivy filesystem scan
-        uses: aquasecurity/trivy-action@v1
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: 'fs'
-          scan-path: '.'
+          scan-ref: '.'
           format: 'table'
 
   verify-integration:
@@ -331,6 +335,13 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: "24"
+
+      - name: Generate integration Redis password
+        shell: bash
+        run: |
+          redis_password=$(openssl rand -hex 32)
+          echo "::add-mask::$redis_password"
+          printf 'REDIS_PASSWORD=%s\n' "$redis_password" >> "$GITHUB_ENV"
 
       - name: Build and start integrated environment
         run: docker compose -f production/docker-compose.yml up -d --build
@@ -377,7 +388,7 @@ jobs:
           test -n "$image_env"
 
       - name: Scan API image
-        uses: aquasecurity/trivy-action@v1
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
           image-ref: ticketing-api:${{ github.sha }}
@@ -441,6 +452,7 @@ jobs:
           scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes production/docker-compose.yml "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/docker-compose.yml"
           scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes production/observability/*.yml "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/observability/"
           scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes production/observability/*.yaml "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/observability/"
+          scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes production/observability/rabbitmq-enabled-plugins "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/observability/"
           scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes "$RUNNER_TEMP/production-secrets/telegram_token" "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/secrets/telegram_token"
 
       - name: Pull and deploy immutable image digest, then smoke-check release SHA

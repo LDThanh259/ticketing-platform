@@ -20,7 +20,7 @@ public sealed class LocalStorageProvider : IStorageProvider, IChunkedStorageProv
         _options = options.Value.Local;
         _signer = signer;
         // RootPath tương đối (vd "App_Data/media") được neo vào thư mục chứa
-        // assembly (bin/{config}/net9.0/App_Data/media) để không phụ thuộc
+        // assembly (bin/{config}/net10.0/App_Data/media) để không phụ thuộc
         // working directory khi chạy (dotnet run / publish).
         _resolvedRoot = Path.GetFullPath(_options.RootPath, AppContext.BaseDirectory);
     }

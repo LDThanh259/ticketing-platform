@@ -116,6 +116,32 @@ export interface OrganizerPortfolioOverview {
   events: OrganizerPortfolioEvent[];
 }
 
+export interface OrganizerPortfolioAttendeeEvent {
+  eventId: string;
+  title: string;
+  status: EventStatusNumber;
+  startAt: string;
+}
+
+export interface OrganizerPortfolioAttendee extends OrganizerAttendee {
+  eventId: string;
+  eventTitle: string;
+  showStartAt: string;
+}
+
+export interface OrganizerPortfolioAttendeePage {
+  events: OrganizerPortfolioAttendeeEvent[];
+  tickets: PagedResult<OrganizerPortfolioAttendee>;
+}
+
+export interface OrganizerPortfolioAttendeesQuery {
+  eventId?: string;
+  status?: 'issued' | 'revoked';
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}
+
 /**
  * Một vé đã phát hành = một người tham dự.
  *
@@ -146,6 +172,12 @@ export interface OrganizerRevenueSummary {
   grossRevenueMinor: number;
   refundedRevenueMinor: number;
   netRevenueMinor: number;
+  platformFeeMinor: number;
+  platformFeeRefundedMinor: number;
+  providerFeeMinor: number | null;
+  providerFeeStatus: 'Unknown' | 'Reported' | 'Reconciled';
+  organizerPayableMinor: number | null;
+  payoutStatus: 'Calculated' | 'Reconciled' | 'PayoutScheduled' | 'PayoutConfirmed' | 'Unknown' | 'Mixed' | null;
 }
 
 export interface OrganizerOrderRow {
@@ -158,6 +190,15 @@ export interface OrganizerOrderRow {
   createdAt: string;
   paidAt?: string | null;
   refundedAmountMinor: number;
+  ticketSubtotalMinor: number;
+  platformFeeMinor: number;
+  platformFeeRefundedMinor: number;
+  vatOnFeeMinor: number;
+  buyerTotalMinor: number;
+  providerFeeMinor: number | null;
+  providerFeeStatus: 'Unknown' | 'Reported' | 'Reconciled';
+  organizerPayableMinor: number | null;
+  payoutStatus: 'Calculated' | 'Reconciled' | 'PayoutScheduled' | 'PayoutConfirmed' | null;
 }
 
 export interface OrganizerRevenueReport {
@@ -211,6 +252,103 @@ export interface OrganizerRevenueQuery extends OrganizerOverviewQuery {
   pageSize?: number;
 }
 
+export interface OrganizerTicketInventory {
+  showId: string;
+  showStartAt: string;
+  ticketTypeId: string;
+  ticketTypeName: string;
+  price: number;
+  currency: SupportedCurrency;
+  configuredCapacity: number;
+  inventoryProvisioned: boolean;
+  sellableCapacity?: number | null;
+  inventorySold?: number | null;
+  held?: number | null;
+  available?: number | null;
+  blocked?: number | null;
+  saleStartAt: string;
+  saleEndAt: string;
+  status: number;
+}
+
+export interface OrganizerInventoryReport {
+  event: OrganizerEventHeader;
+  capturedAtUtc: string;
+  ticketTypes: OrganizerTicketInventory[];
+}
+
+export type OrganizerSalesRange = '7d' | '30d' | 'all';
+
+export interface OrganizerSalesDay {
+  dateUtc: string;
+  paidOrders: number;
+  ticketsSold: number;
+  grossRevenueMinor: number;
+}
+
+export interface OrganizerSalesTimeseries {
+  window: OrganizerWindow;
+  currency: SupportedCurrency;
+  bucket: 'day';
+  days: OrganizerSalesDay[];
+}
+
+export interface OrganizerRecentOrder {
+  showId: string;
+  showStartAt?: string | null;
+  status: string;
+  amountMinor: number;
+  currency: SupportedCurrency;
+  ticketQuantity: number;
+  createdAt: string;
+  paidAt?: string | null;
+  buyerEmail?: string | null;
+  paymentProvider?: string | null;
+}
+
+export interface OrganizerRecentOrders {
+  orders: OrganizerRecentOrder[];
+  limit: number;
+  buyerEmailIsFull: boolean;
+}
+
+export interface OrganizerGateCheckIn {
+  gateId: string;
+  code: string;
+  name: string;
+  active: boolean;
+  checkedInCount: number;
+}
+
+export interface OrganizerCheckInHour {
+  hourUtc: string;
+  checkedInCount: number;
+}
+
+export interface OrganizerStaffCheckIn {
+  staffLabel: string;
+  checkedInCount: number;
+}
+
+export interface OrganizerCheckInOutcome {
+  outcome: string;
+  scanCount: number;
+}
+
+export interface OrganizerCheckInOperations {
+  capturedAtUtc: string;
+  configuredGateCount: number;
+  activeGateCount: number;
+  assignedStaffCount: number;
+  failedScansLast7Days: number;
+  duplicateScansLast7Days: number;
+  scanAttemptRetentionDays: number;
+  byGate: OrganizerGateCheckIn[];
+  byHourLast24Hours: OrganizerCheckInHour[];
+  byStaff: OrganizerStaffCheckIn[];
+  byOutcomeLast7Days: OrganizerCheckInOutcome[];
+}
+
 function queryString(params: Record<string, string | number | undefined | null>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -229,6 +367,20 @@ export const organizerApi = {
   /** All-time dashboard for events owned by the current organizer and organization. */
   getPortfolioOverview(): Promise<OrganizerPortfolioOverview> {
     return scoped<OrganizerPortfolioOverview>(`${BASE}/overview`);
+  },
+
+  /** All issued tickets across the organizer's events, filtered and paged by the server. */
+  getPortfolioAttendees(
+    query: OrganizerPortfolioAttendeesQuery,
+    signal?: AbortSignal,
+  ): Promise<OrganizerPortfolioAttendeePage> {
+    return scoped<OrganizerPortfolioAttendeePage>(`${BASE}/attendees${queryString({
+      eventId: query.eventId,
+      status: query.status,
+      q: query.q,
+      page: query.page,
+      pageSize: query.pageSize,
+    })}`, signal);
   },
 
   /** Tổng quan sự kiện: KPI + breakdown theo suất diễn và theo hạng vé. */
@@ -265,6 +417,42 @@ export const organizerApi = {
   ): Promise<OrganizerRevenueReport> {
     return scoped<OrganizerRevenueReport>(
       `${BASE}/${encodeURIComponent(eventId)}/reports/revenue${queryString({ from, to, q, page, pageSize })}`,
+      signal,
+    );
+  },
+
+  /** Inventory state per ticket type. Null runtime values mean inventory has not been provisioned. */
+  getEventInventory(eventId: string, signal?: AbortSignal): Promise<OrganizerInventoryReport> {
+    return scoped<OrganizerInventoryReport>(
+      `${BASE}/${encodeURIComponent(eventId)}/inventory`,
+      signal,
+    );
+  },
+
+  /** Daily paid sales; range is 7 days, 30 days, or all recorded time. */
+  getEventSalesTimeseries(
+    eventId: string,
+    range: OrganizerSalesRange,
+    signal?: AbortSignal,
+  ): Promise<OrganizerSalesTimeseries> {
+    return scoped<OrganizerSalesTimeseries>(
+      `${BASE}/${encodeURIComponent(eventId)}/reports/timeseries${queryString({ range })}`,
+      signal,
+    );
+  },
+
+  /** Five latest orders, without a technical order ID and with buyer email masked by default. */
+  getRecentEventOrders(eventId: string, signal?: AbortSignal): Promise<OrganizerRecentOrders> {
+    return scoped<OrganizerRecentOrders>(
+      `${BASE}/${encodeURIComponent(eventId)}/orders/recent`,
+      signal,
+    );
+  },
+
+  /** Gate setup, recent check-in activity, and retained scan-error counts. */
+  getEventCheckInOperations(eventId: string, signal?: AbortSignal): Promise<OrganizerCheckInOperations> {
+    return scoped<OrganizerCheckInOperations>(
+      `${BASE}/${encodeURIComponent(eventId)}/checkin/summary`,
       signal,
     );
   },

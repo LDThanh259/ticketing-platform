@@ -72,7 +72,7 @@ describe('EventWorkspace sidebar', () => {
   it('báo cáo vẫn mở được qua tab cấp hai trong workspace', async () => {
     renderWorkspace();
 
-    const tab = await screen.findByRole('link', { name: 'Quản lý báo cáo' });
+    const tab = await screen.findByRole('link', { name: 'Báo cáo' });
     expect(tab).toHaveAttribute('href', '/my-events/e-1/reports');
   });
 });
@@ -92,8 +92,8 @@ describe('EventWorkspace phân quyền tab', () => {
     renderWorkspace();
 
     await screen.findByRole('link', { name: 'Tổng quan' });
-    expect(screen.queryByRole('link', { name: 'Thành viên' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Quản lý báo cáo' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Khách tham dự' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Báo cáo' })).toBeInTheDocument();
   });
 
   it('ẩn Tổng quan và Báo cáo khi chỉ có quyền người tham dự', async () => {
@@ -101,9 +101,25 @@ describe('EventWorkspace phân quyền tab', () => {
     granted.add('catalog.events.attendees.read');
     renderWorkspace();
 
-    await screen.findByRole('link', { name: 'Thành viên' });
+    await screen.findByRole('link', { name: 'Khách tham dự' });
     expect(screen.queryByRole('link', { name: 'Tổng quan' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Quản lý báo cáo' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Báo cáo' })).toBeNull();
+  });
+
+  it.each([
+    'identity.users.read.org',
+    'identity.roles.manage.org',
+    'identity.organizations.read.global',
+    'identity.organizations.manage.global',
+  ])('shows the Team tab for %s and keeps the event org in its link', async (permission) => {
+    granted.clear();
+    granted.add(permission);
+    render(<MemoryRouter initialEntries={['/org/org-2/events/e-4']}><Routes>
+      <Route path="/org/:orgId/events/:eventId" element={<EventWorkspace eventId="e-4" title="Event" activeTab="overview"><span>content</span></EventWorkspace>} />
+    </Routes></MemoryRouter>);
+
+    const team = await screen.findByRole('link', { name: 'Thành viên' });
+    expect(team).toHaveAttribute('href', '/org/org-2/events/e-4/team');
   });
 
   it('không có quyền nào thì nói rõ thay vì để trang trắng', async () => {

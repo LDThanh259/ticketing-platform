@@ -9,8 +9,8 @@
 - **Một app duy nhất**: `production/frontend` là 1 React SPA (Vite + Tailwind + CSS thuần).
   `src/main.tsx` render cả Home, Map, Admin trong cùng 1 bundle, dùng chung 1 `tailwind.config.ts`.
   → **Không tách repo**: token mới đặt ở file CSS import toàn cục + extend 1 Tailwind config duy nhất.
-- **Không có Chakra**: template Horizon UI đã được port sang TS + CSS thuần (bản gốc giữ ở
-  `src_template/` làm tham chiếu, không được import).
+- **Không có Chakra**: template Horizon UI đã được port sang TS + CSS thuần; source gốc đã được
+  gỡ sau khi dùng làm tham chiếu, còn các kết luận của audit được giữ tại tài liệu này.
 - **Theming của Admin gần như 100% qua CSS variables** (file `src/admin/admin.css`), không có
   class Tailwind tím trong TSX. → Đây là đòn bẩy lớn: remap variables là đổi được toàn bộ theme.
 - **Home = dark/green**: `tailwind.config.ts` định nghĩa `base` (#0d0f10…), `brand` (#00e676…);

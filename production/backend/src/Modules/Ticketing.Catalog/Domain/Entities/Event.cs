@@ -30,6 +30,38 @@ public class Event
 
     /// <summary>Nullable nếu Online; bắt buộc khi Offline.</summary>
     public Guid? VenueId { get; private set; }
+    public string? VenueName { get; private set; }
+    public string? VenueProvince { get; private set; }
+    public string? VenueDistrict { get; private set; }
+    public string? VenueWard { get; private set; }
+    public string? VenueAddressDetail { get; private set; }
+
+    public void CaptureVenueDetails(Venue? venue)
+    {
+        if (venue is null || VenueName is not null) return;
+        if (VenueId != venue.Id)
+            throw new ArgumentException("Venue must match the event venue.", nameof(venue));
+        VenueName = venue.Name;
+        VenueProvince = venue.Province;
+        VenueDistrict = venue.District;
+        VenueWard = venue.Ward;
+        VenueAddressDetail = venue.AddressDetail;
+    }
+
+    public void UpdateVenueDetails(string name, string? province, string? district, string? ward, string? addressDetail)
+    {
+        EnsureDraft();
+        if (Mode != EventMode.Offline || VenueId is null)
+            throw new ArgumentException("Only offline events can have venue details.");
+        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 300
+            || province?.Length > 100 || district?.Length > 100 || ward?.Length > 100 || addressDetail?.Length > 500)
+            throw new ArgumentException("Venue name is required and venue details must stay within their length limits.");
+        VenueName = name.Trim();
+        VenueProvince = province?.Trim();
+        VenueDistrict = district?.Trim();
+        VenueWard = ward?.Trim();
+        VenueAddressDetail = addressDetail?.Trim();
+    }
 
     /// <summary>Tham chiếu lỏng tới Media module — bắt buộc trước khi Publish.</summary>
     public Guid? BannerMediaId { get; private set; }
@@ -76,8 +108,8 @@ public class Event
     /// currency — TicketType KHÔNG tự mang currency, nên "hai hạng vé khác currency" là
     /// điều không thể biểu diễn, không phải thứ phải validate.
     ///
-    /// <para>Null/blank khi tạo = <see cref="CurrencyCatalog.DefaultCode"/>. Dữ liệu cũ
-    /// đọc ra là VND vì cột NOT NULL default 'VND'.</para>
+    /// <para>Null/blank khi tạo = <see cref="CurrencyCatalog.DefaultCode"/> (USD).
+    /// Event cũ giữ nguyên currency đã lưu, gồm cả VND.</para>
     /// </summary>
     public string Currency { get; private set; } = CurrencyCatalog.DefaultCode;
 
@@ -134,9 +166,9 @@ public class Event
     private Event() { }
 
     /// <summary>
-    /// null/blank = mặc định VND. Mã không nằm trong danh sách cho phép thì ném
+    /// null/blank = mặc định USD. Mã không nằm trong danh sách cho phép thì ném
     /// ArgumentException để tầng trên đổi thành ValidationException — không lặng lẽ
-    /// thay bằng VND, vì làm vậy là ghi sai tiền tệ vào một sự kiện đã chọn.
+    /// thay bằng mặc định, vì làm vậy là ghi sai tiền tệ vào một sự kiện đã chọn.
     /// </summary>
     private static string ResolveCurrency(string? currency)
     {
@@ -229,6 +261,81 @@ public class Event
     }
 
     /// <summary>
+    /// Copies active event setup into a new draft. Closed ticket types are omitted because
+    /// their released seat allocations cannot be restored. Media IDs are omitted because
+    /// Catalog media assets are owned by exactly one event.
+    /// </summary>
+    public Event DuplicateDraft(DateTime? now = null)
+    {
+        const string suffix = " (Bản sao)";
+        var title = Title.Length + suffix.Length <= 300 ? Title : Title[..(300 - suffix.Length)];
+        var duplicate = Create(
+            title + suffix,
+            Description,
+            Category,
+            Mode,
+            VenueId,
+            bannerMediaId: null,
+            bannerMobileMediaId: null,
+            deliveryMode: DeliveryMode,
+            refundPolicy: RefundPolicy,
+            supportContactName: SupportContactName,
+            supportContactPhone: SupportContactPhone,
+            seoKeywords: SeoKeywords,
+            bankName: BankName,
+            bankAccountNumber: BankAccountNumber,
+            bankAccountHolder: BankAccountHolder,
+            bankBranch: BankBranch,
+            organizerName: OrganizerName,
+            organizerInfo: OrganizerInfo,
+            organizerLogoMediaId: null,
+            organizerId: OrganizerId,
+            startAt: StartAt,
+            endAt: EndAt,
+            now: now,
+            organizationId: OrganizationId,
+            currency: Currency);
+
+        duplicate.SetCategories(_categoryAssignments.Select(assignment => assignment.Category));
+        duplicate.VenueName = VenueName;
+        duplicate.VenueProvince = VenueProvince;
+        duplicate.VenueDistrict = VenueDistrict;
+        duplicate.VenueWard = VenueWard;
+        duplicate.VenueAddressDetail = VenueAddressDetail;
+        foreach (var sourceShow in _shows)
+        {
+            var show = duplicate.AddShow(sourceShow.StartAt, sourceShow.EndAt, now);
+            if (sourceShow.MapVersionId is { } mapVersionId)
+                show.AssignMapVersion(mapVersionId, now);
+
+            foreach (var sourceTicket in sourceShow.TicketTypes
+                         .Where(ticket => ticket.Status != TicketTypeStatus.Closed))
+            {
+                var duplicatedTicket = show.AddTicketType(
+                    seatMapSectionId: sourceTicket.SeatMapSectionId,
+                    name: sourceTicket.Name,
+                    price: sourceTicket.Price,
+                    capacity: sourceTicket.Capacity,
+                    minPerOrder: sourceTicket.MinPerOrder,
+                    maxPerOrder: sourceTicket.MaxPerOrder,
+                    description: sourceTicket.Description,
+                    imageMediaId: null,
+                    saleStartAt: sourceTicket.SaleStartAt,
+                    saleEndAt: sourceTicket.SaleEndAt,
+                    now: now,
+                    salesMode: sourceTicket.SalesMode,
+                    plannedCapacity: sourceTicket.PlannedCapacity);
+                duplicatedTicket.ReplaceSeatAllocations(
+                    sourceTicket.SeatAllocations.Select(allocation => allocation.SeatDefinitionId),
+                    now,
+                    incrementRevision: false);
+            }
+        }
+
+        return duplicate;
+    }
+
+    /// <summary>
     /// Sửa thông tin Event — chỉ cho phép khi còn Draft.
     /// </summary>
     public void UpdateDetails(
@@ -280,6 +387,11 @@ public class Event
 
         if (Mode != mode || VenueId != venueId)
         {
+            VenueName = null;
+            VenueProvince = null;
+            VenueDistrict = null;
+            VenueWard = null;
+            VenueAddressDetail = null;
             foreach (var show in _shows)
                 show.ClearMapVersion(now);
         }
@@ -323,7 +435,21 @@ public class Event
     }
 
     /// <summary>
-    /// Chuyển Draft → PendingReview (và auto-approve nếu được bật).
+    /// Xóa một Show khỏi Event — chỉ cho phép khi Event còn Draft và Show chưa phát sinh bán.
+    /// </summary>
+    public void RemoveShow(Guid showId, DateTime? now = null)
+    {
+        EnsureDraft();
+        var show = _shows.FirstOrDefault(s => s.Id == showId)
+            ?? throw new InvalidOperationException($"Show {showId} not found in event.");
+        if (show.Status != ShowStatus.Scheduled)
+            throw new InvalidOperationException($"Cannot remove show in status {show.Status}.");
+        _shows.Remove(show);
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+
+    /// <summary>
+    /// Chuyển Draft → PendingReview (và auto-approve nếu được bật trong cấu hình server).
     /// Validate: có banner + ≥1 Show + mọi TicketType có capacity &gt; 0.
     /// </summary>
     public void SubmitForReview(bool autoApprove = true, DateTime? now = null)
@@ -351,6 +477,13 @@ public class Event
             throw new InvalidOperationException("Every ticket type must declare capacity greater than zero before review.");
         }
 
+        if (activeShows.SelectMany(s => s.TicketTypes)
+                .Where(t => t.Status != TicketTypeStatus.Closed)
+                .Any(t => t.SalesMode == TicketSalesMode.Unconfigured))
+        {
+            throw new InvalidOperationException("Every active ticket type must be configured before review.");
+        }
+
         EnsureVenueMapVersions();
 
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
@@ -375,9 +508,17 @@ public class Event
 
         // Suất có thể bị hủy giữa lúc submit và lúc duyệt. Không publish một event
         // không còn suất bán được — payload khi đó rỗng và không có gì để provision.
-        if (_shows.All(s => s.Status is (ShowStatus.Cancelled or ShowStatus.Completed)))
+        var activeShows = _shows.Where(s => s.Status is not (ShowStatus.Cancelled or ShowStatus.Completed)).ToList();
+        if (activeShows.Count == 0)
         {
             throw new InvalidOperationException("Event requires at least one non-closed show before approval.");
+        }
+
+        if (activeShows.SelectMany(s => s.TicketTypes)
+                .Where(t => t.Status != TicketTypeStatus.Closed)
+                .Any(t => t.SalesMode == TicketSalesMode.Unconfigured))
+        {
+            throw new InvalidOperationException("Every active ticket type must be configured before approval.");
         }
 
         EnsureVenueMapVersions();

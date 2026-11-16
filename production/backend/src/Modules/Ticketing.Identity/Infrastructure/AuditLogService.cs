@@ -111,7 +111,7 @@ public sealed class InMemoryAuditLogService : IAuditLogService
 
 public sealed class IdentityAuditLogWriter : PostgresAuditLogWriterBase
 {
-    protected override string TableName => "audit_logs";
+    protected override string TableName => "identity.audit_logs";
 
     public IdentityAuditLogWriter(string? connectionString) : base(connectionString)
     {

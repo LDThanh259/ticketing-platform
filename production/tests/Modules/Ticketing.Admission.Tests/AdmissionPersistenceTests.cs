@@ -360,14 +360,14 @@ public sealed class AdmissionPersistenceTests(AdmissionPostgresFixture fixture)
                 Status = global::Ticketing.Booking.Domain.HoldStatus.Active,
                 ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5)
             });
-            booking.Orders.Add(new global::Ticketing.Booking.Domain.Order
+            booking.Orders.Add(LegacyZeroOrderSnapshot.Apply(new global::Ticketing.Booking.Domain.Order
             {
                 Id = orderId, HoldId = holdId, ActorId = actorId,
                 Status = global::Ticketing.Booking.Domain.OrderStatus.Paid,
                 AmountMinor = 12500, Currency = "VND",
                 ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5),
                 PaidAt = DateTime.UtcNow.AddMinutes(-1)
-            });
+            }));
             booking.OrderItems.Add(new global::Ticketing.Booking.Domain.OrderItem
             {
                 Id = itemId, OrderId = orderId, TicketTypeId = Guid.NewGuid(),

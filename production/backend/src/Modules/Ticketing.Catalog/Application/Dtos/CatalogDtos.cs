@@ -11,11 +11,14 @@ public sealed record TicketTypeDto
     public Guid Id { get; init; }
     public Guid ShowId { get; init; }
     public Guid? SeatMapSectionId { get; init; }
+    public TicketSalesMode SalesMode { get; init; } = TicketSalesMode.GeneralAdmission;
+    public List<Guid> SeatDefinitionIds { get; init; } = new();
+    public int? PlannedCapacity { get; init; }
     public string Name { get; init; } = null!;
     public decimal Price { get; init; }
 
     /// <summary>Currency của event sở hữu hạng vé — price không có nghĩa nếu thiếu nó.</summary>
-    public string Currency { get; init; } = CurrencyCatalog.DefaultCode;
+    public string Currency { get; init; } = CurrencyCatalog.LegacyDefaultCode;
     public int Capacity { get; init; }
     public int MinPerOrder { get; init; }
     public int MaxPerOrder { get; init; }
@@ -39,6 +42,7 @@ public sealed record ShowDto
     public DateTime EndAt { get; init; }
     public ShowStatus Status { get; init; }
     public Guid? MapVersionId { get; init; }
+    public int ConfigRevision { get; init; } = 1;
     public DateTime CreatedAt { get; init; }
     public List<TicketTypeDto> TicketTypes { get; init; } = new();
 }
@@ -48,6 +52,7 @@ public sealed record ShowDto
 /// </summary>
 public sealed record EventDto
 {
+    public VenueDto? VenueSnapshot { get; init; }
     public Guid Id { get; init; }
     public string Title { get; init; } = null!;
     public string? Description { get; init; }
@@ -72,7 +77,7 @@ public sealed record EventDto
     public Guid OrganizerId { get; init; }
 
     /// <summary>Tiền tệ của toàn bộ giá vé của sự kiện. Xem <see cref="CurrencyCatalog"/>.</summary>
-    public string Currency { get; init; } = CurrencyCatalog.DefaultCode;
+    public string Currency { get; init; } = CurrencyCatalog.LegacyDefaultCode;
 
     public DateTime StartAt { get; init; }
     public DateTime EndAt { get; init; }
@@ -89,9 +94,10 @@ public sealed record PublicTicketTypeDto
 {
     public Guid Id { get; init; }
     public Guid? SeatMapSectionId { get; init; }
+    public TicketSalesMode SalesMode { get; init; } = TicketSalesMode.GeneralAdmission;
     public string Name { get; init; } = null!;
     public decimal Price { get; init; }
-    public string Currency { get; init; } = CurrencyCatalog.DefaultCode;
+    public string Currency { get; init; } = CurrencyCatalog.LegacyDefaultCode;
     public int Capacity { get; init; }
     public int MinPerOrder { get; init; }
     public int MaxPerOrder { get; init; }
@@ -119,6 +125,7 @@ public sealed record PublicEventCategoryDto
 
 public sealed record PublicEventDto
 {
+    public VenueDto? VenueSnapshot { get; init; }
     public Guid Id { get; init; }
     public string Title { get; init; } = null!;
     public string? Description { get; init; }
@@ -144,7 +151,7 @@ public sealed record PublicEventDto
     public bool IsFeatured { get; init; }
 
     /// <summary>Tiền tệ của toàn bộ giá vé của sự kiện.</summary>
-    public string Currency { get; init; } = CurrencyCatalog.DefaultCode;
+    public string Currency { get; init; } = CurrencyCatalog.LegacyDefaultCode;
 
     public List<PublicShowDto> Shows { get; init; } = new();
 }

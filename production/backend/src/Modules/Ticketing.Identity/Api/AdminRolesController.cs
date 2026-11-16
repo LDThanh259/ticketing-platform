@@ -126,6 +126,8 @@ public class AdminRolesController : ControllerBase
     [RequirePermission("identity.roles.manage.global")]
     public async Task<IActionResult> AssignUserRole(Guid userId, [FromBody] AssignRoleRequest request)
     {
+        if (request.OrgId is not null)
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "Global user role assignment cannot specify an organization ID.");
         await _userRoles.AssignAsync(userId, request.RoleId, null, ActorUserId(), HttpContext.RequestAborted);
         return OkResponse(ApiResponse<object>.Ok(new { userId, roleId = request.RoleId, assigned = true }));
     }
@@ -150,6 +152,8 @@ public class AdminRolesController : ControllerBase
     [RequirePermission("identity.permissions.manage.global")]
     public async Task<IActionResult> AssignUserPermission(Guid userId, [FromBody] AssignPermissionRequest request)
     {
+        if (request.OrgId is not null)
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "Global user permission assignment cannot specify an organization ID.");
         await _userPermissions.AssignAsync(userId, request.PermissionId, null, request.Effect, ActorUserId(), HttpContext.RequestAborted);
         return OkResponse(ApiResponse<object>.Ok(new { userId, permissionId = request.PermissionId, effect = request.Effect, assigned = true }));
     }

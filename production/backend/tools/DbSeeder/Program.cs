@@ -87,11 +87,11 @@ var connString = FromArg("--conn=")
     ?? Environment.GetEnvironmentVariable("TICKETING_SEED_CONN")
     ?? "Host=localhost;Port=5432;Database=ticketing_dev;Username=postgres;Password=postgres";
 
-// Root storage Local của API: bin/Debug/net9.0/App_Data/media (khớp appsettings
+// Root storage Local của API: bin/Debug/net10.0/App_Data/media (khớp appsettings
 // Media:Local:RootPath neo vào AppContext.BaseDirectory của Ticketing.Api).
 var mediaRoot = FromArg("--media-root=") ?? Path.GetFullPath(
     Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..",
-        "src", "Ticketing.Api", "bin", "Debug", "net9.0", "App_Data", "media"));
+        "src", "Ticketing.Api", "bin", "Debug", "net10.0", "App_Data", "media"));
 
 Console.WriteLine($"Connection : {MaskPassword(connString)}");
 Console.WriteLine($"Media root : {mediaRoot}");

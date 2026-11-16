@@ -114,9 +114,9 @@ describe('MyEventsPage quick actions', () => {
     ['Chỉnh sửa', '/edit/event-1'],
   ])('navigates to a real screen when "%s" is clicked', async (label, expected) => {
     renderPage();
-    await waitFor(() => expect(screen.getByRole('button', { name: new RegExp(label) })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: label })).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(label) }));
+    fireEvent.click(screen.getByRole('button', { name: label }));
 
     await waitFor(() => expect(currentPath).toBe(expected));
   });

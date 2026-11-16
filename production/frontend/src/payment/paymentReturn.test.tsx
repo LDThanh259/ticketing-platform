@@ -1,5 +1,5 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { cleanup, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PaymentReturnPage } from './PaymentReturnPage';
 import { PayPalReturnPage } from './PayPalReturnPage';
@@ -21,6 +21,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockReset();
   checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+  checkoutStorage.forgetPayPalReturn();
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -32,9 +33,17 @@ const methodOf = (call: unknown[]) => (call[1] as RequestInit).method;
 function renderAt(path: string, element: JSX.Element) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <Routes><Route path={path.split('?')[0]} element={element} /></Routes>
+      <Routes>
+        <Route path={path.split('?')[0]} element={element} />
+        <Route path="*" element={<RouteProbe />} />
+      </Routes>
     </MemoryRouter>,
   );
+}
+
+function RouteProbe() {
+  const location = useLocation();
+  return <output data-testid="route-probe" data-state={JSON.stringify(location.state)}>{location.pathname}{location.search}</output>;
 }
 
 describe('VNPay browser return', () => {
@@ -102,7 +111,7 @@ describe('VNPay browser return', () => {
 });
 
 describe('PayPal browser return', () => {
-  it('captures with the provider token, then reads the order status from the backend', async () => {
+  it('captures with the provider token, then returns to checkout step 4', async () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (paths(url).endsWith('/api/payments/paypal/capture')) {
         return raw({ status: 'Pending', transactionReference: null });
@@ -112,15 +121,16 @@ describe('PayPal browser return', () => {
     });
     renderAt('/payment/paypal/return?token=PAYPAL-ORDER-1&PayerID=PAYER1', <PayPalReturnPage />);
 
-    expect(await screen.findByText('Đã thanh toán')).toBeInTheDocument();
+    expect(await screen.findByTestId('route-probe')).toHaveTextContent('/checkout/hold-1?step=4&provider=paypal');
     const capture = fetchMock.mock.calls.find(([url]) => paths(url).endsWith('/capture'))!;
     // `orderToken` là ProviderReference (token của PayPal), KHÔNG phải orderId hệ thống.
     expect(bodyOf(capture)).toEqual({ orderToken: 'PAYPAL-ORDER-1' });
     expect(methodOf(capture)).toBe('POST');
-    expect(orderCalls()).toHaveLength(1);
+    expect(orderCalls()).toHaveLength(0);
+    expect(checkoutStorage.paypalReturn('hold-1')).toMatchObject({ captureStatus: 'Pending' });
   });
 
-  it('does not mark Paid from a capture result — the order status is the only display source', async () => {
+  it('persists the capture result without treating it as the server payment status', async () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (paths(url).endsWith('/api/payments/paypal/capture')) {
         return raw({ status: 'Succeeded', transactionReference: 'CAP-1' });
@@ -130,9 +140,11 @@ describe('PayPal browser return', () => {
     });
     renderAt('/payment/paypal/return?token=PAYPAL-ORDER-1', <PayPalReturnPage />);
 
-    expect(await screen.findByText(/Đã gửi yêu cầu capture \(Succeeded\)/)).toBeInTheDocument();
-    expect(screen.getByText('Chờ thanh toán')).toBeInTheDocument();
-    expect(screen.queryByText('Đã thanh toán')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('route-probe')).toHaveTextContent('/checkout/hold-1?step=4&provider=paypal');
+    expect(JSON.parse(screen.getByTestId('route-probe').getAttribute('data-state') || '{}'))
+      .toMatchObject({ paypalReturn: { captureStatus: 'Succeeded' } });
+    expect(checkoutStorage.paypalReturn('hold-1')).toMatchObject({ captureStatus: 'Succeeded' });
+    expect(orderCalls()).toHaveLength(0);
   });
 
   it('treats an unknown capture outcome as still-pending, not as a failure', async () => {
@@ -145,19 +157,20 @@ describe('PayPal browser return', () => {
     });
     renderAt('/payment/paypal/return?token=PAYPAL-ORDER-1', <PayPalReturnPage />);
 
-    expect(await screen.findByText(/UnknownPendingReconciliation/)).toBeInTheDocument();
-    expect(screen.getByText(/Đang xác minh thanh toán/)).toBeInTheDocument();
+    expect(await screen.findByTestId('route-probe')).toHaveTextContent('/checkout/hold-1?step=4&provider=paypal');
+    expect(checkoutStorage.paypalReturn('hold-1')).toMatchObject({ captureStatus: 'UnknownPendingReconciliation' });
   });
 
-  it('never captures on cancel and only reads the order status', async () => {
+  it('returns to the checkout payment choice on cancel without capturing', async () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (paths(url).endsWith('/api/booking/orders/order-1')) return raw(order('PendingPayment'));
       throw new Error(`unexpected request ${url}`);
     });
     renderAt('/payment/paypal/cancel?token=PAYPAL-ORDER-1', <PayPalReturnPage />);
 
-    expect(await screen.findByText('Đã hủy thanh toán tại PayPal')).toBeInTheDocument();
-    await waitFor(() => expect(orderCalls()).toHaveLength(1));
+    expect(await screen.findByTestId('route-probe')).toHaveTextContent('/checkout/hold-1');
+    expect(screen.getByTestId('route-probe')).not.toHaveTextContent('step=4');
+    expect(orderCalls()).toHaveLength(0);
     expect(fetchMock.mock.calls.some(([url]) => paths(url).includes('/capture'))).toBe(false);
   });
 
@@ -168,7 +181,8 @@ describe('PayPal browser return', () => {
     });
     renderAt('/payment/paypal/return', <PayPalReturnPage />);
 
-    await screen.findByText('Chờ thanh toán');
+    expect(await screen.findByTestId('route-probe')).toHaveTextContent('/checkout/hold-1?step=4&provider=paypal');
+    expect(checkoutStorage.paypalReturn('hold-1')).toMatchObject({ captureError: expect.stringContaining('không trả về mã giao dịch') });
     expect(fetchMock.mock.calls.some(([url]) => paths(url).includes('/capture'))).toBe(false);
   });
 
@@ -180,8 +194,8 @@ describe('PayPal browser return', () => {
     });
     renderAt('/payment/paypal/return?token=PAYPAL-ORDER-1', <PayPalReturnPage />);
 
-    expect(await screen.findByText(/Không gửi được yêu cầu capture/)).toBeInTheDocument();
-    expect(screen.getByText('Chờ thanh toán')).toBeInTheDocument();
+    expect(await screen.findByTestId('route-probe')).toHaveTextContent('/checkout/hold-1?step=4&provider=paypal');
+    expect(checkoutStorage.paypalReturn('hold-1')).toMatchObject({ captureError: expect.stringContaining('Chưa gửi được yêu cầu capture') });
   });
 
   it('still captures when the session lost the order id — capture only needs the token', async () => {
@@ -192,13 +206,12 @@ describe('PayPal browser return', () => {
     });
     renderAt('/payment/paypal/return?token=PAYPAL-ORDER-1', <PayPalReturnPage />);
 
-    // Backend tra attempt bằng orderToken + session ⇒ bỏ qua capture là bỏ lỡ bước hợp lệ.
-    expect(await screen.findByText(/Đã gửi yêu cầu capture \(Succeeded\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/Không tìm thấy đơn hàng trong phiên này/)).toBeInTheDocument();
     const capture = fetchMock.mock.calls.find(([url]) => paths(url).endsWith('/capture'))!;
     expect(bodyOf(capture)).toEqual({ orderToken: 'PAYPAL-ORDER-1' });
     // Chỉ bước đọc trạng thái đơn mới thiếu được, và phải nói rõ là thiếu mã đơn.
     expect(orderCalls()).toHaveLength(0);
-    expect(screen.getByRole('alert')).toHaveTextContent(/không còn mã đơn/);
+    expect(screen.getByText(/không còn mã đơn/)).toBeInTheDocument();
   });
 
   it('does not capture on cancel even when the order id is missing', async () => {
@@ -208,7 +221,7 @@ describe('PayPal browser return', () => {
     });
     renderAt('/payment/paypal/cancel?token=PAYPAL-ORDER-1', <PayPalReturnPage />);
 
-    await screen.findByText('Đã hủy thanh toán tại PayPal');
+    await screen.findByText(/Không tìm thấy đơn hàng trong phiên này/);
     expect(fetchMock.mock.calls.some(([url]) => paths(url).includes('/capture'))).toBe(false);
   });
 });

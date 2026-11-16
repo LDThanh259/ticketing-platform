@@ -19,5 +19,5 @@ namespace Ticketing.Admission.Infrastructure;
 public sealed class AdmissionAuditLogWriter(string? connectionString = null)
     : PostgresAuditLogWriterBase(connectionString)
 {
-    protected override string TableName => "audit_logs";
+    protected override string TableName => "identity.audit_logs";
 }

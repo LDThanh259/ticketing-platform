@@ -66,22 +66,7 @@ public sealed class OrganizerEventReportsController(
         var organizationId = OrganizationContext.TryRead(HttpContext)
             ?? throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
 
-        // Paginate the catalog query in bounded chunks; every page is scoped by organizer + org.
-        var events = new List<EventDto>();
-        var page = 1;
-        while (true)
-        {
-            var result = await eventQueries.SearchMyEventsAsync(new OrganizerEventFilter
-            {
-                Status = OrganizerEventStatus.All,
-                Sort = "start_desc",
-                Page = page,
-                PageSize = OrganizerEventQueries.MaxPageSize
-            }, userId, organizationId, ct);
-            events.AddRange(result.Items);
-            if (!result.HasNext) break;
-            page++;
-        }
+        var events = await LoadOwnedEventsAsync(userId, organizationId, ct);
 
         var allShowIds = events.SelectMany(e => e.Shows).Select(s => s.Id).Distinct().ToArray();
         var ticketTotals = await tickets.GetTotalsAsync(allShowIds, ct);
@@ -148,6 +133,67 @@ public sealed class OrganizerEventReportsController(
             byCurrency.Sum(x => x.PaidOrders),
             byCurrency,
             portfolioEvents)));
+    }
+
+    /// <summary>One server-paged ticket list spanning all of the organizer's events.</summary>
+    [HttpGet("~/api/catalog/events/mine/attendees")]
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.attendees.read")]
+    public async Task<ActionResult<ApiResponse<OrganizerPortfolioAttendeePageDto>>> GetPortfolioAttendees(
+        Guid? eventId = null, string? status = null, string? q = null,
+        int page = 1, int pageSize = 25, CancellationToken ct = default)
+    {
+        var userId = currentUser.UserId
+            ?? throw new UnauthorizedException(BusinessErrorCodes.Unauthorized, "Authenticated user id is required.");
+        var organizationId = OrganizationContext.TryRead(HttpContext)
+            ?? throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+
+        if (page < 1 || page > 100000 || pageSize is < 1 or > OrganizerTicketQueries.MaxPageSize || q?.Length > 100)
+            return BadRequest();
+        var requestedStatus = ParseTicketStatus(status);
+        if (!string.IsNullOrWhiteSpace(status) && requestedStatus is null) return BadRequest();
+
+        var events = await LoadOwnedEventsAsync(userId, organizationId, ct);
+        var filterEvents = events.Where(e => eventId is null || e.Id == eventId).ToList();
+        var showIds = filterEvents.SelectMany(e => e.Shows).Select(s => s.Id).Distinct().ToArray();
+
+        await auditLog.WriteAsync(new AuditLogEntry(
+            Guid.NewGuid(), userId, "catalog.attendees.read", "organization_event_attendees", organizationId.ToString("D"),
+            AuditLog.Metadata(("eventId", eventId), ("page", page), ("pageSize", pageSize), ("status", status)),
+            HttpContext.Connection.RemoteIpAddress?.ToString(),
+            Request.Headers["User-Agent"].ToString(), DateTime.UtcNow), ct);
+
+        var ticketPage = await tickets.ListAsync(showIds, null, requestedStatus, page, pageSize, ct, q);
+        var buyers = ticketPage.Items.Count == 0
+            ? new Dictionary<Guid, OrganizerOrderQueries.Buyer>()
+            : await orders.GetBuyersByOrderItemIdsAsync(
+                [.. ticketPage.Items.Select(ticket => ticket.OrderItemId)], includeBuyerEmail: true, ct);
+        var checkedIn = ticketPage.Items.Count == 0
+            ? new HashSet<Guid>()
+            : await checkIns.GetAcceptedTicketIdsAsync([.. ticketPage.Items.Select(ticket => ticket.TicketId)], ct);
+        var eventByShow = filterEvents
+            .SelectMany(e => e.Shows.Select(show => (show.Id, Event: e, show.StartAt)))
+            .ToDictionary(x => x.Id);
+        var rows = ticketPage.Items.Select(ticket =>
+        {
+            var owner = eventByShow[ticket.ShowId];
+            var buyer = buyers.GetValueOrDefault(ticket.OrderItemId);
+            return new OrganizerPortfolioAttendeeDto(
+                ticket.TicketId,
+                owner.Event.Id,
+                owner.Event.Title,
+                ticket.ShowId,
+                owner.StartAt,
+                ticket.SeatLabel,
+                ticket.Status,
+                ticket.CreatedAt,
+                checkedIn.Contains(ticket.TicketId),
+                MaskEmail(buyer?.BuyerEmail));
+        }).ToArray();
+
+        return Ok(ApiResponse<OrganizerPortfolioAttendeePageDto>.Ok(new OrganizerPortfolioAttendeePageDto(
+            [.. events.Select(e => new OrganizerPortfolioAttendeeEventDto(e.Id, e.Title, e.Status, e.StartAt))],
+            new PagedResult<OrganizerPortfolioAttendeeDto>(rows, ticketPage.TotalCount, ticketPage.PageNumber, ticketPage.PageSize))));
     }
 
     // ==========================================
@@ -327,6 +373,8 @@ public sealed class OrganizerEventReportsController(
         var money = await ReadMoneyAsync(showIds, window, ct);
         var orderPage = await orders.ListAsync(
             showIds, window.From, window.ToExclusive, q, page, pageSize, includeBuyerEmail: false, ct);
+        var providerFeesByOrder = await refunds.GetProviderFeesByOrderAsync(
+            [.. orderPage.Items.Select(order => order.OrderId)], ct);
 
         return Ok(ApiResponse<OrganizerRevenueReportDto>.Ok(new OrganizerRevenueReportDto(
             Header(scope.Event),
@@ -339,7 +387,13 @@ public sealed class OrganizerEventReportsController(
                 checkInTotals.CheckedInCount,
                 money.Gross,
                 money.Refunded,
-                money.Gross - money.Refunded),
+                money.Gross - money.Refunded,
+                money.PlatformFee,
+                money.PlatformFeeRefunded,
+                money.ProviderFee,
+                money.ProviderFeeStatus,
+                money.OrganizerPayable,
+                money.PayoutStatus),
             BuildShowBreakdown(scope.Event.Shows, ticketTotals, orderTotals, checkInTotals, money),
             new PagedResult<OrganizerOrderDto>(
                 [.. orderPage.Items.Select(o => new OrganizerOrderDto(
@@ -351,7 +405,16 @@ public sealed class OrganizerEventReportsController(
                     o.TicketQuantity,
                     o.CreatedAt,
                     o.PaidAt,
-                    money.RefundedByOrder.GetValueOrDefault(o.OrderId)))],
+                    money.RefundedByOrder.GetValueOrDefault(o.OrderId),
+                    o.TicketSubtotalMinor,
+                    o.PlatformFeeMinor,
+                    o.PlatformFeeRefundedMinor,
+                    o.VatOnFeeMinor,
+                    o.BuyerTotalMinor,
+                    providerFeesByOrder.GetValueOrDefault(o.OrderId)?.AmountMinor,
+                    providerFeesByOrder.GetValueOrDefault(o.OrderId)?.Status ?? "Unknown",
+                    o.OrganizerPayableMinor,
+                    o.PayoutStatus?.ToString()))],
                 orderPage.TotalCount,
                 orderPage.PageNumber,
                 orderPage.PageSize))));
@@ -362,6 +425,25 @@ public sealed class OrganizerEventReportsController(
     // ==========================================
 
     private sealed record Scope(EventDto Event, Guid[] ShowIds, Guid UserId, Guid OrganizationId);
+
+    private async Task<List<EventDto>> LoadOwnedEventsAsync(Guid userId, Guid organizationId, CancellationToken ct)
+    {
+        var events = new List<EventDto>();
+        var page = 1;
+        while (true)
+        {
+            var result = await eventQueries.SearchMyEventsAsync(new OrganizerEventFilter
+            {
+                Status = OrganizerEventStatus.All,
+                Sort = "start_desc",
+                Page = page,
+                PageSize = OrganizerEventQueries.MaxPageSize
+            }, userId, organizationId, ct);
+            events.AddRange(result.Items);
+            if (!result.HasNext) return events;
+            page++;
+        }
+    }
 
     /// <summary>
     /// Tiền trong khoảng. Gross là tổng đơn <c>Paid</c> (Booking); Refunded là tổng attempt ở
@@ -375,19 +457,49 @@ public sealed class OrganizerEventReportsController(
     private sealed record Money(
         long Gross,
         long Refunded,
+        long PlatformFee,
+        long PlatformFeeRefunded,
+        long? ProviderFee,
+        string ProviderFeeStatus,
+        long? OrganizerPayable,
+        string? PayoutStatus,
         IReadOnlyDictionary<Guid, long> RefundedByOrder,
         IReadOnlyDictionary<Guid, Guid> ShowByOrder);
 
     private async Task<Money> ReadMoneyAsync(Guid[] showIds, OrganizerWindowDto window, CancellationToken ct)
     {
-        if (showIds.Length == 0) return new Money(0, 0, new Dictionary<Guid, long>(), new Dictionary<Guid, Guid>());
+        if (showIds.Length == 0) return new Money(0, 0, 0, 0, null, "Unknown", null, null,
+            new Dictionary<Guid, long>(), new Dictionary<Guid, Guid>());
 
         var paid = await orders.ListPaidOrdersAsync(showIds, window.From, window.ToExclusive, ct);
         var refundedByOrder = await refunds.GetRefundedAmountMinorByOrderAsync(
             [.. paid.Select(p => p.OrderId)], ct);
+        var providerFees = await refunds.GetProviderFeesByOrderAsync([.. paid.Select(p => p.OrderId)], ct);
+        var providerFeeRows = paid.Select(order => providerFees.GetValueOrDefault(order.OrderId)).ToArray();
+        var providerComplete = providerFeeRows.Length > 0 && providerFeeRows.All(fee => fee?.AmountMinor is not null);
+        var providerStatus = providerComplete
+            ? providerFeeRows.Any(fee => fee!.Status == "Reported") ? "Reported" : "Reconciled"
+            : "Unknown";
+        var payableComplete = paid.Count > 0 && paid.All(order => order.OrganizerPayableMinor is not null);
+        var payoutStatus = paid.Count == 0 ? null
+            : paid.All(order => order.PayoutStatus == global::Ticketing.Booking.Domain.PayoutStatus.PayoutConfirmed
+                && !string.IsNullOrWhiteSpace(order.PayoutReference)
+                && order.PayoutConfirmedBy is not null)
+                ? "PayoutConfirmed"
+                : paid.Any(order => order.PayoutStatus is null)
+                    ? "Unknown"
+                    : paid.Select(order => order.PayoutStatus).Distinct().Count() == 1
+                        ? paid[0].PayoutStatus?.ToString()
+                        : "Mixed";
         return new Money(
             paid.Sum(p => p.AmountMinor),
             refundedByOrder.Values.Sum(),
+            paid.Sum(p => p.PlatformFeeMinor),
+            paid.Sum(p => p.PlatformFeeRefundedMinor),
+            providerComplete ? providerFeeRows.Sum(fee => fee!.AmountMinor!.Value) : null,
+            providerStatus,
+            payableComplete ? paid.Sum(p => p.OrganizerPayableMinor!.Value) : null,
+            payoutStatus,
             refundedByOrder,
             paid.ToDictionary(p => p.OrderId, p => p.ShowId));
     }

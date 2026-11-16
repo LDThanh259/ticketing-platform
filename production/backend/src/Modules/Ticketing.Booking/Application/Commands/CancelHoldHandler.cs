@@ -2,8 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Inventory.Application;
 using Ticketing.Infrastructure.Persistence;
-using Ticketing.Inventory.Infrastructure.Persistence;
 
 namespace Ticketing.Booking.Application.Commands;
 
@@ -36,14 +36,19 @@ public sealed record CancelHoldResult(
 public sealed class CancelHoldHandler(
     ICrossModuleUnitOfWork uow,
     BookingDbContext bookingDb,
-    InventoryDbContext inventoryDb)
+    IInventoryReservationService inventory)
 {
-    public async Task<CancelHoldResult> HandleAsync(
-        Guid holdId, Guid actorId, CancellationToken ct)
+    public Task<CancelHoldResult> HandleAsync(Guid holdId, Guid actorId, CancellationToken ct) =>
+        HandleAsync(holdId, actorId, allowPendingOrderCancellation: false, ct);
+
+    public Task<CancelHoldResult> CancelPendingOrderAsync(Guid holdId, Guid actorId, CancellationToken ct) =>
+        HandleAsync(holdId, actorId, allowPendingOrderCancellation: true, ct);
+
+    private async Task<CancelHoldResult> HandleAsync(
+        Guid holdId, Guid actorId, bool allowPendingOrderCancellation, CancellationToken ct)
     {
         var dbNow = await uow.BeginAsync(ct);
         uow.Enlist(bookingDb);
-        uow.Enlist(inventoryDb);
 
         try
         {
@@ -69,6 +74,16 @@ public sealed class CancelHoldHandler(
             var order = await bookingDb.Orders.SingleOrDefaultAsync(o => o.HoldId == holdId, ct);
             if (order?.Status == OrderStatus.PendingPayment && order.ExpiresAt <= dbNow)
                 order.Status = OrderStatus.Expired;
+
+            if (order?.Status == OrderStatus.PendingPayment && allowPendingOrderCancellation)
+            {
+                order.Status = OrderStatus.Expired;
+                await ReleaseHoldInventoryAsync(hold, dbNow, ct);
+                hold.Status = HoldStatus.Cancelled;
+                await bookingDb.SaveChangesAsync(ct);
+                await uow.CommitAsync(ct);
+                return CancelHoldResult.Ok(holdId, HoldStatus.Cancelled);
+            }
 
             // A still-payable/paid order owns this hold. A stale PendingPayment row is
             // changed to Expired under its row lock and no longer blocks the effective state.
@@ -155,91 +170,10 @@ public sealed class CancelHoldHandler(
     }
 
     /// <summary>
-    /// Trả ghế + capacity GA về kho trong CÙNG transaction của Booking. Điều kiện
-    /// "ActiveHoldId = @holdId" / "Released = FALSE" làm thao tác idempotent ở tầng DB:
-    /// chạy lần hai không update được dòng nào nên không thể release trùng.
+    /// Yêu cầu Inventory giải phóng ghế và capacity GA trong transaction hiện tại.
     /// </summary>
     private async Task ReleaseHoldInventoryAsync(Hold hold, DateTime dbNow, CancellationToken ct)
     {
-        var conn = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
-        var tx = uow.Transaction;
-
-        var seatIds = hold.Items
-            .Where(i => i.InventoryUnitId.HasValue)
-            .Select(i => i.InventoryUnitId!.Value)
-            .Distinct()
-            .OrderBy(id => id) // ADR-004: thứ tự khóa ổn định
-            .ToArray();
-
-        if (seatIds.Length > 0)
-        {
-            await using var seatCmd = new NpgsqlCommand(
-                """
-                WITH locked AS MATERIALIZED (
-                    SELECT u."Id"
-                    FROM "inventory_units" u
-                    WHERE u."Id" = ANY(@ids)
-                      AND u."ActiveHoldId" = @holdId
-                      AND u."Status" = 'Held'
-                    ORDER BY u."Id"
-                    FOR UPDATE OF u
-                )
-                UPDATE "inventory_units"
-                SET "Status" = 'Available',
-                    "ActiveHoldId" = NULL,
-                    "HoldExpiresAt" = NULL,
-                    "Version" = "Version" + 1
-                FROM locked
-                WHERE "inventory_units"."Id" = locked."Id"
-                """,
-                conn, tx);
-            seatCmd.Parameters.Add(new NpgsqlParameter<Guid[]>("ids", seatIds));
-            seatCmd.Parameters.AddWithValue("holdId", hold.Id);
-            await seatCmd.ExecuteNonQueryAsync(ct);
-        }
-
-        // GA: đánh dấu Released rồi decrement HeldQuantity gộp theo bucket, một statement CTE
-        // để không có khoảng hở state giữa 2 lệnh (cùng pattern sweep trong Inventory).
-        await using var gaCmd = new NpgsqlCommand(
-            """
-            WITH released AS (
-                UPDATE "inventory_bucket_holds"
-                SET "Released" = TRUE
-                WHERE "Id" IN (
-                    SELECT h."Id"
-                    FROM "inventory_bucket_holds" h
-                    WHERE h."HoldId" = @holdId
-                      AND h."Released" = FALSE
-                      AND h."ExpiresAt" > @dbNow
-                    ORDER BY h."BucketId", h."Id"
-                    FOR UPDATE
-                )
-                RETURNING "BucketId", "Quantity"
-            ), agg AS (
-                SELECT "BucketId", SUM("Quantity")::int AS qty
-                FROM released
-                GROUP BY "BucketId"
-            ), locked_buckets AS MATERIALIZED (
-                SELECT b."Id"
-                FROM "inventory_buckets" b
-                JOIN agg a ON a."BucketId" = b."Id"
-                ORDER BY b."Id"
-                FOR UPDATE OF b
-            ), decremented AS (
-                UPDATE "inventory_buckets" b
-                SET "HeldQuantity" = b."HeldQuantity" - agg.qty,
-                    "Version" = b."Version" + 1
-                FROM agg
-                JOIN locked_buckets l ON l."Id" = agg."BucketId"
-                WHERE b."Id" = agg."BucketId"
-                  AND b."HeldQuantity" >= agg.qty
-                RETURNING b."Id"
-            )
-            SELECT COUNT(*) FROM decremented;
-            """,
-            conn, tx);
-        gaCmd.Parameters.AddWithValue("holdId", hold.Id);
-        gaCmd.Parameters.AddWithValue("dbNow", dbNow);
-        await gaCmd.ExecuteNonQueryAsync(ct);
+        await inventory.ReleaseHoldAsync(hold.Id, dbNow, ct);
     }
 }

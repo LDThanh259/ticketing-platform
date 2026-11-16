@@ -1,0 +1,54 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="page-Android-001" name="001 · 05-Ha-tang · MainActivity">
+    <mxGraphModel grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2950" pageHeight="1890" background="#ffffff">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="Android · 001/001 · 05-Ha-tang" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=25;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="45" y="22" width="2860" height="36" />
+        </mxCell>
+        <mxCell id="subtitle" value="Đầy đủ member khai báo · Ô nét đứt là tham chiếu tới lớp ở trang/file khác · Hover xem source và các member tạo quan hệ" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=16;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="45" y="66" width="2860" height="28" />
+        </mxCell>
+        <mxCell id="type-2ee59e6e93bb8d" value="«class» MainActivity : Activity" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#eaf2f8;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="com.ticketbox.scanner.MainActivity&#10;production/android-scanner/app/src/main/java/com/ticketbox/scanner/MainActivity.java:28" evidence="production/android-scanner/app/src/main/java/com/ticketbox/scanner/MainActivity.java:28" typeKey="Java::com.ticketbox.scanner.MainActivity" representation="full" memberCount="20">
+          <mxGeometry as="geometry" x="50" y="140" width="1050" height="564" />
+        </mxCell>
+        <mxCell id="type-2ee59e6e93bb8d-body" value="── TRƯỜNG / HẰNG ──&#10;- CAMERA_PERMISSION_REQUEST: int {static final}&#10;- PREFS: String {static final}&#10;- SERVER_KEY: String {static final}&#10;- CAMERA: String {static final}&#10;- webView: WebView&#10;- loadError: TextView&#10;- serverOrigin: String&#10;- pendingCameraRequest: PermissionRequest&#10;── PHƯƠNG THỨC ──&#10;# onCreate(state: Bundle): void&#10;- buildView(): void&#10;- handleWebPermission(request: PermissionRequest): void&#10;+ onRequestPermissionsResult(requestCode: int, permissions: String[], grantResults: int[]): void&#10;- isServerOrigin(origin: Uri): boolean&#10;- isConfiguredLocalHttpHost(url: Uri): boolean&#10;- showServerDialog(firstRun: boolean): void&#10;- normalizeServerOrigin(value: String): String&#10;- loadScanner(): void&#10;- dp(value: int): int&#10;+ onBackPressed(): void&#10;# onDestroy(): void&#10;&#10;Nguồn: MainActivity.java:28" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=16;fontStyle=0;" vertex="1" parent="type-2ee59e6e93bb8d">
+          <mxGeometry as="geometry" x="12" y="64" width="1024" height="498" />
+        </mxCell>
+        <mxCell id="type-7dcdaa7f4b48e8" value="«anonymous class» WebViewClient anonymous @98 : WebViewClient" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#f4f4f4;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="com.ticketbox.scanner.WebViewClient@98&#10;production/android-scanner/app/src/main/java/com/ticketbox/scanner/MainActivity.java:98" evidence="production/android-scanner/app/src/main/java/com/ticketbox/scanner/MainActivity.java:98" typeKey="Java::com.ticketbox.scanner.WebViewClient@98" representation="full" memberCount="3">
+          <mxGeometry as="geometry" x="50" y="749" width="1050" height="204" />
+        </mxCell>
+        <mxCell id="type-7dcdaa7f4b48e8-body" value="── PHƯƠNG THỨC ──&#10;+ shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): boolean&#10;+ onPageFinished(view: WebView, url: String): void&#10;+ onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError): void&#10;&#10;Nguồn: MainActivity.java:98" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=16;fontStyle=0;" vertex="1" parent="type-7dcdaa7f4b48e8">
+          <mxGeometry as="geometry" x="12" y="64" width="1024" height="138" />
+        </mxCell>
+        <mxCell id="type-7f22141c54b967" value="«anonymous class» WebChromeClient anonymous @123 : WebChromeClient" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=57;horizontal=1;rounded=0;fillColor=#f4f4f4;swimlaneFillColor=#ffffff;strokeColor=#738a9c;fontSize=18;fontStyle=1;align=left;spacingLeft=12;" vertex="1" parent="1" tooltip="com.ticketbox.scanner.WebChromeClient@123&#10;production/android-scanner/app/src/main/java/com/ticketbox/scanner/MainActivity.java:123" evidence="production/android-scanner/app/src/main/java/com/ticketbox/scanner/MainActivity.java:123" typeKey="Java::com.ticketbox.scanner.WebChromeClient@123" representation="full" memberCount="2">
+          <mxGeometry as="geometry" x="50" y="998" width="1050" height="184" />
+        </mxCell>
+        <mxCell id="type-7f22141c54b967-body" value="── PHƯƠNG THỨC ──&#10;+ onPermissionRequest(request: PermissionRequest): void&#10;+ onPermissionRequestCanceled(request: PermissionRequest): void&#10;&#10;Nguồn: MainActivity.java:123" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=16;fontStyle=0;" vertex="1" parent="type-7f22141c54b967">
+          <mxGeometry as="geometry" x="12" y="64" width="1024" height="118" />
+        </mxCell>
+        <mxCell id="e0" value="«uses»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=12;labelBackgroundColor=#ffffff;edgeStyle=segmentEdgeStyle;rounded=0;strokeColor=#879aa8;exitX=1;exitY=0.5;entryX=1;entryY=0.5;endArrow=open;endFill=0;dashed=1;" edge="1" parent="1" source="type-2ee59e6e93bb8d" target="type-7dcdaa7f4b48e8" tooltip="new WebViewClient: com.ticketbox.scanner.WebViewClient@98&#10;production/android-scanner/app/src/main/java/com/ticketbox/scanner/MainActivity.java:98" evidence="production/android-scanner/app/src/main/java/com/ticketbox/scanner/MainActivity.java:98">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1200" y="422.0" />
+              <mxPoint x="1200" y="851.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e1" value="«uses»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=12;labelBackgroundColor=#ffffff;edgeStyle=segmentEdgeStyle;rounded=0;strokeColor=#879aa8;exitX=1;exitY=0.5;entryX=1;entryY=0.5;endArrow=open;endFill=0;dashed=1;" edge="1" parent="1" source="type-2ee59e6e93bb8d" target="type-7f22141c54b967" tooltip="new WebChromeClient: com.ticketbox.scanner.WebChromeClient@123&#10;production/android-scanner/app/src/main/java/com/ticketbox/scanner/MainActivity.java:123" evidence="production/android-scanner/app/src/main/java/com/ticketbox/scanner/MainActivity.java:123">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1213" y="422.0" />
+              <mxPoint x="1213" y="1090.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="footer" value="3 kiểu/module đầy đủ · 0 tham chiếu · 2 quan hệ có căn cứ · + public, - private, # protected, ~ internal · Cấu trúc source, không phải ERD" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;fontSize=15;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="45" y="1850" width="2860" height="26" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

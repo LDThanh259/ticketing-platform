@@ -26,6 +26,7 @@ public sealed class InMemoryUserStore
         int RowVersion);
 
     private readonly InMemoryRbacStore _rbac;
+    internal InMemoryRbacStore RbacStore => _rbac;
 
     public ConcurrentDictionary<Guid, UserRow> Users { get; } = new();
     public ConcurrentDictionary<string, Guid> UsersBySubject { get; } = new();
@@ -92,7 +93,13 @@ public sealed class InMemoryUserStore
             return existing;
         }
 
-        var id = Guid.NewGuid();
+        var id = Guid.TryParse(externalSubject, out var parsedId) ? parsedId : Guid.NewGuid();
+        if (Users.TryGetValue(id, out var existingById))
+        {
+            UsersBySubject[externalSubject] = id;
+            return existingById;
+        }
+
         var row = CreateRow(id, externalSubject, email, displayName, "active");
         Users[id] = row;
         UsersBySubject[externalSubject] = id;

@@ -1,0 +1,104 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-UC26-13" name="SEQ-UC26-13" useCaseId="UC26-13" useCaseFile="../../usecase/uc-full-he-thong.drawio" useCasePage="group-26-2">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageScale="1" pageWidth="3200" pageHeight="1550" background="#ffffff" tooltips="1" connect="1" arrows="1">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="SEQ-UC26-13 · Đối chiếu số liệu tài chính của đơn theo tác vụ nền" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=27;">
+          <mxGeometry as="geometry" x="40" y="20" width="3120" height="42" />
+        </mxCell>
+        <mxCell id="subtitle" value="1 use case ↔ 1 sequence · Lời gọi/điều kiện giữ tên theo source · Nguồn và phần gộp chi tiết trong TRACEABILITY.md" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=17;">
+          <mxGeometry as="geometry" x="40" y="72" width="3120" height="30" />
+        </mxCell>
+        <mxCell id="frame-0" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:98 — await advisoryLock.ExecuteScalarAsync(ct)is not true">
+          <mxGeometry as="geometry" x="25" y="473" width="3150" height="778" />
+        </mxCell>
+        <mxCell id="lane-0" value="Timer / host startup" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="20.0" y="120" width="230" height="1340" />
+        </mxCell>
+        <mxCell id="lane-1" value="FinancialOrderReconciliationWorker" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="1485.0" y="120" width="230" height="1340" />
+        </mxCell>
+        <mxCell id="lane-2" value="PostgreSQL&#10;EF Core / Npgsql" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="2950.0" y="120" width="230" height="1340" />
+        </mxCell>
+        <mxCell id="annotation-0" value="Trigger thực: Timer / host startup. Actor UC tham gia với vai trò nhận kết quả / vận hành; không tự thêm request React." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="220" width="2960" height="36" />
+        </mxCell>
+        <mxCell id="annotation-1" value="[await advisoryLock.ExecuteScalarAsync(ct)is not true]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="481" width="2960" height="40" />
+        </mxCell>
+        <mxCell id="divider-2" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="564" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-2" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="566" width="2960" height="35" />
+        </mxCell>
+        <mxCell id="message-1" value="1. ReconcileAsync(ct)" edge="1" parent="1" source="lane-0" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.10149253731343283;entryY=0.10149253731343283;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:89 — Ticketing.Api.FinancialOrderReconciliationWorker.ReconcileAsync" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:89 — Ticketing.Api.FinancialOrderReconciliationWorker.ReconcileAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-2" value="2. OpenAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.13507462686567165;entryY=0.13507462686567165;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:93 — connection.OpenAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:93 — connection.OpenAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-3" value="3. Kết quả OpenAsync" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.16865671641791044;entryY=0.16865671641791044;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:93 — connection.OpenAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:93 — connection.OpenAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-4" value="4. ExecuteScalarAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.20223880597014926;entryY=0.20223880597014926;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:98 — advisoryLock.ExecuteScalarAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:98 — advisoryLock.ExecuteScalarAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-5" value="5. Kết quả ExecuteScalarAsync" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.23582089552238805;entryY=0.23582089552238805;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:98 — advisoryLock.ExecuteScalarAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:98 — advisoryLock.ExecuteScalarAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-6" value="6. return;" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2992537313432836;entryY=0.2992537313432836;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:98 — return;" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:98 — return;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-7" value="7. BeginTransactionAsync(IsolationLevel.RepeatableRead, ct)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.35895522388059703;entryY=0.35895522388059703;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:101 — connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:101 — connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-8" value="8. Kết quả BeginTransactionAsync" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3925373134328358;entryY=0.3925373134328358;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:101 — connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:101 — connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-9" value="9. ExecuteNonQueryAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4261194029850746;entryY=0.4261194029850746;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:103 — readOnly.ExecuteNonQueryAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:103 — readOnly.ExecuteNonQueryAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-10" value="10. Kết quả ExecuteNonQueryAsync" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4597014925373134;entryY=0.4597014925373134;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:103 — readOnly.ExecuteNonQueryAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:103 — readOnly.ExecuteNonQueryAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-11" value="11. ExecuteNonQueryAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.49328358208955225;entryY=0.49328358208955225;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:105 — timeout.ExecuteNonQueryAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:105 — timeout.ExecuteNonQueryAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-12" value="12. Kết quả ExecuteNonQueryAsync" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5268656716417911;entryY=0.5268656716417911;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:105 — timeout.ExecuteNonQueryAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:105 — timeout.ExecuteNonQueryAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-13" value="13. ExecuteReaderAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5604477611940298;entryY=0.5604477611940298;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:111 — command.ExecuteReaderAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:111 — command.ExecuteReaderAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-14" value="14. Kết quả ExecuteReaderAsync" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5940298507462687;entryY=0.5940298507462687;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:111 — command.ExecuteReaderAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:111 — command.ExecuteReaderAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-15" value="15. ExecuteReaderAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6276119402985074;entryY=0.6276119402985074;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:117 — command.ExecuteReaderAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:117 — command.ExecuteReaderAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-16" value="16. Kết quả ExecuteReaderAsync" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6611940298507463;entryY=0.6611940298507463;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:117 — command.ExecuteReaderAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:117 — command.ExecuteReaderAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-17" value="17. ExecuteScalarAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6947761194029851;entryY=0.6947761194029851;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:121 — command.ExecuteScalarAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:121 — command.ExecuteScalarAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-18" value="18. Kết quả ExecuteScalarAsync" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7283582089552239;entryY=0.7283582089552239;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:121 — command.ExecuteScalarAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:121 — command.ExecuteScalarAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-19" value="19. CommitAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7619402985074627;entryY=0.7619402985074627;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:123 — transaction.CommitAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:123 — transaction.CommitAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-20" value="20. Kết quả CommitAsync" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7955223880597015;entryY=0.7955223880597015;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:123 — transaction.CommitAsync(ct)" tooltip="production/backend/src/Ticketing.Api/FinancialOrderReconciliationWorker.cs:123 — transaction.CommitAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="footer" value="Source là căn cứ; actor/trigger và UI không được tự thay bằng database. Dòng return/throw kết thúc lời gọi tương ứng; các fragment biểu diễn nhánh nguồn. Call gộp vẫn có tên và source trong truy vết." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="40" y="1485" width="3120" height="45" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

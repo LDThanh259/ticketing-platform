@@ -158,12 +158,44 @@ export interface paths {
         };
         /**
          * @description Revenue/performance report for ONE event: summary + per-show breakdown + a server-paged order table. It reads exactly the same sources as the overview operation, so the two screens cannot disagree.
-         *     Money is in minor units of the event's single currency. grossRevenueMinor counts only Paid orders in the window; refundedRevenueMinor counts only payment attempts already confirmed as Refunded; netRevenueMinor is their difference. Holds and pending/expired/cancelled orders are never counted as revenue. Refunds are whole-attempt: there is no partial refund, so an attempt's full amount moves to refunded. netRevenueMinor is NOT net of fees - the product has no fee, commission or payout model in any module. When one is added, expose feeMinor and redefine net; do not reuse this field name for the other meaning. `currency` is always the EVENT's currency, even when the window contains no Paid order - an empty window must not render "0 VND" for a USD event.
+         *     Money is in minor units of the event's single currency. grossRevenueMinor counts only Paid orders in the window; refundedRevenueMinor counts only payment attempts already confirmed as Refunded; netRevenueMinor is their difference. Holds and pending/expired/cancelled orders are never counted as revenue. Refunds are whole-attempt: there is no partial refund, so an attempt's full amount moves to refunded. netRevenueMinor remains gross ticket revenue minus confirmed refunds. It does not subtract platform or provider fees; those are exposed separately and must not change the meaning of this field. `currency` is always the EVENT's currency, even when the window contains no Paid order - an empty window must not render "0 VND" for a USD event.
          *     `from`/`to` are calendar dates and are interpreted as UTC. A value with no offset is treated as UTC midnight, never as the server's local time.
          *     Requires catalog.events.reports.read in the current organization. Supplying `q` additionally requires catalog.events.attendees.read - see the parameter.
          */
         get: operations["getMyEventRevenueReport"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/events/{eventId}/editor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEventEditor"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/events/{eventId}/editor/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["saveEventDraft"];
         post?: never;
         delete?: never;
         options?: never;
@@ -203,6 +235,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalog/shows/{showId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateCatalogShowSchedule"];
+        post?: never;
+        delete: operations["deleteCatalogShow"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/shows/{showId}/configuration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["saveCatalogShowConfiguration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/shows/{showId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCatalogShowPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalog/shows/{showId}/ticket-types": {
         parameters: {
             query?: never;
@@ -229,7 +309,7 @@ export interface paths {
         get?: never;
         put: operations["updateCatalogTicketType"];
         post?: never;
-        delete?: never;
+        delete: operations["deleteCatalogTicketType"];
         options?: never;
         head?: never;
         patch?: never;
@@ -367,6 +447,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/booking/holds/{holdId}/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Owner-only checkout quote using the active FeePolicy for the hold currency. Checkout is unavailable when no active policy supports that currency. Pass BuyerTotalMinor and FeePolicyVersion to createOrder so changed prices or policies are detected before an order is written. */
+        get: operations["getBookingFeeQuote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/booking/orders": {
         parameters: {
             query?: never;
@@ -378,7 +475,7 @@ export interface paths {
         get: operations["listOrders"];
         put?: never;
         /**
-         * @description Turn an active hold into a PendingPayment order. Price and amountMinor are recomputed server-side from Catalog; acceptedTotal is only compared, never trusted. Does NOT call a payment gateway and does NOT flip the hold to Converted — PaymentSettlementService owns that transition.
+         * @description Turn an active hold into a PendingPayment order. Ticket subtotal and the active FeePolicy are recomputed server-side. acceptedTotal must match the buyer total and acceptedFeePolicyVersion must match the active policy. Does NOT call a payment gateway and does NOT flip the hold to Converted — PaymentSettlementService owns that transition.
          *     `Idempotency-Key` is scoped to operation `orders:create` and the authenticated actor — deliberately a different scope from `holds:create`, so the same key that created a hold cannot create an order. The server hashes the canonicalized payload. Same key and equivalent payload replays the original orderId with 200; same key with a different payload is 409 IDEMPOTENCY_KEY_REUSED; an earlier attempt with the same key still running is retryable 409 CONCURRENT_MODIFICATION with `Retry-After`.
          */
         post: operations["createOrder"];
@@ -786,10 +883,464 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/fee-policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Requires financial.fee-policies.manage.global. */
+        get: operations["listFeePolicies"];
+        put?: never;
+        post: operations["createFeePolicyDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/fee-policies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getFeePolicy"];
+        put: operations["editFeePolicyDraft"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/fee-policies/{id}/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["validateFeePolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/fee-policies/{id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["publishFeePolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/fee-policies/{firstId}/compare/{secondId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["compareFeePolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/financial/orders/{orderId}/payout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Requires financial.payouts.manage.global. Reference and confirmer are finance/admin-only. */
+        get: operations["getOrderPayout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/financial/orders/{orderId}/payout/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reconcileOrderPayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/financial/orders/{orderId}/payout/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["scheduleOrderPayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/financial/orders/{orderId}/payout/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirmOrderPayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/payments/{id}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["requestPaymentRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Requires financial.payments.review.global. */
+        get: operations["adminListOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/orders/{orderId}/manual-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Requires financial.payments.confirm.manual.global. Mutations require PrivilegedMfa and CSRF for browser sessions. Receipt, Paid transition, inventory sale, payment.confirmed and audit commit atomically. Rejects expired orders or any existing payment attempt. Reference is unique per organization and method; replay with matching order and money is idempotent. No payment provider is contacted. */
+        post: operations["adminManualPaymentOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/orders/{orderId}/issue-tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Requires ticketing.tickets.issue.global. Mutations require PrivilegedMfa and CSRF for browser sessions. Uses the existing idempotent issuer; only paid orders receive tickets. This does not create an order or bypass payment. */
+        post: operations["adminIssueTicketsOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/orders/{orderId}/reconcile-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Requires financial.payments.review.global. Mutations require PrivilegedMfa and CSRF for browser sessions. Queries the configured provider server-to-server and uses the verified settlement path. Failed or pending queries do not manually set Paid. */
+        post: operations["adminReconcilePaymentOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog/events/mine/{eventId}/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Requires catalog.events.reports.read. Organization membership and event ownership are checked on the server. */
+        get: operations["organizerListOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog/events/mine/{eventId}/orders/{orderId}/manual-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Requires financial.payments.confirm.manual.org. Mutations require PrivilegedMfa and CSRF for browser sessions. Organization membership and event ownership are checked on the server. Receipt, Paid transition, inventory sale, payment.confirmed and audit commit atomically. Rejects expired orders or any existing payment attempt. Reference is unique per organization and method; replay with matching order and money is idempotent. No payment provider is contacted. */
+        post: operations["organizerManualPaymentOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog/events/mine/{eventId}/orders/{orderId}/issue-tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Requires ticketing.tickets.issue.org. Mutations require PrivilegedMfa and CSRF for browser sessions. Organization membership and event ownership are checked on the server. Uses the existing idempotent issuer; only paid orders receive tickets. This does not create an order or bypass payment. */
+        post: operations["organizerIssueTicketsOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog/events/mine/{eventId}/orders/{orderId}/reconcile-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Requires financial.payments.review.org. Mutations require PrivilegedMfa and CSRF for browser sessions. Organization membership and event ownership are checked on the server. Queries the configured provider server-to-server and uses the verified settlement path. Failed or pending queries do not manually set Paid. */
+        post: operations["organizerReconcilePaymentOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/financial/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Requires financial.payouts.manage.global. Search event metadata without requiring catalog administrator permission. */
+        get: operations["listPayoutEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/financial/events/{eventId}/payout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Requires financial.payouts.manage.global. Aggregates financial orders across all event shows; unpaid orders are excluded. Groups preserve per-order payout state. Null amounts are unknown, not zero. The version fingerprints event currency, show IDs and the financial order snapshot. */
+        get: operations["getEventPayout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/financial/events/{eventId}/payout/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Requires financial.payouts.manage.global and PrivilegedMfa. Browser writes require CSRF. Moves only the selected source group (Calculated -> Reconciled -> PayoutScheduled -> PayoutConfirmed). Locks financial orders, checks the preview version/count/total, and commits all selected order changes plus audit together. Already confirmed orders are untouched. A changed preview, pending refund, unknown/negative amount or currency mismatch returns 409 without partial writes. Confirmation records a single payment reference on every order in this group. This records an externally completed payout; it does not initiate a bank transfer. */
+        post: operations["reconcileEventPayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/financial/events/{eventId}/payout/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Requires financial.payouts.manage.global and PrivilegedMfa. Browser writes require CSRF. Moves only the selected source group (Calculated -> Reconciled -> PayoutScheduled -> PayoutConfirmed). Locks financial orders, checks the preview version/count/total, and commits all selected order changes plus audit together. Already confirmed orders are untouched. A changed preview, pending refund, unknown/negative amount or currency mismatch returns 409 without partial writes. Confirmation records a single payment reference on every order in this group. This records an externally completed payout; it does not initiate a bank transfer. */
+        post: operations["scheduleEventPayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/financial/events/{eventId}/payout/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Requires financial.payouts.manage.global and PrivilegedMfa. Browser writes require CSRF. Moves only the selected source group (Calculated -> Reconciled -> PayoutScheduled -> PayoutConfirmed). Locks financial orders, checks the preview version/count/total, and commits all selected order changes plus audit together. Already confirmed orders are untouched. A changed preview, pending refund, unknown/negative amount or currency mismatch returns 409 without partial writes. Confirmation records a single payment reference on every order in this group. This records an externally completed payout; it does not initiate a bank transfer. */
+        post: operations["confirmEventPayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        EventPayoutGroup: {
+            /** @enum {string} */
+            status: "Calculated" | "Reconciled" | "PayoutScheduled" | "PayoutConfirmed";
+            orderCount: number;
+            /** Format: int64 */
+            amountMinor: number | null;
+            canTransition: boolean;
+        };
+        EventPayoutOrder: {
+            /** Format: uuid */
+            orderId: string;
+            orderStatus: string;
+            status: string | null;
+            /** Format: int64 */
+            amountMinor: number | null;
+            currency: string;
+            referenceId: string | null;
+            /** Format: date-time */
+            confirmedAt: string | null;
+        };
+        EventPayoutSummary: {
+            /** Format: uuid */
+            eventId: string;
+            title: string;
+            /** Format: uuid */
+            organizationId: string;
+            currency: string;
+            version: string;
+            blockedReason: string | null;
+            totalOrders: number;
+            /** Format: int64 */
+            outstandingAmountMinor: number | null;
+            /** Format: int64 */
+            confirmedAmountMinor: number | null;
+            unknownOrderCount: number;
+            groups: components["schemas"]["EventPayoutGroup"][];
+            orders: {
+                total: number;
+                page: number;
+                pageSize: number;
+                items: components["schemas"]["EventPayoutOrder"][];
+            };
+        };
+        OperatorOrder: {
+            /** Format: uuid */
+            orderId: string;
+            eventName: string | null;
+            status: string;
+            /** Format: int64 */
+            amountMinor: number;
+            currency: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            paidAt: string | null;
+            /** Format: date-time */
+            showStartAt: string | null;
+            ticketQuantity: number;
+            issuedTickets: number;
+            paymentProvider: string | null;
+            paymentStatus: string | null;
+            hasPaymentAttempt: boolean;
+        };
+        OperatorOrderPage: {
+            items: components["schemas"]["OperatorOrder"][];
+            total: number;
+            page: number;
+            pageSize: number;
+        };
         NotificationKey: {
             /** @description Notification key ổn định, dùng làm `NotificationTemplate.Code`. KHÔNG phải tên hiển thị — đổi tên hiển thị không được làm hỏng template đã lưu. */
             key: string;
@@ -1010,7 +1561,7 @@ export interface components {
             currency: components["schemas"]["Currency"];
             /**
              * Format: int64
-             * @description Gross minus confirmed refunds. NOT net of fees - the product has no fee or commission model. Source: Payment `payment_attempts` where `Status = Refunded`, mapped back to shows through Booking.
+             * @description Gross minus confirmed refunds, without subtracting platform or provider fees. Source: Payment `payment_attempts` where `Status = Refunded`, mapped back to shows through Booking.
              */
             netRevenueMinor: number;
             byShow: components["schemas"]["OrganizerShowTotal"][];
@@ -1079,6 +1630,22 @@ export interface components {
             refundedRevenueMinor: number;
             /** Format: int64 */
             netRevenueMinor: number;
+            /** Format: int64 */
+            platformFeeMinor: number;
+            /** Format: int64 */
+            platformFeeRefundedMinor: number;
+            /**
+             * Format: int64
+             * @description Null while provider evidence is unknown.
+             */
+            providerFeeMinor: number | null;
+            providerFeeStatus: components["schemas"]["ProviderFeeStatus"];
+            /**
+             * Format: int64
+             * @description Null for historical orders whose payout is unknown; may be negative after a refund if platform fees are retained.
+             */
+            organizerPayableMinor: number | null;
+            payoutStatus: components["schemas"]["PayoutStatus"] | null | "Mixed";
         };
         /** @description One buyer order. Carries no buyer identity — the order table is the money view; the attendee view (`/attendees`) is where buyer contact is exposed. */
         OrganizerOrderRow: {
@@ -1088,7 +1655,10 @@ export interface components {
             showId: string;
             /** @description PendingPayment | Paid | Expired | Cancelled | LateSuccessRefundPending */
             status: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Ticket subtotal; keeps the existing meaning.
+             */
             amountMinor: number;
             currency: components["schemas"]["Currency"];
             ticketQuantity: number;
@@ -1098,6 +1668,28 @@ export interface components {
             paidAt?: string | null;
             /** Format: int64 */
             refundedAmountMinor: number;
+            /** Format: int64 */
+            ticketSubtotalMinor: number;
+            /** Format: int64 */
+            platformFeeMinor: number;
+            /** Format: int64 */
+            platformFeeRefundedMinor: number;
+            /** Format: int64 */
+            vatOnFeeMinor: number;
+            /** Format: int64 */
+            buyerTotalMinor: number;
+            /**
+             * Format: int64
+             * @description Null while provider evidence is unknown.
+             */
+            providerFeeMinor: number | null;
+            providerFeeStatus: components["schemas"]["ProviderFeeStatus"];
+            /**
+             * Format: int64
+             * @description May be negative after a refund if platform fees are retained.
+             */
+            organizerPayableMinor: number | null;
+            payoutStatus: components["schemas"]["PayoutStatus"] | null;
         };
         OrganizerOrderPage: {
             items: components["schemas"]["OrganizerOrderRow"][];
@@ -1123,13 +1715,32 @@ export interface components {
             type: string;
             title: string;
             status: number;
-            /** @description BusinessErrorCodes value. Booking: 1001 validation, 1002 auth, 1004 not found, 5002 hold expired, 5003 price changed, 5004 inventory unavailable, 5005 idempotency key reused, 5006 concurrent modification, 5007 duplicate seat, 5008 quantity out of range, 5009 ticket type not active, 5010 order already created, 5011 hold not active. */
+            /** @description BusinessErrorCodes value. Booking: 1001 validation, 1002 auth, 1004 not found, 5002 hold expired, 5003 price changed, 5004 inventory unavailable, 5005 idempotency key reused, 5006 concurrent modification, 5007 duplicate seat, 5008 quantity out of range, 5009 ticket type not active, 5010 order already created, 5011 hold not active, 5013 fee policy unavailable, 5014 fee exceeds ticket subtotal. */
             code: number;
             message: string;
             detail?: string;
             correlationId: string;
             /** @description Booking-only stable extension, e.g. INVENTORY_UNAVAILABLE, PRICE_CHANGED, CONCURRENT_MODIFICATION. */
             errorCode?: string;
+            /**
+             * Format: int64
+             * @description Ticket subtotal in PRICE_CHANGED problem responses.
+             */
+            amountMinor?: number;
+            /** Format: int64 */
+            ticketSubtotalMinor?: number;
+            /** Format: int64 */
+            platformFeeMinor?: number;
+            /** Format: int64 */
+            vatOnFeeMinor?: number;
+            /**
+             * Format: int64
+             * @description New amount the buyer must confirm.
+             */
+            buyerTotalMinor?: number;
+            /** @enum {string} */
+            feeBearer?: "Organizer";
+            feePolicyVersion?: number;
             errors?: {
                 field?: string;
                 code: string;
@@ -1168,6 +1779,8 @@ export interface components {
             name: string;
         };
         CreateEventRequest: {
+            /** @description Event-specific venue name and address, associated with the selected venueId. */
+            venueSnapshot?: components["schemas"]["EventVenueSnapshot"] | null;
             title: string;
             description?: string | null;
             /** @description Canonical category slugs. Unknown or inactive slugs are rejected. */
@@ -1198,12 +1811,22 @@ export interface components {
         };
         UpdateEventRequest: components["schemas"]["CreateEventRequest"];
         /**
-         * @description ISO 4217 code of the event's single ticket-pricing currency. One event prices every ticket type in one currency. Omit on create to get the default VND; on update, omit or send the current value to keep it. An unknown code is rejected with error code 3019 (EventCurrencyNotSupported) and is never silently replaced by VND. Once the event has orders or payments, changing it is rejected with error code 3020 (EventCurrencyChangeLocked) because orders captured their currency at checkout. There is no FX conversion: the code is the unit, not a rate.
-         * @default VND
-         * @example VND
+         * @description ISO 4217 code of the event's single ticket-pricing currency. One event prices every ticket type in one currency. Omit on create to get the default USD. Existing events keep their stored currency, including VND. On update, omit or send the current value to keep it. An unknown code is rejected with error code 3019 (EventCurrencyNotSupported). Once the event has orders or payments, changing it is rejected with error code 3020 (EventCurrencyChangeLocked) because orders captured their currency at checkout. There is no FX conversion: the code is the unit, not a rate.
+         * @default USD
+         * @example USD
          * @enum {string}
          */
         Currency: "VND" | "USD" | "EUR" | "GBP";
+        /** @description Venue name and address captured when the event selects its venue. */
+        EventVenueSnapshot: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            province?: string | null;
+            district?: string | null;
+            ward?: string | null;
+            addressDetail?: string | null;
+        };
         EventDto: {
             /** Format: uuid */
             id?: string;
@@ -1213,6 +1836,7 @@ export interface components {
             mode?: 0 | 1;
             /** Format: uuid */
             venueId?: string | null;
+            venueSnapshot?: components["schemas"]["EventVenueSnapshot"] | null;
             /** Format: uuid */
             bannerMediaId?: string | null;
             /** Format: uuid */
@@ -1306,9 +1930,170 @@ export interface components {
             status: number;
             /** Format: uuid */
             mapVersionId?: string | null;
+            /** @default 1 */
+            configRevision: number;
             /** Format: date-time */
             createdAt?: string;
             ticketTypes: components["schemas"]["TicketTypeDto"][];
+        };
+        ActionResponse: {
+            success: boolean;
+            data?: null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        UpdateShowScheduleRequest: {
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+        };
+        SaveShowConfigurationRequest: {
+            expectedShowRevision: number;
+            /** Format: uuid */
+            idempotencyKey?: string | null;
+            mapSnapshot?: components["schemas"]["MapSnapshot"] | null;
+            ticketAssignments: components["schemas"]["TicketAssignmentRequest"][];
+        };
+        TicketAssignmentRequest: {
+            /** Format: uuid */
+            ticketTypeId: string;
+            /** @enum {string} */
+            salesMode: "Unconfigured" | "Mapped" | "GeneralAdmission";
+            /** Format: uuid */
+            sectionId?: string | null;
+            overrideCapacity?: number | null;
+        };
+        SaveShowConfigurationResponse: {
+            success: boolean;
+            data: components["schemas"]["SaveShowConfigurationResult"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        SaveShowConfigurationResult: {
+            /** Format: uuid */
+            showId: string;
+            /** Format: uuid */
+            mapVersionId?: string | null;
+            configRevision: number;
+            /** Format: date-time */
+            updatedAt: string;
+            tickets: components["schemas"]["TicketConfigurationResultDto"][];
+        };
+        TicketConfigurationResultDto: {
+            /** Format: uuid */
+            ticketTypeId: string;
+            /** @enum {string} */
+            salesMode: "Unconfigured" | "Mapped" | "GeneralAdmission";
+            /** Format: uuid */
+            seatMapSectionId?: string | null;
+            capacity: number;
+            allocatedSeatsCount: number;
+            revision: number;
+        };
+        ShowPreviewResponse: {
+            success: boolean;
+            data: components["schemas"]["ShowPreviewDto"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        ShowPreviewDto: {
+            /** Format: uuid */
+            showId: string;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            status: number;
+            /** Format: uuid */
+            mapVersionId?: string | null;
+            configRevision: number;
+            map?: components["schemas"]["MapSnapshot"] | null;
+            tickets: components["schemas"]["TicketPreviewDto"][];
+            isReadyForSale: boolean;
+            validationIssues: string[];
+        };
+        TicketPreviewDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: decimal */
+            price: number;
+            currency: components["schemas"]["Currency"];
+            capacity: number;
+            plannedCapacity?: number | null;
+            /** @enum {string} */
+            salesMode: "Unconfigured" | "Mapped" | "GeneralAdmission";
+            /** Format: uuid */
+            seatMapSectionId?: string | null;
+            sectionName?: string | null;
+            status: number;
+        };
+        EventEditorResponse: {
+            success: boolean;
+            data: components["schemas"]["EventEditorDto"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        EventEditorDto: {
+            /** Format: uuid */
+            eventId: string;
+            eventTitle: string;
+            eventStatus: string;
+            /** Format: uuid */
+            venueId?: string | null;
+            venueName?: string | null;
+            venueTemplateMap?: components["schemas"]["MapSnapshot"] | null;
+            shows: components["schemas"]["ShowEditorDto"][];
+            serverDraft?: components["schemas"]["ServerDraftDto"] | null;
+        };
+        ShowEditorDto: {
+            /** Format: uuid */
+            showId: string;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endAt: string;
+            status: number;
+            /** Format: uuid */
+            mapVersionId?: string | null;
+            configRevision: number;
+            ticketTypes: components["schemas"]["TicketTypeDto"][];
+        };
+        ServerDraftDto: {
+            revision: number;
+            schemaVersion: number;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: uuid */
+            updatedBy: string;
+            draftJson: string;
+        };
+        SaveEventDraftRequest: {
+            expectedRevision: number;
+            schemaVersion: number;
+            draftJson: string;
+        };
+        SaveEventDraftResponse: {
+            success: boolean;
+            data: components["schemas"]["SaveEventDraftResult"] | null;
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        SaveEventDraftResult: {
+            revision: number;
+            /** Format: date-time */
+            updatedAt: string;
         };
         TicketTypeDto: {
             /** Format: uuid */
@@ -1317,6 +2102,10 @@ export interface components {
             showId: string;
             /** Format: uuid */
             seatMapSectionId?: string | null;
+            /** @enum {string} */
+            salesMode: "Unconfigured" | "Mapped" | "GeneralAdmission";
+            plannedCapacity?: number | null;
+            seatDefinitionIds?: string[];
             name: string;
             /**
              * Format: decimal
@@ -1387,6 +2176,7 @@ export interface components {
             mode: 0 | 1;
             /** Format: uuid */
             venueId: string | null;
+            venueSnapshot?: components["schemas"]["EventVenueSnapshot"] | null;
             /** Format: uuid */
             bannerMediaId: string | null;
             /** Format: uuid */
@@ -1644,6 +2434,127 @@ export interface components {
         };
         /** @enum {string} */
         HoldStatus: "Active" | "Converted" | "Expired" | "Cancelled";
+        FeeQuote: {
+            /** Format: int64 */
+            ticketSubtotalMinor: number;
+            /** Format: int64 */
+            platformFeeMinor: number;
+            /** Format: int64 */
+            vatOnFeeMinor: number;
+            /** Format: int64 */
+            buyerTotalMinor: number;
+            currency: components["schemas"]["Currency"];
+            /** @enum {string} */
+            feeBearer: "Organizer";
+            /** Format: uuid */
+            feePolicyId: string;
+            feePolicyVersion: number;
+        };
+        /** @enum {string} */
+        FeePolicyStatus: "Draft" | "Active" | "Retired";
+        /** @enum {string} */
+        PlatformFeeType: "Percentage" | "FixedPerOrder" | "Combined";
+        /** @enum {string} */
+        FeeBearer: "Organizer";
+        /** @enum {string} */
+        FeeRoundingMode: "HalfUp" | "ToEven";
+        FeePolicyWriteRequest: {
+            /** Format: date-time */
+            effectiveFrom: string;
+            feeType?: components["schemas"]["PlatformFeeType"] | null;
+            percentageRate?: number | null;
+            /** Format: int64 */
+            fixedPerOrderMinor?: number | null;
+            /** Format: int64 */
+            minimumFeeMinor?: number | null;
+            /** Format: int64 */
+            maximumFeeMinor?: number | null;
+            vatEnabled?: boolean | null;
+            vatRate?: number | null;
+            roundingMode?: components["schemas"]["FeeRoundingMode"];
+            supportedCurrencies?: components["schemas"]["Currency"][] | null;
+            feeBearer?: components["schemas"]["FeeBearer"] | null;
+            /** @description Rules indexed by refund reason; every reason key is validated at publish. */
+            refundFeeRules?: {
+                [key: string]: boolean;
+            } | null;
+            changeNote?: string | null;
+        };
+        FeePolicy: {
+            /** Format: uuid */
+            id: string;
+            version: number;
+            status: components["schemas"]["FeePolicyStatus"];
+            /** Format: date-time */
+            effectiveFrom: string;
+            /** Format: date-time */
+            effectiveTo: string | null;
+            feeType: components["schemas"]["PlatformFeeType"] | null;
+            percentageRate: number | null;
+            /** Format: int64 */
+            fixedPerOrderMinor: number | null;
+            /** Format: int64 */
+            minimumFeeMinor: number | null;
+            /** Format: int64 */
+            maximumFeeMinor: number | null;
+            vatEnabled: boolean | null;
+            vatRate: number | null;
+            roundingMode: components["schemas"]["FeeRoundingMode"];
+            supportedCurrencies: components["schemas"]["Currency"][];
+            feeBearer: components["schemas"]["FeeBearer"] | null;
+            refundFeeRules: {
+                [key: string]: boolean;
+            };
+            /** Format: uuid */
+            createdBy: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            publishedBy: string | null;
+            /** Format: date-time */
+            publishedAt: string | null;
+            changeNote: string | null;
+        };
+        /** @enum {string} */
+        ProviderFeeStatus: "Unknown" | "Reported" | "Reconciled";
+        /** @description Amount is null while Status is Unknown; estimates are never recorded as provider fees. */
+        ProviderFeeRecord: {
+            /** Format: int64 */
+            amountMinor: number | null;
+            currency: components["schemas"]["Currency"];
+            status: components["schemas"]["ProviderFeeStatus"];
+            source: string | null;
+            referenceId: string | null;
+            /** Format: date-time */
+            reportedAt: string | null;
+        };
+        /** @enum {string} */
+        PayoutStatus: "Calculated" | "Reconciled" | "PayoutScheduled" | "PayoutConfirmed" | "Unknown";
+        PayoutView: {
+            /** Format: uuid */
+            orderId: string;
+            /**
+             * Format: int64
+             * @description Null when historical payable is unknown; may be negative when retained fees exceed ticket revenue after refund.
+             */
+            amountMinor: number | null;
+            currency: components["schemas"]["Currency"];
+            status: components["schemas"]["PayoutStatus"] | null;
+            payoutReference: string | null;
+            /** Format: uuid */
+            confirmedBy: string | null;
+            /** Format: date-time */
+            confirmedAt: string | null;
+        };
+        /** @enum {string} */
+        RefundReason: "OrganizerCancelled" | "SystemError" | "BuyerRequested";
+        RefundRequest: {
+            reason?: string | null;
+            refundReason: components["schemas"]["RefundReason"];
+            /** @default false */
+            overrideCheckedIn: boolean;
+            overrideReason?: string | null;
+        };
         /** @description `status` is Cancelled for an active hold that was just released or for a repeat cancel, and Expired when the deadline had already passed. The Expired case deliberately does NOT release inventory — the expiry workers do. */
         CancelHoldResponse: {
             /** Format: uuid */
@@ -1651,7 +2562,7 @@ export interface components {
             status: components["schemas"]["HoldStatus"];
         };
         /**
-         * @description `acceptedTotal` is the total the buyer agreed to, used only to detect a price change. The server always recomputes the price from Catalog; a mismatch is reported as 409 PRICE_CHANGED with the new amountMinor. `acceptedCurrency` is the optional same-idea companion for the currency.
+         * @description `acceptedTotal` is BuyerTotalMinor, the total the buyer agreed to. The server always recomputes ticket prices and the active fee policy; amount or policy mismatches are reported as 409 PRICE_CHANGED with a complete new breakdown. `acceptedFeePolicyVersion` is required and participates in the idempotency fingerprint. `acceptedCurrency` optionally confirms the same-currency amount.
          *     `buyer` and `termsAccepted`/`termsVersion` are INPUT ONLY. They are validated, then written to `orders` as an immutable snapshot in the same transaction that creates the order and its items, together with a server/DB-stamped `termsAcceptedAt` (UTC). `termsAccepted` must be true — a request with false or missing buyer/consent is rejected 400 and no order row is written. None of these values are ever echoed back: see `OrderView` for what clients may read. Replaying the same Idempotency-Key returns the original order and never overwrites the snapshot with retry data (a different payload under the same key is 409 IDEMPOTENCY_KEY_REUSED).
          */
         CreateOrderRequest: {
@@ -1671,13 +2582,18 @@ export interface components {
             termsAccepted: true;
             /** @description Version of the terms the buyer accepted. Recorded as evidence of consent. */
             termsVersion: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description BuyerTotalMinor accepted by the buyer.
+             */
             acceptedTotal: number;
+            /** @description FeePolicy version shown in the latest quote. */
+            acceptedFeePolicyVersion: number;
             /** @description Optional. Currency the buyer confirmed. When present and different from the server price, the checkout is rejected 409 PRICE_CHANGED exactly like a mismatched `acceptedTotal`. The stored order currency always comes from the server regardless of this field. */
             acceptedCurrency?: components["schemas"]["Currency"];
         };
         /**
-         * @description One shape shared by POST /orders, GET /orders/{id}, and each element of GET /orders. `amountMinor` is an integer in the minor units of `currency` (VND has 0 decimals, so 1 đồng = 1 minor unit; a 2-decimal currency stores cents). Both values are captured server-side from the event's currency and are never taken from the request.
+         * @description One shape shared by POST /orders, GET /orders/{id}, and each element of GET /orders. `amountMinor` keeps its original meaning: ticket subtotal. `buyerTotalMinor` is the amount charged to the buyer, in the minor units of `currency`. (VND has 0 decimals, so 1 đồng = 1 minor unit; a 2-decimal currency stores cents). Both values are captured server-side from the event's currency and are never taken from the request.
          *     Deliberately ABSENT and must not be added without a contract revision: buyer name/email/phone, `termsAccepted`/`termsVersion`/`termsAcceptedAt`, the actor id, the idempotency key, and any payment instrument or gateway secret/token/ signature. The buyer snapshot and consent evidence exist in the database for internal reconciliation and are readable by no public Booking endpoint; this task intentionally opens no endpoint that returns them.
          */
         OrderView: {
@@ -1688,7 +2604,7 @@ export interface components {
             status: components["schemas"]["OrderStatus"];
             /**
              * Format: int64
-             * @description Server-computed total in the minor units of `currency`.
+             * @description Ticket subtotal; preserves its existing meaning.
              */
             amountMinor: number;
             currency: components["schemas"]["Currency"];
@@ -1706,6 +2622,19 @@ export interface components {
                 /** Format: int64 */
                 unitPriceMinor: number;
             }[];
+            /** Format: int64 */
+            ticketSubtotalMinor: number;
+            /** Format: int64 */
+            platformFeeMinor: number;
+            /** Format: int64 */
+            vatOnFeeMinor: number;
+            /** Format: int64 */
+            buyerTotalMinor: number;
+            /** @enum {string} */
+            feeBearer: "Organizer";
+            /** Format: uuid */
+            feePolicyId: string;
+            feePolicyVersion: number;
         };
         /** @description Flat envelope, NOT wrapped in ApiResponse and NOT the Ticketing.Core PagedResult (which names the field pageNumber). `totalCount` counts only the requesting actor's orders. */
         OrderPageResponse: {
@@ -2432,6 +3361,63 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    getEventEditor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event editor initialization context */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventEditorResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    saveEventDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveEventDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Server draft saved successfully */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveEventDraftResponse"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
     createCatalogShow: {
         parameters: {
             query?: never;
@@ -2485,6 +3471,122 @@ export interface operations {
             };
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationError"];
+        };
+    };
+    updateCatalogShowSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateShowScheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description Show schedule updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowResponse"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteCatalogShow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Show deleted successfully */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    saveCatalogShowConfiguration: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Idempotency-Key"?: string;
+            };
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveShowConfigurationRequest"];
+            };
+        };
+        responses: {
+            /** @description Show configuration and map snapshot saved successfully */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveShowConfigurationResponse"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    getCatalogShowPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Show preview and configuration validation status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowPreviewResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     createCatalogTicketType: {
@@ -2541,6 +3643,32 @@ export interface operations {
             };
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationError"];
+        };
+    };
+    deleteCatalogTicketType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticketTypeId: components["parameters"]["TicketTypeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ticket type deleted successfully */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     getShowMap: {
@@ -2921,6 +4049,38 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["BookingConflict"];
             429: components["responses"]["RateLimited"];
+        };
+    };
+    getBookingFeeQuote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                holdId: components["parameters"]["HoldId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fee and buyer-total quote */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeeQuote"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BookingConflict"];
+            /** @description No active fee policy supports the hold currency. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     listOrders: {
@@ -3949,6 +5109,863 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listFeePolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fee policy versions, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeePolicy"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createFeePolicyDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeePolicyWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description New draft version */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeePolicy"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getFeePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fee policy version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeePolicy"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    editFeePolicyDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeePolicyWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated draft; Active and Retired policies are immutable */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeePolicy"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    validateFeePolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Validation result; action is audited */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        valid: boolean;
+                        errors: string[];
+                    };
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    publishFeePolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Published draft; previous Active policy is retired */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeePolicy"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description FeePolicy validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    compareFeePolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                firstId: string;
+                secondId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Two policy versions and their changed fields. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getOrderPayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Payout state and confirmation evidence, when present. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutView"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    reconcileOrderPayout: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Transition from Calculated to Reconciled. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Conflict"];
+        };
+    };
+    scheduleOrderPayout: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Transition from Reconciled to PayoutScheduled. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Conflict"];
+        };
+    };
+    confirmOrderPayout: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    referenceId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Payout confirmation includes reference and finance/admin actor. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationError"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    requestPaymentRefund: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundRequest"];
+            };
+        };
+        responses: {
+            /** @description Full refund queued with the required reason. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationError"];
+            /** @description Refund blocked because payout is already confirmed or attempt is not refundable. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminListOrders: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                q?: string;
+                status?: "PendingPayment" | "Paid" | "Expired" | "LateSuccessRefundPending" | "RefundPending" | "Refunded";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Order page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorOrderPage"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    adminManualPaymentOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    method: "Cash" | "BankTransfer";
+                    reference: string;
+                    /** Format: int64 */
+                    amountMinor: number;
+                    /** @enum {string} */
+                    currency: "VND" | "USD" | "EUR" | "GBP";
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Operation result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    adminIssueTicketsOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Operation result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    adminReconcilePaymentOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Operation result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    organizerListOrders: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                q?: string;
+                status?: "PendingPayment" | "Paid" | "Expired" | "LateSuccessRefundPending" | "RefundPending" | "Refunded";
+            };
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Order page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorOrderPage"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    organizerManualPaymentOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    method: "Cash" | "BankTransfer";
+                    reference: string;
+                    /** Format: int64 */
+                    amountMinor: number;
+                    /** @enum {string} */
+                    currency: "VND" | "USD" | "EUR" | "GBP";
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Operation result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    organizerIssueTicketsOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Operation result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    organizerReconcilePaymentOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tổ chức mà thao tác provisioning này thuộc về. Đây là nguồn tổ chức DUY NHẤT cho các route dưới `/api/admission/internal/`; Admission hỏi Identity để xác nhận người gọi thực sự có permission trong tổ chức đó, và hỏi Catalog (`IShowOrganizationResolver`) để xác nhận show có thuộc tổ chức đó hay không. */
+                "X-Organization-Id": components["parameters"]["OrganizationId"];
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Operation result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listPayoutEvents: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Payout data */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        total: number;
+                        page: number;
+                        pageSize: number;
+                        items: {
+                            /** Format: uuid */
+                            eventId: string;
+                            title: string;
+                            currency: string;
+                            /** Format: date-time */
+                            startAt: string;
+                        }[];
+                    };
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getEventPayout: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Payout data */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPayoutSummary"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description Event not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reconcileEventPayout: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expectedVersion: string;
+                    expectedOrderCount: number;
+                    /** Format: int64 */
+                    expectedAmountMinor: number;
+                    referenceId?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Payout data */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        eventId: string;
+                        orderCount: number;
+                        /** Format: int64 */
+                        amountMinor: number | null;
+                        currency: string;
+                        /** @enum {string} */
+                        status: "Calculated" | "Reconciled" | "PayoutScheduled" | "PayoutConfirmed";
+                        referenceId: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            403: components["responses"]["Forbidden"];
+            /** @description Event not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Preview changed or payout blocked; reload and verify totals before retrying. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    scheduleEventPayout: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expectedVersion: string;
+                    expectedOrderCount: number;
+                    /** Format: int64 */
+                    expectedAmountMinor: number;
+                    referenceId?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Payout data */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        eventId: string;
+                        orderCount: number;
+                        /** Format: int64 */
+                        amountMinor: number | null;
+                        currency: string;
+                        /** @enum {string} */
+                        status: "Calculated" | "Reconciled" | "PayoutScheduled" | "PayoutConfirmed";
+                        referenceId: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            403: components["responses"]["Forbidden"];
+            /** @description Event not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Preview changed or payout blocked; reload and verify totals before retrying. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirmEventPayout: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expectedVersion: string;
+                    expectedOrderCount: number;
+                    /** Format: int64 */
+                    expectedAmountMinor: number;
+                    referenceId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Payout data */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        eventId: string;
+                        orderCount: number;
+                        /** Format: int64 */
+                        amountMinor: number | null;
+                        currency: string;
+                        /** @enum {string} */
+                        status: "Calculated" | "Reconciled" | "PayoutScheduled" | "PayoutConfirmed";
+                        referenceId: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            403: components["responses"]["Forbidden"];
+            /** @description Event not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Preview changed or payout blocked; reload and verify totals before retrying. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
 }

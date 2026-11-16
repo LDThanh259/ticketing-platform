@@ -167,12 +167,12 @@ public sealed class TicketReadEndpointTests : IDisposable
     {
         await using var scope = _factory.Services.CreateAsyncScope();
         var booking = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
-        booking.Orders.Add(new Order
+        booking.Orders.Add(LegacyZeroOrderSnapshot.Apply(new Order
         {
             Id = _orderId, HoldId = Guid.NewGuid(), ActorId = BuyerId, Status = OrderStatus.Paid,
             AmountMinor = 12500, Currency = "VND", CreatedAt = DateTime.UtcNow.AddMinutes(-10),
             ExpiresAt = DateTime.UtcNow.AddMinutes(5), PaidAt = DateTime.UtcNow.AddMinutes(-9)
-        });
+        }));
         booking.OrderItems.Add(new OrderItem
         {
             Id = _orderItemId, OrderId = _orderId, TicketTypeId = Guid.NewGuid(),

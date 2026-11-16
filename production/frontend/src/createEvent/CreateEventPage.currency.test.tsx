@@ -140,6 +140,18 @@ function renderEditPage(eventId = 'event-123') {
   );
 }
 
+function renderCreatePage() {
+  return render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={['/create']}>
+        <Routes>
+          <Route path="/create" element={<CreateEventPage />} />
+        </Routes>
+      </MemoryRouter>
+    </ToastProvider>,
+  );
+}
+
 const currencySelect = () => screen.getByLabelText(/Tiền tệ giá vé/i) as HTMLSelectElement;
 
 describe('CreateEventPage — currency', () => {
@@ -154,6 +166,14 @@ describe('CreateEventPage — currency', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it('defaults a new event to USD', async () => {
+    sessionStorage.setItem('ticketing.create-event-policy-acknowledged', 'true');
+    stubApi();
+    renderCreatePage();
+
+    await waitFor(() => expect(currencySelect().value).toBe('USD'));
   });
 
   it('defaults an event without a currency field to VND', async () => {

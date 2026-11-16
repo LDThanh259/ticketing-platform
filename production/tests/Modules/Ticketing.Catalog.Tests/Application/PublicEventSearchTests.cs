@@ -11,6 +11,7 @@ using Ticketing.Catalog.Infrastructure.Services;
 using Ticketing.Catalog.Tests.Fakes;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.MapDefinition.Api;
 using Ticketing.MapDefinition.Application;
 using Ticketing.MapDefinition.Infrastructure.Persistence;
@@ -116,8 +117,10 @@ public sealed class PublicEventSearchTests
                 Price: 100m, Capacity: 50, MinPerOrder: 1, MaxPerOrder: 4,
                 Description: null, ImageMediaId: null,
                 SaleStartAt: startAt.AddDays(-1), SaleEndAt: startAt.AddDays(2), OrganizationId: Organization));
-        await new SubmitEventCommandHandler(repository, outbox, new Ticketing.Catalog.Options.CatalogOptions(),
-            new StubMapVersionReader(), NullLogger<SubmitEventCommandHandler>.Instance)
+        await new SubmitEventCommandHandler(repository, outbox,
+            new Ticketing.Catalog.Options.CatalogOptions { AutoApproveEvents = true },
+            new StubMapVersionReader(), StubEventPaymentCurrencySupport.All,
+            NullLogger<SubmitEventCommandHandler>.Instance)
             .HandleAsync(new SubmitEventCommand(ev.Id, Organizer, Organization));
     }
 

@@ -1,6 +1,6 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
-using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Booking.Application.Queries;
 using Ticketing.Ticketing.Domain;
 using Ticketing.Ticketing.Persistence;
 
@@ -41,7 +41,7 @@ public sealed record TicketPageResponse(
 ///   3. Chỉ SELECT đúng field được phép trả. Không có token/QR/thanh toán ở đây — QR ký là
 ///      TICKETING-002, chưa triển khai.
 /// </summary>
-public sealed class TicketQueries(TicketingDbContext db, BookingDbContext booking)
+public sealed class TicketQueries(TicketingDbContext db, IBookingTicketDataReader orderReader)
 {
     public const int DefaultLimit = 20;
     public const int MaxLimit = 100;
@@ -72,29 +72,17 @@ public sealed class TicketQueries(TicketingDbContext db, BookingDbContext bookin
         if (hasMore) page.RemoveAt(page.Count - 1);
         if (page.Count == 0) return Empty();
 
-        // `tickets` và `order_items` nằm ở HAI DbContext khác nhau nên EF không dịch được
-        // cross-context join. Lấy orderId cho đúng các dòng của trang bằng MỘT truy vấn
-        // `IN` — bounded theo pageSize, không N+1.
+        // Booking sở hữu order metadata; lấy một lần theo đúng các order item trong trang.
         var itemIds = page.Select(p => p.OrderItemId).ToArray();
-        var orderIds = await booking.OrderItems.AsNoTracking()
-            .Where(x => itemIds.Contains(x.Id))
-            .Select(x => new { x.Id, x.OrderId })
-            .ToDictionaryAsync(x => x.Id, x => x.OrderId, ct);
-
-        var relatedOrderIds = orderIds.Values.Distinct().ToArray();
-        var orderSnapshots = await booking.Orders.AsNoTracking()
-            .Where(x => relatedOrderIds.Contains(x.Id))
-            .Select(x => new { x.Id, x.EventName, x.ShowStartAt, x.VenueName })
-            .ToDictionaryAsync(x => x.Id, ct);
+        var orderDetails = await orderReader.GetDetailsByOrderItemIdsAsync(itemIds, ct);
 
         // Status.ToString() ở MEMORY: EF không dịch được ToString() trên property có
         // value converter (xem BookingQueries.OrderRow).
         var items = page.Select(x =>
         {
-            var orderId = orderIds.GetValueOrDefault(x.OrderItemId);
-            orderSnapshots.TryGetValue(orderId, out var order);
+            orderDetails.TryGetValue(x.OrderItemId, out var order);
             return new TicketView(
-                x.TicketId, orderId, x.OrderItemId, x.Ordinal, x.ShowId,
+                x.TicketId, order?.OrderId ?? Guid.Empty, x.OrderItemId, x.Ordinal, x.ShowId,
                 x.Status.ToString(), x.TokenVersion, x.SeatLabel, x.SectionId, Utc(x.CreatedAt),
                 x.EventName ?? order?.EventName,
                 UtcNullable(x.ShowStartAt ?? order?.ShowStartAt),

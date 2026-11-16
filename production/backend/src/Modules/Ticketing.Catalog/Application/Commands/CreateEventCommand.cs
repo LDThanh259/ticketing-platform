@@ -28,4 +28,5 @@ public sealed record CreateEventCommand(
     bool IsFeatured = false,
     Guid OrganizationId = default,
     Guid? ClientId = null,
-    string? Currency = null);
+    string? Currency = null,
+    Dtos.VenueDto? VenueSnapshot = null);

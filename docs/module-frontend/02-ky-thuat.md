@@ -1542,7 +1542,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Lỗi và edge case
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- src_template là tài liệu/theme tham khảo; một số src/views vẫn mount sample data trong admin.
+- Một số route admin trong `src/views` vẫn dùng sample data; không được xem là báo cáo vận hành thật.
 
 ### Gọi chéo, transaction, hiệu năng
 
