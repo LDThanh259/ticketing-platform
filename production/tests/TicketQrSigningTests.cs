@@ -72,6 +72,26 @@ public sealed class TicketQrSigningTests
     }
 
     [Fact]
+    public void SigningKeyMustUseP256()
+    {
+        using var privateKey = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        var ring = new QrKeyRing(Options.Create(new QrSigningOptions
+        {
+            Issuer = Issuer,
+            Audience = Audience,
+            Keys = [new QrKeyOptions
+            {
+                Kid = "wrong-curve",
+                PrivateKeyPem = privateKey.ExportPkcs8PrivateKeyPem(),
+                Status = QrKeyStatus.Active
+            }]
+        }));
+
+        Assert.False(ring.IsConfigured);
+        Assert.Contains("unreadable private key", ring.ConfigurationError!, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Payload_ContainsOnlyTheClaimsD5Allows()
     {
         var key = TestKey.New("2026-q3");

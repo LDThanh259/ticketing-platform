@@ -253,6 +253,41 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
     }
 
     [Fact]
+    public async Task OrgMemberList_GlobalOrganizationRead_ReturnsAllMembers()
+    {
+        var factory = IsolatedFactory();
+        var orgId = Guid.NewGuid();
+        var target = SeedTargetUser(factory);
+        factory.Services.GetRequiredService<InMemoryRbacStore>().AddOrgMember(orgId, target);
+        await SeedAdminActorAsync(factory, "identity.organizations.read.global");
+        var client = await NewAdminClientAsync(factory);
+
+        var res = await client.GetAsync($"/api/v1/orgs/{orgId}/members");
+
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var members = await ReadDataAsync(res);
+        Assert.Single(members.EnumerateArray());
+        Assert.Equal(target.ToString(), GetProperty(members[0], "userId").GetString());
+    }
+
+    [Fact]
+    public async Task OrgMemberRemoval_GlobalOrganizationManager_RemovesMember()
+    {
+        var factory = IsolatedFactory();
+        var orgId = Guid.NewGuid();
+        var target = SeedTargetUser(factory);
+        var store = factory.Services.GetRequiredService<InMemoryRbacStore>();
+        var member = store.AddOrgMember(orgId, target);
+        await SeedAdminActorAsync(factory, "identity.organizations.manage.global");
+        var client = await NewAdminClientAsync(factory);
+
+        var res = await client.DeleteAsync($"/api/v1/orgs/{orgId}/members/{target}?rowVersion={member.RowVersion}");
+
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.Equal("left", store.OrgMembers[(orgId, target)].Status);
+    }
+
+    [Fact]
     public async Task OrgMemberAssignment_WithOrgScopedPermission_Returns200()
     {
         var factory = IsolatedFactory();
@@ -267,6 +302,7 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
         store.AddOrgMember(orgId, ActorId, "active");
         var target = Guid.NewGuid();
         userStore.Seed(target, "active", externalSubject: target.ToString("N"));
+        store.AddOrgMember(orgId, target, "active");
 
         var manageOrg = await permissions.GetByKeyAsync("identity.roles.manage.org")
             ?? await permissions.CreateAsync(new CreatePermissionRequest("identity.roles.manage.org", "identity", "organization"));
@@ -277,11 +313,17 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
         var targetRole = await roles.CreateAsync(new CreateRoleRequest($"target-org-role-{Guid.NewGuid():N}", null, "organization"));
         var client = await NewAdminClientAsync(factory);
 
+        var members = await client.GetAsync($"/api/v1/orgs/{orgId}/members");
+        Assert.Equal(HttpStatusCode.OK, members.StatusCode);
+
         var res = await client.PostAsJsonAsync($"/api/v1/orgs/{orgId}/members/{target}/roles",
             new { roleId = targetRole.Id });
 
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         Assert.Contains(targetRole.Id, await userRoles.GetRoleIdsAsync(target, orgId));
+
+        var remove = await client.DeleteAsync($"/api/v1/orgs/{orgId}/members/{target}?rowVersion=1");
+        Assert.Equal(HttpStatusCode.Forbidden, remove.StatusCode);
     }
 
     [Fact]
@@ -312,8 +354,10 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
 
         var res = await client.PostAsJsonAsync($"/api/v1/orgs/{targetOrgId}/members/{target}/roles",
             new { roleId = targetRole.Id });
+        var memberList = await client.GetAsync($"/api/v1/orgs/{targetOrgId}/members");
 
         Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, memberList.StatusCode);
         Assert.DoesNotContain(targetRole.Id, await userRoles.GetRoleIdsAsync(target, targetOrgId));
     }
 
@@ -328,7 +372,7 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
         var userRoles = factory.Services.GetRequiredService<IUserRoleService>();
 
         userStore.Seed(ActorId, "active", externalSubject: "11111111-1111-1111-1111-111111111111");
-        var role = await roles.CreateAsync(new CreateRoleRequest($"global-admin-{Guid.NewGuid():N}", null, "global", IsSystem: true));
+        var role = await roles.CreateAsync(new CreateRoleRequest($"global-admin-{Guid.NewGuid():N}", null, "global", IsSystem: false));
         foreach (var key in permissionKeys)
         {
             var perm = await permissions.GetByKeyAsync(key)

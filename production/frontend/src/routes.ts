@@ -16,6 +16,12 @@ import NFTMarketplace from './views/admin/marketplace';
 import Profile from './views/admin/profile';
 import RTL from './views/admin/rtl';
 import { EventReviewPage } from './admin/catalog/EventReviewPage';
+import { FeePoliciesPage } from './admin/finance/FeePoliciesPage';
+import { PaymentReviewPage } from './admin/finance/PaymentReviewPage';
+import { OrdersPage } from './operations/OrdersPage';
+import { PayoutsPage } from './admin/finance/PayoutsPage';
+import { OutboxPage } from './admin/operations/OutboxPage';
+import { MediaAssetsPage } from './admin/operations/MediaAssetsPage';
 
 // Identity pages follow BE permission policies; admin tools default to the admin role.
 // The notification inbox is session-scoped, matching its backend's [Authorize] policy.
@@ -50,6 +56,38 @@ export const adminRoutes: (AppRoute & {
     group: 'Vận hành',
     component: EventReviewPage,
     permissionKey: 'catalog.events.read.admin',
+  },
+  {
+    name: 'Rà soát thanh toán',
+    path: 'payment-review',
+    icon: 'wallet',
+    group: 'Vận hành',
+    component: PaymentReviewPage,
+    permissionKey: 'financial.payments.review.global',
+  },
+  {
+    name: 'Chính sách phí',
+    path: 'fee-policies',
+    icon: 'settings',
+    group: 'Hệ thống',
+    component: FeePoliciesPage,
+    permissionKey: 'financial.fee-policies.manage.global',
+  },
+  {
+    name: 'Đơn hàng & phát hành vé', path: 'orders', icon: 'table', group: 'Vận hành',
+    component: OrdersPage, permissionKey: 'financial.payments.review.global',
+  },
+  {
+    name: 'Chi trả ban tổ chức', path: 'payouts', icon: 'wallet', group: 'Vận hành',
+    component: PayoutsPage, permissionKey: 'financial.payouts.manage.global',
+  },
+  {
+    name: 'Hàng chờ sự kiện', path: 'outbox', icon: 'audit', group: 'Hệ thống',
+    component: OutboxPage, roleName: 'admin',
+  },
+  {
+    name: 'Tài nguyên media', path: 'media-assets', icon: 'file', group: 'Hệ thống',
+    component: MediaAssetsPage, permissionKeys: ['media.assets.read.org', 'media.assets.read.global'],
   },
   {
     name: 'Người dùng',
@@ -89,7 +127,12 @@ export const adminRoutes: (AppRoute & {
     icon: 'userCog',
     group: 'Hệ thống',
     component: OrgMembersPage,
-    permissionKey: 'identity.roles.manage.org',
+    permissionKeys: [
+      'identity.users.read.org',
+      'identity.roles.manage.org',
+      'identity.organizations.read.global',
+      'identity.organizations.manage.global',
+    ],
   },
   {
     name: 'Nhật ký kiểm toán',

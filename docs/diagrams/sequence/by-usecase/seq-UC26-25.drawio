@@ -1,0 +1,215 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-UC26-25" name="SEQ-UC26-25" useCaseId="UC26-25" useCaseFile="../../usecase/uc-full-he-thong.drawio" useCasePage="group-26-3">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageScale="1" pageWidth="3200" pageHeight="2143" background="#ffffff" tooltips="1" connect="1" arrows="1">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="SEQ-UC26-25 · Chuyển bản sao sự kiện thanh toán tới feed tùy chọn" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=27;">
+          <mxGeometry as="geometry" x="40" y="20" width="3120" height="42" />
+        </mxCell>
+        <mxCell id="subtitle" value="1 use case ↔ 1 sequence · Lời gọi/điều kiện giữ tên theo source · Nguồn và phần gộp chi tiết trong TRACEABILITY.md" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=17;">
+          <mxGeometry as="geometry" x="40" y="72" width="3120" height="30" />
+        </mxCell>
+        <mxCell id="frame-0" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:45 — connection == null">
+          <mxGeometry as="geometry" x="25" y="497" width="3150" height="1233" />
+        </mxCell>
+        <mxCell id="frame-1" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:61 — queueName == NotificationQueues.GenericRequest">
+          <mxGeometry as="geometry" x="34" y="641" width="3132" height="697" />
+        </mxCell>
+        <mxCell id="frame-2" value="opt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:102 — (OperationCanceledException) when cancellationToken.IsCancellationRequested">
+          <mxGeometry as="geometry" x="34" y="1444" width="3132" height="137" />
+        </mxCell>
+        <mxCell id="frame-3" value="opt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:103 — (Exception ex)">
+          <mxGeometry as="geometry" x="34" y="1573" width="3132" height="137" />
+        </mxCell>
+        <mxCell id="frame-4" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/PaymentEventOutboxConsumer.cs:38 — !await publisher.PublishAsync(QueueName, messageId, envelope, ct)">
+          <mxGeometry as="geometry" x="25" y="1791" width="3150" height="162" />
+        </mxCell>
+        <mxCell id="lane-0" value="RabbitMQ / outbox delivery" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="20.0" y="120" width="230" height="1933" />
+        </mxCell>
+        <mxCell id="lane-1" value="PaymentEventOutboxConsumer" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="606.0" y="120" width="230" height="1933" />
+        </mxCell>
+        <mxCell id="lane-2" value="RabbitMqMessagePublisher" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="1192.0" y="120" width="230" height="1933" />
+        </mxCell>
+        <mxCell id="lane-3" value="RabbitMqConnectionFactory" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="1778.0" y="120" width="230" height="1933" />
+        </mxCell>
+        <mxCell id="lane-4" value="NotificationQueues" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="2364.0" y="120" width="230" height="1933" />
+        </mxCell>
+        <mxCell id="lane-5" value="RabbitMQ" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="2950.0" y="120" width="230" height="1933" />
+        </mxCell>
+        <mxCell id="annotation-0" value="Trigger thực: RabbitMQ / outbox delivery. Actor UC tham gia với vai trò nhận kết quả / vận hành; không tự thêm request React." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="220" width="2960" height="36" />
+        </mxCell>
+        <mxCell id="annotation-1" value="[connection == null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="505" width="2960" height="40" />
+        </mxCell>
+        <mxCell id="divider-2" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="612" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-2" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="614" width="2960" height="35" />
+        </mxCell>
+        <mxCell id="annotation-3" value="[queueName == NotificationQueues.GenericRequest]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="649" width="2942" height="40" />
+        </mxCell>
+        <mxCell id="divider-4" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1236" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-4" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="1238" width="2942" height="35" />
+        </mxCell>
+        <mxCell id="annotation-5" value="[khi phát sinh catch (OperationCanceledException) when cancellationToken.IsCancellationRequested]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="1452" width="2942" height="40" />
+        </mxCell>
+        <mxCell id="annotation-6" value="[khi phát sinh catch (Exception ex)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="1581" width="2942" height="40" />
+        </mxCell>
+        <mxCell id="annotation-7" value="[!await publisher.PublishAsync(QueueName, messageId, envelope, ct)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="1799" width="2960" height="40" />
+        </mxCell>
+        <mxCell id="divider-8" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1896" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-8" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="1898" width="2960" height="35" />
+        </mxCell>
+        <mxCell id="message-1" value="1. HandleAsync(message, ct)" edge="1" parent="1" source="lane-0" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.07035695809622348;entryY=0.07035695809622348;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/PaymentEventOutboxConsumer.cs:26 — Ticketing.Infrastructure.RabbitMq.PaymentEventOutboxConsumer.HandleAsync" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/PaymentEventOutboxConsumer.cs:26 — Ticketing.Infrastructure.RabbitMq.PaymentEventOutboxConsumer.HandleAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-2" value="2. PublishAsync(QueueName, messageId, envelope, ct)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.09363683393688567;entryY=0.09363683393688567;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/PaymentEventOutboxConsumer.cs:38 — publisher.PublishAsync(QueueName, messageId, envelope, ct)" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/PaymentEventOutboxConsumer.cs:38 — publisher.PublishAsync(QueueName, messageId, envelope, ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-3" value="3. PublishCoreAsync(queueName, message, messageId, cancellationToken)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.11691670977754785;entryY=0.12829798241076049;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:34 — PublishCoreAsync(queueName, message, messageId, cancellationToken)" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:34 — PublishCoreAsync(queueName, message, messageId, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1392.0" y="346" />
+              <mxPoint x="1392.0" y="368" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-4" value="4. GetConnectionAsync(cancellationToken)" edge="1" parent="1" source="lane-2" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.15261251939989653;entryY=0.15261251939989653;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:44 — _connectionFactory.GetConnectionAsync(cancellationToken)" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:44 — _connectionFactory.GetConnectionAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-5" value="5. Kết quả theo contract: Task&lt;IConnection?&gt;" edge="1" parent="1" source="lane-3" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.17589239524055872;entryY=0.17589239524055872;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqConnectionFactory.cs:35 — Ticketing.Infrastructure.RabbitMq.RabbitMqConnectionFactory.GetConnectionAsync" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqConnectionFactory.cs:35 — Ticketing.Infrastructure.RabbitMq.RabbitMqConnectionFactory.GetConnectionAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-6" value="6. return false" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.21986549405069838;entryY=0.23124676668391103;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:48 — false" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:48 — false">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1392.0" y="545" />
+              <mxPoint x="1392.0" y="567" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-7" value="7. DeclareGenericRequestQueuesAsync(channel, cancellationToken)" edge="1" parent="1" source="lane-2" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2943610967408174;entryY=0.2943610967408174;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:63 — NotificationQueues.DeclareGenericRequestQueuesAsync(channel, cancellationToken)" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:63 — NotificationQueues.DeclareGenericRequestQueuesAsync(channel, cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-8" value="8. QueueDeclareAsync(GenericRequestDeadLetter, true, false, false, null, cancellationToken)" edge="1" parent="1" source="lane-4" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.31764097258147955;entryY=0.31764097258147955;endArrow=open;endFill=0;dashed=0;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:40 — channel.QueueDeclareAsync(queue: GenericRequestDeadLetter, durable: true, exclusive: false, autoDelete: false, arguments: null, cancellationToken: cancellationToken)" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:40 — channel.QueueDeclareAsync(queue: GenericRequestDeadLetter, durable: true, exclusive: false, autoDelete: false, arguments: null, cancellationToken: cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-9" value="9. QueueDeclareAsync(GenericRequest, true, false, false, null, cancellationToken)" edge="1" parent="1" source="lane-4" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.34092084842214176;entryY=0.34092084842214176;endArrow=open;endFill=0;dashed=0;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:47 — channel.QueueDeclareAsync(queue: GenericRequest, durable: true, exclusive: false, autoDelete: false, arguments: null, cancellationToken: cancellationToken)" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:47 — channel.QueueDeclareAsync(queue: GenericRequest, durable: true, exclusive: false, autoDelete: false, arguments: null, cancellationToken: cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-10" value="10. DeclareRetryQueueAsync(channel, GenericRequestRetry30Seconds, 30_000, cancellationToken)" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3642007242628039;entryY=0.37558199689601657;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:55 — DeclareRetryQueueAsync(channel, GenericRequestRetry30Seconds, 30_000, cancellationToken)" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:55 — DeclareRetryQueueAsync(channel, GenericRequestRetry30Seconds, 30_000, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2564.0" y="824" />
+              <mxPoint x="2564.0" y="846" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-11" value="11. Kết quả theo contract: Task" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3998965338851526;entryY=0.4112778065183652;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:60 — Ticketing.Infrastructure.RabbitMq.NotificationQueues.DeclareRetryQueueAsync" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:60 — Ticketing.Infrastructure.RabbitMq.NotificationQueues.DeclareRetryQueueAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2564.0" y="893" />
+              <mxPoint x="2564.0" y="915" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-12" value="12. DeclareRetryQueueAsync(channel, GenericRequestRetry2Minutes, 120_000, cancellationToken)" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4355923435075013;entryY=0.4469736161407139;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:56 — DeclareRetryQueueAsync(channel, GenericRequestRetry2Minutes, 120_000, cancellationToken)" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:56 — DeclareRetryQueueAsync(channel, GenericRequestRetry2Minutes, 120_000, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2564.0" y="962" />
+              <mxPoint x="2564.0" y="984" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-13" value="13. Kết quả theo contract: Task" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.47128815312984995;entryY=0.4826694257630626;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:60 — Ticketing.Infrastructure.RabbitMq.NotificationQueues.DeclareRetryQueueAsync" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:60 — Ticketing.Infrastructure.RabbitMq.NotificationQueues.DeclareRetryQueueAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2564.0" y="1031" />
+              <mxPoint x="2564.0" y="1053" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-14" value="14. DeclareRetryQueueAsync(channel, GenericRequestRetry10Minutes, 600_000, cancellationToken)" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5069839627521987;entryY=0.5183652353854112;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:57 — DeclareRetryQueueAsync(channel, GenericRequestRetry10Minutes, 600_000, cancellationToken)" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:57 — DeclareRetryQueueAsync(channel, GenericRequestRetry10Minutes, 600_000, cancellationToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2564.0" y="1100" />
+              <mxPoint x="2564.0" y="1122" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-15" value="15. Kết quả theo contract: Task" edge="1" parent="1" source="lane-4" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5426797723745473;entryY=0.55406104500776;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:60 — Ticketing.Infrastructure.RabbitMq.NotificationQueues.DeclareRetryQueueAsync" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/NotificationQueues.cs:60 — Ticketing.Infrastructure.RabbitMq.NotificationQueues.DeclareRetryQueueAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2564.0" y="1169" />
+              <mxPoint x="2564.0" y="1191" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-16" value="16. QueueDeclareAsync(queueName, true, false, false, null, cancellationToken)" edge="1" parent="1" source="lane-2" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5964821520951888;entryY=0.5964821520951888;endArrow=open;endFill=0;dashed=0;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:67 — channel.QueueDeclareAsync(queue: queueName, durable: true, exclusive: false, autoDelete: false, arguments: null, cancellationToken: cancellationToken)" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:67 — channel.QueueDeclareAsync(queue: queueName, durable: true, exclusive: false, autoDelete: false, arguments: null, cancellationToken: cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-17" value="17. BasicPublishAsync(string.Empty, queueName, true, properties, body, cancellationToken)" edge="1" parent="1" source="lane-2" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6301086394205898;entryY=0.6301086394205898;endArrow=open;endFill=0;dashed=0;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:84 — channel.BasicPublishAsync(exchange: string.Empty, routingKey: queueName, mandatory: true, basicProperties: properties, body: body, cancellationToken: cancellationToken)" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:84 — channel.BasicPublishAsync(exchange: string.Empty, routingKey: queueName, mandatory: true, basicProperties: properties, body: body, cancellationToken: cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-18" value="18. return true" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.653388515261252;entryY=0.6647697878944646;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:95 — true" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:95 — true">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1392.0" y="1383" />
+              <mxPoint x="1392.0" y="1405" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-19" value="19. throw; (rethrow)" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7097775478530781;entryY=0.7211588204862908;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:102 — throw; (rethrow)" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:102 — throw; (rethrow)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1392.0" y="1492" />
+              <mxPoint x="1392.0" y="1514" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-20" value="20. return false" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7765131919296431;entryY=0.7878944645628556;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:106 — false" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:106 — false">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1392.0" y="1621" />
+              <mxPoint x="1392.0" y="1643" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-21" value="21. Kết quả Task&lt;bool&gt;" edge="1" parent="1" source="lane-2" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8329022245214692;entryY=0.8442834971546819;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:36 — Ticketing.Infrastructure.RabbitMq.RabbitMqMessagePublisher.PublishCoreAsync" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/RabbitMqMessagePublisher.cs:36 — Ticketing.Infrastructure.RabbitMq.RabbitMqMessagePublisher.PublishCoreAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1392.0" y="1730" />
+              <mxPoint x="1392.0" y="1752" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-22" value="22. throw new InvalidOperationException($&quot;RabbitMQ publish failed for outbox message {messageId}&#10;    ({message.EventType}).&quot;)" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8892912571132954;entryY=0.8892912571132954;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Infrastructure/RabbitMq/PaymentEventOutboxConsumer.cs:39 — new InvalidOperationException($&quot;RabbitMQ publish failed for outbox message {messageId} ({message.EventType}).&quot;)" tooltip="production/backend/src/Ticketing.Infrastructure/RabbitMq/PaymentEventOutboxConsumer.cs:39 — new InvalidOperationException($&quot;RabbitMQ publish failed for outbox message {messageId} ({message.EventType}).&quot;)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="footer" value="Source là căn cứ; actor/trigger và UI không được tự thay bằng database. Dòng return/throw kết thúc lời gọi tương ứng; các fragment biểu diễn nhánh nguồn. Call gộp vẫn có tên và source trong truy vết." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="40" y="2078" width="3120" height="45" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

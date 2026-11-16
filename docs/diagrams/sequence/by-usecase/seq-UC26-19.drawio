@@ -1,0 +1,84 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-UC26-19" name="SEQ-UC26-19" useCaseId="UC26-19" useCaseFile="../../usecase/uc-full-he-thong.drawio" useCasePage="group-26-2">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageScale="1" pageWidth="3200" pageHeight="1550" background="#ffffff" tooltips="1" connect="1" arrows="1">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="SEQ-UC26-19 · Dọn ngân sách rate limit Booking hết hạn" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=27;">
+          <mxGeometry as="geometry" x="40" y="20" width="3120" height="42" />
+        </mxCell>
+        <mxCell id="subtitle" value="1 use case ↔ 1 sequence · Lời gọi/điều kiện giữ tên theo source · Nguồn và phần gộp chi tiết trong TRACEABILITY.md" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=17;">
+          <mxGeometry as="geometry" x="40" y="72" width="3120" height="30" />
+        </mxCell>
+        <mxCell id="frame-0" value="loop" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/BookingRateLimitCleanupWorker.cs:20 — !stoppingToken.IsCancellationRequested">
+          <mxGeometry as="geometry" x="25" y="293" width="3150" height="451" />
+        </mxCell>
+        <mxCell id="frame-1" value="loop" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/BookingRateLimitCleanupWorker.cs:25 — do ... while deleted == BatchSize">
+          <mxGeometry as="geometry" x="34" y="333" width="3132" height="322" />
+        </mxCell>
+        <mxCell id="frame-2" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/BookingRateLimitCleanupWorker.cs:46 — deleted == BatchSize">
+          <mxGeometry as="geometry" x="43" y="463" width="3114" height="172" />
+        </mxCell>
+        <mxCell id="lane-0" value="Timer / host startup" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="20.0" y="120" width="230" height="1340" />
+        </mxCell>
+        <mxCell id="lane-1" value="BookingRateLimitCleanupWorker" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="1485.0" y="120" width="230" height="1340" />
+        </mxCell>
+        <mxCell id="lane-2" value="PostgreSQL&#10;EF Core / Npgsql" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="2950.0" y="120" width="230" height="1340" />
+        </mxCell>
+        <mxCell id="annotation-0" value="Trigger thực: Timer / host startup. Actor UC tham gia với vai trò nhận kết quả / vận hành; không tự thêm request React." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="220" width="2960" height="36" />
+        </mxCell>
+        <mxCell id="annotation-1" value="[!stoppingToken.IsCancellationRequested]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="301" width="2960" height="40" />
+        </mxCell>
+        <mxCell id="annotation-2" value="[do ... while deleted == BatchSize]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="341" width="2942" height="40" />
+        </mxCell>
+        <mxCell id="annotation-3" value="[deleted == BatchSize]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="471" width="2924" height="40" />
+        </mxCell>
+        <mxCell id="divider-4" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="578" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-4" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="580" width="2924" height="35" />
+        </mxCell>
+        <mxCell id="message-1" value="1. ExecuteAsync(stoppingToken)" edge="1" parent="1" source="lane-0" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.10149253731343283;entryY=0.10149253731343283;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/BookingRateLimitCleanupWorker.cs:18 — Ticketing.Booking.Infrastructure.Workers.BookingRateLimitCleanupWorker.ExecuteAsync" tooltip="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/BookingRateLimitCleanupWorker.cs:18 — Ticketing.Booking.Infrastructure.Workers.BookingRateLimitCleanupWorker.ExecuteAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-2" value="2. ExecuteSqlInterpolatedAsync(arg1 [source], stoppingToken)" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.1947761194029851;entryY=0.1947761194029851;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/BookingRateLimitCleanupWorker.cs:29 — db.Database.ExecuteSqlInterpolatedAsync($&quot;&quot;&quot; WITH expired AS ( SELECT &quot;Policy&quot;, &quot;Scope&quot;, &quot;KeyHash&quot;, &quot;WindowStartUnixMilliseconds&quot; FROM &quot;booking_rate_limit_counters&quot; WHERE &quot;WindowStartUnixMilliseconds&quot; &lt; FLOOR(EXTRACT(EPOCH FROM NOW()) * 1000)::bigint - {_retentionMilliseconds} ORDER BY &quot;WindowStartUnixMilliseconds&quot; LIMIT {BatchSize} FOR UPDATE SKIP LOCKED ) DELETE FROM &quot;booking_rate_limit_counters&quot; AS c USING expired AS e WHERE c.&quot;Policy&quot; = e.&quot;Policy&quot; AND c.&quot;Scope&quot; = e.&quot;Scope&quot; AND c.&quot;KeyHash&quot; = e.&quot;KeyHash&quot; AND c.&quot;WindowStartUnixMilliseconds&quot; = e.&quot;WindowStartUnixMilliseconds&quot;; &quot;&quot;&quot;, stoppingToken)" tooltip="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/BookingRateLimitCleanupWorker.cs:29 — db.Database.ExecuteSqlInterpolatedAsync($&quot;&quot;&quot; WITH expired AS ( SELECT &quot;Policy&quot;, &quot;Scope&quot;, &quot;KeyHash&quot;, &quot;WindowStartUnixMilliseconds&quot; FROM &quot;booking_rate_limit_counters&quot; WHERE &quot;WindowStartUnixMilliseconds&quot; &lt; FLOOR(EXTRACT(EPOCH FROM NOW()) * 1000)::bigint - {_retentionMilliseconds} ORDER BY &quot;WindowStartUnixMilliseconds&quot; LIMIT {BatchSize} FOR UPDATE SKIP LOCKED ) DELETE FROM &quot;booking_rate_limit_counters&quot; AS c USING expired AS e WHERE c.&quot;Policy&quot; = e.&quot;Policy&quot; AND c.&quot;Scope&quot; = e.&quot;Scope&quot; AND c.&quot;KeyHash&quot; = e.&quot;KeyHash&quot; AND c.&quot;WindowStartUnixMilliseconds&quot; = e.&quot;WindowStartUnixMilliseconds&quot;; &quot;&quot;&quot;, stoppingToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-3" value="3. Kết quả ExecuteSqlInterpolatedAsync" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.22835820895522388;entryY=0.22835820895522388;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/BookingRateLimitCleanupWorker.cs:29 — db.Database.ExecuteSqlInterpolatedAsync($&quot;&quot;&quot; WITH expired AS ( SELECT &quot;Policy&quot;, &quot;Scope&quot;, &quot;KeyHash&quot;, &quot;WindowStartUnixMilliseconds&quot; FROM &quot;booking_rate_limit_counters&quot; WHERE &quot;WindowStartUnixMilliseconds&quot; &lt; FLOOR(EXTRACT(EPOCH FROM NOW()) * 1000)::bigint - {_retentionMilliseconds} ORDER BY &quot;WindowStartUnixMilliseconds&quot; LIMIT {BatchSize} FOR UPDATE SKIP LOCKED ) DELETE FROM &quot;booking_rate_limit_counters&quot; AS c USING expired AS e WHERE c.&quot;Policy&quot; = e.&quot;Policy&quot; AND c.&quot;Scope&quot; = e.&quot;Scope&quot; AND c.&quot;KeyHash&quot; = e.&quot;KeyHash&quot; AND c.&quot;WindowStartUnixMilliseconds&quot; = e.&quot;WindowStartUnixMilliseconds&quot;; &quot;&quot;&quot;, stoppingToken)" tooltip="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/BookingRateLimitCleanupWorker.cs:29 — db.Database.ExecuteSqlInterpolatedAsync($&quot;&quot;&quot; WITH expired AS ( SELECT &quot;Policy&quot;, &quot;Scope&quot;, &quot;KeyHash&quot;, &quot;WindowStartUnixMilliseconds&quot; FROM &quot;booking_rate_limit_counters&quot; WHERE &quot;WindowStartUnixMilliseconds&quot; &lt; FLOOR(EXTRACT(EPOCH FROM NOW()) * 1000)::bigint - {_retentionMilliseconds} ORDER BY &quot;WindowStartUnixMilliseconds&quot; LIMIT {BatchSize} FOR UPDATE SKIP LOCKED ) DELETE FROM &quot;booking_rate_limit_counters&quot; AS c USING expired AS e WHERE c.&quot;Policy&quot; = e.&quot;Policy&quot; AND c.&quot;Scope&quot; = e.&quot;Scope&quot; AND c.&quot;KeyHash&quot; = e.&quot;KeyHash&quot; AND c.&quot;WindowStartUnixMilliseconds&quot; = e.&quot;WindowStartUnixMilliseconds&quot;; &quot;&quot;&quot;, stoppingToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-4" value="4. Delay(TimeSpan.FromMilliseconds(50), stoppingToken)" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2917910447761194;entryY=0.3082089552238806;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/BookingRateLimitCleanupWorker.cs:47 — Task.Delay(TimeSpan.FromMilliseconds(50), stoppingToken)" tooltip="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/BookingRateLimitCleanupWorker.cs:47 — Task.Delay(TimeSpan.FromMilliseconds(50), stoppingToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1685.0" y="511" />
+              <mxPoint x="1685.0" y="533" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-5" value="5. Delay(TimeSpan.FromMinutes(1), stoppingToken)" edge="1" parent="1" source="lane-1" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.39925373134328357;entryY=0.41567164179104477;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/BookingRateLimitCleanupWorker.cs:59 — Task.Delay(TimeSpan.FromMinutes(1), stoppingToken)" tooltip="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/BookingRateLimitCleanupWorker.cs:59 — Task.Delay(TimeSpan.FromMinutes(1), stoppingToken)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="1685.0" y="655" />
+              <mxPoint x="1685.0" y="677" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-6" value="6. Hoàn tất theo contract: Task" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.46567164179104475;entryY=0.46567164179104475;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/BookingRateLimitCleanupWorker.cs:18 — Ticketing.Booking.Infrastructure.Workers.BookingRateLimitCleanupWorker.ExecuteAsync" tooltip="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Workers/BookingRateLimitCleanupWorker.cs:18 — Ticketing.Booking.Infrastructure.Workers.BookingRateLimitCleanupWorker.ExecuteAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="footer" value="Source là căn cứ; actor/trigger và UI không được tự thay bằng database. Dòng return/throw kết thúc lời gọi tương ứng; các fragment biểu diễn nhánh nguồn. Call gộp vẫn có tên và source trong truy vết." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="40" y="1485" width="3120" height="45" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

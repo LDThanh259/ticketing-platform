@@ -5,17 +5,15 @@ using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Dtos;
+using Ticketing.Core.Contracts;
 using Ticketing.Core.Money;
 using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
-using Ticketing.Identity;
-using Ticketing.Identity.Infrastructure;
 
 namespace Ticketing.Catalog.Api.Controllers;
 
 /// <summary>
-/// Quản lý TicketType — tạo (GA/Reserved Seating) và đóng bán sớm.
-/// KHÔNG có endpoint sửa capacity (quyết định 5).
+/// Quản lý TicketType — tạo/cập nhật (GA/Reserved Seating) và đóng bán sớm.
 /// </summary>
 [ApiController]
 [Authorize(Policy = "RequirePermission")]
@@ -38,9 +36,9 @@ public class TicketTypesController : ControllerBase
 
     // Hạng vé không tự mang currency — nó thuộc event. Mapper cần đơn vị đó để price
     // trong response không bị đọc sai. Handler đã bảo đảm hạng vé tồn tại; null ở đây
-    // là dữ liệu hỏng, nên trả VND cho đúng hành vi của dữ liệu cũ thay vì 500.
+    // là dữ liệu hỏng, nên dùng currency legacy thay vì trả 500.
     private async Task<string> ResolveCurrencyAsync(Guid ticketTypeId, CancellationToken ct) =>
-        await _repository.GetEventCurrencyByTicketTypeIdAsync(ticketTypeId, ct) ?? CurrencyCatalog.DefaultCode;
+        await _repository.GetEventCurrencyByTicketTypeIdAsync(ticketTypeId, ct) ?? CurrencyCatalog.LegacyDefaultCode;
 
     /// <summary>
     /// POST /api/catalog/shows/{showId}/ticket-types — tạo TicketType (GA hoặc Reserved).
@@ -64,7 +62,8 @@ public class TicketTypesController : ControllerBase
             request.MinPerOrder, request.MaxPerOrder,
             request.Description, request.ImageMediaId,
             request.SaleStartAt, request.SaleEndAt,
-            organizationId.Value, request.ClientId);
+            organizationId.Value, request.ClientId, request.SeatDefinitionIds,
+            request.SalesMode, request.PlannedCapacity);
 
         var ticketType = await handler.HandleAsync(command, ct);
         var currency = await ResolveCurrencyAsync(ticketType.Id, ct);
@@ -93,7 +92,21 @@ public class TicketTypesController : ControllerBase
             request.SeatMapSectionId, request.SeatMapSectionSpecified,
             request.Capacity,
             organizationId.Value,
-            request.ExpectedRevision), ct);
+            request.ExpectedRevision,
+            request.SeatDefinitionIds,
+            request.SeatDefinitionIdsSpecified,
+            request.Name,
+            request.Price,
+            request.MinPerOrder,
+            request.MaxPerOrder,
+            request.Description,
+            request.DescriptionSpecified,
+            request.ImageMediaId,
+            request.ImageMediaIdSpecified,
+            request.SaleStartAt,
+            request.SaleEndAt,
+            request.SalesMode,
+            request.PlannedCapacity), ct);
         var currency = await ResolveCurrencyAsync(ticketType.Id, ct);
         return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(currency), "Ticket type updated."));
     }
@@ -116,5 +129,24 @@ public class TicketTypesController : ControllerBase
         var ticketType = await handler.HandleAsync(new CloseTicketTypeCommand(id, userId.Value, organizationId.Value), ct);
         var currency = await ResolveCurrencyAsync(ticketType.Id, ct);
         return Ok(ApiResponse<TicketTypeDto>.Ok(ticketType.ToDto(currency), "Ticket type closed."));
+    }
+
+    /// <summary>
+    /// DELETE /api/catalog/ticket-types/{id} — Xóa một hạng vé nháp chưa phát sinh bán.
+    /// </summary>
+    [RequirePermission("catalog.tickettypes.manage")]
+    [HttpDelete("ticket-types/{id:guid}")]
+    public async Task<ActionResult<ApiResponse<object?>>> DeleteTicketType(
+        Guid id,
+        [FromServices] DeleteTicketTypeCommandHandler handler,
+        CancellationToken ct)
+    {
+        var userId = _currentUser.UserId;
+        if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
+
+        await handler.HandleAsync(new DeleteTicketTypeCommand(id, userId.Value, organizationId.Value), ct);
+        return Ok(ApiResponse<object?>.Ok(null, "Ticket type deleted."));
     }
 }

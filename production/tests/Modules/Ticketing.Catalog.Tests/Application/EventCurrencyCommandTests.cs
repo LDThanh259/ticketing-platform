@@ -82,12 +82,12 @@ public class EventCurrencyCommandTests : IDisposable
     // =================== Create ===================
 
     [Fact]
-    public async Task Create_WithoutCurrency_DefaultsToVnd()
+    public async Task Create_WithoutCurrency_DefaultsToUsd()
     {
         var created = await Create().HandleAsync(CreateCommand(currency: null));
 
         var dto = (await Queries().GetMyEventAsync(created.Id, Organizer, Org));
-        Assert.Equal("VND", dto.Currency);
+        Assert.Equal("USD", dto.Currency);
     }
 
     [Theory]
@@ -154,7 +154,8 @@ public class EventCurrencyCommandTests : IDisposable
         // Migration thêm cột NOT NULL DEFAULT 'VND', nên PostgreSQL gán 'VND' cho mọi
         // dòng cũ ngay trong ALTER. Sự kiện cũ vẫn là VND với đúng giá cũ — số tiền
         // không dịch một đơn vị nào.
-        var created = await Create().HandleAsync(CreateCommand(null));
+        // Simulate a row backfilled by the historical VND migration.
+        var created = await Create().HandleAsync(CreateCommand("VND"));
         var show = await CreateShow().HandleAsync(
             new CreateShowCommand(created.Id, Organizer, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: Org));
         await CreateTicket().HandleAsync(new CreateTicketTypeCommand(
@@ -171,15 +172,14 @@ public class EventCurrencyCommandTests : IDisposable
     }
 
     [Fact]
-    public void CurrencyColumn_IsRequiredWithAVndDatabaseDefault()
+    public void CurrencyColumn_IsRequiredWithAUsdDatabaseDefault()
     {
-        // Đây là điều khoản thực sự bảo vệ dữ liệu cũ, nên nó phải được khóa bằng test:
-        // không có default thì INSERT thiếu cột sẽ lỗi thay vì ra VND.
+        // New rows default to USD; the historical migration still backfills old rows as VND.
         var property = _db.Model.FindEntityType(typeof(Event))?.FindProperty(nameof(Event.Currency));
 
         Assert.NotNull(property);
         Assert.False(property!.IsNullable);
-        Assert.Equal("VND", property.GetDefaultValue());
+        Assert.Equal("USD", property.GetDefaultValue());
         Assert.Equal(10, property.GetMaxLength());
     }
 

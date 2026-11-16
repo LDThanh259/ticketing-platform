@@ -25,12 +25,17 @@ public sealed class CatalogRepository : ICatalogRepository
     public async Task<Venue?> GetVenueByIdAsync(Guid id, CancellationToken ct = default)
         => await _db.Venues.FirstOrDefaultAsync(v => v.Id == id, ct);
 
-    public async Task<bool> UpdateVenueIfUnpublishedAsync(
+    public async Task<List<Venue>> GetVenuesForOrganizerAsync(Guid organizerId, Guid organizationId, CancellationToken ct = default)
+        => await _db.Venues.AsNoTracking()
+            .Where(v => v.OrganizerId == organizerId && v.OrganizationId == organizationId)
+            .OrderBy(v => v.Name)
+            .ToListAsync(ct);
+
+    public async Task<bool> UpdateVenueWithLockAsync(
         Guid venueId, Action<Venue> update, CancellationToken ct = default)
     {
         if (!_db.Database.IsRelational())
         {
-            if (await HasPublishedEventForVenueAsync(venueId, ct)) return false;
             var venue = await GetVenueByIdAsync(venueId, ct);
             if (venue is null) return false;
             update(venue);
@@ -41,13 +46,11 @@ public sealed class CatalogRepository : ICatalogRepository
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
         try
         {
-            // Publish and live-map writes also lock venue first. Keep this guard
-            // in the same serialization order so a concurrent publish cannot
-            // pass between the published-event check and the venue update.
+            // Keep the venue-first lock order shared by event and map writes.
             var lockedVenue = await _db.Venues
                 .FromSqlInterpolated($"SELECT * FROM venues WHERE \"Id\" = {venueId} FOR UPDATE")
                 .SingleOrDefaultAsync(ct);
-            if (lockedVenue is null || await HasPublishedEventForVenueAsync(venueId, ct))
+            if (lockedVenue is null)
             {
                 await transaction.RollbackAsync(ct);
                 return false;
@@ -64,10 +67,6 @@ public sealed class CatalogRepository : ICatalogRepository
             throw;
         }
     }
-
-    private Task<bool> HasPublishedEventForVenueAsync(Guid venueId, CancellationToken ct) =>
-        _db.Events.AsNoTracking().AnyAsync(
-            e => e.VenueId == venueId && e.Status == EventStatus.Published, ct);
 
     public async Task AddVenueAsync(Venue venue, CancellationToken ct = default)
     {
@@ -363,15 +362,11 @@ public sealed class CatalogRepository : ICatalogRepository
         {
             await _db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
-            {
-                SqlState: "23505",
-                ConstraintName: "IX_ticket_types_ShowId_SeatMapSectionId",
-            })
+        catch (DbUpdateException ex) when (IsTicketConstraintCollision(ex))
         {
             throw new ConflictException(
                 BusinessErrorCodes.ShowNotEditable,
-                "A show can only have one ticket type per seat-map section.");
+                "Ticket type identifier or seat allocation is already in use.");
         }
     }
 
@@ -477,7 +472,7 @@ public sealed class CatalogRepository : ICatalogRepository
         exception.InnerException is PostgresException
         {
             SqlState: "23505",
-            ConstraintName: "PK_ticket_types" or "ticket_types_pkey" or "IX_ticket_types_ShowId_SeatMapSectionId"
+            ConstraintName: "PK_ticket_types" or "ticket_types_pkey" or "PK_ticket_type_seat_allocations"
         };
 
     private static bool IsRetryablePostgresFailure(Exception exception) =>

@@ -75,27 +75,33 @@ public sealed class InMemoryUserAdminService : IUserAdminService
         return Task.FromResult(ToDto(updated));
     }
 
-    public Task<UserDto> LockAsync(Guid id, TimeSpan duration, string? reason, Guid actorUserId, CancellationToken cancellationToken = default)
+    public async Task<UserDto> LockAsync(Guid id, TimeSpan duration, string? reason, Guid actorUserId, CancellationToken cancellationToken = default)
     {
         GuardSelfMutation(actorUserId, id, "lock");
-        var row = RequireUser(id);
-        if (row.Status is "banned" or "disabled")
+        InMemoryUserStore.UserRow updated;
+        lock (_store.RbacStore)
         {
-            throw new ConflictException(BusinessErrorCodes.Conflict, "Cannot lock a user that is banned or disabled.");
-        }
+            var row = RequireUser(id);
+            if (row.Status is "banned" or "disabled")
+            {
+                throw new ConflictException(BusinessErrorCodes.Conflict, "Cannot lock a user that is banned or disabled.");
+            }
 
-        var updated = _store.Update(id, current => current with
-        {
-            Status = "locked",
-            LockedUntil = DateTime.UtcNow.Add(duration),
-            LockReason = string.IsNullOrWhiteSpace(reason) ? null : reason
-        });
+            OrganizationOwnerGuard.EnsureUserCanBeDeactivated(_store.RbacStore, _store, id);
+            updated = _store.Update(id, current => current with
+            {
+                Status = "locked",
+                LockedUntil = DateTime.UtcNow.Add(duration),
+                LockReason = string.IsNullOrWhiteSpace(reason) ? null : reason
+            });
+        }
         _cache?.Value.InvalidateUserAsync(id);
         _audit?.WriteAsync(
             AuditLogEntry.ForUser(actorUserId, "user.lock", id,
                 AuditLog.Metadata(("durationMinutes", (int)duration.TotalMinutes), ("reason", reason))),
             cancellationToken);
-        return Task.FromResult(ToDto(updated));
+        await _sessions.RevokeAllForUserAsync(id, cancellationToken);
+        return ToDto(updated);
     }
 
     public Task<UserDto> UnlockAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
@@ -120,14 +126,19 @@ public sealed class InMemoryUserAdminService : IUserAdminService
     public async Task<UserDto> BanAsync(Guid id, string? reason, Guid actorUserId, CancellationToken cancellationToken = default)
     {
         GuardSelfMutation(actorUserId, id, "ban");
-        RequireUser(id);
-        var updated = _store.Update(id, current => current with
+        InMemoryUserStore.UserRow updated;
+        lock (_store.RbacStore)
         {
-            Status = "banned",
-            BanReason = string.IsNullOrWhiteSpace(reason) ? null : reason,
-            LockedUntil = null,
-            LockReason = null
-        });
+            RequireUser(id);
+            OrganizationOwnerGuard.EnsureUserCanBeDeactivated(_store.RbacStore, _store, id);
+            updated = _store.Update(id, current => current with
+            {
+                Status = "banned",
+                BanReason = string.IsNullOrWhiteSpace(reason) ? null : reason,
+                LockedUntil = null,
+                LockReason = null
+            });
+        }
         await _sessions.RevokeAllForUserAsync(id, cancellationToken);
         _cache?.Value.InvalidateUserAsync(id);
         _audit?.WriteAsync(
@@ -153,13 +164,18 @@ public sealed class InMemoryUserAdminService : IUserAdminService
     public async Task<UserDto> DisableAsync(Guid id, string? reason, Guid actorUserId, CancellationToken cancellationToken = default)
     {
         GuardSelfMutation(actorUserId, id, "disable");
-        RequireUser(id);
-        var updated = _store.Update(id, current => current with
+        InMemoryUserStore.UserRow updated;
+        lock (_store.RbacStore)
         {
-            Status = "disabled",
-            LockedUntil = null,
-            LockReason = null
-        });
+            RequireUser(id);
+            OrganizationOwnerGuard.EnsureUserCanBeDeactivated(_store.RbacStore, _store, id);
+            updated = _store.Update(id, current => current with
+            {
+                Status = "disabled",
+                LockedUntil = null,
+                LockReason = null
+            });
+        }
         await _sessions.RevokeAllForUserAsync(id, cancellationToken);
         _cache?.Value.InvalidateUserAsync(id);
         _audit?.WriteAsync(
@@ -225,10 +241,10 @@ public sealed class PostgresUserAdminService(
 {
     private const string SelectSql =
         """
-        SELECT id, external_subject, email, display_name, status, locked_until,
-               lock_reason, ban_reason, failed_login_count, last_login_at,
+        SELECT id, external_subject, email, display_name, status, lockout_end AS locked_until,
+               lock_reason, ban_reason, access_failed_count AS failed_login_count, last_login_at,
                created_at, updated_at, row_version
-        FROM users
+        FROM identity.users
         """;
 
     public async Task<UserDto?> GetAsync(Guid id, CancellationToken cancellationToken = default)
@@ -260,9 +276,12 @@ public sealed class PostgresUserAdminService(
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET display_name = COALESCE(NULLIF(@display_name, ''), display_name),
                 email = COALESCE(NULLIF(@email, ''), email),
+                normalized_email = COALESCE(NULLIF(UPPER(@email), ''), normalized_email),
+                user_name = COALESCE(NULLIF(@email, ''), user_name),
+                normalized_user_name = COALESCE(NULLIF(UPPER(@email), ''), normalized_user_name),
                 updated_at = now(),
                 row_version = row_version + 1
             WHERE id = @id AND row_version = @expected_row_version;
@@ -287,11 +306,12 @@ public sealed class PostgresUserAdminService(
         GuardSelfMutation(actorUserId, id, "lock");
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await OrganizationOwnerGuard.EnsureUserCanBeDeactivatedAsync(connection, transaction, id, cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET status = 'locked',
-                locked_until = @locked_until,
+                lockout_end = @locked_until,
                 lock_reason = @lock_reason,
                 updated_at = now(),
                 row_version = row_version + 1
@@ -312,6 +332,7 @@ public sealed class PostgresUserAdminService(
 
         await transaction.CommitAsync(cancellationToken);
         cache?.Value.InvalidateUserAsync(id);
+        await sessions.RevokeAllForUserAsync(id, cancellationToken);
         return await ResolveTransitionAsync(connection, id, affected, "Cannot lock a user that is banned or disabled.", cancellationToken);
     }
 
@@ -321,9 +342,9 @@ public sealed class PostgresUserAdminService(
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET status = 'active',
-                locked_until = NULL,
+                lockout_end = NULL,
                 lock_reason = NULL,
                 updated_at = now(),
                 row_version = row_version + 1
@@ -347,12 +368,13 @@ public sealed class PostgresUserAdminService(
         GuardSelfMutation(actorUserId, id, "ban");
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await OrganizationOwnerGuard.EnsureUserCanBeDeactivatedAsync(connection, transaction, id, cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET status = 'banned',
                 ban_reason = @ban_reason,
-                locked_until = NULL,
+                lockout_end = NULL,
                 lock_reason = NULL,
                 updated_at = now(),
                 row_version = row_version + 1
@@ -381,7 +403,7 @@ public sealed class PostgresUserAdminService(
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET status = 'active',
                 ban_reason = NULL,
                 updated_at = now(),
@@ -406,11 +428,12 @@ public sealed class PostgresUserAdminService(
         GuardSelfMutation(actorUserId, id, "disable");
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await OrganizationOwnerGuard.EnsureUserCanBeDeactivatedAsync(connection, transaction, id, cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET status = 'disabled',
-                locked_until = NULL,
+                lockout_end = NULL,
                 lock_reason = NULL,
                 updated_at = now(),
                 row_version = row_version + 1
@@ -438,9 +461,9 @@ public sealed class PostgresUserAdminService(
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET status = 'active',
-                locked_until = NULL,
+                lockout_end = NULL,
                 lock_reason = NULL,
                 updated_at = now(),
                 row_version = row_version + 1
@@ -564,7 +587,7 @@ public sealed class PostgresUserAdminService(
             }
         }
 
-        await using var exists = new NpgsqlCommand("SELECT 1 FROM users WHERE id = @id LIMIT 1;", connection);
+        await using var exists = new NpgsqlCommand("SELECT 1 FROM identity.users WHERE id = @id LIMIT 1;", connection);
         exists.Parameters.AddWithValue("id", id);
         await using var existsReader = await exists.ExecuteReaderAsync(cancellationToken);
         if (!await existsReader.ReadAsync(cancellationToken))

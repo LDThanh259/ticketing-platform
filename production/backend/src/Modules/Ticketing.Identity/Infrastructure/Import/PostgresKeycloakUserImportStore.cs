@@ -49,7 +49,7 @@ public sealed class PostgresKeycloakUserImportStore(IConfiguration configuration
             await using var cmd = new NpgsqlCommand(
                 """
                 SELECT legacy_keycloak_subject, id, normalized_email, email_confirmed, password_reset_required
-                FROM auth.users
+                FROM identity.users
                 WHERE legacy_keycloak_subject = ANY(@subjects);
                 """,
                 connection);
@@ -72,7 +72,7 @@ public sealed class PostgresKeycloakUserImportStore(IConfiguration configuration
             await using var cmd = new NpgsqlCommand(
                 """
                 SELECT normalized_email, id, legacy_keycloak_subject, email_confirmed, password_reset_required
-                FROM auth.users
+                FROM identity.users
                 WHERE normalized_email = ANY(@emails);
                 """,
                 connection);
@@ -171,10 +171,10 @@ public sealed class PostgresKeycloakUserImportStore(IConfiguration configuration
     {
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
 
-        await using var authCountCmd = new NpgsqlCommand("SELECT count(*) FROM auth.users;", connection);
+        await using var authCountCmd = new NpgsqlCommand("SELECT count(*) FROM identity.users;", connection);
         var authCount = (long)(await authCountCmd.ExecuteScalarAsync(cancellationToken) ?? 0L);
 
-        await using var publicCountCmd = new NpgsqlCommand("SELECT count(*) FROM users;", connection);
+        await using var publicCountCmd = new NpgsqlCommand("SELECT count(*) FROM identity.users;", connection);
         var publicCount = (long)(await publicCountCmd.ExecuteScalarAsync(cancellationToken) ?? 0L);
 
         await using var pendingCmd = new NpgsqlCommand(
@@ -188,7 +188,7 @@ public sealed class PostgresKeycloakUserImportStore(IConfiguration configuration
         await using var digestCmd = new NpgsqlCommand(
             """
             SELECT md5(string_agg(normalized_email, E'\n' ORDER BY normalized_email))
-            FROM auth.users
+            FROM identity.users
             WHERE normalized_email IS NOT NULL;
             """,
             connection);
@@ -212,7 +212,7 @@ public sealed class PostgresKeycloakUserImportStore(IConfiguration configuration
         {
             await using var cmd = new NpgsqlCommand(
                 """
-                INSERT INTO auth.users (
+                INSERT INTO identity.users (
                     id, user_name, normalized_user_name, email, normalized_email, email_confirmed,
                     password_hash, security_stamp, concurrency_stamp, phone_number, phone_number_confirmed,
                     two_factor_enabled, lockout_end, lockout_enabled, access_failed_count,
@@ -230,7 +230,7 @@ public sealed class PostgresKeycloakUserImportStore(IConfiguration configuration
                     email_confirmed = EXCLUDED.email_confirmed,
                     security_stamp = EXCLUDED.security_stamp,
                     concurrency_stamp = EXCLUDED.concurrency_stamp,
-                    legacy_keycloak_subject = COALESCE(EXCLUDED.legacy_keycloak_subject, auth.users.legacy_keycloak_subject),
+                    legacy_keycloak_subject = COALESCE(EXCLUDED.legacy_keycloak_subject, identity.users.legacy_keycloak_subject),
                     password_reset_required = TRUE,
                     updated_at = now();
                 """,
@@ -242,7 +242,7 @@ public sealed class PostgresKeycloakUserImportStore(IConfiguration configuration
 
         await using var updateCmd = new NpgsqlCommand(
             """
-            UPDATE auth.users
+            UPDATE identity.users
             SET user_name = @email,
                 normalized_user_name = @normalized_email,
                 email = @email,

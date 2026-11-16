@@ -2,11 +2,13 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { InputField } from '../../components/fields/InputField';
 import { DataTable } from '../../components/dataDisplay/DataTable';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { DEVICE_TYPES, deviceTypeLabel, type DeviceTokenDto } from './types';
 import './notifications.css';
 
 export function DeviceTokensPage() {
+  const confirm = useConfirm();
   const [tokens, setTokens] = useState<DeviceTokenDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -63,9 +65,12 @@ export function DeviceTokensPage() {
   };
 
   const handleDeactivate = async (t: DeviceTokenDto) => {
-    if (!confirm('Vô hiệu hóa thiết bị này? Không còn nhận push notification trên thiết bị này.')) {
-      return;
-    }
+    if (!(await confirm({
+      title: 'Vô hiệu hóa thiết bị?',
+      description: 'Thiết bị này sẽ không còn nhận thông báo đẩy.',
+      confirmLabel: 'Vô hiệu hóa',
+      tone: 'danger',
+    }))) return;
     try {
       await apiFetch(`/api/device-tokens/${encodeURIComponent(t.id)}`, { method: 'DELETE' });
       loadTokens();

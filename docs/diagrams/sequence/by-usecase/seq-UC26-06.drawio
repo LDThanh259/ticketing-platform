@@ -1,0 +1,35 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-UC26-06" name="SEQ-UC26-06" useCaseId="UC26-06" useCaseFile="../../usecase/uc-full-he-thong.drawio" useCasePage="group-26-1">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageScale="1" pageWidth="3200" pageHeight="1550" background="#ffffff" tooltips="1" connect="1" arrows="1">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="SEQ-UC26-06 · Ghi nhận đã xử lý sự kiện vòng đời catalog" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=27;">
+          <mxGeometry as="geometry" x="40" y="20" width="3120" height="42" />
+        </mxCell>
+        <mxCell id="subtitle" value="1 use case ↔ 1 sequence · Lời gọi/điều kiện giữ tên theo source · Nguồn và phần gộp chi tiết trong TRACEABILITY.md" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=17;">
+          <mxGeometry as="geometry" x="40" y="72" width="3120" height="30" />
+        </mxCell>
+        <mxCell id="lane-0" value="RabbitMQ / outbox delivery" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="20.0" y="120" width="230" height="1340" />
+        </mxCell>
+        <mxCell id="lane-1" value="CatalogLifecycleAcknowledgedConsumer" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="2950.0" y="120" width="230" height="1340" />
+        </mxCell>
+        <mxCell id="annotation-0" value="Trigger thực: RabbitMQ / outbox delivery. Actor UC tham gia với vai trò nhận kết quả / vận hành; không tự thêm request React." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="220" width="2960" height="36" />
+        </mxCell>
+        <mxCell id="message-1" value="1. HandleAsync(message, ct)" edge="1" parent="1" source="lane-0" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.10149253731343283;entryY=0.10149253731343283;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Catalog/Application/CatalogLifecycleAcknowledgedConsumer.cs:25 — Ticketing.Catalog.Application.CatalogLifecycleAcknowledgedConsumer.HandleAsync" tooltip="production/backend/src/Modules/Ticketing.Catalog/Application/CatalogLifecycleAcknowledgedConsumer.cs:25 — Ticketing.Catalog.Application.CatalogLifecycleAcknowledgedConsumer.HandleAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-2" value="2. return Task.CompletedTask" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.13507462686567165;entryY=0.13507462686567165;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Catalog/Application/CatalogLifecycleAcknowledgedConsumer.cs:30 — Task.CompletedTask" tooltip="production/backend/src/Modules/Ticketing.Catalog/Application/CatalogLifecycleAcknowledgedConsumer.cs:30 — Task.CompletedTask">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="footer" value="Source là căn cứ; actor/trigger và UI không được tự thay bằng database. Dòng return/throw kết thúc lời gọi tương ứng; các fragment biểu diễn nhánh nguồn. Call gộp vẫn có tên và source trong truy vết." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="40" y="1485" width="3120" height="45" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

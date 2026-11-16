@@ -52,6 +52,8 @@ public class AdminMediaController : ControllerBase
         if (OrganizationContext.TryRead(HttpContext) is not Guid organizationId)
             return ApiProblem.Result(HttpContext, 403, BusinessErrorCodes.Forbidden);
         if (!await _permissions.HasPermissionAsync(
+                actor, MediaPermissions.ReadOrg, organizationId, HttpContext.RequestAborted)
+            && !await _permissions.HasPermissionAsync(
                 actor, MediaPermissions.ReadGlobal, organizationId, HttpContext.RequestAborted))
             return ApiProblem.Result(HttpContext, 403, BusinessErrorCodes.Forbidden);
         if (page < 1 || size < 1 || size > 100)

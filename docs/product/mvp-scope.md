@@ -3,7 +3,15 @@
 **Trạng thái:** Partially approved — còn hai quyết định mở  
 **Chủ sở hữu:** Product Owner  
 **Đối tượng đọc:** Product, Engineering, Design, QA, Operations  
-**Cập nhật:** 2026-08-13
+**Cập nhật:** 2026-10-24 (payment MVP PayPal/USD; baseline phần còn lại từ 13/08)
+
+## Quyết định payment MVP ngày 24/10/2026
+
+**MVP dùng PayPal và USD làm currency mặc định cho event mới. VNPAY/VND được hoãn; `Payment:Vnpay:Enabled=false`.** Đây là scope MVP, không phải phê duyệt production go-live.
+
+PayPal chỉ chạy với currency được provider hỗ trợ; không tự quy đổi VND. PayPal sandbox E2E chưa chạy trong đợt remediation này. VNPAY/VND provider integration và acceptance giữ trạng thái `DEFERRED`; static/unit tests VNPAY hiện có vẫn được duy trì.
+
+Event VND hiện hữu chưa được kiểm kê; không migrate tự động. Cần inventory chỉ đọc và quyết định owner trước khi xử lý dữ liệu cũ. Xem [quyết định](decision-backlog.md#quyết-định-providercurrency-mvp--chỉ-thị-owner-trong-đợt-remediation), [kế hoạch](../reviews/2026-10-21-remediation-plan.md) và [prompt xác minh](../reviews/2026-10-21-verification-prompts.md).
 
 ## 1. Mục tiêu
 
@@ -42,9 +50,9 @@ Các giá trị dưới đây là baseline cần Product và Engineering xác nh
 
 | Chủ đề | Quyết định |
 |---|---|
-| Guest checkout | **Có thể cấu hình**; event/platform policy quyết định cho phép khách mua không cần account |
-| Payment provider đầu tiên | **VNPAY** |
-| Thị trường/currency | **Việt Nam, VND** |
+| Guest checkout | **Tắt trong MVP**; Booking API yêu cầu đăng nhập. Default, phương thức xác minh và liên kết order với account cho guest là quyết định còn mở; chưa có toggle. |
+| Payment provider MVP | **PayPal**; VNPAY deferred (`Payment:Vnpay:Enabled=false`) |
+| Currency mặc định event MVP | **USD**; VND/VNPAY deferred |
 | Inventory mode | Hỗ trợ cả **General Admission** và **Reserved Seating** trong MVP |
 | Hold TTL | **15 phút**, tính theo database/server time |
 | Payment thành công sau expiry | Không phát hành vé tự động; ghi nhận exception và chuyển sang **chờ hoàn tiền** |
@@ -119,13 +127,13 @@ Các giá trị dưới đây là baseline cần Product và Engineering xác nh
 
 ### 4.8. Payment
 
-- MVP tích hợp **VNPAY**; provider tiếp theo là Phase 2.
+- MVP dùng **PayPal** và event mới mặc định **USD**. VNPAY/VND integration deferred; không xem PayPal sandbox test là phê duyệt production go-live.
 - Tạo payment attempt với idempotency key.
 - Xác minh chữ ký webhook và lưu raw event an toàn để audit/replay.
 - Redirect từ provider không được xem là bằng chứng thanh toán thành công.
 - Vé chỉ phát hành sau khi server xử lý payment success hợp lệ.
 - Nếu VNPAY báo thành công sau khi order/hold đã hết hạn, hệ thống không tự phát hành vé hoặc chiếm lại inventory; tạo payment exception `LateSuccessRefundPending` và chờ hoàn tiền.
-- Refund toàn phần do Platform Admin khởi tạo; partial refund ngoài MVP.
+- Refund toàn phần do Platform Admin khởi tạo: số tiền bằng toàn bộ `PaymentAttempt.AmountMinor` của attempt; API chưa hỗ trợ partial refund. Vé đã check-in chặn refund mặc định; override cần reason và audit. Policy refund sau check-in và việc mở lại inventory vẫn chờ owner quyết.
 
 ### 4.9. Ticket và check-in
 
@@ -220,7 +228,7 @@ Các giá trị dưới đây là baseline cần Product và Engineering xác nh
 - Quy mô pilot: số seat/event, concurrent viewers và booking requests/second.
 - Chính sách refund, xuất hóa đơn và thời hạn lưu PII.
 - SLA webhook/settlement và quy trình refund của VNPAY.
-- Policy cụ thể bật guest checkout theo platform/event và phương thức xác minh guest.
+- Guest checkout có bật về sau không, default ở platform/event là gì, xác minh bằng email hay OTP điện thoại, và order được liên kết với account ra sao. Trong MVP guest checkout đang tắt.
 - Rule/risk threshold để auto-publish organizer/event khi review optional.
 
 ## 10. Definition of Done cho một capability

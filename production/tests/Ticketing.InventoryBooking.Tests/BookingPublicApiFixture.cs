@@ -13,8 +13,10 @@ using Microsoft.Extensions.Hosting;
 using Npgsql;
 using Ticketing.Booking;
 using Ticketing.Booking.Api;
+using Ticketing.Booking.Application;
 using Ticketing.Booking.Application.Commands;
 using Ticketing.Booking.Application.Queries;
+using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
@@ -90,6 +92,7 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
     /// đúng currency của Catalog và quy đổi minor unit theo số chữ số thập phân.
     /// </summary>
     public string Currency { get; set; } = CurrencyCatalog.DefaultCode;
+    public const int TestFeePolicyVersion = 1;
 
     private IHost Host { get; set; } = null!;
     private bool _schemaInitialized;
@@ -147,6 +150,31 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
     public InventoryDbContext CreateInventoryDb() =>
         new(new DbContextOptionsBuilder<InventoryDbContext>().UseNpgsql(ConnectionString).Options);
 
+    public async Task ReplaceActiveTestFeePolicyAsync(int version, long fixedFeeMinor)
+    {
+        await using var db = CreateBookingDb();
+        var now = DateTime.UtcNow;
+        var active = await db.FeePolicies.SingleAsync(policy => policy.Status == FeePolicyStatus.Active);
+        active.Status = FeePolicyStatus.Retired;
+        active.EffectiveTo = now;
+        db.FeePolicies.Add(new FeePolicy
+        {
+            Id = Guid.NewGuid(),
+            Version = version,
+            Status = FeePolicyStatus.Active,
+            EffectiveFrom = now,
+            FeeType = PlatformFeeType.FixedPerOrder,
+            FixedPerOrderMinor = fixedFeeMinor,
+            VatEnabled = false,
+            RoundingMode = FeeRoundingMode.HalfUp,
+            CurrencyCodesJson = active.CurrencyCodesJson,
+            FeeBearer = FeeBearer.Organizer,
+            RefundFeeRulesJson = active.RefundFeeRulesJson,
+            CreatedAt = now
+        });
+        await db.SaveChangesAsync();
+    }
+
     /// <summary>Reset schema + seed tồn kho cho show/ticket type cố định của fixture.</summary>
     public async Task ResetAsync()
     {
@@ -199,9 +227,32 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
         SeatPriceOverride = null;
         ShowIsSubscribable = true;
         SeatIsActive = true;
-        Currency = CurrencyCatalog.DefaultCode;
+        // The fixture prices below are VND major-unit values (500,000 / 200,000).
+        // Keep this synthetic Catalog on VND; currency-specific tests override it explicitly.
+        Currency = "VND";
         ShowMapVersionIdOverride = Guid.Parse(ShowMapVersionId);
         SeatSectionIdOverride = Guid.Parse(SeatSectionId);
+
+        await using (var booking = new BookingDbContext(bkOptions))
+        {
+            booking.FeePolicies.Add(new FeePolicy
+            {
+                Id = Guid.NewGuid(),
+                Version = TestFeePolicyVersion,
+                Status = FeePolicyStatus.Active,
+                EffectiveFrom = DateTime.UtcNow.AddHours(-1),
+                FeeType = PlatformFeeType.FixedPerOrder,
+                FixedPerOrderMinor = 0,
+                VatEnabled = false,
+                RoundingMode = FeeRoundingMode.HalfUp,
+                CurrencyCodesJson = JsonSerializer.Serialize(CurrencyCatalog.Supported.Select(currency => currency.Code)),
+                FeeBearer = FeeBearer.Organizer,
+                RefundFeeRulesJson = JsonSerializer.Serialize(Enum.GetValues<RefundReason>()
+                    .ToDictionary(reason => reason.ToString(), _ => false)),
+                CreatedAt = DateTime.UtcNow
+            });
+            await booking.SaveChangesAsync();
+        }
 
         var showId = Guid.Parse(ShowId);
         await using var seed = new InventoryDbContext(invOptions);
@@ -321,7 +372,8 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
                 },
                 termsAccepted = true,
                 termsVersion = "2026-01",
-                acceptedTotal
+                acceptedTotal,
+                acceptedFeePolicyVersion = TestFeePolicyVersion
             },
             idempotencyKey);
 
@@ -345,7 +397,8 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
                 termsAccepted = true,
                 termsVersion = "2026-01",
                 acceptedTotal,
-                acceptedCurrency
+                acceptedCurrency,
+                acceptedFeePolicyVersion = TestFeePolicyVersion
             },
             idempotencyKey);
 
@@ -365,7 +418,8 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
                 buyer = new { fullName, email, phone },
                 termsAccepted,
                 termsVersion,
-                acceptedTotal
+                acceptedTotal,
+                acceptedFeePolicyVersion = TestFeePolicyVersion
             },
             idempotencyKey);
 
@@ -428,6 +482,7 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
                     services.AddScoped<CreateHoldHandler>();
                     services.AddScoped<CancelHoldHandler>();
                     services.AddScoped<CreateOrderHandler>();
+                    services.AddScoped<FeePolicyService>();
                     services.AddScoped<BookingQueries>();
                 })
                 .Configure(app =>

@@ -3,11 +3,11 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Core.Abstractions;
+using Ticketing.Core.Contracts;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Models.Responses;
 using Ticketing.Core.Resources;
-using Ticketing.Identity;
-using Ticketing.Identity.Infrastructure;
 using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
 using Ticketing.MapDefinition.Api;
@@ -246,7 +246,9 @@ public class VenueMapsController : ControllerBase
                 request.ResourceId,
                 organizationId.Value,
                 request.ExpectedVersion,
-                ct);
+                ct,
+                request.Snapshot,
+                request.SourceEventId);
             return StatusCode(StatusCodes.Status201Created, ApiResponse<MapVersionView>.Ok(version));
         }
         catch (VenueMapValidationException ex)

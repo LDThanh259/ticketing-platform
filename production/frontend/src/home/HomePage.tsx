@@ -170,7 +170,7 @@ export function HomePage() {
       active = false;
       controller.abort();
     };
-  }, [qTrimmed, attempt, loading, events.length]);
+  }, [qTrimmed, attempt, loading, events]);
 
   const loadNextPage = useCallback(() => {
     if (!hasNext || loading || loadingMore) return;

@@ -5,10 +5,16 @@ using OpenIddict.EntityFrameworkCore.Models;
 
 namespace Ticketing.Identity.Infrastructure.Persistence.Auth;
 
-public sealed class AuthDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, Guid>
+public sealed class AuthDbContext : IdentityUserContext<ApplicationUser, Guid>
 {
     public AuthDbContext(DbContextOptions<AuthDbContext> options) : base(options)
     {
+    }
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        base.OnConfiguring(optionsBuilder);
+        optionsBuilder.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
     }
 
     public DbSet<OpenIddictEntityFrameworkCoreApplication<Guid>> OpenIddictApplications => Set<OpenIddictEntityFrameworkCoreApplication<Guid>>();
@@ -20,7 +26,7 @@ public sealed class AuthDbContext : IdentityDbContext<ApplicationUser, Applicati
     {
         base.OnModelCreating(builder);
 
-        builder.HasDefaultSchema("auth");
+        builder.HasDefaultSchema("identity");
         builder.UseOpenIddict<Guid>();
 
         builder.Entity<ApplicationUser>(b =>
@@ -63,14 +69,6 @@ public sealed class AuthDbContext : IdentityDbContext<ApplicationUser, Applicati
                 .HasFilter("legacy_keycloak_subject IS NOT NULL");
         });
 
-        builder.Entity<ApplicationRole>(b =>
-        {
-            b.ToTable("roles");
-            b.Property(e => e.Id).HasColumnName("id");
-            b.Property(e => e.Name).HasColumnName("name");
-            b.Property(e => e.NormalizedName).HasColumnName("normalized_name");
-            b.Property(e => e.ConcurrencyStamp).HasColumnName("concurrency_stamp");
-        });
         builder.Entity<IdentityUserClaim<Guid>>(b =>
         {
             b.ToTable("user_claims");
@@ -86,20 +84,6 @@ public sealed class AuthDbContext : IdentityDbContext<ApplicationUser, Applicati
             b.Property(e => e.ProviderKey).HasColumnName("provider_key");
             b.Property(e => e.ProviderDisplayName).HasColumnName("provider_display_name");
             b.Property(e => e.UserId).HasColumnName("user_id");
-        });
-        builder.Entity<IdentityUserRole<Guid>>(b =>
-        {
-            b.ToTable("user_roles");
-            b.Property(e => e.UserId).HasColumnName("user_id");
-            b.Property(e => e.RoleId).HasColumnName("role_id");
-        });
-        builder.Entity<IdentityRoleClaim<Guid>>(b =>
-        {
-            b.ToTable("role_claims");
-            b.Property(e => e.Id).HasColumnName("id");
-            b.Property(e => e.RoleId).HasColumnName("role_id");
-            b.Property(e => e.ClaimType).HasColumnName("claim_type");
-            b.Property(e => e.ClaimValue).HasColumnName("claim_value");
         });
         builder.Entity<IdentityUserToken<Guid>>(b =>
         {

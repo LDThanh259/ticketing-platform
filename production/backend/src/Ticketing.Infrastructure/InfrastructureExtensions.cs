@@ -9,6 +9,7 @@ using Ticketing.Infrastructure.RabbitMq;
 using Ticketing.Infrastructure.Services;
 using Ticketing.Infrastructure.Caching;
 using Ticketing.Infrastructure.RateLimiting;
+using StackExchange.Redis;
 
 namespace Ticketing.Infrastructure;
 
@@ -46,6 +47,7 @@ public static class InfrastructureExtensions
         }
 
         services.AddSingleton<IOutboxPublisher, RoutingOutboxPublisher>();
+        services.AddHostedService<OutboxRetentionWorker>();
 
         // Cross-module transaction (ADR-006): shared NpgsqlConnection + transaction
         services.AddScoped<ICrossModuleUnitOfWork, CrossModuleUnitOfWork>();
@@ -58,8 +60,29 @@ public static class InfrastructureExtensions
         // Memory cache & Infrastructure primitives
         services.AddMemoryCache();
         services.AddSingleton<IKeyedLockProvider, MemoryKeyedLockProvider>();
-        services.AddSingleton<ICacheStore, MemoryCacheStore>();
-        services.AddSingleton<IMemoryCacheStore>(sp => (IMemoryCacheStore)sp.GetRequiredService<ICacheStore>());
+        services.AddSingleton<IMemoryCacheStore, MemoryCacheStore>();
+        var cacheProvider = configuration.GetValue<string>("Cache:Provider") ?? "Memory";
+        if (cacheProvider.Equals("Redis", StringComparison.OrdinalIgnoreCase))
+        {
+            var redisConnection = configuration["Cache:Redis:Configuration"];
+            if (string.IsNullOrWhiteSpace(redisConnection))
+                throw new InvalidOperationException("Cache:Redis:Configuration is required when Cache:Provider is Redis.");
+            var redisOptions = ConfigurationOptions.Parse(redisConnection);
+            redisOptions.Password = configuration["Cache:Redis:Password"] ?? redisOptions.Password;
+            redisOptions.AbortOnConnectFail = false;
+            redisOptions.ConnectRetry = 0;
+            redisOptions.ConnectTimeout = 1000;
+            redisOptions.AsyncTimeout = 1000;
+            redisOptions.BacklogPolicy = BacklogPolicy.FailFast;
+            services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisOptions));
+            services.AddSingleton<ICacheStore>(sp => new RedisCacheStore(
+                sp.GetRequiredService<IConnectionMultiplexer>(), sp.GetRequiredService<ILogger<RedisCacheStore>>(),
+                configuration["Cache:Redis:KeyPrefix"] ?? "ticketing:cache:"));
+        }
+        else if (cacheProvider.Equals("Memory", StringComparison.OrdinalIgnoreCase))
+            services.AddSingleton<ICacheStore>(sp => sp.GetRequiredService<IMemoryCacheStore>());
+        else
+            throw new InvalidOperationException("Cache:Provider must be Memory or Redis.");
         services.AddSingleton<IFixedWindowRateLimiter, MemoryFixedWindowRateLimiter>();
         services.AddSingleton<ITemporaryBlockStore, MemoryTemporaryBlockStore>();
 

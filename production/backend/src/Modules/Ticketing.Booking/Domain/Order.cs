@@ -12,6 +12,26 @@ public class Order
     public OrderStatus Status { get; set; }
     public long AmountMinor { get; set; }
     public string Currency { get; set; } = "VND";
+    public long TicketSubtotalMinor { get; set; }
+    public long PlatformFeeMinor { get; set; }
+    public long PlatformFeeRefundedMinor { get; set; }
+    public long VatOnFeeMinor { get; set; }
+    public long BuyerTotalMinor { get; set; }
+    public string FeeBearer { get; set; } = null!;
+    public Guid FeePolicyId { get; set; }
+    public int FeePolicyVersion { get; set; }
+    public string? FeeCalculationParametersJson { get; set; }
+    public string? FeeRoundingMode { get; set; }
+    public string? RefundFeeRulesJson { get; set; }
+    public long? OrganizerPayableMinor { get; set; }
+    public PayoutStatus? PayoutStatus { get; set; }
+    public DateTime? PayoutReconciledAt { get; set; }
+    public Guid? PayoutReconciledBy { get; set; }
+    public DateTime? PayoutScheduledAt { get; set; }
+    public Guid? PayoutScheduledBy { get; set; }
+    public DateTime? PayoutConfirmedAt { get; set; }
+    public Guid? PayoutConfirmedBy { get; set; }
+    public string? PayoutReference { get; set; }
     public DateTime ExpiresAt { get; set; }
     public DateTime? PaidAt { get; set; }
     public DateTime CreatedAt { get; set; }

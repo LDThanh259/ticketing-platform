@@ -60,6 +60,10 @@ export interface AccountProfile {
   rowVersion: number;
 }
 
+export interface MfaStatus {
+  enabled: boolean;
+}
+
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
@@ -234,6 +238,10 @@ export function changePassword(input: {
     method: 'POST',
     body: JSON.stringify(input),
   });
+}
+
+export function getMfaStatus(signal?: AbortSignal): Promise<MfaStatus> {
+  return apiFetch<MfaStatus>('/api/v1/account/mfa/status', { signal });
 }
 
 export function accountLogin(input: LoginAccountInput): Promise<LoginResult> {

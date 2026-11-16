@@ -157,7 +157,7 @@ export function useOrganizerEvents({
 
       const now = Date.now();
       const events = result.items.map<OrganizerEventDisplay>((dto) => {
-        const venue = dto.venueId ? venueCache.get(dto.venueId.toString()) : undefined;
+        const venue = dto.venueSnapshot ?? (dto.venueId ? venueCache.get(dto.venueId.toString()) : undefined);
         return {
           id: dto.id,
           title: dto.title,
@@ -174,7 +174,7 @@ export function useOrganizerEvents({
       });
 
       // Nhãn địa điểm là thông tin phụ: tải sau, thiếu thì vẫn hiện sự kiện.
-      const venueIds = [...new Set(result.items.map((dto) => dto.venueId?.toString()).filter(Boolean))] as string[];
+      const venueIds = [...new Set(result.items.filter((dto) => !dto.venueSnapshot).map((dto) => dto.venueId?.toString()).filter(Boolean))] as string[];
       if (venueIds.length) {
         await Promise.allSettled(venueIds.map((id) => fetchVenue(id)));
         if (!mountedRef.current || version !== requestVersion.current) return;
@@ -183,7 +183,7 @@ export function useOrganizerEvents({
       if (mountedRef.current && version === requestVersion.current) {
         const withVenues = result.items.map<OrganizerEventDisplay>((dto, index) => {
           const display = events[index];
-          const venue = dto.venueId ? venueCache.get(dto.venueId.toString()) : undefined;
+          const venue = dto.venueSnapshot ?? (dto.venueId ? venueCache.get(dto.venueId.toString()) : undefined);
           return venue ? { ...display, venueName: venue.name, venueAddress: venueAddress(venue) } : display;
         });
         setData({

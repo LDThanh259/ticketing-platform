@@ -1,0 +1,243 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-UC20-02" name="SEQ-UC20-02" useCaseId="UC20-02" useCaseFile="../../usecase/uc-full-he-thong.drawio" useCasePage="group-20-1">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageScale="1" pageWidth="3705" pageHeight="2504" background="#ffffff" tooltips="1" connect="1" arrows="1">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="SEQ-UC20-02 · Xem bảng kê chi trả theo sự kiện" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=27;">
+          <mxGeometry as="geometry" x="40" y="20" width="3625" height="42" />
+        </mxCell>
+        <mxCell id="subtitle" value="1 use case ↔ 1 sequence · Lời gọi/điều kiện giữ tên theo source · Nguồn và phần gộp chi tiết trong TRACEABILITY.md" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=17;">
+          <mxGeometry as="geometry" x="40" y="72" width="3625" height="30" />
+        </mxCell>
+        <mxCell id="frame-0" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:47 — Authorization metadata: EventPayoutsController.Get">
+          <mxGeometry as="geometry" x="25" y="302" width="3655" height="1967" />
+        </mxCell>
+        <mxCell id="frame-1" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:50 — page &lt; 1 || page &gt; 100000 || pageSize is &lt; 1 or &gt; 100">
+          <mxGeometry as="geometry" x="34" y="467" width="3637" height="1737" />
+        </mxCell>
+        <mxCell id="frame-2" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:52 — item is null">
+          <mxGeometry as="geometry" x="43" y="677" width="3619" height="1507" />
+        </mxCell>
+        <mxCell id="frame-3" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:158 — forUpdate &amp;&amp; booking.Database.IsRelational()">
+          <mxGeometry as="geometry" x="52" y="1049" width="3601" height="435" />
+        </mxCell>
+        <mxCell id="lane-0" value="Quản trị viên / vận hành" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="20.0" y="120" width="230" height="2294" />
+        </mxCell>
+        <mxCell id="lane-1" value="EventPayoutsPanel.tsx" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="878.75" y="120" width="230" height="2294" />
+        </mxCell>
+        <mxCell id="lane-2" value="ASP.NET Core&#10;authorization pipeline" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="1737.5" y="120" width="230" height="2294" />
+        </mxCell>
+        <mxCell id="lane-3" value="EventPayoutsController" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="2596.25" y="120" width="230" height="2294" />
+        </mxCell>
+        <mxCell id="lane-4" value="PostgreSQL&#10;EF Core / Npgsql" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="3455.0" y="120" width="230" height="2294" />
+        </mxCell>
+        <mxCell id="annotation-0" value="[Không đạt authentication / policy đã khai báo]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="310" width="3465" height="40" />
+        </mxCell>
+        <mxCell id="divider-1" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="393" width="3615" height="1" />
+        </mxCell>
+        <mxCell id="annotation-1" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="395" width="3465" height="35" />
+        </mxCell>
+        <mxCell id="annotation-2" value="[page &lt; 1 || page &gt; 100000 || pageSize is &lt; 1 or &gt; 100]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="475" width="3447" height="40" />
+        </mxCell>
+        <mxCell id="divider-3" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="558" width="3615" height="1" />
+        </mxCell>
+        <mxCell id="annotation-3" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="560" width="3447" height="35" />
+        </mxCell>
+        <mxCell id="annotation-4" value="[item is null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="685" width="3429" height="40" />
+        </mxCell>
+        <mxCell id="divider-5" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="768" width="3615" height="1" />
+        </mxCell>
+        <mxCell id="annotation-5" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="770" width="3429" height="35" />
+        </mxCell>
+        <mxCell id="annotation-6" value="[forUpdate &amp;&amp; booking.Database.IsRelational()]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="1057" width="3411" height="40" />
+        </mxCell>
+        <mxCell id="divider-7" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1268" width="3615" height="1" />
+        </mxCell>
+        <mxCell id="annotation-7" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="1270" width="3411" height="35" />
+        </mxCell>
+        <mxCell id="message-1" value="1. Xem bảng kê chi trả theo sự kiện" edge="1" parent="1" source="lane-0" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.043591979075850044;entryY=0.043591979075850044;endArrow=block;endFill=1;dashed=0;" evidence="production/frontend/src/admin/finance/EventPayoutsPanel.tsx:106 — callback@94" tooltip="production/frontend/src/admin/finance/EventPayoutsPanel.tsx:106 — callback@94">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-2" value="2. GET /api/admin/financial/events/{eventId:guid}/payout" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.06320836965998257;entryY=0.06320836965998257;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:47 — Authorization metadata: EventPayoutsController.Get" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:47 — Authorization metadata: EventPayoutsController.Get">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-3" value="3. Từ chối trước handler: 401 / 403 theo authentication và authorization" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.1002615518744551;entryY=0.1002615518744551;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:47 — Authorization metadata: EventPayoutsController.Get" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:47 — Authorization metadata: EventPayoutsController.Get">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-4" value="4. Get — sau khi policy/scope cho phép" edge="1" parent="1" source="lane-2" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.13513513513513514;entryY=0.13513513513513514;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:47 — Ticketing.Api.Controllers.EventPayoutsController.Get" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:47 — Ticketing.Api.Controllers.EventPayoutsController.Get">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-5" value="5. return BadRequest()" edge="1" parent="1" source="lane-3" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.17218831734960768;entryY=0.17218831734960768;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:50 — BadRequest()" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:50 — BadRequest()">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-6" value="6. SingleOrDefaultAsync(e =&gt; e.Id == eventId, ct)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2070619006102877;entryY=0.2070619006102877;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:51 — catalog.Events.AsNoTracking().SingleOrDefaultAsync(e =&gt; e.Id == eventId, ct)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:51 — catalog.Events.AsNoTracking().SingleOrDefaultAsync(e =&gt; e.Id == eventId, ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-7" value="7. Kết quả SingleOrDefaultAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.22667829119442023;entryY=0.22667829119442023;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:51 — catalog.Events.AsNoTracking().SingleOrDefaultAsync(e =&gt; e.Id == eventId, ct)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:51 — catalog.Events.AsNoTracking().SingleOrDefaultAsync(e =&gt; e.Id == eventId, ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-8" value="8. return NotFound()" edge="1" parent="1" source="lane-3" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.26373147340889275;entryY=0.26373147340889275;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:52 — NotFound()" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:52 — NotFound()">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-9" value="9. ShowIdsAsync(eventId, ct)" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2986050566695728;entryY=0.3081952920662598;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:53 — ShowIdsAsync(eventId, ct)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:53 — ShowIdsAsync(eventId, ct)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2796.25" y="805" />
+              <mxPoint x="2796.25" y="827" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-10" value="10. ToArrayAsync(ct)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.32868352223190933;entryY=0.32868352223190933;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:152 — catalog.Shows.Where(s =&gt; s.EventId == eventId).Select(s =&gt; s.Id).ToArrayAsync(ct)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:152 — catalog.Shows.Where(s =&gt; s.EventId == eventId).Select(s =&gt; s.Id).ToArrayAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-11" value="11. Kết quả Task&lt;Guid[]&gt;" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.34829991281604183;entryY=0.35789014821272885;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:151 — Ticketing.Api.Controllers.EventPayoutsController.ShowIdsAsync" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:151 — Ticketing.Api.Controllers.EventPayoutsController.ShowIdsAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2796.25" y="919" />
+              <mxPoint x="2796.25" y="941" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-12" value="12. ReadOrdersAsync(shows, false, ct)" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3783783783783784;entryY=0.38796861377506536;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:54 — ReadOrdersAsync(shows, false, ct)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:54 — ReadOrdersAsync(shows, false, ct)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2796.25" y="988" />
+              <mxPoint x="2796.25" y="1010" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-13" value="13. ToListAsync(ct)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4258936355710549;entryY=0.4258936355710549;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:160 — booking.Orders.FromSqlRaw(&quot;&quot;&quot; SELECT o.* FROM orders o JOIN holds h ON h.&quot;Id&quot; = o.&quot;HoldId&quot; WHERE h.&quot;ShowId&quot; = ANY(@shows) AND (o.&quot;PaidAt&quot; IS NOT NULL OR o.&quot;Status&quot; IN ('Paid','Refunded','RefundPending','LateSuccessRefundPending')) ORDER BY o.&quot;Id&quot; FOR UPDATE OF o &quot;&quot;&quot;, new NpgsqlParameter(&quot;shows&quot;, NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = shows }).AsTracking().ToListAsync(ct)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:160 — booking.Orders.FromSqlRaw(&quot;&quot;&quot; SELECT o.* FROM orders o JOIN holds h ON h.&quot;Id&quot; = o.&quot;HoldId&quot; WHERE h.&quot;ShowId&quot; = ANY(@shows) AND (o.&quot;PaidAt&quot; IS NOT NULL OR o.&quot;Status&quot; IN ('Paid','Refunded','RefundPending','LateSuccessRefundPending')) ORDER BY o.&quot;Id&quot; FOR UPDATE OF o &quot;&quot;&quot;, new NpgsqlParameter(&quot;shows&quot;, NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = shows }).AsTracking().ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-14" value="14. Kết quả ToListAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4455100261551874;entryY=0.4455100261551874;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:160 — booking.Orders.FromSqlRaw(&quot;&quot;&quot; SELECT o.* FROM orders o JOIN holds h ON h.&quot;Id&quot; = o.&quot;HoldId&quot; WHERE h.&quot;ShowId&quot; = ANY(@shows) AND (o.&quot;PaidAt&quot; IS NOT NULL OR o.&quot;Status&quot; IN ('Paid','Refunded','RefundPending','LateSuccessRefundPending')) ORDER BY o.&quot;Id&quot; FOR UPDATE OF o &quot;&quot;&quot;, new NpgsqlParameter(&quot;shows&quot;, NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = shows }).AsTracking().ToListAsync(ct)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:160 — booking.Orders.FromSqlRaw(&quot;&quot;&quot; SELECT o.* FROM orders o JOIN holds h ON h.&quot;Id&quot; = o.&quot;HoldId&quot; WHERE h.&quot;ShowId&quot; = ANY(@shows) AND (o.&quot;PaidAt&quot; IS NOT NULL OR o.&quot;Status&quot; IN ('Paid','Refunded','RefundPending','LateSuccessRefundPending')) ORDER BY o.&quot;Id&quot; FOR UPDATE OF o &quot;&quot;&quot;, new NpgsqlParameter(&quot;shows&quot;, NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = shows }).AsTracking().ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-15" value="15. return await booking.Orders.FromSqlRaw(&quot;&quot;&quot; SELECT o.* FROM orders o JOIN holds h ON h.&quot;Id&quot; = o.&quot;HoldId&quot;&#10;    WHERE h.&quot;ShowId&quot; = ANY(@shows) AND (o.&quot;PaidAt&quot; IS NOT NULL OR o.&quot;Status&quot;  … [đầy đủ trong source/tooltip]" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.46512641673932;entryY=0.474716652136007;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:160 — await booking.Orders.FromSqlRaw(&quot;&quot;&quot; SELECT o.* FROM orders o JOIN holds h ON h.&quot;Id&quot; = o.&quot;HoldId&quot; WHERE h.&quot;ShowId&quot; = ANY(@shows) AND (o.&quot;PaidAt&quot; IS NOT NULL OR o.&quot;Status&quot; IN ('Paid','Refunded','RefundPending','LateSuccessRefundPending')) ORDER BY o.&quot;Id&quot; FOR UPDATE OF o &quot;&quot;&quot;, new NpgsqlParameter(&quot;shows&quot;, NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = shows }).AsTracking().ToListAsync(ct)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:160 — await booking.Orders.FromSqlRaw(&quot;&quot;&quot; SELECT o.* FROM orders o JOIN holds h ON h.&quot;Id&quot; = o.&quot;HoldId&quot; WHERE h.&quot;ShowId&quot; = ANY(@shows) AND (o.&quot;PaidAt&quot; IS NOT NULL OR o.&quot;Status&quot; IN ('Paid','Refunded','RefundPending','LateSuccessRefundPending')) ORDER BY o.&quot;Id&quot; FOR UPDATE OF o &quot;&quot;&quot;, new NpgsqlParameter(&quot;shows&quot;, NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = shows }).AsTracking().ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2796.25" y="1187" />
+              <mxPoint x="2796.25" y="1209" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-16" value="16. ToListAsync(ct)" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.516564952048823;entryY=0.516564952048823;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:171 — (forUpdate ? query.AsTracking() : query.AsNoTracking()).OrderBy(o =&gt; o.Id).ToListAsync(ct)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:171 — (forUpdate ? query.AsTracking() : query.AsNoTracking()).OrderBy(o =&gt; o.Id).ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-17" value="17. Kết quả ToListAsync" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5361813426329556;entryY=0.5361813426329556;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:171 — (forUpdate ? query.AsTracking() : query.AsNoTracking()).OrderBy(o =&gt; o.Id).ToListAsync(ct)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:171 — (forUpdate ? query.AsTracking() : query.AsNoTracking()).OrderBy(o =&gt; o.Id).ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-18" value="18. return await (forUpdate ? query.AsTracking() : query.AsNoTracking()).OrderBy(o =&gt; o.Id).ToListAsync(ct)" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.555797733217088;entryY=0.565387968613775;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:171 — await (forUpdate ? query.AsTracking() : query.AsNoTracking()).OrderBy(o =&gt; o.Id).ToListAsync(ct)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:171 — await (forUpdate ? query.AsTracking() : query.AsNoTracking()).OrderBy(o =&gt; o.Id).ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2796.25" y="1395" />
+              <mxPoint x="2796.25" y="1417" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-19" value="19. Kết quả Task&lt;List&lt;Order&gt;&gt;" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5945945945945946;entryY=0.6041848299912816;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:154 — Ticketing.Api.Controllers.EventPayoutsController.ReadOrdersAsync" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:154 — Ticketing.Api.Controllers.EventPayoutsController.ReadOrdersAsync">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2796.25" y="1484" />
+              <mxPoint x="2796.25" y="1506" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-20" value="20. Version(eventId, item.Currency, shows, orders)" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6246730601569311;entryY=0.6342632955536182;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:55 — Version(eventId, item.Currency, shows, orders)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:55 — Version(eventId, item.Currency, shows, orders)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2796.25" y="1553" />
+              <mxPoint x="2796.25" y="1575" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-21" value="21. Kết quả string" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6547515257192676;entryY=0.6643417611159547;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:186 — Ticketing.Api.Controllers.EventPayoutsController.Version" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:186 — Ticketing.Api.Controllers.EventPayoutsController.Version">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2796.25" y="1622" />
+              <mxPoint x="2796.25" y="1644" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-22" value="22. BlockedReason(item.Currency, orders)" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6848299912816042;entryY=0.6944202266782912;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:56 — BlockedReason(item.Currency, orders)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:56 — BlockedReason(item.Currency, orders)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2796.25" y="1691" />
+              <mxPoint x="2796.25" y="1713" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-23" value="23. Kết quả string?" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7149084568439407;entryY=0.7244986922406277;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:180 — Ticketing.Api.Controllers.EventPayoutsController.BlockedReason" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:180 — Ticketing.Api.Controllers.EventPayoutsController.BlockedReason">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2796.25" y="1760" />
+              <mxPoint x="2796.25" y="1782" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-24" value="24. Amount(outstanding)" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7449869224062773;entryY=0.7545771578029643;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:71 — Amount(outstanding)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:71 — Amount(outstanding)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2796.25" y="1829" />
+              <mxPoint x="2796.25" y="1851" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-25" value="25. return rows.Any(o =&gt; o.OrganizerPayableMinor is null) ? null : rows.Sum(o =&gt; o.OrganizerPayableMinor!.Value)" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7750653879686138;entryY=0.7846556233653008;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:177 — rows.Any(o =&gt; o.OrganizerPayableMinor is null) ? null : rows.Sum(o =&gt; o.OrganizerPayableMinor!.Value)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:177 — rows.Any(o =&gt; o.OrganizerPayableMinor is null) ? null : rows.Sum(o =&gt; o.OrganizerPayableMinor!.Value)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2796.25" y="1898" />
+              <mxPoint x="2796.25" y="1920" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-26" value="26. Amount(orders [source])" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8051438535309503;entryY=0.8147340889276373;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:72 — Amount(orders.Where(o =&gt; o.PayoutStatus == PayoutStatus.PayoutConfirmed))" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:72 — Amount(orders.Where(o =&gt; o.PayoutStatus == PayoutStatus.PayoutConfirmed))">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2796.25" y="1967" />
+              <mxPoint x="2796.25" y="1989" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-27" value="27. return rows.Any(o =&gt; o.OrganizerPayableMinor is null) ? null : rows.Sum(o =&gt; o.OrganizerPayableMinor!.Value)" edge="1" parent="1" source="lane-3" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8352223190932868;entryY=0.8448125544899738;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:177 — rows.Any(o =&gt; o.OrganizerPayableMinor is null) ? null : rows.Sum(o =&gt; o.OrganizerPayableMinor!.Value)" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:177 — rows.Any(o =&gt; o.OrganizerPayableMinor is null) ? null : rows.Sum(o =&gt; o.OrganizerPayableMinor!.Value)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="2796.25" y="2036" />
+              <mxPoint x="2796.25" y="2058" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-28" value="28. return Ok(new { eventId, title = item.Title, organizationId = item.OrganizationId, currency = item.Currency,&#10;    version, blockedReason = blocked, totalOrders = orders.Count, outsta … [đầy đủ trong source/tooltip]" edge="1" parent="1" source="lane-3" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8653007846556233;entryY=0.8653007846556233;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:67 — Ok(new { eventId, title = item.Title, organizationId = item.OrganizationId, currency = item.Currency, version, blockedReason = blocked, totalOrders = orders.Count, outstandingAmountMinor = Amount(outstanding), confirmedAmountMinor = Amount(orders.Where(o =&gt; o.PayoutStatus == PayoutStatus.PayoutConfirmed)), unknownOrderCount = orders.Count(o =&gt; o.PayoutStatus is null || o.OrganizerPayableMinor is null), groups, orders = new { total = orders.Count, page, pageSize, items = orders.Skip((page - 1) * pageSize).Take(pageSize).Select(o =&gt; new { orderId = o.Id, orderStatus = o.Status.ToString(), status = o.PayoutStatus?.ToString(), amountMinor = o.OrganizerPayableMinor, currency = o.Currency, referenceId = o.PayoutReference, confirmedAt = o.PayoutConfirmedAt }) } })" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:67 — Ok(new { eventId, title = item.Title, organizationId = item.OrganizationId, currency = item.Currency, version, blockedReason = blocked, totalOrders = orders.Count, outstandingAmountMinor = Amount(outstanding), confirmedAmountMinor = Amount(orders.Where(o =&gt; o.PayoutStatus == PayoutStatus.PayoutConfirmed)), unknownOrderCount = orders.Count(o =&gt; o.PayoutStatus is null || o.OrganizerPayableMinor is null), groups, orders = new { total = orders.Count, page, pageSize, items = orders.Skip((page - 1) * pageSize).Take(pageSize).Select(o =&gt; new { orderId = o.Id, orderStatus = o.Status.ToString(), status = o.PayoutStatus?.ToString(), amountMinor = o.OrganizerPayableMinor, currency = o.Currency, referenceId = o.PayoutReference, confirmedAt = o.PayoutConfirmedAt }) } })">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-29" value="29. HTTP response theo kết quả handler" edge="1" parent="1" source="lane-2" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9084568439407149;entryY=0.9084568439407149;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:47 — Authorization metadata: EventPayoutsController.Get" tooltip="production/backend/src/Ticketing.Api/Controllers/EventPayoutsController.cs:47 — Authorization metadata: EventPayoutsController.Get">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-30" value="30. Nhận kết quả / lỗi của Promise request" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9367916303400174;entryY=0.9367916303400174;endArrow=open;endFill=0;dashed=1;" evidence="production/frontend/src/admin/finance/EventPayoutsPanel.tsx:106 — callback@94" tooltip="production/frontend/src/admin/finance/EventPayoutsPanel.tsx:106 — callback@94">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="footer" value="Source là căn cứ; actor/trigger và UI không được tự thay bằng database. Dòng return/throw kết thúc lời gọi tương ứng; các fragment biểu diễn nhánh nguồn. Call gộp vẫn có tên và source trong truy vết." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="40" y="2439" width="3625" height="45" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

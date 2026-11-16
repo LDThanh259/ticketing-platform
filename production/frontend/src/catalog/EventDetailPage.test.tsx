@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import EventDetailPage from './EventDetailPage';
+import EventDetailPage, { EventBookingPage } from './EventDetailPage';
 import { SafeDescription } from './SafeDescription';
 
 const realtime = vi.hoisted(() => ({ options: [] as Array<{ onChange: (change: { targetType: 'Bucket' | 'Seat'; targetId: string; newStatus: string; availableCount?: number | null; version: number }) => void }> }));
@@ -22,9 +22,27 @@ function response(data: unknown, status = 200) {
   return new Response(JSON.stringify({ success: status === 200, data }), { status, headers: { 'Content-Type': 'application/json' } });
 }
 function Controls() { const navigate = useNavigate(); return <button onClick={() => navigate('/event/next')}>Next event</button>; }
-function open() {
-  return render(<MemoryRouter initialEntries={['/event/public-event']}><Controls /><Routes><Route path="/event/:id" element={<EventDetailPage />} /></Routes></MemoryRouter>);
+function open(initialEntry = '/event/public-event') {
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <Controls />
+      <Routes>
+        <Route path="/event/:id" element={<EventDetailPage />} />
+        <Route path="/event/:id/booking" element={<EventBookingPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
 }
+
+it('renders the event venue snapshot without reading the shared venue', async () => {
+  const fetch = vi.fn(async (url: string) => url.includes('/events/')
+    ? response({ ...event, venueSnapshot: { id: 'venue', name: 'Original Hall', addressDetail: 'Original address' } })
+    : response(null, 404));
+  vi.stubGlobal('fetch', fetch);
+  open();
+  expect((await screen.findAllByText('Original Hall')).length).toBeGreaterThan(0);
+  expect(fetch.mock.calls.some(([url]) => url.includes('/catalog/venues/'))).toBe(false);
+});
 
 it('renders the public DTO without organizer ID; optional reads cannot hide tickets', async () => {
   const fetch = vi.fn(async (url: string) => url.includes('/events/') ? response(event) : response(null, 404));
@@ -37,7 +55,9 @@ it('renders the public DTO without organizer ID; optional reads cannot hide tick
   expect(screen.getByText('Ban tổ chức đang cập nhật')).toBeInTheDocument();
   // Chưa có snapshot tồn kho nên chưa hiện CTA mua vé.
   expect(screen.queryByRole('button', { name: 'Mua vé ngay' })).not.toBeInTheDocument();
-  expect(screen.getByText(/Sơ đồ chưa có/)).toBeInTheDocument();
+  // Sơ đồ ghế đã được ẩn trên trang chi tiết sự kiện cho tất cả sự kiện
+  expect(screen.queryByRole('heading', { name: 'Sơ đồ địa điểm' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Sơ đồ chưa có/)).not.toBeInTheDocument();
   expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/map/venues/venue'))).toBe(false);
 });
 
@@ -50,7 +70,7 @@ it('renders the assigned immutable map for the selected show', async () => {
     return url.includes('/events/') ? response(event) : response(null, 404);
   });
   vi.stubGlobal('fetch', fetch);
-  open();
+  open('/event/public-event/booking');
 
   expect(await screen.findByRole('heading', { name: 'Public concert' })).toBeInTheDocument();
   await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/catalog/shows/show/map'))).toBe(true));
@@ -72,7 +92,7 @@ it('falls back to the explicit legacy/unassigned map after snapshot 404 and labe
     return url.includes('/events/') ? response(event) : response(null, 404);
   });
   vi.stubGlobal('fetch', fetch);
-  open();
+  open('/event/public-event/booking');
 
   await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/catalog/shows/show/legacy-map'))).toBe(true));
   await act(async () => { await new Promise<void>((resolve) => window.setTimeout(resolve, 50)); });
@@ -102,7 +122,7 @@ it('does not use the legacy path when the immutable snapshot request fails', asy
     return url.includes('/events/') ? response(event) : response(null, 404);
   });
   vi.stubGlobal('fetch', fetch);
-  open();
+  open('/event/public-event/booking');
 
   expect(await screen.findByRole('heading', { name: 'Public concert' })).toBeInTheDocument();
   await vi.waitFor(() => expect(resolveSnapshot).toBeTypeOf('function'));
@@ -123,7 +143,7 @@ it('ignores a deferred legacy response after the event changes', async () => {
     return url.includes('/events/') ? response(event) : response(null, 404);
   });
   vi.stubGlobal('fetch', fetch);
-  open();
+  open('/event/public-event/booking');
 
   expect(await screen.findByRole('heading', { name: 'Public concert' })).toBeInTheDocument();
   await vi.waitFor(() => expect(resolveLegacy).toBeTypeOf('function'));

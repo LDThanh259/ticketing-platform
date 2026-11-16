@@ -25,6 +25,7 @@ public sealed class SessionPermissionScopeTests : IClassFixture<WebApplicationFa
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
 
         var withoutOrganization = await GetSessionAsync(client, secret);
+        Assert.Contains("identity.organizations.manage.global", withoutOrganization);
         Assert.DoesNotContain("identity.roles.manage.org", withoutOrganization);
         Assert.DoesNotContain("catalog.events.create", withoutOrganization);
 
@@ -32,6 +33,7 @@ public sealed class SessionPermissionScopeTests : IClassFixture<WebApplicationFa
         request.Headers.Add("Cookie", $"ticketing_session={secret}");
         request.Headers.Add("X-Organization-Id", OrganizationId.ToString());
         var withOrganization = await ReadPermissionsAsync(await client.SendAsync(request));
+        Assert.Contains("identity.organizations.manage.global", withOrganization);
         Assert.Contains("catalog.events.create", withOrganization);
         Assert.Contains("catalog.events.read.own", withOrganization);
     }
@@ -58,11 +60,19 @@ public sealed class SessionPermissionScopeTests : IClassFixture<WebApplicationFa
         var store = factory.Services.GetRequiredService<InMemoryRbacStore>();
         store.Organizations[organizationId] = ("orgLegalname", "orglegalname", "active");
         var membership = factory.Services.GetRequiredService<IOrganizationMembershipService>();
-        await membership.AddMemberAsync(organizationId, new AddOrganizationMemberRequest(userId));
 
         var permissions = factory.Services.GetRequiredService<IPermissionService>();
         var roles = factory.Services.GetRequiredService<IRoleService>();
         var userRoles = factory.Services.GetRequiredService<IUserRoleService>();
+
+        var globalPermission = await permissions.GetByKeyAsync("identity.organizations.manage.global")
+            ?? await permissions.CreateAsync(new CreatePermissionRequest(
+                "identity.organizations.manage.global", "identity", "global"));
+        var globalAdmin = await roles.CreateAsync(new CreateRoleRequest($"admin-{Guid.NewGuid():N}", null, "global"));
+        await roles.AddPermissionAsync(globalAdmin.Id, globalPermission.Id);
+        await userRoles.AssignAsync(userId, globalAdmin.Id, null, null);
+        await membership.AddMemberAsync(organizationId, new AddOrganizationMemberRequest(userId), userId);
+
         var role = await roles.CreateAsync(new CreateRoleRequest($"organizer-{Guid.NewGuid():N}", null, "organization"));
         foreach (var key in new[] { "catalog.events.create", "catalog.events.read.own" })
         {

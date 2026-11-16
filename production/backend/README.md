@@ -1,18 +1,19 @@
-# Ticketing Platform Backend (.NET 9 Modular Monolith)
+# Ticketing Platform Backend (.NET 10 LTS Modular Monolith)
 
-Hệ thống backend bán vé (Ticketing Platform) được xây dựng theo kiến trúc **Modular Monolith** với **.NET 9**, chia làm các project `.csproj` độc lập trong cùng một Solution (`Ticketing.sln`).
+Hệ thống backend bán vé (Ticketing Platform) được xây dựng theo kiến trúc **Modular Monolith** với **.NET 10 LTS**, chia làm các project `.csproj` độc lập trong cùng một Solution (`Ticketing.sln`, 13 projects).
 
 ---
 
 ## 📋 Yêu cầu hệ thống (Prerequisites)
 
-- **.NET 9 SDK** (9.0.100 trở lên)
+- **.NET SDK 10.0.402** (runtime patch hiện được hỗ trợ: .NET 10.0.13)
 - **PostgreSQL 16+** — dùng để lưu trữ dữ liệu thật (Users, Roles, Permissions, User Roles/Permissions, Audit Logs, Cutover state).
 - **Keycloak 24+** (Tùy chọn cho OIDC SSO login).
 - **Docker & Docker Compose** (khuyên dùng để dựng Postgres + Keycloak local nhanh nhất).
-- Tool `dotnet-ef` (tùy chọn khi muốn áp migration thủ công):
-  ```bash
-  dotnet tool install --global dotnet-ef
+- Tool `dotnet-ef` 10.0.13 được pin trong manifest local của `production/backend`:
+  ```powershell
+  cd production/backend
+  dotnet tool restore
   ```
 
 ---
@@ -39,10 +40,10 @@ production/
 │   │       ├── Ticketing.Ticketing/     ← Sinh mã vé & vòng đời vé
 │   │       └── Ticketing.Admission/     ← Soát vé / QR cổng vào
 └── tests/
-    └── Ticketing.Api.Tests.csproj       ← Test suite dự án (.NET 9)
+    └── Ticketing.Api.Tests.csproj       ← Một trong tám test suite (.NET 10)
 ```
 
-> ⚠️ Entry point thật của Web API host là `src/Ticketing.Api/Program.cs`. Bỏ qua các file scaffold cũ ở `production/backend/Program.cs`.
+> Entry point của Web API host là `src/Ticketing.Api/Program.cs`.
 
 ---
 
@@ -151,12 +152,13 @@ Nếu bạn đặt `"Migrations:ApplyOnStartup": false` và muốn tự áp dụ
 
 ```bash
 cd production/backend
+dotnet tool restore
 
 # Đặt biến môi trường connection string cho design-time factory
 $env:IDENTITY_DB="Host=localhost;Port=5432;Database=ticketing_dev;Username=postgres;Password=postgrespassword"
 
 # Áp dụng migration lên Postgres DB
-dotnet ef database update --project src/Modules/Ticketing.Identity --startup-project src/Modules/Ticketing.Identity
+dotnet ef database update --project src/Modules/Ticketing.Identity --startup-project src/Modules/Ticketing.Identity --context AuthDbContext
 ```
 
 ---
@@ -237,9 +239,8 @@ Mỗi module có README riêng mô tả kiến trúc, endpoints, cấu hình và
 
 ## 🧪 Chạy Automated Test Suite
 
-Test suite nằm ở `production/tests/Ticketing.Api.Tests.csproj`. Bạn có thể chạy kiểm thử bất kỳ lúc nào:
+Tám backend test suite nằm ở `production/tests/`. Dùng script chung để chạy mỗi suite trong process riêng:
 
-```bash
-cd production/backend
-dotnet test ../tests/Ticketing.Api.Tests.csproj
+```powershell
+./scripts/test.ps1
 ```

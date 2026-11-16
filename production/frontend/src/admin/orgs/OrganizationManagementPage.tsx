@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Building2, CirclePlus, Pencil, Ban, Users } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { useAuth } from '../../shared/auth';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
 
 type Org = {
   id: string;
@@ -23,6 +24,7 @@ type OrganizationForm = {
 const emptyForm: OrganizationForm = { legalName: '', displayName: '', slug: '', ownerUserId: '' };
 
 export function OrganizationManagementPage() {
+  const confirm = useConfirm();
   const { hasPermission } = useAuth();
   const canManage = hasPermission('identity.organizations.manage.global');
   const [orgs, setOrgs] = useState<Org[]>([]);
@@ -32,8 +34,8 @@ export function OrganizationManagementPage() {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const fail = (e: unknown) => setError(e instanceof Error ? e.message : 'Yêu cầu API thất bại');
-  const load = async () => {
+  const fail = useCallback((e: unknown) => setError(e instanceof Error ? e.message : 'Yêu cầu API thất bại'), []);
+  const load = useCallback(async () => {
     try {
       setError('');
       setOrgs(await apiFetch<Org[]>('/api/v1/identity/organizations'));
@@ -42,11 +44,11 @@ export function OrganizationManagementPage() {
     } catch (e) {
       fail(e);
     }
-  };
+  }, [canManage, fail]);
 
   useEffect(() => {
     void load();
-  }, [canManage]);
+  }, [load]);
 
   const edit = (org: Org | null) => {
     setSelected(org);
@@ -74,7 +76,7 @@ export function OrganizationManagementPage() {
         slug: form.slug || null,
         ...(selected
           ? { expectedVersion: selected.version }
-          : { ownerUserId: form.ownerUserId || null }),
+          : { ownerUserId: form.ownerUserId }),
       };
       await apiFetch<Org>(
         selected
@@ -95,7 +97,12 @@ export function OrganizationManagementPage() {
   };
 
   const disable = async (org: Org) => {
-    if (!canManage || !window.confirm(`Vô hiệu hóa ${org.displayName}?`)) return;
+    if (!canManage || !(await confirm({
+      title: 'Vô hiệu hóa tổ chức?',
+      description: `Tổ chức “${org.displayName}” sẽ không còn hoạt động cho đến khi được kích hoạt lại.`,
+      confirmLabel: 'Vô hiệu hóa',
+      tone: 'danger',
+    }))) return;
     try {
       await apiFetch(`/api/v1/identity/organizations/${org.id}/disable`, {
         method: 'POST',
@@ -283,10 +290,11 @@ export function OrganizationManagementPage() {
                   <select
                     id="org-owner"
                     className="form-select"
+                    required
                     value={form.ownerUserId}
                     onChange={(event) => setForm({ ...form, ownerUserId: event.target.value })}
                   >
-                    <option value="">Chưa chỉ định</option>
+                    <option value="">Chọn owner đầu tiên</option>
                     {owners.map((owner) => (
                       <option key={owner.id} value={owner.id}>
                         {owner.displayName || owner.email || owner.id}

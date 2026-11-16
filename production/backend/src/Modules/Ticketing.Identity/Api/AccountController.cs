@@ -17,7 +17,8 @@ public sealed class AccountController(
     IAccountService accounts,
     IConfiguration config,
     MfaOptions mfaOptions,
-    IUserAdminService users) : ControllerBase
+    IUserAdminService users,
+    IUserRoleService? userRoles = null) : ControllerBase
 {
     private readonly bool _manualJson = config.GetValue<bool>("ManualJsonFormatting", false);
 
@@ -90,9 +91,18 @@ public sealed class AccountController(
     public Task<IActionResult> ResetPassword(ResetPasswordRequest request, CancellationToken cancellationToken) =>
         ToResult(accounts.ResetPasswordAsync(request, cancellationToken));
 
+    [Authorize]
     [HttpPost("change-password")]
-    public Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken cancellationToken) =>
-        ToResult(accounts.ChangePasswordAsync(request, cancellationToken));
+    public Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null)
+        {
+            return Task.FromResult<IActionResult>(ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, BusinessErrorCodes.Unauthorized));
+        }
+
+        return ToResult(accounts.ChangePasswordAsync(userId.Value, request, cancellationToken));
+    }
 
     [HttpPost("login")]
     public async Task<IActionResult> Login(LoginAccountRequest request, CancellationToken cancellationToken)
@@ -145,6 +155,25 @@ public sealed class AccountController(
 
         await SignInAccountAsync(result, result.Email ?? "", mfa: true);
         return StatusCode(StatusCodes.Status200OK, ApiResponse<object>.Ok(new { continueUrl = result.ContinueUrl }, result.Message));
+    }
+
+    [Authorize]
+    [HttpGet("mfa/status")]
+    public async Task<IActionResult> GetMfaStatus(CancellationToken cancellationToken)
+    {
+        var userId = CurrentUserId();
+        if (userId is null)
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, BusinessErrorCodes.Unauthorized);
+        }
+
+        if (await users.GetAsync(userId.Value, cancellationToken) is null)
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status404NotFound, BusinessErrorCodes.UserNotFound);
+        }
+
+        var enabled = await accounts.IsMfaEnabledAsync(userId.Value, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { enabled }));
     }
 
     [Authorize]
@@ -214,9 +243,8 @@ public sealed class AccountController(
         {
             new Claim("sub", userId.ToString()),
             new Claim(ClaimTypes.Email, result.Email ?? fallbackEmail),
-            // Local accounts are provisioned in the BFF by their server-owned
-            // external subject. Never accept this value from the request.
-            new Claim("external_subject", (result.Email ?? fallbackEmail).Trim().ToLowerInvariant()),
+            // D1: Canonical subject is always the user's GUID string
+            new Claim("external_subject", userId.ToString()),
             new Claim("auth_strength", mfa ? "mfa" : "password"),
             new Claim("amr", "pwd")
         };
@@ -224,6 +252,15 @@ public sealed class AccountController(
         {
             claims.Add(new Claim("acr", "phr"));
             claims.Add(new Claim("amr", "otp"));
+        }
+
+        if (userRoles is not null)
+        {
+            var assignments = await userRoles.ListForUserAsync(userId);
+            foreach (var a in assignments.Where(x => x.OrgId is null))
+            {
+                claims.Add(new Claim("roles", a.RoleName));
+            }
         }
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "ticketing_auth"));

@@ -1742,7 +1742,7 @@ Ví dụ tối thiểu: request phải dùng UUID/UTC/enum đúng schema; respon
 ### Lỗi và edge case
 
 - Lỗi nghiệp vụ phải dùng mã ổn định trong Problem Details; không lộ exception nội bộ.
-- AutoApproveEvents=false đưa PendingReview; endpoint review xử lý approve/reject với permission `catalog.events.approve.global`.
+- AutoApproveEvents mặc định false, đưa event vào PendingReview; admin xử lý approve/reject với permission `catalog.events.approve.global`.
 
 ### Gọi chéo, transaction, hiệu năng
 

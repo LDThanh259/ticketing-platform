@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
+using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
 using Ticketing.Catalog.Infrastructure.Persistence;
 using Ticketing.Core.Abstractions;
@@ -9,9 +10,10 @@ namespace Ticketing.Catalog.Infrastructure.Workers;
 /// <summary>
 /// Background job nhẹ: tự động chuyển trạng thái hiển thị nội bộ.
 /// <para>
-/// - Show: Scheduled → Ongoing (tới StartAt), Ongoing → Completed (qua EndAt).
+/// - Published Show: Scheduled → Ongoing (tới StartAt), Ongoing → Completed (qua EndAt).
 /// - Event: Published → Completed khi mọi Show kết thúc.
-/// - TicketType: Scheduled → OnSale (tới SaleStartAt).
+/// - Published TicketType: Scheduled → OnSale (tới SaleStartAt).
+/// Draft và PendingReview giữ nguyên lịch để vẫn có thể chỉnh sửa hoặc nhân bản.
 /// Không cần Outbox vì chỉ là thay đổi hiển thị nội bộ (đúng plan mục 3.2).
 /// </para>
 /// </summary>
@@ -69,33 +71,46 @@ public sealed class ShowStatusWorker : BackgroundService
         // from overwriting a newer terminal status with a stale tracked entity.
         var toOngoing = await db.Shows
             .Where(s => s.Status == ShowStatus.Scheduled && s.StartAt <= now
-                && !db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Cancelled))
+                && db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Published))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(s => s.Status, ShowStatus.Ongoing)
                 .SetProperty(s => s.UpdatedAt, now), ct);
 
         var toCompleted = await db.Shows
             .Where(s => s.Status == ShowStatus.Ongoing && s.EndAt <= now
-                && !db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Cancelled))
+                && db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Published))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(s => s.Status, ShowStatus.Completed)
                 .SetProperty(s => s.UpdatedAt, now), ct);
 
         var toOnSale = await db.TicketTypes
             .Where(t => t.Status == TicketTypeStatus.Scheduled && t.SaleStartAt <= now
-                && !db.Shows.Any(s => s.Id == t.ShowId && (s.Status == ShowStatus.Cancelled
-                    || db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Cancelled))))
+                && db.Shows.Any(s => s.Id == t.ShowId
+                    && s.Status != ShowStatus.Cancelled
+                    && db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Published)))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(t => t.Status, TicketTypeStatus.OnSale)
                 .SetProperty(t => t.UpdatedAt, now), ct);
 
-        var toClosed = await db.TicketTypes
-            .Where(t => t.Status == TicketTypeStatus.OnSale && t.SaleEndAt <= now
-                && !db.Shows.Any(s => s.Id == t.ShowId && (s.Status == ShowStatus.Cancelled
-                    || db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Cancelled))))
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(t => t.Status, TicketTypeStatus.Closed)
-                .SetProperty(t => t.UpdatedAt, now), ct);
+        // Keep the close transition and seat release atomic; also clean rows from older closed tickets.
+        int toClosed;
+        await using (var closeTransaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            toClosed = await db.TicketTypes
+                .Where(t => t.Status == TicketTypeStatus.OnSale && t.SaleEndAt <= now
+                    && db.Shows.Any(s => s.Id == t.ShowId
+                        && s.Status != ShowStatus.Cancelled
+                        && db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Published)))
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(t => t.Status, TicketTypeStatus.Closed)
+                    .SetProperty(t => t.UpdatedAt, now), ct);
+
+            await db.Set<TicketTypeSeatAllocation>()
+                .Where(allocation => db.TicketTypes.Any(ticket =>
+                    ticket.Id == allocation.TicketTypeId && ticket.Status == TicketTypeStatus.Closed))
+                .ExecuteDeleteAsync(ct);
+            await closeTransaction.CommitAsync(ct);
+        }
 
         var eventsCompleted = await db.Events
             .Where(e => e.Status == EventStatus.Published
@@ -115,21 +130,21 @@ public sealed class ShowStatusWorker : BackgroundService
 
     private async Task ProcessNonRelationalAsync(CatalogDbContext db, DateTime now, CancellationToken ct)
     {
-        var closedShowIds = (await db.Shows
-                .Where(s => s.Status == ShowStatus.Cancelled
-                    || db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Cancelled))
+        var publishedShowIds = (await db.Shows
+                .Where(s => db.Events.Any(e => e.Id == s.EventId && e.Status == EventStatus.Published))
+                .Where(s => s.Status != ShowStatus.Cancelled)
                 .Select(s => s.Id)
                 .ToListAsync(ct))
             .ToHashSet();
 
-        var shows = await db.Shows.Where(s => !closedShowIds.Contains(s.Id)).ToListAsync(ct);
+        var shows = await db.Shows.Where(s => publishedShowIds.Contains(s.Id)).ToListAsync(ct);
         foreach (var show in shows)
         {
             if (show.Status == ShowStatus.Scheduled && show.StartAt <= now) show.MarkOngoing(now);
             else if (show.Status == ShowStatus.Ongoing && show.EndAt <= now) show.MarkCompleted(now);
         }
 
-        var ticketTypes = await db.TicketTypes.Where(t => !closedShowIds.Contains(t.ShowId)).ToListAsync(ct);
+        var ticketTypes = await db.TicketTypes.Where(t => publishedShowIds.Contains(t.ShowId)).ToListAsync(ct);
         foreach (var ticketType in ticketTypes)
         {
             if (ticketType.Status == TicketTypeStatus.Scheduled && ticketType.SaleStartAt <= now)

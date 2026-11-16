@@ -6,6 +6,7 @@ using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using Ticketing.Infrastructure.RabbitMq;
 using Ticketing.Infrastructure.RabbitMq.Messages;
+using Ticketing.Infrastructure.Outbox;
 using Ticketing.Notification.Application.Services;
 using Ticketing.Notification.Domain.Constants;
 using Ticketing.Notification.Domain.Entities;
@@ -18,10 +19,9 @@ namespace Ticketing.Notification.Workers;
 /// Các module khác publish <see cref="GenericNotificationRequest"/> vào queue này
 /// để yêu cầu tạo thông báo. Nếu RabbitMQ chưa cấu hình, worker tự tắt (graceful).
 ///
-/// <para><b>Không nuốt message lỗi.</b> Trước đây mọi exception đều bị <c>nack(requeue: false)</c>
-/// ngay. Message đó biến mất: nếu môi trường không gắn DLX bằng policy bên ngoài thì không
-/// gì cả, còn nếu có thì không có worker nào đọc DLQ. Nay message hỏng được đẩy vào DLQ do
-/// chính mã nguồn khai báo, có log đủ để điều tra và phát lại.</para>
+/// <para><b>Retry có giới hạn.</b> Lỗi payload/permanent vào DLQ ngay; lỗi còn lại retry
+/// sau 30 giây, 2 phút và 10 phút rồi mới vào DLQ. Message chỉ ACK sau khi publish đích
+/// được broker xác nhận.</para>
 ///
 /// <para><b>Chống gửi trùng.</b> Redelivery sau sự cố (hoặc khi producer publish lại cùng
 /// messageId) sẽ tạo thông báo thứ hai nếu không có khoá. Worker gắn mỗi request với
@@ -30,6 +30,8 @@ namespace Ticketing.Notification.Workers;
 /// </summary>
 public sealed class GenericNotificationWorker : BackgroundService
 {
+    private const string RetryAttemptHeader = "x-ticketing-retry-attempt";
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
@@ -51,42 +53,64 @@ public sealed class GenericNotificationWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var connection = _connectionFactory.GetConnection();
-        if (connection == null)
+        if (!_connectionFactory.Enabled) return;
+        var attempt = 0;
+        while (!stoppingToken.IsCancellationRequested)
         {
-            _logger.LogWarning("RabbitMQ unavailable; GenericNotificationWorker disabled.");
-            return;
-        }
+            var stage = "connection";
+            try
+            {
+                var connection = await _connectionFactory.GetConnectionAsync(stoppingToken);
+                if (connection is null)
+                    throw new IOException("RabbitMQ is disabled or unavailable.");
+                stage = "channel";
+                await using var channel = await connection.CreateChannelAsync(
+                    new CreateChannelOptions(
+                        publisherConfirmationsEnabled: true,
+                        publisherConfirmationTrackingEnabled: true),
+                    stoppingToken);
 
-        var channel = await connection.CreateChannelAsync(
-            new CreateChannelOptions(
-                publisherConfirmationsEnabled: true,
-                publisherConfirmationTrackingEnabled: true),
-            stoppingToken);
+                var closed = new TaskCompletionSource<ShutdownEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+                channel.ChannelShutdownAsync += (_, reason) => { closed.TrySetResult(reason); return Task.CompletedTask; };
 
-        await DeclareQueuesAsync(channel, stoppingToken);
+                stage = "topology";
+                await DeclareQueuesAsync(channel, stoppingToken);
+                stage = "consume";
 
-        var consumer = new AsyncEventingBasicConsumer(channel);
-        consumer.ReceivedAsync += async (_, ea) =>
-            await HandleMessageAsync(channel, ea, stoppingToken);
+                var consumer = new AsyncEventingBasicConsumer(channel);
+                consumer.ReceivedAsync += async (_, ea) =>
+                    await HandleMessageAsync(channel, ea, stoppingToken);
 
-        await channel.BasicConsumeAsync(
-            queue: NotificationQueues.GenericRequest,
-            autoAck: false,
-            consumer: consumer,
-            cancellationToken: stoppingToken);
+                await channel.BasicConsumeAsync(
+                    queue: NotificationQueues.GenericRequest,
+                    autoAck: false,
+                    consumer: consumer,
+                    cancellationToken: stoppingToken);
 
-        _logger.LogInformation(
-            "Generic Notification Worker started on queue {Queue}",
-            NotificationQueues.GenericRequest);
+                _logger.LogInformation("Generic Notification Worker started on queue {Queue}", NotificationQueues.GenericRequest);
 
-        try
-        {
-            await Task.Delay(Timeout.Infinite, stoppingToken);
-        }
-        catch (OperationCanceledException)
-        {
-            // Expected khi stop.
+                attempt = 0;
+                // Automatic recovery handles connection loss. A channel exception needs a
+                // fresh channel/consumer; topology/configuration errors are fatal below.
+                var reason = channel.CloseReason ?? await closed.Task.WaitAsync(stoppingToken);
+                if (reason.ReplyCode is 403 or 404 or 405 or 406 or 530)
+                    throw new InvalidOperationException($"RabbitMQ channel configuration failure ({reason.ReplyCode}).");
+                throw new IOException($"RabbitMQ channel closed ({reason.ReplyCode}).");
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) when (!RabbitMqFailure.IsPermanent(ex))
+            {
+                var delay = TimeSpan.FromSeconds(Math.Min(30, Math.Pow(2, Math.Min(attempt++, 5))));
+                _logger.LogWarning("Notification worker RabbitMQ {Stage} failed ({ErrorType}); retrying in {DelaySeconds}s.",
+                    stage, ex.GetType().Name, delay.TotalSeconds);
+                try { await Task.Delay(delay, stoppingToken); }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogCritical(ex, "Notification worker RabbitMQ {Stage} has a permanent configuration error.", stage);
+                throw;
+            }
         }
     }
 
@@ -123,6 +147,18 @@ public sealed class GenericNotificationWorker : BackgroundService
                 return;
             }
 
+            if (request.TargetUserId == Guid.Empty
+                || string.IsNullOrWhiteSpace(request.TemplateCode)
+                || request.Data is null
+                || (request.NotificationType is { } type && !Enum.IsDefined((NotificationType)type)))
+            {
+                _logger.LogError(
+                    "Received an invalid generic notification request; routing to DLQ {Queue}.",
+                    NotificationQueues.GenericRequestDeadLetter);
+                await DeadLetterAsync(channel, ea, cancellationToken);
+                return;
+            }
+
             using var scope = _serviceProvider.CreateScope();
             var notificationService = scope.ServiceProvider.GetRequiredService<INotificationService>();
 
@@ -133,7 +169,8 @@ public sealed class GenericNotificationWorker : BackgroundService
                 (NotificationType)(request.NotificationType ?? (int)NotificationType.System),
                 actionCode: request.ActionCode,
                 payload: request.Payload,
-                dedupKey: BuildDedupKey(ea));
+                dedupKey: BuildDedupKey(ea),
+                cancellationToken: cancellationToken);
 
             _logger.LogInformation(
                 "Processed generic notification request. User: {UserId}, Template: {Template}",
@@ -146,14 +183,99 @@ public sealed class GenericNotificationWorker : BackgroundService
             _logger.LogInformation(
                 "Acknowledging suppressed notification request for template {TemplateCode}.",
                 ex.NotificationKey);
-            await channel.BasicAckAsync(ea.DeliveryTag, false, cancellationToken);
+            await channel.BasicAckAsync(ea.DeliveryTag, false, CancellationToken.None);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Shutdown is not a delivery failure. Leave the message available for another worker.
+            await channel.BasicNackAsync(ea.DeliveryTag, false, requeue: true, CancellationToken.None);
+        }
+        catch (Exception ex) when (IsPermanent(ex))
+        {
+            _logger.LogError(ex,
+                "Permanent failure processing generic notification request; routing to DLQ {Queue}.",
+                NotificationQueues.GenericRequestDeadLetter);
+            await DeadLetterAsync(channel, ea, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            var retryAttempt = GetRetryAttempt(ea.BasicProperties?.Headers) + 1;
+            var retryQueue = NotificationQueues.GetGenericRequestRetryQueue(retryAttempt);
+            if (retryQueue is null)
+            {
+                _logger.LogError(ex,
+                    "Generic notification request failed after all retries; routing to DLQ {Queue}.",
+                    NotificationQueues.GenericRequestDeadLetter);
+                await DeadLetterAsync(channel, ea, cancellationToken);
+                return;
+            }
+
+            _logger.LogWarning(ex,
+                "Generic notification request failed; scheduling retry {Attempt} in queue {Queue}.",
+                retryAttempt, retryQueue);
+            await RetryAsync(channel, ea, retryQueue, retryAttempt, cancellationToken);
+        }
+    }
+
+    private static bool IsPermanent(Exception exception) =>
+        exception is JsonException
+        || exception is OutboxPermanentException
+        || exception is IOutboxFailureClassification { IsPermanent: true };
+
+    private static int GetRetryAttempt(IDictionary<string, object?>? headers)
+    {
+        if (headers is null || !headers.TryGetValue(RetryAttemptHeader, out var value))
+            return 0;
+
+        return value switch
+        {
+            byte number => number,
+            short number => number,
+            int number => Math.Max(0, number),
+            long number => (int)Math.Clamp(number, 0, int.MaxValue),
+            ulong number => (int)Math.Min(number, int.MaxValue),
+            byte[] bytes when int.TryParse(Encoding.UTF8.GetString(bytes), out var number) => Math.Max(0, number),
+            _ => 0
+        };
+    }
+
+    private async Task RetryAsync(
+        IChannel channel,
+        BasicDeliverEventArgs ea,
+        string retryQueue,
+        int retryAttempt,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var headers = ea.BasicProperties.Headers is null
+                ? new Dictionary<string, object?>()
+                : new Dictionary<string, object?>(ea.BasicProperties.Headers);
+            headers[RetryAttemptHeader] = retryAttempt;
+            var properties = new BasicProperties
+            {
+                Persistent = true,
+                ContentType = ea.BasicProperties.ContentType,
+                MessageId = ea.BasicProperties.MessageId,
+                Timestamp = ea.BasicProperties.Timestamp,
+                CorrelationId = ea.BasicProperties.CorrelationId,
+                Headers = headers
+            };
+
+            await channel.BasicPublishAsync(
+                exchange: string.Empty,
+                routingKey: retryQueue,
+                mandatory: true,
+                basicProperties: properties,
+                body: ea.Body,
+                cancellationToken: cancellationToken);
+            await channel.BasicAckAsync(ea.DeliveryTag, false, CancellationToken.None);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex,
-                "Failed to process generic notification request; routing to DLQ {Queue}.",
-                NotificationQueues.GenericRequestDeadLetter);
-            await DeadLetterAsync(channel, ea, cancellationToken);
+                "Could not confirm retry publish to {Queue}; requeueing original message.", retryQueue);
+            await channel.BasicNackAsync(ea.DeliveryTag, false, requeue: true, CancellationToken.None);
         }
     }
 
@@ -164,13 +286,20 @@ public sealed class GenericNotificationWorker : BackgroundService
     {
         try
         {
+            var headers = ea.BasicProperties.Headers is null
+                ? null
+                : new Dictionary<string, object?>(ea.BasicProperties.Headers);
+            // A DLQ replay starts a fresh retry budget.
+            headers?.Remove(RetryAttemptHeader);
+
             var properties = new BasicProperties
             {
                 Persistent = true,
                 ContentType = ea.BasicProperties.ContentType,
                 MessageId = ea.BasicProperties.MessageId,
+                Timestamp = ea.BasicProperties.Timestamp,
                 CorrelationId = ea.BasicProperties.CorrelationId,
-                Headers = ea.BasicProperties.Headers
+                Headers = headers
             };
             await channel.BasicPublishAsync(
                 exchange: string.Empty,
@@ -179,14 +308,14 @@ public sealed class GenericNotificationWorker : BackgroundService
                 basicProperties: properties,
                 body: ea.Body,
                 cancellationToken: cancellationToken);
-            await channel.BasicAckAsync(ea.DeliveryTag, false, cancellationToken);
+            await channel.BasicAckAsync(ea.DeliveryTag, false, CancellationToken.None);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex,
                 "Could not confirm dead-letter publish to {Queue}; requeueing original message.",
                 NotificationQueues.GenericRequestDeadLetter);
-            await channel.BasicNackAsync(ea.DeliveryTag, false, requeue: true, cancellationToken);
+            await channel.BasicNackAsync(ea.DeliveryTag, false, requeue: true, CancellationToken.None);
         }
     }
 

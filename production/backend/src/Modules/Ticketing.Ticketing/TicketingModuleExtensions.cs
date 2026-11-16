@@ -30,23 +30,12 @@ public static class TicketingModuleExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        services.AddTicketIssuanceCore(configuration);
         // Persistence — Postgres khi có connection string, InMemory fallback cho dev/test.
         var postgresConnection = configuration.GetConnectionString("Postgres");
-        services.AddDbContext<TicketingDbContext>(options =>
-        {
-            if (!string.IsNullOrWhiteSpace(postgresConnection))
-                options.UseNpgsql(postgresConnection);
-            else
-                options.UseInMemoryDatabase("ticketing_inmemory");
-        });
-
-        // TICKETING-001: consumer THẬT cho payment.confirmed. Trước đây event này không có
-        // consumer nào nên RoutingOutboxPublisher ném OutboxConsumerMissingException và mọi
-        // message bị quarantine — tiền đã thu mà khách không có vé.
-        services.AddScoped<ITicketIssuer, TicketIssuer>();
         services.AddHostedService<PaidOrderTicketReconciliationWorker>();
         services.AddScoped<ITicketDeliveryReader, TicketDeliveryReader>();
-        services.AddOutboxConsumer<PaymentConfirmedConsumer>("payment.confirmed");
+        services.AddOutboxConsumer<PaymentConfirmedOutboxPublisher>("payment.confirmed");
 
         // TICKETING-003: consumer THẬT cho payment.refunded. Cùng lý do: không có consumer thì
         // vé đã phát hành không bao giờ bị thu hồi khi khách được hoàn tiền.
@@ -87,6 +76,34 @@ public static class TicketingModuleExtensions
         services.AddHealthChecks().AddCheck<QrSigningHealthCheck>(
             QrSigningHealthCheck.Name, tags: new[] { "readiness" });
 
+        return services;
+    }
+
+    /// <summary>Registers only the persistence, issuer, and queue options needed by the worker.</summary>
+    public static IServiceCollection AddTicketIssuanceCore(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        var postgresConnection = configuration.GetConnectionString("Postgres");
+        services.AddDbContext<TicketingDbContext>(options =>
+        {
+            if (!string.IsNullOrWhiteSpace(postgresConnection))
+                options.UseNpgsql(postgresConnection);
+            else
+                options.UseInMemoryDatabase("ticketing_inmemory");
+        });
+
+        services.AddScoped<ITicketIssuer, TicketIssuer>();
+        services.AddOptions<TicketIssuanceRabbitOptions>()
+            .Bind(configuration.GetSection(TicketIssuanceRabbitOptions.SectionName))
+            .Validate(options => !string.IsNullOrWhiteSpace(options.Queue)
+                && !string.IsNullOrWhiteSpace(options.RetryQueue)
+                && !string.IsNullOrWhiteSpace(options.DeadLetterQueue)
+                && options.Queue != options.RetryQueue
+                && options.Queue != options.DeadLetterQueue
+                && options.RetryQueue != options.DeadLetterQueue,
+                "Ticket issuance queue names must be non-empty and distinct.")
+            .ValidateOnStart();
         return services;
     }
 }

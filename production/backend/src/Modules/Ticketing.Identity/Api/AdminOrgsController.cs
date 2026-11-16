@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Ticketing.Core.Contracts;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
 using Ticketing.Identity.Infrastructure;
@@ -8,10 +9,9 @@ using Ticketing.Infrastructure.Middleware;
 namespace Ticketing.Identity.Api;
 
 /// <summary>
-/// Org-scoped member assignment endpoints. Each action is checked against the
-/// org in the route (orgId is read by PermissionAuthorizationHandler), so the
-/// caller needs identity.roles.manage.org granted at that org scope — a global
-/// identity.roles.manage.global does NOT bypass this (Phase 0/7 scope rule).
+/// Role and permission assignment is scoped to the org in the route and an
+/// existing member. Adding or removing users is reserved for global
+/// organization administrators.
 /// Org-scoped permission assignment uses the same org role-management
 /// permission because there is no org-scoped permission-management permission.
 /// </summary>
@@ -24,44 +24,69 @@ public class AdminOrgsController : ControllerBase
     private readonly IUserRoleService _userRoles;
     private readonly IUserPermissionService _userPermissions;
     private readonly IOrganizationMembershipService _memberships;
+    private readonly IAuthorizationDecisionService _decisions;
     private readonly bool _manualJson;
 
     public AdminOrgsController(
         IUserRoleService userRoles,
         IUserPermissionService userPermissions,
         IOrganizationMembershipService memberships,
+        IAuthorizationDecisionService decisions,
         IConfiguration config)
     {
         _userRoles = userRoles;
         _userPermissions = userPermissions;
         _memberships = memberships;
+        _decisions = decisions;
         _manualJson = config.GetValue<bool>("ManualJsonFormatting", false);
     }
 
     [HttpGet]
-    [RequirePermission("identity.roles.manage.org")]
-    public async Task<IActionResult> ListMembers(Guid orgId) => OkResponse(ApiResponse<IReadOnlyList<OrganizationMemberDto>>.Ok(await _memberships.ListMembersAsync(orgId, HttpContext.RequestAborted)));
+    public async Task<IActionResult> ListMembers(Guid orgId)
+    {
+        EnsureRequestOrganizationMatches(orgId);
+        var includeLeft = await EnsureCanViewMembersAsync(orgId);
+        return OkResponse(ApiResponse<IReadOnlyList<OrganizationMemberDto>>.Ok(await _memberships.ListMembersAsync(orgId, HttpContext.RequestAborted, includeLeft)));
+    }
 
     [HttpGet("candidates")]
-    [RequirePermission("identity.roles.manage.org")]
-    public async Task<IActionResult> ListCandidates(Guid orgId) => OkResponse(ApiResponse<IReadOnlyList<OrganizationUserCandidateDto>>.Ok(await _memberships.ListUserCandidatesAsync(orgId, HttpContext.RequestAborted)));
+    public async Task<IActionResult> ListCandidates(Guid orgId)
+    {
+        EnsureRequestOrganizationMatches(orgId);
+        await EnsureGlobalOrganizationManagerAsync();
+        return OkResponse(ApiResponse<IReadOnlyList<OrganizationUserCandidateDto>>.Ok(await _memberships.ListUserCandidatesAsync(orgId, HttpContext.RequestAborted)));
+    }
 
     [HttpPost]
-    [RequirePermission("identity.roles.manage.org")]
-    public async Task<IActionResult> AddMember(Guid orgId, [FromBody] AddOrganizationMemberRequest request) => OkResponse(ApiResponse<OrganizationMemberDto>.Ok(await _memberships.AddMemberAsync(orgId, request, HttpContext.RequestAborted)));
+    public async Task<IActionResult> AddMember(Guid orgId, [FromBody] AddOrganizationMemberRequest request)
+    {
+        EnsureRequestOrganizationMatches(orgId);
+        await EnsureGlobalOrganizationManagerAsync();
+        return OkResponse(ApiResponse<OrganizationMemberDto>.Ok(await _memberships.AddMemberAsync(orgId, request, ActorUserId(), HttpContext.RequestAborted)));
+    }
 
     [HttpPatch("{userId:guid}")]
-    [RequirePermission("identity.roles.manage.org")]
-    public async Task<IActionResult> UpdateMember(Guid orgId, Guid userId, [FromBody] UpdateOrganizationMemberRequest request) => OkResponse(ApiResponse<OrganizationMemberDto>.Ok(await _memberships.UpdateMemberAsync(orgId, userId, request, HttpContext.RequestAborted)));
+    public async Task<IActionResult> UpdateMember(Guid orgId, Guid userId, [FromBody] UpdateOrganizationMemberRequest request)
+    {
+        EnsureRequestOrganizationMatches(orgId);
+        return OkResponse(ApiResponse<OrganizationMemberDto>.Ok(await _memberships.UpdateMemberAsync(orgId, userId, request, ActorUserId(), HttpContext.RequestAborted)));
+    }
 
     [HttpDelete("{userId:guid}")]
-    [RequirePermission("identity.roles.manage.org")]
-    public async Task<IActionResult> DeleteMember(Guid orgId, Guid userId, [FromQuery] int rowVersion) { await _memberships.RemoveMemberAsync(orgId, userId, rowVersion, HttpContext.RequestAborted); return NoContent(); }
+    public async Task<IActionResult> DeleteMember(Guid orgId, Guid userId, [FromQuery] int rowVersion)
+    {
+        EnsureRequestOrganizationMatches(orgId);
+        await EnsureGlobalOrganizationManagerAsync();
+        await _memberships.RemoveMemberAsync(orgId, userId, rowVersion, ActorUserId(), HttpContext.RequestAborted);
+        return NoContent();
+    }
 
     [HttpGet("{userId:guid}/roles")]
     [RequirePermission("identity.roles.manage.org")]
     public async Task<IActionResult> GetMemberRoles(Guid orgId, Guid userId)
     {
+        EnsureRequestOrganizationMatches(orgId);
+        await EnsureOrganizationMemberAsync(orgId, userId);
         var assignments = await _userRoles.ListForUserAsync(userId, HttpContext.RequestAborted);
         var orgRoles = assignments.Where(a => a.OrgId == orgId).ToList();
         return OkResponse(ApiResponse<IReadOnlyList<UserRoleAssignment>>.Ok(orgRoles));
@@ -71,6 +96,8 @@ public class AdminOrgsController : ControllerBase
     [RequirePermission("identity.roles.manage.org")]
     public async Task<IActionResult> AssignMemberRole(Guid orgId, Guid userId, [FromBody] AssignRoleRequest request)
     {
+        EnsureRequestOrganizationMatches(orgId, request.OrgId);
+        await EnsureOrganizationMemberAsync(orgId, userId);
         await _userRoles.AssignAsync(userId, request.RoleId, orgId, ActorUserId(), HttpContext.RequestAborted);
         return OkResponse(ApiResponse<object>.Ok(new { orgId, userId, roleId = request.RoleId, assigned = true }));
     }
@@ -79,6 +106,8 @@ public class AdminOrgsController : ControllerBase
     [RequirePermission("identity.roles.manage.org")]
     public async Task<IActionResult> RemoveMemberRole(Guid orgId, Guid userId, Guid roleId)
     {
+        EnsureRequestOrganizationMatches(orgId);
+        await EnsureOrganizationMemberAsync(orgId, userId);
         await _userRoles.RemoveAsync(userId, roleId, orgId, HttpContext.RequestAborted, ActorUserId());
         return OkResponse(ApiResponse<object>.Ok(new { orgId, userId, roleId, removed = true }));
     }
@@ -87,6 +116,8 @@ public class AdminOrgsController : ControllerBase
     [RequirePermission("identity.roles.manage.org")]
     public async Task<IActionResult> GetMemberPermissions(Guid orgId, Guid userId)
     {
+        EnsureRequestOrganizationMatches(orgId);
+        await EnsureOrganizationMemberAsync(orgId, userId);
         var overrides = await _userPermissions.ListAtScopeAsync(userId, orgId, HttpContext.RequestAborted);
         return OkResponse(ApiResponse<IReadOnlyList<UserPermissionAssignment>>.Ok(overrides));
     }
@@ -95,6 +126,8 @@ public class AdminOrgsController : ControllerBase
     [RequirePermission("identity.roles.manage.org")]
     public async Task<IActionResult> AssignMemberPermission(Guid orgId, Guid userId, [FromBody] AssignPermissionRequest request)
     {
+        EnsureRequestOrganizationMatches(orgId, request.OrgId);
+        await EnsureOrganizationMemberAsync(orgId, userId);
         await _userPermissions.AssignAsync(userId, request.PermissionId, orgId, request.Effect, ActorUserId(), HttpContext.RequestAborted);
         return OkResponse(ApiResponse<object>.Ok(new { orgId, userId, permissionId = request.PermissionId, effect = request.Effect, assigned = true }));
     }
@@ -103,6 +136,8 @@ public class AdminOrgsController : ControllerBase
     [RequirePermission("identity.roles.manage.org")]
     public async Task<IActionResult> RemoveMemberPermission(Guid orgId, Guid userId, Guid permissionId)
     {
+        EnsureRequestOrganizationMatches(orgId);
+        await EnsureOrganizationMemberAsync(orgId, userId);
         await _userPermissions.RemoveAsync(userId, permissionId, orgId, HttpContext.RequestAborted, ActorUserId());
         return OkResponse(ApiResponse<object>.Ok(new { orgId, userId, permissionId, removed = true }));
     }
@@ -116,6 +151,45 @@ public class AdminOrgsController : ControllerBase
         }
 
         return userId;
+    }
+
+    private async Task EnsureGlobalOrganizationManagerAsync()
+    {
+        if (!await _decisions.HasPermissionAsync(ActorUserId(), "identity.organizations.manage.global", null, HttpContext.RequestAborted))
+        {
+            throw new ForbiddenException();
+        }
+    }
+
+    private async Task<bool> EnsureCanViewMembersAsync(Guid orgId)
+    {
+        var actor = ActorUserId();
+        if (await _decisions.HasPermissionAsync(actor, "identity.organizations.read.global", null, HttpContext.RequestAborted)
+            || await _decisions.HasPermissionAsync(actor, "identity.organizations.manage.global", null, HttpContext.RequestAborted)
+            ) return true;
+        if (await _decisions.HasPermissionAsync(actor, "identity.users.read.org", orgId, HttpContext.RequestAborted)
+            || await _decisions.HasPermissionAsync(actor, "identity.roles.manage.org", orgId, HttpContext.RequestAborted)) return false;
+
+        throw new ForbiddenException();
+    }
+
+    private void EnsureRequestOrganizationMatches(Guid routeOrgId, Guid? requestOrgId = null)
+    {
+        if (requestOrgId is { } requested && requested != routeOrgId)
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "Organization ID in the request must match the route organization.");
+        if (Request.Headers.TryGetValue("X-Organization-Id", out var header))
+        {
+            if (header.Count != 1 || !Guid.TryParse(header[0], out var headerOrgId) || headerOrgId != routeOrgId)
+                throw new ValidationException(BusinessErrorCodes.ValidationError, "X-Organization-Id must match the route organization.");
+        }
+    }
+
+    private async Task EnsureOrganizationMemberAsync(Guid orgId, Guid userId)
+    {
+        if (!await _memberships.IsMemberAsync(orgId, userId, HttpContext.RequestAborted))
+        {
+            throw new NotFoundException(BusinessErrorCodes.NotFound, "Membership not found.");
+        }
     }
 
     private IActionResult OkResponse<T>(ApiResponse<T> response) =>

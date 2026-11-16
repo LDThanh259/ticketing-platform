@@ -110,9 +110,10 @@ public sealed class UpdateEventCommandHandler
             }
         }
 
+        Venue? venue = null;
         if (command.Mode == Domain.Enums.EventMode.Offline && command.VenueId is not null)
         {
-            var venue = await _repository.GetVenueByIdAsync(command.VenueId.Value, ct);
+            venue = await _repository.GetVenueByIdAsync(command.VenueId.Value, ct);
             if (venue is null || venue.OrganizerId != organizerId || venue.OrganizationId != command.OrganizationId)
             {
                 throw new ValidationException(
@@ -146,6 +147,14 @@ public sealed class UpdateEventCommandHandler
                         isFeatured: command.IsFeatured ?? current.IsFeatured,
                         currency: requestedCurrency);
                     current.SetCategories(await _repository.GetCategoriesBySlugsAsync(categorySlugs, ct));
+                    current.CaptureVenueDetails(venue);
+                    if (command.VenueSnapshot is { } snapshot)
+                    {
+                        if (command.Mode != Domain.Enums.EventMode.Offline || snapshot.Id != current.VenueId)
+                            throw new ArgumentException("Venue snapshot must match the offline event venue.");
+                        current.UpdateVenueDetails(snapshot.Name, snapshot.Province, snapshot.District,
+                            snapshot.Ward, snapshot.AddressDetail);
+                    }
                 }
                 catch (ArgumentException ex)
                 {

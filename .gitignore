@@ -37,6 +37,9 @@ production/secrets/
 production/backups/
 backups/
 
+# Local k6 session cookies (never commit)
+production/load-tests/sessions.local.json
+
 # Temporary logs
 *.log
 
@@ -51,6 +54,10 @@ local-nuget-feed
 
 # Agent scratch (build logs, diag dumps, probe scripts)
 .codex-scratch/
+*.dump
+
+# CodeGraph local index (machine-generated SQLite graph)
+.codegraph/
 
 # Project-local agent skills - not committed to VCS.
 # Kept local for the same reason AGENTS.md is: .git/info/exclude keeps AGENTS.md

@@ -52,6 +52,7 @@ import {
 export const ROUTE_ICONS = {
   grid: LayoutDashboard,
   table: Table2,
+  wallet: Wallet,
   file: FileText,
   shield: Shield,
   users: Users,

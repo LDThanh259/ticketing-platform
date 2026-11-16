@@ -33,7 +33,7 @@ public sealed class CreateEventCommandHandler
         if (command.OrganizationId == Guid.Empty)
             throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
 
-        // null/blank = VND. Mã lạ bị từ chối với mã lỗi riêng để client hiện thông báo
+        // null/blank = USD. Mã lạ bị từ chối với mã lỗi riêng để client hiện thông báo
         // đúng nguyên nhân, thay vì lỗi validation chung chung.
         var currency = EventCurrencyPolicy.Resolve(command.Currency);
 
@@ -161,6 +161,14 @@ public sealed class CreateEventCommandHandler
                  id: command.ClientId,
                 currency: currency);
             eventAggregate.SetCategories(categories);
+            eventAggregate.CaptureVenueDetails(venue);
+            if (command.VenueSnapshot is { } snapshot)
+            {
+                if (command.Mode != Domain.Enums.EventMode.Offline || snapshot.Id != eventAggregate.VenueId)
+                    throw new ArgumentException("Venue snapshot must match the offline event venue.");
+                eventAggregate.UpdateVenueDetails(snapshot.Name, snapshot.Province, snapshot.District,
+                    snapshot.Ward, snapshot.AddressDetail);
+            }
         }
         catch (ArgumentException ex)
         {

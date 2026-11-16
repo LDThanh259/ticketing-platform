@@ -58,8 +58,8 @@ public sealed class OpenIddictController : ControllerBase
                 + "?redirect=" + Uri.EscapeDataString(target));
         }
 
-        var subject = result.Principal.FindFirstValue("external_subject")
-            ?? result.Principal.FindFirstValue("sub")
+        var subject = result.Principal.FindFirstValue("sub")
+            ?? result.Principal.FindFirstValue("external_subject")
             ?? throw new InvalidOperationException("Authenticated account is missing sub.");
         var identity = new ClaimsIdentity(
             OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,
@@ -83,7 +83,7 @@ public sealed class OpenIddictController : ControllerBase
         }
 
         AddClaimWithDestinations(OpenIddictConstants.Claims.Subject, subject);
-        AddClaimWithDestinations("internal_user_id", result.Principal.FindFirstValue("sub"));
+        AddClaimWithDestinations("internal_user_id", result.Principal.FindFirstValue("sub") ?? subject);
         AddClaimWithDestinations(OpenIddictConstants.Claims.Email, result.Principal.FindFirstValue(ClaimTypes.Email));
         AddClaimWithDestinations("auth_strength", result.Principal.FindFirstValue("auth_strength"));
         AddClaimWithDestinations("acr", result.Principal.FindFirstValue("acr"));

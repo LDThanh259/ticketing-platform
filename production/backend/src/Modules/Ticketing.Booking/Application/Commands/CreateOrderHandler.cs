@@ -17,12 +17,26 @@ public sealed record CreateOrderCommand(
     bool TermsAccepted,
     long AcceptedTotal,
     string? IdempotencyKey,
+    int AcceptedFeePolicyVersion,
     /// <summary>
     /// Currency buyer đã thấy khi xác nhận. TUỲ chọn: thiếu thì bỏ qua kiểm tra
     /// (client cũ vẫn chạy được), có thì lệch với giá máy chủ là PriceChanged — đúng
     /// như cách <c>acceptedTotal</c> đã bắt đổi giá.
     /// </summary>
     string? AcceptedCurrency = null);
+
+public sealed record CreateOrderQuote(
+    bool Success,
+    BookingErrorCode? ErrorCode = null,
+    string? ErrorMessage = null,
+    long? TicketSubtotalMinor = null,
+    long? PlatformFeeMinor = null,
+    long? VatOnFeeMinor = null,
+    long? BuyerTotalMinor = null,
+    string? Currency = null,
+    string? FeeBearer = null,
+    Guid? FeePolicyId = null,
+    int? FeePolicyVersion = null);
 
 public sealed record CreateOrderResult(
     bool Success,
@@ -31,7 +45,14 @@ public sealed record CreateOrderResult(
     BookingErrorCode? ErrorCode = null,
     string? ErrorMessage = null,
     long? AmountMinor = null,
-    string? Currency = null)
+    string? Currency = null,
+    long? TicketSubtotalMinor = null,
+    long? PlatformFeeMinor = null,
+    long? VatOnFeeMinor = null,
+    long? BuyerTotalMinor = null,
+    string? FeeBearer = null,
+    Guid? FeePolicyId = null,
+    int? FeePolicyVersion = null)
 {
     public static CreateOrderResult Ok(Guid orderId, long amountMinor, string currency) =>
         new(true, orderId, AmountMinor: amountMinor, Currency: currency);
@@ -40,8 +61,13 @@ public sealed record CreateOrderResult(
         new(true, orderId, IdempotentReplay: true, AmountMinor: amountMinor, Currency: currency);
 
     public static CreateOrderResult Fail(
-        BookingErrorCode code, string? message = null, long? amountMinor = null, string? currency = null) =>
-        new(false, ErrorCode: code, ErrorMessage: message, AmountMinor: amountMinor, Currency: currency);
+        BookingErrorCode code, string? message = null, long? amountMinor = null, string? currency = null,
+        FeeCalculationSnapshot? fee = null) =>
+        new(false, ErrorCode: code, ErrorMessage: message, AmountMinor: amountMinor, Currency: currency,
+            TicketSubtotalMinor: fee?.TicketSubtotalMinor, PlatformFeeMinor: fee?.PlatformFeeMinor,
+            VatOnFeeMinor: fee?.VatOnFeeMinor, BuyerTotalMinor: fee?.BuyerTotalMinor,
+            FeeBearer: fee?.FeeBearer.ToString(), FeePolicyId: fee?.Policy.Id,
+            FeePolicyVersion: fee?.Policy.Version);
 }
 
 /// <summary>
@@ -63,6 +89,7 @@ public sealed class CreateOrderHandler(
     ICatalogShowMapReader catalogShowMap,
     IShowAccessibilityChecker showAccessibility,
     IInventoryItemMetadataReader inventoryMetadata,
+    FeePolicyService feePolicies,
     BookingDbContext bookingDb,
     ILogger<CreateOrderHandler> logger)
 {
@@ -78,7 +105,8 @@ public sealed class CreateOrderHandler(
             if (!string.IsNullOrWhiteSpace(command.IdempotencyKey))
             {
                 var fingerprint = BookingIdempotencyStore.ComputeOrderFingerprint(
-                    command.HoldId, command.Buyer, command.AcceptedTotal);
+                    command.HoldId, command.Buyer, command.AcceptedTotal, command.AcceptedFeePolicyVersion,
+                    command.AcceptedCurrency);
 
                 var check = await idempotency.AcquireAsync(
                     BookingIdempotencyStore.CreateOrderScope,
@@ -108,7 +136,7 @@ public sealed class CreateOrderHandler(
                     var orderId = check.Record!.ResourceId!.Value;
                     var replayed = await bookingDb.Orders.AsNoTracking()
                         .Where(o => o.Id == orderId && o.ActorId == actorId)
-                        .Select(o => new { o.AmountMinor, o.Currency })
+                        .Select(o => new { o.AmountMinor, o.Currency, o.BuyerTotalMinor })
                         .FirstOrDefaultAsync(ct);
 
                     await uow.RollbackAsync(ct);
@@ -123,7 +151,7 @@ public sealed class CreateOrderHandler(
                         return CreateOrderResult.Fail(BookingErrorCode.IdempotencyReplayUnavailable);
                     }
 
-                    return CreateOrderResult.Replay(orderId, replayed.AmountMinor, replayed.Currency);
+                    return CreateOrderResult.Replay(orderId, replayed.BuyerTotalMinor, replayed.Currency);
                 }
             }
 
@@ -186,7 +214,8 @@ public sealed class CreateOrderHandler(
                 return CreateOrderResult.Fail(priced.ErrorCode.Value, priced.ErrorMessage);
             }
 
-            if (priced.AmountMinor != command.AcceptedTotal
+            if (priced.BuyerTotalMinor != command.AcceptedTotal
+                || priced.Fee.Policy.Version != command.AcceptedFeePolicyVersion
                 || (command.AcceptedCurrency is { Length: > 0 } accepted
                     && !string.Equals(accepted.Trim(), priced.Currency, StringComparison.OrdinalIgnoreCase)))
             {
@@ -195,7 +224,7 @@ public sealed class CreateOrderHandler(
                 return CreateOrderResult.Fail(
                     BookingErrorCode.PriceChanged,
                     "Accepted total or currency does not match the server price.",
-                    priced.AmountMinor, priced.Currency);
+                    priced.BuyerTotalMinor, priced.Currency, priced.Fee);
             }
 
             // 6. Ghi Order + OrderItems (UNIQUE orders.HoldId chống hai order cho một hold).
@@ -207,6 +236,18 @@ public sealed class CreateOrderHandler(
                 ActorId = actorId,
                 Status = OrderStatus.PendingPayment,
                 AmountMinor = priced.AmountMinor,
+                TicketSubtotalMinor = priced.AmountMinor,
+                PlatformFeeMinor = priced.Fee.PlatformFeeMinor,
+                VatOnFeeMinor = priced.Fee.VatOnFeeMinor,
+                BuyerTotalMinor = priced.BuyerTotalMinor,
+                FeeBearer = priced.Fee.FeeBearer.ToString(),
+                FeePolicyId = priced.Fee.Policy.Id,
+                FeePolicyVersion = priced.Fee.Policy.Version,
+                FeeCalculationParametersJson = priced.Fee.ParametersJson,
+                FeeRoundingMode = priced.Fee.Policy.RoundingMode.ToString(),
+                RefundFeeRulesJson = priced.Fee.Policy.CanonicalRefundFeeRulesJson,
+                OrganizerPayableMinor = priced.Fee.OrganizerPayableMinor,
+                PayoutStatus = Ticketing.Booking.Domain.PayoutStatus.Calculated,
                 // Currency chụp từ Catalog cùng lúc với giá. Order là bản ghi tài chính
                 // tự đủ: đổi Event.Currency về sau không được làm nó sai nghĩa.
                 Currency = priced.Currency,
@@ -269,7 +310,8 @@ public sealed class CreateOrderHandler(
             {
                 await bookingDb.SaveChangesAsync(ct);
             }
-            catch (DbUpdateException ex)
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+                { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_orders_HoldId" })
             {
                 // UNIQUE (HoldId) — hai checkout đồng thời cùng hold: chỉ một thắng.
                 await uow.RollbackAsync(ct);
@@ -291,7 +333,10 @@ public sealed class CreateOrderHandler(
             }
 
             await uow.CommitAsync(ct);
-            return CreateOrderResult.Ok(order.Id, order.AmountMinor, order.Currency);
+            return new CreateOrderResult(true, order.Id, AmountMinor: order.AmountMinor, Currency: order.Currency,
+                TicketSubtotalMinor: order.TicketSubtotalMinor, PlatformFeeMinor: order.PlatformFeeMinor,
+                VatOnFeeMinor: order.VatOnFeeMinor, BuyerTotalMinor: order.BuyerTotalMinor, FeeBearer: order.FeeBearer,
+                FeePolicyId: order.FeePolicyId, FeePolicyVersion: order.FeePolicyVersion);
         }
         catch
         {
@@ -300,9 +345,41 @@ public sealed class CreateOrderHandler(
         }
     }
 
+    public async Task<CreateOrderQuote> GetQuoteAsync(Guid holdId, Guid actorId, CancellationToken ct)
+    {
+        var hold = await bookingDb.Holds.Include(h => h.Items)
+            .SingleOrDefaultAsync(h => h.Id == holdId && h.ActorId == actorId, ct);
+        if (hold is null)
+            return new CreateOrderQuote(false, BookingErrorCode.HoldNotOwned, "The hold is not active or is unavailable.");
+
+        var dbNow = await ReadDbNowAsync(ct);
+        if (hold.Status != HoldStatus.Active || hold.ExpiresAt <= dbNow)
+            return new CreateOrderQuote(false, BookingErrorCode.HoldNotOwned, "The hold is not active or is unavailable.");
+        if (await bookingDb.Orders.AnyAsync(order => order.HoldId == holdId, ct))
+            return new CreateOrderQuote(false, BookingErrorCode.OrderAlreadyCreated, "An order already exists for this hold.");
+        if (!await showAccessibility.IsSubscribableAsync(hold.ShowId, ct))
+            return new CreateOrderQuote(false, BookingErrorCode.TicketTypeNotActive, "The show is no longer available.");
+
+        var priced = await PriceAsync(hold, dbNow, ct);
+        if (priced.ErrorCode is not null)
+            return new CreateOrderQuote(false, priced.ErrorCode, priced.ErrorMessage ?? priced.ErrorCode.ToString());
+        return new CreateOrderQuote(true, TicketSubtotalMinor: priced.AmountMinor,
+            PlatformFeeMinor: priced.Fee.PlatformFeeMinor, VatOnFeeMinor: priced.Fee.VatOnFeeMinor,
+            BuyerTotalMinor: priced.BuyerTotalMinor, Currency: priced.Currency,
+            FeeBearer: priced.Fee.FeeBearer.ToString(), FeePolicyId: priced.Fee.Policy.Id,
+            FeePolicyVersion: priced.Fee.Policy.Version);
+    }
+
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
+
+    private async Task<DateTime> ReadDbNowAsync(CancellationToken ct)
+    {
+        if (!bookingDb.Database.IsRelational()) return DateTime.UtcNow;
+        var now = await bookingDb.Database.SqlQueryRaw<DateTime>("SELECT NOW() AS \"Value\"").SingleAsync(ct);
+        return DateTime.SpecifyKind(now, DateTimeKind.Utc);
+    }
 
     /// <summary>SELECT ... FOR UPDATE theo cả Id và ActorId — trả false nếu không có row của actor.</summary>
     private async Task<bool> TryLockHoldAsync(Guid holdId, Guid actorId, CancellationToken ct)
@@ -360,8 +437,12 @@ public sealed class CreateOrderHandler(
         TicketTypeValidationDto? CatalogSnapshot,
         /// <summary>D10a: ghế của từng vé theo đúng thứ tự khách chọn, không sắp xếp id.</summary>
         List<SeatAllocationDraft> SeatAllocations,
+        FeeCalculationSnapshot Fee,
         BookingErrorCode? ErrorCode,
-        string? ErrorMessage);
+        string? ErrorMessage)
+    {
+        public long BuyerTotalMinor => Fee.BuyerTotalMinor;
+    }
 
     /// <summary>
     /// Gom số lượng theo TicketTypeId rồi chụp đơn giá + currency hiện hành từ Catalog.
@@ -396,7 +477,7 @@ public sealed class CreateOrderHandler(
 
         var bucketTicketTypes = bucketIds.Length == 0
             ? new Dictionary<Guid, Guid>()
-            : await inventoryMetadata.GetBucketTicketTypeIdsAsync(bucketIds, ct);
+            : await inventoryMetadata.GetBucketTicketTypeIdsAsync(hold.ShowId, bucketIds, ct);
 
         // D10a: dòng ghế nào thiếu SelectionOrdinal là hold tạo trước migration — không
         // có căn cứ để biết vé số N là ghế nào, và đoán bằng cách sắp xếp id là sai.
@@ -506,11 +587,23 @@ public sealed class CreateOrderHandler(
             }
         }
 
-        return new PricedOrder(amount, currency!, items, catalogSnapshot, seatAllocations, null, null);
+        var policy = await feePolicies.GetActiveForCurrencyAsync(currency!, dbNow, ct);
+        if (policy is null)
+            return Fail(BookingErrorCode.FeePolicyUnavailable,
+                $"No active fee policy supports currency '{currency}'.");
+
+        var fee = FeePolicyCalculator.Calculate(policy, amount, currency!);
+        // Payout is scheduled per order and supports positive transfers only. Do not create
+        // a negative payable until the platform has a debt collection/netting ledger.
+        if (fee.OrganizerPayableMinor < 0)
+            return Fail(BookingErrorCode.FeeExceedsTicketSubtotal,
+                "The organizer fee and VAT exceed the ticket subtotal; this order cannot be checked out.");
+
+        return new PricedOrder(amount, currency!, items, catalogSnapshot, seatAllocations, fee, null, null);
     }
 
     private static PricedOrder Fail(BookingErrorCode code, string message) =>
-        new(0, string.Empty, [], null, [], code, message);
+        new(0, string.Empty, [], null, [], null!, code, message);
 
     private static string? FormatVenueAddress(TicketTypeValidationDto snapshot)
     {

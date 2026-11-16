@@ -8,7 +8,6 @@ using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Inventory.Application;
-using Ticketing.Inventory.Infrastructure.Persistence;
 
 namespace Ticketing.Booking.Api;
 
@@ -41,7 +40,6 @@ public static class BookingInternalEndpoints
             HttpContext httpContext,
             ICrossModuleUnitOfWork uow,
             BookingDbContext bookingDb,
-            InventoryDbContext inventoryDb,
             IInventoryReservationService inventory,
             IShowAccessibilityChecker showAccessibility,
             ICurrentUserContext currentUser,
@@ -60,7 +58,6 @@ public static class BookingInternalEndpoints
 
             var dbNow = await uow.BeginAsync(ct);
             uow.Enlist(bookingDb);
-            uow.Enlist(inventoryDb);
 
             try
             {

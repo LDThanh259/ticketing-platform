@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json;
 using Ticketing.Catalog.Application.Abstractions;
+using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Queries;
 using Ticketing.Catalog.Domain;
@@ -10,7 +11,7 @@ using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Infrastructure.Persistence;
 using Ticketing.Catalog.Tests.Fakes;
 using Ticketing.Core.Contracts.IntegrationEvents;
-using Ticketing.MapDefinition.Api;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
 using Ticketing.Identity.Infrastructure;
@@ -67,10 +68,10 @@ public class CatalogFlowIntegrationTests
         => new(h.Repository, h.Media, h.TransactionProbe, NullLogger<UpdateEventCommandHandler>.Instance);
 
     private static SubmitEventCommandHandler SubmitEvent(CatalogTestHarness h)
-        => new(h.Repository, h.Outbox, h.Options, h.MapVersions, NullLogger<SubmitEventCommandHandler>.Instance);
+        => new(h.Repository, h.Outbox, h.Options, h.MapVersions, h.CurrencySupport, NullLogger<SubmitEventCommandHandler>.Instance);
 
     private static ReviewEventCommandHandler ReviewEvent(CatalogTestHarness h)
-        => new(h.Repository, h.Outbox, h.Audit, h.MapVersions);
+        => new(h.Repository, h.Outbox, h.Audit, h.MapVersions, h.CurrencySupport);
 
     private static CancelEventCommandHandler CancelEvent(CatalogTestHarness h)
         => new(h.Repository, h.Outbox, NullLogger<CancelEventCommandHandler>.Instance);
@@ -246,6 +247,45 @@ public class CatalogFlowIntegrationTests
         Assert.Null(updated.Shows.Single().MapVersionId);
     }
 
+    [Fact]
+    public async Task UpdateDuplicatedEvent_VenueDetailsDoNotChangeSourceOrSharedVenue()
+    {
+        var h = NewHarness();
+        var source = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
+        var duplicateId = await new EventObjectDuplicator(h.Repository).DuplicateAsync(source.Id, OrganizerA, OrganizationA);
+        var edited = await UpdateEvent(h).HandleAsync(new UpdateEventCommand(
+            duplicateId, "Copied concert", null, [], EventMode.Offline, VenueA,
+            h.Banner(), null, null, null, null, null, null, null, null, null, null, null, null, null,
+            EvStart, EvEnd, OrganizationId: OrganizationA,
+            VenueSnapshot: new Ticketing.Catalog.Application.Dtos.VenueDto
+            {
+                Id = VenueA, Name = "Hall for the copy", AddressDetail = "Address for the copy"
+            }), OrganizerA);
+
+        Assert.Equal("Hall for the copy", edited.VenueName);
+        Assert.Equal("Address for the copy", edited.ToDto().VenueSnapshot!.AddressDetail);
+        Assert.Equal("Test Hall", (await h.Repository.GetEventByIdAsync(source.Id))!.VenueName);
+        Assert.Equal("Test Hall", (await h.Repository.GetVenueByIdAsync(VenueA))!.Name);
+    }
+
+    [Fact]
+    public async Task CreateEvent_SelectedVenueWithEditedDetails_OnlyCreatesEventSnapshot()
+    {
+        var h = NewHarness();
+        var command = NewOfflineCommand(OrganizerA, h.Banner(), VenueA) with
+        {
+            VenueSnapshot = new Ticketing.Catalog.Application.Dtos.VenueDto
+            {
+                Id = VenueA, Name = "Event-specific hall", AddressDetail = "Event-specific address"
+            }
+        };
+        var created = await CreateEvent(h).HandleAsync(command);
+        Assert.Equal(VenueA, created.VenueId);
+        Assert.Equal("Event-specific hall", created.VenueName);
+        Assert.Equal("Event-specific address", created.VenueAddressDetail);
+        Assert.Equal("Test Hall", (await h.Repository.GetVenueByIdAsync(VenueA))!.Name);
+    }
+
     // ======================= 2. Show =======================
 
     [Fact]
@@ -324,7 +364,7 @@ public class CatalogFlowIntegrationTests
     public async Task CreateTicketType_VndFractionalPrice_IsRejected()
     {
         var h = NewHarness();
-        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+        var ev = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()) with { Currency = "VND" });
         var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
             ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
 
@@ -525,10 +565,10 @@ public class CatalogFlowIntegrationTests
         show.AddTicketType(SectionA1, "VIP B", 300m, 100, 1, 4, null, null,
             EvStart.AddDays(-1), EvStart.AddDays(1));
 
-        var ex = await Assert.ThrowsAsync<ConflictException>(() => AssignMapVersion(h).HandleAsync(
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => AssignMapVersion(h).HandleAsync(
             new AssignMapVersionCommand(show.Id, OrganizerA, mapVersionId, OrganizationA)));
 
-        Assert.Equal(BusinessErrorCodes.ShowNotEditable, ex.ErrorCode);
+        Assert.Equal(BusinessErrorCodes.SeatMapSectionCapacityExceeded, ex.ErrorCode);
         Assert.Null(show.MapVersionId);
     }
 
@@ -749,7 +789,7 @@ public class CatalogFlowIntegrationTests
 
     // ======================= 5. Submit → Published + Outbox =======================
 
-    private async Task<(CatalogTestHarness H, Guid EventId, Guid ShowId, Guid GaId, Guid ReservedId)> BuildPublishableEventAsync()
+    private async Task<(CatalogTestHarness H, Guid EventId, Guid ShowId, Guid GaId, Guid ReservedId)> BuildPublishableEventAsync(string? currency = null)
     {
         var h = NewHarness();
         var venueId = VenueA;
@@ -757,7 +797,7 @@ public class CatalogFlowIntegrationTests
         h.MapVersions.Seed(mapVersionId, new VenueMapDto(
             venueId, null, 0, null, 1,
             [SeatedSnapshotSection(SectionA1, 100)]));
-        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), venueId));
+        var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), venueId) with { Currency = currency });
         var show = await CreateShow(h).HandleAsync(new CreateShowCommand(ev.Id, OrganizerA, EvStart.AddDays(1), EvStart.AddDays(2), OrganizationId: OrganizationA));
         var ga = await CreateTicketType(h).HandleAsync(NewGaCommand(show.Id, OrganizerA, capacity: 50));
         await AssignMapVersion(h).HandleAsync(new AssignMapVersionCommand(show.Id, OrganizerA, mapVersionId, OrganizationA));
@@ -774,6 +814,7 @@ public class CatalogFlowIntegrationTests
         var ev = await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
 
         Assert.Equal(EventStatus.Published, ev.Status);
+        Assert.Equal("USD", ev.Currency);
         Assert.NotNull(ev.ApprovedAt);
 
         // Chỉ đúng 1 outbox message: EventPublishedIntegrationEvent gộp toàn bộ TicketType
@@ -794,16 +835,50 @@ public class CatalogFlowIntegrationTests
     }
 
     [Fact]
-    public async Task UpdateVenue_AfterEventPublished_IsRejected()
+    public async Task Submit_RejectsEventCurrencyUnsupportedByEnabledProviders()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync("VND");
+        h.Options.AutoApproveEvents = true;
+        h.CurrencySupport = new StubEventPaymentCurrencySupport("USD");
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() =>
+            SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA)));
+
+        Assert.Equal(BusinessErrorCodes.EventCurrencyNotSupported, error.ErrorCode);
+        Assert.Contains("not supported by any enabled payment provider", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(EventStatus.Draft, (await h.Repository.GetEventByIdAsync(eventId))!.Status);
+        Assert.Empty(h.Outbox.Written);
+    }
+
+    [Fact]
+    public async Task Review_RejectsEventCurrencyUnsupportedByEnabledProviders()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync("VND");
+        h.Options.AutoApproveEvents = false;
+        h.CurrencySupport = new StubEventPaymentCurrencySupport("USD");
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => ReviewEvent(h).HandleAsync(
+            new ReviewEventCommand(eventId, Approve: true, Reason: null, ExpectedUpdatedAt: null, ReviewerId: OrganizerB)));
+
+        Assert.Equal(BusinessErrorCodes.EventCurrencyNotSupported, error.ErrorCode);
+        Assert.Equal(EventStatus.PendingReview, (await h.Repository.GetEventByIdAsync(eventId))!.Status);
+        Assert.DoesNotContain(h.Outbox.Written, message => message.EventType == CatalogEventTypes.EventPublished);
+    }
+
+    [Fact]
+    public async Task UpdateVenue_AfterEventPublished_PreservesEventSnapshot()
     {
         var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
         await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
-        var error = await Assert.ThrowsAsync<ConflictException>(() => UpdateVenue(h).HandleAsync(
+        await UpdateVenue(h).HandleAsync(
             new UpdateVenueCommand(
-                VenueA, OrganizerA, "Changed Hall", "Hà Nội", null, null, "Changed address", OrganizationA)));
+                VenueA, OrganizerA, "Changed Hall", "Hà Nội", null, null, "Changed address", OrganizationA));
 
-        Assert.Equal(BusinessErrorCodes.EventAlreadyPublished, error.ErrorCode);
-        Assert.Equal("Test Hall", (await h.Repository.GetVenueByIdAsync(VenueA))!.Name);
+        Assert.Equal("Changed Hall", (await h.Repository.GetVenueByIdAsync(VenueA))!.Name);
+        var existingEvent = (await h.Repository.GetEventByIdAsync(eventId))!;
+        Assert.Equal("Test Hall", existingEvent.VenueName);
+        Assert.Equal("Test Hall", existingEvent.ToPublicDto().VenueSnapshot!.Name);
     }
 
     [Fact]
@@ -916,25 +991,26 @@ public class CatalogFlowIntegrationTests
     }
 
     [Fact]
-    public async Task Submit_WhenLiveRevisionChangesBeforePublish_RejectsStaleSnapshot()
+    public async Task Submit_WhenLiveRevisionChangesBeforePublish_PreservesAssignedSnapshotAndSucceeds()
     {
-        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
-        var mapReads = 0;
-        h.MapVersions.BeforeRead = _ =>
-        {
-            mapReads++;
-            if (mapReads == 2) h.MapVersions.LiveRevisions[VenueA] = 2;
-            return Task.CompletedTask;
-        };
+        var (h, eventId, showId, _, _) = await BuildPublishableEventAsync();
+        var initialShow = (await h.Repository.GetEventByIdAsync(eventId))!.Shows.Single(s => s.Id == showId);
+        var assignedMapVersionId = initialShow.MapVersionId;
+        Assert.NotNull(assignedMapVersionId);
 
-        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
-            SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA)));
+        // Live revision của venue thay đổi không ảnh hưởng đến snapshot đã gắn cho show
+        h.MapVersions.LiveRevisions[VenueA] = 2;
 
-        Assert.Equal(BusinessErrorCodes.EventNotPublishable, ex.ErrorCode);
-        Assert.True(mapReads >= 2);
-        Assert.Empty(h.Outbox.Written);
+        var ev = await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
+
+        Assert.Equal(EventStatus.Published, ev.Status);
+        var publishedMsg = Assert.Single(h.Outbox.Written, x => x.EventType == CatalogEventTypes.EventPublished);
+        var payload = Assert.IsType<EventPublishedIntegrationEvent>(publishedMsg.Payload);
+        Assert.All(payload.TicketTypes, ticket => Assert.Equal(assignedMapVersionId, ticket.MapVersionId));
+
         var current = await h.Repository.GetEventByIdAsync(eventId);
-        Assert.Equal(EventStatus.Draft, current!.Status);
+        Assert.Equal(EventStatus.Published, current!.Status);
+        Assert.Equal(assignedMapVersionId, current.Shows.Single(s => s.Id == showId).MapVersionId);
     }
 
     [Fact]
@@ -943,10 +1019,11 @@ public class CatalogFlowIntegrationTests
         var h = NewHarness();
         var firstVersionId = Guid.NewGuid();
         var secondVersionId = Guid.NewGuid();
+        var sectionSnapshot = SeatedSnapshotSection(SectionA1, 100);
         h.MapVersions.Seed(firstVersionId, new VenueMapDto(
-            VenueA, null, 0, null, 1, [SeatedSnapshotSection(SectionA1, 100)]));
+            VenueA, null, 0, null, 1, [sectionSnapshot]));
         h.MapVersions.Seed(secondVersionId, new VenueMapDto(
-            VenueA, null, 0, null, 1, [SeatedSnapshotSection(SectionA1, 100)]));
+            VenueA, null, 0, null, 1, [sectionSnapshot]));
 
         var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
         var show = await CreateShow(h).HandleAsync(new CreateShowCommand(
@@ -987,28 +1064,31 @@ public class CatalogFlowIntegrationTests
     }
 
     [Fact]
-    public async Task Review_WhenLiveRevisionChangesBeforeApproval_RejectsStaleSnapshot()
+    public async Task Review_WhenLiveRevisionChangesBeforeApproval_PreservesAssignedSnapshotAndSucceeds()
     {
-        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+        var (h, eventId, showId, _, _) = await BuildPublishableEventAsync();
+        var initialShow = (await h.Repository.GetEventByIdAsync(eventId))!.Shows.Single(s => s.Id == showId);
+        var assignedMapVersionId = initialShow.MapVersionId;
+        Assert.NotNull(assignedMapVersionId);
+
         h.Options.AutoApproveEvents = false;
         await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
-        var mapReads = 0;
-        h.MapVersions.BeforeRead = _ =>
-        {
-            mapReads++;
-            if (mapReads == 2) h.MapVersions.LiveRevisions[VenueA] = 2;
-            return Task.CompletedTask;
-        };
-
-        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
-            ReviewEvent(h).HandleAsync(new ReviewEventCommand(
-                eventId, Approve: true, Reason: null, ExpectedUpdatedAt: null, ReviewerId: OrganizerB)));
-
-        Assert.Equal(BusinessErrorCodes.EventNotPublishable, ex.ErrorCode);
-        Assert.True(mapReads >= 2);
         Assert.Empty(h.Outbox.Written);
+
+        // Live revision của venue thay đổi không ảnh hưởng đến snapshot đã gắn cho show
+        h.MapVersions.LiveRevisions[VenueA] = 2;
+
+        var ev = await ReviewEvent(h).HandleAsync(new ReviewEventCommand(
+            eventId, Approve: true, Reason: null, ExpectedUpdatedAt: null, ReviewerId: OrganizerB));
+
+        Assert.Equal(EventStatus.Published, ev.Status);
+        var publishedMsg = Assert.Single(h.Outbox.Written, x => x.EventType == CatalogEventTypes.EventPublished);
+        var payload = Assert.IsType<EventPublishedIntegrationEvent>(publishedMsg.Payload);
+        Assert.All(payload.TicketTypes, ticket => Assert.Equal(assignedMapVersionId, ticket.MapVersionId));
+
         var current = await h.Repository.GetEventByIdAsync(eventId);
-        Assert.Equal(EventStatus.PendingReview, current!.Status);
+        Assert.Equal(EventStatus.Published, current!.Status);
+        Assert.Equal(assignedMapVersionId, current.Shows.Single(s => s.Id == showId).MapVersionId);
     }
 
     [Fact]
@@ -1017,10 +1097,11 @@ public class CatalogFlowIntegrationTests
         var h = NewHarness();
         var firstVersionId = Guid.NewGuid();
         var secondVersionId = Guid.NewGuid();
+        var sectionSnapshot = SeatedSnapshotSection(SectionA1, 100);
         h.MapVersions.Seed(firstVersionId, new VenueMapDto(
-            VenueA, null, 0, null, 1, [SeatedSnapshotSection(SectionA1, 100)]));
+            VenueA, null, 0, null, 1, [sectionSnapshot]));
         h.MapVersions.Seed(secondVersionId, new VenueMapDto(
-            VenueA, null, 0, null, 1, [SeatedSnapshotSection(SectionA1, 100)]));
+            VenueA, null, 0, null, 1, [sectionSnapshot]));
 
         var ev = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
         var show = await CreateShow(h).HandleAsync(new CreateShowCommand(

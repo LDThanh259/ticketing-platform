@@ -1,14 +1,17 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OrganizerLayout from './OrganizerLayout';
 import type { OrganizerNavItem } from './OrganizerLayout';
 
-const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
+const { apiFetch, hasPermission } = vi.hoisted(() => ({
+  apiFetch: vi.fn(),
+  hasPermission: vi.fn((_key: string) => true),
+}));
 
 vi.mock('../shared/auth', () => ({
   useAuth: () => ({
-    hasPermission: () => true,
+    hasPermission,
     logout: vi.fn(),
     session: { authenticated: true, subject: 'internal-user-id', userName: 'an@example.com' },
   }),
@@ -19,7 +22,8 @@ vi.mock('./useAccountDisplayName', () => ({ useAccountDisplayName: () => 'An Ngu
 let currentPath = '';
 
 function Probe() {
-  currentPath = useLocation().pathname;
+  const location = useLocation();
+  currentPath = `${location.pathname}${location.search}`;
   return null;
 }
 
@@ -33,6 +37,8 @@ function renderLayout(activeItem: OrganizerNavItem, onNavigate?: (item: Organize
           </OrganizerLayout>
         } />
         <Route path="/my-events" element={<Probe />} />
+        <Route path="/my-events/members" element={<Probe />} />
+        <Route path="/admin/orgs" element={<Probe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -41,7 +47,9 @@ function renderLayout(activeItem: OrganizerNavItem, onNavigate?: (item: Organize
 describe('OrganizerLayout sidebar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    apiFetch.mockResolvedValue([]);
+    apiFetch.mockResolvedValue([{ id: 'org-1', displayName: 'Organizer One' }]);
+    localStorage.removeItem('ticketing.currentOrganizationId');
+    hasPermission.mockReturnValue(true);
     currentPath = '';
   });
 
@@ -54,13 +62,30 @@ describe('OrganizerLayout sidebar', () => {
     await waitFor(() => expect(currentPath).toBe('/my-events'));
   });
 
-  it('mục không có đường đi nào thì disabled kèm lý do cụ thể', async () => {
-    renderLayout('terms');
-    const terms = await screen.findByRole('button', { name: /Điều khoản/ });
+  it('opens the common members page for the selected organization', async () => {
+    renderLayout('events');
+    const button = await screen.findByRole('button', { name: 'Thành viên tổ chức' });
 
-    // Bấm được thì phải đi được đâu đó. Không đi được thì phải nói rõ vì sao.
-    expect(terms).toBeDisabled();
-    expect(terms).toHaveAttribute('title', 'Chưa có nội dung điều khoản.');
+    fireEvent.click(button);
+    await waitFor(() => expect(currentPath).toBe('/admin/orgs?orgId=org-1'));
+  });
+
+  it.each([
+    'identity.users.read.org',
+    'identity.roles.manage.org',
+    'identity.organizations.read.global',
+    'identity.organizations.manage.global',
+  ])('shows the members link when %s is granted', async (permission) => {
+    hasPermission.mockImplementation((key: string) => key === permission);
+    renderLayout('events');
+
+    expect(await screen.findByRole('button', { name: 'Thành viên tổ chức' })).toBeInTheDocument();
+  });
+
+  it('không hiện mục điều khoản đã bị loại khỏi menu', async () => {
+    renderLayout('terms');
+    await screen.findByRole('button', { name: /Sự kiện của tôi/ });
+    expect(screen.queryByRole('button', { name: /Điều khoản/ })).toBeNull();
   });
 
   it('onNavigate được ưu tiên khi có', async () => {
@@ -72,23 +97,29 @@ describe('OrganizerLayout sidebar', () => {
     expect(onNavigate).toHaveBeenCalledWith('events');
   });
 
-  it('nút nào không bấm được thì phải nói lý do, không im lặng', async () => {
-    // activeItem="reports" mà không truyền onNavigate: mục "Quản lý báo cáo" không có đường
-    // đi mặc định (đường đi của nó phụ thuộc eventId), nên phải bị chặn kèm lý do.
+  it('không hiện mục báo cáo đã bị loại khỏi menu', async () => {
     renderLayout('reports');
-    await screen.findByRole('button', { name: /Quản lý báo cáo/ });
+    await screen.findByRole('button', { name: /Sự kiện của tôi/ });
+    const nav = screen.getByRole('navigation');
+    expect(within(nav).queryByRole('button', { name: /Báo cáo/ })).toBeNull();
+    expect(within(nav).getAllByRole('button').every((button) => !button.hasAttribute('disabled'))).toBe(true);
+  });
 
-    const navButtons = screen.getAllByRole('button')
-      .filter((b) => /Sự kiện của tôi|Quản lý báo cáo|Điều khoản/.test(b.textContent ?? ''));
-    expect(navButtons.length).toBeGreaterThan(0);
+  it('replaces a raw organization field token with a clear fallback label', async () => {
+    apiFetch.mockResolvedValue([{ id: 'org-1', displayName: 'orgLegalname' }]);
+    renderLayout('events');
 
-    for (const button of navButtons) {
-      // Bất biến: hoặc bấm được, hoặc nói rõ vì sao không bấm được. Không có trường hợp
-      // thứ ba — nút vừa bật vừa không đi đâu.
-      if (!button.hasAttribute('disabled')) continue;
-      const title = button.getAttribute('title');
-      expect(title, `nút "${button.textContent}" không nói lý do`).toBeTruthy();
-      expect(title!.length).toBeGreaterThan(0);
-    }
+    const selector = await screen.findByRole('combobox', { name: 'Tổ chức' });
+    expect(within(selector).getByRole('option', { name: 'Ban tổ chức' })).toBeInTheDocument();
+    expect(within(selector).queryByRole('option', { name: 'orgLegalname' })).toBeNull();
+  });
+
+  it('opens a mobile navigation drawer and closes it with Escape', async () => {
+    renderLayout('events');
+    fireEvent.click(screen.getByRole('button', { name: 'Mở menu' }));
+    expect(await screen.findByRole('dialog', { name: 'Điều hướng ban tổ chức' })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Điều hướng ban tổ chức' })).toBeNull());
   });
 });

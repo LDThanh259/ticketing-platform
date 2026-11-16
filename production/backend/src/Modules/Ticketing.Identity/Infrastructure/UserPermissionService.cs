@@ -19,12 +19,14 @@ public sealed class InMemoryUserPermissionService : IUserPermissionService
     private readonly InMemoryRbacStore _store;
     private readonly Lazy<IPermissionCache>? _cache;
     private readonly IAuditLogService? _audit;
+    private readonly InMemoryUserStore? _users;
 
-    public InMemoryUserPermissionService(InMemoryRbacStore store, Lazy<IPermissionCache>? cache = null, IAuditLogService? audit = null)
+    public InMemoryUserPermissionService(InMemoryRbacStore store, Lazy<IPermissionCache>? cache = null, IAuditLogService? audit = null, InMemoryUserStore? users = null)
     {
         _store = store;
         _cache = cache;
         _audit = audit;
+        _users = users;
     }
 
     public Task AssignAsync(Guid userId, Guid permissionId, Guid? orgId, string effect, Guid? assignedBy, CancellationToken cancellationToken = default)
@@ -33,7 +35,7 @@ public sealed class InMemoryUserPermissionService : IUserPermissionService
         {
             throw new ValidationException(BusinessErrorCodes.ValidationError, "Effect must be 'allow' or 'deny'.");
         }
-        if (orgId is { } organization) RbacGuard.EnsureOrganizationActive(_store, organization);
+        if (orgId is { } organizationId) RbacGuard.EnsureOrganizationActive(_store, organizationId);
 
         if (!_store.KnownUsers.ContainsKey(userId))
         {
@@ -45,8 +47,44 @@ public sealed class InMemoryUserPermissionService : IUserPermissionService
             throw new NotFoundException(BusinessErrorCodes.NotFound, "Permission not found.");
         }
 
-        var overrides = _store.UserPermissionsByUser.GetOrAdd(userId, _ => new System.Collections.Concurrent.ConcurrentDictionary<(Guid PermissionId, Guid? OrgId), InMemoryRbacStore.UserPermissionRow>());
-        overrides[(permissionId, orgId)] = new InMemoryRbacStore.UserPermissionRow(Guid.NewGuid(), userId, permissionId, orgId, effect, assignedBy, DateTime.UtcNow);
+        var scope = _store.Permissions[permissionId].Scope;
+        if (scope is not ("global" or "organization" or "both")
+            || (scope == "global" && orgId is not null)
+            || (scope == "organization" && orgId is null))
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "Permission scope does not match assignment scope.");
+
+        lock (_store)
+        {
+            var wasActiveOwner = false;
+            if (orgId is { } organization)
+            {
+                RbacGuard.EnsureOrganizationActive(_store, organization);
+                RbacGuard.EnsureNotLeftMember(_store, organization, userId);
+                if ((scope is "organization" or "both")
+                    && _store.Permissions[permissionId].Key == OrganizationOwnerGuard.OwnerPermission
+                    && effect == "deny"
+                    && OrganizationOwnerGuard.IsActiveOwner(_store, organization, userId, _users))
+                    wasActiveOwner = true;
+            }
+
+            var overrides = _store.UserPermissionsByUser.GetOrAdd(userId, _ => new System.Collections.Concurrent.ConcurrentDictionary<(Guid PermissionId, Guid? OrgId), InMemoryRbacStore.UserPermissionRow>());
+            var key = (permissionId, orgId);
+            var hadPrevious = overrides.TryGetValue(key, out var previous);
+            overrides[(permissionId, orgId)] = new InMemoryRbacStore.UserPermissionRow(Guid.NewGuid(), userId, permissionId, orgId, effect, assignedBy, DateTime.UtcNow);
+            try
+            {
+                if (wasActiveOwner && orgId is { } scopedOrg)
+                    OrganizationOwnerGuard.EnsureOrganizationKeepsActiveOwner(_store, scopedOrg, users: _users);
+            }
+            catch
+            {
+                if (hadPrevious)
+                    overrides[key] = previous!;
+                else
+                    overrides.TryRemove(key, out _);
+                throw;
+            }
+        }
 
         _audit?.WriteAsync(
             AuditLogEntry.ForUser(assignedBy, "permission.assign", userId,
@@ -58,14 +96,37 @@ public sealed class InMemoryUserPermissionService : IUserPermissionService
 
     public Task RemoveAsync(Guid userId, Guid permissionId, Guid? orgId, CancellationToken cancellationToken = default, Guid? removedBy = null)
     {
-        if (_store.UserPermissionsByUser.TryGetValue(userId, out var overrides)
-            && overrides.TryRemove((permissionId, orgId), out _))
+        InMemoryRbacStore.UserPermissionRow? removed = null;
+        lock (_store)
         {
-            _audit?.WriteAsync(
-                AuditLogEntry.ForUser(removedBy, "permission.remove", userId,
-                    AuditLog.Metadata(("permissionId", permissionId), ("orgId", orgId))),
-                cancellationToken);
+            if (_store.UserPermissionsByUser.TryGetValue(userId, out var overrides)
+                && overrides.TryGetValue((permissionId, orgId), out var existing))
+            {
+                var wasActiveOwner = orgId is { } organization
+                    && _store.Permissions.TryGetValue(permissionId, out var permission)
+                    && permission.Key == OrganizationOwnerGuard.OwnerPermission
+                    && existing.Effect == "allow"
+                    && OrganizationOwnerGuard.IsActiveOwner(_store, organization, userId, _users);
+
+                if (overrides.TryRemove((permissionId, orgId), out removed) && wasActiveOwner && orgId is { } scopedOrg)
+                {
+                    try
+                    {
+                        OrganizationOwnerGuard.EnsureOrganizationKeepsActiveOwner(_store, scopedOrg, users: _users);
+                    }
+                    catch
+                    {
+                        overrides.TryAdd((permissionId, orgId), removed!);
+                        removed = null;
+                        throw;
+                    }
+                }
+            }
         }
+
+        if (removed is not null)
+            _audit?.WriteAsync(AuditLogEntry.ForUser(removedBy, "permission.remove", userId,
+                AuditLog.Metadata(("permissionId", permissionId), ("orgId", orgId), ("effect", removed.Effect))), cancellationToken);
 
         _cache?.Value.InvalidateUserAsync(userId);
         return Task.CompletedTask;
@@ -124,9 +185,21 @@ public sealed class PostgresUserPermissionService(
 
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        if (orgId is { } organization) await RbacGuard.EnsureOrganizationActiveAsync(connection, transaction, organization, cancellationToken);
-        await RbacGuard.EnsureUserExistsAsync(connection, transaction, userId, cancellationToken);
+        await RbacGuard.EnsurePermissionScopeAsync(connection, transaction, permissionId, orgId, cancellationToken);
+        await RbacGuard.LockUserAsync(connection, transaction, userId, cancellationToken);
+        Guid? ownerOrganization = null;
+        if (orgId is { } organization)
+        {
+            await OrganizationOwnerGuard.LockOrganizationAsync(connection, transaction, organization, cancellationToken);
+            await RbacGuard.EnsureOrganizationActiveAsync(connection, transaction, organization, cancellationToken);
+            await RbacGuard.EnsureNotLeftMemberAsync(connection, transaction, organization, userId, cancellationToken);
+        }
         await RbacGuard.EnsurePermissionExistsAsync(connection, transaction, permissionId, cancellationToken);
+
+        if (orgId is { } scopedOrg && effect == "deny"
+            && await IsOwnerPermissionAsync(connection, transaction, permissionId, cancellationToken)
+            && await OrganizationOwnerGuard.IsActiveOwnerAsync(connection, transaction, scopedOrg, userId, cancellationToken))
+            ownerOrganization = scopedOrg;
 
         await using var cmd = new NpgsqlCommand(
             orgId is null
@@ -161,6 +234,9 @@ public sealed class PostgresUserPermissionService(
 
         await cmd.ExecuteNonQueryAsync(cancellationToken);
 
+        if (ownerOrganization is { } scopedOrganization)
+            await OrganizationOwnerGuard.EnsureOrganizationKeepsActiveOwnerAsync(connection, transaction, scopedOrganization, null, cancellationToken);
+
         if (audit is not null)
         {
             await audit.WriteInTransactionAsync(
@@ -177,6 +253,35 @@ public sealed class PostgresUserPermissionService(
     {
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await RbacGuard.LockUserAsync(connection, transaction, userId, cancellationToken);
+        Guid? ownerOrganization = null;
+        string? effect = null;
+        if (orgId is { } organization)
+        {
+            await OrganizationOwnerGuard.LockOrganizationAsync(connection, transaction, organization, cancellationToken);
+            await RbacGuard.EnsureOrganizationActiveAsync(connection, transaction, organization, cancellationToken);
+            await RbacGuard.EnsureNotLeftMemberAsync(connection, transaction, organization, userId, cancellationToken);
+        }
+        await RbacGuard.EnsurePermissionScopeAsync(connection, transaction, permissionId, orgId, cancellationToken);
+        string? permissionKey;
+        await using (var current = new NpgsqlCommand(
+            "SELECT up.effect,p.key FROM user_permissions up JOIN permissions p ON p.id=up.permission_id WHERE up.user_id=@user AND up.permission_id=@perm AND up.org_id IS NOT DISTINCT FROM @org FOR UPDATE OF up;",
+            connection, transaction))
+        {
+            current.Parameters.AddWithValue("user", userId);
+            current.Parameters.AddWithValue("perm", permissionId);
+            current.Parameters.AddWithValue("org", (object?)orgId ?? DBNull.Value);
+            await using var reader = await current.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                effect = reader.GetString(0);
+                permissionKey = reader.GetString(1);
+            }
+            else permissionKey = null;
+        }
+        if (orgId is { } scopedOrg && permissionKey == OrganizationOwnerGuard.OwnerPermission && effect == "allow"
+            && await OrganizationOwnerGuard.IsActiveOwnerAsync(connection, transaction, scopedOrg, userId, cancellationToken))
+            ownerOrganization = scopedOrg;
         int deleted;
         await using (var del = new NpgsqlCommand(
             """
@@ -190,6 +295,9 @@ public sealed class PostgresUserPermissionService(
             del.Parameters.AddWithValue("org", (object?)orgId ?? DBNull.Value);
             deleted = await del.ExecuteNonQueryAsync(cancellationToken);
         }
+
+        if (deleted > 0 && ownerOrganization is { } scopedOrganization)
+            await OrganizationOwnerGuard.EnsureOrganizationKeepsActiveOwnerAsync(connection, transaction, scopedOrganization, null, cancellationToken);
 
         if (deleted > 0 && audit is not null)
         {
@@ -248,6 +356,13 @@ public sealed class PostgresUserPermissionService(
         }
 
         return result;
+    }
+
+    private static async Task<bool> IsOwnerPermissionAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid permissionId, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("SELECT key='identity.roles.manage.org' FROM permissions WHERE id=@id;", connection, transaction);
+        cmd.Parameters.AddWithValue("id", permissionId);
+        return (bool)(await cmd.ExecuteScalarAsync(ct) ?? false);
     }
 
     private static UserPermissionAssignment ReadAssignment(NpgsqlDataReader reader) => new(

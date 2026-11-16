@@ -1,11 +1,9 @@
-using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Inventory.Application;
-using Ticketing.Inventory.Infrastructure.Persistence;
 
 namespace Ticketing.Booking.Application.Commands;
 
@@ -19,8 +17,8 @@ public sealed class CreateHoldHandler(
     IInventoryReservationService inventory,
     ICatalogTicketTypeReader catalogReader,
     IShowAccessibilityChecker showAccessibility,
+    IInventoryItemMetadataReader inventoryMetadata,
     BookingDbContext bookingDb,
-    InventoryDbContext inventoryDb,
     BookingIdempotencyStore idempotency,
     ILogger<CreateHoldHandler> logger)
 {
@@ -66,7 +64,6 @@ public sealed class CreateHoldHandler(
         // 3. Transaction chung Inventory + Booking (ADR-006)
         var dbNow = await uow.BeginAsync(ct);
         uow.Enlist(bookingDb);
-        uow.Enlist(inventoryDb);
 
         var holdId = Guid.NewGuid();
         DateTime expiresAt;
@@ -142,9 +139,12 @@ public sealed class CreateHoldHandler(
                 await uow.RollbackAsync(ct);
                 return usage.HasPendingOrder
                     ? CreateHoldResult.Fail(BookingErrorCode.PendingOrderExists,
-                        "A pending order already uses your hold for this show. Continue that checkout or wait for it to expire.")
+                        "A pending order already uses your hold for this show. Continue that checkout or wait for it to expire.",
+                        existingOrderId: usage.PendingOrderId,
+                        existingOrderHoldId: usage.PendingOrderHoldId)
                     : CreateHoldResult.Fail(BookingErrorCode.ActiveHoldExists,
-                        "Cancel or finish the existing hold for this show before creating another.");
+                        "Cancel or finish the existing hold for this show before creating another.",
+                        usage.ActiveHoldId);
             }
             if (usage.Tickets + requestedTickets > MaxTicketsPerActorPerShow)
             {
@@ -184,7 +184,9 @@ public sealed class CreateHoldHandler(
                 var ticketTypes = await catalogReader.GetBatchByIdsAsync(allTicketTypeIds, ct);
                 var now = dbNow;
 
-                // Validate từng ghế theo MinPerOrder/MaxPerOrder của TicketType
+                var ticketTypeQuantities = new Dictionary<Guid, int>();
+
+                // Min/Max áp dụng cho tổng số vé của mỗi TicketType.
                 foreach (var seatId in seatIds)
                 {
                     var ttId = seatTicketTypeIds[seatId];
@@ -193,16 +195,10 @@ public sealed class CreateHoldHandler(
                         await uow.RollbackAsync(ct);
                         return CreateHoldResult.Fail(BookingErrorCode.TicketTypeNotActive, $"TicketType {ttId} not active");
                     }
-                    // Mỗi ghế = 1 vé — nằm trong Min/Max mặc định (1..N); nếu MaxPerOrder < số ghế request → reject
-                    var seatCountForType = seatTicketTypeIds.Values.Count(id => id == ttId);
-                    if (tt.MaxPerOrder is not null && seatCountForType > tt.MaxPerOrder.Value)
-                    {
-                        await uow.RollbackAsync(ct);
-                        return CreateHoldResult.Fail(BookingErrorCode.OrderQuantityOutOfRange, "Seat count exceeds MaxPerOrder");
-                    }
+                    ticketTypeQuantities[ttId] = ticketTypeQuantities.GetValueOrDefault(ttId) + 1;
                 }
 
-                // Validate GA theo MinPerOrder/MaxPerOrder
+                // Gộp GA theo TicketType để nhiều bucket cùng hạng được validate chung.
                 foreach (var ga in mergedGaItems)
                 {
                     if (!gaTicketTypeIds.TryGetValue(ga.BucketId, out var ttId)
@@ -213,13 +209,19 @@ public sealed class CreateHoldHandler(
                         return CreateHoldResult.Fail(BookingErrorCode.TicketTypeNotActive, $"TicketType {ttId} not active");
                     }
 
+                    ticketTypeQuantities[ttId] = ticketTypeQuantities.GetValueOrDefault(ttId) + ga.Quantity;
+                }
+
+                foreach (var (ttId, quantity) in ticketTypeQuantities)
+                {
+                    var tt = ticketTypes[ttId];
                     var min = tt.MinPerOrder ?? 1;
                     var max = tt.MaxPerOrder ?? int.MaxValue;
-                    if (ga.Quantity < min || ga.Quantity > max)
+                    if (quantity < min || quantity > max)
                     {
                         await uow.RollbackAsync(ct);
                         return CreateHoldResult.Fail(BookingErrorCode.OrderQuantityOutOfRange,
-                            $"GA quantity {ga.Quantity} out of range [{min}, {max}]");
+                            $"TicketType quantity {quantity} out of range [{min}, {max}]");
                     }
                 }
             }
@@ -229,10 +231,8 @@ public sealed class CreateHoldHandler(
             // 6. Giữ ghế — all-or-nothing
             if (seatIds.Count > 0)
             {
-                var conn = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
-                var tx = uow.Transaction;
                 seatResult = await inventory.TryHoldSeatsAsync(
-                    request.ShowId, seatIds, holdId, expiresAt, dbNow, conn, tx, ct);
+                    request.ShowId, seatIds, holdId, expiresAt, dbNow, ct);
                 if (!seatResult.Success)
                 {
                     InventoryHoldMetrics.RecordUnavailable("seat");
@@ -245,10 +245,8 @@ public sealed class CreateHoldHandler(
             // 7. Giữ GA capacity — all-or-nothing
             foreach (var ga in mergedGaItems)
             {
-                var conn = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
-                var tx = uow.Transaction;
                 var gaResult = await inventory.TryHoldGaCapacityAsync(
-                    request.ShowId, ga.BucketId, ga.Quantity, holdId, expiresAt, dbNow, conn, tx, ct);
+                    request.ShowId, ga.BucketId, ga.Quantity, holdId, expiresAt, dbNow, ct);
                 if (!gaResult.Success)
                 {
                     await uow.RollbackAsync(ct);
@@ -354,7 +352,7 @@ public sealed class CreateHoldHandler(
         return value is DateTime expiresAt ? DateTime.SpecifyKind(expiresAt, DateTimeKind.Utc) : null;
     }
 
-    private async Task<(int ActiveHolds, long Tickets, bool HasPendingOrder)> ReadActorShowUsageAsync(
+    private async Task<(int ActiveHolds, long Tickets, bool HasPendingOrder, Guid? ActiveHoldId, Guid? PendingOrderId, Guid? PendingOrderHoldId)> ReadActorShowUsageAsync(
         Guid actorId, Guid showId, DateTime dbNow, CancellationToken ct)
     {
         var connection = uow.Connection ?? throw new InvalidOperationException("UoW connection not started.");
@@ -377,7 +375,13 @@ public sealed class CreateHoldHandler(
                           OR (o."Status" = 'PendingPayment' AND o."ExpiresAt" > @dbNow)
                           OR o."Status" = 'Paid'), 0)::bigint AS tickets,
                    COALESCE(BOOL_OR(o."Status" = 'PendingPayment' AND o."ExpiresAt" > @dbNow), FALSE)
-                       AS has_pending_order
+                       AS has_pending_order,
+                   (ARRAY_AGG(h."Id" ORDER BY h."CreatedAt" DESC, h."Id" DESC)
+                       FILTER (WHERE h."Status" = 'Active' AND h."ExpiresAt" > @dbNow))[1] AS active_hold_id,
+                   (ARRAY_AGG(o."Id" ORDER BY o."CreatedAt" DESC, o."Id" DESC)
+                       FILTER (WHERE o."Status" = 'PendingPayment' AND o."ExpiresAt" > @dbNow))[1] AS pending_order_id,
+                   (ARRAY_AGG(h."Id" ORDER BY o."CreatedAt" DESC, o."Id" DESC)
+                       FILTER (WHERE o."Status" = 'PendingPayment' AND o."ExpiresAt" > @dbNow))[1] AS pending_order_hold_id
             FROM "holds" h
             JOIN "hold_items" hi ON hi."HoldId" = h."Id"
             LEFT JOIN "orders" o ON o."HoldId" = h."Id"
@@ -388,8 +392,14 @@ public sealed class CreateHoldHandler(
         command.Parameters.AddWithValue("showId", showId);
         command.Parameters.AddWithValue("dbNow", dbNow);
         await using var reader = await command.ExecuteReaderAsync(ct);
-        if (!await reader.ReadAsync(ct)) return (0, 0, false);
-        return (reader.GetInt32(0), reader.GetInt64(1), reader.GetBoolean(2));
+        if (!await reader.ReadAsync(ct)) return (0, 0, false, null, null, null);
+        return (
+            reader.GetInt32(0),
+            reader.GetInt64(1),
+            reader.GetBoolean(2),
+            reader.IsDBNull(3) ? null : reader.GetGuid(3),
+            reader.IsDBNull(4) ? null : reader.GetGuid(4),
+            reader.IsDBNull(5) ? null : reader.GetGuid(5));
     }
 
     // ------------------------------------------------------------------
@@ -402,16 +412,11 @@ public sealed class CreateHoldHandler(
     {
         if (seatIds.Count == 0) return new Dictionary<Guid, Guid>();
 
-        var rows = await inventoryDb.InventoryUnits
-            .AsNoTracking()
-            .Where(u => u.ShowId == showId && seatIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.TicketTypeId })
-            .ToListAsync(ct);
-
-        if (rows.Count != seatIds.Distinct().Count())
+        var rows = await inventoryMetadata.GetSeatsAsync(seatIds, ct);
+        if (rows.Count != seatIds.Distinct().Count() || rows.Values.Any(row => row.ShowId != showId))
             return null; // có ghế không thuộc show
 
-        return rows.ToDictionary(r => r.Id, r => r.TicketTypeId);
+        return rows.ToDictionary(row => row.Key, row => row.Value.TicketTypeId);
     }
 
     /// <summary>Map BucketId → TicketTypeId (từ Inventory). Trả rỗng nếu không có GA items.</summary>
@@ -421,12 +426,7 @@ public sealed class CreateHoldHandler(
         if (gaItems.Count == 0) return new Dictionary<Guid, Guid>();
 
         var bucketIds = gaItems.Select(g => g.BucketId).ToArray();
-        var rows = await inventoryDb.InventoryBuckets
-            .AsNoTracking()
-            .Where(b => b.ShowId == showId && bucketIds.Contains(b.Id))
-            .Select(b => new { b.Id, b.TicketTypeId })
-            .ToListAsync(ct);
-
-        return rows.ToDictionary(r => r.Id, r => r.TicketTypeId);
+        var rows = await inventoryMetadata.GetBucketTicketTypeIdsAsync(showId, bucketIds, ct);
+        return rows.ToDictionary(row => row.Key, row => row.Value);
     }
 }

@@ -15,6 +15,8 @@ using Ticketing.Admission.Observability;
 using Ticketing.Admission.Tests;
 using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
+using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Booking.Infrastructure.Services;
 using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Persistence;
@@ -725,14 +727,14 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
                 Status = global::Ticketing.Booking.Domain.HoldStatus.Active,
                 ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5)
             });
-            booking.Orders.Add(new global::Ticketing.Booking.Domain.Order
+            booking.Orders.Add(LegacyZeroOrderSnapshot.Apply(new global::Ticketing.Booking.Domain.Order
             {
                 Id = orderId, HoldId = holdId, ActorId = actorId,
                 Status = global::Ticketing.Booking.Domain.OrderStatus.Paid,
                 AmountMinor = 12500, Currency = "VND",
                 ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5),
                 PaidAt = DateTime.UtcNow.AddMinutes(-1)
-            });
+            }));
             booking.OrderItems.Add(new global::Ticketing.Booking.Domain.OrderItem
             {
                 Id = itemId, OrderId = orderId, TicketTypeId = Guid.NewGuid(),
@@ -1230,7 +1232,7 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
             // AdmissionDbContext thật nên dùng lookup thật chứ không stub rỗng.
             await using var admission = fixture.CreateAdmissionDb();
             return await new TicketRevoker(
-                    ticketing, booking, uow,
+                    ticketing, new OrderTicketingReader(booking, uow), uow,
                     new AdmissionAcceptedTicketLookup(admission),
                     audit ?? new CapturingAuditWriter(),
                     new InMemoryInboxRepository(),
@@ -1277,14 +1279,14 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
                 Status = global::Ticketing.Booking.Domain.HoldStatus.Active,
                 ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5)
             });
-            booking.Orders.Add(new global::Ticketing.Booking.Domain.Order
+            booking.Orders.Add(LegacyZeroOrderSnapshot.Apply(new global::Ticketing.Booking.Domain.Order
             {
                 Id = orderId, HoldId = holdId, ActorId = actorId,
                 Status = global::Ticketing.Booking.Domain.OrderStatus.Paid,
                 AmountMinor = 12500, Currency = "VND",
                 ExpiresAt = DateTime.UtcNow.AddMinutes(15), CreatedAt = DateTime.UtcNow.AddMinutes(-5),
                 PaidAt = DateTime.UtcNow.AddMinutes(-1)
-            });
+            }));
             booking.OrderItems.Add(new global::Ticketing.Booking.Domain.OrderItem
             {
                 Id = itemId, OrderId = orderId, TicketTypeId = Guid.NewGuid(),
